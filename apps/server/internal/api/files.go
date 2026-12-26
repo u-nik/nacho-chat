@@ -31,6 +31,18 @@ func (s *Server) CreateFile(ctx context.Context, request openapi.CreateFileReque
 	}, nil
 }
 
+func (s *Server) ListConversationFiles(ctx context.Context, request openapi.ListConversationFilesRequestObject) (openapi.ListConversationFilesResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListConversationFiles(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Params)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListConversationFiles200JSONResponse(list), nil
+}
+
 func (s *Server) GetFile(ctx context.Context, request openapi.GetFileRequestObject) (openapi.GetFileResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

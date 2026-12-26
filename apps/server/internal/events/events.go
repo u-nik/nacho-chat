@@ -17,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 const (
@@ -196,6 +197,17 @@ type Member struct {
 	// Guest says that the member sees only Contacts of the space, and themselves.
 	Guest    bool
 	Contacts []uuid.UUID
+	// Quiet says when the notifications of the member are paused.
+	Quiet Quiet
+}
+
+// Quiet is by which rules the notifications of a member are paused (docs/specification.md 3.14), as of a version of
+// their account; the zero value never pauses any. The pods of realtime tell each other and work out for themselves what
+// applies; a browser hears only whether they are paused.
+type Quiet struct {
+	Rules    quiet.Rules `json:"rules"`
+	TimeZone string      `json:"timeZone"`
+	Version  int32       `json:"version"`
 }
 
 // ToConversation reaches the members of a conversation: messages and what changes about it.

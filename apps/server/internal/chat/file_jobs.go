@@ -218,8 +218,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// release makes the file available. Only now is an image read for its preview: decoders are an attack
-// surface, too, and one the scanner could not look into gets none.
+// release makes the file available. Only now is an image read for its preview (previewable).
 func (w *FileScanWorker) release(ctx context.Context, file dbgen.File, unscanned bool) error {
 	err := w.service.tenants.InSpaceAsSystem(ctx, file.SpaceID, func(scope *tenant.Scope) error {
 		released, err := scope.Queries.ReleaseFile(ctx, dbgen.ReleaseFileParams{SpaceID: file.SpaceID, ID: file.ID, Unscanned: unscanned})
@@ -230,7 +229,7 @@ func (w *FileScanWorker) release(ctx context.Context, file dbgen.File, unscanned
 		if err != nil {
 			return fmt.Errorf("release file: %w", err)
 		}
-		if !unscanned && imaging.Inline(released.MediaType) && released.Size <= maxPreviewSource {
+		if previewable(released) {
 			args := FileThumbnailArgs{SpaceID: file.SpaceID, FileID: file.ID}
 			if _, err := w.service.jobs.InsertTx(ctx, scope.Tx, args, &river.InsertOpts{Queue: QueueImages}); err != nil {
 				return fmt.Errorf("queue preview: %w", err)

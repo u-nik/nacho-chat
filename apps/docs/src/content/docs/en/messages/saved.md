@@ -22,6 +22,8 @@ The time is between one minute and 120 days ahead and counts in the time zone of
 
 At that time Nacho notifies you in the ways you have switched on in your profile: [Notifications](../account/notifications.md). The reminder also comes if you have read the message already or muted the conversation. A click on it opens the message.
 
+If you have [paused your notifications](../account/notifications.md#pause-notifications) then, or are outside your working hours, the message counts as due right away, and the reminder comes as soon as you are notified again.
+
 ## Your saved messages
 
 Choose **Saved** in the sidebar. The number next to it says how many reminders are due.

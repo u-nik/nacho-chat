@@ -12,7 +12,7 @@ In jeder Unterhaltung ist ein Anruf möglich: mit Ton, Kamera und geteiltem Bild
 1. Öffne die Unterhaltung und klick auf den Hörer in der Kopfzeile (**Anruf starten**). Läuft schon ein Anruf, heißt der Knopf **Dem Anruf beitreten**.
 2. Erlaube dem Browser, dein Mikrofon zu verwenden.
 
-Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer Direktnachricht sehen die anderen, dass du anrufst, mit einem Knopf zum Beitreten, oder bekommen eine Benachrichtigung; in einem Channel nur die, die dort über jede Nachricht benachrichtigt werden wollen. Im Verlauf steht ein Eintrag mit den Personen im Anruf, über den alle beitreten können.
+Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer Direktnachricht sehen die anderen, dass du anrufst, mit einem Knopf zum Beitreten, oder bekommen eine Benachrichtigung; in einem Channel nur die, die dort über jede Nachricht benachrichtigt werden wollen. Bei jemandem, dessen [Benachrichtigungen pausiert](../account/notifications.md#benachrichtigungen-pausieren) sind oder der außerhalb seiner Arbeitszeit ist, klingelt nichts; ein Pausezeichen neben dem Status sagt dir das vor dem Anruf. Im Verlauf steht ein Eintrag mit den Personen im Anruf, über den alle beitreten können.
 
 ## Während des Anrufs
 

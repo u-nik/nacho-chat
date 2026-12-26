@@ -33,28 +33,6 @@ insert into link_previews (space_id, message_id, position, url, state, title, de
 values (@space_id, @message_id, @position, @url, @state, @title, @description, @site_name, @image_key,
         @image_width, @image_height, @fetched_at, @claimed_by, @claimed_at);
 
--- name: RemovePreviewsOfMessage :exec
--- The previews of a deleted message go with its text; their pictures are noted for removal.
-with held as (
-    select l.position
-    from link_previews l
-    where l.space_id = @space_id
-      and l.message_id = @message_id
-    order by l.position
-    for update),
-removed as (
-    delete from link_previews d
-    where d.space_id = @space_id
-      and d.message_id = @message_id
-      and d.position in (select held.position from held)
-    returning d.space_id, d.image_key)
-insert into link_preview_images_removed (space_id, object_key)
-select removed.space_id, removed.image_key
-from removed
-where removed.image_key is not null
-order by removed.image_key
-on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
-
 -- name: MarkPreviewRemoved :exec
 -- Whoever wrote the message took the preview away: the row stays without what it showed.
 update link_previews
@@ -220,3 +198,29 @@ where r.space_id = @space_id
   and r.removed_at < @removed_before
 order by r.removed_at
 limit @max_rows;
+
+-- name: RemovePreviewsBehind :exec
+-- The previews of a deleted message go with its text (kept is 0), and those of a message whose copy of another one is
+-- cleared: the ones behind the links of its own text, of which it has kept[i]. Their pictures are noted for removal. The
+-- messages are locked before, and one call takes all of them, in the order of the locks.
+with held as (
+    select l.message_id, l.position
+    from link_previews l
+    join (select unnest(@message_ids::uuid[]) as message_id, unnest(@kept::integer[]) as links) k
+      on k.message_id = l.message_id and l.position >= k.links
+    where l.space_id = @space_id
+    order by l.message_id, l.position
+    for update of l),
+removed as (
+    delete from link_previews d
+    using held
+    where d.space_id = @space_id
+      and d.message_id = held.message_id
+      and d.position = held.position
+    returning d.space_id, d.image_key)
+insert into link_preview_images_removed (space_id, object_key)
+select distinct removed.space_id, removed.image_key
+from removed
+where removed.image_key is not null
+order by removed.image_key
+on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;

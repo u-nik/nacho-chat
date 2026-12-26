@@ -5,7 +5,7 @@ description: How to rename a channel, add and remove people, make it private, a 
 
 Everything about a channel is behind the three dots in its header.
 
-![The menu of a channel with settings, members, webhooks, workflows, move to group, leave and delete](../../../../assets/screenshots/en/channels/menu.webp)
+![The menu of a channel with settings, members, add link, webhooks, workflows, move to group, leave and delete](../../../../assets/screenshots/en/channels/menu.webp)
 
 What you may not change is shown as locked, with the reason next to it.
 

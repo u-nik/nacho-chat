@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { EmojiText } from "@/components/emoji/emoji-text";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
+import { withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { decodeMentions } from "@/lib/mentions";
 import { conversationQueries } from "@/lib/queries/conversations";
@@ -29,7 +30,7 @@ export function RepliedMark({ spaceId, root, onOpen }: RepliedMarkProps) {
       : root.kind === "call"
         ? messages.call.entry
         : root.body === ""
-          ? messages.files.count(root.attachmentCount)
+          ? withoutText(root.attachmentCount, messages)
           : decodeMentions(root.body, named.mentions, channelName, knownCodeRanges, named.groupMentions).text;
   return (
     <button

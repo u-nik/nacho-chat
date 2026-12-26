@@ -16,14 +16,15 @@ const (
 	Commands Class = "commands"
 	// Search: the search over the messages of a space.
 	Search Class = "search"
-	// Reactions: setting and removing an emoji, pinning and unpinning a message.
+	// Reactions: setting and removing an emoji, pinning and unpinning a message, changing the links of a conversation.
 	Reactions Class = "reactions"
 	// Members: the member list of a space and the search in it, asked again whenever the typing of a mention
-	// rests.
+	// rests. The files of a conversation and the search in their names count here as well.
 	Members Class = "members"
 	// MemberPages: the pages of the member list after the first. A client reads the list to the end to
 	// search in the browser, up to a hundred pages for the largest space, and reads it again when it changes.
-	// The pages of the audit log after the first count here as well: it reloads every page it shows.
+	// The pages of the audit log and of the files of a conversation after the first count here as well: both
+	// reload every page they show.
 	MemberPages Class = "member_pages"
 	// Pictures: setting and removing an avatar, a member's picture in a space or an icon. Each is decoded and
 	// written anew.

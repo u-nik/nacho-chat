@@ -6,6 +6,8 @@ type Schemas = components["schemas"];
 // What the tab last heard about a member, and when (milliseconds since 1970).
 export interface HeardStatus {
   status: PresenceStatus;
+  // Whether the member's notifications are paused; the server says neither why nor until when.
+  paused: boolean;
   at: number;
 }
 
@@ -16,7 +18,8 @@ export function presenceKey(spaceId: string, memberId: string): string {
 }
 
 // The server names whom it knows something about. Even a response that says nothing new counts: it extends how long the
-// status holds.
+// status holds. One that leaves out whether the notifications are paused (from a pod of an earlier release, for example)
+// changes nothing about that.
 export function withHeard(
   state: PresenceState,
   spaceId: string,
@@ -28,7 +31,9 @@ export function withHeard(
   }
   const next = { ...state };
   for (const member of members) {
-    next[presenceKey(spaceId, member.memberId)] = { status: member.status, at: now };
+    const key = presenceKey(spaceId, member.memberId);
+    const paused = member.notificationsPaused ?? state[key]?.paused ?? false;
+    next[key] = { status: member.status, paused, at: now };
   }
   return next;
 }

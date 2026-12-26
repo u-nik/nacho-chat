@@ -96,3 +96,13 @@ test("a fetch of the list counts too, not only a manual write", async () => {
   await client.fetchQuery({ queryKey: listKey("a"), queryFn: () => list({ x: "muted" }), staleTime: 0 });
   assert.equal(await invalidated(), true);
 });
+
+test("whoever watches learns in which list something was muted", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const changed = [];
+  watchMuting(client, LISTS, COUNTS, (key) => changed.push(key));
+  client.setQueryData(listKey("a"), list({ x: "all" }));
+  client.setQueryData(listKey("b"), list({ x: "all" }));
+  client.setQueryData(listKey("b"), list({ x: "muted" }));
+  assert.deepEqual(changed, [listKey("b")]);
+});

@@ -1,15 +1,16 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { listCounts, type Waiting, waitingAcross } from "@/lib/conversations";
+import { activityQueries } from "@/lib/queries/activity";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { savedQueries } from "@/lib/queries/saved";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { unreadQueries } from "@/lib/queries/unread";
 import { dueCount } from "@/lib/saved";
 
-// What waits in all of the person's Spaces together, counted as the Space rail counts it (space-rail-item.tsx), and the
-// reminders that are due in the Space shown, which its sidebar counts. In a narrow window both are in the drawer, and
-// the button that opens it says so.
+// What waits in all of the person's Spaces together, counted as the Space rail counts it (space-rail-item.tsx), and what
+// only the sidebar of the Space shown counts: the mentions in the activity and the reminders that are due. In a narrow
+// window both are in the drawer, and the button that opens it says so.
 export function useWaiting(): Waiting[] {
   const slug = useParams({ strict: false, select: (params) => params.slug });
   const spaces = useQuery(spaceQueries.list()).data?.items ?? [];
@@ -23,13 +24,15 @@ export function useWaiting(): Waiting[] {
       select: listCounts,
     })),
   })[0]?.data;
-  // Observed like the sidebar does, which is not there while the drawer is closed: events keep it current only then.
+  // Observed like the sidebar does, which is not there while the drawer is closed: events keep them current only then.
+  const own = shown === null || shown.deletion != null ? [] : [shown.id];
+  const inActivity = useQueries({ queries: own.map((spaceId) => activityQueries.unread(spaceId)) })[0]?.data;
   const due = useQueries({
-    queries: (shown === null || shown.deletion != null ? [] : [shown.id]).map((spaceId) => ({
+    queries: own.map((spaceId) => ({
       ...savedQueries.marks(spaceId),
       select: dueCount,
     })),
   })[0]?.data;
-  const waiting = waitingAcross(spaces, counts, shown?.id ?? null, listed);
+  const waiting = waitingAcross(spaces, counts, shown?.id ?? null, listed, inActivity?.mentionCount);
   return due === undefined || due === 0 ? waiting : [...waiting, { kind: "due", count: due }];
 }

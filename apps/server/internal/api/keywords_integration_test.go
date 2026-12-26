@@ -265,3 +265,29 @@ func TestTheAccessRequestHoldsTheKeywordsAndTheSpaceExportDoesNot(t *testing.T) 
 		}
 	}
 }
+
+// The people of the other space say a word in a shared channel: their message notifies here through its copy, and an
+// edit there that takes the word out takes the notification back (docs/specification.md 3.14, 3.27).
+func TestAWordInASharedChannelNotifiesInTheOtherSpace(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	s := a.sharing(t)
+	a.listen(t, s.tim, s.globex, "invoice")
+	a.listen(t, s.mia, s.acme, "budget")
+
+	said := a.say(t, s.ada, s.acme, s.launch.Id, "the invoice and the budget")
+	copy := a.copied(t, s.tim, s.globex, s.copy.Id, "the message in globex", saying("the invoice and the budget"))
+	a.told(t)
+	a.hears(t, s.tim, map[uuid.UUID]openapi.NotificationKind{copy.Id: openapi.NotificationKindKeyword})
+	a.hears(t, s.mia, map[uuid.UUID]openapi.NotificationKind{said.Id: openapi.NotificationKindKeyword})
+	note := into[openapi.Notification](t, a.call(t, s.tim, http.MethodGet, notificationPath(s.globex, copy.Id), nil), http.StatusOK)
+	if want := "Ada in #acme-launch (Globex): invoice"; note.Title != want {
+		t.Errorf("tim sees %q, want %q", note.Title, want)
+	}
+
+	into[openapi.Message](t, a.call(t, s.ada, http.MethodPatch, messagePath(s.acme, s.launch.Id, said.Id), object{"body": "the budget"}), http.StatusOK)
+	a.copied(t, s.tim, s.globex, s.copy.Id, "the edit in globex", saying("the budget"))
+	a.told(t)
+	a.hears(t, s.tim, map[uuid.UUID]openapi.NotificationKind{})
+	a.hears(t, s.mia, map[uuid.UUID]openapi.NotificationKind{said.Id: openapi.NotificationKindKeyword})
+}

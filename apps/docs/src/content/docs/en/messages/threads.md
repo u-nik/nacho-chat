@@ -55,5 +55,6 @@ The list shows the threads you follow in this space, the one with the latest rep
 
 ## Related
 
+- [Activity](./activity.md): new replies together with everything else that concerned you
 - [Notifications](../account/notifications.md)
 - [Mentions](./mentions.md)

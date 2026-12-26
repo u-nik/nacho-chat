@@ -26,6 +26,8 @@ var operationScopes = map[string]openapi.Scope{
 	"ListChannels":            openapi.ConversationsRead,
 	"GetConversation":         openapi.ConversationsRead,
 	"ListConversationMembers": openapi.ConversationsRead,
+	"ListConversationLinks":   openapi.ConversationsRead,
+	"GetConversationLink":     openapi.ConversationsRead,
 
 	"CreateChannel":            openapi.ConversationsWrite,
 	"OpenDirectConversation":   openapi.ConversationsWrite,
@@ -34,6 +36,11 @@ var operationScopes = map[string]openapi.Scope{
 	"PutConversationMember":    openapi.ConversationsWrite,
 	"AddConversationMembers":   openapi.ConversationsWrite,
 	"DeleteConversationMember": openapi.ConversationsWrite,
+	// The links below a conversation's header belong to it like its topic.
+	"CreateConversationLink":      openapi.ConversationsWrite,
+	"UpdateConversationLink":      openapi.ConversationsWrite,
+	"DeleteConversationLink":      openapi.ConversationsWrite,
+	"PutConversationLinkPosition": openapi.ConversationsWrite,
 
 	"ListMessages":        openapi.MessagesRead,
 	"GetMessage":          openapi.MessagesRead,
@@ -58,8 +65,9 @@ var operationScopes = map[string]openapi.Scope{
 	"PutPin":    openapi.PinsWrite,
 	"DeletePin": openapi.PinsWrite,
 
-	"GetFile":        openapi.FilesRead,
-	"GetFileContent": openapi.FilesRead,
+	"GetFile":               openapi.FilesRead,
+	"GetFileContent":        openapi.FilesRead,
+	"ListConversationFiles": openapi.FilesRead,
 
 	"CreateFile":        openapi.FilesWrite,
 	"PutFileCompletion": openapi.FilesWrite,

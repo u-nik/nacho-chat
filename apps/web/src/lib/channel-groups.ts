@@ -128,17 +128,22 @@ export function releaseChannel(groups: readonly ChannelGroup[], conversationId: 
   }));
 }
 
-// The groups after one moved to `position` among them (updateChannelGroup).
-export function moveGroup(groups: readonly ChannelGroup[], groupId: string, position: number): ChannelGroup[] {
-  const moved = groups.find((group) => group.id === groupId);
+// A list after one of its entries moved to `position`, counted without it.
+export function moveEntry<T extends { id: string }>(entries: readonly T[], id: string, position: number): T[] {
+  const moved = entries.find((entry) => entry.id === id);
   if (moved === undefined) {
-    return [...groups];
+    return [...entries];
   }
   return insertAt(
-    groups.filter((group) => group.id !== groupId),
+    entries.filter((entry) => entry.id !== id),
     moved,
     position,
   );
+}
+
+// The groups after one moved to `position` among them (updateChannelGroup).
+export function moveGroup(groups: readonly ChannelGroup[], groupId: string, position: number): ChannelGroup[] {
+  return moveEntry(groups, groupId, position);
 }
 
 // Where a channel dropped at `insertion` (a gap of the list as shown, 0 before the first entry) goes, counted as the

@@ -2,6 +2,7 @@ import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormDialog } from "@/components/form/form-dialog";
 import { ScheduleForm } from "@/components/scheduled/schedule-form";
 import { LIMITS } from "@/constants/limits";
+import { latestSchedule } from "@/lib/scheduling";
 import { useMessages } from "@/messages";
 import { useReminderForm } from "./use-reminder-form";
 
@@ -39,6 +40,7 @@ function ReminderDialogForm({ spaceId, messageId }: { spaceId: string; messageId
     <ScheduleForm
       draft={form.draft}
       onChange={change}
+      latest={latestSchedule}
       field={field}
       errorTexts={{ limit_reached: messages.saved.limit(LIMITS.savedMessagesPerMember) }}
       busy={busy}

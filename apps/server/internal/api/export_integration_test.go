@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
@@ -110,6 +111,7 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, acme.Membership.MemberId), object{"colors": plum}); got.status != http.StatusOK {
 		t.Fatalf("colors: status %d, body %q", got.status, got.body)
 	}
+	seen := into[openapi.ActivityVisit](t, a.call(t, ada, http.MethodPut, spacePath(acme, "/activity/visit"), object{"visitedAt": time.Now()}), http.StatusOK)
 	a.openToApps(t, acme, true)
 	for _, who := range []*person{ada, bob} {
 		a.connected(t, who, false, acme)
@@ -153,6 +155,14 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, conversationMemberPath(acme, secret.Id, acme.Membership.MemberId), nil); got.status >= 300 {
 		t.Fatalf("leave: status %d, body %q", got.status, got.body)
 	}
+	// Ada adds links where she still is and in the channel she left; Bob changes hers and adds one of his own.
+	link := a.addLink(t, ada, acme, general.Id, object{"title": "Plan", "url": "https://plan.example.com", "emoji": "📌"})
+	if got := a.call(t, bob, http.MethodPatch, linkPath(acme, general.Id, link.Id), object{"title": "The plan"}, ifMatch(link.Etag)); got.status != http.StatusOK {
+		t.Fatalf("change the link: status %d, body %q", got.status, got.body)
+	}
+	a.addLink(t, bob, acme, general.Id, object{"title": "Bob's", "url": "https://bob.example.com"})
+	a.sql(t, `insert into conversation_links (space_id, id, conversation_id, title, url, position, created_by)
+		values ($1, gen_random_uuid(), $2, 'Inside', 'https://inside.example.com', 0, $3)`, acme.Id, secret.Id, acme.Membership.MemberId)
 	// Reactions from before they had a key, under both spellings of one emoji: Bob's picture first, then Ada's
 	// plain heart and her picture. The export reads them as the history does, as one emoji and Ada once.
 	for i, old := range []struct {
@@ -206,6 +216,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	if colors := own.Membership.Colors; colors == nil || colors.Navigation != "#3b1a3e" || colors.Background != "#ffffff" {
 		t.Errorf("colors of the membership in the export = %+v", colors)
+	}
+	if at := own.Membership.ActivityVisitedAt; at == nil || !at.Equal(seen.VisitedAt) {
+		t.Errorf("the visit of the activity in the export = %v, want %v", at, seen.VisitedAt)
 	}
 	// The picture of her own in the space, as the server stored and serves it.
 	if inAcme.AvatarUrl == nil {
@@ -286,6 +299,20 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 		if _, ok := pinned[id]; ok {
 			t.Errorf("the export holds a pin of %s that is not Ada's or whose message is deleted", id)
 		}
+	}
+	// The links she added, as they are now and also where she left; not Bob's.
+	if own.Links == nil || len(*own.Links) != 2 {
+		t.Fatalf("links %+v, want the two of ada", own.Links)
+	}
+	links := map[string]openapi.ExportedOwnLink{}
+	for _, link := range *own.Links {
+		links[link.Title] = link
+	}
+	if plan := links["The plan"]; plan.Url != "https://plan.example.com" || plan.Emoji == nil || *plan.Emoji != "📌" || plan.ConversationId != general.Id {
+		t.Errorf("the changed link in the export: %+v", plan)
+	}
+	if left := links["Inside"]; left.ConversationId != secret.Id || left.Emoji != nil {
+		t.Errorf("the link in the channel she left: %+v", left)
 	}
 }
 
@@ -373,6 +400,9 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 			t.Fatalf("pin: status %d, body %q", got.status, got.body)
 		}
 	}
+	a.addLink(t, cy, acme, general.Id, object{"title": "Plan", "url": "https://plan.example.com", "emoji": "📌"})
+	a.addLink(t, ada, acme, general.Id, object{"title": "Wiki", "url": "https://wiki.example.com"})
+	a.addLink(t, bob, acme, boardroom.Id, object{"title": "Minutes", "url": "https://minutes.example.com"})
 	a.bulk(t, acme, general.Id, cyMember.Id, 1100)
 	cyInAcme := into[openapi.Member](t, a.setPicture(t, cy, memberPath(acme, cyMember.Id)+"/avatar", pngOf(t, 40, 40)), http.StatusOK)
 	// Colors of one's own say nothing about the space: its export leaves them out (docs/specification.md 3.15).
@@ -446,6 +476,18 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	}
 	if got := kinds[direct.Id].Pins; got == nil || len(got) != 0 {
 		t.Errorf("pins of the direct conversation %+v, want none", got)
+	}
+	// Its links, in their order.
+	links := kinds[general.Id].Links
+	if links == nil || len(*links) != 2 || (*links)[0].Title != "Plan" || (*links)[0].Url != "https://plan.example.com" || (*links)[0].Emoji == nil ||
+		(*links)[0].AddedBy != cyMember.Id || (*links)[1].Title != "Wiki" || (*links)[1].Emoji != nil || (*links)[1].AddedBy != acme.Membership.MemberId {
+		t.Errorf("links of the main channel %+v", links)
+	}
+	if got := kinds[direct.Id].Links; got == nil || len(*got) != 0 {
+		t.Errorf("links of the direct conversation %+v, want none", got)
+	}
+	if strings.Contains(string(raw), "minutes.example.com") {
+		t.Error("the export holds a link of a private channel the owner is not in")
 	}
 	if got := exportedBodies(export.Messages); !slices.Equal(got, []string{"in the open", "to ada", "with a file"}) {
 		t.Errorf("messages %v", got)

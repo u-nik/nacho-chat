@@ -25,6 +25,15 @@ export function formatDateTime(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "medium" }).format(date);
 }
 
+// Date and time in short, for something from any other day than what stands around it.
+export function formatMoment(locale: string, iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
 // How long something took: below a second in milliseconds, from then on in seconds with one decimal.
 export function formatDuration(locale: string, ms: number): string {
   if (ms < 1000) {
@@ -116,6 +125,23 @@ export function formatDue(locale: string, iso: string, now: Date): string {
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
   }).format(date);
   return `${day}, ${time}`;
+}
+
+// Until when something lasts, inside a sentence: today only the time, otherwise as something due.
+export function formatUntil(locale: string, iso: string, now: Date): string {
+  const date = new Date(iso);
+  return startOfDay(date) === startOfDay(now) ? formatTime(locale, iso) : formatDue(locale, iso, now);
+}
+
+// A time of day (`HH:MM`) as the language writes it.
+export function formatClock(locale: string, clock: string): string {
+  const [hours, minutes] = clock.split(":").map(Number);
+  // Any day will do, as long as no clock is changed on it.
+  const date = new Date(Date.UTC(2000, 0, 1, hours, minutes));
+  if (Number.isNaN(date.getTime())) {
+    return clock;
+  }
+  return new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: "UTC" }).format(date);
 }
 
 // The name of the weekday, written out.

@@ -1,44 +1,28 @@
 import { Pin } from "lucide-react";
-import { type RefObject, useEffect } from "react";
 import { useHotkeyLabel } from "@/components/hotkeys/use-hotkey-label";
 import { Button } from "@/components/ui/button";
 import { pinCountOf } from "@/lib/pins";
 import { useMessages } from "@/messages";
 import type { Conversation } from "@/types";
-
-// What the conversation's view gives the button: the column's state and how it toggles.
-export interface PinsControl {
-  // Whether the column with the pinned messages is open next to the history.
-  open: boolean;
-  toggle: () => void;
-  buttonRef: RefObject<HTMLButtonElement | null>;
-  // Whether the button takes focus once it is in place: after the column it opened closes.
-  takeFocus: () => boolean;
-}
+import { type ColumnControl, useColumnButton } from "./column-control";
 
 interface PinsButtonProps {
   conversation: Conversation;
-  control: PinsControl;
+  control: ColumnControl;
 }
 
 // Opens and closes the column with the pinned messages; without a number where an older server names none.
 export function PinsButton({ conversation, control }: PinsButtonProps) {
-  const { open, toggle, buttonRef, takeFocus } = control;
+  const { open, toggle } = control;
+  const button = useColumnButton(control);
   const texts = useMessages().pins;
   const keys = useHotkeyLabel("pins.toggle");
   const count = pinCountOf(conversation);
   const label = texts.button(count);
 
-  // Mounted anew too: in a narrow window the column stands in place of the conversation.
-  useEffect(() => {
-    if (!open && takeFocus()) {
-      buttonRef.current?.focus();
-    }
-  }, [open, takeFocus, buttonRef]);
-
   return (
     <Button
-      ref={buttonRef}
+      ref={button}
       variant="ghost"
       size={count !== null && count > 0 ? "sm" : "icon"}
       className="text-muted hover:text-foreground aria-pressed:text-foreground"

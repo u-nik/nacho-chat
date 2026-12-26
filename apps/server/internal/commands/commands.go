@@ -60,6 +60,7 @@ func NewService(accountService *accounts.Service, spaceService *spaces.Service, 
 // call is one command as somebody sent it.
 type call struct {
 	actor        spaces.Actor
+	account      openapi.Account
 	language     string
 	spaceID      uuid.UUID
 	memberID     uuid.UUID
@@ -122,8 +123,22 @@ func init() {
 		{"who", both("/who"), texts("Zeigen, wer dieser Konversation angehört", "Show who belongs to this conversation"), noArgs, runWho},
 		{"away", both("/away"), texts("Sich abwesend melden", "Set yourself away"), noArgs, runAway},
 		{"active", both("/active"), texts("Wieder da: abwesend zurücknehmen", "Back again: stop being away"), noArgs, runActive},
+		{"pause", texts("/pause 30m | 1h | 2h | morgen | montag | 18:00", "/pause 30m | 1h | 2h | tomorrow | monday | 18:00"), texts("Benachrichtigungen pausieren", "Pause your notifications"), plainArgs, runPause},
+		{"resume", both("/resume"), texts("Wieder benachrichtigen lassen", "Be notified again"), noArgs, runResume},
 		{"help", both("/help"), texts("Alle Commands zeigen", "Show all commands"), noArgs, runHelp},
 	}
+}
+
+// offers returns the arguments the input offers behind the name, nil for a command that has none to offer.
+func (c command) offers(language string) *[]openapi.CommandChoice {
+	if c.name != "pause" {
+		return nil
+	}
+	choices := make([]openapi.CommandChoice, 0, len(pauses))
+	for _, pause := range pauses {
+		choices = append(choices, openapi.CommandChoice{Value: pause.value[language], Label: pause.label[language]})
+	}
+	return &choices
 }
 
 func find(name string) (command, bool) {
@@ -135,14 +150,18 @@ func find(name string) (command, bool) {
 	return command{}, false
 }
 
-// language returns the language the acting person reads: what their account has chosen, otherwise what
-// their browser prefers.
-func (s *Service) language(ctx context.Context, actor spaces.Actor) (string, error) {
-	account, err := s.accounts.Get(ctx, accounts.Caller{AccountID: actor.AccountID, PlatformAdmin: actor.PlatformAdmin})
+// reader returns the account of the acting person and the language they read: what the account has chosen, otherwise
+// what their browser prefers.
+func (s *Service) reader(ctx context.Context, actor spaces.Actor) (openapi.Account, string, error) {
+	account, err := s.accounts.Get(ctx, caller(actor))
 	if err != nil {
-		return "", err
+		return openapi.Account{}, "", err
 	}
-	return locale.Resolve(string(account.Locale), actor.Language), nil
+	return account, locale.Resolve(string(account.Locale), actor.Language), nil
+}
+
+func caller(actor spaces.Actor) accounts.Caller {
+	return accounts.Caller{AccountID: actor.AccountID, PlatformAdmin: actor.PlatformAdmin}
 }
 
 // List returns the commands of a space as its input offers them, in the language of the account: the built-in ones,
@@ -153,14 +172,14 @@ func (s *Service) List(ctx context.Context, actor spaces.Actor, spaceID uuid.UUI
 	if _, err := s.spaces.Get(ctx, actor, spaceID); err != nil {
 		return list, err
 	}
-	language, err := s.language(ctx, actor)
+	_, language, err := s.reader(ctx, actor)
 	if err != nil {
 		return list, err
 	}
 	for _, known := range builtin {
 		list.Items = append(list.Items, openapi.Command{
 			Name: known.name, Usage: known.usage[language], Description: known.description[language],
-			Mentions: known.args == mentionArgs, Source: openapi.Builtin,
+			Mentions: known.args == mentionArgs, Source: openapi.Builtin, Choices: known.offers(language),
 		})
 	}
 	customs, err := s.customs(ctx, actor, spaceID)
@@ -244,12 +263,12 @@ func (s *Service) Run(ctx context.Context, actor spaces.Actor, spaceID, conversa
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
-	language, err := s.language(ctx, actor)
+	account, language, err := s.reader(ctx, actor)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}
 	result, err := known.run(ctx, s, call{
-		actor: actor, language: language, spaceID: spaceID, memberID: space.Membership.MemberId,
+		actor: actor, account: account, language: language, spaceID: spaceID, memberID: space.Membership.MemberId,
 		conversation: conversation, args: args, clientID: body.ClientId, threadRootID: body.ThreadRootId,
 	})
 	result.Command = known.name

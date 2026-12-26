@@ -8,6 +8,7 @@ Terms are sorted by the alphabet.
 | Term | Meaning |
 | --- | --- |
 | Account | You, with one sign-in for all spaces of an installation. [Create an account](../start/account.md) |
+| Activity | The list of what concerned you: mentions, replies, direct messages and reactions to your messages. [Activity](../messages/activity.md) |
 | Admin | A role that manages members, channels, settings and integrations. [Members and roles](../space/members-and-roles.md) |
 | Audit log | The list of who changed what in a space, visible to owners. [Audit log](../space/audit-log.md) |
 | Bot | A member without an account that a program or a workflow acts as. [Bots](../integrations/bots.md) |

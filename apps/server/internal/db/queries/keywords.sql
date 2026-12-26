@@ -25,7 +25,7 @@ where space_id = @space_id
 -- those of ListNotificationCandidates and, for a reply (root_id), of ListThreadNotificationCandidates, and so is the
 -- paging. It starts from the phrases and not from the members: what it costs depends on the length of the message and on
 -- who listens for its words, not on how many belong to the conversation.
-select heard.member_id, heard.keyword, a.id as account_id, a.notify_push, a.notify_email,
+select heard.member_id, heard.keyword, a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone,
        (case when sqlc.narg('root_id')::uuid is null then cm.last_read_seq else coalesce(ts.last_read_seq, 0) end)::bigint as last_read_seq,
        coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end)::text as level,
        exists (select 1 from mentions x

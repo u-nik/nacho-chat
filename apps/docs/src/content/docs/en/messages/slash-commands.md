@@ -11,7 +11,7 @@ A command is a shortcut you type instead of clicking. It starts with a slash at 
 
 1. Type `/` in the composer. A list with all commands opens.
 2. Type on to narrow the list, pick a command with the arrow keys and press <kbd>Enter</kbd> or <kbd>Tab</kbd>.
-3. Add what the command needs, such as a name, and press <kbd>Enter</kbd>.
+3. Add what the command needs, such as a name, and press <kbd>Enter</kbd>. For `/pause`, a second list offers the times.
 
 A command is never sent as a message. Mistyped commands show an error at the composer. Replies marked with **Only you can see this.** are visible only to you and are gone after reloading.
 
@@ -31,6 +31,8 @@ To send a text that begins with a slash, type two: `//etc/hosts` sends `/etc/hos
 | `/dm @member [text]` | Open a direct message with one or more people, and send the text right away if there is one |
 | `/mute`, `/unmute` | Switch notifications of this conversation off or back to their default |
 | `/away`, `/active` | Set your status |
+| `/pause time` | [Pause your notifications](../account/notifications.md#pause-notifications) for `30m`, `1h` or `2h`, until `tomorrow` or `monday` at 9:00, or until a time such as `17:30` |
+| `/resume` | End the pause; outside your working hours, notify you anyway |
 | `/who` | Show who belongs to this conversation |
 | `/search term` | Search for the term |
 | `/me text` | Say what you are doing: “*Anna is on the way*” |

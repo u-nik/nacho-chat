@@ -1,4 +1,5 @@
 import { LIMITS } from "../constants/limits.ts";
+import { WEEKDAYS } from "../constants/weekdays.ts";
 import {
   DELAY_UNITS,
   DESTINATION_KINDS,
@@ -6,7 +7,6 @@ import {
   STEP_TYPES,
   TRIGGER_KINDS,
   TRIGGER_VARIABLE_TYPES,
-  WEEKDAYS,
 } from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
 import { FORM_FIELD_TYPES } from "./workflow-forms.ts";

@@ -563,6 +563,19 @@ func TestAGroupMentionInAnAnswerNotifiesWithoutFollowing(t *testing.T) {
 	if got := a.thread(t, cy, acme, team.Id, root.Id); got.NoticeSeq != nil {
 		t.Errorf("after unfollowing cy has a notice at %d", *got.NoticeSeq)
 	}
+	// Both mentions stay in the activity, as read ones, and following the thread again does not bring them back.
+	activity := func(when string) {
+		t.Helper()
+		list := a.activityOf(t, cy, acme, "?kind=mention")
+		if got := activityMessages(list); !slices.Equal(got, []uuid.UUID{again.Id, called.Id}) || list.Items[0].Unread || list.Items[1].Unread || a.activityCounter(t, cy, acme) != 0 {
+			t.Errorf("%s cy's activity is %+v", when, list.Items)
+		}
+	}
+	activity("after unfollowing")
+	if got := a.call(t, cy, http.MethodPut, threadPath(acme, team.Id, root.Id, "/subscription"), nil); got.status != http.StatusOK {
+		t.Fatalf("follow again: status %d, body %q", got.status, got.body)
+	}
+	activity("after following again")
 }
 
 // "Add" in a channel takes a group: its active members who are not in the channel join once, and the

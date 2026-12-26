@@ -25,16 +25,9 @@ import { layerStore } from "@/lib/layers";
 import { memberLabel } from "@/lib/members";
 import { canMentionChannel } from "@/lib/permissions";
 import { sameValue } from "@/lib/record-form";
+import { timeZoneOptions } from "@/lib/wallclock";
 import { focusGap } from "@/lib/workflow-files";
-import {
-  allSteps,
-  hasMessage,
-  newTrigger,
-  problemAt,
-  scheduleNote,
-  timeZoneOptions,
-  withMentionChannel,
-} from "@/lib/workflows";
+import { allSteps, hasMessage, newTrigger, problemAt, scheduleNote, withMentionChannel } from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow, WorkflowStep, WorkflowTrigger } from "@/types";
 import { StepList } from "./step-list";

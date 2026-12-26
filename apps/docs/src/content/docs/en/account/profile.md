@@ -9,7 +9,7 @@ Your profile applies to all spaces. In a single space you can appear under anoth
 
 Click your picture at the bottom left and choose **Profile**.
 
-![The open account menu with profile, keyboard shortcuts and sign out](../../../../assets/screenshots/en/account/menu.webp)
+![The open account menu with pausing notifications, profile, keyboard shortcuts and sign out](../../../../assets/screenshots/en/account/menu.webp)
 
 ![The profile with picture, name, language and notifications](../../../../assets/screenshots/en/account/profile.webp)
 
@@ -19,10 +19,11 @@ Click your picture at the bottom left and choose **Profile**.
 | **Name** | How others see you. |
 | **Language** | English or German. **Same as browser** follows your browser. |
 | **Notifications** | See [Notifications](./notifications.md). |
+| **Working hours**, **Time zone** | When Nacho may notify you: [Set your working hours](./notifications.md#set-your-working-hours). |
 | **Appearance** | Light, dark or like your system. |
 | **Sign-in and security** | See [Sign-in and security](./security.md). |
 
-Name and language apply after **Save**. Pictures and the appearance apply at once.
+Name, language, notifications and working hours apply after **Save**. Pictures and the appearance apply at once.
 
 ## Light or dark
 

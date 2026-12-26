@@ -220,7 +220,7 @@ worker:
   # nobody waits for a job. Those that take long for a good reason (removing for good, retention) set a limit of
   # their own.
   database:
-    poolSize: 35
+    poolSize: 36
     connectTimeoutSeconds: 5
     statementTimeoutSeconds: 60
     lockTimeoutSeconds: 30

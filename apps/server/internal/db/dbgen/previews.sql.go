@@ -570,36 +570,41 @@ func (q *Queries) NotePreviewImagesRemoved(ctx context.Context, arg NotePreviewI
 	return err
 }
 
-const removePreviewsOfMessage = `-- name: RemovePreviewsOfMessage :exec
+const removePreviewsBehind = `-- name: RemovePreviewsBehind :exec
 with held as (
-    select l.position
+    select l.message_id, l.position
     from link_previews l
-    where l.space_id = $1
-      and l.message_id = $2
-    order by l.position
-    for update),
+    join (select unnest($1::uuid[]) as message_id, unnest($2::integer[]) as links) k
+      on k.message_id = l.message_id and l.position >= k.links
+    where l.space_id = $3
+    order by l.message_id, l.position
+    for update of l),
 removed as (
     delete from link_previews d
-    where d.space_id = $1
-      and d.message_id = $2
-      and d.position in (select held.position from held)
+    using held
+    where d.space_id = $3
+      and d.message_id = held.message_id
+      and d.position = held.position
     returning d.space_id, d.image_key)
 insert into link_preview_images_removed (space_id, object_key)
-select removed.space_id, removed.image_key
+select distinct removed.space_id, removed.image_key
 from removed
 where removed.image_key is not null
 order by removed.image_key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
-type RemovePreviewsOfMessageParams struct {
-	SpaceID   uuid.UUID
-	MessageID uuid.UUID
+type RemovePreviewsBehindParams struct {
+	MessageIds []uuid.UUID
+	Kept       []int32
+	SpaceID    uuid.UUID
 }
 
-// The previews of a deleted message go with its text; their pictures are noted for removal.
-func (q *Queries) RemovePreviewsOfMessage(ctx context.Context, arg RemovePreviewsOfMessageParams) error {
-	_, err := q.db.Exec(ctx, removePreviewsOfMessage, arg.SpaceID, arg.MessageID)
+// The previews of a deleted message go with its text (kept is 0), and those of a message whose copy of another one is
+// cleared: the ones behind the links of its own text, of which it has kept[i]. Their pictures are noted for removal. The
+// messages are locked before, and one call takes all of them, in the order of the locks.
+func (q *Queries) RemovePreviewsBehind(ctx context.Context, arg RemovePreviewsBehindParams) error {
+	_, err := q.db.Exec(ctx, removePreviewsBehind, arg.MessageIds, arg.Kept, arg.SpaceID)
 	return err
 }
 

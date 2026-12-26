@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 const addKeywords = `-- name: AddKeywords :exec
@@ -54,7 +55,7 @@ func (q *Queries) DeleteKeywordsOfMember(ctx context.Context, arg DeleteKeywords
 }
 
 const listKeywordCandidates = `-- name: ListKeywordCandidates :many
-select heard.member_id, heard.keyword, a.id as account_id, a.notify_push, a.notify_email,
+select heard.member_id, heard.keyword, a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone,
        (case when $1::uuid is null then cm.last_read_seq else coalesce(ts.last_read_seq, 0) end)::bigint as last_read_seq,
        coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end)::text as level,
        exists (select 1 from mentions x
@@ -96,6 +97,8 @@ type ListKeywordCandidatesRow struct {
 	AccountID   uuid.UUID
 	NotifyPush  bool
 	NotifyEmail bool
+	Quiet       quiet.Rules
+	TimeZone    string
 	LastReadSeq int64
 	Level       string
 	Named       bool
@@ -132,6 +135,8 @@ func (q *Queries) ListKeywordCandidates(ctx context.Context, arg ListKeywordCand
 			&i.AccountID,
 			&i.NotifyPush,
 			&i.NotifyEmail,
+			&i.Quiet,
+			&i.TimeZone,
 			&i.LastReadSeq,
 			&i.Level,
 			&i.Named,

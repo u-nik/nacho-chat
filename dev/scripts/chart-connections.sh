@@ -45,16 +45,16 @@ passes() {
 production=(--values .infra/values-production.yaml)
 autoscaling=(--set autoscaling.api.enabled=true --set autoscaling.realtime.enabled=true --set autoscaling.worker.enabled=true)
 
-# One pod each: 2 x (10 + 1) + 2 x (5 + 1) + 2 x (35 + 2) + 20.
-needs 128 "minimal profile"
-# Two pods each: 3 x (15 + 1) + 3 x (8 + 1) + 3 x (35 + 2) + 20.
-needs 206 "production profile" "${production[@]}"
-# Up to six pods each, whatever replicas says: 7 x (15 + 1) + 7 x (8 + 1) + 7 x (35 + 2) + 20.
-needs 454 "production profile with autoscaling" "${production[@]}" "${autoscaling[@]}"
-# One role alone grows to ten pods: 11 x (15 + 1) + 3 x (8 + 1) + 3 x (35 + 2) + 20.
-needs 334 "autoscaling of api alone" "${production[@]}" --set autoscaling.api.enabled=true --set autoscaling.api.maxReplicas=10
-# Another pool and another reserve: 2 x (40 + 1) + 2 x (5 + 1) + 2 x (35 + 2) + 30.
-needs 198 "a pool and a reserve of its own" --set api.database.poolSize=40 --set postgres.reservedConnections=30
+# One pod each: 2 x (10 + 1) + 2 x (5 + 1) + 2 x (36 + 2) + 20.
+needs 130 "minimal profile"
+# Two pods each: 3 x (15 + 1) + 3 x (8 + 1) + 3 x (36 + 2) + 20.
+needs 209 "production profile" "${production[@]}"
+# Up to six pods each, whatever replicas says: 7 x (15 + 1) + 7 x (8 + 1) + 7 x (36 + 2) + 20.
+needs 461 "production profile with autoscaling" "${production[@]}" "${autoscaling[@]}"
+# One role alone grows to ten pods: 11 x (15 + 1) + 3 x (8 + 1) + 3 x (36 + 2) + 20.
+needs 337 "autoscaling of api alone" "${production[@]}" --set autoscaling.api.enabled=true --set autoscaling.api.maxReplicas=10
+# Another pool and another reserve: 2 x (40 + 1) + 2 x (5 + 1) + 2 x (36 + 2) + 30.
+needs 200 "a pool and a reserve of its own" --set api.database.poolSize=40 --set postgres.reservedConnections=30
 
 # The defaults are enough for what they come with, and in production also for autoscaling.
 passes "the defaults of the minimal profile"

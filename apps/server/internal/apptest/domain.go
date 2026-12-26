@@ -114,7 +114,7 @@ func (d *Domain) Channel(t *testing.T, who *Person, space openapi.Space, name st
 // Say sends a message as who.
 func (d *Domain) Say(t *testing.T, who *Person, space openapi.Space, conversation uuid.UUID, text string) openapi.Message {
 	t.Helper()
-	message, _, err := d.Chat.CreateMessage(t.Context(), who.Principal(), space.Id, conversation, openapi.MessageCreate{ClientId: uuid.New(), Body: text})
+	message, _, err := d.Chat.CreateMessage(t.Context(), who.Principal(), space.Id, conversation, openapi.ConversationMessageCreate{ClientId: uuid.New(), Body: text})
 	if err != nil {
 		t.Fatalf("%s says %q: %v", who.Name, text, err)
 	}

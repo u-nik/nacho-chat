@@ -1,71 +1,17 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useState } from "react";
-import { Avatar } from "@/components/account/avatar";
-import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
-import { BotBadge } from "@/components/members/bot-badge";
-import { ExternalMark } from "@/components/members/external-mark";
-import { SpaceIcon } from "@/components/space/space-icon";
-import { Badge } from "@/components/ui/badge";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HOTKEYS } from "@/constants/hotkeys";
 import { grantComposerFocus } from "@/lib/composer-focus";
-import { unreadBadge } from "@/lib/conversations";
-import { type SwitcherGroups, type SwitcherItem, switcherKey } from "@/lib/switcher";
+import { type SwitcherGroups, switcherKey } from "@/lib/switcher";
 import { useMessages } from "@/messages";
+import { SwitcherEntry } from "./switcher-entry";
 import { useSwitcher } from "./use-switcher";
 
 const GROUPS = ["conversations", "people", "channels", "spaces"] as const satisfies readonly (keyof SwitcherGroups)[];
-
-function SwitcherEntry({ item }: { item: SwitcherItem }) {
-  const texts = useMessages().switcher;
-  switch (item.kind) {
-    case "conversation":
-      return (
-        <>
-          <ConversationIcon kind={item.conversationKind} />
-          <span className="truncate">{item.name}</span>
-          <BotBadge kind={item.bot ? "bot" : "person"} />
-          {/* A muted conversation reports only its mentions; as in the sidebar, those carry their sign. */}
-          {item.unread > 0 && item.mentionsOnly && (
-            <Badge variant="warning" className="ml-auto" aria-label={texts.mentions(item.unread)}>
-              @{unreadBadge(item.unread)}
-            </Badge>
-          )}
-          {item.unread > 0 && !item.mentionsOnly && (
-            <Badge variant="accent" className="ml-auto" aria-label={texts.unread(item.unread)}>
-              {unreadBadge(item.unread)}
-            </Badge>
-          )}
-        </>
-      );
-    case "channel":
-      return (
-        <>
-          <ConversationIcon kind="public" />
-          <span className="truncate">{item.name}</span>
-        </>
-      );
-    case "member":
-      return (
-        <>
-          <Avatar id={item.id} name={item.name} src={item.avatarUrl} size="sm" />
-          <span className="truncate">{item.name}</span>
-          <BotBadge kind={item.bot ? "bot" : "person"} />
-          <ExternalMark space={item.externalSpace} />
-        </>
-      );
-    case "space":
-      return (
-        <>
-          <SpaceIcon id={item.id} name={item.name} icon={item.icon} src={item.iconUrl} size="sm" />
-          <span className="truncate">{item.name}</span>
-        </>
-      );
-  }
-}
 
 // Placed inside the dialog because its keyboard shortcuts apply only there: the same shortcut that opened it closes it
 // again.

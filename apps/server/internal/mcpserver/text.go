@@ -56,6 +56,18 @@ type reaction struct {
 	Own   bool   `json:"own,omitempty" jsonschema:"the person you act as reacted this way"`
 }
 
+// forwarded is a message as another one forwards it.
+type forwarded struct {
+	Author    string    `json:"author" jsonschema:"the name of who wrote it"`
+	ShownAs   string    `json:"shownAs,omitempty" jsonschema:"a name the bot shows next to its own"`
+	Via       string    `json:"via,omitempty" jsonschema:"the application the author wrote it through: a model may have written the text"`
+	SentAt    time.Time `json:"sentAt"`
+	Text      string    `json:"text" jsonschema:"Markdown with names in place of mentions, as it was when it was forwarded; empty once the original is deleted"`
+	Truncated bool      `json:"truncated,omitempty" jsonschema:"the text is only a part; read the message for all of it"`
+	Files     []file    `json:"files,omitempty"`
+	Deleted   bool      `json:"deleted,omitempty" jsonschema:"the original is deleted"`
+}
+
 // message is a message or a reply as an application reads it.
 type message struct {
 	ID       string     `json:"id"`
@@ -70,6 +82,7 @@ type message struct {
 	Text     string     `json:"text" jsonschema:"Markdown with names in place of mentions; empty for a deleted message"`
 	// Truncated says that Text is a part.
 	Truncated bool       `json:"truncated,omitempty" jsonschema:"the text is only a part; read the message for all of it"`
+	Forwarded *forwarded `json:"forwarded,omitempty" jsonschema:"the message this one forwards; text is then what its author says about it"`
 	Mentions  []person   `json:"mentions,omitempty" jsonschema:"the members the text mentions"`
 	Files     []file     `json:"files,omitempty"`
 	Reactions []reaction `json:"reactions,omitempty"`
@@ -105,6 +118,9 @@ func messageOf(from openapi.Message, channels map[uuid.UUID]string) message {
 	for _, attached := range from.Attachments {
 		shown.Files = append(shown.Files, file{Name: attached.Name, Type: attached.MediaType})
 	}
+	if from.Forwarded != nil {
+		shown.Forwarded = forwardedOf(*from.Forwarded, channels)
+	}
 	for _, given := range from.Reactions {
 		shown.Reactions = append(shown.Reactions, reaction{
 			Emoji: readable(given.Emoji, from, channels), Count: given.Count, Own: given.Reacted != nil && *given.Reacted,
@@ -115,6 +131,24 @@ func messageOf(from openapi.Message, channels map[uuid.UUID]string) message {
 	}
 	if from.ThreadRootId != nil {
 		shown.ReplyTo = from.ThreadRootId.String()
+	}
+	return shown
+}
+
+func forwardedOf(from openapi.ForwardedMessage, channels map[uuid.UUID]string) *forwarded {
+	names := openapi.Message{Mentions: from.Mentions, GroupMentions: from.GroupMentions, CustomEmoji: &from.CustomEmoji}
+	shown := &forwarded{
+		Author: from.AuthorName, SentAt: at(from.CreatedAt), Text: readable(from.Body, names, channels), Deleted: from.OriginalDeleted,
+	}
+	if shown.Author == "" {
+		shown.Author = deletedAccount
+	}
+	if from.Label != nil && from.Label.Name != nil {
+		shown.ShownAs = *from.Label.Name
+	}
+	shown.Via = value(from.Via)
+	for _, attached := range from.Attachments {
+		shown.Files = append(shown.Files, file{Name: attached.Name, Type: attached.MediaType})
 	}
 	return shown
 }
@@ -170,7 +204,11 @@ func (c *caller) channelNames(ctx context.Context, space uuid.UUID, messages []o
 	seen := map[uuid.UUID]bool{}
 	var ids []uuid.UUID
 	for _, message := range messages {
-		for _, parts := range tokens.FindAllStringSubmatch(message.Body, -1) {
+		text := message.Body
+		if message.Forwarded != nil {
+			text += "\n" + message.Forwarded.Body
+		}
+		for _, parts := range tokens.FindAllStringSubmatch(text, -1) {
 			id, err := uuid.Parse(parts[2])
 			if parts[1] == "#" && err == nil && !seen[id] && len(ids) < maxPage {
 				seen[id] = true
@@ -198,21 +236,37 @@ func (c *caller) namesOf(ctx context.Context, space uuid.UUID, ids []uuid.UUID) 
 	return names, nil
 }
 
-// excerpt cuts the text of a message to length characters, around the first of the words that were searched for.
+// excerpt cuts the text of a message, and of one it forwards, to length characters each, around the first of the words
+// that were searched for.
 func (m *message) excerpt(length int, words []string) {
-	text := []rune(m.Text)
+	m.Text, m.Truncated = excerptOf(m.Text, length, words)
+	if m.Forwarded != nil {
+		m.Forwarded.Text, m.Forwarded.Truncated = excerptOf(m.Forwarded.Text, length, words)
+	}
+}
+
+func excerptOf(whole string, length int, words []string) (part string, truncated bool) {
+	text := []rune(whole)
 	if len(text) <= length {
-		return
+		return whole, false
 	}
 	start := 0
 	for _, word := range words {
-		if at := strings.Index(m.Text, word); word != "" && at >= 0 {
+		if at := strings.Index(whole, word); word != "" && at >= 0 {
 			// A third of the excerpt stands before the word.
-			start = min(max(utf8.RuneCountInString(m.Text[:at])-length/3, 0), len(text)-length)
+			start = min(max(utf8.RuneCountInString(whole[:at])-length/3, 0), len(text)-length)
 			break
 		}
 	}
-	m.Text, m.Truncated = string(text[start:start+length]), true
+	return string(text[start : start+length]), true
+}
+
+// size is how many bytes of text the message shows.
+func (m *message) size() int {
+	if m.Forwarded == nil {
+		return len(m.Text)
+	}
+	return len(m.Text) + len(m.Forwarded.Text)
 }
 
 // fit returns the longest run of messages around the one at index keep whose texts stay within budget bytes together: the
@@ -222,17 +276,17 @@ func fit(messages []message, keep, budget int) (first, last int) {
 	if len(messages) == 0 {
 		return 0, -1
 	}
-	budget -= len(messages[keep].Text)
+	budget -= messages[keep].size()
 	for {
 		grown := false
-		if last+1 < len(messages) && len(messages[last+1].Text) <= budget {
+		if last+1 < len(messages) && messages[last+1].size() <= budget {
 			last++
-			budget -= len(messages[last].Text)
+			budget -= messages[last].size()
 			grown = true
 		}
-		if first > 0 && len(messages[first-1].Text) <= budget {
+		if first > 0 && messages[first-1].size() <= budget {
 			first--
-			budget -= len(messages[first].Text)
+			budget -= messages[first].size()
 			grown = true
 		}
 		if !grown {

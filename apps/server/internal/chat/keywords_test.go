@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -65,8 +66,11 @@ func TestThePhrasesOfAMessage(t *testing.T) {
 	}
 }
 
-// The job reads the longest message there may be in every run, and an edit within the lock of the message.
+// The job reads the longest message there may be in every run, and an edit within the lock of the message. The slowest of
+// these takes about 50 ms. The limit is a hundred times that and holds for the fastest of three attempts, so that a busy
+// machine or the race detector does not exceed it, while a text read in time that grows with its square still does.
 func TestTheLongestMessageIsReadInNoTime(t *testing.T) {
+	const limit, attempts = 5 * time.Second, 3
 	for name, text := range map[string]string{
 		"short words":    strings.Repeat("a b ", MaxMessageLength/4),
 		"other words":    manyWords(MaxMessageLength),
@@ -77,10 +81,14 @@ func TestTheLongestMessageIsReadInNoTime(t *testing.T) {
 		"nested quotes":  strings.Repeat(strings.Repeat("> ", 49)+"a\n", MaxMessageLength/100),
 		"tabs":           strings.Repeat("-\t", MaxMessageLength/2),
 	} {
-		start := time.Now()
-		phrases := phrasesIn(text)
-		if took := time.Since(start); took > time.Second {
-			t.Errorf("%s: %d phrases took %v", name, len(phrases), took)
+		fastest := time.Duration(math.MaxInt64)
+		for attempt := 0; attempt < attempts && fastest > limit; attempt++ {
+			start := time.Now()
+			phrasesIn(text)
+			fastest = min(fastest, time.Since(start))
+		}
+		if fastest > limit {
+			t.Errorf("%s: read in %v at best, want at most %v", name, fastest, limit)
 		}
 	}
 }

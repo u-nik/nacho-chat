@@ -31,13 +31,13 @@ A bot has the role Member and sees only the conversations it belongs to, its dir
 | --- | --- |
 | `spaces:read` | Read name, icon, settings and emoji of the space |
 | `members:read` | Read the member list, the status of members and the groups |
-| `conversations:read` | See the conversations it belongs to and who is in them |
-| `conversations:write` | Create and change channels, add members and groups, leave, open direct messages |
+| `conversations:read` | See the conversations it belongs to, who is in them and their [links](../messages/links.md) |
+| `conversations:write` | Create and change channels and the links of conversations, add members and groups, leave, open direct messages |
 | `messages:read` | Read and search messages, threads and pins, receive events in real time |
 | `messages:write` | Write, edit and delete messages, show typing |
 | `reactions:write` | React |
 | `pins:write` | Pin and unpin messages |
-| `files:read` | Download files |
+| `files:read` | Download files and list those of a conversation |
 | `files:write` | Upload and delete files |
 
 At the token you see when it was last used. If you no longer need it or it got into the wrong hands, choose **Revoke**; whoever uses it is turned away at once.

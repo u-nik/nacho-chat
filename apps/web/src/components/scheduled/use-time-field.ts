@@ -3,11 +3,11 @@ import { fieldErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { draftInstant, type ScheduleProblem, scheduleProblem, type TimeDraft } from "@/lib/scheduling";
 import { useMessages } from "@/messages";
 
-export interface TimeField {
+export interface TimeField<Code extends string = ScheduleProblem | "server"> {
   // What is wrong with the time; only after the first attempt, then following the input. `server`: the server did not
   // accept the time (its clock decides).
   message: string | null;
-  code: ScheduleProblem | "server" | null;
+  code: Code | null;
   // An error of the last attempt that does not belong to the field; otherwise null.
   other: unknown;
 }

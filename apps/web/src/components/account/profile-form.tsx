@@ -9,13 +9,14 @@ import { NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { useMessages } from "@/messages";
 import type { LocaleSetting } from "@/types";
 import { useProfileForm } from "./use-profile-form";
+import { WorkingHours } from "./working-hours";
 
 const LOCALE_SETTINGS = ["auto", "de", "en"] as const satisfies readonly LocaleSetting[];
 
-// Name and language of the account and the ways in which it is notified.
+// Name and language of the account, the ways in which it is notified and when.
 export function ProfileForm() {
   const messages = useMessages();
-  const { form, submit, busy, nameError, error } = useProfileForm();
+  const { account, form, submit, busy, nameError, hoursErrors, error } = useProfileForm();
   const texts = messages.profile;
   const notify = messages.notify.profile;
   return (
@@ -104,6 +105,10 @@ export function ProfileForm() {
           />
         </ul>
       </fieldset>
+      {/* A pod of an earlier release knows no working hours. */}
+      {account.workingHours !== undefined && (
+        <WorkingHours account={account} form={form} errors={hoursErrors} busy={busy} />
+      )}
       <div className="flex flex-col gap-4">
         {/* The conflict shows after the click on "Save"; the notice therefore sits there and not at the top of the
             form. */}

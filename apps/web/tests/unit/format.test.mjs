@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   formatCalendarDay,
+  formatClock,
   formatDate,
   formatDateTime,
   formatDay,
   formatRecent,
   formatTime,
+  formatUntil,
 } from "../../src/lib/format.ts";
 import { memberLabel, nameQuery } from "../../src/lib/members.ts";
 
@@ -79,6 +81,23 @@ test("what happened today shows only the time, anything older also the day", () 
   // The year is only included if it is not the current one.
   assert.equal(formatRecent("de", lastYear, now), `3. Nov. 2029, ${formatTime("de", lastYear)}`);
   assert.equal(formatRecent("de", "bald", now), "bald");
+});
+
+test("until when something lasts: today only the time, tomorrow in words, later with the date", () => {
+  const now = new Date(2030, 2, 5, 18, 0);
+  const today = new Date(2030, 2, 5, 19, 30).toISOString();
+  const tomorrow = new Date(2030, 2, 6, 9, 0).toISOString();
+  const later = new Date(2030, 2, 11, 9, 0).toISOString();
+  assert.equal(formatUntil("de", today, now), formatTime("de", today));
+  assert.equal(formatUntil("de", tomorrow, now), `morgen, ${formatTime("de", tomorrow)}`);
+  assert.equal(formatUntil("en", later, now), `Monday, March 11, ${formatTime("en", later)}`);
+  assert.equal(formatUntil("de", "bald", now), "bald");
+});
+
+test("a time of day reads as the language writes it", () => {
+  assert.equal(formatClock("de", "09:00"), "09:00");
+  assert.match(formatClock("en", "09:00"), /^9:00\sAM$/u);
+  assert.equal(formatClock("de", ""), "");
 });
 
 test("a member search sends at most as many characters as a name can have", () => {

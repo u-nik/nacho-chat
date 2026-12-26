@@ -76,3 +76,4 @@ task docs:screenshots -- --no-deps --project en -g "space/emoji"  # one picture,
 
 `src/styles/theme.css` takes the colors of the website and little more: content comes first. The pixel font is for the
 name in the header alone. Both light and dark have to be readable; contrast at least 4.5:1 for text.
+The pages load nothing from third parties and set no cookies; the search runs in the browser.

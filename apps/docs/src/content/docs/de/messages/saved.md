@@ -22,6 +22,8 @@ Der Zeitpunkt liegt zwischen einer Minute und 120 Tagen in der Zukunft und gilt 
 
 Dann benachrichtigt dich Nacho auf den Wegen, die du in deinem Profil eingeschaltet hast: [Benachrichtigungen](../account/notifications.md). Die Erinnerung kommt auch, wenn du die Nachricht schon gelesen oder die Unterhaltung stummgeschaltet hast. Ein Klick darauf öffnet die Nachricht.
 
+Hast du dann deine [Benachrichtigungen pausiert](../account/notifications.md#benachrichtigungen-pausieren) oder bist du außerhalb deiner Arbeitszeit, gilt die Nachricht sofort als fällig, und die Erinnerung kommt, sobald du wieder benachrichtigt wirst.
+
 ## Deine gespeicherten Nachrichten
 
 Wähle **Gespeichert** in der Seitenleiste. Die Zahl daneben sagt, wie viele Erinnerungen fällig sind.

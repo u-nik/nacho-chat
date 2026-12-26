@@ -277,7 +277,11 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   }, [atEnd, virtualizer, showLatest]);
 
   const onScroll = useCallback(() => {
-    pinned.current = virtualizer.isAtEnd();
+    // From the element: React hands out the event before the virtualizer has taken over the new position. After a jump
+    // with this one event, such as to a message whose edit begins, the view would still count as pinned and go back to
+    // the end as soon as the composer changes its height.
+    const scroller = scrollerRef.current;
+    pinned.current = scroller !== null && isAtBottom(scroller);
     const now = performance.now();
     if (now - lastUserInput.current < USER_SCROLL_WINDOW_MS) {
       // A drag scrolls for longer than the window after the input: every movement extends the window.
@@ -286,7 +290,7 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       settling.current = false;
       onUserScroll();
     }
-  }, [virtualizer, onUserScroll]);
+  }, [onUserScroll]);
 
   return { scrollerRef, virtualizer, positioned, atBottom, highlighted, jumpToEnd, onScroll };
 }

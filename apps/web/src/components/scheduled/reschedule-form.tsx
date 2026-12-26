@@ -1,5 +1,6 @@
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { Notice } from "@/components/layout/notice";
+import { latestSchedule } from "@/lib/scheduling";
 import { useMessages } from "@/messages";
 import type { ScheduledMessage, Space } from "@/types";
 import { ScheduleForm } from "./schedule-form";
@@ -24,6 +25,7 @@ export function RescheduleForm({ space, current, opened }: RescheduleFormProps) 
     <ScheduleForm
       draft={form.draft}
       onChange={change}
+      latest={latestSchedule}
       field={field}
       busy={busy}
       locked={gone}

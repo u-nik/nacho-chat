@@ -40,7 +40,7 @@ Die Schritte stehen unter [Benachrichtigungen](../account/notifications.md#es-ko
 
 ### Ich bekomme zu viele Benachrichtigungen
 
-Stell lebhafte Channels über die Glocke auf **Nur Erwähnungen** oder stumm: [Eine Unterhaltung ändern](../account/notifications.md#eine-unterhaltung-ändern).
+Stell lebhafte Channels über die Glocke auf **Nur Erwähnungen** oder stumm: [Eine Unterhaltung ändern](../account/notifications.md#eine-unterhaltung-ändern). Für ruhige Abende und Wochenenden [leg deine Arbeitszeit fest](../account/notifications.md#deine-arbeitszeit-festlegen); für eine Stunde ohne Störung [pausiere deine Benachrichtigungen](../account/notifications.md#benachrichtigungen-pausieren).
 
 ## Channels und Personen
 

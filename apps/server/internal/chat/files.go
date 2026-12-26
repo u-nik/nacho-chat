@@ -60,7 +60,14 @@ const (
 	fileUploading = "uploading"
 	fileScanning  = "scanning"
 	fileReleased  = "released"
+	fileBlocked   = "blocked"
 )
+
+// previewable reports whether a released file is an image that gets a thumbnail: decoders are an attack surface, too, and
+// one the scanner could not look into gets none.
+func previewable(file dbgen.File) bool {
+	return !file.Unscanned && imaging.Inline(file.MediaType) && file.Size <= maxPreviewSource
+}
 
 // Downloadable reports whether a file of this status has content to fetch: only once it is released, after
 // the scan (docs/specification.md 5.10). The space export follows the same rule.
@@ -365,6 +372,16 @@ func visibleFile(ctx context.Context, scope *tenant.Scope, fileID uuid.UUID) (db
 		}
 		return file, err
 	}
+	if file.OriginalID != nil {
+		// A forwarded file goes with the message it was copied from, at once and not only when the job comes by.
+		gone, err := scope.Queries.ForwardGone(ctx, dbgen.ForwardGoneParams{SpaceID: scope.Space.ID, MessageID: *file.MessageID})
+		if err != nil && !isNoRows(err) {
+			return file, fmt.Errorf("look for the original of forwarded file: %w", err)
+		}
+		if gone {
+			return file, apierror.NotFound()
+		}
+	}
 	return file, nil
 }
 
@@ -521,6 +538,14 @@ func (s *Service) removeAttached(ctx context.Context, scope *tenant.Scope, file 
 	}
 	if conversation.ArchivedAt != nil {
 		return apierror.ConversationArchived()
+	}
+	// What a message forwards stays as it was: it goes with the message or with the original (3.32).
+	carried, err := forwardOf(ctx, scope, messageID)
+	if err != nil {
+		return err
+	}
+	if carried != nil {
+		return apierror.Forbidden()
 	}
 	removed, err := scope.Queries.MarkAttachedFileDeleted(ctx, dbgen.MarkAttachedFileDeletedParams{
 		SpaceID: spaceID, ID: file.ID, MessageID: &messageID,

@@ -31,7 +31,7 @@ They do not see other channels, the list of channels, groups, invitations or set
 | Allowed | Not allowed |
 | --- | --- |
 | write, react, reply in threads | join channels or create them |
-| send files, search, pin, schedule messages | invite or add others |
+| send files, search, pin, add links, schedule messages | invite or add others |
 | start and join calls | mention groups |
 | write direct messages to people they see | use commands and workflows of the space |
 | use the built-in slash commands | see the audit log or settings |

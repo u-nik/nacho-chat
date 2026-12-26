@@ -21,6 +21,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
+	"github.com/u-nik/nacho-chat/apps/server/internal/wallclock"
 )
 
 // Workflows that start at a time somebody chose (docs/specification.md 3.25, 5.9): once, every day, on certain
@@ -58,21 +59,8 @@ const (
 	giveUpRetry   = 5 * time.Minute
 )
 
-// timeOfDay is how a schedule spells its time: HH:MM, 24 hours. dateOfOnce is the day of a schedule that runs once.
-var (
-	timeOfDay  = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-	dateOfOnce = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
-)
-
-// weekdays are the days of a week in the order a schedule keeps them, Monday first; weekdayOf is what the standard
-// library calls each.
-var (
-	weekdays  = []openapi.Weekday{openapi.Monday, openapi.Tuesday, openapi.Wednesday, openapi.Thursday, openapi.Friday, openapi.Saturday, openapi.Sunday}
-	weekdayOf = map[openapi.Weekday]time.Weekday{
-		openapi.Monday: time.Monday, openapi.Tuesday: time.Tuesday, openapi.Wednesday: time.Wednesday,
-		openapi.Thursday: time.Thursday, openapi.Friday: time.Friday, openapi.Saturday: time.Saturday, openapi.Sunday: time.Sunday,
-	}
-)
+// dateOfOnce is how a schedule spells the day it runs once.
+var dateOfOnce = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
 // schedule is the trigger schedule as the engine reads it. A draft may leave out what its repetition takes.
 type schedule struct {
@@ -129,7 +117,7 @@ func readSchedule(fields *validate.Fields, given openapi.WorkflowTriggerSchedule
 	switch {
 	case found.clock == "" && complete:
 		fields.Add("trigger.time", apierror.FieldRequired)
-	case found.clock != "" && !timeOfDay.MatchString(found.clock):
+	case found.clock != "" && !wallclock.Reads(found.clock):
 		fields.Add("trigger.time", apierror.FieldInvalid)
 	}
 	// Each repetition takes the one field that belongs to it: another one is refused if it is there at all, and its
@@ -158,7 +146,7 @@ func readSchedule(fields *validate.Fields, given openapi.WorkflowTriggerSchedule
 		days = *given.Weekdays
 	}
 	if takes("weekdays", found.repeat == repeatWeekly, given.Weekdays != nil, len(days) > 0) {
-		if len(days) > len(weekdays) {
+		if len(days) > len(wallclock.Weekdays) {
 			fields.Add("trigger.weekdays", apierror.FieldTooLong)
 		}
 		for i, day := range days {
@@ -166,7 +154,7 @@ func readSchedule(fields *validate.Fields, given openapi.WorkflowTriggerSchedule
 				fields.Add("trigger.weekdays["+strconv.Itoa(i)+"]", apierror.FieldInvalid)
 			}
 		}
-		for _, day := range weekdays {
+		for _, day := range wallclock.Weekdays {
 			if slices.Contains(days, day) {
 				found.days = append(found.days, day)
 			}
@@ -193,7 +181,7 @@ func dayOfAMonth(day int) bool {
 func storedSchedule(given openapi.WorkflowTriggerSchedule) (found schedule, ok bool) {
 	found, ok = schedule{repeat: string(given.Repeat), clock: given.Time, dayOfMonth: given.DayOfMonth}, given.Repeat.Valid()
 	if found.clock != "" {
-		_, _, reads := clockOf(found.clock)
+		_, _, reads := wallclock.Clock(found.clock)
 		ok = ok && reads
 	}
 	if given.Date != nil && *given.Date != "" {
@@ -215,7 +203,7 @@ func storedSchedule(given openapi.WorkflowTriggerSchedule) (found schedule, ok b
 // takes, and a time after lastPlannableYear. A time that the clocks skip on a day comes due at the first minute after the gap, one they pass twice the
 // first time only, and day 29, 30 or 31 on the last day of a month without it.
 func (s schedule) next(zone *time.Location, after time.Time) (time.Time, bool) {
-	hour, minute, ok := clockOf(s.clock)
+	hour, minute, ok := wallclock.Clock(s.clock)
 	if !ok {
 		return time.Time{}, false
 	}
@@ -224,7 +212,7 @@ func (s schedule) next(zone *time.Location, after time.Time) (time.Time, bool) {
 		if err != nil {
 			return time.Time{}, false
 		}
-		at := wallTime(day.Year(), day.Month(), day.Day(), hour, minute, zone)
+		at := wallclock.At(day.Year(), day.Month(), day.Day(), hour, minute, zone)
 		return at, at.After(after) && plannable(at)
 	}
 	// From the day before the moment's own: a time a day before may still lie ahead of it across a change of the
@@ -235,7 +223,7 @@ func (s schedule) next(zone *time.Location, after time.Time) (time.Time, bool) {
 		if !s.on(day) {
 			continue
 		}
-		if at := wallTime(day.Year(), day.Month(), day.Day(), hour, minute, zone); at.After(after) {
+		if at := wallclock.At(day.Year(), day.Month(), day.Day(), hour, minute, zone); at.After(after) {
 			return at, plannable(at)
 		}
 	}
@@ -253,7 +241,7 @@ func (s schedule) on(day time.Time) bool {
 	case repeatDaily:
 		return true
 	case repeatWeekly:
-		return slices.ContainsFunc(s.days, func(one openapi.Weekday) bool { return weekdayOf[one] == day.Weekday() })
+		return slices.ContainsFunc(s.days, func(one openapi.Weekday) bool { return wallclock.Weekday(one) == day.Weekday() })
 	case repeatMonthly:
 		if s.dayOfMonth == nil {
 			return false
@@ -266,52 +254,6 @@ func (s schedule) on(day time.Time) bool {
 		return day.Day() == wanted
 	}
 	return false
-}
-
-// clockOf reads HH:MM.
-func clockOf(clock string) (hour, minute int, ok bool) {
-	if !timeOfDay.MatchString(clock) {
-		return 0, 0, false
-	}
-	hour, _ = strconv.Atoi(clock[:2])
-	minute, _ = strconv.Atoi(clock[3:])
-	return hour, minute, true
-}
-
-// wallTime returns the first moment at which the clocks of a zone show a day and a time. If they skip it, because
-// they go forward, it returns the first moment after the gap; if they show it twice, because they go back, the first
-// of the two. time.Date promises neither: it picks one of the two offsets around a change of the clocks.
-func wallTime(year int, month time.Month, day, hour, minute int, zone *time.Location) time.Time {
-	// The day and the time as if the zone were UTC: subtracting an offset of the zone makes a moment of it.
-	naive := time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
-	shows := func(at time.Time) bool {
-		local := at.In(zone)
-		return local.Year() == year && local.Month() == month && local.Day() == day && local.Hour() == hour && local.Minute() == minute
-	}
-	// The offsets in force two days before and two days after: one change of the clocks at most lies between.
-	var offsets []int
-	for _, probe := range []time.Time{naive.Add(-48 * time.Hour), naive.Add(48 * time.Hour)} {
-		_, offset := probe.In(zone).Zone()
-		offsets = append(offsets, offset)
-	}
-	var found time.Time
-	for _, offset := range offsets {
-		at := naive.Add(-time.Duration(offset) * time.Second)
-		if shows(at) && (found.IsZero() || at.Before(found)) {
-			found = at
-		}
-	}
-	if !found.IsZero() {
-		return found
-	}
-	// In the gap: with the offset before it, the moment lies after the change, whose start is the first moment the
-	// clocks show again, the end of the gap.
-	after := naive.Add(-time.Duration(offsets[0]) * time.Second).In(zone)
-	start, _ := after.ZoneBounds()
-	if start.IsZero() {
-		return after
-	}
-	return start
 }
 
 // ScheduleArgs is the time a schedule of a workflow comes due. The job is enqueued for that time in the transaction

@@ -4,8 +4,10 @@ import { ERROR_TOAST_MS } from "@/constants/app";
 import { describeError, type ErrorTexts, isRetryable } from "@/lib/api/errors";
 import { messagesFor } from "@/messages";
 import { accountQueries } from "./account";
+import { reloadActivitySoon } from "./activity";
 import { conversationKeys } from "./conversations";
 import { watchMuting } from "./muting";
+import { spaceOfKey } from "./sync";
 import { unreadQueries } from "./unread";
 
 declare module "@tanstack/react-query" {
@@ -56,4 +58,10 @@ export const queryClient: QueryClient = new QueryClient({
   },
 });
 
-watchMuting(queryClient, conversationKeys.lists(), unreadQueries.counts().queryKey);
+// The activity shows nothing from a muted conversation.
+watchMuting(queryClient, conversationKeys.lists(), unreadQueries.counts().queryKey, (list) => {
+  const spaceId = spaceOfKey(list);
+  if (spaceId !== null) {
+    reloadActivitySoon(queryClient, spaceId, { mentions: true });
+  }
+});

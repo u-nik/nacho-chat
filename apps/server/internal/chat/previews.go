@@ -87,10 +87,11 @@ func (LinkPreviewArgs) InsertOpts() river.InsertOpts {
 // removed ones included, at the place of its link now; what the text no longer has goes; a new link waits
 // for worker, as long as the installation and the Space let it and the message came through no connected application:
 // a preview calls the address, and a text that a model wrote could carry off what it read in one
-// (docs/specification.md 3.30). fresh says that the message is new and has none yet. The caller holds the lock of the
+// (docs/specification.md 3.30). carried is what the message says of another one it forwards, whose links come behind its
+// own; the same holds for that one. fresh says that the message is new and has none yet. The caller holds the lock of the
 // message.
-func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message dbgen.Message, fresh bool) error {
-	links := linkpreview.Links(message.Body, s.public.Owns, MaxPreviewsPerMessage)
+func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message dbgen.Message, carried carriedText, fresh bool) error {
+	links, own := s.linksOf(message.Body, carried.body)
 	if fresh && len(links) == 0 {
 		return nil
 	}
@@ -102,9 +103,10 @@ func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message
 			return fmt.Errorf("take previews: %w", err)
 		}
 	}
-	fetches := s.previews && scope.Space.LinkPreviews && message.Via == nil
+	allowed := s.previews && scope.Space.LinkPreviews && message.Via == nil
 	waiting := false
 	for position, link := range links {
+		fetches := allowed && (position < own || carried.via == nil)
 		row := dbgen.InsertPreviewParams{SpaceID: message.SpaceID, MessageID: message.ID, Position: int16(position), Url: link, State: statePending}
 		found := false
 		for i, preview := range kept {
@@ -157,12 +159,19 @@ func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message
 }
 
 // linkPreviewsOf returns the previews of the given messages that have something to show.
-func linkPreviewsOf(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message) (map[uuid.UUID][]openapi.LinkPreview, error) {
+// forwards is what they forward: the previews of a text that is gone with its original go with it, before a job has
+// removed them (clearCopies).
+func (s *Service) linkPreviewsOf(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message, forwards map[uuid.UUID]dbgen.ListForwardsRow) (map[uuid.UUID][]openapi.LinkPreview, error) {
 	ids := make([]uuid.UUID, len(messages))
 	conversations := make(map[uuid.UUID]uuid.UUID, len(messages))
+	shown := make(map[uuid.UUID]int, len(messages))
 	for i, message := range messages {
 		ids[i] = message.ID
 		conversations[message.ID] = message.ConversationID
+		shown[message.ID] = MaxPreviewsPerMessage
+		if forwards[message.ID].Gone {
+			_, shown[message.ID] = s.linksOf(message.Body, "")
+		}
 	}
 	rows, err := scope.Queries.ListShownPreviews(ctx, dbgen.ListShownPreviewsParams{SpaceID: scope.Space.ID, MessageIds: ids})
 	if err != nil {
@@ -170,6 +179,9 @@ func linkPreviewsOf(ctx context.Context, scope *tenant.Scope, messages []dbgen.M
 	}
 	found := map[uuid.UUID][]openapi.LinkPreview{}
 	for _, row := range rows {
+		if int(row.Position) >= shown[row.MessageID] {
+			continue
+		}
 		found[row.MessageID] = append(found[row.MessageID], previewView(scope.Space.ID, conversations[row.MessageID], row))
 	}
 	return found, nil
@@ -294,6 +306,15 @@ func (s *Service) LinkPreviewImage(ctx context.Context, who tenant.Principal, sp
 		}
 		if err != nil {
 			return fmt.Errorf("load preview: %w", err)
+		}
+		if _, own := s.linksOf(message.Body, ""); position >= own {
+			gone, err := scope.Queries.ForwardGone(ctx, dbgen.ForwardGoneParams{SpaceID: spaceID, MessageID: messageID})
+			if err != nil && !isNoRows(err) {
+				return fmt.Errorf("look for the original: %w", err)
+			}
+			if gone {
+				return apierror.NotFound()
+			}
 		}
 		// The picture was made by this server: its type is known and harmless.
 		as := storage.Download{Name: "preview", ContentType: previewType(*preview.ImageKey), Inline: true}

@@ -429,6 +429,115 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 	return items, nil
 }
 
+const listFilesOfConversation = `-- name: ListFilesOfConversation :many
+select f.space_id, f.id, f.conversation_id, f.uploader_id, f.name, f.size, f.media_type, f.object_key, f.status, f.unscanned, f.width, f.height, f.thumbnail_key, f.thumbnail_width, f.thumbnail_height, f.message_id, f.position, f.deleted_at, f.created_at, f.scheduled_message_id, f.original_id, f.arrived, f.thumbnail_size, m.author_id, m.thread_root_id, m.created_at as sent_at
+from files f
+join messages m on m.space_id = f.space_id and m.id = f.message_id
+where f.space_id = $1
+  and f.conversation_id = $2
+  and f.message_id is not null
+  and f.status = 'released'
+  and f.deleted_at is null
+  and m.deleted_at is null
+  and (f.original_id is null or not exists (
+      select 1 from message_forwards g
+      where g.space_id = f.space_id and g.message_id = f.message_id
+        and (g.cleared_at is not null
+             or (g.original_id is not null and not exists (
+                 select 1 from messages o
+                 join conversations c on c.space_id = o.space_id and c.id = o.conversation_id and c.deleted_at is null
+                 left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
+                 where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null
+                   and (g.author_id is not null or b.cleared_at is null))))))
+  and f.message_id <= $3::uuid
+  and (f.message_id < $3::uuid or f.position > $4::integer)
+  and ($5::boolean is null or (f.media_type like 'image/%') = $5::boolean)
+  and ($6::text = ''
+       or position(lower(normalize($6::text, NFC) collate "pg_c_utf8")
+                   in lower(normalize(f.name, NFC) collate "pg_c_utf8")) > 0)
+order by f.message_id desc, f.position
+limit $7
+`
+
+type ListFilesOfConversationParams struct {
+	SpaceID        uuid.UUID
+	ConversationID *uuid.UUID
+	BeforeMessage  uuid.UUID
+	AfterPosition  int32
+	Images         *bool
+	Search         string
+	MaxRows        int32
+}
+
+type ListFilesOfConversationRow struct {
+	File         File
+	AuthorID     uuid.UUID
+	ThreadRootID *uuid.UUID
+	SentAt       time.Time
+}
+
+// One page of the files on the messages and replies of a conversation, the newest message first and the files of one
+// message in the order they were attached: files_conversation_sent_idx has them so. Only cleared files that nobody
+// deleted. before_message and after_position are the last entry of the previous page. images picks images, by what the
+// server recognized at the start of the file, or everything else. search is a part of the name, without regard to case
+// and to how an accented letter is put together: macOS hands over names with the accent as a character of its own.
+// A file that a forwarded message brought goes with the message it was copied from, at once and not only when the job
+// comes by (ForwardGone; specification 3.32).
+func (q *Queries) ListFilesOfConversation(ctx context.Context, arg ListFilesOfConversationParams) ([]ListFilesOfConversationRow, error) {
+	rows, err := q.db.Query(ctx, listFilesOfConversation,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.BeforeMessage,
+		arg.AfterPosition,
+		arg.Images,
+		arg.Search,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFilesOfConversationRow
+	for rows.Next() {
+		var i ListFilesOfConversationRow
+		if err := rows.Scan(
+			&i.File.SpaceID,
+			&i.File.ID,
+			&i.File.ConversationID,
+			&i.File.UploaderID,
+			&i.File.Name,
+			&i.File.Size,
+			&i.File.MediaType,
+			&i.File.ObjectKey,
+			&i.File.Status,
+			&i.File.Unscanned,
+			&i.File.Width,
+			&i.File.Height,
+			&i.File.ThumbnailKey,
+			&i.File.ThumbnailWidth,
+			&i.File.ThumbnailHeight,
+			&i.File.MessageID,
+			&i.File.Position,
+			&i.File.DeletedAt,
+			&i.File.CreatedAt,
+			&i.File.ScheduledMessageID,
+			&i.File.OriginalID,
+			&i.File.Arrived,
+			&i.File.ThumbnailSize,
+			&i.AuthorID,
+			&i.ThreadRootID,
+			&i.SentAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesToRemove = `-- name: ListFilesToRemove :many
 select id, object_key, media_type, thumbnail_key
 from files
@@ -545,6 +654,7 @@ set status     = 'scanning',
 where space_id = $2
   and id = $3
   and status = 'uploading'
+  and original_id is null
   and created_at > $4
   and deleted_at is null
 returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
@@ -558,7 +668,8 @@ type MarkFileUploadedParams struct {
 }
 
 // The upload is confirmed: the file waits for its scan. A registration that no longer counts toward the quota
-// (SumFileSizes) has lapsed and can no longer be confirmed.
+// (SumFileSizes) has lapsed and can no longer be confirmed. The content of a file that a forwarded message brought is on
+// its way without anybody's doing (specification 3.32).
 func (q *Queries) MarkFileUploaded(ctx context.Context, arg MarkFileUploadedParams) (File, error) {
 	row := q.db.QueryRow(ctx, markFileUploaded,
 		arg.MediaType,
@@ -623,29 +734,6 @@ func (q *Queries) MarkFilesOfConversationDeleted(ctx context.Context, arg MarkFi
 	return err
 }
 
-const markFilesOfMessageDeleted = `-- name: MarkFilesOfMessageDeleted :exec
-update files d
-set deleted_at = now()
-where d.space_id = $1
-  and d.id in (select l.id
-               from files l
-               where l.space_id = $1
-                 and l.message_id = $2
-                 and l.deleted_at is null
-               order by l.id
-               for no key update)
-`
-
-type MarkFilesOfMessageDeletedParams struct {
-	SpaceID   uuid.UUID
-	MessageID *uuid.UUID
-}
-
-func (q *Queries) MarkFilesOfMessageDeleted(ctx context.Context, arg MarkFilesOfMessageDeletedParams) error {
-	_, err := q.db.Exec(ctx, markFilesOfMessageDeleted, arg.SpaceID, arg.MessageID)
-	return err
-}
-
 const markFilesOfMessagesDeleted = `-- name: MarkFilesOfMessagesDeleted :exec
 update files d
 set deleted_at = now()
@@ -664,7 +752,7 @@ type MarkFilesOfMessagesDeletedParams struct {
 	MessageIds []uuid.UUID
 }
 
-// The files of messages that are about to go for good with their channel or their Space.
+// The files of deleted messages, and of messages that are about to go for good with their channel or their Space.
 func (q *Queries) MarkFilesOfMessagesDeleted(ctx context.Context, arg MarkFilesOfMessagesDeletedParams) error {
 	_, err := q.db.Exec(ctx, markFilesOfMessagesDeleted, arg.SpaceID, arg.MessageIds)
 	return err
@@ -700,6 +788,7 @@ from files
 where space_id = $1
   and uploader_id = $2
   and created_at > $3
+  and original_id is null
 order by created_at desc
 offset $4 limit 1
 `
@@ -712,8 +801,9 @@ type NthNewestUploadSinceParams struct {
 }
 
 // When the member registered its n-th newest file since since (skip = n - 1), including withdrawn and blocked
-// ones: otherwise the hourly limit would open up again with every withdrawal. If it has registered fewer since
-// then, there is no row. The index files_uploader_idx already returns the files in this order.
+// ones: otherwise the hourly limit would open up again with every withdrawal. The files of a message they forwarded
+// are no registrations. If it has registered fewer since then, there is no row. The index files_uploader_idx already
+// returns the files in this order.
 func (q *Queries) NthNewestUploadSince(ctx context.Context, arg NthNewestUploadSinceParams) (time.Time, error) {
 	row := q.db.QueryRow(ctx, nthNewestUploadSince,
 		arg.SpaceID,
@@ -922,7 +1012,8 @@ select coalesce(sum(f.size) filter (where f.in_use), 0)::bigint as used,
        coalesce(max(f.withdrawn_at) filter (where not f.in_use), to_timestamp(0))::timestamptz as last_withdrawn_at
 from (select size,
              coalesce(thumbnail_size, 0) as thumbnail_size,
-             deleted_at is null and (status <> 'uploading' or created_at > $1) as in_use,
+             deleted_at is null
+                 and (status <> 'uploading' or message_id is not null or created_at > $1) as in_use,
              coalesce(deleted_at, created_at + make_interval(secs => $2::float8)) as withdrawn_at
       from files
       where space_id = $3
@@ -944,9 +1035,10 @@ type SumFileSizesRow struct {
 }
 
 // What the files of the Space take up. used counts toward the quota: every file that is not deleted; one that is
-// registered but not uploaded for one hour, since its upload can still be running that long. kept is what lies in the
-// object storage besides: deleted files until the cleanup removes them, and registrations that lapsed or were
-// withdrawn, unless the cleanup has found that nothing arrived. occupied is all of it, with the thumbnails. The two
+// registered but not uploaded for one hour, since its upload can still be running that long, and one that a forwarded
+// message brought until its object is copied, however long that takes. kept is what lies in the object storage
+// besides: deleted files until the cleanup removes them, and registrations that lapsed or were withdrawn, unless the
+// cleanup has found that nothing arrived. occupied is all of it, with the thumbnails. The two
 // times say when the first and the last of what is kept was withdrawn, or will be if nobody has yet; without any, they
 // mean nothing.
 func (q *Queries) SumFileSizes(ctx context.Context, arg SumFileSizesParams) (SumFileSizesRow, error) {

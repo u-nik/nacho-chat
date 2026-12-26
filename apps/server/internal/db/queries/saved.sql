@@ -151,9 +151,9 @@ where d.space_id = @space_id
 returning d.*;
 
 -- name: GetReminderRecipient :one
--- Whom the reminder of an entry goes to and through which channels: nobody if the member is not active any more or
--- their account is being deleted.
-select a.id as account_id, a.notify_push, a.notify_email,
+-- Whom the reminder of an entry goes to, through which channels, and when they are quiet: nobody if the member is not
+-- active any more or their account is being deleted.
+select a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone,
        exists (select 1 from push_subscriptions p where p.account_id = a.id) as has_push
 from memberships m
 join accounts a on a.id = m.account_id
@@ -162,11 +162,27 @@ where m.space_id = @space_id
   and m.status = 'active'
   and a.deleted_at is null;
 
+-- name: ListDueReminders :many
+-- The entries of a member whose reminder is due and has not come, the oldest first: those that wait for the end of a
+-- quiet time of the account, and those whose job has ended without reminding, which only the queue can tell apart. The
+-- clock is the one by which the queue starts the job of an entry: one whose job has begun to wait is always among them.
+select sv.job_id::bigint as job_id, sqlc.embed(m)
+from saved_messages sv
+join messages m on m.space_id = sv.space_id and m.id = sv.message_id
+where sv.space_id = @space_id
+  and sv.member_id = @member_id
+  and sv.job_id is not null
+  and sv.remind_at <= now()
+order by sv.remind_at, sv.message_id;
+
 -- name: AddReminderNotification :one
 -- The reminder of a saved message, beside what the member was notified about when the message came: it stands whether or
 -- not they have read the message and muted the conversation. Nothing for whoever no longer belongs to the conversation.
-insert into notifications (space_id, member_id, message_id, conversation_id, kind, reminder, thread_root_id, seq, mail_pending)
-select cm.space_id, cm.member_id, @message_id, cm.conversation_id, 'reminder', true, sqlc.narg('thread_root_id'), @seq, @mail_pending
+-- quiet_ended is when the last quiet time of the account ended: the reminder comes after it even where the clocks of the
+-- pods differ a little, because clients leave out what came before (public/sw.js).
+insert into notifications (space_id, member_id, message_id, conversation_id, kind, reminder, thread_root_id, seq, mail_pending, created_at)
+select cm.space_id, cm.member_id, @message_id, cm.conversation_id, 'reminder', true, sqlc.narg('thread_root_id'), @seq, @mail_pending,
+       greatest(now(), sqlc.narg('quiet_ended')::timestamptz + interval '1 millisecond')
 from conversation_members cm
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id

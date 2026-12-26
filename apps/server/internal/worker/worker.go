@@ -198,6 +198,9 @@ const (
 	// buttonWorkers is how many jobs of buttons on messages a pod works at once (chat.QueueButtons): each is a short
 	// transaction.
 	buttonWorkers = 4
+	// forwardWorkers is how many jobs of forwarded messages a pod works at once (chat.QueueForwards): each copies files
+	// within the object store, or clears copies of a deleted message in short transactions.
+	forwardWorkers = 4
 	// webhookWorkers is how many calls of event subscriptions a pod makes at once (spaces.QueueWebhooks): each
 	// waits at most five seconds for an address outside, and holds little memory. webhookWorkersPerSpace is how many of
 	// them may be calls of one space: one whose addresses never answer leaves the others the rest.
@@ -229,6 +232,7 @@ func queues() map[string]river.QueueConfig {
 		workflows.QueueRuns:     {MaxWorkers: workflowWorkers},
 		workflows.QueueTriggers: {MaxWorkers: triggerWorkers},
 		chat.QueueButtons:       {MaxWorkers: buttonWorkers},
+		chat.QueueForwards:      {MaxWorkers: forwardWorkers},
 		workflows.QueueRequests: {MaxWorkers: requestWorkers},
 		spaces.QueueWebhooks:    {MaxWorkers: webhookWorkers},
 		chat.QueueCalls:         {MaxWorkers: callWorkers},
@@ -241,8 +245,8 @@ func queues() map[string]river.QueueConfig {
 // database for a few short transactions. The jobs of every other queue work in the database all along.
 func waitingOutside() []string {
 	return []string{
-		chat.QueueImages, chat.QueueScans, chat.QueueDigests, push.Queue, chat.QueuePreviews, workflows.QueueRequests,
-		spaces.QueueWebhooks, chat.QueueCalls, auth.QueueSignIn,
+		chat.QueueImages, chat.QueueScans, chat.QueueDigests, push.Queue, chat.QueuePreviews, chat.QueueForwards,
+		workflows.QueueRequests, spaces.QueueWebhooks, chat.QueueCalls, auth.QueueSignIn,
 	}
 }
 
@@ -305,6 +309,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*Client, error) {
 		periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
 		periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
 		periodic(chat.ReactionKeysInterval, chat.ReactionKeysArgs{}),
+		periodic(chat.ForwardsSweepInterval, chat.ForwardsSweepArgs{}),
 		periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
 		periodic(web.AssetCleanupInterval, web.AssetCleanupArgs{}),
 		periodic(workflows.RunCleanupInterval, workflows.RunCleanupArgs{}),
@@ -475,6 +480,16 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 		return nil, err
 	}
 	if err := add(set, chat.NewActionsCloseWorker(chatService)); err != nil {
+		return nil, err
+	}
+	// Forwarded messages (docs/specification.md 3.32): their files are copied, and they go with their originals.
+	if err := add(set, chat.NewForwardFilesWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := add(set, chat.NewForwardsClearWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := add(set, chat.NewForwardsSweepWorker(chatService)); err != nil {
 		return nil, err
 	}
 	notify := chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())

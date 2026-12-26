@@ -12,7 +12,7 @@ Every conversation can hold a call: with sound, camera and shared screen, direct
 1. Open the conversation and click the phone in its header (**Start a call**). While a call is running, the button says **Join the call**.
 2. Allow the browser to use your microphone.
 
-You join with the microphone on and the camera off. In a direct message, the others see that you are calling, with a button to join, or get a notification; in a channel, only those who want to be notified about every message there. The history shows an entry with the people in the call, from which everybody can join.
+You join with the microphone on and the camera off. In a direct message, the others see that you are calling, with a button to join, or get a notification; in a channel, only those who want to be notified about every message there. Nothing rings for somebody who has [paused their notifications](../account/notifications.md#pause-notifications) or is outside their working hours; a pause sign next to their status says so before you call. The history shows an entry with the people in the call, from which everybody can join.
 
 ## During the call
 

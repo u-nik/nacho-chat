@@ -33,8 +33,8 @@ func listen(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.
 	}
 }
 
-// notifies works out whom a message concerns, as worker does, pageSize members at a time.
-func notifies(t *testing.T, d *apptest.Domain, space openapi.Space, message openapi.Message, pageSize int32) {
+// notifiesInPages is notifies with pageSize members at a time.
+func notifiesInPages(t *testing.T, d *apptest.Domain, space openapi.Space, message openapi.Message, pageSize int32) {
 	t.Helper()
 	job := &river.Job[chat.NotifyArgs]{Args: chat.NotifyArgs{SpaceID: space.Id, MessageID: message.Id}}
 	if err := chat.NewNotifyWorker(d.Chat, d.Presence, true).WithPageSize(pageSize).Work(t.Context(), job); err != nil {
@@ -46,7 +46,7 @@ func notifies(t *testing.T, d *apptest.Domain, space openapi.Space, message open
 func says(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, conversation uuid.UUID, text string) openapi.Message {
 	t.Helper()
 	said := d.Say(t, who, space, conversation, text)
-	notifies(t, d, space, said, 100)
+	notifies(t, d, space, said)
 	return said
 }
 
@@ -58,7 +58,7 @@ func replies(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi
 	if err != nil {
 		t.Fatalf("%s replies: %v", who.Name, err)
 	}
-	notifies(t, d, space, reply, 100)
+	notifies(t, d, space, reply)
 	return reply
 }
 
@@ -67,13 +67,6 @@ func edits(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.S
 	t.Helper()
 	if _, err := d.Chat.UpdateMessage(t.Context(), who.Principal(), space.Id, message.ConversationId, message.Id, openapi.MessageUpdate{Body: text}); err != nil {
 		t.Fatalf("%s edits: %v", who.Name, err)
-	}
-}
-
-func levels(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, conversation uuid.UUID, level openapi.NotificationLevel) {
-	t.Helper()
-	if _, err := d.Chat.SetNotificationLevel(t.Context(), who.Principal(), space.Id, conversation, openapi.NotificationLevelUpdate{Level: level}); err != nil {
-		t.Fatalf("%s chooses %s: %v", who.Name, level, err)
 	}
 }
 
@@ -146,7 +139,7 @@ func TestAWordNotifiesWhoListensForIt(t *testing.T) {
 	// Each message notifies once, for the first reason there is.
 	named := says(t, d, ada, acme, general.Id, mention(bobMember)+" an invoice")
 	everyone := says(t, d, ada, acme, general.Id, "<@channel> an invoice")
-	levels(t, d, bob, acme, general.Id, openapi.All)
+	setLevel(t, d, bob, acme, general.Id, openapi.All)
 	loud := says(t, d, ada, acme, general.Id, "one more invoice")
 	plain := says(t, d, ada, acme, general.Id, "nothing special")
 	want := reasons{
@@ -185,16 +178,16 @@ func TestAWordObeysTheLevelOfTheConversation(t *testing.T) {
 	}
 	listen(t, d, bob, acme, "invoice")
 
-	levels(t, d, bob, acme, general.Id, openapi.Muted)
+	setLevel(t, d, bob, acme, general.Id, openapi.Muted)
 	says(t, d, ada, acme, general.Id, "an invoice")
 	hears(t, d, "muted", bob, reasons{})
-	levels(t, d, bob, acme, general.Id, openapi.Mentions)
+	setLevel(t, d, bob, acme, general.Id, openapi.Mentions)
 	heard := says(t, d, ada, acme, general.Id, "an invoice")
 	hears(t, d, "mentions only", bob, reasons{heard.Id: openapi.NotificationKindKeyword})
 
 	// A direct message stays one, as long as bob hears everything there.
 	private := says(t, d, ada, acme, direct.Id, "an invoice")
-	levels(t, d, bob, acme, direct.Id, openapi.Mentions)
+	setLevel(t, d, bob, acme, direct.Id, openapi.Mentions)
 	turnedDown := says(t, d, ada, acme, direct.Id, "another invoice")
 	says(t, d, ada, acme, direct.Id, "never mind")
 	hears(t, d, "in a direct message", bob, reasons{
@@ -256,7 +249,7 @@ func TestAnEditTakesBackWhatOnlyAWordGave(t *testing.T) {
 	general := d.MainChannel(t, ada, acme)
 	listen(t, d, bob, acme, "invoice", "budget")
 	listen(t, d, cy, acme, "invoice")
-	levels(t, d, cy, acme, general.Id, openapi.All)
+	setLevel(t, d, cy, acme, general.Id, openapi.All)
 
 	said := says(t, d, ada, acme, general.Id, "an invoice")
 	edits(t, d, ada, acme, said, "the invoice, corrected")
@@ -274,7 +267,7 @@ func TestAnEditTakesBackWhatOnlyAWordGave(t *testing.T) {
 
 	// A word that an edit adds notifies nobody.
 	edits(t, d, ada, acme, said, "an invoice after all")
-	notifies(t, d, acme, d.Say(t, ada, acme, general.Id, "unrelated"), 100)
+	notifies(t, d, acme, d.Say(t, ada, acme, general.Id, "unrelated"))
 	hears(t, d, "an edit that adds a word", bob, reasons{})
 	read(t, d, cy, acme, general.Id, d.Conversation(t, ada, acme, general.Id).LastSeq)
 
@@ -429,7 +422,7 @@ func TestWordsAndOtherReasonsShareThePages(t *testing.T) {
 		people[i] = d.Person(t, fmt.Sprintf("reader%02d", i))
 		d.Join(t, ada, acme, people[i])
 		if i%2 == 0 {
-			levels(t, d, people[i], acme, general.Id, openapi.All)
+			setLevel(t, d, people[i], acme, general.Id, openapi.All)
 		}
 		if i%3 == 0 {
 			listen(t, d, people[i], acme, "invoice")
@@ -437,7 +430,7 @@ func TestWordsAndOtherReasonsShareThePages(t *testing.T) {
 	}
 	for _, size := range []int32{1, 2, 3, 100} {
 		said := d.Say(t, ada, acme, general.Id, fmt.Sprintf("an invoice in pages of %d", size))
-		notifies(t, d, acme, said, size)
+		notifiesInPages(t, d, acme, said, size)
 		for i, who := range people {
 			want := openapi.NotificationKind("")
 			switch {
@@ -495,7 +488,7 @@ func TestTheJobKeepsItsTimeWithManyKeywords(t *testing.T) {
 	} {
 		said := d.Say(t, ada, acme, general.Id, tc.text)
 		start := time.Now()
-		notifies(t, d, acme, said, 500)
+		notifies(t, d, acme, said)
 		took := time.Since(start)
 		t.Logf("%s: %v", tc.name, took)
 		if n := d.Count(t, "select count(*) from notifications where message_id = $1", said.Id); n != tc.concerns {
@@ -518,4 +511,62 @@ func TestTheJobKeepsItsTimeWithManyKeywords(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A message that forwards another says what its comment says: the original has notified where it was written
+// (docs/specification.md 3.14, 3.32).
+func TestAWordInWhatIsForwardedNotifiesNobody(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	d.Join(t, ada, acme, bob)
+	general, own := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "finance")
+	listen(t, d, bob, acme, "invoice")
+
+	original := says(t, d, ada, acme, own.Id, "the invoice")
+	bare := forward(t, d, ada, acme, general.Id, original.Id, "")
+	other := forward(t, d, ada, acme, general.Id, original.Id, "have a look")
+	commented := forward(t, d, ada, acme, general.Id, original.Id, "an invoice again")
+	notifies(t, d, acme, bare, other, commented)
+	hears(t, d, "forwarded messages", bob, reasons{commented.Id: openapi.NotificationKindKeyword})
+}
+
+// The activity lists a message with a keyword as such, whether or not it has been read, until an edit takes the word
+// out. The counter of mentions leaves it out.
+func TestTheActivityListsMessagesWithAKeyword(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob)
+	general := d.MainChannel(t, ada, acme)
+	listen(t, d, bob, acme, "invoice")
+
+	word := says(t, d, ada, acme, general.Id, "the invoice")
+	mention := says(t, d, ada, acme, general.Id, at(bobMember)+" the invoice")
+	reply := replies(t, d, ada, acme, general.Id, word.Id, "another invoice", false)
+	for i, message := range []openapi.Message{reply, mention, word} {
+		ages(t, d, message, time.Duration(i+1)*time.Minute)
+	}
+	named := "mention " + at(bobMember) + " the invoice"
+	wantActivity(t, "bob's activity", activityPages(t, d, bob, acme, activityQuery{}), "keyword another invoice *", named+" *", "keyword the invoice *")
+	only := activityQuery{kinds: []openapi.ActivityKind{openapi.ActivityKeyword}}
+	wantActivity(t, "messages with a keyword", activityPages(t, d, bob, acme, only), "keyword another invoice *", "keyword the invoice *")
+	every := activityQuery{kinds: []openapi.ActivityKind{openapi.ActivityDirect, openapi.ActivityMention, openapi.ActivityThread, openapi.ActivityMessage, openapi.ActivityReaction, openapi.ActivityKeyword}}
+	wantActivity(t, "all kinds by name", activityPages(t, d, bob, acme, every), "keyword another invoice *", named+" *", "keyword the invoice *")
+	if got := unreadMentions(t, d, bob, acme); got != 1 {
+		t.Errorf("bob's counter = %d, want the mention alone", got)
+	}
+
+	// Bob does not follow the thread: reading it settles the reply there, and the entry stays.
+	reads(t, d, bob, acme, mention)
+	wantActivity(t, "after reading the channel", activityPages(t, d, bob, acme, only), "keyword another invoice *", "keyword the invoice")
+	if _, err := d.Chat.SetThreadReadState(t.Context(), bob.Principal(), acme.Id, general.Id, word.Id, openapi.ReadStateUpdate{LastReadSeq: reply.Seq}); err != nil {
+		t.Fatal(err)
+	}
+	wantActivity(t, "after reading the thread", activityPages(t, d, bob, acme, only), "keyword another invoice", "keyword the invoice")
+	edits(t, d, ada, acme, reply, "another one")
+	edits(t, d, ada, acme, word, "the budget")
+	wantActivity(t, "after edits that take the word out", activityPages(t, d, bob, acme, activityQuery{}), named)
 }

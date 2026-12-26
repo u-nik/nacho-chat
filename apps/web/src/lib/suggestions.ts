@@ -29,8 +29,11 @@ export type Suggestion =
   | { kind: "emoji"; emoji: string; label: string }
   // An emoji of the Space (3.28), typed and inserted by its name between colons.
   | { kind: "customEmoji"; id: string; name: string; imageUrl: string }
-  // A command of the Space (3.10) names the bot it answers as; a built-in one none.
-  | { kind: "command"; name: string; usage: string; description: string; bot: string | null };
+  // A command of the Space (3.10) names the bot it answers as; a built-in one none. `choices`: it offers what goes behind
+  // its name.
+  | { kind: "command"; name: string; usage: string; description: string; bot: string | null; choices: boolean }
+  // One of them, typed and inserted by its value.
+  | { kind: "choice"; value: string; label: string };
 
 // What the list recognizes an entry by.
 export function suggestionKey(suggestion: Suggestion): string {
@@ -47,6 +50,8 @@ export function suggestionKey(suggestion: Suggestion): string {
       return `customEmoji:${suggestion.id}`;
     case "command":
       return `command:${suggestion.name}`;
+    case "choice":
+      return `choice:${suggestion.value}`;
   }
 }
 
@@ -207,7 +212,22 @@ export function commandSuggestions(commands: readonly Schemas["Command"][], quer
       usage: command.usage,
       description: command.description,
       bot: command.bot?.name ?? null,
+      choices: (command.choices ?? []).length > 0,
     }));
+}
+
+// What a command offers as its argument, as far as it starts with what was typed. What it means does not count: a time
+// of one's own, 9:00, must not turn into "until tomorrow, 9:00" on Enter.
+export function choiceSuggestions(
+  commands: readonly Pick<Schemas["Command"], "name" | "choices">[],
+  name: string | undefined,
+  query: string,
+): Suggestion[] {
+  const wanted = query.toLowerCase();
+  const choices = commands.find((command) => command.name.toLowerCase() === name)?.choices ?? [];
+  return choices
+    .filter(({ value }) => value.toLowerCase().startsWith(wanted))
+    .map(({ value, label }) => ({ kind: "choice", value, label }));
 }
 
 export interface SuggestionInsert {
@@ -239,6 +259,8 @@ export function insertOf(suggestion: Suggestion): SuggestionInsert {
       return { text: `:${suggestion.name}:`, pick: null };
     case "command":
       return { text: `/${suggestion.name}`, pick: null };
+    case "choice":
+      return { text: suggestion.value, pick: null };
   }
 }
 

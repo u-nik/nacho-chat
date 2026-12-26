@@ -480,12 +480,14 @@ export function decodedMentions(decoded: DecodedText): FieldMentions {
 
 // What is being typed at the caret and opens a suggestion list.
 export interface Trigger {
-  kind: "member" | "channel" | "emoji" | "command";
+  kind: "member" | "channel" | "emoji" | "command" | "choice";
   // The text after the character, which the list searches for.
   query: string;
   // Where the character is and where the caret is: the selection replaces what lies in between.
   start: number;
   end: number;
+  // With `choice`: the command whose arguments the list offers.
+  command?: string;
 }
 
 const TRIGGER_SIGNS: Record<string, Trigger["kind"]> = { "@": "member", "#": "channel", ":": "emoji" };
@@ -495,11 +497,27 @@ const EMOJI_QUERY_MIN = 2;
 
 // Reads backwards from the caret: `@`, `#` or `:` at the start of a word with what was typed after it; a `/` only as
 // the first character of the field, as long as no whitespace follows yet, and only where a command can go (`commands`).
+// Behind the name of a command, its first argument opens what the command offers for it (`choice`), if it is nothing of
+// the others.
 export function triggerAt(text: string, caret: number, commands = true): Trigger | null {
   const head = text.slice(0, caret);
-  if (commands && head.startsWith("/") && !head.startsWith("//") && !/\s/u.test(head)) {
+  const command = commands && head.startsWith("/") && !head.startsWith("//");
+  if (command && !/\s/u.test(head)) {
     return { kind: "command", query: head.slice(1), start: 0, end: caret };
   }
+  return signAt(head, caret) ?? (command ? argumentAt(head, caret) : null);
+}
+
+function argumentAt(head: string, caret: number): Trigger | null {
+  const found = /^\/(\S+) (\S*)$/u.exec(head);
+  if (found?.[1] === undefined || found[2] === undefined) {
+    return null;
+  }
+  const [, command, query] = found;
+  return { kind: "choice", command: command.toLowerCase(), query, start: caret - query.length, end: caret };
+}
+
+function signAt(head: string, caret: number): Trigger | null {
   for (let index = caret - 1; index >= 0 && caret - index <= QUERY_MAX + 1; index -= 1) {
     const char = head[index];
     if (char === undefined || char === "\n") {

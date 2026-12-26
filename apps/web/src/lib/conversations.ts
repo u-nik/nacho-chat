@@ -249,12 +249,14 @@ export function spaceCounts(
 }
 
 // What waits in all of the person's Spaces together, each counted as the Space rail counts it; `listed` is the sum of
-// the shown Space's list.
+// the shown Space's list, `inActivity` how many mentions its "Activity" counts. That has those in threads as well: one
+// through a group, in a thread the person does not follow, waits nowhere else.
 export function waitingAcross(
   spaces: readonly Pick<Space, "id" | "deletion">[],
   counts: UnreadCounts | undefined,
   shownId: string | null,
   listed: ListCounts | undefined,
+  inActivity = 0,
 ): Waiting[] {
   let unread = 0;
   let mentions = 0;
@@ -262,7 +264,7 @@ export function waitingAcross(
   for (const space of spaces) {
     const counted = spaceCounts(space, counts, space.id === shownId ? listed : undefined);
     unread += counted.unread;
-    mentions += counted.mentions;
+    mentions += space.id === shownId ? Math.max(counted.mentions, inActivity) : counted.mentions;
     threads += counted.threads;
   }
   return waitingIn(unread, threads, mentions);

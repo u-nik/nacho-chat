@@ -182,9 +182,11 @@ order by created_at, emoji
 limit 1;
 
 -- name: AddReaction :execrows
--- No row if the member already reacts with this key, under whichever spelling.
-insert into reactions (space_id, message_id, emoji, emoji_key, member_id)
-select @space_id, @message_id, @emoji, @emoji_key::text, @member_id
+-- No row if the member already reacts with this key, under whichever spelling. The row repeats the author of the message:
+-- ListActivity finds the reactions to somebody's messages by it.
+insert into reactions (space_id, message_id, emoji, emoji_key, member_id, message_author_id)
+select @space_id, @message_id, @emoji, @emoji_key::text, @member_id,
+       (select m.author_id from messages m where m.space_id = @space_id and m.id = @message_id)
 where not exists (
     select 1 from reactions
     where space_id = @space_id
@@ -258,14 +260,14 @@ limit @max_rows;
 select nacho_spaces_with_unkeyed_reactions(@max_rows);
 
 -- name: ListMessagesWithUnkeyedReactions :many
--- The next messages of a Space after @after that carry a reaction without a key, in the order of their ID. No
--- index holds them (migration 00018): the query walks the reactions of the Space, and @after keeps a run from
--- walking the same ones again.
+-- The next messages of a Space after @after that carry a reaction without a key, or one since @since without the author
+-- of its message, in the order of their ID. No index holds them (migration 00018): the query walks the reactions of the
+-- Space, and @after keeps a run from walking the same ones again.
 select distinct message_id
 from reactions
 where space_id = @space_id
   and message_id > @after
-  and emoji_key is null
+  and (emoji_key is null or (message_author_id is null and created_at > @since::timestamptz))
 order by message_id
 limit @max_rows;
 
@@ -321,6 +323,17 @@ where r.space_id = @space_id
   and r.message_id = first.message_id
   and coalesce(r.emoji_key, nacho_emoji_key(r.emoji)) = first.emoji_key
   and (r.emoji_key is null or r.emoji <> first.emoji);
+
+-- name: AttributeReactions :execrows
+-- Gives every reaction of the messages the author of its message, where it does not name one yet.
+update reactions r
+set message_author_id = m.author_id
+from messages m
+where r.space_id = @space_id
+  and r.message_id = any (@message_ids::uuid[])
+  and r.message_author_id is null
+  and m.space_id = r.space_id
+  and m.id = r.message_id;
 
 -- name: DeleteMentionsOfMessage :exec
 delete from mentions

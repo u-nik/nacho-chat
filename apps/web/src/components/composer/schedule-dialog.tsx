@@ -1,5 +1,6 @@
 import { FormDialog } from "@/components/form/form-dialog";
 import { ScheduleForm } from "@/components/scheduled/schedule-form";
+import { latestSchedule } from "@/lib/scheduling";
 import { useMessages } from "@/messages";
 import { type ComposerSchedule, useScheduleDialogForm } from "./use-schedule-dialog-form";
 import { useScheduleErrorTexts } from "./use-schedule-error-texts";
@@ -53,6 +54,7 @@ function ScheduleDialogForm({ schedule, inThread, onScheduled }: ScheduleDialogF
     <ScheduleForm
       draft={draft}
       onChange={change}
+      latest={latestSchedule}
       field={field}
       errorTexts={errorTexts}
       busy={schedule.running}

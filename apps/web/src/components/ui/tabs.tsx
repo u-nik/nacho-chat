@@ -21,7 +21,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-control px-2 text-label whitespace-nowrap text-muted transition-colors duration-(--dur-1) hover:text-foreground disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-surface data-[state=active]:text-foreground pointer-coarse:min-h-touch [&_svg]:size-4 [&_svg]:shrink-0",
+        "inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-control px-2 text-label whitespace-nowrap text-muted transition-colors duration-(--dur-1) hover:text-foreground disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-surface data-[state=active]:text-foreground pointer-coarse:min-h-touch pointer-coarse:min-w-touch [&_svg]:size-4 [&_svg]:shrink-0",
         className,
       )}
       {...props}

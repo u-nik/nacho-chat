@@ -7,6 +7,7 @@ import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MemberPresence } from "@/components/members/member-presence";
+import { PausedMark } from "@/components/members/paused-mark";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { Dotted } from "@/components/ui/dotted";
 import type { Trigger } from "@/lib/mentions";
@@ -65,6 +66,7 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
           <span className="truncate">
             <Marked text={suggestion.name} query={query} />
           </span>
+          {suggestion.externalSpace === null && <PausedMark spaceId={spaceId} memberId={suggestion.id} />}
           <BotBadge kind={suggestion.bot ? "bot" : "person"} />
           <GuestMark guest={suggestion.guest} />
           <ExternalMark space={suggestion.externalSpace} />
@@ -141,6 +143,15 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
             )}
           </span>
         </span>
+      );
+    case "choice":
+      return (
+        <>
+          <span className="truncate font-mono text-code">
+            <Marked text={suggestion.value} query={query} />
+          </span>
+          <span className="truncate text-caption text-muted">{suggestion.label}</span>
+        </>
       );
   }
 }

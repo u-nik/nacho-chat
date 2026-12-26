@@ -3,6 +3,7 @@
 package chat_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -329,6 +330,58 @@ func TestAReminderComesOnceWhateverItsJobsDo(t *testing.T) {
 	works(t, d, acme, member.Id, said.Id, second)
 	if again := told(t, d, ada); len(again) != 1 || !again[0].CreatedAt.Equal(got[0].CreatedAt) {
 		t.Errorf("the same job once more: %+v, want %+v", again, got)
+	}
+}
+
+// A reminder at nine and a pause until nine: right at the end of a quiet time, a pod whose clock is a little behind still
+// takes the account for quiet. The reminder waits a moment, and then comes.
+func TestAReminderAtTheVeryEndOfAQuietTimeWaitsAMoment(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	said := d.Say(t, ada, acme, d.MainChannel(t, ada, acme).Id, "later")
+	member := said.Author.Id
+	save(t, d, ada, acme, said.Id, time.Now().Add(time.Hour))
+	pausedUntil := func(at time.Time) time.Time {
+		t.Helper()
+		at = at.UTC().Truncate(time.Millisecond)
+		d.SQL(t, "update accounts set quiet = jsonb_build_object('pausedUntil', $2::text) where id = $1", ada.AccountID, at.Format(time.RFC3339Nano))
+		return at
+	}
+	pausedUntil(time.Now())
+	d.SQL(t, "update saved_messages set remind_at = now() where message_id = $1", said.Id)
+	err := chat.NewSavedReminderWorker(chat.NewNotifyWorker(d.Chat, d.Presence, true)).Work(t.Context(), &river.Job[chat.SavedReminderArgs]{
+		JobRow: &rivertype.JobRow{ID: reminderJob(t, d, member, said.Id)}, Args: chat.SavedReminderArgs{SpaceID: acme.Id, MemberID: member, MessageID: said.Id},
+	})
+	var snooze *rivertype.JobSnoozeError
+	if !errors.As(err, &snooze) || snooze.Duration <= 0 || snooze.Duration > chat.AfterQuiet {
+		t.Fatalf("right at the end the job returned %v, want it to wait for up to %s", err, chat.AfterQuiet)
+	}
+	if got := told(t, d, ada); len(got) != 0 {
+		t.Fatalf("right at the end ada is told %+v", got)
+	}
+	ended := pausedUntil(time.Now().Add(-chat.AfterQuiet))
+	passes(t, d, acme, member, said.Id)
+	if got := told(t, d, ada); len(got) != 1 || !got[0].CreatedAt.After(ended) {
+		t.Errorf("a moment later ada is told %+v, want the reminder", got)
+	}
+}
+
+// Whoever ended the quiet time did so on a pod whose clock is ahead of that of the worker and the database: the reminder
+// comes after it all the same.
+func TestAReminderComesAfterAnEndThatAnotherClockNoted(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	said := d.Say(t, ada, acme, d.MainChannel(t, ada, acme).Id, "later")
+	save(t, d, ada, acme, said.Id, time.Now().Add(time.Hour))
+	ended := time.Now().Add(5 * time.Second).UTC().Truncate(time.Millisecond)
+	d.SQL(t, "update accounts set quiet = jsonb_build_object('endedAt', $2::text) where id = $1", ada.AccountID, ended.Format(time.RFC3339Nano))
+	passes(t, d, acme, said.Author.Id, said.Id)
+	if got := told(t, d, ada); len(got) != 1 || !got[0].CreatedAt.After(ended) {
+		t.Errorf("ada is told %+v, want the reminder, after %v", got, ended)
 	}
 }
 

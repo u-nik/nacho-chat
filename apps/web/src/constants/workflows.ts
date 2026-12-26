@@ -30,21 +30,12 @@ export const STEP_TYPES: readonly Schema<"WorkflowStep">["type"][] = [
   "branch",
 ];
 
-// How often a schedule runs, and the days of a week as a weekly one names them, Monday first, as the server keeps them.
+// How often a schedule runs.
 export const SCHEDULE_REPEATS: readonly Schema<"WorkflowTriggerSchedule">["repeat"][] = [
   "once",
   "daily",
   "weekly",
   "monthly",
-];
-export const WEEKDAYS: readonly Schema<"Weekday">[] = [
-  "monday",
-  "tuesday",
-  "wednesday",
-  "thursday",
-  "friday",
-  "saturday",
-  "sunday",
 ];
 
 // The day of a monthly schedule that stands for the last day of every month.

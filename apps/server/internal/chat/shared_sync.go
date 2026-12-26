@@ -854,6 +854,8 @@ type sourceMessage struct {
 	removedFiles []uuid.UUID
 	reactions    []dbgen.ListOwnReactionsRow
 	reactors     map[uuid.UUID]memberSource
+	// forward is what a message written here forwards, nil if nothing.
+	forward *sourceForward
 	// root is where the other space finds the root of a reply, nil for a message that is none.
 	root *rootRef
 }
@@ -974,6 +976,9 @@ func (s *Service) readSourceMessage(ctx context.Context, spaceID, messageID uuid
 		}
 		if source.origin && message.DeletedAt == nil {
 			if source.texts, err = readTokenTexts(ctx, scope, *link, message); err != nil {
+				return err
+			}
+			if source.forward, err = readSourceForward(ctx, scope, *link, message); err != nil {
 				return err
 			}
 			files, err := scope.Queries.ListAttachments(ctx, dbgen.ListAttachmentsParams{SpaceID: spaceID, MessageIds: []uuid.UUID{message.ID}})
@@ -1236,6 +1241,13 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 				}
 				emitted = true
 			}
+			if source.forward != nil {
+				matched, err := s.matchForward(ctx, scope, message, *source.forward)
+				if err != nil {
+					return err
+				}
+				emitted = emitted || matched
+			}
 		}
 	}
 	if message.DeletedAt != nil {
@@ -1363,7 +1375,13 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	if err := recordMentions(ctx, scope, message, named, nil); err != nil {
 		return message, false, err
 	}
-	if err := s.notePreviews(ctx, scope, message, true); err != nil {
+	var forwarded carriedText
+	if source.forward != nil {
+		if forwarded, err = storeForwardCopy(ctx, scope, message, *source.forward); err != nil {
+			return message, false, err
+		}
+	}
+	if err := s.notePreviews(ctx, scope, message, forwarded, true); err != nil {
 		return message, false, err
 	}
 	if err := index(ctx, scope, message.ID); err != nil {
@@ -2164,7 +2182,8 @@ func (w *SharedReturnWorker) move(ctx context.Context, args SharedReturnArgs, ch
 	})
 }
 
-// SharedForgetArgs has a space forget the stand-ins of an account that is being deleted (ForgetAccount).
+// SharedForgetArgs has a space forget the stand-ins of an account that is being deleted (ForgetAccount), and its name in
+// what messages forward from another space (3.32).
 type SharedForgetArgs struct {
 	SpaceID   uuid.UUID `json:"spaceId"`
 	AccountID uuid.UUID `json:"accountId"`
@@ -2203,6 +2222,9 @@ func (w *SharedForgetWorker) Work(ctx context.Context, job *river.Job[SharedForg
 		}
 		return nil
 	})
+	if err == nil {
+		err = w.service.forgetForwardAuthor(ctx, args.SpaceID, args.AccountID)
+	}
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil
 	}

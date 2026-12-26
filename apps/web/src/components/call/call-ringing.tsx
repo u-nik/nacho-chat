@@ -2,11 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
+import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { CALL_RING_MS, CALL_RUNG_KEPT } from "@/constants/chat";
 import { useCallStore } from "@/lib/call-session";
 import { ringsFor, runningCall } from "@/lib/calls";
 import { conversationQueries } from "@/lib/queries/conversations";
+import { mayDisturb } from "@/lib/quiet";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { useCallActions } from "./use-call-actions";
@@ -26,7 +28,8 @@ function noteRung(callId: string) {
 
 // A call in a direct message of the Space rings in the open window as well: the browser's notification does not show
 // while the person looks at it (3.29). "Join" opens the direct message, as the notification's does. Answering or the
-// call's end takes the ringing along.
+// call's end takes the ringing along, and so does a pause of the notifications. A call from a quiet time never rings,
+// not even once that is over: the counters and the entry say that it is there.
 export function CallRinging({ space }: { space: Space }) {
   const texts = useMessages().call;
   const actions = useCallActions(space);
@@ -34,6 +37,7 @@ export function CallRinging({ space }: { space: Space }) {
   const navigate = useNavigate();
   const inCall = useCallStore((state) => state.place?.callId ?? null);
   const memberId = space.membership.memberId;
+  const { quietTime } = useSignedInAccount();
   const ringing = useQuery({
     ...conversationQueries.list(space.id),
     select: (list) => list.items.filter((conversation) => ringsFor(conversation, memberId, inCall)),
@@ -51,6 +55,10 @@ export function CallRinging({ space }: { space: Space }) {
     for (const conversation of ringing ?? []) {
       const call = runningCall(conversation);
       if (call === null) {
+        continue;
+      }
+      if (!mayDisturb(quietTime, call.startedAt, Date.now())) {
+        // Not noted as rung: it may have begun after a quiet time whose end the page has not heard of yet.
         continue;
       }
       now.add(call.id);
@@ -75,6 +83,6 @@ export function CallRinging({ space }: { space: Space }) {
         shown.current.delete(id);
       }
     }
-  }, [ringing]);
+  }, [ringing, quietTime]);
   return null;
 }

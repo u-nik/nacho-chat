@@ -1,4 +1,5 @@
 import { LIMITS, STEP_KEY_MAX_LENGTH } from "../constants/limits.ts";
+import { WEEKDAYS } from "../constants/weekdays.ts";
 import {
   BUTTON_STYLES,
   CHOOSER_KINDS,
@@ -13,7 +14,6 @@ import {
   SCHEDULE_REFRESH_MAX_MS,
   STEP_TYPES,
   TRIGGER_KINDS,
-  WEEKDAYS,
 } from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
 import { type FieldErrorCode, hasErrorCode } from "./api/errors.ts";
@@ -23,6 +23,7 @@ import { decodeMentions, encodeMentions } from "./mentions.ts";
 import { canAddToChannel, canManageBots, seesWholeSpace } from "./permissions.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
 import { iconProblem } from "./validation.ts";
+import { isTimeOfDay, isZoneName } from "./wallclock.ts";
 import { FORM_FILLER, formProblems, isFieldKey } from "./workflow-forms.ts";
 
 // Workflows in the web client (specification 3.25). The checks mirror the server's and are never stricter.
@@ -195,12 +196,6 @@ export function withRepeat(trigger: ScheduleTrigger, repeat: ScheduleTrigger["re
     case "monthly":
       return { ...kept, dayOfMonth: 1 };
   }
-}
-
-// The weekdays of a weekly schedule with one day switched on or off, each once and Monday first, as the server keeps
-// them.
-export function withWeekday(weekdays: readonly Schema<"Weekday">[], day: Schema<"Weekday">, on: boolean) {
-  return WEEKDAYS.filter((known) => (known === day ? on : weekdays.includes(known)));
 }
 
 // The labels of the variables for a trigger: `trigger.member` is somebody else for each kind, whoever started the run,
@@ -822,7 +817,6 @@ function variableKeyProblem(key: string, seen: ReadonlySet<string>, complete: bo
   return VARIABLE_KEY.test(key) && !seen.has(key) ? null : "invalid";
 }
 
-const TIME_OF_DAY = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const DATE_OF_ONCE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
 
 // Whether a date as `YYYY-MM-DD` is a day of the calendar: not the 30th of February.
@@ -891,7 +885,7 @@ function scheduleProblems(
     if (complete) {
       add("trigger.time", "required");
     }
-  } else if (!TIME_OF_DAY.test(time)) {
+  } else if (!isTimeOfDay(time)) {
     add("trigger.time", "invalid");
   }
   const date = trimSpace(trigger.date ?? "");
@@ -2508,22 +2502,7 @@ export function sourceCreateBody(
   };
 }
 
-// How the server spells the name of a time zone: UTC, or Area/Location as in the zone database.
-const ZONE_NAME = /^(UTC|[A-Z][A-Za-z_+-]*(\/[A-Z0-9][A-Za-z0-9_+-]*)+)$/;
-const ZONE_NAME_MAX_LENGTH = 64;
-
-function isZoneName(name: string): boolean {
-  return name.length <= ZONE_NAME_MAX_LENGTH && ZONE_NAME.test(name);
-}
-
 // The time zone a new workflow proposes: the browser's, unless the server would not take its name.
 export function proposedTimeZone(browser: string): string {
   return isZoneName(browser) ? browser : "UTC";
-}
-
-// The zones the editor offers: UTC first, then those of the browser by name, and the workflow's own in any case.
-export function timeZoneOptions(supported: readonly string[], current: string): string[] {
-  const zones = new Set([...supported.filter(isZoneName), current]);
-  zones.delete("UTC");
-  return ["UTC", ...[...zones].sort()];
 }
