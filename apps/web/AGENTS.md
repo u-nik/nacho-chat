@@ -114,7 +114,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Keyboard shortcuts run through `@tanstack/react-hotkeys`: all of them are listed with name and group in
   `src/constants/hotkeys.ts`, components bind them with `useHotkey(HOTKEYS.…)` and display them with `useHotkeyLabel`.
   No custom `keydown` listener for keyboard shortcuts, except for arrow keys in lists and the composer's keys (Enter,
-  Shift+Enter, suggestion lists). The shortcuts dialog shows all of them and records custom ones. Every layer that takes
+  Shift+Enter, arrow up in the empty field, suggestion lists). The shortcuts dialog shows all of them and records
+  custom ones; the arrow up it names as fixed. Every layer that takes
   focus opens its own scope through `HotkeyScope` (built into `Dialog`, `AlertDialog`, `DropdownMenuContent` and
   `PopoverContent`): shortcuts meant to work in it are bound by a component inside it. A popover that merely runs
   alongside a text field turns this off with `keepsHotkeys={false}`.

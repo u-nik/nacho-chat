@@ -1437,7 +1437,7 @@ export const en: Messages = {
   },
   hotkeys: {
     title: "Keyboard shortcuts",
-    description: "Every shortcut can be reassigned, also to two keys one after the other.",
+    description: "Shortcuts can be reassigned, also to two keys one after the other.",
     open: "Keyboard shortcuts",
     groups: {
       navigation: "Navigation",
@@ -1469,6 +1469,10 @@ export const en: Messages = {
       "format.bulletList": "Bulleted list",
       "format.quote": "Quote",
       "format.codeBlock": "Code block",
+    },
+    editLast: {
+      name: "Edit your last message",
+      hint: "Works in the empty composer. This key cannot be changed.",
     },
     unbound: "Not assigned",
     custom: "Your assignment",

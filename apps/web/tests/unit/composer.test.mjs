@@ -4,6 +4,7 @@ import { LIMITS } from "../../src/constants/limits.ts";
 import {
   bodyProblem,
   enterSends,
+  isArrowUp,
   isComposing,
   isSubmitKey,
   remainingNearLimit,
@@ -78,4 +79,23 @@ test("a hardware keyboard shows itself through a modifier key; letters and Enter
   assert.equal(revealsKeyboard({ ...plain, key: "Shift" }), true);
   assert.equal(revealsKeyboard({ ...plain, metaKey: true }), true);
   assert.equal(revealsKeyboard({ ...plain, ctrlKey: true }), true);
+});
+
+test("arrow up counts on its own only: not with a modifier key, not during a composition", () => {
+  const up = {
+    key: "ArrowUp",
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    isComposing: false,
+    keyCode: 38,
+  };
+  assert.equal(isArrowUp(up), true);
+  for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey"]) {
+    assert.equal(isArrowUp({ ...up, [modifier]: true }), false, modifier);
+  }
+  assert.equal(isArrowUp({ ...up, isComposing: true }), false);
+  assert.equal(isArrowUp({ ...up, keyCode: 229 }), false);
+  assert.equal(isArrowUp({ ...up, key: "ArrowDown", keyCode: 40 }), false);
 });
