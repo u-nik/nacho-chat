@@ -418,7 +418,7 @@ func (a *app) comesNow(t *testing.T, member uuid.UUID, within time.Duration) {
 func (a *app) remindersDone(t *testing.T, member uuid.UUID) {
 	t.Helper()
 	eventually(t, "the jobs of the reminders", func() bool {
-		return a.count(t, "select count(*) from river.river_job where kind = 'saved_message_reminder' and state not in ('scheduled', 'completed') and args->>'memberId' = $1",
+		return a.count(t, "select count(*) from river.river_job where kind = 'saved_message_reminder' and state not in ('scheduled', 'completed', 'discarded') and args->>'memberId' = $1",
 			member.String()) == 0
 	})
 }
@@ -444,7 +444,7 @@ func TestAReminderWaitsForTheEndOfAPause(t *testing.T) {
 		bobTab.hears(t, "saved.changed")
 	}
 	earlyIn(chat.DigestDelay, 20*time.Second)
-	a.settles(t, bob, object{"pauseFor": "two_hours"})
+	until := *a.settles(t, bob, object{"pauseFor": "two_hours"}).QuietTime.Until
 	bobTab.hears(t, "quiet.changed")
 	a.startWorker(t)
 	a.comesDue(t)
@@ -465,9 +465,10 @@ func TestAReminderWaitsForTheEndOfAPause(t *testing.T) {
 		}
 	}
 	silent("during the pause")
+	// A little longer than the pause, for the pods whose clock is behind.
 	for _, at := range a.reminderJobs(t, bobMember.Id) {
-		if !around(&at, 2*time.Hour) {
-			t.Errorf("a reminder waits until %v, want the end of the pause", at)
+		if !around(&at, 2*time.Hour) || at.Before(until.Add(chat.AfterQuiet)) {
+			t.Errorf("a reminder waits until %v, want the end of the pause, %v, and %s", at, until, chat.AfterQuiet)
 		}
 	}
 
@@ -483,6 +484,10 @@ func TestAReminderWaitsForTheEndOfAPause(t *testing.T) {
 	silent("after the changes")
 
 	ended := a.settles(t, bob, object{"pausedUntil": nil}).QuietTime.EndedAt
+	// At once: the job does not wait for the next look at the queue.
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'saved_message_reminder' and state = 'scheduled' and not args ? 'messageId'"); n != 0 {
+		t.Error("the job that brings the reminder forward waits to be scheduled")
+	}
 	heard := bobTab.hears(t, "quiet.changed", "saved.changed", "notification.created")[2]
 	if heard.MessageID != kept.Id || ended == nil {
 		t.Fatalf("after the pause, ended at %v, bob heard %+v, want the reminder of %s", ended, heard, kept.Id)
@@ -537,8 +542,11 @@ func TestAReminderFollowsTheEndOfAPause(t *testing.T) {
 			t.Errorf("%s: reminders are due at %v, want them after %v", step, times, want)
 		}
 	}
-	a.settles(t, bob, object{"pauseFor": "thirty_minutes"})
+	shorter := *a.settles(t, bob, object{"pauseFor": "thirty_minutes"}).QuietTime.Until
 	due("a shorter pause", 30*time.Minute, 2*time.Hour)
+	if at := a.reminderJobs(t, bobMember.Id)[0]; at.Before(shorter.Add(chat.AfterQuiet)) {
+		t.Errorf("after a shorter pause, which ends at %v, the reminder is due at %v, want it %s later", shorter, at, chat.AfterQuiet)
+	}
 	a.settles(t, bob, object{"pauseFor": "one_hour"})
 	due("a longer one again", 30*time.Minute, 2*time.Hour)
 	a.comesNow(t, bobMember.Id, 45*time.Minute)
@@ -568,6 +576,45 @@ func TestAReminderFollowsTheEndOfAPause(t *testing.T) {
 	// It reached him where he sits: no push and no e-mail.
 	if n := a.count(t, "select count(*) from notifications where mail_pending"); n != 0 {
 		t.Errorf("%d reminders wait for an e-mail although bob is there", n)
+	}
+}
+
+// What fell due while somebody was deactivated is not signalled, and neither is what the queue gave up on: ending a quiet
+// time later brings forward only what waits for that.
+func TestResumingBringsNoReminderThatWillNotCome(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	missed, failed, waits := a.say(t, ada, acme, general.Id, "missed"), a.say(t, ada, acme, general.Id, "failed"), a.say(t, ada, acme, general.Id, "waits")
+	a.reads(t, bob, acme, general.Id, waits.Seq)
+	a.startWorker(t)
+	soon := object{"remindAt": time.Now().Add(time.Hour)}
+	a.saves(t, bob, acme, missed.Id, soon)
+	be := func(status string) {
+		t.Helper()
+		into[openapi.Member](t, a.call(t, ada, http.MethodPatch, spacePath(acme, "/members/"+bobMember.Id.String()), object{"status": status}), http.StatusOK)
+	}
+	be("deactivated")
+	a.comesDue(t)
+	a.remindersDone(t, bobMember.Id)
+	be("active")
+
+	a.settles(t, bob, object{"pauseFor": "two_hours"})
+	a.saves(t, bob, acme, failed.Id, soon)
+	a.sql(t, "update saved_messages set remind_at = now() - interval '1 day' where message_id = $1", failed.Id)
+	a.sql(t, "update river.river_job set state = 'discarded', finalized_at = now() where args->>'messageId' = $1", failed.Id.String())
+	a.saves(t, bob, acme, waits.Id, soon)
+	a.comesDue(t)
+	a.remindersWait(t, bobMember.Id, 1)
+	a.settles(t, bob, object{"pausedUntil": nil})
+	eventually(t, "the reminder that waited", func() bool { return len(a.heardOf(t, bob)) > 0 })
+	a.remindersDone(t, bobMember.Id)
+	a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{waits.Id: openapi.NotificationKindReminder})
+	if got := a.savedOf(t, bob, acme, "?due=true"); len(got.Items) != 3 {
+		t.Errorf("due are %+v, want all three", got.Items)
 	}
 }
 

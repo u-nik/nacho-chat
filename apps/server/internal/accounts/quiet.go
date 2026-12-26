@@ -163,21 +163,22 @@ func (q quietSettings) changes(current dbgen.GetAccountRow, update *dbgen.Update
 
 // announceQuiet tells the open tabs and devices of the account that its quiet times have changed. If the account is
 // quiet for less time than before, or not any more, what waits for the end of that time is due earlier, and two jobs per
-// space look for it: one for the reminders of saved messages, right at the end, and one for the e-mails, once the person
-// has had the usual time to read (chat.DigestDelay).
+// space look for it: one for the reminders of saved messages, at once or right after the new end (chat.AfterQuiet), and
+// one for the e-mails, once the person has had the usual time to read (chat.DigestDelay).
 func (s *Service) announceQuiet(ctx context.Context, work *tenant.Account, before dbgen.GetAccountRow, after quietSettings, now time.Time) error {
 	work.Outbox.Emit(events.ToAccount(before.ID), openapi.QuietChangedEvent{Type: openapi.QuietChanged})
 	was, is := before.Quiet.At(now, before.TimeZone), after.rules.At(now, after.timeZone)
 	if s.jobs == nil || !was.Quiet() || (is.Quiet() && !is.Until.Before(*was.Until)) {
 		return nil
 	}
-	end := now
-	if is.Quiet() {
-		end = *is.Until
-	}
+	// Without a time of its own, a job wakes a worker right away; with one, it waits for the next look at the queue.
+	var reminded *river.InsertOpts
 	mailed := now.Add(chat.DigestDelay)
-	if end.After(mailed) {
-		mailed = end
+	if is.Quiet() {
+		reminded = &river.InsertOpts{ScheduledAt: is.Until.Add(chat.AfterQuiet)}
+		if is.Until.After(mailed) {
+			mailed = *is.Until
+		}
 	}
 	memberships, err := work.Queries.ListOwnMemberships(ctx, maxAnnouncedSpaces)
 	if err != nil {
@@ -193,7 +194,7 @@ func (s *Service) announceQuiet(ctx context.Context, work *tenant.Account, befor
 	for _, membership := range memberships {
 		waiting = append(waiting, river.InsertManyParams{
 			Args:       chat.SavedReminderArgs{SpaceID: membership.SpaceID, MemberID: membership.ID},
-			InsertOpts: &river.InsertOpts{ScheduledAt: end},
+			InsertOpts: reminded,
 		}, river.InsertManyParams{
 			Args:       chat.DigestArgs{SpaceID: membership.SpaceID, MemberID: membership.ID},
 			InsertOpts: &river.InsertOpts{ScheduledAt: mailed},

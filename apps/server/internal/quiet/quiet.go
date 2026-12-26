@@ -382,8 +382,10 @@ func (c clock) ended(now time.Time) *time.Time {
 			last = &at
 		}
 	}
+	// What somebody ended is over, even where the clock of the pod that noted it is ahead of this one.
 	if c.rules.EndedAt != nil {
-		consider(*c.rules.EndedAt)
+		at := c.rules.EndedAt.UTC()
+		last = &at
 	}
 	// What ends by itself counts where the account was quiet right before and is not from then on.
 	ends := func(at time.Time) {

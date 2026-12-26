@@ -299,8 +299,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Whether the account is quiet (a pause, or outside its working hours; `docs/specification.md` 3.14) the server says, in
   `quietTime` of the account; the client computes no working hours. `src/lib/quiet.ts` reads it, and whatever makes
   itself heard asks: the worker and the desktop app fetch the account at that moment and take the answer as it is,
-  whatever the device's clock says; the ringing of a call asks `mayDisturb` with the account in the cache, where a quiet
-  time ends only once the server has said so. What came before the end is never caught up on. No event says
+  whatever the device's clock says, and so does the reminder in an open window where the cache says that it is quiet; the
+  ringing of a call asks `mayDisturb` with the account in the cache, where a quiet time ends only once the server has said
+  so. What came before the end is never caught up on. No event says
   that a quiet time begins or ends by itself: `useAccountClock` loads the account again then, and it names the time zone
   of the browser until the person has chosen one, when the tab starts or comes to the front and never in answer to a
   change (two devices in two zones would take it from each other in turn).

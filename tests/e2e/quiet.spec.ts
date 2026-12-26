@@ -258,6 +258,16 @@ test("a reminder that falls due during a pause comes after it", async ({ page, n
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   const [said] = await postMessages(page, main, ["Bitte prüfen"]);
   await fakeBrowser(bensPage, { access: "granted" });
+  // Keeps what the page hears of the reminder, to say it once more later.
+  let again = () => {};
+  await bensPage.routeWebSocket(/\/ws$/, (socket) => {
+    socket.connectToServer().onMessage((data) => {
+      socket.send(data);
+      if (typeof data === "string" && data.includes('"notification.created"') && data.includes('"reminder"')) {
+        again = () => socket.send(data);
+      }
+    });
+  });
   await bensPage.reload();
   await expectConversation(bensPage, main.name);
   const worker = await workerOf(bensPage);
@@ -280,4 +290,27 @@ test("a reminder that falls due during a pause comes after it", async ({ page, n
   await expect
     .poll(async () => (await shownIn(worker)).map((notification) => notification.body))
     .toEqual(["Bitte prüfen"]);
+
+  // A worker of the previous release holds nothing back: what it sends during a pause does not come up either. The page
+  // asks the server before it leaves the reminder out.
+  await reminder.getByRole("button", { name: "Schließen" }).click();
+  await expect(reminder).toHaveCount(0);
+  await pauseFor(bensPage, "one_hour");
+  await expectNotice(bensPage, "paused");
+  const texts: string[] = [];
+  bensPage.on("request", (request) => {
+    if (new URL(request.url()).pathname === `${saved}/notification`) {
+      texts.push(request.url());
+    }
+  });
+  const asked = bensPage.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account");
+  again();
+  await (await asked).finished();
+  await expectNotice(bensPage, "paused");
+  expect(texts).toEqual([]);
+  await expect(reminder).toHaveCount(0);
+  await resume(bensPage);
+  await expectNotice(bensPage, null);
+  again();
+  await expect(reminder).toContainText("Bitte prüfen");
 });

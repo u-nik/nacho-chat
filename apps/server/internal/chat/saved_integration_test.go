@@ -383,6 +383,23 @@ func TestAReminderAtTheVeryEndOfAQuietTimeComesAfterIt(t *testing.T) {
 	}
 }
 
+// Whoever ended the quiet time did so on a pod whose clock is ahead of that of the worker and the database: the reminder
+// comes after it all the same.
+func TestAReminderComesAfterAnEndThatAnotherClockNoted(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	said := d.Say(t, ada, acme, d.MainChannel(t, ada, acme).Id, "later")
+	save(t, d, ada, acme, said.Id, time.Now().Add(time.Hour))
+	ended := time.Now().Add(5 * time.Second).UTC().Truncate(time.Millisecond)
+	d.SQL(t, "update accounts set quiet = jsonb_build_object('endedAt', $2::text) where id = $1", ada.AccountID, ended.Format(time.RFC3339Nano))
+	passes(t, d, acme, said.Author.Id, said.Id)
+	if got := told(t, d, ada); len(got) != 1 || !got[0].CreatedAt.After(ended) {
+		t.Errorf("ada is told %+v, want the reminder, after %v", got, ended)
+	}
+}
+
 func TestTheReminderOfWhoIsNotActiveIsNotSignalled(t *testing.T) {
 	t.Parallel()
 	d := apptest.NewDomain(t)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
@@ -27,6 +28,10 @@ type SavedReminderArgs struct {
 	// such entry and does nothing.
 	MessageID uuid.UUID `json:"messageId,omitzero"`
 }
+
+// AfterQuiet is how long after the end of a quiet time the reminders come that waited for it: a pod whose clock is a
+// little behind would still take the account for quiet and drop the push, or tell a browser so.
+const AfterQuiet = 2 * time.Second
 
 func (SavedReminderArgs) Kind() string { return "saved_message_reminder" }
 
@@ -91,7 +96,7 @@ func (w *SavedReminderWorker) due(ctx context.Context, args SavedReminderArgs, j
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}
-		entries, err := dueEntries(ctx, scope, args, jobID)
+		entries, err := w.entries(ctx, scope, args, jobID)
 		if err != nil || len(entries) == 0 {
 			return err
 		}
@@ -115,16 +120,40 @@ func (w *SavedReminderWorker) due(ctx context.Context, args SavedReminderArgs, j
 	return due, member, err
 }
 
-// dueEntries reads the entry the job is for, or all that wait.
-func dueEntries(ctx context.Context, scope *tenant.Scope, args SavedReminderArgs, jobID int64) ([]dueReminder, error) {
+// unfinished are the states of a job that has not come to its end.
+var unfinished = []rivertype.JobState{
+	rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable, rivertype.JobStateRunning, rivertype.JobStateScheduled,
+}
+
+// entries reads the entry the job is for, or all that wait.
+func (w *SavedReminderWorker) entries(ctx context.Context, scope *tenant.Scope, args SavedReminderArgs, jobID int64) ([]dueReminder, error) {
 	if args.MessageID == uuid.Nil {
 		rows, err := scope.Queries.ListDueReminders(ctx, dbgen.ListDueRemindersParams{SpaceID: args.SpaceID, MemberID: args.MemberID})
 		if err != nil {
-			return nil, fmt.Errorf("list reminders that wait: %w", err)
+			return nil, fmt.Errorf("list due reminders: %w", err)
 		}
-		entries := make([]dueReminder, len(rows))
+		if len(rows) == 0 {
+			return nil, nil
+		}
+		// An entry still names a job that ended without reminding: the member was not active, the Space deleted, or the job
+		// gave up. That reminder does not come any more, however long ago it was.
+		jobs := make([]int64, len(rows))
 		for i, row := range rows {
-			entries[i] = dueReminder{message: row.Message, jobID: row.JobID}
+			jobs[i] = row.JobID
+		}
+		found, err := w.notify.service.jobs.JobListTx(ctx, scope.Tx, river.NewJobListParams().IDs(jobs...).States(unfinished...).First(len(jobs)))
+		if err != nil {
+			return nil, fmt.Errorf("list jobs of due reminders: %w", err)
+		}
+		waits := make(map[int64]bool, len(found.Jobs))
+		for _, job := range found.Jobs {
+			waits[job.ID] = true
+		}
+		var entries []dueReminder
+		for _, row := range rows {
+			if waits[row.JobID] {
+				entries = append(entries, dueReminder{message: row.Message, jobID: row.JobID})
+			}
 		}
 		return entries, nil
 	}
@@ -151,7 +180,7 @@ func (a SavedReminderArgs) key(message uuid.UUID) dbgen.LockSavedMessageParams {
 
 // remind notifies the member and settles the entry, in one transaction: a repeated run finds the entry without its job
 // and does nothing. The locks are those of tell, with the entry before its notification. If the account is quiet, nothing
-// is stored: wait is how long that lasts, and the entry keeps its job until then.
+// is stored: wait is how long the job has to, and the entry keeps it until then.
 func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs, entry dueReminder, member candidate) (wait time.Duration, err error) {
 	s, message, key := w.notify.service, entry.message, args.key(entry.message.ID)
 	err = s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
@@ -188,7 +217,7 @@ func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs
 		now := s.now()
 		quiet := account.Quiet.At(now, account.TimeZone)
 		if quiet.Until != nil {
-			wait = quiet.Until.Sub(now)
+			wait = quiet.Until.Sub(now) + AfterQuiet
 			// The entry counts as due from now on: the counters go on during a quiet time.
 			savedChanged(scope.Outbox, args.SpaceID, args.MemberID)
 			return nil

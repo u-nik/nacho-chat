@@ -163,9 +163,9 @@ where m.space_id = @space_id
   and a.deleted_at is null;
 
 -- name: ListDueReminders :many
--- The entries of a member whose reminder is due and has not come yet, the oldest first: during a quiet time of the
--- account they wait for its end. The clock is the one by which the queue starts the job of an entry: an entry whose job
--- has begun to wait is always among them.
+-- The entries of a member whose reminder is due and has not come, the oldest first: those that wait for the end of a
+-- quiet time of the account, and those whose job has ended without reminding, which only the queue can tell apart. The
+-- clock is the one by which the queue starts the job of an entry: one whose job has begun to wait is always among them.
 select sv.job_id::bigint as job_id, sqlc.embed(m)
 from saved_messages sv
 join messages m on m.space_id = sv.space_id and m.id = sv.message_id

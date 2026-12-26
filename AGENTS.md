@@ -252,10 +252,11 @@ findings:
   (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
   wait, and closes them when their run is cancelled;
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
-  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for two jobs only: it
+  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for three jobs only: it
   queues the one that shows a new name or picture of an account in the copies of shared channels
-  (`chat.SharedMemberShownArgs`, specification 5.14), and the one that sends what waited for the end of a quiet time
-  that a person ends early (`chat.DigestArgs`, 3.14). So does `internal/auth`: the end of a session takes the person out
+  (`chat.SharedMemberShownArgs`, specification 5.14), and the two for what waited for the end of a quiet time that a
+  person ends early, the e-mail and the reminders of saved messages (`chat.DigestArgs`, `chat.SavedReminderArgs`, 3.14).
+  So does `internal/auth`: the end of a session takes the person out
   of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29).
 - Whether the notifications of an account are paused at a moment, and until when, only `internal/quiet` answers
   (specification 3.14): the rules and the time zone go in with the moment as a parameter, and nothing else compares a
