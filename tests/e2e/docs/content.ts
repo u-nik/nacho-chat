@@ -41,6 +41,8 @@ export interface Content {
   design: string[];
   support: string[];
   direct: string[];
+  /** What Anna writes about the picture she forwards, and about the question from a direct message. */
+  forward: { picture: string; question: string };
   search: string;
   scheduled: [string, string];
   composer: { bold: string; rest: string };
@@ -130,6 +132,10 @@ const en: Content = {
     "Sure, right after the meeting. I'll call you.",
     "Great, the draft is in the folder.",
   ],
+  forward: {
+    picture: "For our portfolio. Which part should we show first?",
+    question: "Who can help with the pictures?",
+  },
   search: "header",
   scheduled: [
     "Reminder: the texts for the website are due today.",
@@ -224,6 +230,7 @@ const de: Content = {
     "Klar, gleich nach der Besprechung. Ich rufe dich an.",
     "Super, der Entwurf liegt im Ordner.",
   ],
+  forward: { picture: "Für unser Portfolio. Was zeigen wir zuerst?", question: "Wer kann bei den Bildern helfen?" },
   search: "Kopf",
   scheduled: [
     "Zur Erinnerung: Heute sind die Texte für die Website fällig.",

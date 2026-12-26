@@ -25,11 +25,11 @@ Hat deine Installation einen Virenscanner, wird jede Datei geprüft, bevor sie j
 
 ## Wer eine Datei öffnen kann
 
-Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurde. Eine kopierte Adresse funktioniert für niemanden sonst.
+Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurde. Eine kopierte Adresse funktioniert für niemanden sonst. Wird die Nachricht [weitergeleitet](./forward.md), geht eine Kopie der Datei mit, für alle, die sie dort lesen können.
 
 ## Eine Datei entfernen
 
-Öffne das Menü mit den drei Punkten an der Datei und wähle **Datei entfernen**. Der Text und die anderen Dateien bleiben. Das kann, wer die Datei gesendet hat, außerdem Owner und Admins. Hat die Nachricht weder Text noch eine andere Datei, lösche stattdessen die Nachricht.
+Öffne das Menü mit den drei Punkten an der Datei und wähle **Datei entfernen**. Der Text und die anderen Dateien bleiben. Das kann, wer die Datei gesendet hat, außerdem Owner und Admins. Hat die Nachricht weder Text noch eine andere Datei, lösche stattdessen die Nachricht. Aus einer [weitergeleiteten Nachricht](./forward.md) lässt sich keine einzelne Datei entfernen.
 
 Mit einer Nachricht werden auch ihre Dateien gelöscht.
 

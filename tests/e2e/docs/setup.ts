@@ -17,6 +17,7 @@ import {
   call,
   conversationLink,
   createChannel,
+  history,
   joinChannel,
   type Message,
   mainChannel,
@@ -296,7 +297,11 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   ]);
   await deniz.getByTestId("composer-input").fill(content.website.picture);
   await deniz.getByTestId("composer-send").click();
-  await expect(deniz.getByTestId("attachment-image")).toBeVisible({ timeout: 30_000 });
+  const shared = history(deniz)
+    .getByTestId("message")
+    .filter({ has: deniz.getByTestId("attachment-image") });
+  await expect(shared).toBeVisible({ timeout: 30_000 });
+  const sharedPicture = (await shared.getAttribute("data-message-id")) as string;
   const [thanks] = await postMessages(anna, website, [content.website.thanks(`<@${members.clara}>`)]);
   await react(clara, website, thanks as Message, "👍");
 
@@ -304,6 +309,20 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await postMessages(deniz, design, [content.design[1] as string]);
   await react(anna, design, colors as Message, "😍");
   await postMessages(clara, design, [content.website.formatted]);
+  // The picture is copied once it has been checked.
+  await expect(async () => {
+    const { attachments } = await call<{ attachments: { status: string }[] }>(
+      anna,
+      "GET",
+      message(website, sharedPicture),
+    );
+    expect(attachments[0]?.status).toBe("released");
+  }).toPass({ timeout: 30_000 });
+  await call(anna, "POST", `/api/v1/spaces/${spaceId}/conversations/${design.id}/messages`, {
+    clientId: randomUUID(),
+    body: content.forward.picture,
+    forward: { messageId: sharedPicture },
+  });
   const [question] = await postMessages(ben, support, [content.support[0] as string]);
   await postReplies(clara, support, question as Message, [content.support[1] as string]);
 

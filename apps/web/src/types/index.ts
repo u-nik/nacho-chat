@@ -53,6 +53,7 @@ export type {
   Command,
   CommandReply,
   CommandResult,
+  ForwardedMessage,
   LinkPreview,
   MemberReaction,
   Message,

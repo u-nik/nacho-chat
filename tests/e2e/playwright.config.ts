@@ -36,6 +36,7 @@ export default defineConfig({
         "groups.spec.ts",
         "search.spec.ts",
         "notifications.spec.ts",
+        "forwarding.spec.ts",
       ],
     },
     // A phone in portrait, in the engines of Android and iOS (docs/specification.md 3.16).

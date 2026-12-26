@@ -26,6 +26,7 @@ import { AlsoSentMark } from "./also-sent-mark";
 import { MessageBody } from "./message-body";
 import { MessageButtons } from "./message-buttons";
 import { MessageEditor } from "./message-editor";
+import { MessageForward } from "./message-forward";
 import { MessageLabel } from "./message-label";
 import { MessageLinkPreviews } from "./message-link-previews";
 import { MessageMenu } from "./message-menu";
@@ -198,7 +199,7 @@ export const MessageRow = memo(function MessageRow({
   }
 
   const edited = message.editedAt !== null;
-  // A message with a file does without text.
+  // A message with a file, or one that forwards another, does without text.
   const text = (
     <div className="min-w-0">
       {message.body !== "" && (
@@ -281,7 +282,7 @@ export const MessageRow = memo(function MessageRow({
             ranges={(editMentions ?? NO_MENTIONS).ranges}
             known={(editMentions ?? NO_MENTIONS).known}
             body={editBody ?? editText}
-            canBeEmpty={message.attachments.length > 0}
+            canBeEmpty={message.attachments.length > 0 || message.forwarded != null}
             attachments={message.attachments}
             onRemoveFile={removeFile}
             saving={saving}
@@ -304,6 +305,8 @@ export const MessageRow = memo(function MessageRow({
         ) : (
           text
         )}
+        {/* What a message forwards is not part of its text: it stays as it is while the comment is edited. */}
+        <MessageForward space={space} message={message} />
         {/* While editing, the field lists the files. */}
         {!editing && <MessageAttachments attachments={message.attachments} onRemove={removeFile} />}
         {/* A server of the previous release sends no buttons: the message shows its text. */}
