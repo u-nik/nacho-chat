@@ -80,7 +80,7 @@ picture("start/interface", async (stage) => {
     ].map(at);
     const places = [
       rail && [rail.left + rail.width / 2, 250],
-      side && [side.right - 16, 262],
+      side && [side.right - 16, 328],
       header && [header.left + header.width * 0.62, header.top + header.height / 2],
       list && [list.right - 40, list.top + 120],
       composer && [composer.left + composer.width * 0.62, composer.top + 20],
@@ -193,6 +193,13 @@ picture("messages/reactions", async (stage) => {
   await expect(page.getByTestId("emoji-picker")).toBeVisible();
   await expect(page.getByTestId("emoji-option").first()).toBeVisible();
   return { parts: [message, page.getByTestId("emoji-picker")] };
+});
+
+picture("messages/activity", async (stage) => {
+  const page = await stage.as("clara");
+  await openView(page, stage, "activity", "activity");
+  await expect(page.getByTestId("activity-entry").first()).toBeVisible();
+  return { page };
 });
 
 picture("messages/files", async (stage) => {

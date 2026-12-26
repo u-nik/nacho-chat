@@ -239,45 +239,6 @@ func (q *Queries) DeletePushSubscription(ctx context.Context, sessionID uuid.UUI
 	return err
 }
 
-const deleteThreadNotices = `-- name: DeleteThreadNotices :execrows
-delete from notifications d
-where d.space_id = $1
-  and d.member_id = $2
-  and not d.reminder
-  and d.message_id in (select l.message_id
-                       from notifications l
-                       where l.space_id = $1
-                         and l.member_id = $2
-                         and l.thread_root_id = $3
-                         and l.not_following
-                         and not l.reminder
-                         and l.seq <= $4
-                       order by l.message_id, l.reminder
-                       for update)
-`
-
-type DeleteThreadNoticesParams struct {
-	SpaceID  uuid.UUID
-	MemberID uuid.UUID
-	RootID   *uuid.UUID
-	Seq      int64
-}
-
-// The member has read the thread up to seq without following it: what notified them there through a group is
-// read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
-func (q *Queries) DeleteThreadNotices(ctx context.Context, arg DeleteThreadNoticesParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteThreadNotices,
-		arg.SpaceID,
-		arg.MemberID,
-		arg.RootID,
-		arg.Seq,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const dropPushSubscription = `-- name: DropPushSubscription :exec
 delete from push_subscriptions
 where session_id = $1
@@ -1171,6 +1132,47 @@ type SettleNotificationMailsParams struct {
 func (q *Queries) SettleNotificationMails(ctx context.Context, arg SettleNotificationMailsParams) error {
 	_, err := q.db.Exec(ctx, settleNotificationMails, arg.SpaceID, arg.MemberID, arg.JobID)
 	return err
+}
+
+const settleThreadNotices = `-- name: SettleThreadNotices :execrows
+update notifications d
+set not_following = false
+where d.space_id = $1
+  and d.member_id = $2
+  and not d.reminder
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = $1
+                         and l.member_id = $2
+                         and l.thread_root_id = $3
+                         and l.not_following
+                         and not l.reminder
+                         and l.seq <= $4
+                       order by l.message_id, l.reminder
+                       for no key update)
+`
+
+type SettleThreadNoticesParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	RootID   *uuid.UUID
+	Seq      int64
+}
+
+// The member has read the thread up to seq without following it: what notified them there through a group is
+// read. Unfollowing passes a seq beyond every reply: what came before following is read as well. The row stays, without
+// its mark, as every other notification does once its message is read: the activity lists it (ListActivity).
+func (q *Queries) SettleThreadNotices(ctx context.Context, arg SettleThreadNoticesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, settleThreadNotices,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.RootID,
+		arg.Seq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const trimPushSubscriptions = `-- name: TrimPushSubscriptions :exec

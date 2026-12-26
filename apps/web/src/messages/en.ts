@@ -35,6 +35,8 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} e
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
+const unreadMentions = (count: number) =>
+  plural.select(count) === "one" ? `${count} unread mention` : `${count} unread mentions`;
 const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} reminder due` : `${count} reminders due`;
 const scheduledMessages = (count: number) =>
@@ -1146,6 +1148,46 @@ export const en: Messages = {
       sentDirect: "Also sent as a direct message",
       replied: "Replied to a thread:",
       newer: "Show newer replies",
+    },
+  },
+  activity: {
+    title: "Activity",
+    description:
+      "What concerned you in the last 30 days: mentions, replies, direct messages and reactions to your messages.",
+    unreadTotal: unreadMentions,
+    filter: "Filter activity",
+    tabs: { all: "All", mentions: "Mentions", threads: "Threads", reactions: "Reactions" },
+    onlyUnread: "Unread only",
+    mentioned: "mentioned you",
+    mentionedInThread: "mentioned you in a thread",
+    replied: "replied in a thread you follow",
+    wroteToYou: "wrote to you",
+    wrote: "wrote",
+    reacted: () => ({ before: "reacted with", after: "" }),
+    others: (count) => (plural.select(count) === "one" ? `${count} other` : `${count} others`),
+    unread: "Unread",
+    new: "New",
+    empty: {
+      all: {
+        title: "Nothing here yet",
+        text: "Mentions, replies in threads you follow, direct messages and reactions to your messages appear here.",
+      },
+      mentions: {
+        title: "Nobody has mentioned you",
+        text: "Messages that mention you with @ appear here.",
+      },
+      threads: {
+        title: "No replies",
+        text: "New replies in the threads you follow appear here.",
+      },
+      reactions: {
+        title: "No reactions",
+        text: "Your messages that others reacted to appear here.",
+      },
+    },
+    nothingUnread: {
+      title: "Nothing unread",
+      text: "You have read everything that is listed here.",
     },
   },
   threads: {

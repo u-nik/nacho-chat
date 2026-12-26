@@ -18,15 +18,18 @@ import {
   call,
   createChannel,
   history,
+  type Message,
   mainChannel,
   messageAt,
   ownMemberId,
   postMessages,
+  postReply,
   readState,
 } from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { addToGroup, createGroup } from "./support/groups.ts";
 import {
   alsoChoice,
   inHistory,
@@ -993,6 +996,70 @@ test("on a phone, a message is saved with a reminder and done by touch", async (
   await expectNoSidewaysScroll(page);
   await row.getByTestId("saved-done").tap();
   await expect(page.getByTestId("saved-empty")).toBeVisible();
+});
+
+test("on a phone, the activity is a page of its own, and its entries lead to their message by touch", async ({
+  page,
+  newSession,
+}) => {
+  // Anna at her desk mentions Ben and reacts to his message; he sees both on his phone.
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  await signUp(annasPage, newPerson());
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  await signUpOnPhone(page, newPerson());
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  const [bens] = await postMessages(page, main, ["Ich bringe den Kuchen mit"]);
+
+  await (await openDrawer(page)).getByTestId("nav-activity").tap();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expect(page.getByTestId("activity-empty")).toBeVisible();
+  const [mention] = await postMessages(annasPage, main, [`<@${await ownMemberId(page, space)}> schaust du mal?`]);
+  const entries = page.getByTestId("activity-entry");
+  await expect(entries).toHaveCount(1);
+  const reactions = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages/${bens?.id}/reactions`;
+  await call(annasPage, "PUT", `${reactions}/${encodeURIComponent("🎉")}`);
+  await expect(entries).toHaveCount(2);
+  await expectTouchTargets(page.getByTestId("activity"));
+  await expectNoSidewaysScroll(page);
+
+  await page.getByTestId("activity-tab-mentions").tap();
+  await expect(entries).toHaveCount(1);
+  await entries.tap();
+  await expectConversation(page, main.name);
+  await expect(messageAt(page, mention?.seq ?? 0)).toHaveAttribute("data-anchor", "true");
+
+  // A mention through a group, in a thread he does not follow, counts in the activity alone: the button of the drawer,
+  // which has the counter in it, says so.
+  const [root] = await postMessages(annasPage, main, ["Wer deckt den Tisch?"]);
+  const button = page.getByTestId("conversation").getByTestId("navigation-open");
+  await expect.poll(async () => (await readState(page, main)).lastReadSeq).toBe(root?.seq);
+  await expect(button).toHaveAttribute("data-waiting", "false");
+  const kitchen = await createGroup(annasPage, main.spaceId, "kueche", "Küche");
+  await addToGroup(annasPage, kitchen, await ownMemberId(page, space));
+  await postReply(annasPage, main, root as Message, `<@&${kitchen.id}> ihr?`);
+  await expect(button).toHaveAttribute("data-waiting", "true");
+  await expect(button).toHaveAttribute("aria-label", /, 1 Erwähnung$/);
+
+  // Muted on another device while the activity is open: it is empty, and nothing waits any more, until the conversation is
+  // no longer muted.
+  await (await openDrawer(page)).getByTestId("nav-activity").tap();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expect(entries).toHaveCount(3);
+  const inActivity = page.getByTestId("activity").getByTestId("navigation-open");
+  await expect(inActivity).toHaveAttribute("data-waiting", "true");
+  const level = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/notification-level`;
+  await call(page, "PUT", level, { level: "muted" });
+  await expect(page.getByTestId("activity-empty")).toBeVisible();
+  await expect(inActivity).toHaveAttribute("data-waiting", "false");
+  await call(page, "PUT", level, { level: "mentions" });
+  await expect(entries).toHaveCount(3);
+  await expect(inActivity).toHaveAttribute("data-waiting", "true");
 });
 
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {

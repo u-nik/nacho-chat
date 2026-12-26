@@ -17,6 +17,8 @@ Ohne dass du etwas änderst, benachrichtigt dich Nacho über
 
 Andere Nachrichten in Channels machen den Channel in der Seitenleiste nur fett.
 
+Was dich in den letzten 30 Tagen betraf, steht in deiner [Aktivität](../messages/activity.md), zusammen mit den Reaktionen auf deine Nachrichten, die dich nicht benachrichtigen. Fällige Erinnerungen findest du dagegen unter [**Gespeichert**](../messages/saved.md).
+
 ## Eine Unterhaltung ändern
 
 Klick auf die Glocke in der Kopfzeile der Unterhaltung.

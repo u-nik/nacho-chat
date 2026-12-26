@@ -4263,6 +4263,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What concerned the member in the last 30 days
+         * @description In one list, the latest first: every notification of the member in the Space (a message that mentions them, a
+         *     reply in a thread they follow, a direct message, a message in a conversation in which they want to hear
+         *     everything) and the messages of theirs that others reacted to, one entry per message with the time of the latest
+         *     reaction. The reminders of saved messages are not in it.
+         *     Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
+         *     or muted. Nobody is notified about a reaction; it appears here alone.
+         *     A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears
+         *     at its new place when the list is read again from the start. If the latest reaction to a message is withdrawn
+         *     between two pages, a later page may list that message again, at the time of the reaction before; a client that
+         *     already has an entry for it keeps that one.
+         */
+        get: operations["listActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/activity/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * How many mentions in the activity are unread
+         * @description The counter of the activity. It counts what `listActivity` lists with `kind=mention&unread=true`, also mentions in
+         *     replies; `Membership.mentionCount` of a conversation and `UnreadCount.mentionCount` count the messages of the
+         *     conversations instead, also of muted ones.
+         */
+        get: operations["getActivityUnread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/activity/visit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say up to where one has seen the activity
+         * @description `visitedAt` is the time (`at`) of the latest entry the member has seen. It applies on all their devices: a reaction
+         *     after it counts as new (`ActivityList.visitedAt`). It never goes back: an earlier one changes nothing, and one in
+         *     the future counts as now. The answer says what applies. It changes no read state.
+         */
+        put: operations["putActivityVisit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/notifications/{messageId}": {
         parameters: {
             query?: never;
@@ -4915,6 +4994,65 @@ export interface components {
          * @enum {string}
          */
         NotificationKind: "direct" | "mention" | "thread" | "message" | "reminder";
+        /**
+         * @description Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
+         *     reacted to a message of the member. A reply that mentions the member is a `mention`.
+         * @enum {string}
+         */
+        ActivityKind: "direct" | "mention" | "thread" | "message" | "reaction";
+        ActivityEntry: {
+            kind: components["schemas"]["ActivityKind"];
+            /**
+             * Format: date-time
+             * @description When the member was notified, or the time of the latest reaction. The list goes by it.
+             */
+            at: string;
+            /**
+             * @description Whether the member has not read the message yet, by the read state of its conversation or its thread. Always
+             *     `false` for a reaction, which has none: whether it is new follows from `ActivityList.visitedAt`.
+             */
+            unread: boolean;
+            /** @description The message that concerns the member, or theirs that others reacted to, as it is now. */
+            message: components["schemas"]["Message"];
+            /** @description For the kind `reaction`, who reacted and how; `null` for every other. */
+            reactions: components["schemas"]["ActivityReactions"] | null;
+        };
+        /**
+         * @description The reactions of others to a message of the member in the last 30 days. Those of the member themselves and earlier
+         *     ones are not in it, unlike in `Message.reactions`.
+         */
+        ActivityReactions: {
+            /** @description The different emoji, in the order in which they first came; at most `reactionsPerMessage`. */
+            emoji: string[];
+            /** @description Who reacted, whoever did so last first; at most 3. */
+            members: components["schemas"]["MemberRef"][];
+            /**
+             * Format: int64
+             * @description How many reacted altogether.
+             */
+            memberCount: number;
+        };
+        ActivityList: {
+            items: components["schemas"]["ActivityEntry"][];
+            nextCursor: string | null;
+            /**
+             * Format: date-time
+             * @description Up to where the member had seen their activity when this page was read (`putActivityVisit`), on whichever
+             *     device; `null` before their first visit. A reaction after it is new to them.
+             */
+            visitedAt: string | null;
+        };
+        ActivityUnread: {
+            /**
+             * Format: int64
+             * @description Unread mentions the member was notified about, counted up to 100.
+             */
+            mentionCount: number;
+        };
+        ActivityVisit: {
+            /** Format: date-time */
+            visitedAt: string;
+        };
         NotificationRef: {
             /** Format: uuid */
             spaceId: string;
@@ -5411,6 +5549,11 @@ export interface components {
             channelGroups: components["schemas"]["ChannelGroup"][];
             /** @description Both sections of the sidebar below the groups, each with whether the account has collapsed it. */
             sidebarSections: components["schemas"]["SidebarSection"][];
+            /**
+             * Format: date-time
+             * @description Up to where the account has seen its activity in the Space (`putActivityVisit`); empty before the first visit.
+             */
+            activityVisitedAt: string | null;
             /** Format: date-time */
             joinedAt: string;
         };
@@ -15424,6 +15567,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listActivity: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+                /**
+                 * @description Only entries of these kinds, for example `kind=mention&kind=thread`; without it, all of them. A cursor applies
+                 *     only with the kinds and the value of `unread` it was given with.
+                 */
+                kind?: components["schemas"]["ActivityKind"][];
+                /**
+                 * @description `true` lists only the notifications whose message the member has not read, and no reactions: they have no read
+                 *     state. Without it or with `false`, everything.
+                 */
+                unread?: boolean;
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the activity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getActivityUnread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counter */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityUnread"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putActivityVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivityVisit"];
+            };
+        };
+        responses: {
+            /** @description Up to where the member has seen it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityVisit"];
                 };
             };
             default: components["responses"]["Error"];

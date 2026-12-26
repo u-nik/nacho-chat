@@ -178,6 +178,9 @@ test("a message from a private channel goes to a person after a warning, and the
   const kept = bensPage.getByTestId("saved-row").getByTestId("forwarded");
   await expect(kept.getByTestId("forwarded-author")).toHaveText(anna.name);
   await expect(kept.getByTestId("message-body")).toHaveText("Der Umzug ist im März");
+  // The activity has one line for it, and says there what it forwards as well.
+  await bensPage.getByTestId("nav-activity").click();
+  await expect(bensPage.getByTestId("activity-entry").getByTestId("activity-text")).toHaveText("Der Umzug ist im März");
   await openConversation(bensPage, anna.name);
 
   // Anna reads both, and gets back.

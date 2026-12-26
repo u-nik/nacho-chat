@@ -61,7 +61,7 @@ func (q *Queries) GetAccountForExport(ctx context.Context, id uuid.UUID) (GetAcc
 }
 
 const getMembershipForExport = `-- name: GetMembershipForExport :one
-select m.id, m.role, m.display_name, m.away, m.colors, m.created_at, o.media_type as avatar_media_type,
+select m.id, m.role, m.display_name, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
        o.data as avatar_data
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
@@ -75,14 +75,15 @@ type GetMembershipForExportParams struct {
 }
 
 type GetMembershipForExportRow struct {
-	ID              uuid.UUID
-	Role            string
-	DisplayName     string
-	Away            bool
-	Colors          *string
-	CreatedAt       time.Time
-	AvatarMediaType *string
-	AvatarData      []byte
+	ID                uuid.UUID
+	Role              string
+	DisplayName       string
+	Away              bool
+	Colors            *string
+	CreatedAt         time.Time
+	ActivityVisitedAt *time.Time
+	AvatarMediaType   *string
+	AvatarData        []byte
 }
 
 // With the member's own picture in the Space, if they have one.
@@ -96,6 +97,7 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 		&i.Away,
 		&i.Colors,
 		&i.CreatedAt,
+		&i.ActivityVisitedAt,
 		&i.AvatarMediaType,
 		&i.AvatarData,
 	)

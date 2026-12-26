@@ -19,6 +19,7 @@ export const SECTIONS: Section[] = [
       "messages/threads",
       "messages/mentions",
       "messages/reactions",
+      "messages/activity",
       "messages/files",
       "messages/search",
       "messages/pins",

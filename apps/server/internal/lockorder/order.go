@@ -287,7 +287,7 @@ var ofOurs = []Exception{
 		After: []string{
 			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "saved_messages", "notifications", "conversation_members",
 			"channel_invitations", "UpdateExternalMembership", "ForgetExternalMember", "LockMember", "RemoveUnsharedExternalMembers",
-			"SetMemberColors", "UpdateMembership",
+			"ForgetActivityVisited", "SetMemberColors", "UpdateMembership",
 		},
 		Behind: space,
 		Reason: "external members only, and those change only under the lock of the Space, which the transaction has",
