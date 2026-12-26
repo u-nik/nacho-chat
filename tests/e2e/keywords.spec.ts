@@ -1,7 +1,9 @@
 import { openView } from "./support/app.ts";
 import {
+  call,
   conversationLink,
   expectConversation,
+  type Message,
   messageAt,
   openConversation,
   postMessages,
@@ -91,6 +93,41 @@ test("a reply in a thread the person does not follow notifies them of a keyword,
   await openThread(bensPage, inHistory(bensPage, root.seq));
   await expect(keywordMatches(replyAt(bensPage, 1))).toHaveText("Budget");
   await expect(thread(bensPage).getByTestId("thread-follow")).toHaveAttribute("data-following", "false");
+});
+
+test("the activity says that a message has a keyword, and leads to it", async ({ page, newSession }) => {
+  const { anna, bensPage, main } = await spaceWithTwo(page, newSession);
+  await saveKeywords(bensPage, ["Budget"]);
+  await bensPage.getByTestId("nav-activity").click();
+  await expect(bensPage.getByTestId("activity-empty")).toBeVisible();
+  const entryOf = (message: Message | undefined) =>
+    bensPage.locator(`[data-testid="activity-entry"][data-message-id="${message?.id}"]`);
+
+  const [root] = await postMessages(page, main, ["Das Budget steht"]);
+  await expect(entryOf(root)).toHaveAttribute("data-kind", "keyword");
+  await expect(entryOf(root)).toHaveAttribute("data-unread", "true");
+  await expect(entryOf(root).getByTestId("activity-what")).toHaveText(
+    `${anna.name} hat eines deiner Schlüsselwörter geschrieben`,
+  );
+  const [reply] = await postReplies(page, main, root as Message, ["Reicht das Budget?"]);
+  await expect(entryOf(reply).getByTestId("activity-what")).toHaveText(
+    `${anna.name} hat in einem Thread eines deiner Schlüsselwörter geschrieben`,
+  );
+  // It is no mention: neither the counter nor the tab knows it.
+  await expect(bensPage.getByTestId("nav-activity")).toHaveAttribute("data-unread", "0");
+  await bensPage.getByTestId("activity-tab-mentions").click();
+  await expect(bensPage.getByTestId("activity-empty")).toBeVisible();
+  await bensPage.getByTestId("activity-tab-all").click();
+
+  // A reply opens in its thread, which Ben does not follow, and is read there. The page says so a moment later.
+  await entryOf(reply).click();
+  await expect(thread(bensPage)).toHaveAttribute("data-root-id", root?.id ?? "");
+  await expect(keywordMatches(replyAt(bensPage, 1))).toHaveText("Budget");
+  const unread = `/api/v1/spaces/${main.spaceId}/activity?unread=true`;
+  await expect.poll(async () => (await call<{ items: unknown[] }>(bensPage, "GET", unread)).items.length).toBe(0);
+  await bensPage.getByTestId("nav-activity").click();
+  await expect(entryOf(reply)).toHaveAttribute("data-unread", "false");
+  await expect(entryOf(root)).toHaveAttribute("data-unread", "false");
 });
 
 test("an entry that breaks a rule says which one, and nothing is saved until it is gone", async ({
