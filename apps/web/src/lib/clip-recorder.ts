@@ -10,7 +10,7 @@ import {
   CLIP_VIDEO_HEIGHT,
   CLIP_VIDEO_WIDTH,
 } from "@/constants/clips";
-import type { AttachmentConversation, AttachmentPlace } from "@/lib/attachments";
+import { type AttachmentConversation, type AttachmentPlace, conversationsWithAttachments } from "@/lib/attachments";
 import { useCallStore } from "@/lib/call-session";
 import { finishedClip } from "@/lib/clip-file";
 import {
@@ -21,7 +21,6 @@ import {
   clipFailure,
   clipFormat,
   clipName,
-  conversationsWithClips,
 } from "@/lib/clips";
 import { inDesktopApp } from "@/lib/desktop";
 import { type MediaHint, mediaHint } from "@/lib/media";
@@ -46,8 +45,7 @@ export type ClipState =
   | { phase: "review"; kind: ClipKind; clip: RecordedClip }
   | { phase: "failed"; kind: ClipKind; failure: ClipFailure };
 
-interface PlacedClip {
-  place: AttachmentPlace;
+interface PlacedClip extends AttachmentPlace {
   state: ClipState;
 }
 
@@ -75,7 +73,7 @@ interface Session {
 let session: Session | null = null;
 
 function setClip(place: AttachmentPlace, state: ClipState): void {
-  useClipStore.setState(({ places }) => ({ places: { ...places, [place.key]: { place, state } } }));
+  useClipStore.setState(({ places }) => ({ places: { ...places, [place.key]: { ...place, state } } }));
 }
 
 function clearClip(key: string): void {
@@ -148,8 +146,13 @@ export async function startClip(place: AttachmentPlace, kind: ClipKind): Promise
   try {
     const stream = await open(kind);
     own.stream = stream;
-    if (own.dropped) {
+    // The person may have taken their time to answer. Nothing of a call gets into a clip that way, and no camera runs
+    // behind another tab.
+    if (own.dropped || useCallStore.getState().status !== "idle" || (kind === "video" && document.hidden)) {
       release(stream);
+      if (!own.dropped) {
+        discardClip(place.key);
+      }
       return;
     }
     record(place, own, stream, format);
@@ -201,6 +204,10 @@ function record(place: AttachmentPlace, own: Session, stream: MediaStream, forma
       void finish(place, own, new Blob(pieces, { type: format.type }), name);
     }
   };
+  // The recorder goes on as long as one track lasts: without this, a video would lose its sound without a word.
+  for (const track of stream.getTracks()) {
+    track.addEventListener("ended", () => endClip("device"));
+  }
   own.recorder = recorder;
   recorder.start(CLIP_SLICE_MS);
   const limit = window.setTimeout(() => endClip("limit"), CLIP_MAX_MS);
@@ -225,7 +232,8 @@ async function finish(place: AttachmentPlace, own: Session, recording: Blob, nam
   }
   const finishing: ClipState = { phase: "finishing", kind };
   setClip(place, finishing);
-  const { content, durationMs } = await finishedClip(recording);
+  // If it cannot be finished, for example without memory for it, it is still what the person recorded.
+  const { content, durationMs } = await finishedClip(recording).catch(() => ({ content: recording, durationMs: null }));
   const read = await readMediaHint(content);
   // Discarded in the meantime, or the next one has begun.
   if (useClipStore.getState().places[place.key]?.state !== finishing) {
@@ -265,7 +273,7 @@ export function discardClip(key: string): void {
   clearClip(key);
 }
 
-// The composer is gone from the page: nothing is recorded that nobody sees. A clip stays until the person comes back.
+// The composer is gone from the page or covered: nothing is recorded that nobody sees. A clip stays until the person comes back.
 export function leaveClip(key: string): void {
   const state = useClipStore.getState().places[key]?.state;
   if (state?.phase === "recording") {
@@ -281,14 +289,21 @@ export function hasPendingClips(): boolean {
 }
 
 export function clipConversations(): AttachmentConversation[] {
-  return conversationsWithClips(useClipStore.getState().places);
+  return conversationsWithAttachments(useClipStore.getState().places);
 }
 
 // Discards the clips of a conversation and its threads: the composers they were recorded on no longer exist.
 export function discardClips(conversationId: string): void {
-  for (const { place } of Object.values(useClipStore.getState().places)) {
-    if (place.conversationId === conversationId) {
-      discardClip(place.key);
+  for (const { key, conversationId: at } of Object.values(useClipStore.getState().places)) {
+    if (at === conversationId) {
+      discardClip(key);
     }
+  }
+}
+
+// The session has ended: whoever signs in next in this tab finds no clip of somebody else.
+export function forgetClips(): void {
+  for (const key of Object.keys(useClipStore.getState().places)) {
+    discardClip(key);
   }
 }

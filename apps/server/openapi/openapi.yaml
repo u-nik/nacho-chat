@@ -13588,7 +13588,7 @@ components:
       type: string
       enum: [original, thumbnail, download]
       default: original
-      x-enum-varnames: [Original, Thumbnail, Attachment]
+      x-enum-varnames: [Original, Thumbnail, Download]
     ImageSize:
       type: object
       required: [width, height]

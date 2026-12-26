@@ -837,15 +837,15 @@ func (e FileStatus) Valid() bool {
 
 // Defines values for FileVariant.
 const (
-	Attachment FileVariant = "download"
-	Original   FileVariant = "original"
-	Thumbnail  FileVariant = "thumbnail"
+	Download  FileVariant = "download"
+	Original  FileVariant = "original"
+	Thumbnail FileVariant = "thumbnail"
 )
 
 // Valid indicates whether the value is a known member of the FileVariant enum.
 func (e FileVariant) Valid() bool {
 	switch e {
-	case Attachment:
+	case Download:
 		return true
 	case Original:
 		return true

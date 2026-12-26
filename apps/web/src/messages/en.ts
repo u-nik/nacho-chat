@@ -994,6 +994,7 @@ export const en: Messages = {
     unavailable: {
       call: "not possible during a call",
       recording: "another recording is running",
+      waiting: "first attach or discard the last recording",
       full: "the message takes no more files",
     },
     name: { audio: "Audio recording", video: "Video recording" },

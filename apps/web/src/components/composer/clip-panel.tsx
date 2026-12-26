@@ -30,6 +30,12 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
   const elapsed = useElapsed(state);
   const left = clipTimeLeft(elapsed);
   const warning = state?.phase === "recording" ? clipWarning(left) : null;
+  const { againObstacle } = clip;
+  // Like the buttons that record: while no recording can begin, the name says why.
+  const again = (name: string) => {
+    const label = againObstacle === null ? name : `${name} (${texts.unavailable[againObstacle]})`;
+    return { "aria-label": label, title: label, disabled: againObstacle !== null };
+  };
   const clock = state?.phase === "review" ? formatClock((state.clip.media?.durationMs ?? 0) / 1000) : "";
   return (
     <>
@@ -116,7 +122,13 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
                 <Button size="sm" disabled={locked} onClick={clip.attach} data-testid="clip-attach">
                   {texts.attach}
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => clip.start(state.kind)} data-testid="clip-again">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  {...again(texts.again)}
+                  onClick={() => clip.start(state.kind)}
+                  data-testid="clip-again"
+                >
                   <RotateCcw aria-hidden="true" />
                   {texts.again}
                 </Button>
@@ -137,15 +149,17 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
               <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
               <p className="min-w-0 flex-1 text-label">{texts.failed[state.failure][state.kind]}</p>
               <Button
-                ref={targetRef}
+                ref={againObstacle === null ? targetRef : undefined}
                 variant="outline"
                 size="sm"
+                {...again(texts.retry)}
                 onClick={() => clip.start(state.kind)}
                 data-testid="clip-retry"
               >
                 {texts.retry}
               </Button>
               <Button
+                ref={againObstacle === null ? undefined : targetRef}
                 variant="ghost"
                 size="icon"
                 aria-label={texts.dismiss}

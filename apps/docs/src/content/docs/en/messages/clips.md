@@ -10,7 +10,7 @@ Some things are quicker said or shown than written. You record a clip right in t
 ![A recording at the composer with the time recorded, the time left and the buttons to discard and to stop](../../../../assets/screenshots/en/messages/clip.webp)
 
 1. Choose **Record audio** (the microphone) or **Record video** (the camera) next to the paper clip. On a phone or in a narrow window, tap into the field first.
-2. Allow the browser to use the microphone, for a video also the camera. It asks the first time only.
+2. If the browser asks, allow it to use the microphone, for a video also the camera.
 3. Speak. You see how much time is left; after five minutes the recording stops by itself.
 4. Choose **Stop recording**. Microphone and camera are off from then on.
 5. Listen to it. Choose **Attach**, or **Record again** or **Discard** if you are not happy with it.
@@ -18,7 +18,7 @@ Some things are quicker said or shown than written. You record a clip right in t
 
 Nobody hears or sees anything of the clip before you send the message.
 
-A recording also stops when you open another conversation or a call begins, a video also when you switch to another tab. What you have recorded until then waits at the composer. Reloading the page discards it.
+A recording also stops when you open another conversation or a call begins, on a phone also when you open a thread, and a video when you switch to another tab. What you have recorded until then waits at the composer. Reloading the page or signing out discards it.
 
 ## Play a clip
 
@@ -40,7 +40,7 @@ Recordings from other programs play the same way when you [send them as a file](
 | “No access to the microphone” | Allow the microphone, for a video also the camera, for the address of Nacho in the settings of the browser. Then choose **Try again**. |
 | “There is no microphone.” | Connect one, or choose it in the settings of your computer. |
 | “The microphone cannot be turned on.” | Close other programs that use it, such as a video conference. |
-| The buttons are gray | You are in a call, another recording is running, or the message already has ten files. |
+| The buttons are gray | You are in a call, another recording is running, the last one still waits for **Attach** or **Discard**, or the message already has ten files. |
 | There are no buttons | You are in the desktop app, or your browser cannot record. Open Nacho in a current browser. |
 
 ## Limits
@@ -50,7 +50,7 @@ Recordings from other programs play the same way when you [send them as a file](
 | Length of a clip | 5 minutes |
 | Picture of a video | 720p |
 
-A clip is a file like any other: it counts toward the ten files of a message and the storage of the space, and it is checked for viruses first. More about that is under [Files](./files.md).
+A clip is a file like any other: it counts toward the ten files of a message and the storage of the space, and if your installation has a virus scanner, it is checked first. Without one, the player says **Not checked**. More about that is under [Files](./files.md#the-check-for-viruses).
 
 ## Related
 

@@ -320,11 +320,10 @@ capabilities:
 
 {{- /*
 Whether the route of the file host adds X-Content-Type-Options: nosniff, which RustFS does not send (templates/routes.yaml).
-Without a word in fileHost.nosniff, it does where the values say that Traefik is there: signInRateLimit needs it too.
-"true" or empty.
+It does wherever the values say that Traefik is there: signInRateLimit needs it too. "true" or empty.
 */}}
 {{- define "nacho.fileHostNosniff" -}}
-{{- if and .Values.objectStore.enabled (ternary .Values.signInRateLimit.enabled .Values.fileHost.nosniff (kindIs "invalid" .Values.fileHost.nosniff)) }}true{{ end }}
+{{- if and .Values.objectStore.enabled (or .Values.signInRateLimit.enabled .Values.fileHost.nosniff) }}true{{ end }}
 {{- end }}
 
 {{- /* The Traefik middleware with that header, for Ingresses. */}}

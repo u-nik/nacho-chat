@@ -3,7 +3,7 @@ import type { MeasuredFile } from "./clip-file.ts";
 // What a browser records as MP4 comes in pieces (fragments), because its length was not known when it began. Chromium
 // then states a wrong length for each track, which Firefox believes: it stops jumping after a fraction of a second.
 // This module takes the wrong lengths out and states the right one where a file in pieces has it (`mehd`), see
-// docs/specification.md 3.11. Sound and picture stay as they were recorded.
+// docs/specification.md 5.10. Sound and picture stay as they were recorded.
 
 interface Box {
   type: string;

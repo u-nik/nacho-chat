@@ -399,7 +399,8 @@ large as a preview image of it, with a round play button in its middle until it 
 `secondary`), the name in `label` and the buttons of a file card; the position as a `Slider` across the full width; and
 in a last row the time in `caption` with even digits, the speed, the volume and full screen as `ghost` buttons. A
 `Slider` is a 4 px line in `control`, in `foreground` up to its thumb; the browser's own would put a nearly black line
-next to the accent. On a touch screen the volume has no slider: the device has keys for it.
+next to the accent. On a touch screen the volume has no slider: the device has keys for it. One that nothing has scanned
+is tinted like such a file card, with the same icon and words above the position.
 
 "New messages" and "Jump to latest" are one 40 px pill at the bottom center of the history, on `surface` with a border
 and `shadow-raised`: an arrow and the text, and while it counts something new the number as a badge on

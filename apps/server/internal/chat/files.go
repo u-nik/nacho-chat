@@ -678,7 +678,7 @@ func (s *Service) removeAttached(ctx context.Context, scope *tenant.Scope, file 
 // the object store, and for how long the browser may keep the answer. This is the only place that hands
 // out such an address (docs/specification.md 5.10): the check of who asks stands right before it.
 func (s *Service) FileContent(ctx context.Context, who tenant.Principal, spaceID, fileID uuid.UUID, variant openapi.FileVariant) (string, time.Duration, error) {
-	if variant != "" && !slices.Contains([]openapi.FileVariant{openapi.Original, openapi.Thumbnail, openapi.Attachment}, variant) {
+	if variant != "" && !slices.Contains([]openapi.FileVariant{openapi.Original, openapi.Thumbnail, openapi.Download}, variant) {
 		return "", 0, invalidField("variant", apierror.FieldInvalid)
 	}
 	var address string
@@ -700,7 +700,7 @@ func (s *Service) FileContent(ctx context.Context, who tenant.Principal, spaceID
 			return nil
 		}
 		as := storage.Download{Name: file.Name, ContentType: storage.UploadContentType}
-		if variant != openapi.Attachment && (imaging.Inline(file.MediaType) || playable.Inline(file.MediaType)) {
+		if variant != openapi.Download && (imaging.Inline(file.MediaType) || playable.Inline(file.MediaType)) {
 			as.ContentType, as.Inline = file.MediaType, true
 		}
 		address = s.store.DownloadURL(file.ObjectKey, as)

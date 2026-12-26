@@ -11,7 +11,7 @@ interface MessageAttachmentsProps {
 }
 
 // The files of a message, in the order they were attached: a cleared image with a thumbnail appears as an image, audio
-// and video that every browser plays as a player, everything else as a card, also what the scan could not check.
+// and video that every browser plays as a player, everything else as a card, also an image that the scan could not check.
 export function MessageAttachments({ attachments, onRemove }: MessageAttachmentsProps) {
   const texts = useMessages().files;
   if (attachments.length === 0) {
@@ -26,7 +26,7 @@ export function MessageAttachments({ attachments, onRemove }: MessageAttachments
           <li key={file.id}>
             {file.status === "released" && file.url !== null && file.thumbnail !== null ? (
               <AttachmentImage file={file} url={file.url} thumbnail={file.thumbnail} onRemove={remove} />
-            ) : file.status === "released" && file.url !== null && file.media != null && !file.unscanned ? (
+            ) : file.status === "released" && file.url !== null && file.media != null ? (
               <AttachmentMedia file={file} url={file.url} media={file.media} onRemove={remove} />
             ) : (
               <AttachmentCard file={file} onRemove={remove} />

@@ -1,22 +1,24 @@
 import { devices, type Locator, type Page } from "@playwright/test";
-import { createSpace, openView, signUp } from "./support/app.ts";
+import { createSpace, expectShell, openView, signOut, signUp } from "./support/app.ts";
 import {
+  archiveChannel,
   createChannel,
   expectConversation,
   mainChannel,
   messageAt,
   openConversation,
+  postMessages,
   sendMessage,
   spaceWithTwo,
 } from "./support/chat.ts";
-import { attachClip, clipPanel, expectPlays, player, positionOf } from "./support/clips.ts";
+import { attachClip, clipPanel, expectPlays, player, positionOf, recordClip } from "./support/clips.ts";
 import { expectField } from "./support/composer.ts";
 import { inDesktopApp } from "./support/desktop.ts";
-import { usedDevices, watchDevices } from "./support/devices.ts";
+import { holdDevices, unplug, usedDevices, watchDevices } from "./support/devices.ts";
 import { attach, card, FILES_ORIGIN, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { inHistory, openThread, replyAt, thread } from "./support/interaction.ts";
-import { newPerson } from "./support/sign-in.ts";
+import { newPerson, signIn } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
 // Clips from the browser's microphone and camera (docs/specification.md 3.7, 3.11). Chromium hands out its fake ones
@@ -65,6 +67,26 @@ function contentReads(page: Page): () => number {
   return () => reads;
 }
 
+/** The page lies behind another tab, or in front again. */
+async function setHidden(page: Page, hidden: boolean): Promise<void> {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+}
+
+/** What plays here goes on from the start again at its end, however short it is. */
+async function repeat(clip: Locator): Promise<void> {
+  await clip.getByTestId("media-element").evaluate((element: HTMLMediaElement) => {
+    element.loop = true;
+  });
+}
+
+/** The browser reports that it cannot go on, as after an address that has run out. */
+async function breakOff(clip: Locator): Promise<void> {
+  await clip.getByTestId("media-element").evaluate((element) => element.dispatchEvent(new Event("error")));
+}
+
 /** What can be tapped here is at least as tall as a finger needs it. */
 async function expectFingers(scope: Locator): Promise<void> {
   for (const control of await scope.locator("button:visible, input:visible, a:visible").all()) {
@@ -101,6 +123,7 @@ test("a recorded clip is listened to, goes out with a text and plays for another
   await expect(panel).toHaveAttribute("data-phase", "review");
   // The microphone is off as soon as the recording has ended.
   expect(await usedDevices(page)).toEqual([]);
+  await expect(page.getByTestId("composer-record-audio")).toHaveAccessibleName(/letzte Aufnahme/);
 
   // Listened to and discarded: nothing is left of it.
   await panel.getByTestId("media-toggle").click();
@@ -303,13 +326,109 @@ test("a recording ends when its conversation is left or its page hidden, and the
   await panel.getByTestId("clip-again").click();
   await expect(panel).toHaveAttribute("data-phase", "recording");
   await expect(panel.getByTestId("clip-elapsed")).toHaveText("0:01");
-  await page.evaluate(() => {
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await setHidden(page, true);
   await expect(panel).toHaveAttribute("data-phase", "review");
   await expect(panel.getByTestId("clip-ended")).toHaveAttribute("data-reason", "hidden");
   expect(await usedDevices(page)).toEqual([]);
+});
+
+test("a clip that waits does not outlive the session", async ({ page, guard }) => {
+  const person = newPerson();
+  await signUp(page, person);
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  await recordClip(page, "audio");
+  guard.allowSignedOut();
+  // A view that is still there for a moment asks the server without a session.
+  guard.allowConsole(/^ApiError: sign-in required/);
+  await signOut(page);
+
+  // Whoever signs in next, in another tab, and goes back in this one, finds nothing of it.
+  const next = await page.context().newPage();
+  await next.goto("/sign-in");
+  await signIn(next, person);
+  await expectShell(next, person);
+  await page.goBack();
+  await expectConversation(page, main.name);
+  await expect(page.getByTestId("composer-record-audio")).toBeEnabled();
+  await expect(clipPanel(page)).toHaveCount(0);
+});
+
+test("a recording ends under a thread that covers it, without one of its devices and at the largest size", async ({
+  page,
+}) => {
+  await watchDevices(page);
+  await page.addInitScript(() => {
+    const { MediaRecorder: Original } = window;
+    window.MediaRecorder = class extends Original {
+      constructor(stream: MediaStream, options?: MediaRecorderOptions) {
+        super(stream, options);
+        Object.assign(window, { nachoE2eRecorder: this });
+      }
+    };
+  });
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await sendMessage(page, "Der neue Raum");
+  const composer = page.getByTestId("composer").first();
+  const panel = clipPanel(composer);
+  const ended = panel.getByTestId("clip-ended");
+
+  // A video without its sound would go on and on.
+  await composer.getByTestId("composer-record-video").click();
+  await expect(panel.getByTestId("clip-elapsed")).toHaveText("0:01");
+  await unplug(page, "audio");
+  await expect(ended).toHaveAttribute("data-reason", "device");
+  expect(await usedDevices(page)).toEqual([]);
+
+  await panel.getByTestId("clip-again").click();
+  await expect(panel.getByTestId("clip-elapsed")).toHaveText("0:01");
+  await page.evaluate(() => {
+    const { nachoE2eRecorder } = window as unknown as { nachoE2eRecorder: MediaRecorder };
+    // A piece that says it is as large as a file may be.
+    const data = Object.defineProperty(new Blob([]), "size", { value: 100 * 1024 * 1024 });
+    nachoE2eRecorder.dispatchEvent(Object.assign(new Event("dataavailable"), { data }));
+  });
+  await expect(ended).toHaveAttribute("data-reason", "size");
+  expect(await usedDevices(page)).toEqual([]);
+
+  // In a narrow window the thread lies over the conversation, whose composer stays where it is.
+  await page.setViewportSize({ width: 390, height: 780 });
+  await panel.getByTestId("clip-again").click();
+  await expect(panel.getByTestId("clip-elapsed")).toHaveText("0:01");
+  await openThread(page, inHistory(page, 1));
+  await expect.poll(() => usedDevices(page)).toEqual([]);
+  await page.getByTestId("thread-close").click();
+  await expect(ended).toHaveAttribute("data-reason", "left");
+});
+
+test("access that is given too late records nothing", async ({ page }) => {
+  await watchDevices(page);
+  const access = await holdDevices(page);
+  await signUp(page, newPerson());
+  await createSpace(page);
+  const panel = clipPanel(page);
+
+  // Another tab lies over the page by then.
+  await access.hold();
+  await page.getByTestId("composer-record-video").click();
+  await expect(panel).toHaveAttribute("data-phase", "asking");
+  await setHidden(page, true);
+  await access.answer();
+  await expect(panel).toHaveCount(0);
+  expect(await usedDevices(page)).toEqual([]);
+  await setHidden(page, false);
+
+  // Or a call has begun: it keeps its microphone, and nothing of it gets into a clip.
+  await access.hold();
+  await page.getByTestId("composer-record-video").click();
+  await expect(panel).toHaveAttribute("data-phase", "asking");
+  await page.getByTestId("call-start").click();
+  await expect(page.getByTestId("call-stage")).toHaveAttribute("data-status", "live", { timeout: 30_000 });
+  await access.answer();
+  await expect(panel).toHaveCount(0);
+  expect(await usedDevices(page)).toEqual(["audio"]);
 });
 
 test("a call ends the recording, and nothing is recorded during a call", async ({ page }) => {
@@ -322,6 +441,9 @@ test("a call ends the recording, and nothing is recorded during a call", async (
   await page.getByTestId("call-start").click();
   await expect(clipPanel(page).getByTestId("clip-ended")).toHaveAttribute("data-reason", "call");
   await expect(page.getByTestId("call-stage")).toHaveAttribute("data-status", "live", { timeout: 30_000 });
+  const again = clipPanel(page).getByTestId("clip-again");
+  await expect(again).toBeDisabled();
+  await expect(again).toHaveAccessibleName(/^Neu aufnehmen \(während eines Anrufs/);
   await clipPanel(page).getByTestId("clip-discard").click();
   await expect(record).toBeDisabled();
   await expect(record).toHaveAccessibleName(/während eines Anrufs/);
@@ -371,6 +493,110 @@ test("an uploaded file plays in place only if the server recognizes it", { tag: 
   expect(other.headers()["content-type"]).toBe("application/octet-stream");
   expect(other.headers()["content-disposition"]).toMatch(/^attachment;/);
   expect(other.headers()["x-content-type-options"]).toBe("nosniff");
+});
+
+test("what plays goes on while the history is scrolled, and once more after an address that has run out", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await attachClip(page, "audio");
+  await expect(page.getByTestId("pending-attachment")).toHaveAttribute("data-status", "ready");
+  const sent = await sendMessage(page, "Zum Nebenbeihören");
+  const clip = player(sent);
+  await repeat(clip);
+  await clip.getByTestId("media-toggle").click();
+  await expectPlays(clip);
+
+  // The rest of its surroundings leaves the page.
+  const texts = Array.from({ length: 45 }, (_, index) => `Nachricht ${index + 1}\nmit\nvier\nZeilen`);
+  await postMessages(page, await mainChannel(page, space), texts);
+  await expect(inHistory(page, 46)).toBeVisible();
+  await expect(inHistory(page, 3)).toHaveCount(0);
+  await expect(clip).toHaveAttribute("data-playing", "true");
+  await expect(clip).not.toBeInViewport();
+
+  // The first error asks for the file again, and it goes on. In sight, because only what plays stays without that.
+  await clip.scrollIntoViewIfNeeded();
+  const reads = contentReads(page);
+  await breakOff(clip);
+  await expect.poll(reads).toBe(1);
+  await expectPlays(clip);
+  await expect(clip.getByTestId("media-failed")).toHaveCount(0);
+  // One that comes back at once has another reason. A click then tries it once more.
+  await breakOff(clip);
+  await expect(clip.getByTestId("media-failed")).toBeVisible();
+  await expect(clip).toHaveAttribute("data-playing", "false");
+  await clip.getByTestId("media-toggle").click();
+  await expectPlays(clip);
+  await expect(clip.getByTestId("media-failed")).toHaveCount(0);
+  expect(reads()).toBe(2);
+});
+
+test("a clip that nothing has scanned plays and says so", async ({ page }) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await attachClip(page, "audio");
+  await expect(page.getByTestId("pending-attachment")).toHaveAttribute("data-status", "ready");
+  const clip = player(await sendMessage(page, "Ohne Prüfung"));
+  await expect(clip.getByTestId("media-notice")).toHaveCount(0);
+
+  // As an installation without a virus scanner answers.
+  await page.route(/\/conversations\/[^/]+\/messages\?/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({
+      response: answer,
+      body: (await answer.text()).replaceAll('"unscanned":false', '"unscanned":true'),
+    });
+  });
+  await page.reload();
+  await expect(clip.getByTestId("media-notice")).toHaveText("Nicht geprüft");
+  await clip.getByTestId("media-toggle").click();
+  await expectPlays(clip);
+});
+
+test("a clip that waits and one that plays hold back the reload to a new build", async ({ page }) => {
+  const person = newPerson();
+  await signUp(page, person);
+  const space = await createSpace(page);
+  const channel = await createChannel(page, space, `ablage-${unique()}`);
+  await page.clock.install();
+  await page.reload();
+  await expectShell(page, person);
+  await openConversation(page, channel.name);
+  await attachClip(page, "audio");
+  await expect(page.getByTestId("pending-attachment")).toHaveAttribute("data-status", "ready");
+  const clip = player(await sendMessage(page, "Zum Nebenbeihören"));
+  await recordClip(page, "audio");
+  let loads = 0;
+  page.on("load", () => {
+    loads += 1;
+  });
+
+  await page.route("**/api/version", (route) => route.fulfill({ json: { build: "e2e-neuer-build" } }));
+  const answered = page.waitForResponse("**/api/version");
+  await page.clock.fastForward("05:00");
+  await answered;
+  await page.clock.fastForward("01:00");
+  await expect(clipPanel(page)).toHaveAttribute("data-phase", "review");
+  expect(loads).toBe(0);
+
+  // Once archived, the channel has no composer any more, and nobody misses the clip there. The other one still plays.
+  await repeat(clip);
+  await clip.getByTestId("media-toggle").click();
+  await expectPlays(clip);
+  await archiveChannel(page, channel);
+  await expect(page.getByTestId("archived-notice")).toBeVisible();
+  await page.clock.fastForward("01:00");
+  await expectPlays(clip);
+  expect(loads).toBe(0);
+
+  await clip.getByTestId("media-toggle").click();
+  await expect(clip).toHaveAttribute("data-playing", "false");
+  const reloaded = page.waitForEvent("load");
+  await page.clock.fastForward("01:00");
+  await reloaded;
+  await expectShell(page, person);
 });
 
 test("the desktop app plays clips and offers no recording", async ({ page, newSession }) => {

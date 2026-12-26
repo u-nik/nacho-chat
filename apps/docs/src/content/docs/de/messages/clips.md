@@ -10,7 +10,7 @@ Manches ist schneller gesagt oder gezeigt als geschrieben. Einen Clip nimmst du 
 ![Eine Aufnahme am Eingabefeld mit der aufgenommenen Zeit, der verbleibenden Zeit und den Knöpfen zum Verwerfen und Beenden](../../../../assets/screenshots/de/messages/clip.webp)
 
 1. Wähle neben der Büroklammer **Audio aufnehmen** (das Mikrofon) oder **Video aufnehmen** (die Kamera). Am Telefon oder in einem schmalen Fenster tipp zuerst in das Feld.
-2. Erlaube dem Browser das Mikrofon, für ein Video auch die Kamera. Danach fragt er nur beim ersten Mal.
+2. Wenn der Browser fragt, erlaube ihm das Mikrofon, für ein Video auch die Kamera.
 3. Sprich. Du siehst, wie viel Zeit bleibt; nach fünf Minuten endet die Aufnahme von selbst.
 4. Wähle **Aufnahme beenden**. Mikrofon und Kamera sind ab dann aus.
 5. Hör sie dir an. Wähle **Anhängen**, oder **Neu aufnehmen** oder **Verwerfen**, wenn sie dir nicht gefällt.
@@ -18,7 +18,7 @@ Manches ist schneller gesagt oder gezeigt als geschrieben. Einen Clip nimmst du 
 
 Bevor du die Nachricht sendest, hört und sieht niemand etwas von dem Clip.
 
-Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, ein Video auch, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite geht es verloren.
+Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, am Telefon auch, wenn du einen Thread öffnest, und ein Video, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite und beim Abmelden geht es verloren.
 
 ## Einen Clip abspielen
 
@@ -40,7 +40,7 @@ Aufnahmen aus anderen Programmen spielen genauso, wenn du sie [als Datei sendest
 | „Kein Zugriff auf das Mikrofon“ | Erlaube der Adresse von Nacho in den Einstellungen des Browsers das Mikrofon, für ein Video auch die Kamera. Wähle dann **Erneut versuchen**. |
 | „Es ist kein Mikrofon angeschlossen.“ | Schließ eines an oder wähle es in den Einstellungen deines Computers aus. |
 | „Das Mikrofon lässt sich nicht einschalten.“ | Schließ andere Programme, die es verwenden, zum Beispiel eine Videokonferenz. |
-| Die Knöpfe sind grau | Du bist in einem Anruf, es läuft schon eine Aufnahme, oder die Nachricht hat schon zehn Dateien. |
+| Die Knöpfe sind grau | Du bist in einem Anruf, es läuft schon eine Aufnahme, die letzte wartet noch auf **Anhängen** oder **Verwerfen**, oder die Nachricht hat schon zehn Dateien. |
 | Es gibt keine Knöpfe | Du bist in der Desktop-App, oder dein Browser kann nicht aufnehmen. Öffne Nacho in einem aktuellen Browser. |
 
 ## Grenzen
@@ -50,7 +50,7 @@ Aufnahmen aus anderen Programmen spielen genauso, wenn du sie [als Datei sendest
 | Länge eines Clips | 5 Minuten |
 | Bild eines Videos | 720p |
 
-Ein Clip ist eine Datei wie jede andere: Er zählt zu den zehn Dateien einer Nachricht und zum Speicher des Space, und er wird zuerst auf Viren geprüft. Mehr dazu steht unter [Dateien](./files.md).
+Ein Clip ist eine Datei wie jede andere: Er zählt zu den zehn Dateien einer Nachricht und zum Speicher des Space, und wenn deine Installation einen Virenscanner hat, wird er zuerst geprüft. Ohne ihn steht im Player **Nicht geprüft**. Mehr dazu steht unter [Dateien](./files.md#die-prüfung-auf-viren).
 
 ## Verwandte Seiten
 

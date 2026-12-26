@@ -528,8 +528,8 @@ tasks:
         --set signInRateLimit.enabled=true --set clientErrorReports.enabled=false
         | grep -F -A1 -e 'NACHO_CLIENT_ERROR_REPORTS' -e 'path: /api/v1/' | tr -s ' \n' ' ')"
         = ' - name: NACHO_CLIENT_ERROR_REPORTS value: "false" '
-      # The file host answers with nosniff wherever Traefik is there, through a middleware of Ingresses or a filter of
-      # HTTPRoutes, or as fileHost.nosniff says; not where it has no route (5.10).
+      # The file host answers with nosniff wherever Traefik is there or fileHost.nosniff says so, through a middleware of
+      # Ingresses or a filter of HTTPRoutes; not where it has no route (5.10).
       - |
         nosniff() {
           {{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example "$@" \
@@ -544,7 +544,6 @@ tasks:
         expect 0 "minimal defaults"
         expect 2 "with Traefik" --set signInRateLimit.enabled=true
         expect 2 "on its own" --set fileHost.nosniff=true
-        expect 0 "off" --set signInRateLimit.enabled=true --set fileHost.nosniff=false
         expect 1 "Gateway API" $gateway --set fileHost.nosniff=true
         expect 0 "external object store" --set fileHost.nosniff=true --values tests/chart/external.yaml
       # The minimal defaults need no API of the cluster but CloudNativePG's (specification 7.6).

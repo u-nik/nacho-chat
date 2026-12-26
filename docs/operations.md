@@ -247,13 +247,13 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/`, and the
   routes for errors of the web client). With a controller other than Traefik, that is the place for its limit per IP
   address (`signInRateLimit.enabled: false`).
-- The file host answers with `X-Content-Type-Options: nosniff`, so that a browser takes a picture, audio or video for
-  nothing else than what Nacho recognized (specification 4.2, 5.10). The chart's object storage does not send it, so
+- The file host should answer with `X-Content-Type-Options: nosniff`, so that a browser takes a picture, audio or video
+  for nothing else than what Nacho recognized (specification 4.2, 5.10). The chart's object storage does not send it, so
   the chart adds it on the way: through a Traefik middleware with Ingresses, through the filter
-  `ResponseHeaderModifier` with Gateway API. By default it does so where `signInRateLimit.enabled` is on. With another
-  Ingress controller, leave `fileHost.nosniff: false` and add the header there, for ingress-nginx for example through
-  `ingress.hostAnnotations.files`; with another Gateway API implementation than Traefik, set `fileHost.nosniff: true`,
-  if it supports the filter. Any answer of the file host shows it, also a refusal: `curl -sI
+  `ResponseHeaderModifier` with Gateway API. It does so where `signInRateLimit.enabled` is on, and otherwise with
+  `fileHost.nosniff: true`: for Traefik without that limit, and for another Gateway API implementation that supports the
+  filter. With another Ingress controller, add the header there, for ingress-nginx for example through
+  `ingress.hostAnnotations.files`. Any answer of the file host shows it, also a refusal: `curl -sI
   https://files.nacho.example/nacho/`, with the name of the bucket (`objectStore.bucket`) at the end.
 - `extraObjects`: further manifests deployed with the chart, as maps or strings, rendered with `tpl`, for example the
   certificates above:
@@ -346,11 +346,11 @@ backs it up there; the chart's backup covers only what it runs itself.
   by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and allow the
   application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1). Whoever may
   write to the bucket can serve scripts on the application's origin through `web/` (specification 4.2): give its key to
-  Nacho alone. If browsers reach the service under a hostname of its own, past the routes of the chart, have it send
-  `X-Content-Type-Options: nosniff` or put something in front that does (`fileHost.nosniff` above): the chart has no
-  place to add it there. For the same reason, `objectStore.external.endpoint` is `https` unless the service runs in the
-  same cluster: whoever can change what `api` reads from it on the way could serve such a script as well. The chart
-  accepts `http`, for a service in the cluster.
+  Nacho alone. For the same reason, `objectStore.external.endpoint` is `https` unless the service runs in the same
+  cluster: whoever can change what `api` reads from it on the way could serve such a script as well. The chart accepts
+  `http`, for a service in the cluster. If browsers reach the service under a hostname of its own, past the routes of
+  the chart, have it send `X-Content-Type-Options: nosniff` or put something in front that does (`fileHost.nosniff`
+  above): the chart has no place to add it there.
 
   Watch how full it gets: no metric of Nacho or of the cluster shows it. Set an alert at the service on the size of the
   bucket (AWS S3: `BucketSizeBytes` in CloudWatch, once a day), on the quota of the bucket if it has one, and on the free
@@ -1661,11 +1661,6 @@ show when that is, or give it more room ("Sizing"). Nothing is lost, and nothing
 Spaces that can concern, asked in the primary before the upgrade (`kubectl exec -it <pod> -c postgres -- psql nacho`); no
 rows, no Space:
 
-The release that brings audio and video clips (its release notes say "clips"; specification 3.7, 3.11) hands out audio
-and video to be played on the file host, and pictures as before. It therefore wants the header `X-Content-Type-Options:
-nosniff` there. With Traefik and `signInRateLimit.enabled` the chart adds it; otherwise see `fileHost.nosniff` under
-Existing clusters.
-
 ```sql
 select s.slug, pg_size_pretty(sum(f.size)) as occupied, pg_size_pretty(2 * s.file_quota::numeric) as bound
 from files f join spaces s on s.id = f.space_id
@@ -1675,6 +1670,11 @@ having sum(f.size) > 2 * s.file_quota::numeric;
 
 The sum includes files that were announced and never uploaded; those stop counting within about an hour of the upgrade.
 While the rollout runs, a pod of the release before still takes uploads beyond the bound.
+
+The release that brings audio and video clips (its release notes say "clips"; specification 3.7, 3.11) hands out audio
+and video to be played on the file host, and pictures as before. It therefore wants the header `X-Content-Type-Options:
+nosniff` there. With Traefik and `signInRateLimit.enabled` the chart adds it; otherwise see `fileHost.nosniff` under
+Existing clusters.
 
 From the release on that gives the jobs that clean up a queue of their own (specification v0.96, 5.9), `worker` works them
 in the queue `maintenance`. The upgrade needs nothing. After a rollback to a release before it, nobody works that queue:

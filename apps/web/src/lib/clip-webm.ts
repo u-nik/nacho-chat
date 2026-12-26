@@ -1,7 +1,7 @@
 import type { MeasuredFile } from "./clip-file.ts";
 
 // What a browser records as WebM has no duration and no index: it was written while it was recorded. Chromium then
-// cannot jump in it, and gives up on a sound recorded by Firefox at the first jump (docs/specification.md 3.11). This
+// cannot jump in it, and gives up on a sound recorded by Firefox at the first jump (docs/specification.md 5.10). This
 // module writes both: it reads where the parts of the file lie and puts them together anew. Sound and picture stay as
 // they were recorded.
 

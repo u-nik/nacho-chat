@@ -1,4 +1,4 @@
-import { LoaderCircle, Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { LoaderCircle, Maximize, Pause, Play, TriangleAlert, Volume2, VolumeX } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -18,6 +18,8 @@ interface MediaPlayerProps {
   height: number | null;
   // The file of a message; null for a clip that is not attached yet.
   fileId: string | null;
+  // What to know before playing it, for example that nothing has checked it.
+  notice?: string | null;
   // What else can be done with the file, next to its name.
   actions?: ReactNode;
   // For the button that plays.
@@ -34,6 +36,7 @@ export function MediaPlayer({
   width,
   height,
   fileId,
+  notice = null,
   actions,
   toggleRef,
 }: MediaPlayerProps) {
@@ -52,7 +55,8 @@ export function MediaPlayer({
       className={cn(
         "flex min-w-0 max-w-full flex-col gap-2",
         // As wide as a preview image, plus the frame. A clip on the composer already lies in the one of its panel.
-        fileId === null ? "w-90" : "w-94.5 rounded-surface border border-border bg-surface p-2",
+        fileId === null ? "w-90" : "w-94.5 rounded-surface border p-2",
+        fileId !== null && (notice === null ? "border-border bg-surface" : "border-warning bg-warning/10"),
       )}
       data-testid="media-player"
       data-kind={kind}
@@ -115,6 +119,12 @@ export function MediaPlayer({
         </span>
         {actions}
       </div>
+      {notice !== null && (
+        <p className="flex items-center gap-2 text-caption" data-testid="media-notice">
+          <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+          {notice}
+        </p>
+      )}
       <Slider
         aria-label={texts.seek}
         aria-valuetext={clock}
@@ -134,7 +144,7 @@ export function MediaPlayer({
         data-testid="media-position"
       />
       <div className="flex items-center gap-1">
-        <span className="text-caption text-muted tabular-nums" data-testid="media-clock">
+        <span className={cn("text-caption tabular-nums", notice === null && "text-muted")} data-testid="media-clock">
           {clock}
         </span>
         <Button

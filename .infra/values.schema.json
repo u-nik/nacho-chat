@@ -894,11 +894,8 @@
       "type": "object",
       "properties": {
         "nosniff": {
-          "type": [
-            "boolean",
-            "null"
-          ],
-          "description": "Whether the route of the file host adds X-Content-Type-Options: nosniff; null: where signInRateLimit is on."
+          "type": "boolean",
+          "description": "The route of the file host adds X-Content-Type-Options: nosniff. With signInRateLimit it does anyway."
         }
       },
       "additionalProperties": false

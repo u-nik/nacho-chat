@@ -1,5 +1,4 @@
 import { CLIP_MAX_MS, CLIP_WARNINGS_MS } from "../constants/clips.ts";
-import type { AttachmentConversation, AttachmentPlace } from "./attachments.ts";
 
 export type ClipKind = "audio" | "video";
 
@@ -69,15 +68,4 @@ export function clipTimeLeft(elapsedMs: number): number {
 // The warning that a screen reader hears at this point: the smallest one that has been reached, null before the first.
 export function clipWarning(leftMs: number): number | null {
   return CLIP_WARNINGS_MS.findLast((warning) => leftMs <= warning) ?? null;
-}
-
-// The conversations with a clip on a composer of theirs, each once.
-export function conversationsWithClips(
-  places: Readonly<Record<string, { place: AttachmentPlace }>>,
-): AttachmentConversation[] {
-  const found = new Map<string, AttachmentConversation>();
-  for (const { place } of Object.values(places)) {
-    found.set(place.conversationId, { spaceId: place.spaceId, conversationId: place.conversationId });
-  }
-  return [...found.values()];
 }

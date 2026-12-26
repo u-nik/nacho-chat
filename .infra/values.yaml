@@ -337,10 +337,10 @@ signInRateLimit:
 # X-Content-Type-Options: nosniff on every answer of the file host (hosts.files): browsers show images there and play
 # audio and video in place (docs/specification.md 4.2, 5.10), and the chart's object store does not send the header
 # itself. With Ingresses a Traefik middleware, with gateway the filter ResponseHeaderModifier, which any Gateway may
-# support. null: on where signInRateLimit is, because both need Traefik. With another controller, false, and set the
-# header up there; with an external object store, at the store or in front of it.
+# support. Where signInRateLimit is on, Traefik is there and the header as well; true adds it without that limit. With
+# another Ingress controller, set the header up there; with an external object store, at the store or in front of it.
 fileHost:
-  nosniff: null
+  nosniff: false
 
 # PostgreSQL through CloudNativePG with the database nacho. When disabled, the chart expects an external server under
 # `external` on which the roles and the database already exist. The application's login

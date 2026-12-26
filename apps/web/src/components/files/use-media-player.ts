@@ -7,6 +7,9 @@ interface PhoneVideo extends HTMLVideoElement {
   webkitEnterFullscreen: () => void;
 }
 
+// How long a new address lasts at least.
+const RENEW_MS = 60_000;
+
 const showsFullscreen = document.fullscreenEnabled === true || "webkitEnterFullscreen" in HTMLVideoElement.prototype;
 
 function isPhoneVideo(element: HTMLMediaElement): element is PhoneVideo {
@@ -61,9 +64,8 @@ export function useMediaPlayer(src: string, durationMs: number | null, fileId: s
   const [read, setRead] = useState(0);
   const [inFullscreen, setInFullscreen] = useState(false);
   const { rate, volume, muted } = usePlaybackStore();
-  // The signed address of a file is valid for half an hour at most (5.10): whoever goes on after a longer pause gets a new
-  // one, once per interruption.
-  const renewed = useRef(false);
+  // When the file was last asked for again (performance.now()).
+  const renewedAt = useRef(Number.NEGATIVE_INFINITY);
 
   useEffect(() => {
     const element = elementRef.current;
@@ -88,6 +90,12 @@ export function useMediaPlayer(src: string, durationMs: number | null, fileId: s
       }
     };
   }, []);
+
+  // Asks for the file once more and stays where it was.
+  const reload = (element: HTMLMediaElement) => {
+    element.load();
+    element.currentTime = position;
+  };
 
   const play = (element: HTMLMediaElement) => {
     setFailed(false);
@@ -132,25 +140,25 @@ export function useMediaPlayer(src: string, durationMs: number | null, fileId: s
       onTimeUpdate: () => setPosition(elementRef.current?.currentTime ?? 0),
       onLoadedMetadata: () => setRead(elementRef.current?.duration ?? 0),
       onDurationChange: () => setRead(elementRef.current?.duration ?? 0),
-      onPlaying: () => {
-        renewed.current = false;
-        setWaiting(false);
-      },
+      onPlaying: () => setWaiting(false),
       onWaiting: () => setWaiting(true),
       onError: () => {
         const element = elementRef.current;
         if (element === null) {
           return;
         }
-        if (read > 0 && !renewed.current) {
-          renewed.current = true;
-          element.load();
-          element.currentTime = position;
+        // The signed address of a file is valid for half an hour at most (5.10): whoever goes on after a longer pause gets
+        // a new one. An error that comes back at once has another reason.
+        if (read > 0 && performance.now() - renewedAt.current > RENEW_MS) {
+          renewedAt.current = performance.now();
+          reload(element);
           if (playing) {
             play(element);
           }
           return;
         }
+        // An error alone leaves the element playing: the next click would only pause it.
+        element.pause();
         stopped();
         setFailed(true);
       },
@@ -173,7 +181,7 @@ export function useMediaPlayer(src: string, durationMs: number | null, fileId: s
         return;
       }
       if (failed) {
-        element.load();
+        reload(element);
       }
       play(element);
     },

@@ -7,14 +7,7 @@ import {
   CLIP_VIDEO_BITS_PER_SECOND,
 } from "../../src/constants/clips.ts";
 import { LIMITS } from "../../src/constants/limits.ts";
-import {
-  clipFailure,
-  clipFormat,
-  clipName,
-  clipTimeLeft,
-  clipWarning,
-  conversationsWithClips,
-} from "../../src/lib/clips.ts";
+import { clipFailure, clipFormat, clipName, clipTimeLeft, clipWarning } from "../../src/lib/clips.ts";
 
 // What the browsers of the experiment record (specification 3.7).
 const CHROME = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4;codecs=opus", "audio/webm;codecs=opus"].concat([
@@ -93,13 +86,5 @@ test("the time left ends at zero, and is announced with a minute and with ten se
     60_000,
     10_000,
     10_000,
-  ]);
-});
-
-test("a conversation with clips on its composer and on a thread's counts once", () => {
-  const at = (key, conversationId) => ({ place: { key, spaceId: "s1", conversationId } });
-  assert.deepEqual(conversationsWithClips({ c1: at("c1", "c1"), "c1:m1": at("c1:m1", "c1"), c2: at("c2", "c2") }), [
-    { spaceId: "s1", conversationId: "c1" },
-    { spaceId: "s1", conversationId: "c2" },
   ]);
 });

@@ -116,7 +116,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   the reload like files.
 - Audio and video of messages play only in `MediaPlayer` (`src/components/files/`), never through `autoPlay`:
   `src/lib/playback.ts` knows what plays in the tab and stops it for the next one. The row of the history that plays
-  stays rendered however far it is scrolled away (`withPlayingRow`): taken out of the page, it would fall silent.
+  stays rendered however far it is scrolled away (`withPlayingRow`): taken out of the page, it would fall silent. That
+  holds only as long as the history has its page loaded.
 - An avatar and a Space's icon are shown by `Avatar` and `SpaceIcon` with the address the API gives (`avatarUrl`,
   `iconUrl`); without a picture, or if it does not load, initials or an emoji appear. `preparePicture` from
   `src/lib/picture.ts` first converts a chosen picture to a square; it is sent with `pictureBody` through `$api`.

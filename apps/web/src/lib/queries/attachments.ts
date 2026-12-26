@@ -36,7 +36,9 @@ async function stillTakesAttachments(
 // Discards files and clips on composers that no longer exist: the conversation is archived or deleted, or the person no
 // longer belongs to it or its Space. Otherwise they would hold up the reload to a new build forever.
 export async function dropOrphanedAttachments(queryClient: QueryClient): Promise<void> {
-  for (const { spaceId, conversationId } of [...attachmentConversations(), ...clipConversations()]) {
+  const found = [...attachmentConversations(), ...clipConversations()];
+  const conversations = new Map(found.map((conversation) => [conversation.conversationId, conversation]));
+  for (const { spaceId, conversationId } of conversations.values()) {
     if (!(await stillTakesAttachments(queryClient, spaceId, conversationId))) {
       discardAttachments(conversationId);
       discardClips(conversationId);

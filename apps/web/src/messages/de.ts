@@ -1060,6 +1060,7 @@ export const de = {
     unavailable: {
       call: "während eines Anrufs nicht möglich",
       recording: "es läuft schon eine Aufnahme",
+      waiting: "häng zuerst die letzte Aufnahme an oder verwirf sie",
       full: "an die Nachricht passt keine weitere Datei",
     },
     name: { audio: "Audioaufnahme", video: "Videoaufnahme" },
