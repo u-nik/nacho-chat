@@ -41,6 +41,9 @@ const (
 	MaxMentionsPerMessage        = 50
 	MaxReactionsPerMessage       = 20
 	MaxPinsPerConversation       = 100
+	MaxLinksPerConversation      = 25
+	MaxLinkTitleLength           = 80
+	MaxLinkURLLength             = 2000
 	// MaxChannelsPerSpace counts every channel that is not deleted, archived ones too.
 	MaxChannelsPerSpace = 1000
 	// MaxGroupMentionsPerMessage is how many groups a text may mention; they do not count toward
@@ -75,6 +78,8 @@ type Jobs interface {
 	// JobDeleteManyTx takes back the reminders of saved messages that go with the access to them; it passes over a job
 	// that is running or that somebody else holds.
 	JobDeleteManyTx(ctx context.Context, tx pgx.Tx, params *river.JobDeleteManyParams) (*river.JobDeleteManyResult, error)
+	// JobListTx says which of those reminders still wait for their job.
+	JobListTx(ctx context.Context, tx pgx.Tx, params *river.JobListParams) (*river.JobListResult, error)
 }
 
 type Service struct {

@@ -1,8 +1,16 @@
 import { lengthOf } from "./text.ts";
 
-// The address of a system of the Space that the server calls, a command's or an event subscription's (3.10, 3.26):
-// absolute, http or https, without credentials or fragment, at most maxLength characters.
-export function integrationAddressProblem(url: string, maxLength: number): "required" | "too_long" | "invalid" | null {
+type AddressProblem = "required" | "too_long" | "invalid" | null;
+
+// The address of a system of the Space that the server calls, a command's or an event subscription's (3.10, 3.26): a
+// page's address (webAddressProblem) without a fragment, which no server sees.
+export function integrationAddressProblem(url: string, maxLength: number): AddressProblem {
+  // An empty fragment ("…/#") is none, for the server as here.
+  return webAddressProblem(url, maxLength) ?? (new URL(url).hash === "" ? null : "invalid");
+}
+
+// The address of a page: absolute, http or https, without credentials, at most maxLength characters.
+export function webAddressProblem(url: string, maxLength: number): AddressProblem {
   if (url === "") {
     return "required";
   }
@@ -23,6 +31,5 @@ export function integrationAddressProblem(url: string, maxLength: number): "requ
   }
   const scheme = address.protocol === "http:" || address.protocol === "https:";
   const credentials = address.username !== "" || address.password !== "";
-  // An empty fragment ("…/#") is none, for the server as here.
-  return scheme && address.hostname !== "" && !credentials && address.hash === "" ? null : "invalid";
+  return scheme && address.hostname !== "" && !credentials ? null : "invalid";
 }

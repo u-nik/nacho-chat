@@ -179,3 +179,7 @@ export const CALL_RING_MS = 30_000;
 
 // How many calls a tab remembers as rung, so that each rings once: a call that many rings ago has long ended.
 export const CALL_RUNG_KEPT = 100;
+
+// What changes the activity of the person reloads it after half of this at the earliest and all of it at the latest:
+// once for everything that arrives until then, and not in every browser at the same moment.
+export const ACTIVITY_RELOAD_PACE_MS = 1000;

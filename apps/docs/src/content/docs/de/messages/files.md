@@ -1,6 +1,6 @@
 ---
 title: Dateien
-description: Wie du Dateien und Bilder sendest, was die Prüfung auf Viren bedeutet, wer eine Datei öffnen kann und wie du eine entfernst.
+description: Wie du Dateien und Bilder sendest, alle Dateien einer Unterhaltung findest, was die Prüfung auf Viren bedeutet, wer eine Datei öffnen kann und wie du eine entfernst.
 ---
 
 ![Das Eingabefeld mit zwei angehängten Dateien, jede mit Name und Größe](../../../../assets/screenshots/de/messages/files.webp)
@@ -12,6 +12,18 @@ description: Wie du Dateien und Bilder sendest, was die Prüfung auf Viren bedeu
 3. Sende die Nachricht.
 
 Eine Nachricht kann auch nur aus Dateien bestehen. Bilder in PNG, JPEG, GIF und WebP erscheinen im Verlauf, und Aufnahmen als MP4, M4A oder WebM [spielen dort](./clips.md#einen-clip-abspielen). Andere Dateien erscheinen als Karte mit Name, Typ und Größe. Klick auf ein Bild oder auf den Knopf zum Herunterladen an der Karte, um die Datei in einem neuen Tab zu öffnen.
+
+## Alle Dateien einer Unterhaltung finden
+
+Klick in der Kopfzeile der Unterhaltung neben der Nadel auf **Dateien** oder drück <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>E</kbd>. In einem schmalen Fenster steht **Dateien** im Menü mit den drei Punkten.
+
+![Die Spalte mit allen Dateien eines Channels neben der Unterhaltung](../../../../assets/screenshots/de/messages/all-files.webp)
+
+Die Liste zeigt, was in Nachrichten und in Threads gesendet wurde, das Neueste zuerst. Schränk sie auf **Bilder** oder **Andere Dateien** ein, oder gib einen Teil des Namens ein.
+
+Ein Klick öffnet die Datei oder lädt sie herunter. Die Sprechblase daneben führt zu der Nachricht, mit der sie kam.
+
+Dateien, die noch geprüft werden, blockiert sind oder gelöscht wurden, stehen nicht in der Liste.
 
 ## Die Prüfung auf Viren
 
@@ -25,11 +37,11 @@ Hat deine Installation einen Virenscanner, wird jede Datei geprüft, bevor sie j
 
 ## Wer eine Datei öffnen kann
 
-Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurde. Eine kopierte Adresse funktioniert für niemanden sonst.
+Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurde. Eine kopierte Adresse funktioniert für niemanden sonst. Wird die Nachricht [weitergeleitet](./forward.md), geht eine Kopie der Datei mit, für alle, die sie dort lesen können.
 
 ## Eine Datei entfernen
 
-Öffne das Menü mit den drei Punkten an der Datei und wähle **Datei entfernen**. Der Text und die anderen Dateien bleiben. Das kann, wer die Datei gesendet hat, außerdem Owner und Admins. Hat die Nachricht weder Text noch eine andere Datei, lösche stattdessen die Nachricht.
+Öffne das Menü mit den drei Punkten an der Datei und wähle **Datei entfernen**. Der Text und die anderen Dateien bleiben. Das kann, wer die Datei gesendet hat, außerdem Owner und Admins. Hat die Nachricht weder Text noch eine andere Datei, lösche stattdessen die Nachricht. Aus einer [weitergeleiteten Nachricht](./forward.md) lässt sich keine einzelne Datei entfernen.
 
 Mit einer Nachricht werden auch ihre Dateien gelöscht.
 
@@ -48,4 +60,5 @@ Sind die 5 GB voll, kann niemand mehr hochladen, bis Dateien oder Nachrichten ge
 ## Verwandte Seiten
 
 - [Audio- und Videoclips](./clips.md) nimmst du im Eingabefeld auf.
-- Die [Suche](./search.md) findet Dateien nach ihrem Namen, nicht nach ihrem Inhalt.
+- Die [Suche](./search.md) findet Dateien in allen deinen Unterhaltungen nach ihrem Namen, nicht nach ihrem Inhalt.
+- [Links in einer Unterhaltung](./links.md) halten Seiten griffbereit.

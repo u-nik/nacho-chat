@@ -16,9 +16,9 @@ Manches ist schneller gesagt oder gezeigt als geschrieben. Einen Clip nimmst du 
 5. Hör sie dir an. Wähle **Anhängen**, oder **Neu aufnehmen** oder **Verwerfen**, wenn sie dir nicht gefällt.
 6. Schreib einen Text dazu, wenn du magst, und sende die Nachricht.
 
-Bevor du die Nachricht sendest, hört und sieht niemand etwas von dem Clip.
+Bevor du die Nachricht sendest, hört und sieht niemand etwas von dem Clip. Solange eine Aufnahme wartet, lässt sich nichts senden: Häng sie zuerst an oder verwirf sie.
 
-Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, am Telefon auch, wenn du einen Thread oder die angehefteten Nachrichten öffnest, und ein Video, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite und beim Abmelden geht es verloren.
+Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, am Telefon auch, wenn du einen Thread, die angehefteten Nachrichten oder die Dateien öffnest, und ein Video, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite und beim Abmelden geht es verloren.
 
 ## Einen Clip abspielen
 

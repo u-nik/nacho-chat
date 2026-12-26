@@ -16,9 +16,9 @@ Some things are quicker said or shown than written. You record a clip right in t
 5. Listen to it. Choose **Attach**, or **Record again** or **Discard** if you are not happy with it.
 6. Add a text if you like, and send the message.
 
-Nobody hears or sees anything of the clip before you send the message.
+Nobody hears or sees anything of the clip before you send the message. While a recording waits, nothing can be sent: attach or discard it first.
 
-A recording also stops when you open another conversation or a call begins, on a phone also when you open a thread or the pinned messages, and a video when you switch to another tab. What you have recorded until then waits at the composer. Reloading the page or signing out discards it.
+A recording also stops when you open another conversation or a call begins, on a phone also when you open a thread, the pinned messages or the files, and a video when you switch to another tab. What you have recorded until then waits at the composer. Reloading the page or signing out discards it.
 
 ## Play a clip
 

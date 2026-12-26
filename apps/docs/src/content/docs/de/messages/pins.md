@@ -3,7 +3,7 @@ title: Angeheftete Nachrichten
 description: Wie du wichtige Nachrichten einer Unterhaltung für alle einen Klick entfernt hältst.
 ---
 
-Angeheftet wird, was alle in einer Unterhaltung immer wieder brauchen: der Zeitplan, die Adresse eines Dokuments, eine Entscheidung.
+Angeheftet werden Nachrichten, die alle in einer Unterhaltung immer wieder brauchen: eine Entscheidung, eine Anleitung, die Antwort auf eine häufige Frage.
 
 ![Die Spalte mit den angehefteten Nachrichten neben der Unterhaltung](../../../../assets/screenshots/de/messages/pins.webp)
 
@@ -13,7 +13,7 @@ Angeheftet wird, was alle in einer Unterhaltung immer wieder brauchen: der Zeitp
 
 Das Anheften benachrichtigt niemanden. Sollen andere davon wissen, schreib eine Nachricht.
 
-Willst du eine Nachricht nur für dich aufheben, [speichere sie für später](./saved.md).
+Willst du eine Nachricht nur für dich aufheben, [speichere sie für später](./saved.md). Eine Adresse, die ihr alle braucht, ist als [Link unter der Kopfzeile](./links.md) besser aufgehoben.
 
 ## Die angehefteten Nachrichten öffnen
 

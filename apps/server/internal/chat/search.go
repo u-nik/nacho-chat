@@ -48,8 +48,9 @@ const (
 
 // index writes the entries of messages in the search index anew: after one was stored, with its files,
 // and after its text changed. It runs in the transaction of that change, or in one of the jobs that write
-// the index of a space. The language is the one the space has at the moment of writing: one read at the
-// start of the transaction may have changed since (docs/specification.md 3.12).
+// the index of a space; it holds the messages before it calls this (IndexMessages). The language is the one
+// the space has at the moment of writing: one read at the start of the transaction may have changed since
+// (docs/specification.md 3.12).
 func index(ctx context.Context, scope *tenant.Scope, messageIDs ...uuid.UUID) error {
 	err := scope.Queries.IndexMessages(ctx, dbgen.IndexMessagesParams{SpaceID: scope.Space.ID, Ids: messageIDs})
 	if err != nil {
@@ -241,11 +242,12 @@ func (s *Service) SearchLanguageChanged(ctx context.Context, change Change) erro
 // all of them, or only those that are not in it yet. Each batch is a transaction of its own and reads the
 // language the space has then. It returns the last message it wrote and whether it reached the end.
 //
-// The batch locks its messages (IndexMessages) before it writes their rows in the index, in the order of
-// their ids, without the lock of their conversations. That is the order of who edits or deletes, who
-// holds the conversation, then the message, then its row in the index: whoever comes second waits, and
-// the batch writes what is there after the wait, a deleted message not at all. Nothing here waits for a
-// conversation, and two batches take the messages they share in the same order.
+// The batch locks its messages as it lists them (ListMessagesToIndex), in the order of their ids, without the
+// lock of their conversations, and writes their rows in the index with the statement after that. That is the
+// order of who edits or deletes, who holds the conversation, then the message, then its row in the index:
+// whoever comes second waits, and the batch writes what is there after the wait: a deleted message not at all,
+// and of a copy that was cleared (clearForwards) only the comment. Nothing here waits for a conversation, and two
+// batches take the messages they share in the same order.
 func (s *Service) indexSpace(ctx context.Context, spaceID, after uuid.UUID, onlyMissing bool, rounds int) (uuid.UUID, bool, error) {
 	for range rounds {
 		var batch []uuid.UUID

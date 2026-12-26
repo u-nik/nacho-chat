@@ -19,6 +19,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -148,6 +149,11 @@ func (f *fakeAudience) Of(_ context.Context, accountID uuid.UUID) (events.Audien
 // OfBot answers for a bot like Of for an account, by its member ID.
 func (f *fakeAudience) OfBot(ctx context.Context, _, memberID uuid.UUID) (events.Audience, error) {
 	return f.Of(ctx, memberID)
+}
+
+// QuietOf knows nobody who has set anything.
+func (f *fakeAudience) QuietOf(context.Context, tenant.Principal, uuid.UUID, []uuid.UUID) (map[uuid.UUID]events.Quiet, error) {
+	return nil, nil
 }
 
 // onEveryRead lets change happen right after every answer from now on.

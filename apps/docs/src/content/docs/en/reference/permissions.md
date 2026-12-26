@@ -52,6 +52,8 @@ Owners and admins have these rights in public channels and in the private channe
 | Edit messages of others | no | no | no | no |
 | Delete messages of others, remove their files | yes | yes | no | no |
 | Pin and unpin messages, those of others too | yes | yes | yes | yes |
+| Forward messages they can read to where they may write | yes | yes | yes | yes |
+| Add, change, move and remove links of a conversation, those of others too | yes | yes | yes | yes |
 | Schedule messages | yes | yes | yes | yes |
 | Save messages for later, with a reminder | yes | yes | yes | yes |
 | Use `@channel` and `@here` | yes | yes | setting | setting |

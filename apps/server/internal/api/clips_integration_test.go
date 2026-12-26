@@ -283,6 +283,41 @@ func TestWhatIsSaidAboutAClipIsHeldToBounds(t *testing.T) {
 	}
 }
 
+// A forwarded clip is played where it was forwarded to, with what its client said about it.
+func TestAForwardedClipIsPlayedInTheTarget(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.startWorker(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+	secret := a.channel(t, ada, acme, "secret", object{"private": true})
+	video := a.uploadMedia(t, ada, acme, secret.Id, "clip.mp4", playabletest.MP4("vide", "soun"), object{"durationMs": 4200, "width": 720, "height": 1280})
+	audio := a.uploadMedia(t, ada, acme, secret.Id, "clip.webm", playabletest.WebM("webm", 2), object{"durationMs": 900})
+	original := a.sayWith(t, ada, acme, secret.Id, "the demo", video.Id, audio.Id)
+	a.released(t, ada, acme, video.Id)
+	a.released(t, ada, acme, audio.Id)
+	general := a.mainChannel(t, ada, acme)
+	a.arrived(t, a.forward(t, ada, acme, general.Id, original.Id, "").Id)
+	copied := a.lastOf(t, bob, acme, general.Id).Forwarded.Attachments
+	long, short, width, height := int64(4200), int64(900), 720, 1280
+	want := []openapi.FileMedia{
+		{Kind: openapi.MediaVideo, DurationMs: &long, Width: &width, Height: &height},
+		{Kind: openapi.MediaAudio, DurationMs: &short},
+	}
+	if len(copied) != len(want) {
+		t.Fatalf("%d files went along, want %d", len(copied), len(want))
+	}
+	for i, file := range copied {
+		if file.Media == nil || !sameMedia(*file.Media, want[i]) {
+			t.Errorf("media of the copy of %s = %+v, want %+v", file.Name, file.Media, want[i])
+		}
+	}
+	if response, _ := a.download(t, bob, *copied[0].Url); response.Header.Get("Content-Type") != "video/mp4" {
+		t.Errorf("Content-Type of the copy = %q", response.Header.Get("Content-Type"))
+	}
+}
+
 // A clip of a shared channel is played in the other space as well, with what its client said about it.
 func TestAClipOfASharedChannelIsPlayedInBothSpaces(t *testing.T) {
 	t.Parallel()

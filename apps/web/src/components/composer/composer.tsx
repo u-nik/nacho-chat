@@ -11,6 +11,7 @@ import { StartFormDialog } from "@/components/workflows/start-form-dialog";
 import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
 import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
+import type { EditLast } from "@/lib/composer";
 import { isChannel, isOwnChat } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { channelWorkflowRights } from "@/lib/workflows";
@@ -41,6 +42,8 @@ interface ComposerProps {
   conversation: Conversation;
   // The thread that the composer replies in; without it, the composer writes into the conversation.
   threadRootId?: string | null;
+  // Arrow up in the empty field opens the person's last message where the composer writes to (3.7).
+  onEditLast: EditLast;
 }
 
 function carriesFiles(event: DragEvent): boolean {
@@ -53,13 +56,14 @@ function carriesFiles(event: DragEvent): boolean {
 // pasting; next to the paper clip, a clip is recorded. It stays usable without a connection; whatever is sent then
 // appears in the history as pending or failed. Holding the send button schedules the message instead; the lightning
 // starts a workflow.
-export function Composer({ space, conversation, threadRootId = null }: ComposerProps) {
+export function Composer({ space, conversation, threadRootId = null, onEditLast }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
   const id = useId();
   const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
   const counterId = `${id}-counter`;
+  const clipHintId = `${id}-clip-hint`;
   const name = useConversationName(space)(conversation);
   const ownChat = isOwnChat(conversation);
   const label =
@@ -71,7 +75,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           ? messages.conversation.own.composer
           : texts.label(name);
   // Whoever goes on writing has seen what the last start of a workflow failed on.
-  const composer = useComposer(space, conversation, threadRootId, () => dismissStart());
+  const composer = useComposer(space, conversation, threadRootId, onEditLast, () => dismissStart());
   const workflow = useStartWorkflow(space, conversation.id);
   const formStart = useStartWorkflow(space, conversation.id);
   // Workflows start in a channel the person belongs to, not in a thread or a direct message, and not for a guest (3.25).
@@ -90,6 +94,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const richShown = rich.controller !== null;
   const tooLong = remaining !== null && remaining < 0;
   const inThread = threadRootId !== null;
+  // What a screen reader says about the field: how to send, why nothing goes out now, how much room is left.
+  const describedBy = [hintId, clip.pending ? clipHintId : null, remaining === null ? null : counterId]
+    .filter((part) => part !== null)
+    .join(" ");
   const scheduleErrorTexts = useScheduleErrorTexts(schedule.error, inThread);
   // "Custom time …" is open; its errors show in the dialog, not below the field.
   const [picking, setPicking] = useState(false);
@@ -281,7 +289,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                     <RichTextField
                       field={rich}
                       labelledBy={labelId}
-                      describedBy={remaining === null ? hintId : `${hintId} ${counterId}`}
+                      describedBy={describedBy}
                       invalid={tooLong}
                       placeholder={placeholder}
                       locked={locked}
@@ -301,7 +309,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                       value={composer.text}
                       placeholder={placeholder}
                       readOnly={locked}
-                      aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
+                      aria-describedby={describedBy}
                       aria-invalid={tooLong ? true : undefined}
                       {...composer.fieldProps}
                       className={cn(
@@ -370,6 +378,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
               <div className="ms-auto">
                 <SendButton
                   ready={composer.canSend}
+                  blockedBy={clip.pending ? clipHintId : null}
                   schedulable={schedule.available}
                   form={form}
                   onPick={(at) => {
@@ -391,6 +400,12 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         <p id={hintId} className="sr-only">
           {composer.enterSends ? texts.hint : texts.hintTouch}
         </p>
+        {/* For whoever overlooks the clip above the field: Enter and Send do nothing until it is decided on. */}
+        {clip.pending && (
+          <p id={clipHintId} className="text-caption text-muted" data-testid="composer-clip-hint">
+            {messages.clip.holdsBack}
+          </p>
+        )}
         {remaining !== null && <CharacterCounter id={counterId} remaining={remaining} testId="composer-counter" />}
       </form>
       <ScheduleDialog

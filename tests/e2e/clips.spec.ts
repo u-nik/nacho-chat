@@ -13,6 +13,7 @@ import {
 } from "./support/chat.ts";
 import { attachClip, clipPanel, expectPlays, player, positionOf, recordClip } from "./support/clips.ts";
 import { expectField } from "./support/composer.ts";
+import { fileRow } from "./support/conversation.ts";
 import { inDesktopApp } from "./support/desktop.ts";
 import { holdDevices, unplug, usedDevices, watchDevices } from "./support/devices.ts";
 import { attach, card, FILES_ORIGIN, pending, textFile } from "./support/files.ts";
@@ -108,7 +109,8 @@ test("a recorded clip is listened to, goes out with a text and plays for another
   const input = page.getByTestId("composer-input");
   expect(await usedDevices(page)).toEqual([]);
 
-  // While it is recorded, the time that is left is there to read, and no message goes out without the clip.
+  // While it is recorded, the time that is left is there to read. No message goes out without the clip, and the composer
+  // says why.
   await page.getByTestId("composer-record-audio").click();
   const panel = clipPanel(page);
   await expect(panel).toHaveAttribute("data-phase", "recording");
@@ -116,7 +118,11 @@ test("a recorded clip is listened to, goes out with a text and plays for another
   await expect(panel.getByTestId("clip-elapsed")).toHaveText("0:01");
   await expect(panel.getByTestId("clip-left")).toContainText("4:59");
   await input.fill("Hör mal");
-  await expect(page.getByTestId("composer-send")).toBeDisabled();
+  const send = page.getByTestId("composer-send");
+  const hint = page.getByTestId("composer-clip-hint");
+  await expect(send).toBeDisabled();
+  await expect(hint).toBeVisible();
+  await expect(send).toHaveAccessibleDescription((await hint.textContent()) ?? "");
   await input.press("Enter");
   await expectField(input).toHaveValue("Hör mal");
   await panel.getByTestId("clip-stop").click();
@@ -131,6 +137,8 @@ test("a recorded clip is listened to, goes out with a text and plays for another
   await panel.getByTestId("clip-discard").click();
   await expect(panel).toHaveCount(0);
   await expect(page.getByTestId("pending-attachment")).toHaveCount(0);
+  await expect(hint).toHaveCount(0);
+  await expect(send).toBeEnabled();
 
   // The next one goes along like a file.
   const name = await attachClip(page, "audio");
@@ -422,6 +430,15 @@ test("a recording ends under a thread that covers it, without one of its devices
   await expect.poll(() => usedDevices(page)).toEqual([]);
   await page.getByTestId("thread-close").click();
   await expect(ended).toHaveAttribute("data-reason", "left");
+
+  // So does the list of files.
+  await panel.getByTestId("clip-again").click();
+  await expect(panel.getByTestId("clip-elapsed")).toHaveText("0:01");
+  await page.keyboard.press("ControlOrMeta+Shift+E");
+  await expect(page.getByTestId("files")).toBeVisible();
+  await expect.poll(() => usedDevices(page)).toEqual([]);
+  await page.getByTestId("files-close").click();
+  await expect(ended).toHaveAttribute("data-reason", "left");
 });
 
 test("access that is given too late records nothing", async ({ page }) => {
@@ -519,6 +536,11 @@ test("an uploaded file plays in place only if the server recognizes it", { tag: 
   expect(other.headers()["content-type"]).toBe("application/octet-stream");
   expect(other.headers()["content-disposition"]).toMatch(/^attachment;/);
   expect(other.headers()["x-content-type-options"]).toBe("nosniff");
+
+  // The list of files says of each what a click does.
+  await page.getByTestId("conversation-files").click();
+  await expect(fileRow(page, upload.name).getByTestId("file-link")).toHaveAttribute("title", /öffnen$/);
+  await expect(fileRow(page, disguised.name).getByTestId("file-link")).toHaveAttribute("title", /herunterladen$/);
 });
 
 test("what plays goes on while the history is scrolled, and once more after an address that has run out", async ({

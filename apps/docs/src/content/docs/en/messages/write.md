@@ -58,6 +58,8 @@ Point at the message and open the menu with the three dots. On a phone, press an
 - **Edit** opens your message for changes. There is no time limit. Others see **(edited)** next to it; earlier versions are not kept.
 - **Delete …** removes the text and the files for everybody. The line **Message deleted** stays in its place, so replies keep their context.
 
+To correct your last message without the mouse, press <kbd>↑</kbd> in the empty field at the bottom. In a thread, it opens your last reply. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels, and you write on in the field at the bottom. If many newer messages follow yours, the key may do nothing; use the menu then.
+
 You can edit only your own messages. In an archived channel, nothing can be changed or deleted. Owners and admins can delete messages of others; that is recorded in the [audit log](../space/audit-log.md), without the text.
 
 ## Refer to a message
@@ -66,6 +68,7 @@ You can edit only your own messages. In an archived channel, nothing can be chan
 - **Mark as unread** puts the message and everything after it back to unread.
 - **Save for later** keeps the message for you alone and reminds you of it if you want: [Save messages for later](./saved.md).
 - To keep a message at hand for everybody, [pin it](./pins.md).
+- To show it to people in another conversation, [forward it](./forward.md).
 
 ## Link previews
 

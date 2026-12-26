@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { HOTKEYS, type HotkeyId } from "@/constants/hotkeys";
-import { safeLinkTarget } from "@/lib/markdown";
+import { safeLinkTarget, withScheme } from "@/lib/markdown";
 import type { BlockKind, Format, FormatState } from "@/lib/rich-text/view";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -65,17 +65,6 @@ function pressed(action: Action, state: FormatState): boolean {
           return state.codeBlock;
       }
   }
-}
-
-// What a person types as the address: without a scheme it is a web address.
-function linkAddress(typed: string): string | null {
-  const trimmed = typed.trim();
-  if (trimmed === "") {
-    return null;
-  }
-  // After a host, a colon before digits is a port (`example.com:8080`, `localhost:3000`), not a scheme (`tel:030…`).
-  const port = /^([a-z0-9-]+\.[a-z0-9.-]+|localhost):\d/i.test(trimmed);
-  return safeLinkTarget(/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !port ? trimmed : `https://${trimmed}`);
 }
 
 interface FormatToolbarProps {
@@ -252,7 +241,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
                 event.preventDefault();
                 // React passes a submit on through the portal: the composer's form around the toolbar would send.
                 event.stopPropagation();
-                const url = linkAddress(address);
+                const url = safeLinkTarget(withScheme(address));
                 setLinkChecked(true);
                 if (url !== null) {
                   applyLink(url);
@@ -261,7 +250,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
             >
               <FormField
                 label={texts.linkLabel}
-                error={linkChecked && linkAddress(address) === null ? texts.linkInvalid : null}
+                error={linkChecked && safeLinkTarget(withScheme(address)) === null ? texts.linkInvalid : null}
                 testId="format-link"
               >
                 {(control) => (

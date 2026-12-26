@@ -9,7 +9,7 @@ returning id;
 
 -- name: GetAccount :one
 select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-       emoji_skin_tone, notify_sound, color_scheme
+       emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet
 from accounts
 where id = @id;
 
@@ -23,20 +23,23 @@ where id = @id
 -- name: UpdateAccountProfile :one
 -- Returns no row if version is no longer the state that was read.
 update accounts
-set name            = coalesce(sqlc.narg('name'), name),
-    locale          = coalesce(sqlc.narg('locale'), locale),
-    notify_browser  = coalesce(sqlc.narg('notify_browser'), notify_browser),
-    notify_push     = coalesce(sqlc.narg('notify_push'), notify_push),
-    notify_email    = coalesce(sqlc.narg('notify_email'), notify_email),
-    emoji_skin_tone = coalesce(sqlc.narg('emoji_skin_tone'), emoji_skin_tone),
-    notify_sound    = coalesce(sqlc.narg('notify_sound'), notify_sound),
-    color_scheme    = coalesce(sqlc.narg('color_scheme'), color_scheme),
-    version         = version + 1,
-    updated_at      = now()
+set name             = coalesce(sqlc.narg('name'), name),
+    locale           = coalesce(sqlc.narg('locale'), locale),
+    notify_browser   = coalesce(sqlc.narg('notify_browser'), notify_browser),
+    notify_push      = coalesce(sqlc.narg('notify_push'), notify_push),
+    notify_email     = coalesce(sqlc.narg('notify_email'), notify_email),
+    emoji_skin_tone  = coalesce(sqlc.narg('emoji_skin_tone'), emoji_skin_tone),
+    notify_sound     = coalesce(sqlc.narg('notify_sound'), notify_sound),
+    color_scheme     = coalesce(sqlc.narg('color_scheme'), color_scheme),
+    time_zone        = coalesce(sqlc.narg('time_zone'), time_zone),
+    time_zone_chosen = coalesce(sqlc.narg('time_zone_chosen'), time_zone_chosen),
+    quiet            = coalesce(sqlc.narg('quiet')::jsonb, quiet),
+    version          = version + 1,
+    updated_at       = now()
 where id = @id
   and version = @version
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-          emoji_skin_tone, notify_sound, color_scheme;
+          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet;
 
 -- name: AccountExistsWithEmail :one
 select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);

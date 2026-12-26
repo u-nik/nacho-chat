@@ -14,10 +14,12 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Erwähnte Gruppen je Nachricht | 5 |
 | Verschiedene Emoji je Nachricht | 20 |
 | Angeheftete Nachrichten je Unterhaltung | 100 |
+| [Links](../messages/links.md) je Unterhaltung | 25, Titel bis 80 Zeichen, Adresse bis 2.000 |
 | Geplante Nachrichten je Person und Space | 100 |
 | Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
 | [Gespeicherte Nachrichten](../messages/saved.md) je Person und Space | 500 |
 | Wie weit im Voraus sich eine Erinnerung setzen lässt | 1 Minute bis 120 Tage |
+| Wie weit die [Aktivität](../messages/activity.md) zurückreicht | 30 Tage |
 | Länge eines Suchbegriffs | 200 Zeichen |
 
 ## Dateien und Bilder
@@ -50,6 +52,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Was | Grenze |
 | --- | --- |
 | Spaces je Account | 50 |
+| Wie weit im Voraus eine Pause deiner Benachrichtigungen enden kann | 30 Tage |
 | Neue Spaces je Account und Tag | 5 |
 | Adresse eines Space | 2 bis 63 Zeichen |
 | Einen gelöschten Space wiederherstellen | innerhalb von 30 Tagen |

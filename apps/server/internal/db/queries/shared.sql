@@ -135,11 +135,13 @@ order by m.id
 limit @max_rows;
 
 -- name: GetSharedMemberSource :one
--- One member as the other Space is to show them: the author of a message that is copied.
+-- One member as the other Space is to show them: the author of a message that is copied. named_account is whose account
+-- the name is from: that of the member, or of whom a stand-in stands for.
 select m.id, m.kind, m.account_id, coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
-       coalesce(m.avatar_id, a.avatar_id) as avatar_id
+       coalesce(m.avatar_id, a.avatar_id) as avatar_id, coalesce(m.account_id, e.peer_account_id) as named_account
 from memberships m
 left join accounts a on a.id = m.account_id
+left join external_members e on e.space_id = m.space_id and e.member_id = m.id
 where m.space_id = @space_id
   and m.id = @id;
 

@@ -1,6 +1,7 @@
 import type { Schema } from "./schema";
 
 export type Message = Schema<"Message">;
+export type ForwardedMessage = Schema<"ForwardedMessage">;
 export type RepliedMessage = Schema<"RepliedMessage">;
 export type MessageLabel = Schema<"MessageLabel">;
 export type MessageActions = Schema<"MessageActions">;
@@ -27,3 +28,6 @@ export type ScheduledFailure = Schema<"ScheduledMessageFailure">;
 export type SavedMessage = Schema<"SavedMessage">;
 export type SavedMessageList = Schema<"SavedMessageList">;
 export type SavedMessageMark = Schema<"SavedMessageMark">;
+// What concerned the person in a Space, with the message it is about.
+export type ActivityEntry = Schema<"ActivityEntry">;
+export type ActivityList = Schema<"ActivityList">;
