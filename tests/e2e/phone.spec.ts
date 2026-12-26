@@ -235,8 +235,9 @@ async function expectTouchTargets(scope: Locator): Promise<void> {
 
 /** How high the area is in which a finger reaches the control and not another one whose area covers it. */
 async function reachableHeight(control: Locator): Promise<number> {
-  await control.scrollIntoViewIfNeeded();
   return await control.evaluate((element) => {
+    // To the middle: beyond the edge of the window nothing is reached.
+    element.scrollIntoView({ block: "center", behavior: "instant" });
     const box = element.getBoundingClientRect();
     const x = box.left + box.width / 2;
     let height = 0;
@@ -584,11 +585,11 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   // The search, reached through the drawer, leads to the message.
   await (await openDrawer(page)).getByTestId("nav-search").tap();
   await expect(page.getByTestId("search")).toBeVisible();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
   // The filters stand in rows of their own: each takes a finger over the whole 44 px.
   for (const filter of ["search-has-file", "search-has-link", "search-in-threads"]) {
     expect(await reachableHeight(page.getByTestId(filter))).toBeGreaterThanOrEqual(43.5);
   }
-  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
   await page.getByTestId("search-input").fill("bericht");
   await page.getByTestId("search-input").press("Enter");
   const hit = page.getByTestId("search-hit");

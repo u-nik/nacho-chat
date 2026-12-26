@@ -1660,8 +1660,8 @@ has looked at them: 50,000 messages per Space every 15 minutes, so about five ho
 per run, so an installation with more waits longer. Everything else of the search is complete at once. How far it is:
 `select count(*) from message_search where has_link is null`. Until the rollout of `api` has finished, an old pod ignores
 the order and the new filters. If a message is edited, or the original of a forwarded one deleted, through a pod of the
-release before, during the rollout or after going back to it, the message may keep a wrong mark for that filter until its
-next edit (specification, section 9).
+release before, during the rollout or after going back to it, the message may keep a wrong mark for that filter until it
+is edited again through a new pod (specification, section 9).
 
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
