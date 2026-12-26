@@ -136,7 +136,8 @@ test("a group and a section of the sidebar are marked as read for themselves; if
   const bensId = await ownMemberId(bensPage, space);
   const release = await createChannel(page, space, "release");
   await addToChannel(page, release, bensId);
-  await call(bensPage, "POST", `/api/v1/spaces/${main.spaceId}/members/${bensId}/channel-groups`, {
+  const groupsPath = `/api/v1/spaces/${main.spaceId}/members/${bensId}/channel-groups`;
+  const group = await call<{ id: string }>(bensPage, "POST", groupsPath, {
     name: "Projekte",
     conversationId: release.id,
   });
@@ -158,6 +159,20 @@ test("a group and a section of the sidebar are marked as read for themselves; if
   await expect(bensPage.getByTestId("channel-group-rename-item")).toBeVisible();
   await expect(bensPage.getByTestId("channel-group-mark-read")).toHaveCount(0);
   await bensPage.keyboard.press("Escape");
+
+  // Another device deletes the group while the question is open: focus goes to the first heading of the sidebar.
+  await postMessages(page, release, ["zwei"]);
+  await expectCounted(bensPage, "release", 1, 0);
+  await bensPage.getByTestId("channel-group-menu").click();
+  await bensPage.getByTestId("channel-group-mark-read").click();
+  await expect(bensPage.getByTestId("alert-dialog")).toBeVisible();
+  await call(bensPage, "DELETE", `${groupsPath}/${group.id}`);
+  await expect(bensPage.getByTestId("channel-group")).toHaveCount(0);
+  await bensPage.getByTestId("alert-cancel").press("Enter");
+  await expect(bensPage.getByTestId("alert-dialog")).toBeHidden();
+  await expect(bensPage.getByTestId("channel-list-toggle")).toBeFocused();
+  await call(bensPage, "POST", `/api/v1/spaces/${main.spaceId}/read-all`, { conversationIds: [release.id] });
+  await expectRail(rail, 3, 1, 0);
 
   // "Channels", with a server that refuses: what went at once comes back, and a notice says so.
   guard.allowStatus(500, READ_ALL_PATH);

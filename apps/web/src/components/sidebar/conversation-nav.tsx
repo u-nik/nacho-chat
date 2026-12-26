@@ -243,6 +243,7 @@ export function ConversationNav({ space }: { space: Space }) {
             actions={groupActions}
             nameOf={nameOf}
             channels={sections.channels}
+            fallbackFocus={() => nav.current}
           />
         ))}
         {creating && (

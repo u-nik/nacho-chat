@@ -46,7 +46,7 @@ After a vacation, one step empties the counters. You choose how far it goes:
 - What arrives afterwards is unread as usual.
 - Your [reminders](../messages/saved.md#be-reminded) stay.
 - It applies to you alone, on all your devices, and only to the space you have open. Nobody else learns of it.
-- If nothing is unread, the menus do not offer it. For a section only messages count, not new replies in a thread; the menu of the channel offers it then.
+- If nothing is unread, the menus do not offer it. For a section only messages count, not new replies in a thread you follow: the menu of the channel offers it then, and for a direct message the menu of the space.
 
 ## Move with the keyboard
 

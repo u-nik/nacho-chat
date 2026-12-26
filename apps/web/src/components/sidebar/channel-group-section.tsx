@@ -42,6 +42,8 @@ interface ChannelGroupSectionProps {
   nameOf: (conversation: Conversation) => string;
   // The person's channels, by name: the "+" offers those that are not in this group.
   channels: readonly Conversation[];
+  // Where focus goes if the group is deleted elsewhere while the question whether to mark it as read is open.
+  fallbackFocus: () => HTMLElement | null;
 }
 
 // One of the person's channel groups in the sidebar (specification 3.24): its header collapses and expands it, and when
@@ -55,6 +57,7 @@ export function ChannelGroupSection({
   actions,
   nameOf,
   channels: own,
+  fallbackFocus,
 }: ChannelGroupSectionProps) {
   const messages = useMessages();
   const groupTexts = messages.sidebar.groups;
@@ -226,7 +229,7 @@ export function ChannelGroupSection({
                   {hasUnread(channels) && (
                     <>
                       <DropdownMenuItem
-                        onSelect={() => void markRead.section(group.name, channels)}
+                        onSelect={() => void markRead.section(group.name, channels, fallbackFocus)}
                         data-testid="channel-group-mark-read"
                       >
                         <CheckCheck aria-hidden="true" />
