@@ -5,6 +5,7 @@ import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useSendMessage } from "@/components/composer/use-send-message";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { useKeywordSet } from "@/components/keywords/use-keyword-set";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
 import { ReminderDialog } from "@/components/saved/reminder-dialog";
@@ -91,6 +92,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
   const savedMarks = useSavedMarks(space.id);
+  const keywords = useKeywordSet(space.id);
   const creator = useCreator(space.id, conversation, history.rows.length > 0);
   // With the notice about the marks its "Try again" goes: the history takes the focus it had.
   const marksRetry = useFocusHandover(unreadReplies.error !== null, scrollerRef);
@@ -187,6 +189,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                         highlighted={row.message.id === anchorId && scroll.highlighted}
                         unreadReplies={unreadReplies.counts.get(row.message.id) ?? 0}
                         saved={savedMarks.get(row.message.id) ?? null}
+                        keywords={keywords}
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
                         editMentions={actions.edit?.messageId === row.message.id ? actions.edit.mentions : null}
                         editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}

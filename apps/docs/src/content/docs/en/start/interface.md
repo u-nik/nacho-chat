@@ -22,9 +22,9 @@ The sidebar and the column of a thread can be made wider or narrower by dragging
 
 Click the name of the space at the top of the sidebar.
 
-![The open menu of a space with members, groups, emoji, invitations, integrations, workflows, shared channels, settings and colors](../../../../assets/screenshots/en/space/menu.webp)
+![The open menu of a space with members, groups, emoji, invitations, integrations, workflows, shared channels, settings, notifications and colors](../../../../assets/screenshots/en/space/menu.webp)
 
-What it lists depends on your role. Everybody finds **Members** and **Your colors in this space** there; **Invitations**, **Integrations** and **Settings** appear only if you may use them.
+What it lists depends on your role. Everybody finds **Members**, **Notifications** and **Your colors in this space** there; **Invitations**, **Integrations** and **Settings** appear only if you may use them.
 
 ## Jump anywhere with the quick switcher
 

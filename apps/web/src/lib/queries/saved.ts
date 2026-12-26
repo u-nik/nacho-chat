@@ -3,7 +3,7 @@ import { $api, api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
 import { withMark, withoutMark, withoutSaved, withSaved } from "@/lib/saved";
 import type { SavedMessage } from "@/types";
-import { reloadAfterFetch, writeKeepingStale } from "./changes";
+import { reloadAfterFetch, reloadChanged, writeKeepingStale } from "./changes";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
 const LIST_PATH = "/api/v1/spaces/{spaceId}/saved-messages" satisfies keyof paths;
@@ -43,18 +43,12 @@ export const savedKeys = {
   listsOf: (spaceId: string) => ["get", LIST_PATH, { params: { path: { spaceId } } }] as const,
 };
 
-// The person's saved messages in the Space have changed, perhaps on another device: what shows them reloads. A fetch in
-// flight may answer with what was there before: the reload then follows it, also after a first one, which a reload of
-// its own would only join.
+// The person's saved messages in the Space have changed, perhaps on another device: what shows them reloads.
 export function reloadSaved(queryClient: QueryClient, spaceId: string): void {
   const { queryKey: marks } = savedQueries.marks(spaceId);
   const lists = [false, true].map((due) => savedQueries.list(spaceId, due).queryKey);
   for (const queryKey of [marks, ...lists]) {
-    if (queryClient.getQueryState(queryKey)?.fetchStatus === "idle") {
-      void queryClient.invalidateQueries({ queryKey, exact: true });
-    } else {
-      reloadAfterFetch(queryClient, queryKey);
-    }
+    reloadChanged(queryClient, queryKey);
   }
 }
 

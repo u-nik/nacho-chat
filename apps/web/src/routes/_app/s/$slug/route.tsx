@@ -15,6 +15,7 @@ import { useActiveSpace } from "@/components/space/use-active-space";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { callsHere } from "@/lib/calls-here";
 import { channelGroupQueries } from "@/lib/queries/channel-groups";
+import { keywordQueries } from "@/lib/queries/keywords";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { readSidebarWidth, SIDEBAR_WIDTH } from "@/lib/sidebar-width";
 import { writeAccountValue } from "@/lib/storage";
@@ -30,6 +31,8 @@ export const Route = createFileRoute("/_app/s/$slug")({
       // The sidebar waits for the person's channel groups along with the channels: they load with the view, not after
       // it. Not awaited: the sidebar shows their loading and error states itself.
       void context.queryClient.prefetchQuery(channelGroupQueries.list(space.id, space.membership.memberId));
+      // Neither does a history wait for the person's keywords: it marks them once they are there.
+      void context.queryClient.prefetchQuery(keywordQueries.list(space.id));
     }
   },
   component: SpaceLayout,

@@ -12,6 +12,7 @@ import type { Waiting } from "@/lib/conversations";
 import type { CommandPause } from "@/lib/custom-commands";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
+import type { KeywordProblem } from "@/lib/keywords";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
@@ -626,6 +627,7 @@ export const de = {
     menu: (name: string) => `${name}, Space-Menü`,
     nav: {
       colors: "Deine Farben in diesem Space",
+      notifications: "Benachrichtigungen",
       members: "Mitglieder",
       groups: "Gruppen",
       emoji: "Emoji",
@@ -3945,6 +3947,28 @@ export const de = {
     accept: "Beitreten",
     acceptSpace: (space: string) => `${space} beitreten`,
   },
+  keywords: {
+    title: "Benachrichtigungen",
+    description:
+      "Worüber du in diesem Space benachrichtigt wirst. Wie viel du aus einer Konversation hörst, stellst du in ihr ein.",
+    section: "Schlüsselwörter",
+    sectionText:
+      "Du wirst benachrichtigt, wenn jemand eines davon in einer deiner Konversationen schreibt, auch wo du sonst nur von Erwähnungen hörst, aber nicht in stummen. In den Nachrichten sind sie hervorgehoben. Nur du siehst sie.",
+    label: "Deine Schlüsselwörter",
+    placeholder: "Rechnung\nRelease Notes",
+    hint: (perMember: number, maxWords: number) =>
+      `Eines pro Zeile, höchstens ${perMember}: ein Wort oder bis zu ${maxWords} Wörter hintereinander. Es zählen nur ganze Wörter, groß oder klein geschrieben: „Release“ passt nicht zu „Releases“. Code, Adressen von Links und Erwähnungen zählen nicht.`,
+    tooMany: (perMember: number) => `Höchstens ${perMember} Schlüsselwörter sind möglich.`,
+    problems: (entry: string, rules: { minLength: number; maxLength: number; maxWords: number }) =>
+      ({
+        too_short: `„${entry}“ ist zu kurz: mindestens ${rules.minLength} Buchstaben oder Ziffern.`,
+        too_long: `„${entry}“ ist zu lang: höchstens ${rules.maxLength} Zeichen.`,
+        no_word: `„${entry}“ enthält kein Wort.`,
+        too_many_words: `„${entry}“ hat mehr als ${rules.maxWords} Wörter; ein Bindestrich trennt Wörter.`,
+        refused: `„${entry}“ ist nicht möglich.`,
+      }) satisfies Record<KeywordProblem, string>,
+    saved: "Die Schlüsselwörter sind gespeichert",
+  },
   notify: {
     level: {
       label: (level: string) => `Benachrichtigungen dieser Konversation: ${level}`,
@@ -3956,15 +3980,16 @@ export const de = {
       } satisfies Record<NotificationLevel, string>,
       hints: {
         all: "Jede neue Nachricht meldet sich.",
-        mentions: "Wenn dich jemand erwähnt, und bei Antworten in Threads, denen du folgst.",
-        muted: "Keine Benachrichtigung, auch nicht bei Erwähnungen. Ungelesenes zählt nicht mit.",
+        mentions:
+          "Wenn dich jemand erwähnt oder eines deiner Schlüsselwörter schreibt, und bei Antworten in Threads, denen du folgst.",
+        muted: "Keine Benachrichtigung, auch nicht bei Erwähnungen und Schlüsselwörtern. Ungelesenes zählt nicht mit.",
       } satisfies Record<NotificationLevel, string>,
       failed: "Die Benachrichtigungen wurden nicht geändert",
       muted: "Stumm",
     },
     profile: {
       title: "Benachrichtigungen",
-      text: "Auf welchen Wegen Nacho dich erreicht. Worüber, legst du an jeder Konversation fest.",
+      text: "Auf welchen Wegen Nacho dich erreicht. Worüber, legst du an jeder Konversation fest, und Schlüsselwörter im Menü jedes Space unter „Benachrichtigungen“.",
       browser: "Im Browser",
       browserHint: "Eine Benachrichtigung, solange Nacho in einem Tab offen ist und du gerade nicht hinsiehst.",
       push: "Web Push",

@@ -1,6 +1,6 @@
 ---
 title: Notifications
-description: When Nacho notifies you, how to set each conversation to all messages, mentions only or muted, and how to turn on notifications in the browser, by web push and by email.
+description: When Nacho notifies you, how to set each conversation to all messages, mentions only or muted, how to be notified about words of your own, and how to turn on notifications in the browser, by web push and by email.
 ---
 
 Two settings work together: for each conversation you choose what you are notified about, and in your profile how you are reached.
@@ -12,6 +12,7 @@ Without any change, Nacho notifies you about
 - every message in a direct message,
 - mentions of you, of one of your groups, `@channel` and `@here` in channels,
 - replies in [threads](../messages/threads.md) you follow,
+- messages with one of [your keywords](#be-notified-about-words-of-your-own),
 - calls in direct messages, and
 - [saved messages](../messages/saved.md) whose reminder is due.
 
@@ -26,10 +27,32 @@ Click the bell in the header of the conversation.
 | Level | Effect |
 | --- | --- |
 | **All messages** | Every new message notifies you, except replies in threads you do not follow. Replies that were also sent to the channel do. |
-| **Mentions only** | Only mentions, and replies in threads you follow. |
-| **Nothing (muted)** | No notifications at all, not even for mentions. Only a reminder you have set yourself still comes. The conversation does not count as unread; mentions still show a number with an @. |
+| **Mentions only** | Only mentions, your keywords, and replies in threads you follow. |
+| **Nothing (muted)** | No notifications at all, not even for mentions and keywords. Only a reminder you have set yourself still comes. The conversation does not count as unread; mentions still show a number with an @. |
 
 `/mute` and `/unmute` do the same from the composer. The choice applies on all your devices.
+
+## Be notified about words of your own
+
+Whatever a message is about, you can be notified when it contains a word that matters to you, such as the name of a customer. Everybody can do this, guests included. Only you see your keywords; not even the owners of the space do.
+
+1. Open the menu behind the name of the space and choose **Notifications**.
+2. Write one keyword per line under **Your keywords**.
+3. Choose **Save**.
+
+![The page with the field for keywords and three keywords in it](../../../../assets/screenshots/en/account/keywords.webp)
+
+From then on you are notified about every new message with one of them, in all conversations of this space you belong to, unless you have muted them. This includes messages from bots and webhooks, and replies in threads you do not follow. The notification names the word, and Nacho highlights it in the message.
+
+![A message in which the word “invoice” is highlighted](../../../../assets/screenshots/en/account/keyword-match.webp)
+
+- Only whole words count, in upper or lower case: “release” does not match “released” or “releases”. Add each form you want to hear about.
+- A keyword can be up to three words, such as “release notes”. They have to follow each other in the message.
+- A hyphen separates words: “go-live” also matches “go live”.
+- Code, the addresses of links, email addresses and mentions do not count.
+- Your own messages do not notify you, and neither does a word that somebody adds by editing a message.
+
+You can have up to 20 keywords per space, each 2 to 50 characters long.
 
 ## How you are reached
 

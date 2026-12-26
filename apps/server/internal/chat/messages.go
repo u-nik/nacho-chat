@@ -1072,24 +1072,29 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 }
 
 // renotify settles what an edit changes about notifications (docs/specification.md 3.14): whom it no
-// longer names or addresses loses the notification only the mention gave them, whom it names anew is
-// notified by a job after the commit. <@channel> and <@here> added by an edit notify nobody.
+// longer names or addresses loses the notification only the mention gave them, and so does who was notified by a word
+// the text no longer says; whom it names anew is notified by a job after the commit. <@channel>, <@here> and words
+// added by an edit notify nobody.
 func (s *Service) renotify(ctx context.Context, scope *tenant.Scope, message dbgen.Message, before, after mentioned) error {
-	if len(without(before.members, after.members)) > 0 || (before.everyone && !after.everyone) {
-		// The array goes to the query: an empty one must not be null.
-		named := append([]uuid.UUID{}, after.members...)
-		err := scope.Queries.ForgetMentionNotifications(ctx, dbgen.ForgetMentionNotificationsParams{
-			SpaceID: message.SpaceID, MessageID: message.ID, Everyone: after.everyone, NamedIds: named,
-		})
-		if err != nil {
-			return fmt.Errorf("forget notifications of dropped mentions: %w", err)
-		}
+	phrases := phrasesIn(message.Body)
+	gone, err := noLongerSaid(ctx, scope, message, phrases)
+	if err != nil {
+		return err
+	}
+	err = scope.Queries.SettleNotificationsAfterEdit(ctx, dbgen.SettleNotificationsAfterEditParams{
+		SpaceID: message.SpaceID, MessageID: message.ID, Everyone: after.everyone,
+		// The arrays go to the query: an empty one must not be null.
+		NamedIds: append([]uuid.UUID{}, after.members...), Phrases: phrases, Gone: gone,
+		MentionsDropped: len(without(before.members, after.members)) > 0 || (before.everyone && !after.everyone),
+	})
+	if err != nil {
+		return fmt.Errorf("settle notifications of an edited message: %w", err)
 	}
 	added := without(after.members, before.members)
 	if len(added) == 0 {
 		return nil
 	}
-	_, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyNamedArgs{SpaceID: message.SpaceID, MessageID: message.ID, MemberIDs: added}, nil)
+	_, err = s.jobs.InsertTx(ctx, scope.Tx, NotifyNamedArgs{SpaceID: message.SpaceID, MessageID: message.ID, MemberIDs: added}, nil)
 	if err != nil {
 		return fmt.Errorf("queue notifications of new mentions: %w", err)
 	}

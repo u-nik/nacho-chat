@@ -160,6 +160,10 @@ func (l digestLine) text(language string) string {
 		what = counted(l.count, "1 Antwort in einem Thread", "Antworten in Threads")
 	case l.kind == noteThread:
 		what = counted(l.count, "1 reply in a thread", "replies in threads")
+	case l.kind == noteKeyword && german:
+		what = counted(l.count, "1 Nachricht mit einem Schlüsselwort", "Nachrichten mit Schlüsselwörtern")
+	case l.kind == noteKeyword:
+		what = counted(l.count, "1 message with a keyword", "messages with keywords")
 	case l.kind == noteReminder && german:
 		what = counted(l.count, "1 Erinnerung", "Erinnerungen")
 	case l.kind == noteReminder:
@@ -177,12 +181,13 @@ func (l digestLine) text(language string) string {
 // lines leave out.
 func digestLetter(language, space, link string, lines []digestLine, more bool) mail.Letter {
 	list := make([]string, 0, len(lines)+1)
-	reminders := 0
+	reminders, keywords := 0, false
 	for _, line := range lines {
 		list = append(list, line.text(language))
 		if line.kind == noteReminder {
 			reminders++
 		}
+		keywords = keywords || line.kind == noteKeyword
 	}
 	// A reminder comes whether or not the member has read the message or muted its conversation: an e-mail that has
 	// nothing else gives another reason, and one that has both gives both.
@@ -198,6 +203,9 @@ func digestLetter(language, space, link string, lines []digestLine, more bool) m
 			reason = "Du bekommst diese E-Mail, weil du an eine gespeicherte Nachricht erinnert werden wolltest und nach der Zeit 15 Minuten lang nicht bei Nacho warst. In deinem Profil stellst du ein, ob du solche E-Mails bekommst. Deine Erinnerungen änderst du unter „Gespeichert“."
 		} else if reminders > 0 {
 			reason += " Erinnerungen hast du dir selbst gestellt: Du änderst sie unter „Gespeichert“."
+		}
+		if keywords {
+			reason += " Deine Schlüsselwörter änderst du unter „Benachrichtigungen“ im Menü des Space."
 		}
 		return mail.Letter{
 			Language:   locale.German,
@@ -222,6 +230,9 @@ func digestLetter(language, space, link string, lines []digestLine, more bool) m
 		reason = "You get this e-mail because you wanted to be reminded of a saved message and were not on Nacho for 15 minutes after that time. In your profile you choose whether you get such e-mails. You change your reminders under “Saved”."
 	} else if reminders > 0 {
 		reason += " You set the reminders yourself: you change them under “Saved”."
+	}
+	if keywords {
+		reason += " You change your keywords under “Notifications” in the menu of the space."
 	}
 	return mail.Letter{
 		Language:   locale.English,

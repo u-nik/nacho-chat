@@ -1627,6 +1627,11 @@ minutes late, and if you go back to that release for more than about an hour, th
 signalled any more. The saved messages stay, and after the next upgrade those whose time has passed count as due
 (specification, section 9).
 
+The release that notifies people about keywords of their own (specification v0.122) needs no change of the values. Its
+migration `00083` creates a table and adds a column to `notifications`; it reads nothing and holds that table for a
+moment only. Until the rollout of `worker` has finished, a message that an old pod handles notifies nobody because of a
+keyword, and that is not made up for later (specification, section 9).
+
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
 `/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get

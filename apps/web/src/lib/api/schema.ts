@@ -2974,8 +2974,8 @@ export interface paths {
         /**
          * Set what the conversation notifies about
          * @description The level applies to the member on all devices: `all` reports every message, `mentions` only what
-         *     names the member or addresses everyone, `muted` nothing. Replies in threads the member follows are
-         *     reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
+         *     names the member, addresses everyone or says one of the member's keywords, `muted` nothing. Replies in
+         *     threads the member follows are reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
          *     channels. A muted conversation does not count toward the unread count of the Space; mentions there
          *     still count. Whoever does not belong to the conversation has no level (`forbidden` for a public
          *     channel).
@@ -3182,7 +3182,7 @@ export interface paths {
          * Set the read state in a thread
          * @description `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
          *     whoever follows the thread has a read state. For everyone else the call only marks read what notified
-         *     them there through a group, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
+         *     them there through a group or a keyword, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
          */
         put: operations["putThreadReadState"];
         post?: never;
@@ -3838,6 +3838,47 @@ export interface paths {
          *     through `channel-groups.changed`, and the same state again tells nobody.
          */
         put: operations["putSidebarSection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/members/me/keywords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The words one wants to hear of
+         * @description The member's own keywords in the Space (specification 3.14), in their order. Nobody sees those of others,
+         *     whatever role they hold. There are at most `keywordsPerMember`: the list does not page.
+         */
+        get: operations["getKeywords"];
+        /**
+         * Set the words one wants to hear of
+         * @description Replaces the member's keywords in the Space with this list; an empty one removes them all. From then on every
+         *     new message of others that says one of them concerns the member (kind `keyword`) in the conversations they
+         *     belong to and have not muted, also where they only hear of mentions, and in replies of threads they do not
+         *     follow.
+         *
+         *     A keyword matches whole words, whatever their case, and one of several words those words in a row within a
+         *     paragraph; code, the addresses of links and mentions do not count. It has `keywordMinLength` to `keywordLength`
+         *     characters and at most `keywordWords` words, where a word is letters and digits: "e-mail" is two. An entry
+         *     that breaks this is `invalid_request` on the field `keywords[n]`, counted from 0: `too_short` (also if its
+         *     words have too few letters and digits), `too_long`, or `invalid` for one without a word or with too many.
+         *     More than `keywordsPerMember` entries are `too_long` on `keywords`. Of entries that match the same, the
+         *     first stays.
+         *
+         *     The change needs the `etag` of the list that was read (`If-Match`): without it `precondition_required`,
+         *     with an outdated one `precondition_failed`. The member hears `keywords.changed`.
+         */
+        put: operations["putKeywords"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4779,7 +4820,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @enum {string} */
+        /**
+         * @description What a conversation notifies the member about: every message, only those that mention them or say one of their
+         *     keywords (`putKeywords`), or nothing.
+         * @enum {string}
+         */
         NotificationLevel: "all" | "mentions" | "muted";
         NotificationLevelUpdate: {
             level: components["schemas"]["NotificationLevel"];
@@ -4790,10 +4835,25 @@ export interface components {
         /**
          * @description Why the message concerns the member: a direct message, a message that names the member or addresses
          *     everyone, a reply in a thread the member follows, a message in a conversation in which the member
-         *     wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+         *     wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+         *     says one of their keywords (`keyword`, `putKeywords`).
          * @enum {string}
          */
-        NotificationKind: "direct" | "mention" | "thread" | "message" | "reminder";
+        NotificationKind: "direct" | "mention" | "thread" | "message" | "reminder" | "keyword";
+        /** @description The words a member wants to hear of in a Space. Only they see them. */
+        KeywordList: {
+            /** @description As the member typed them, in their order. */
+            keywords: string[];
+            /** @description Identifier of the state, for `If-Match` when changing the list. */
+            etag: string;
+        };
+        KeywordListUpdate: {
+            /**
+             * @description The whole list, at most `keywordsPerMember`. White space around an entry goes, and white space within it
+             *     becomes one space.
+             */
+            keywords: string[];
+        };
         NotificationRef: {
             /** Format: uuid */
             spaceId: string;
@@ -4819,7 +4879,7 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
             /**
              * @description Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
-             *     that it is one.
+             *     that it is one, and for a keyword followed by the keyword.
              */
             title: string;
             /**
@@ -5268,6 +5328,11 @@ export interface components {
             channelGroups: components["schemas"]["ChannelGroup"][];
             /** @description Both sections of the sidebar below the groups, each with whether the account has collapsed it. */
             sidebarSections: components["schemas"]["SidebarSection"][];
+            /**
+             * @description The words the account wants to hear of in the Space, in its order. Missing in a file of a server that did
+             *     not know keywords yet.
+             */
+            keywords?: string[];
             /** Format: date-time */
             joinedAt: string;
         };
@@ -8735,7 +8800,7 @@ export interface components {
             /**
              * Format: int64
              * @description For a member who does not follow the thread: the latest reply that notified them through a group
-             *     and that they have not read yet, `null` if there is none. Reporting a read state up to it
+             *     or a keyword and that they have not read yet, `null` if there is none. Reporting a read state up to it
              *     (`putThreadReadState`) marks it read; the member still does not follow.
              */
             noticeSeq: number | null;
@@ -9007,6 +9072,16 @@ export interface components {
         SavedChangedEvent: {
             /** @enum {string} */
             type: "saved.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
+         * @description The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
+         *     (`getKeywords`). Carries no data. Goes only to this member, on all devices.
+         */
+        KeywordsChangedEvent: {
+            /** @enum {string} */
+            type: "keywords.changed";
             /** Format: uuid */
             spaceId: string;
         };
@@ -14540,6 +14615,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SidebarSection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getKeywords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keywords */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putKeywords: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeywordListUpdate"];
+            };
+        };
+        responses: {
+            /** @description The keywords as they are now */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordList"];
                 };
             };
             default: components["responses"]["Error"];

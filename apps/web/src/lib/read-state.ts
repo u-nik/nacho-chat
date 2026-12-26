@@ -36,7 +36,8 @@ export interface ThreadReadingFacts {
   following: boolean;
   // The read state of whoever follows; 0 for everybody else.
   lastReadSeq: number;
-  // For whoever does not follow: the latest reply that notified them through a group and that they have not read yet.
+  // For whoever does not follow: the latest reply that notified them through a group or a keyword and that they have not
+  // read yet.
   noticeSeq: number | null;
   // The highest loaded sequence number in the thread.
   lastSeq: number;
@@ -54,8 +55,8 @@ export function mayHoldNotice(thread: { following: boolean } | undefined): boole
 }
 
 // Whether the read state in a thread is due to be reported now: for whoever follows it, as soon as something after it
-// is in view; for whoever does not follow but was notified there through a group (3.14), once that reply is in view.
-// The server then marks it read; the person still does not follow.
+// is in view; for whoever does not follow but was notified there through a group or a keyword (3.14), once that reply is
+// in view. The server then marks it read; the person still does not follow.
 export function threadReadDue(facts: ThreadReadingFacts): boolean {
   const unread = facts.following
     ? facts.lastSeq > facts.lastReadSeq

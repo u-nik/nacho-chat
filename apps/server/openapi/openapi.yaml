@@ -194,6 +194,11 @@ x-limits:
   scheduleMinSeconds: 60
   scheduleMaxDays: 120
   savedMessagesPerMember: 500
+  # The words a member wants to hear of in a Space: how many, the length of one, and of how many words it is at most.
+  keywordsPerMember: 20
+  keywordMinLength: 2
+  keywordLength: 50
+  keywordWords: 3
   guestChannelsPerInvitation: 20
   channelInvitationDays: 7
   sharedChannelPeoplePerRequest: 100
@@ -1701,7 +1706,7 @@ paths:
           explode: true
           schema:
             type: array
-            maxItems: 5
+            maxItems: 6
             items:
               $ref: "#/components/schemas/NotificationKind"
       responses:
@@ -4991,8 +4996,8 @@ paths:
       summary: Set what the conversation notifies about
       description: |
         The level applies to the member on all devices: `all` reports every message, `mentions` only what
-        names the member or addresses everyone, `muted` nothing. Replies in threads the member follows are
-        reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
+        names the member, addresses everyone or says one of the member's keywords, `muted` nothing. Replies in
+        threads the member follows are reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
         channels. A muted conversation does not count toward the unread count of the Space; mentions there
         still count. Whoever does not belong to the conversation has no level (`forbidden` for a public
         channel).
@@ -5368,7 +5373,7 @@ paths:
       description: |
         `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
         whoever follows the thread has a read state. For everyone else the call only marks read what notified
-        them there through a group, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
+        them there through a group or a keyword, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
       x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
       requestBody:
@@ -6412,6 +6417,89 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SidebarSection"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/me/keywords:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getKeywords
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [notifications]
+      summary: The words one wants to hear of
+      description: |
+        The member's own keywords in the Space (specification 3.14), in their order. Nobody sees those of others,
+        whatever role they hold. There are at most `keywordsPerMember`: the list does not page.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The keywords
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeywordList"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putKeywords
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [notifications]
+      summary: Set the words one wants to hear of
+      description: |
+        Replaces the member's keywords in the Space with this list; an empty one removes them all. From then on every
+        new message of others that says one of them concerns the member (kind `keyword`) in the conversations they
+        belong to and have not muted, also where they only hear of mentions, and in replies of threads they do not
+        follow.
+
+        A keyword matches whole words, whatever their case, and one of several words those words in a row within a
+        paragraph; code, the addresses of links and mentions do not count. It has `keywordMinLength` to `keywordLength`
+        characters and at most `keywordWords` words, where a word is letters and digits: "e-mail" is two. An entry
+        that breaks this is `invalid_request` on the field `keywords[n]`, counted from 0: `too_short` (also if its
+        words have too few letters and digits), `too_long`, or `invalid` for one without a word or with too many.
+        More than `keywordsPerMember` entries are `too_long` on `keywords`. Of entries that match the same, the
+        first stays.
+
+        The change needs the `etag` of the list that was read (`If-Match`): without it `precondition_required`,
+        with an outdated one `precondition_failed`. The member hears `keywords.changed`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - rate_limited
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeywordListUpdate"
+      responses:
+        "200":
+          description: The keywords as they are now
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeywordList"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/commands:
@@ -8273,6 +8361,9 @@ components:
     NotificationLevel:
       type: string
       enum: [all, mentions, muted]
+      description: |
+        What a conversation notifies the member about: every message, only those that mention them or say one of their
+        keywords (`putKeywords`), or nothing.
     NotificationLevelUpdate:
       type: object
       required: [level]
@@ -8287,11 +8378,37 @@ components:
           $ref: "#/components/schemas/NotificationLevel"
     NotificationKind:
       type: string
-      enum: [direct, mention, thread, message, reminder]
+      enum: [direct, mention, thread, message, reminder, keyword]
       description: |
         Why the message concerns the member: a direct message, a message that names the member or addresses
         everyone, a reply in a thread the member follows, a message in a conversation in which the member
-        wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+        wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+        says one of their keywords (`keyword`, `putKeywords`).
+    KeywordList:
+      type: object
+      description: The words a member wants to hear of in a Space. Only they see them.
+      required: [keywords, etag]
+      properties:
+        keywords:
+          type: array
+          description: As the member typed them, in their order.
+          items:
+            type: string
+        etag:
+          type: string
+          description: Identifier of the state, for `If-Match` when changing the list.
+    KeywordListUpdate:
+      type: object
+      required: [keywords]
+      properties:
+        keywords:
+          type: array
+          description: |
+            The whole list, at most `keywordsPerMember`. White space around an entry goes, and white space within it
+            becomes one space.
+          maxItems: 20
+          items:
+            type: string
     NotificationRef:
       type: object
       required: [spaceId, conversationId, messageId, kind, createdAt]
@@ -8341,7 +8458,7 @@ components:
           type: string
           description: |
             Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
-            that it is one.
+            that it is one, and for a keyword followed by the keyword.
         body:
           type: string
           description: |
@@ -9036,6 +9153,13 @@ components:
           description: Both sections of the sidebar below the groups, each with whether the account has collapsed it.
           items:
             $ref: "#/components/schemas/SidebarSection"
+        keywords:
+          type: array
+          description: |
+            The words the account wants to hear of in the Space, in its order. Missing in a file of a server that did
+            not know keywords yet.
+          items:
+            type: string
         joinedAt:
           type: string
           format: date-time
@@ -14361,7 +14485,7 @@ components:
           nullable: true
           description: |
             For a member who does not follow the thread: the latest reply that notified them through a group
-            and that they have not read yet, `null` if there is none. Reporting a read state up to it
+            or a keyword and that they have not read yet, `null` if there is none. Reporting a read state up to it
             (`putThreadReadState`) marks it read; the member still does not follow.
     SearchResult:
       type: object
@@ -14726,6 +14850,19 @@ components:
         type:
           type: string
           enum: [saved.changed]
+        spaceId:
+          type: string
+          format: uuid
+    KeywordsChangedEvent:
+      type: object
+      description: |
+        The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
+        (`getKeywords`). Carries no data. Goes only to this member, on all devices.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [keywords.changed]
         spaceId:
           type: string
           format: uuid

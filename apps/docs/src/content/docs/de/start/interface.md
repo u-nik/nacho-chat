@@ -22,9 +22,9 @@ Die Seitenleiste und die Spalte eines Threads werden breiter oder schmaler, wenn
 
 Klick oben in der Seitenleiste auf den Namen des Space.
 
-![Das geöffnete Menü eines Space mit Mitgliedern, Gruppen, Emoji, Einladungen, Integrationen, Workflows, geteilten Channels, Einstellungen und Farben](../../../../assets/screenshots/de/space/menu.webp)
+![Das geöffnete Menü eines Space mit Mitgliedern, Gruppen, Emoji, Einladungen, Integrationen, Workflows, geteilten Channels, Einstellungen, Benachrichtigungen und Farben](../../../../assets/screenshots/de/space/menu.webp)
 
-Was darin steht, hängt von deiner Rolle ab. **Mitglieder** und **Deine Farben in diesem Space** finden alle; **Einladungen**, **Integrationen** und **Einstellungen** erscheinen nur, wenn du sie nutzen darfst.
+Was darin steht, hängt von deiner Rolle ab. **Mitglieder**, **Benachrichtigungen** und **Deine Farben in diesem Space** finden alle; **Einladungen**, **Integrationen** und **Einstellungen** erscheinen nur, wenn du sie nutzen darfst.
 
 ## Mit dem Schnellwechsler überallhin
 

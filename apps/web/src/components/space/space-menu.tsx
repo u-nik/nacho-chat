@@ -1,6 +1,7 @@
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import {
   AtSign,
+  Bell,
   Bot,
   ChevronDown,
   Link2,
@@ -23,7 +24,8 @@ import { canManageWorkflows } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
-// The Space's name opens its menu: the administration, as far as the person's role allows it, and their own colors.
+// The Space's name opens its menu: the administration, as far as the person's role allows it, and what is
+// theirs alone: what they hear of, and their colors.
 export function SpaceMenu({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.space.nav;
@@ -112,6 +114,12 @@ export function SpaceMenu({ space }: { space: Space }) {
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/s/$slug/notifications" params={params} data-testid="nav-notifications">
+            <Bell aria-hidden="true" />
+            {texts.notifications}
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link
             to="/s/$slug/members"

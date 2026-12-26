@@ -400,6 +400,26 @@ picture("account/notification-level", async (stage) => {
   return { parts: [page.getByTestId("conversation-header"), page.getByTestId("notification-level-content")] };
 });
 
+picture("account/keywords", async (stage) => {
+  const { page, content } = stage;
+  await openView(page, stage, "notifications", "notifications");
+  // Typed and not saved: saved ones would be marked in the other pictures.
+  await page.getByTestId("keywords-input").fill(content.keywords.join("\n"));
+  return { parts: [page.getByTestId("keywords")] };
+});
+
+picture("account/keyword-match", async (stage) => {
+  const { page, demo, content } = stage;
+  // Only for this page, for the same reason.
+  await page.route("**/members/me/keywords", (route) =>
+    route.fulfill({ json: { keywords: content.keywords, etag: '"picture"' } }),
+  );
+  await openChannel(page, stage, demo.channels.support);
+  const message = messageOf(page, content.support[0] as string);
+  await expect(message.getByTestId("keyword-match")).toHaveText(content.keywords[0] as string);
+  return { parts: [message] };
+});
+
 picture("account/security", async ({ as }) => {
   const page = await as("anna", TALL);
   await page.goto("/account");

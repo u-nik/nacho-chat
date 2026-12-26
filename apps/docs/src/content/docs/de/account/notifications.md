@@ -1,6 +1,6 @@
 ---
 title: Benachrichtigungen
-description: Wann Nacho dich benachrichtigt, wie du jede Unterhaltung auf alle Nachrichten, nur Erwähnungen oder stumm stellst und Benachrichtigungen im Browser, per Web Push und per E-Mail einschaltest.
+description: Wann Nacho dich benachrichtigt, wie du jede Unterhaltung auf alle Nachrichten, nur Erwähnungen oder stumm stellst, dich über eigene Schlüsselwörter benachrichtigen lässt und Benachrichtigungen im Browser, per Web Push und per E-Mail einschaltest.
 ---
 
 Zwei Einstellungen greifen ineinander: An jeder Unterhaltung wählst du, worüber du benachrichtigt wirst, und in deinem Profil, auf welchem Weg.
@@ -12,6 +12,7 @@ Ohne dass du etwas änderst, benachrichtigt dich Nacho über
 - jede Nachricht in einer Direktnachricht,
 - Erwähnungen von dir, von einer deiner Gruppen, `@channel` und `@here` in Channels,
 - Antworten in [Threads](../messages/threads.md), denen du folgst,
+- Nachrichten mit einem [deiner Schlüsselwörter](#über-eigene-schlüsselwörter-benachrichtigt-werden),
 - Anrufe in Direktnachrichten und
 - [gespeicherte Nachrichten](../messages/saved.md), deren Erinnerung fällig ist.
 
@@ -26,10 +27,32 @@ Klick auf die Glocke in der Kopfzeile der Unterhaltung.
 | Stufe | Wirkung |
 | --- | --- |
 | **Allen Nachrichten** | Jede neue Nachricht meldet sich, außer Antworten in Threads, denen du nicht folgst. Antworten, die auch an den Channel gingen, melden sich trotzdem. |
-| **Nur Erwähnungen** | Nur Erwähnungen und Antworten in Threads, denen du folgst. |
-| **Nichts (stumm)** | Gar keine Benachrichtigung, auch nicht bei Erwähnungen. Nur eine Erinnerung, die du selbst gesetzt hast, kommt trotzdem. Die Unterhaltung zählt nicht als ungelesen; Erwähnungen zeigen weiter eine Zahl mit einem @. |
+| **Nur Erwähnungen** | Nur Erwähnungen, deine Schlüsselwörter und Antworten in Threads, denen du folgst. |
+| **Nichts (stumm)** | Gar keine Benachrichtigung, auch nicht bei Erwähnungen und Schlüsselwörtern. Nur eine Erinnerung, die du selbst gesetzt hast, kommt trotzdem. Die Unterhaltung zählt nicht als ungelesen; Erwähnungen zeigen weiter eine Zahl mit einem @. |
 
 `/mute` und `/unmute` tun dasselbe aus dem Eingabefeld. Die Wahl gilt auf allen deinen Geräten.
+
+## Über eigene Schlüsselwörter benachrichtigt werden
+
+Du kannst dich benachrichtigen lassen, sobald eine Nachricht ein Wort enthält, das dir wichtig ist, etwa den Namen eines Kunden. Das können alle, auch Gäste. Deine Schlüsselwörter siehst nur du, nicht einmal die Owner des Space sehen sie.
+
+1. Öffne das Menü hinter dem Namen des Space und wähle **Benachrichtigungen**.
+2. Schreib unter **Deine Schlüsselwörter** in jede Zeile eines.
+3. Wähle **Speichern**.
+
+![Die Seite mit dem Feld für Schlüsselwörter und drei Schlüsselwörtern darin](../../../../assets/screenshots/de/account/keywords.webp)
+
+Von da an wirst du über jede neue Nachricht mit einem davon benachrichtigt, in allen Unterhaltungen dieses Space, denen du angehörst, außer du hast sie stumm gestellt. Das gilt auch für Nachrichten von Bots und Webhooks und für Antworten in Threads, denen du nicht folgst. Die Benachrichtigung nennt das Wort, und in der Nachricht hebt Nacho es hervor.
+
+![Eine Nachricht, in der das Wort „Rechnung“ hervorgehoben ist](../../../../assets/screenshots/de/account/keyword-match.webp)
+
+- Es zählen nur ganze Wörter, groß oder klein geschrieben: „Release“ passt nicht zu „Releases“ oder „released“. Trag jede Form ein, von der du hören willst.
+- Ein Schlüsselwort kann aus bis zu drei Wörtern bestehen, etwa „Release Notes“. In der Nachricht müssen sie aufeinander folgen.
+- Ein Bindestrich trennt Wörter: „Go-live“ passt auch zu „go live“.
+- Code, Adressen von Links, E-Mail-Adressen und Erwähnungen zählen nicht.
+- Über deine eigenen Nachrichten wirst du nicht benachrichtigt, und auch nicht über ein Wort, das jemand erst beim Bearbeiten einer Nachricht ergänzt.
+
+Je Space kannst du bis zu 20 Schlüsselwörter haben, jedes 2 bis 50 Zeichen lang.
 
 ## Auf welchem Weg
 

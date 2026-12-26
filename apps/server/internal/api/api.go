@@ -172,6 +172,7 @@ var limitedOperations = map[string]ratelimit.Class{
 	"CreateCustomEmoji":           ratelimit.Pictures,
 	"DeleteCustomEmoji":           ratelimit.Pictures,
 	"PutNotificationLevel":        ratelimit.Notifications,
+	"PutKeywords":                 ratelimit.Notifications,
 	"PutPushSubscription":         ratelimit.Notifications,
 	"DeletePushSubscription":      ratelimit.Notifications,
 	"ListNotifications":           ratelimit.Notifications,

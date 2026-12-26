@@ -18,6 +18,8 @@ These limits are the same for every space. Only the number of people in a call c
 | How far ahead a message can be scheduled | 1 minute to 120 days |
 | [Saved messages](../messages/saved.md) per person and space | 500 |
 | How far ahead a reminder can be set | 1 minute to 120 days |
+| [Keywords](../account/notifications.md#be-notified-about-words-of-your-own) per person and space | 20 |
+| Length of a keyword | 2 to 50 characters, up to 3 words |
 | Length of a search term | 200 characters |
 
 ## Files and pictures

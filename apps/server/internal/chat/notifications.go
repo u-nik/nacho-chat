@@ -24,6 +24,8 @@ const (
 	noteMessage = string(openapi.NotificationKindMessage)
 	// noteReminder: the member saved the message and wanted to be reminded of it (docs/specification.md 3.31).
 	noteReminder = string(openapi.NotificationKindReminder)
+	// noteKeyword: the message says a word the member listens for (keywords.go).
+	noteKeyword = string(openapi.NotificationKindKeyword)
 )
 
 // DefaultNotificationLevel is what a conversation tells a member who has chosen nothing: everything in a
@@ -93,7 +95,7 @@ type notificationCursor struct {
 }
 
 // notificationKinds is how many kinds a list may be filtered by: there are no more.
-const notificationKinds = 5
+const notificationKinds = 6
 
 // ListNotifications returns what the account was told about and has not read, across its spaces, the
 // latest notification first; with kinds, only those of these kinds. It names messages only; what a
@@ -231,8 +233,11 @@ func (s *Service) notificationView(ctx context.Context, scope *tenant.Scope, who
 		place = "#" + *conversation.Name
 	}
 	title := notificationTitle(reads, note.ThreadRootID != nil, shown.Author.Name, place, scope.Space.Name)
-	if note.Kind == noteReminder {
+	switch note.Kind {
+	case noteReminder:
 		title = reminderTitle(reads, title)
+	case noteKeyword:
+		title += ": " + note.Keyword
 	}
 	result = openapi.Notification{
 		SpaceId:        spaceID,

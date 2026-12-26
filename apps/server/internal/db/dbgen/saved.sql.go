@@ -339,7 +339,7 @@ func (q *Queries) DeleteSavedMessagesOfMessage(ctx context.Context, arg DeleteSa
 }
 
 const getReminderNotification = `-- name: GetReminderNotification :one
-select 'reminder'::text as kind, conversation_id, thread_root_id, seq, created_at
+select 'reminder'::text as kind, conversation_id, thread_root_id, seq, created_at, ''::text as keyword
 from notifications
 where space_id = $1
   and member_id = $2
@@ -359,10 +359,11 @@ type GetReminderNotificationRow struct {
 	ThreadRootID   *uuid.UUID
 	Seq            int64
 	CreatedAt      time.Time
+	Keyword        string
 }
 
 // GetNotification for the reminder. The kind is said here: a pod of the previous release that knows no reminders can have
-// written another one into the row (ForgetMentionNotifications).
+// written another one into the row (SettleNotificationsAfterEdit).
 func (q *Queries) GetReminderNotification(ctx context.Context, arg GetReminderNotificationParams) (GetReminderNotificationRow, error) {
 	row := q.db.QueryRow(ctx, getReminderNotification, arg.SpaceID, arg.MemberID, arg.MessageID)
 	var i GetReminderNotificationRow
@@ -372,6 +373,7 @@ func (q *Queries) GetReminderNotification(ctx context.Context, arg GetReminderNo
 		&i.ThreadRootID,
 		&i.Seq,
 		&i.CreatedAt,
+		&i.Keyword,
 	)
 	return i, err
 }

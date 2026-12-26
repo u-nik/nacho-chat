@@ -173,7 +173,7 @@ func (s *Service) threadMoved(ctx context.Context, scope *tenant.Scope, root dbg
 // threadView shows a thread to the acting member: readSeq is their read state in it, nil if they do not
 // follow it.
 // noticeSeq is, for a member who does not follow the thread, the latest reply that notified them through a
-// group and that they have not read; nil if there is none.
+// group or a keyword and that they have not read; nil if there is none.
 func threadView(root openapi.Message, lastReplySeq int64, readSeq, noticeSeq *int64) openapi.Thread {
 	view := openapi.Thread{Root: root}
 	if readSeq != nil {
@@ -295,8 +295,8 @@ func (s *Service) FollowThread(ctx context.Context, who tenant.Principal, spaceI
 }
 
 // UnfollowThread ends following a thread. Writing in it or being mentioned there starts it again. What
-// notified the member there before they followed, through a group, is read as well: otherwise it would come
-// back as unread without the read state of following.
+// notified the member there before they followed, through a group or a keyword, is read as well: otherwise it would
+// come back as unread without the read state of following.
 func (s *Service) UnfollowThread(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) error {
 	_, err := s.inThread(ctx, who, spaceID, conversationID, messageID, readable, func(scope *tenant.Scope, root dbgen.Message, _ *int64) (bool, error) {
 		rows, err := scope.Queries.UnfollowThread(ctx, dbgen.UnfollowThreadParams{SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID})
@@ -312,7 +312,8 @@ func (s *Service) UnfollowThread(ctx context.Context, who tenant.Principal, spac
 }
 
 // SetThreadReadState says up to which answer the acting member has read a thread. Only who follows a
-// thread has a read state in it; for everybody else it marks read what notified them there through a group.
+// thread has a read state in it; for everybody else it marks read what notified them there through a group or a
+// keyword.
 func (s *Service) SetThreadReadState(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, body openapi.ReadStateUpdate) (openapi.Thread, error) {
 	if body.LastReadSeq < 0 {
 		return openapi.Thread{}, invalidField("lastReadSeq", apierror.FieldInvalid)

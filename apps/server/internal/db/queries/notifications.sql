@@ -105,7 +105,8 @@ for key share;
 
 -- name: AddNotifications :many
 -- One row per member for the message, each with the reason at the same place of the lists; not_following marks a reply's
--- notification for members who do not follow its thread (ListThreadNotificationCandidates). Whoever already has one is skipped by the
+-- notification for members who do not follow its thread (ListThreadNotificationCandidates), keywords holds the word that
+-- is the reason, empty for any other. Whoever already has one is skipped by the
 -- query and not returned: this way a repeated job triggers nothing twice. Whoever has left or muted the
 -- conversation in the meantime gets none. In a fixed order, so that two runs for the same message do not wait
 -- for each other.
@@ -128,20 +129,21 @@ with addressed as (
     for share of m
 )
 insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending,
-                           not_following)
+                           not_following, keyword)
 select @space_id, a.id, @message_id, @conversation_id, t.kind, sqlc.narg('thread_root_id'), @seq, t.mail_pending,
-       t.not_following
+       t.not_following, nullif(t.keyword, '')
 from addressed a
 join (select unnest(@member_ids::uuid[]) as member_id, unnest(@kinds::text[]) as kind,
-             unnest(@mail_pending::boolean[]) as mail_pending, unnest(@not_following::boolean[]) as not_following) t
+             unnest(@mail_pending::boolean[]) as mail_pending, unnest(@not_following::boolean[]) as not_following,
+             unnest(@keywords::text[]) as keyword) t
      on t.member_id = a.id
 order by a.id
 on conflict do nothing
 returning member_id;
 
 -- name: GetThreadNotice :one
--- The latest reply of the thread that notified the member, who does not follow it, through a group and that they
--- have not read: 0 if there is none (replies count from 1).
+-- The latest reply of the thread that notified the member, who does not follow it, through a group or a keyword and that
+-- they have not read: 0 if there is none (replies count from 1).
 select coalesce(max(seq), 0)::bigint as notice_seq
 from notifications
 where space_id = @space_id
@@ -159,8 +161,8 @@ where space_id = @space_id
   and not_following;
 
 -- name: DeleteThreadNotices :execrows
--- The member has read the thread up to seq without following it: what notified them there through a group is
--- read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
+-- The member has read the thread up to seq without following it: what notified them there through a group or a keyword
+-- is read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
 delete from notifications d
 where d.space_id = @space_id
   and d.member_id = @member_id
@@ -187,26 +189,53 @@ where d.space_id = @space_id
                       order by l.member_id, l.reminder
                       for update);
 
--- name: ForgetMentionNotifications :exec
--- After an edit, for whom the message mentioned and now no longer names (named_ids are those it names): a
--- notification that only the mention gave them goes, one that another reason still gives them takes that reason
--- (3.14). The reasons are those of the job that notifies: a reply concerns whoever follows its thread; a message of
--- the history whoever it still addresses with everyone (everyone), and whoever wants to hear everything in the
--- conversation. A reply that was also sent to the conversation concerns those first, and then whoever follows its
--- thread: the notification then moves to its place there.
-with left_over as (
-    select n.member_id, msg.thread_root_id as root_id, msg.seq as thread_seq,
+-- name: ListKeywordsNotifiedAbout :many
+-- The keywords that notified members of a message, each once, as they typed them.
+select distinct keyword::text as keyword
+from notifications
+where space_id = @space_id
+  and message_id = @message_id
+  and kind = 'keyword'
+  and not reminder;
+
+-- name: SettleNotificationsAfterEdit :exec
+-- After an edit, for whom the message mentioned and now no longer names (named_ids are those it names), and for whose
+-- keyword it no longer says (gone, as they typed it): a notification that only this gave them goes, one that another
+-- reason still gives them takes that reason (3.14). The reasons are those of the job that notifies: a reply concerns
+-- whoever follows its thread, and then whoever listens for a word it says; a message of the history whoever it still
+-- addresses with everyone (everyone), who listens for a word, and whoever wants to hear everything in the conversation. A
+-- reply that was also sent to the conversation concerns those first, and then whoever follows its thread: the
+-- notification then moves to its place there. Whom a word notified and the message now names has a mention instead.
+-- everyone counts only for whom the message mentioned: it reached the others already if it was to, and an edit that adds
+-- it notifies nobody. mentions_dropped says whether the edit took out a mention; without that only the words can have
+-- changed something. A notification whose word is still there is not touched, also if the member has given up the word
+-- since. phrases are what the text says now (ListKeywordCandidates).
+-- heard and settled are one value each, an object by member, and not joined row by row: PostgreSQL expects few
+-- notifications of a message and would compare each with every other, which takes many seconds for one that thousands
+-- heard of.
+with heard as (
+    select coalesce(jsonb_object_agg(w.member_id, w.keyword), '{}')::jsonb as words
+    from (select distinct on (k.member_id) k.member_id, k.keyword
+          from unnest(@phrases::text[]) with ordinality as said (phrase, place)
+          join notification_keywords k on k.space_id = @space_id and k.normalized = said.phrase
+          order by k.member_id, said.place) w
+),
+left_over as (
+    select n.member_id,
            case
+               when n.member_id = any (@named_ids::uuid[]) then 'mention'
                when n.thread_root_id is not null then
                    case when exists (select 1
                                      from thread_subscriptions ts
                                      where ts.space_id = n.space_id
                                        and ts.root_id = n.thread_root_id
                                        and ts.member_id = n.member_id)
-                        then 'thread' end
-               when @everyone::boolean then 'mention'
-               when coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end) = 'all'
-                   then case when c.kind in ('dm', 'group_dm') then 'direct' else 'message' end
+                        then 'thread'
+                        when jsonb_exists((select words from heard), n.member_id::text) then 'keyword' end
+               when n.kind = 'mention' and @everyone::boolean then 'mention'
+               when c.kind in ('dm', 'group_dm') and coalesce(cm.notification_level, 'all') = 'all' then 'direct'
+               when jsonb_exists((select words from heard), n.member_id::text) then 'keyword'
+               when cm.notification_level = 'all' then 'message'
                when exists (select 1
                             from thread_subscriptions ts
                             where ts.space_id = n.space_id
@@ -221,36 +250,43 @@ with left_over as (
       on cm.space_id = n.space_id and cm.conversation_id = n.conversation_id and cm.member_id = n.member_id
     where n.space_id = @space_id
       and n.message_id = @message_id
-      and n.kind = 'mention'
+      and ((n.kind = 'keyword' and (n.keyword = any (@gone::text[]) or n.member_id = any (@named_ids::uuid[])))
+           or (n.kind = 'mention' and @mentions_dropped::boolean and not (n.member_id = any (@named_ids::uuid[]))))
       and not n.reminder
-      and not (n.member_id = any (@named_ids::uuid[]))
     order by n.member_id, n.reminder
     for update of n
 ),
+settled as (
+    select coalesce(jsonb_object_agg(l.member_id, l.reason), '{}')::jsonb as reasons
+    from left_over l
+),
 dropped as (
     delete from notifications n
-    using left_over l
     where n.space_id = @space_id
       and n.message_id = @message_id
-      and n.member_id = l.member_id
       and not n.reminder
-      and l.reason is null
+      and jsonb_exists((select reasons from settled), n.member_id::text)
+      and (select reasons from settled) ->> n.member_id::text is null
 )
 update notifications n
-set kind           = l.reason,
-    thread_root_id = case when l.reason = 'thread' then l.root_id else n.thread_root_id end,
-    seq            = case when l.reason = 'thread' then l.thread_seq else n.seq end
-from left_over l
-where n.space_id = @space_id
+set kind           = (select reasons from settled) ->> n.member_id::text,
+    keyword        = case when (select reasons from settled) ->> n.member_id::text = 'keyword'
+                          then (select words from heard) ->> n.member_id::text end,
+    thread_root_id = case when (select reasons from settled) ->> n.member_id::text = 'thread'
+                          then msg.thread_root_id else n.thread_root_id end,
+    seq            = case when (select reasons from settled) ->> n.member_id::text = 'thread' then msg.seq else n.seq end
+from messages msg
+where msg.space_id = n.space_id
+  and msg.id = n.message_id
+  and n.space_id = @space_id
   and n.message_id = @message_id
-  and n.member_id = l.member_id
   and not n.reminder
-  and l.reason is not null
-  and l.reason <> n.kind;
+  and ((select reasons from settled) ->> n.member_id::text <> n.kind
+       or (select reasons from settled) ->> n.member_id::text = 'keyword');
 
 -- name: GetNotification :one
 -- What the message itself notified the member about; the reminder beside it is GetReminderNotification.
-select kind, conversation_id, thread_root_id, seq, created_at
+select kind, conversation_id, thread_root_id, seq, created_at, coalesce(keyword, '')::text as keyword
 from notifications
 where space_id = @space_id
   and member_id = @member_id

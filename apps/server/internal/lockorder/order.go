@@ -117,6 +117,7 @@ var Order = Rules{
 		{Table: "channel_groups", Under: "memberships", By: "member_id"},
 		{Table: "channel_group_entries", Under: "memberships", By: "member_id"},
 		{Table: "sidebar_sections", Under: "memberships", By: "member_id"},
+		{Table: "notification_keywords", Under: "memberships", By: "member_id"},
 		{Table: "bots"},
 		{Table: "api_tokens"},
 		{Table: "app_connection_spaces"},

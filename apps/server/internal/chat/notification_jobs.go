@@ -134,8 +134,12 @@ type candidate struct {
 	all   bool
 	named bool
 	// follows: the member follows the thread of the reply the job tells about. Whom a reply mentions through a
-	// group does not (docs/specification.md 3.14).
+	// group, or who listens for a word it says, does not have to (docs/specification.md 3.14).
 	follows bool
+	// keyword is the word the member listens for that the message says, as they typed it; empty if it says none.
+	keyword string
+	// readSeq is up to where the member has read where the message counts for them.
+	readSeq int64
 	// status is where the member is; offline also for a member nobody asked about.
 	status openapi.PresenceStatus
 }
@@ -159,12 +163,15 @@ func (p posted) reason(c candidate) (string, bool) {
 	switch {
 	case c.named:
 		return noteMention, true
-	case p.rootID != nil:
+	case p.rootID != nil && c.follows:
 		return noteThread, true
 	case p.everyone && (!p.connectedOnly || c.status != openapi.Offline):
 		return noteMention, true
 	case c.all && p.direct:
+		// Before the keyword: a direct message counts on the icon, which one that only says a word does not.
 		return noteDirect, true
+	case c.keyword != "":
+		return noteKeyword, true
 	case c.all:
 		return noteMessage, true
 	}
@@ -217,15 +224,6 @@ type candidatePage struct {
 // message, its conversation or the space is gone.
 func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
 	var read candidatePage
-	add := func(member candidate, readSeq int64) {
-		read.last = member.memberID
-		if run.skips(member.memberID, readSeq, read.about.seq) {
-			return
-		}
-		if namedOnly || !member.named {
-			read.found = append(read.found, member)
-		}
-	}
 	err := w.service.tenants.InSpaceAsSystem(ctx, run.spaceID, func(scope *tenant.Scope) error {
 		read = candidatePage{}
 		if scope.Space.DeletedAt != nil {
@@ -259,12 +257,20 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 		if namedOnly {
 			limit = max(limit, MaxMentionsPerMessage)
 		}
+		// Who listens for a word of the message comes from a query of its own, which starts from the words: the page is
+		// what both found.
+		var rows, listeners []candidate
+		if !namedOnly && !run.followers {
+			if listeners, err = keywordCandidates(ctx, scope, read.about, after, limit); err != nil {
+				return err
+			}
+		}
 		if read.about.rootID != nil {
 			// An answer concerns those who follow its thread, and whom it names: they follow it by now
 			// (3.8). <@channel> and <@here> reach no further, nor does the level "all": answers do not count
 			// at the channel, and only who follows a thread has a read state there (docs/specification.md 3.14).
 			// One that was also sent to the conversation counts there, and has concerned the others there before.
-			rows, err := scope.Queries.ListThreadNotificationCandidates(ctx, dbgen.ListThreadNotificationCandidatesParams{
+			followers, err := scope.Queries.ListThreadNotificationCandidates(ctx, dbgen.ListThreadNotificationCandidatesParams{
 				MessageID: message.ID, SpaceID: run.spaceID, RootID: *read.about.rootID,
 				ConversationID: message.ConversationID, AuthorID: message.AuthorID, AfterID: after,
 				NamedOnly: namedOnly, MaxRows: limit,
@@ -272,37 +278,104 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 			if err != nil {
 				return fmt.Errorf("list followers to notify: %w", err)
 			}
-			for _, row := range rows {
-				add(candidate{
+			for _, row := range followers {
+				rows = append(rows, candidate{
 					memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush,
-					email: row.NotifyEmail, named: row.Named, follows: row.Follows, status: openapi.Offline,
-				}, row.LastReadSeq)
+					email: row.NotifyEmail, named: row.Named, follows: row.Follows, readSeq: row.LastReadSeq,
+					status: openapi.Offline,
+				})
 			}
-			read.full = len(rows) == int(limit)
-			return nil
+		} else {
+			read.about.everyone = named.everyone
+			read.about.connectedOnly = named.everyone && !strings.Contains(message.Body, channelWide)
+			members, err := scope.Queries.ListNotificationCandidates(ctx, dbgen.ListNotificationCandidatesParams{
+				MessageID: message.ID, SpaceID: run.spaceID, ConversationID: message.ConversationID,
+				AuthorID: message.AuthorID, AfterID: after, Everyone: named.everyone, NamedOnly: namedOnly, MaxRows: limit,
+			})
+			if err != nil {
+				return fmt.Errorf("list members to notify: %w", err)
+			}
+			for _, row := range members {
+				rows = append(rows, candidate{
+					memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush,
+					email: row.NotifyEmail, all: row.Level == string(openapi.All), named: row.Named, readSeq: row.LastReadSeq,
+					status: openapi.Offline,
+				})
+			}
 		}
-		read.about.everyone = named.everyone
-		read.about.connectedOnly = named.everyone && !strings.Contains(message.Body, channelWide)
-		rows, err := scope.Queries.ListNotificationCandidates(ctx, dbgen.ListNotificationCandidatesParams{
-			MessageID: message.ID, SpaceID: run.spaceID, ConversationID: message.ConversationID,
-			AuthorID: message.AuthorID, AfterID: after, Everyone: named.everyone, NamedOnly: namedOnly, MaxRows: limit,
-		})
-		if err != nil {
-			return fmt.Errorf("list members to notify: %w", err)
+		rows, read.full = joinPages(rows, listeners, int(limit))
+		for _, member := range rows {
+			read.last = member.memberID
+			if run.skips(member.memberID, member.readSeq, read.about.seq) {
+				continue
+			}
+			if namedOnly || !member.named {
+				read.found = append(read.found, member)
+			}
 		}
-		for _, row := range rows {
-			add(candidate{
-				memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush,
-				email: row.NotifyEmail, all: row.Level == string(openapi.All), named: row.Named, status: openapi.Offline,
-			}, row.LastReadSeq)
-		}
-		read.full = len(rows) == int(limit)
 		return nil
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return candidatePage{}, nil
 	}
 	return read, err
+}
+
+// keywordCandidates reads a page of members who listen for a word the message says, those after the member after.
+func keywordCandidates(ctx context.Context, scope *tenant.Scope, about posted, after uuid.UUID, limit int32) ([]candidate, error) {
+	phrases := phrasesIn(about.message.Body)
+	if len(phrases) == 0 {
+		return nil, nil
+	}
+	rows, err := scope.Queries.ListKeywordCandidates(ctx, dbgen.ListKeywordCandidatesParams{
+		SpaceID: about.message.SpaceID, ConversationID: about.message.ConversationID, MessageID: about.message.ID,
+		AuthorID: about.message.AuthorID, RootID: about.rootID, Phrases: phrases, AfterID: after, MaxRows: limit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list members listening for a word: %w", err)
+	}
+	found := make([]candidate, 0, len(rows))
+	for _, row := range rows {
+		found = append(found, candidate{
+			memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush, email: row.NotifyEmail,
+			// The level "all" does not reach into threads.
+			all: about.rootID == nil && row.Level == string(openapi.All), named: row.Named, follows: row.Follows,
+			keyword: row.Keyword, readSeq: row.LastReadSeq, status: openapi.Offline,
+		})
+	}
+	return found, nil
+}
+
+// joinPages makes one page of what two queries found, each at most limit members in the order of their IDs; a member
+// both found is one candidate. A query that found limit of them may have left out more behind its last, so the page
+// ends there, and it holds no more than limit itself. full says that there may be another page.
+func joinPages(concerned, listeners []candidate, limit int) (page []candidate, full bool) {
+	if len(listeners) == 0 {
+		return concerned, len(concerned) == limit
+	}
+	var ends []uuid.UUID
+	for _, found := range [][]candidate{concerned, listeners} {
+		if len(found) == limit {
+			ends = append(ends, found[limit-1].memberID)
+		}
+	}
+	page = slices.Concat(concerned, listeners)
+	slices.SortStableFunc(page, func(a, b candidate) int { return compareIDs(a.memberID, b.memberID) })
+	joined := page[:0]
+	for _, member := range page {
+		if last := len(joined) - 1; last >= 0 && joined[last].memberID == member.memberID {
+			joined[last].keyword = member.keyword
+			continue
+		}
+		if slices.ContainsFunc(ends, func(end uuid.UUID) bool { return compareIDs(member.memberID, end) > 0 }) {
+			break
+		}
+		joined = append(joined, member)
+	}
+	if len(joined) > limit {
+		return joined[:limit], true
+	}
+	return joined, len(ends) > 0
 }
 
 // locate asks where the members are that the job needs to know it of. A store that does not answer leaves
@@ -372,6 +445,11 @@ func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted
 		notifications.Kinds = append(notifications.Kinds, member.kind)
 		notifications.MailPending = append(notifications.MailPending, member.mail)
 		notifications.NotFollowing = append(notifications.NotFollowing, member.notFollowing)
+		keyword := ""
+		if member.kind == noteKeyword {
+			keyword = member.keyword
+		}
+		notifications.Keywords = append(notifications.Keywords, keyword)
 		byMember[member.memberID] = member
 	}
 	s := w.service
@@ -444,7 +522,7 @@ func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted
 }
 
 // errEditedMeanwhile: the message was edited after its members were read and before they were told. The
-// edit has already taken away what its mentions no longer give (ForgetMentionNotifications), before the run
+// edit has already taken away what its mentions no longer give (SettleNotificationsAfterEdit), before the run
 // stored anything; telling them now would bring back a mention the edit took out.
 var errEditedMeanwhile = errors.New("message edited while its notifications were being stored")
 

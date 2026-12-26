@@ -2,7 +2,14 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { botKeys } from "@/lib/queries/bots";
-import { fetchSettled, isObserved, reloadAfterFetch, reloadLaterUnder, reloadShownOrDrop } from "@/lib/queries/changes";
+import {
+  fetchSettled,
+  isObserved,
+  reloadAfterFetch,
+  reloadChanged,
+  reloadLaterUnder,
+  reloadShownOrDrop,
+} from "@/lib/queries/changes";
 import { channelGroupKeys } from "@/lib/queries/channel-groups";
 import { commandQueries } from "@/lib/queries/commands";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
@@ -12,6 +19,7 @@ import { emojiKeys } from "@/lib/queries/emoji";
 import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
+import { keywordKeys } from "@/lib/queries/keywords";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { reloadSaved } from "@/lib/queries/saved";
@@ -348,11 +356,12 @@ function reloadThread(queryClient: QueryClient, queryKey: QueryKey): void {
   }
 }
 
-// A mention notified the person in a conversation. If it was a reply in a thread they do not follow, through a group
-// (specification 3.21), the thread learns of it only by reloading (`noticeSeq`), and only then reports that they have
-// read it. The event names no thread: every thread of the conversation the person has loaded or is loading without
-// following it reloads; a thread they follow knows its read state already.
-function mentionArrived(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+// A mention or one of their keywords notified the person in a conversation. If it was a reply in a thread they do not
+// follow, through a group (specification 3.21) or a keyword (3.14), the thread learns of it only by reloading
+// (`noticeSeq`), and only then reports that they have read it. The event names no thread: every thread of the
+// conversation the person has loaded or is loading without following it reloads; a thread they follow knows its read
+// state already.
+function noticeArrived(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   for (const query of queryClient
     .getQueryCache()
     .findAll({ queryKey: threadKeys.detailsIn(spaceId, conversationId) })) {
@@ -380,7 +389,7 @@ function scheduledChanged(queryClient: QueryClient, spaceId: string): void {
 
 // The only place that transfers events into the query cache. `hello` carries nothing for the cache; ephemeral state
 // (`typing`, `presence`) is in the stores next to it, the browser reports `notification.created` (notifier.ts), which
-// reloads only the threads a mention may concern here, and a toast reports `file.blocked` (blocked-file.ts);
+// reloads only the threads a mention or a keyword may concern here, and a toast reports `file.blocked` (blocked-file.ts);
 // `message.updated` brings the file's new state.
 export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
@@ -403,8 +412,8 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       threadsChanged(queryClient, event.spaceId, event.conversationId, event.messageId);
       return;
     case "notification.created":
-      if (event.kind === "mention") {
-        mentionArrived(queryClient, event.spaceId, event.conversationId);
+      if (event.kind === "mention" || event.kind === "keyword") {
+        noticeArrived(queryClient, event.spaceId, event.conversationId);
       }
       return;
     case "typing":
@@ -452,6 +461,11 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "channel-groups.changed":
       if (isMemberOf(queryClient, event.spaceId)) {
         void queryClient.invalidateQueries({ queryKey: channelGroupKeys.list(event.spaceId), exact: true });
+      }
+      return;
+    case "keywords.changed":
+      if (isMemberOf(queryClient, event.spaceId)) {
+        reloadChanged(queryClient, keywordKeys.list(event.spaceId));
       }
       return;
     case "workflows.changed":

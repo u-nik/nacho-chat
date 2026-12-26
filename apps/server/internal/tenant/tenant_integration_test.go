@@ -226,6 +226,7 @@ func newWorld(t *testing.T) *world {
 		exec(`insert into channel_group_entries (space_id, member_id, conversation_id, group_id, position)
 		      values ($1, $2, $3, $4, 0)`, spaceID, own[0], own[1], groupID)
 		exec("insert into sidebar_sections (space_id, member_id, section, collapsed) values ($1, $2, 'directs', true)", spaceID, own[0])
+		exec("insert into notification_keywords (space_id, member_id, normalized, keyword, position) values ($1, $2, 'invoice', 'Invoice', 1)", spaceID, own[0])
 	}
 
 	// A bot is a member without an account (docs/specification.md 3.22), with its picture and a token.
@@ -451,8 +452,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
-			"sidebar_sections": 1,
-			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1, "workflow_capped_starts": 1,
+			"sidebar_sections": 1, "notification_keywords": 1,
+			"workflows": 1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1, "workflow_capped_starts": 1,
 			"workflow_request_budgets": 1, "event_delivery_budgets": 1,
 			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
 		} {
@@ -500,6 +501,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from channel_groups where space_id = $1",
 			"update sidebar_sections set collapsed = false where space_id = $1",
 			"delete from sidebar_sections where space_id = $1",
+			"delete from notification_keywords where space_id = $1",
 			"update workflow_runs set state = 'cancelled' where space_id = $1",
 			"update workflow_capped_starts set count = 99 where space_id = $1",
 			"delete from workflow_capped_starts where space_id = $1",

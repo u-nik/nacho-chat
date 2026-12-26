@@ -970,6 +970,21 @@ func (e InvitedRole) Valid() bool {
 	}
 }
 
+// Defines values for KeywordsChangedEventType.
+const (
+	KeywordsChanged KeywordsChangedEventType = "keywords.changed"
+)
+
+// Valid indicates whether the value is a known member of the KeywordsChangedEventType enum.
+func (e KeywordsChangedEventType) Valid() bool {
+	switch e {
+	case KeywordsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Locale.
 const (
 	LocaleAuto Locale = "auto"
@@ -1180,6 +1195,7 @@ func (e NotificationEventType) Valid() bool {
 // Defines values for NotificationKind.
 const (
 	NotificationKindDirect   NotificationKind = "direct"
+	NotificationKindKeyword  NotificationKind = "keyword"
 	NotificationKindMention  NotificationKind = "mention"
 	NotificationKindMessage  NotificationKind = "message"
 	NotificationKindReminder NotificationKind = "reminder"
@@ -1190,6 +1206,8 @@ const (
 func (e NotificationKind) Valid() bool {
 	switch e {
 	case NotificationKindDirect:
+		return true
+	case NotificationKindKeyword:
 		return true
 	case NotificationKindMention:
 		return true
@@ -3205,7 +3223,10 @@ type ConversationMembership struct {
 
 	// MentionCount How many of these messages mention the member, directly, through a group they belonged to when the
 	// message was sent, or with `@channel` and `@here`. Own messages do not count.
-	MentionCount      int64             `json:"mentionCount"`
+	MentionCount int64 `json:"mentionCount"`
+
+	// NotificationLevel What a conversation notifies the member about: every message, only those that mention them or say one of their
+	// keywords (`putKeywords`), or nothing.
 	NotificationLevel NotificationLevel `json:"notificationLevel"`
 
 	// PinCount How many messages and replies of the conversation are pinned; the member hears every change with
@@ -4042,6 +4063,10 @@ type ExportedMembership struct {
 	DisplayName string       `json:"displayName"`
 	JoinedAt    time.Time    `json:"joinedAt"`
 
+	// Keywords The words the account wants to hear of in the Space, in its order. Missing in a file of a server that did
+	// not know keywords yet.
+	Keywords *[]string `json:"keywords,omitempty"`
+
 	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
 
@@ -4786,6 +4811,32 @@ type InvitedSpace struct {
 	Name    string  `json:"name"`
 }
 
+// KeywordList The words a member wants to hear of in a Space. Only they see them.
+type KeywordList struct {
+	// Etag Identifier of the state, for `If-Match` when changing the list.
+	Etag string `json:"etag"`
+
+	// Keywords As the member typed them, in their order.
+	Keywords []string `json:"keywords"`
+}
+
+// KeywordListUpdate defines model for KeywordListUpdate.
+type KeywordListUpdate struct {
+	// Keywords The whole list, at most `keywordsPerMember`. White space around an entry goes, and white space within it
+	// becomes one space.
+	Keywords []string `json:"keywords"`
+}
+
+// KeywordsChangedEvent The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
+// (`getKeywords`). Carries no data. Goes only to this member, on all devices.
+type KeywordsChangedEvent struct {
+	SpaceId openapi_types.UUID       `json:"spaceId"`
+	Type    KeywordsChangedEventType `json:"type"`
+}
+
+// KeywordsChangedEventType defines model for KeywordsChangedEvent.Type.
+type KeywordsChangedEventType string
+
 // LinkPreview What a page says about itself, fetched by the server once (specification 3.20).
 type LinkPreview struct {
 	Description string `json:"description"`
@@ -5260,7 +5311,8 @@ type Notification struct {
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
-	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+	// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+	// says one of their keywords (`keyword`, `putKeywords`).
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 
@@ -5277,7 +5329,7 @@ type Notification struct {
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 
 	// Title Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
-	// that it is one.
+	// that it is one, and for a keyword followed by the keyword.
 	Title string `json:"title"`
 }
 
@@ -5319,7 +5371,8 @@ type NotificationEvent struct {
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
-	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+	// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+	// says one of their keywords (`keyword`, `putKeywords`).
 	Kind      NotificationKind      `json:"kind"`
 	MessageId openapi_types.UUID    `json:"messageId"`
 	SpaceId   openapi_types.UUID    `json:"spaceId"`
@@ -5331,19 +5384,25 @@ type NotificationEventType string
 
 // NotificationKind Why the message concerns the member: a direct message, a message that names the member or addresses
 // everyone, a reply in a thread the member follows, a message in a conversation in which the member
-// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+// says one of their keywords (`keyword`, `putKeywords`).
 type NotificationKind string
 
-// NotificationLevel defines model for NotificationLevel.
+// NotificationLevel What a conversation notifies the member about: every message, only those that mention them or say one of their
+// keywords (`putKeywords`), or nothing.
 type NotificationLevel string
 
 // NotificationLevelState defines model for NotificationLevelState.
 type NotificationLevelState struct {
+	// Level What a conversation notifies the member about: every message, only those that mention them or say one of their
+	// keywords (`putKeywords`), or nothing.
 	Level NotificationLevel `json:"level"`
 }
 
 // NotificationLevelUpdate defines model for NotificationLevelUpdate.
 type NotificationLevelUpdate struct {
+	// Level What a conversation notifies the member about: every message, only those that mention them or say one of their
+	// keywords (`putKeywords`), or nothing.
 	Level NotificationLevel `json:"level"`
 }
 
@@ -5354,7 +5413,8 @@ type NotificationRef struct {
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
-	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+	// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+	// says one of their keywords (`keyword`, `putKeywords`).
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 	SpaceId   openapi_types.UUID `json:"spaceId"`
@@ -6461,7 +6521,7 @@ type Thread struct {
 	LastReadSeq int64 `json:"lastReadSeq"`
 
 	// NoticeSeq For a member who does not follow the thread: the latest reply that notified them through a group
-	// and that they have not read yet, `null` if there is none. Reporting a read state up to it
+	// or a keyword and that they have not read yet, `null` if there is none. Reporting a read state up to it
 	// (`putThreadReadState`) marks it read; the member still does not follow.
 	NoticeSeq *int64  `json:"noticeSeq"`
 	Root      Message `json:"root"`
@@ -8067,6 +8127,13 @@ type ListMembersParams struct {
 // ListMembersParamsStatus defines parameters for ListMembers.
 type ListMembersParamsStatus string
 
+// PutKeywordsParams defines parameters for PutKeywords.
+type PutKeywordsParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
 // DeleteMemberParams defines parameters for DeleteMember.
 type DeleteMemberParams struct {
 	// RevokeInvitations `true`: also revokes the open invitations the member created (`openInvitations` of the member), as
@@ -8381,6 +8448,9 @@ type UpdateGroupJSONRequestBody = GroupUpdate
 
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = InvitationCreate
+
+// PutKeywordsJSONRequestBody defines body for PutKeywords for application/json ContentType.
+type PutKeywordsJSONRequestBody = KeywordListUpdate
 
 // UpdateMemberJSONRequestBody defines body for UpdateMember for application/json ContentType.
 type UpdateMemberJSONRequestBody = MemberUpdate
@@ -9504,6 +9574,12 @@ type ServerInterface interface {
 	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMembersParams)
+	// GetKeywords The words one wants to hear of
+	// (GET /api/v1/spaces/{spaceId}/members/me/keywords)
+	GetKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// PutKeywords Set the words one wants to hear of
+	// (PUT /api/v1/spaces/{spaceId}/members/me/keywords)
+	PutKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params PutKeywordsParams)
 	// DeleteMember Remove a member or leave the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId})
 	DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params DeleteMemberParams)
@@ -15541,6 +15617,82 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetKeywords operation middleware
+func (siw *ServerInterfaceWrapper) GetKeywords(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetKeywords(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutKeywords operation middleware
+func (siw *ServerInterfaceWrapper) PutKeywords(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutKeywordsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutKeywords(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteMember operation middleware
 func (siw *ServerInterfaceWrapper) DeleteMember(w http.ResponseWriter, r *http.Request) {
 
@@ -18444,6 +18596,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.DeleteChannelGroupChannel)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.PutChannelGroupChannel)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section}", wrapper.PutSidebarSection)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/me/keywords", wrapper.GetKeywords)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/me/keywords", wrapper.PutKeywords)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/commands", wrapper.ListCommands)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.ListCustomCommands)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.CreateCustomCommand)
@@ -25416,6 +25570,114 @@ func (response ListMembersdefaultJSONResponse) VisitListMembersResponse(w http.R
 	return err
 }
 
+type GetKeywordsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type GetKeywordsResponseObject interface {
+	VisitGetKeywordsResponse(w http.ResponseWriter) error
+}
+
+type GetKeywords200ResponseHeaders struct {
+	ETag string
+}
+
+type GetKeywords200JSONResponse struct {
+	Body    KeywordList
+	Headers GetKeywords200ResponseHeaders
+}
+
+func (response GetKeywords200JSONResponse) VisitGetKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKeywordsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetKeywordsdefaultJSONResponse) VisitGetKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutKeywordsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  PutKeywordsParams
+	Body    *PutKeywordsJSONRequestBody
+}
+
+type PutKeywordsResponseObject interface {
+	VisitPutKeywordsResponse(w http.ResponseWriter) error
+}
+
+type PutKeywords200ResponseHeaders struct {
+	ETag string
+}
+
+type PutKeywords200JSONResponse struct {
+	Body    KeywordList
+	Headers PutKeywords200ResponseHeaders
+}
+
+func (response PutKeywords200JSONResponse) VisitPutKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutKeywordsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutKeywordsdefaultJSONResponse) VisitPutKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteMemberRequestObject struct {
 	SpaceId  SpaceId  `json:"spaceId"`
 	MemberId MemberId `json:"memberId"`
@@ -28550,6 +28812,12 @@ type StrictServerInterface interface {
 	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(ctx context.Context, request ListMembersRequestObject) (ListMembersResponseObject, error)
+	// GetKeywords The words one wants to hear of
+	// (GET /api/v1/spaces/{spaceId}/members/me/keywords)
+	GetKeywords(ctx context.Context, request GetKeywordsRequestObject) (GetKeywordsResponseObject, error)
+	// PutKeywords Set the words one wants to hear of
+	// (PUT /api/v1/spaces/{spaceId}/members/me/keywords)
+	PutKeywords(ctx context.Context, request PutKeywordsRequestObject) (PutKeywordsResponseObject, error)
 	// DeleteMember Remove a member or leave the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId})
 	DeleteMember(ctx context.Context, request DeleteMemberRequestObject) (DeleteMemberResponseObject, error)
@@ -33212,6 +33480,66 @@ func (sh *strictHandler) ListMembers(w http.ResponseWriter, r *http.Request, spa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMembersResponseObject); ok {
 		if err := validResponse.VisitListMembersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetKeywords operation middleware
+func (sh *strictHandler) GetKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request GetKeywordsRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetKeywords(ctx, request.(GetKeywordsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKeywords")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetKeywordsResponseObject); ok {
+		if err := validResponse.VisitGetKeywordsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutKeywords operation middleware
+func (sh *strictHandler) PutKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params PutKeywordsParams) {
+	var request PutKeywordsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	var body PutKeywordsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutKeywords(ctx, request.(PutKeywordsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutKeywords")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutKeywordsResponseObject); ok {
+		if err := validResponse.VisitPutKeywordsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

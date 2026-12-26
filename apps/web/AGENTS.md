@@ -222,6 +222,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   them in a tab of their own only where an emoji goes into a message or becomes a reaction (`spaceEmoji`), never for an
   icon or a workflow. A message shows them from `Message.customEmoji` (`CustomEmojiImage`), a reaction through
   `ReactionEmoji`.
+- The keywords of a person (`docs/specification.md` 3.14) are highlighted by `keywordMarker` with the rules in
+  `src/lib/keywords.ts`: what a word is, and that code, addresses and mentions do not count. The server decides with the
+  same rules whom a message notifies (`apps/server/internal/chat/keywords.go`), so both read the cases in
+  `apps/server/internal/chat/testdata/keywords.json`: a rule changes in both places and gets a case there. Components
+  take the set from `useKeywordSet`, never the list from the API.
 - Emoji come from `emojibase-data` through `src/lib/emoji.ts`, each with its skin tones. The tone an account prefers is
   `emojiSkinTone` in the profile (`skinToneOf`); only `inSkinTone` applies it, for the picker and for the list after
   `:`. The other tones of one emoji open next to it after a long press, a right click or the shortcut `emoji.skinTones`

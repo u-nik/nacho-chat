@@ -65,6 +65,8 @@ type world struct {
 	call uuid.UUID
 	// saved is the message, which the owner saved for later.
 	saved openapi.SavedMessage
+	// keywords are the words the owner listens for.
+	keywords openapi.KeywordList
 }
 
 func (a *app) world(t *testing.T) world {
@@ -109,6 +111,7 @@ func (a *app) world(t *testing.T) world {
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
 		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage,
+		keywords: a.listen(t, ada, acme, "invoice"),
 	}
 }
 
@@ -179,6 +182,7 @@ func (w world) bodies() map[string]struct {
 		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
 		"putSavedMessage":        {body: object{"remindAt": time.Now().Add(time.Hour)}, header: ifMatch(w.saved.Etag)},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
+		"putKeywords":            {body: object{"keywords": []string{"planted"}}, header: ifMatch(w.keywords.Etag)},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
 		"addConversationMembers": {body: object{"groupId": w.group.Id}},
 
@@ -318,6 +322,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'channel group ' || t::text from channel_groups t
 			union all select 'channel group entry ' || t::text from channel_group_entries t
 			union all select 'sidebar section ' || t::text from sidebar_sections t
+			union all select 'keyword ' || t::text from notification_keywords t
 			union all select 'push subscription ' || t::text from push_subscriptions t
 			union all select 'client setting ' || t::text from client_settings t
 			union all select 'account ' || t::text from accounts t
