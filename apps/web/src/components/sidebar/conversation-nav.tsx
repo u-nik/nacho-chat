@@ -73,6 +73,7 @@ function Section({
   const markRead = useMarkRead(space);
   // Not with every message the person reads as it comes.
   const unread = useLasting(hasUnread(conversations), SECTION_UNREAD_SETTLE_MS);
+  const area = useRef<HTMLElement>(null);
   const titleId = useId();
   const listId = useId();
   // As with a group: the list fades in only once the person has opened it here (ChannelGroupSection).
@@ -85,6 +86,7 @@ function Section({
   });
   return (
     <section
+      ref={area}
       aria-labelledby={titleId}
       className="flex min-w-0 flex-col rounded-surface transition-colors data-[dropping=true]:bg-surface-glass"
       data-testid={`${testId}-section`}
@@ -129,7 +131,8 @@ function Section({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" data-testid={`${testId}-menu-content`}>
                 <DropdownMenuItem
-                  onSelect={() => void markRead.section(title, conversations)}
+                  // The button of the menu goes if the section is read elsewhere while the question is open.
+                  onSelect={() => void markRead.section(title, conversations, () => area.current)}
                   data-testid={`${testId}-mark-read`}
                 >
                   <CheckCheck aria-hidden="true" />

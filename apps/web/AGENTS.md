@@ -145,7 +145,7 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `AlertDialog` return it on close to the element that had it before, even if a state opened them; for a menu item, to
   the menu's button (a menu shown as a sheet names it with `data-menu-of`). A dialog whose button can disappear while
   it is open, with a permission for example, names an area with `fallbackFocus`: focus then goes to its first usable
-  element, or to the area itself (`tabIndex={-1}`).
+  element, or to the area itself (`tabIndex={-1}`). `alert(...)` takes it as an option.
 - `openapi-typescript` generates `src/lib/api/schema.ts` from `../server/openapi/openapi.yaml` (`npm run api:generate`),
   and `scripts/api-error-codes.mjs` generates `src/lib/api/error-codes.ts` next to it. Neither is ever edited by hand;
   Biome ignores both. `npm run api:check` fails as soon as they no longer match the API description. The WebSocket event

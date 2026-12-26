@@ -46,7 +46,7 @@ Nach dem Urlaub leert ein Schritt die Zähler. Du bestimmst, wie weit er reicht:
 - Was danach ankommt, ist wie gewohnt ungelesen.
 - Deine [Erinnerungen](../messages/saved.md#dich-erinnern-lassen) bleiben.
 - Es gilt nur für dich, auf allen deinen Geräten, und nur für den Space, den du offen hast. Sonst erfährt niemand davon.
-- Ist nichts ungelesen, bieten die Menüs es nicht an.
+- Ist nichts ungelesen, bieten die Menüs es nicht an. Bei einem Bereich zählen nur Nachrichten, nicht neue Antworten in einem Thread; dann bietet es das Menü des Channels an.
 
 ## Mit der Tastatur wechseln
 

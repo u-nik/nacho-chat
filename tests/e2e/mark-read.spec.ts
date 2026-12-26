@@ -187,6 +187,16 @@ test("a group and a section of the sidebar are marked as read for themselves; if
   await expectRail(rail, 3, 1, 0);
   await bensPage.unroute(refused);
 
+  // Another device reads the section while the question is open, and the button of the menu goes: focus stays there.
+  await markChannels();
+  await expect(bensPage.getByTestId("alert-dialog")).toBeVisible();
+  await call(bensPage, "POST", `/api/v1/spaces/${main.spaceId}/read-all`, { conversationIds: [main.id] });
+  await expect(bensPage.getByTestId("channel-list-menu")).toHaveCount(0);
+  await bensPage.getByTestId("alert-cancel").press("Enter");
+  await expect(bensPage.getByTestId("alert-dialog")).toBeHidden();
+  await expect(bensPage.getByTestId("channel-list-section").locator(":focus")).toHaveCount(1);
+  await postMessages(page, main, ["fünf"]);
+
   // Without the refusal it stays read. The button of the menu goes; focus stays in the sidebar.
   await markChannels();
   await confirmAlert(bensPage);

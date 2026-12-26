@@ -1,6 +1,6 @@
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { LIMITS } from "@/constants/limits";
-import { alert } from "@/lib/alertdialog";
+import { type AlertOptions, alert } from "@/lib/alertdialog";
 import { api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
 import { reloadAllRead, showAllRead } from "@/lib/queries/sync";
@@ -27,7 +27,11 @@ export function useMarkedReadAt(spaceId: string, conversationId: string): number
 interface MarkRead {
   conversation: (conversation: Conversation) => void;
   // The conversations of a section of the sidebar, and everything in the Space: both ask first, there is no way back.
-  section: (name: string, conversations: readonly Conversation[]) => Promise<void>;
+  section: (
+    name: string,
+    conversations: readonly Conversation[],
+    fallbackFocus?: AlertOptions["fallbackFocus"],
+  ) => Promise<void>;
   everything: () => Promise<void>;
 }
 
@@ -54,12 +58,13 @@ export function useMarkRead(space: Space): MarkRead {
   });
   return {
     conversation: (conversation) => mutate([conversation.id]),
-    section: async (name, conversations) => {
+    section: async (name, conversations, fallbackFocus) => {
       const confirmed = await alert({
         title: texts.section.title(name),
         description: texts.section.text,
         confirm: texts.item,
         tone: "danger",
+        fallbackFocus,
       });
       if (confirmed) {
         // Also those without anything unread: threads in them may have new replies.
