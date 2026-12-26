@@ -6,6 +6,7 @@ import { LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
+import { said } from "@/lib/forwarding";
 import { previewPosition } from "@/lib/link-previews";
 import { memberLabel } from "@/lib/members";
 import { copiedMentions, type MentionPick, type MentionRange, type Trigger } from "@/lib/mentions";
@@ -51,7 +52,7 @@ const PREVIEW_PATH = `${MESSAGE_PATH}/previews/{position}` as const;
 export interface MessageActionHandlers {
   copyLink: (message: Message) => void;
   // The text with names instead of IDs, as in the editing field: on a touch screen, a long press opens the menu instead
-  // of selecting.
+  // of selecting. A message without a comment gives the text it forwards.
   copyText: (message: Message) => void;
   // Null in the thread: there the read state only moves forward.
   markUnread: ((message: Message) => void) | null;
@@ -85,6 +86,8 @@ export interface MessageActionHandlers {
   showReactions: (message: Message) => void;
   // Opens the form the button of the message stands for.
   openForm: (message: Message) => void;
+  // Opens the dialog that forwards the message.
+  forward: (message: Message) => void;
   // Pins the message for everyone in the conversation or takes the pin off.
   togglePin: (message: Message) => void;
   // What the person saves for themselves alone, and "Remind me" at a time of their own, in its dialog.
@@ -95,12 +98,21 @@ export interface MessageActionHandlers {
   openThread: ((message: Message) => void) | null;
 }
 
-// The form of a message in its dialog. It stays while the dialog closes; every opening reads the form anew.
-interface FormOpening {
+// A message in a dialog of its own: its form, or the one that forwards it. It stays while the dialog closes; every
+// opening starts anew.
+interface DialogOpening {
   message: Message;
   open: boolean;
   // Counts the openings: a new one is a new dialog with empty fields.
   opening: number;
+}
+
+function opened(current: DialogOpening | null, message: Message): DialogOpening {
+  return { message, open: true, opening: (current?.opening ?? 0) + 1 };
+}
+
+function closed(current: DialogOpening | null): DialogOpening | null {
+  return current === null ? null : { ...current, open: false };
 }
 
 interface MessageActions {
@@ -121,8 +133,11 @@ interface MessageActions {
   reactionsEmoji: readonly CustomEmojiRef[];
   closeReactions: () => void;
   // The message whose form is open in its dialog, or was last; null before any was opened.
-  form: FormOpening | null;
+  form: DialogOpening | null;
   closeForm: () => void;
+  // The same for the message that is to be forwarded.
+  forward: DialogOpening | null;
+  closeForward: () => void;
   // The message whose reminder is picked in its dialog, or was last; null before any was.
   reminder: ReminderOpening | null;
   setReminderOpen: (open: boolean) => void;
@@ -164,7 +179,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const [edit, setEdit] = useState<MessageEdit | null>(null);
   const [editTurn, setEditTurn] = useState(0);
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
-  const [form, setForm] = useState<FormOpening | null>(null);
+  const [form, setForm] = useState<DialogOpening | null>(null);
+  const [forward, setForward] = useState<DialogOpening | null>(null);
   const [reminder, setReminder] = useState<ReminderOpening | null>(null);
   const saved = useSavedActions(spaceId);
   // Which edit is open and which one has not taken focus yet: for responses that arrive later, and for the field when
@@ -372,7 +388,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           return;
         }
         const { text } = startedEdit(
-          withKnownNames(message, known),
+          withKnownNames({ ...message, ...said(message) }, known),
           (id) => cachedChannelName(queryClient, spaceId, id),
           customEmoji,
         );
@@ -478,7 +494,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
       },
       showReactions: (message) => setReactionsOf({ id: message.id, emoji: message.customEmoji ?? [] }),
-      openForm: (message) => setForm((current) => ({ message, open: true, opening: (current?.opening ?? 0) + 1 })),
+      openForm: (message) => setForm((current) => opened(current, message)),
+      forward: (message) => setForward((current) => opened(current, message)),
       togglePin: (message) => {
         if (pinOf(message) === null) {
           pin(target(message));
@@ -548,7 +565,9 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     reactionsEmoji: reactionsOf?.emoji ?? [],
     closeReactions: () => setReactionsOf(null),
     form,
-    closeForm: () => setForm((current) => (current === null ? null : { ...current, open: false })),
+    closeForm: () => setForm(closed),
+    forward,
+    closeForward: () => setForward(closed),
     reminder,
     setReminderOpen: (open) => setReminder((current) => (current === null ? null : { ...current, open })),
   };

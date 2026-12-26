@@ -5,6 +5,7 @@ import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useSendMessage } from "@/components/composer/use-send-message";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { ForwardDialog } from "@/components/forward/forward-dialog";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
 import { ReminderDialog } from "@/components/saved/reminder-dialog";
@@ -319,6 +320,19 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
           message={history.messages.find((entry) => entry.id === actions.form?.message.id) ?? actions.form.message}
           open={actions.form.open}
           onClose={actions.closeForm}
+          list={() => scrollerRef.current}
+        />
+      )}
+      {actions.forward !== null && (
+        <ForwardDialog
+          key={`forward-${actions.forward.opening}`}
+          space={space}
+          conversation={conversation}
+          message={
+            history.messages.find((entry) => entry.id === actions.forward?.message.id) ?? actions.forward.message
+          }
+          open={actions.forward.open}
+          onClose={actions.closeForward}
           list={() => scrollerRef.current}
         />
       )}

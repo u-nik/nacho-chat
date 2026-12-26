@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -751,6 +752,10 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 	if err != nil {
 		return nil, err
 	}
+	forwards, err := exportForwards(ctx, scope, ids, conversations, author != nil)
+	if err != nil {
+		return nil, err
+	}
 	page := make([]openapi.ExportedMessage, len(rows))
 	for i, row := range rows {
 		page[i] = openapi.ExportedMessage{
@@ -758,15 +763,53 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 			Kind: openapi.MessageKind(row.Kind), AuthorId: row.AuthorID, Body: row.Body,
 			CreatedAt: row.CreatedAt, EditedAt: row.EditedAt,
 			Reactions: reactions[row.ID], Files: files[row.ID], Actions: actions[row.ID], Via: row.Via,
+			Forwarded: forwards[row.ID],
 		}
 		if page[i].Reactions == nil {
 			page[i].Reactions = []openapi.ExportedReaction{}
 		}
-		if page[i].Files == nil {
+		// The files of a copy go with the original, before a job has deleted them.
+		if page[i].Files == nil || (page[i].Forwarded != nil && page[i].Forwarded.OriginalDeleted) {
 			page[i].Files = []openapi.ExportedFile{}
 		}
 	}
 	return page, nil
+}
+
+// exportForwards reads what messages forward (docs/specification.md 3.32), by message. Where the original stands is in the
+// file only if its conversation is. In the export of what a person wrote (own), somebody else's text and who that is are
+// left out, as everywhere there, and so is the place of an original the person cannot read (any more).
+func exportForwards(ctx context.Context, scope *tenant.Scope, ids, conversations []uuid.UUID, own bool) (map[uuid.UUID]*openapi.ExportedForward, error) {
+	rows, err := scope.Queries.ListForwards(ctx, dbgen.ListForwardsParams{SpaceID: scope.Space.ID, MessageIds: ids, ReaderID: scope.Member.ID})
+	if err != nil {
+		return nil, fmt.Errorf("list forwarded messages: %w", err)
+	}
+	found := make(map[uuid.UUID]*openapi.ExportedForward, len(rows))
+	for _, row := range rows {
+		carried := row.MessageForward
+		exported := &openapi.ExportedForward{
+			Kind: openapi.MessageKind(carried.Kind), CreatedAt: carried.SaidAt, Withheld: []openapi.WithheldFile{}, OriginalDeleted: row.Gone,
+		}
+		found[carried.MessageID] = exported
+		told := !own || (carried.AuthorID != nil && *carried.AuthorID == scope.Member.ID)
+		if told {
+			exported.AuthorId, exported.AuthorName = carried.AuthorID, carried.AuthorName
+		}
+		if row.Gone {
+			continue
+		}
+		if told {
+			exported.Body, exported.Via = carried.Body, carried.Via
+			if err := json.Unmarshal(carried.Withheld, &exported.Withheld); err != nil {
+				return nil, fmt.Errorf("read files left out: %w", err)
+			}
+		}
+		// For a copy from another space, the message that brought it is no original.
+		if carried.AuthorID != nil && slices.Contains(conversations, *carried.OriginalConversationID) && (!own || row.Reads) {
+			exported.ConversationId, exported.MessageId = carried.OriginalConversationID, carried.OriginalID
+		}
+	}
+	return found, nil
 }
 
 // exportActions reads the buttons of messages with who may choose and the outcome (docs/specification.md 3.7), by

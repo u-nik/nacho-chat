@@ -25,11 +25,11 @@ If your installation has a virus scanner, every file is checked before anybody c
 
 ## Who can open a file
 
-Exactly the people who can read the conversation it was sent in. A copied address does not work for anybody else.
+Exactly the people who can read the conversation it was sent in. A copied address does not work for anybody else. If somebody [forwards](./forward.md) the message, a copy of the file goes along, for the people who can read it there.
 
 ## Remove a file
 
-Open the menu with the three dots on the file and choose **Remove file**. The text and the other files stay. The person who sent it can do this, and so can owners and admins. If the message has neither text nor another file, delete the message instead.
+Open the menu with the three dots on the file and choose **Remove file**. The text and the other files stay. The person who sent it can do this, and so can owners and admins. If the message has neither text nor another file, delete the message instead. A single file of a [forwarded message](./forward.md) cannot be removed.
 
 Deleting a message deletes its files too.
 

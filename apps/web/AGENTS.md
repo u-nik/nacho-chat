@@ -91,6 +91,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   shows it, or the history closes before the answer, it is dropped instead of marking from memory the next time. The
   hook's own fetches (on appearing, paging, "Try again", the browser coming back online) do not; the cases in which
   old marks still show are in `docs/specification.md` section 9.
+- Where a forwarded message comes from depends on who reads it (`forwarded.origin`), so an event leaves it open:
+  `undefined` in the cache, while `null` in an answer means that this person cannot read the original. `keepOrigin` in
+  `src/lib/messages.ts` keeps what an answer said, and the block asks for the one message where nothing is known. What
+  shows a message in one line takes its text from `said` (`src/lib/forwarding.ts`): without a comment, that is the text
+  it forwards.
 - What the person saved for later is their own as well: the marks of a Space are one query (`savedQueries.marks`), which
   the sidebar holds for as long as the Space shows, and `useSavedMarks` hands them to the rows. While it has not loaded,
   no message counts as saved; `nav-saved` says with `data-count` that it has, and a browser test waits for that. Whoever

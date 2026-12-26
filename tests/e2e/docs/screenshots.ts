@@ -243,6 +243,30 @@ picture("messages/saved", async (stage) => {
   return undefined;
 });
 
+picture("messages/forward", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  const { demo, content } = stage;
+  await openChannel(page, stage, demo.direct, PEOPLE.clara);
+  await openMessageMenu(page, messageOf(page, content.direct[0] as string));
+  await page.getByTestId("message-forward").click();
+  const dialog = page.getByTestId("forward-dialog");
+  await dialog.getByTestId("forward-search").fill(demo.channels.design.name);
+  await dialog.locator(`[data-testid="forward-target"][data-name="${demo.channels.design.name}"]`).click();
+  await dialog.getByTestId("forward-comment").click();
+  await page.keyboard.type(content.forward.question);
+  await expect(dialog.getByTestId("forward-warning")).toBeVisible();
+  return { page, parts: [dialog] };
+});
+
+picture("messages/forwarded", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  await openChannel(page, stage, stage.demo.channels.design);
+  const message = messageOf(page, stage.content.forward.picture);
+  await message.scrollIntoViewIfNeeded();
+  await expect(message.getByTestId("attachment-image")).toBeVisible({ timeout: 30_000 });
+  return { page, parts: [message], padding: 0 };
+});
+
 picture("messages/schedule", async (stage) => {
   const { page, demo, content } = stage;
   await openChannel(page, stage, demo.channels.social);

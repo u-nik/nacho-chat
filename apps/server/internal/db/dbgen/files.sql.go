@@ -545,6 +545,7 @@ set status     = 'scanning',
 where space_id = $2
   and id = $3
   and status = 'uploading'
+  and original_id is null
   and created_at > $4
   and deleted_at is null
 returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
@@ -558,7 +559,8 @@ type MarkFileUploadedParams struct {
 }
 
 // The upload is confirmed: the file waits for its scan. A registration that no longer counts toward the quota
-// (SumFileSizes) has lapsed and can no longer be confirmed.
+// (SumFileSizes) has lapsed and can no longer be confirmed. The content of a file that a forwarded message brought is on
+// its way without anybody's doing (specification 3.32).
 func (q *Queries) MarkFileUploaded(ctx context.Context, arg MarkFileUploadedParams) (File, error) {
 	row := q.db.QueryRow(ctx, markFileUploaded,
 		arg.MediaType,
@@ -623,29 +625,6 @@ func (q *Queries) MarkFilesOfConversationDeleted(ctx context.Context, arg MarkFi
 	return err
 }
 
-const markFilesOfMessageDeleted = `-- name: MarkFilesOfMessageDeleted :exec
-update files d
-set deleted_at = now()
-where d.space_id = $1
-  and d.id in (select l.id
-               from files l
-               where l.space_id = $1
-                 and l.message_id = $2
-                 and l.deleted_at is null
-               order by l.id
-               for no key update)
-`
-
-type MarkFilesOfMessageDeletedParams struct {
-	SpaceID   uuid.UUID
-	MessageID *uuid.UUID
-}
-
-func (q *Queries) MarkFilesOfMessageDeleted(ctx context.Context, arg MarkFilesOfMessageDeletedParams) error {
-	_, err := q.db.Exec(ctx, markFilesOfMessageDeleted, arg.SpaceID, arg.MessageID)
-	return err
-}
-
 const markFilesOfMessagesDeleted = `-- name: MarkFilesOfMessagesDeleted :exec
 update files d
 set deleted_at = now()
@@ -664,7 +643,7 @@ type MarkFilesOfMessagesDeletedParams struct {
 	MessageIds []uuid.UUID
 }
 
-// The files of messages that are about to go for good with their channel or their Space.
+// The files of deleted messages, and of messages that are about to go for good with their channel or their Space.
 func (q *Queries) MarkFilesOfMessagesDeleted(ctx context.Context, arg MarkFilesOfMessagesDeletedParams) error {
 	_, err := q.db.Exec(ctx, markFilesOfMessagesDeleted, arg.SpaceID, arg.MessageIds)
 	return err
@@ -700,6 +679,7 @@ from files
 where space_id = $1
   and uploader_id = $2
   and created_at > $3
+  and original_id is null
 order by created_at desc
 offset $4 limit 1
 `
@@ -712,8 +692,9 @@ type NthNewestUploadSinceParams struct {
 }
 
 // When the member registered its n-th newest file since since (skip = n - 1), including withdrawn and blocked
-// ones: otherwise the hourly limit would open up again with every withdrawal. If it has registered fewer since
-// then, there is no row. The index files_uploader_idx already returns the files in this order.
+// ones: otherwise the hourly limit would open up again with every withdrawal. The files of a message they forwarded
+// are no registrations. If it has registered fewer since then, there is no row. The index files_uploader_idx already
+// returns the files in this order.
 func (q *Queries) NthNewestUploadSince(ctx context.Context, arg NthNewestUploadSinceParams) (time.Time, error) {
 	row := q.db.QueryRow(ctx, nthNewestUploadSince,
 		arg.SpaceID,
@@ -922,7 +903,8 @@ select coalesce(sum(f.size) filter (where f.in_use), 0)::bigint as used,
        coalesce(max(f.withdrawn_at) filter (where not f.in_use), to_timestamp(0))::timestamptz as last_withdrawn_at
 from (select size,
              coalesce(thumbnail_size, 0) as thumbnail_size,
-             deleted_at is null and (status <> 'uploading' or created_at > $1) as in_use,
+             deleted_at is null
+                 and (status <> 'uploading' or message_id is not null or created_at > $1) as in_use,
              coalesce(deleted_at, created_at + make_interval(secs => $2::float8)) as withdrawn_at
       from files
       where space_id = $3
@@ -944,9 +926,10 @@ type SumFileSizesRow struct {
 }
 
 // What the files of the Space take up. used counts toward the quota: every file that is not deleted; one that is
-// registered but not uploaded for one hour, since its upload can still be running that long. kept is what lies in the
-// object storage besides: deleted files until the cleanup removes them, and registrations that lapsed or were
-// withdrawn, unless the cleanup has found that nothing arrived. occupied is all of it, with the thumbnails. The two
+// registered but not uploaded for one hour, since its upload can still be running that long, and one that a forwarded
+// message brought until its object is copied, however long that takes. kept is what lies in the object storage
+// besides: deleted files until the cleanup removes them, and registrations that lapsed or were withdrawn, unless the
+// cleanup has found that nothing arrived. occupied is all of it, with the thumbnails. The two
 // times say when the first and the last of what is kept was withdrawn, or will be if nobody has yet; without any, they
 // mean nothing.
 func (q *Queries) SumFileSizes(ctx context.Context, arg SumFileSizesParams) (SumFileSizesRow, error) {

@@ -68,6 +68,7 @@ Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channe
 - **Als ungelesen markieren** setzt die Nachricht und alles danach auf ungelesen.
 - **Für später speichern** hebt die Nachricht nur für dich auf und erinnert dich daran, wenn du willst: [Nachrichten für später speichern](./saved.md).
 - Soll eine Nachricht für alle griffbereit bleiben, [hefte sie an](./pins.md).
+- Sollen Leute in einer anderen Unterhaltung sie sehen, [leite sie weiter](./forward.md).
 
 ## Vorschauen für Links
 

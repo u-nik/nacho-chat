@@ -9,6 +9,7 @@ import { formatDateTime, formatRecent } from "@/lib/format";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
+import { ForwardedBlock } from "./forwarded-block";
 import { MessageBody } from "./message-body";
 import { MessageLabel } from "./message-label";
 import { ViaMark } from "./via-mark";
@@ -93,6 +94,14 @@ export function MessageExcerpt({
           inSentence={message.kind === "action"}
           // A long text shows its beginning; it appears in full in the conversation.
           className="max-h-48 overflow-hidden"
+        />
+      )}
+      {message.forwarded != null && (
+        <ForwardedBlock
+          forwarded={message.forwarded}
+          space={space}
+          brief
+          {...(matches === undefined ? {} : { matches })}
         />
       )}
       {message.attachments.length > 0 && (

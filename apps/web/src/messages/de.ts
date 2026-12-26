@@ -1003,6 +1003,65 @@ export const de = {
       more: "und weitere",
     },
   },
+  // Forwarding a message (specification 3.32).
+  forward: {
+    action: "Weiterleiten …",
+    title: "Nachricht weiterleiten",
+    description: "Sie geht als Kopie an eine deiner Unterhaltungen oder an eine Person in diesem Space.",
+    target: {
+      label: "Wohin",
+      placeholder: "Channel oder Person suchen",
+      results: "Ziele",
+      empty: "Nichts gefunden",
+      searching: "Wird gesucht …",
+      groups: {
+        conversations: "Unterhaltungen",
+        people: "Personen",
+      },
+      directFailed: "Die Direktnachricht wurde nicht geöffnet",
+      chosen: "An",
+      change: "Ändern",
+      changeFrom: (name: string) => `Ziel ändern, zurzeit ${name}`,
+    },
+    comment: "Dein Kommentar (optional)",
+    preview: "Weitergeleitet wird",
+    warning: {
+      channel: (name: string) =>
+        `Die Nachricht stammt aus einer privaten Unterhaltung. Alle in #${name} können sie lesen, jetzt und später.`,
+      direct: (name: string) =>
+        `Die Nachricht stammt aus einer privaten Unterhaltung. Alle in der Unterhaltung mit ${name} können sie lesen, jetzt und später.`,
+    },
+    gone: "Diese Nachricht lässt sich nicht mehr weiterleiten.",
+    notFound: "Die Nachricht oder das Ziel gibt es für dich nicht mehr.",
+    send: "Weiterleiten",
+    sending: "Wird weitergeleitet …",
+    sent: (name: string) => `Weitergeleitet an ${name}`,
+    onlyComment:
+      "Nur dein Kommentar wurde gesendet: Der Server wird gerade aktualisiert. Leite die Nachricht gleich noch einmal weiter.",
+    show: "Anzeigen",
+    // Stands for a message without a comment where the copy has neither text nor files.
+    message: "Weitergeleitete Nachricht",
+    // The copy in the message that carries it.
+    block: (author: string) => `Weitergeleitete Nachricht von ${author}`,
+    originalDeleted: "Das Original wurde gelöscht",
+    origin: {
+      channel: (name: string) => `aus #${name}`,
+      direct: (name: string) => `aus der Unterhaltung mit ${name}`,
+      own: "aus deinem Chat mit dir selbst",
+      // The person can read it there, but their list does not name the conversation yet.
+      unnamed: "zum Original",
+    },
+    place: {
+      channel: "aus einem anderen Channel",
+      private: "aus einer privaten Unterhaltung",
+      other_space: "aus einem anderen Space",
+    },
+    withheld: {
+      scanning: "nicht dabei: war noch nicht geprüft",
+      blocked: "nicht dabei: vom Virenscan gesperrt",
+      lost: "nicht dabei: konnte nicht kopiert werden",
+    },
+  },
   linkPreviews: {
     list: "Vorschauen der Links",
     label: (name: string) => `Vorschau: ${name}`,
@@ -1041,6 +1100,8 @@ export const de = {
     dismiss: "Hinweis schließen",
     dropHere: "Dateien hier ablegen",
     list: "Dateien",
+    // A file of a forwarded message whose content the server still copies.
+    copying: "Wird kopiert …",
     scanning: "Wird geprüft …",
     blocked: "Blockiert",
     blockedNotice: (name: string) => `„${name}“ ist blockiert`,

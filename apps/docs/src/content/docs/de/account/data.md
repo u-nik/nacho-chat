@@ -13,7 +13,7 @@ description: Wie du alles herunterlädst, was Nacho über dich speichert, wie du
 - den Anwendungen, die du verbunden hast,
 - für jeden Space, dem du angehörst: deiner Mitgliedschaft, deinen Unterhaltungen, dem, was du geschrieben hast, den Angaben zu deinen Dateien, deinen Reaktionen und angehefteten Nachrichten, deinen geplanten Nachrichten und dazu, welche Nachrichten du gespeichert hast.
 
-Nicht enthalten sind Nachrichten anderer, Passwörter und Spaces, die du verlassen hast. Auch die Dateien selbst sind nicht dabei, nur ihre Angaben.
+Nicht enthalten sind Nachrichten anderer, auch wenn du sie [weitergeleitet](../messages/forward.md) hast, Passwörter und Spaces, die du verlassen hast. Auch die Dateien selbst sind nicht dabei, nur ihre Angaben.
 
 ## Deinen Account löschen
 
