@@ -50,7 +50,7 @@ You find both in the menu of the person: **Deactivate** and **Remove from space*
 
 ## What members see of each other
 
-Name, picture, role, status and email address. Guests see only the people in their channels, and no email addresses.
+Name, picture, role, status and email address, and on the [profile card](../account/profile-card.md) also the title, the phone number and the local time of a person. A click on a name or a picture opens it. Guests see only the people in their channels, and no email addresses or phone numbers.
 
 ## Related
 

@@ -281,7 +281,8 @@ export function trackMentions(
   return { ranges: [...kept, ...back].sort(byPosition), known };
 }
 
-// Puts what was picked from a list in place of what was typed (`insertAt`); a name means whom it was picked for.
+// Puts what was picked from a list in place of what was typed (`insertAt`); a name means whom it was picked for. What is
+// put in may begin with a space that keeps the name apart from the word before it.
 export function insertMention(
   mentions: FieldMentions,
   text: string,
@@ -296,7 +297,8 @@ export function insertMention(
     removed,
     inserted: insertion.text.length - text.length + removed,
   });
-  const picked = pick === null ? [] : [{ kind: pick.kind, id: pick.id, name: pick.name, at: range.start }];
+  const at = range.start + inserted.length - inserted.trimStart().length;
+  const picked = pick === null ? [] : [{ kind: pick.kind, id: pick.id, name: pick.name, at }];
   return {
     ...insertion,
     mentions: {

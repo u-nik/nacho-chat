@@ -22,6 +22,27 @@ export function pressable(target: Pressed): boolean {
   return target.closest("a[href], button, input, textarea, select, [role='button'], [contenteditable='true']") === null;
 }
 
+interface Press {
+  pointerType: string;
+  clientX: number;
+  clientY: number;
+  target: EventTarget | null;
+}
+
+// What a pointer went down on. A finger is wider than a point: Chromium and WebKit move what they report of a tap onto a
+// control close by, Chromium already the press. Where the finger is, they say all the same.
+export function pressedElement({ pointerType, clientX, clientY, target }: Press): Element | null {
+  const under = pointerType === "touch" ? document.elementFromPoint(clientX, clientY) : null;
+  return under ?? (target instanceof Element ? target : null);
+}
+
+// What a click on `target` was meant for, with `pressed` where the finger went down (null: not known). A control
+// with `data-own-press` takes only a click that began on it (pressedElement) and leaves any other to what was pressed.
+export function meantBy<Target extends Pressed>(target: Target, pressed: Target | null): Target {
+  const control = target.closest("[data-own-press]") as { contains: (other: Target) => boolean } | null;
+  return pressed === null || control === null || control.contains(pressed) ? target : pressed;
+}
+
 // Whether a click on `target` is a tap on `element` itself. Its links and controls keep their own click, and so does
 // a layer it opened: React hands on a click there as well, though the layer lies elsewhere in the document. An area
 // with `data-own-taps` keeps every click in it: a disabled button lets its click through to what lies behind it.

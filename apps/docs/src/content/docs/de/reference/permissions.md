@@ -24,6 +24,8 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | Den Space exportieren | ja | nein | nein | nein |
 | Den Space löschen und wiederherstellen | ja | nein | nein | nein |
 | Einen eigenen [Status](../account/status.md) setzen | ja | ja | ja | ja |
+| Die eigene [Profilkarte](../account/profile-card.md) ausfüllen | ja | ja | ja | ja |
+| E-Mail-Adresse und Telefonnummer anderer sehen | ja | ja | ja | nein |
 | Den Space verlassen | ja, außer als letzter Owner | ja | ja | ja |
 
 ## Channels

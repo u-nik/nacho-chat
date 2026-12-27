@@ -20,10 +20,11 @@ Klick unten links auf dein Bild und wähle **Profil**.
 | **Sprache** | Deutsch oder Englisch. **Wie im Browser** folgt deinem Browser. |
 | **Benachrichtigungen** | Siehe [Benachrichtigungen](./notifications.md). |
 | **Arbeitszeit**, **Zeitzone** | Wann Nacho dich benachrichtigen darf: [Deine Arbeitszeit festlegen](./notifications.md#deine-arbeitszeit-festlegen). |
+| **Profilkarte** | Ob andere sehen, wie spät es bei dir ist: [Deine Ortszeit verbergen](./profile-card.md#deine-ortszeit-verbergen). |
 | **Darstellung** | Hell, dunkel oder wie dein System. |
 | **Anmeldung und Sicherheit** | Siehe [Anmeldung und Sicherheit](./security.md). |
 
-Name, Sprache, Benachrichtigungen und Arbeitszeit gelten nach **Speichern**. Bilder und die Darstellung gelten sofort.
+Name, Sprache, Benachrichtigungen, Arbeitszeit und die Wahl für die Profilkarte gelten nach **Speichern**. Bilder und die Darstellung gelten sofort.
 
 ## Hell oder dunkel
 
@@ -37,7 +38,9 @@ Name, Sprache, Benachrichtigungen und Arbeitszeit gelten nach **Speichern**. Bil
 2. Öffne das Menü in deiner eigenen Zeile und wähle **Dein Profil in diesem Space**.
 3. Fülle **Anzeigename** aus oder wähle ein **Bild** und speichere.
 
-Bleibt ein Feld leer, gilt die Angabe aus deinem Profil. Verlässt du den Space, wird das Bild entfernt; der Name bleibt an dem stehen, was du geschrieben hast.
+Bleibt der Name leer oder wählst du kein Bild, gilt die Angabe aus deinem Profil. Verlässt du den Space, wird das Bild entfernt; der Name bleibt an dem stehen, was du geschrieben hast.
+
+Mit **Titel** und **Telefon** sagst du an derselben Stelle, was du machst und wie man dich erreicht: siehe [Die Profilkarte](./profile-card.md#deine-eigene-karte-ausfüllen).
 
 ## Farben für einen Space
 

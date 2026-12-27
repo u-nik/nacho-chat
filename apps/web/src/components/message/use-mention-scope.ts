@@ -1,12 +1,14 @@
 import { createContext, use } from "react";
+import type { ProfileSubject } from "@/lib/profile-card";
 
 // What a mention in a message's text needs to show names instead of IDs.
 export interface MentionScope {
   spaceId: string;
   slug: string;
   ownMemberId: string;
-  // Whom the server recognized as mentioned in the message, with their current name.
-  mentions: readonly { id: string; name: string }[];
+  // Whom the server recognized as mentioned in the message, with their current name; of a message on its way, the picks
+  // from the composer.
+  mentions: readonly ProfileSubject[];
   // The message is for everyone (`@channel`, `@here`).
   mentionsAll: boolean;
   // The person sees every member of the Space, not only those of their conversations (a guest).

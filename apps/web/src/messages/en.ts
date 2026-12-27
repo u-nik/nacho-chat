@@ -18,6 +18,14 @@ const chosen = (memberCount: number, groupCount: number) =>
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} reaction` : `${count} reactions`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} file` : `${count} files`);
+// How far another person's clock is from one's own: "1 hour", "5 hours 30 minutes".
+const clockDifference = (hours: number, minutes: number) =>
+  [
+    hours === 0 ? null : plural.select(hours) === "one" ? `${hours} hour` : `${hours} hours`,
+    minutes === 0 ? null : plural.select(minutes) === "one" ? `${minutes} minute` : `${minutes} minutes`,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
 const privateChannels = (count: number) =>
   plural.select(count) === "one" ? `${count} private channel` : `${count} private channels`;
 // What goes with a member who is removed or leaves: the private channels nobody else belongs to.
@@ -1879,7 +1887,7 @@ export const en: Messages = {
     activated: (name) => `${name} is active again`,
     removed: "The member has been removed",
     left: (space) => `You have left ${space}`,
-    renamed: "Display name saved",
+    renamed: "Your profile in this space is saved",
     roleFailed: "The role was not changed",
     statusFailed: "The status was not changed",
     removeFailed: "The member was not removed",
@@ -1889,6 +1897,11 @@ export const en: Messages = {
       description: (space) =>
         `This is how you appear in ${space}. Without a name or picture of your own here, the ones from your profile apply.`,
       displayName: "Display name",
+      displayNameHint: "Your profile card shows the name of your account next to a different one.",
+      memberTitle: "Title",
+      memberTitleHint: "What you do here, for example “Design, Team Apollo”.",
+      phone: "Phone",
+      phoneHint: "Whoever sees your email address here sees this number as well.",
       picture: "Picture",
       pictureHint:
         "Shown next to your name in this space only, instead of your profile picture. Nacho crops it to a square.",
@@ -1948,6 +1961,31 @@ export const en: Messages = {
         saving: "Saving …",
       },
     },
+  },
+  // The card behind a name and a picture (specification 3.3).
+  profileCard: {
+    open: (name) => `Show profile of ${name}`,
+    label: (name) => `Profile of ${name}`,
+    loading: "Loading the profile …",
+    hidden: "You do not see more about this person.",
+    former: "No longer in this space",
+    accountName: (name) => `Account name: ${name}`,
+    localTime: "Local time",
+    localTimes: {
+      same: (time) => `${time}, same time as you`,
+      ahead: (time, hours, minutes) => `${time}, ${clockDifference(hours, minutes)} ahead of you`,
+      behind: (time, hours, minutes) => `${time}, ${clockDifference(hours, minutes)} behind you`,
+    },
+    email: "Email address",
+    phone: "Phone",
+    memberSince: "Member since",
+    message: "Message",
+    mention: "Mention",
+    edit: "Edit profile",
+    manage: "Manage member",
+    copyEmail: "Copy email address",
+    emailCopied: "Email address copied",
+    emailCopyFailed: "The email address was not copied",
   },
   customEmoji: {
     title: "Emoji",
@@ -4228,6 +4266,11 @@ export const en: Messages = {
       en: "English",
     },
     saved: "Profile saved",
+    card: {
+      title: "Profile card",
+      localTime: "Show others my local time",
+      localTimeHint: "It follows from your time zone. Switched off, nobody learns your time zone.",
+    },
     picture: "Picture",
     pictureHint: "Shown next to your name in all spaces. Nacho crops it to a square.",
     appearance: {

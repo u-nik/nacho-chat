@@ -54,6 +54,14 @@ const chosen = (memberCount: number, groupCount: number) =>
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
+// Wie weit die Uhr einer anderen Person von der eigenen abweicht: „1 Stunde“, „5 Stunden 30 Minuten“.
+const clockDifference = (hours: number, minutes: number) =>
+  [
+    hours === 0 ? null : plural.select(hours) === "one" ? `${hours} Stunde` : `${hours} Stunden`,
+    minutes === 0 ? null : plural.select(minutes) === "one" ? `${minutes} Minute` : `${minutes} Minuten`,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
 // Was mit einem Mitglied geht, das entfernt wird oder den Space verlässt: die privaten Channels, zu denen sonst niemand
 // gehört.
 const deletesPrivateChannels = (count: number) =>
@@ -2013,7 +2021,7 @@ export const de = {
     activated: (name: string) => `${name} ist wieder aktiv`,
     removed: "Das Mitglied ist entfernt",
     left: (space: string) => `Du hast ${space} verlassen`,
-    renamed: "Anzeigename gespeichert",
+    renamed: "Dein Profil in diesem Space ist gespeichert",
     roleFailed: "Die Rolle wurde nicht geändert",
     statusFailed: "Der Status wurde nicht geändert",
     removeFailed: "Das Mitglied wurde nicht entfernt",
@@ -2023,6 +2031,11 @@ export const de = {
       description: (space: string) =>
         `So erscheinst du in ${space}. Ohne eigenen Namen oder eigenes Bild hier gelten die aus deinem Profil.`,
       displayName: "Anzeigename",
+      displayNameHint: "Weicht er ab, nennt deine Profilkarte daneben den Namen deines Kontos.",
+      memberTitle: "Titel",
+      memberTitleHint: "Was du hier machst, zum Beispiel „Design, Team Apollo“.",
+      phone: "Telefon",
+      phoneHint: "Wer hier deine E-Mail-Adresse sieht, sieht auch diese Nummer.",
       picture: "Bild",
       pictureHint:
         "Steht nur in diesem Space neben deinem Namen, statt deines Profilbilds. Nacho schneidet es quadratisch zu.",
@@ -2082,6 +2095,33 @@ export const de = {
         saving: "Wird gespeichert …",
       },
     },
+  },
+  // Die Karte hinter einem Namen und einem Bild (Spezifikation 3.3).
+  profileCard: {
+    // Was der Knopf auf einem Namen oder einem Bild tut.
+    open: (name: string) => `Profil von ${name} anzeigen`,
+    label: (name: string) => `Profil von ${name}`,
+    loading: "Das Profil wird geladen …",
+    hidden: "Mehr siehst du über diese Person nicht.",
+    former: "Nicht mehr in diesem Space",
+    accountName: (name: string) => `Name des Kontos: ${name}`,
+    localTime: "Ortszeit",
+    localTimes: {
+      same: (time: string) => `${time}, dieselbe Zeit wie bei dir`,
+      ahead: (time: string, hours: number, minutes: number) => `${time}, dir ${clockDifference(hours, minutes)} voraus`,
+      behind: (time: string, hours: number, minutes: number) =>
+        `${time}, ${clockDifference(hours, minutes)} hinter dir`,
+    },
+    email: "E-Mail-Adresse",
+    phone: "Telefon",
+    memberSince: "Mitglied seit",
+    message: "Nachricht",
+    mention: "Erwähnen",
+    edit: "Profil bearbeiten",
+    manage: "Mitglied verwalten",
+    copyEmail: "E-Mail-Adresse kopieren",
+    emailCopied: "E-Mail-Adresse kopiert",
+    emailCopyFailed: "Die E-Mail-Adresse wurde nicht kopiert",
   },
   customEmoji: {
     title: "Emoji",
@@ -4425,6 +4465,11 @@ export const de = {
       en: "English",
     } satisfies Record<LocaleSetting, string>,
     saved: "Profil gespeichert",
+    card: {
+      title: "Profilkarte",
+      localTime: "Anderen meine Ortszeit zeigen",
+      localTimeHint: "Sie ergibt sich aus deiner Zeitzone. Ist das aus, erfährt niemand deine Zeitzone.",
+    },
     picture: "Bild",
     pictureHint: "Steht in allen Spaces neben deinem Namen. Nacho schneidet es quadratisch zu.",
     appearance: {

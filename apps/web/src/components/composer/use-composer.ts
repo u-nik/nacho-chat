@@ -11,15 +11,18 @@ import {
   copiedMentions,
   encodeMentions,
   insertMention,
+  type MentionPick,
   mentionedGroups,
   mentionedMembers,
   NO_MENTIONS,
+  pickText,
   replacedMentions,
   splitMentions,
   submissionOf,
   trackMentions,
 } from "@/lib/mentions";
 import { type Draft, type DraftPlace, readDraft, writeDraft } from "@/lib/message-drafts";
+import { openComposer } from "@/lib/open-composers";
 import { canMentionChannel } from "@/lib/permissions";
 import { commandQueries } from "@/lib/queries/commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
@@ -51,7 +54,7 @@ interface Composer {
   // Part of the text was copied or cut: pasted, its names mean the same people again.
   copy: (start: number, end: number) => void;
   // What the text area takes over from the suggestion lists, and what the rich-text field does.
-  fieldProps: ReturnType<typeof useSuggestionField>["fieldProps"];
+  fieldProps: ReturnType<typeof useSuggestionField>["fieldProps"] & { onPointerDown: () => void };
   listProps: ListProps;
   onIds: (list: string | null, active: string | null) => void;
   submit: () => void;
@@ -268,6 +271,32 @@ export function useComposer(
     });
   }, [conversationId, threadRootId, controller, rich.root, rich.failed, mode.mode]);
 
+  // The text area in which somebody has put the caret somewhere. Until then it stands at the start, also before a draft
+  // that is still there from earlier, and even if the area has focus since the conversation opened.
+  const entered = useRef<HTMLTextAreaElement | null>(null);
+  // A name chosen elsewhere, on the profile card of somebody who wrote here. What is on its way no longer changes.
+  const mention = useEffectEvent((pick: MentionPick) => {
+    if (!running) {
+      onWrite();
+      if (controller !== null) {
+        controller.insertMention(pick);
+        command.forget();
+        scheduler.forget();
+      } else {
+        const input = entered.current === inputRef.current ? inputRef.current : null;
+        const at = input?.selectionStart ?? text.length;
+        const glued = /\S$/u.test(text.slice(0, at));
+        const name = pickText(pick);
+        field.place({ start: at, end: input?.selectionEnd ?? at }, glued ? ` ${name}` : name, pick);
+      }
+    }
+    focus();
+  });
+  useEffect(
+    () => openComposer({ place: { conversationId, threadRootId }, mention: (pick) => mention(pick) }),
+    [conversationId, threadRootId],
+  );
+
   // The text stays until the server has accepted the command. If the list did not arrive, the server decides what the
   // arguments mean.
   // In the rich-text field the text is Markdown; arguments that are none go out as the field shows them.
@@ -371,7 +400,18 @@ export function useComposer(
         keep({ text, mentions: copied });
       }
     },
-    fieldProps: field.fieldProps,
+    fieldProps: {
+      ...field.fieldProps,
+      onPointerDown: () => {
+        entered.current = inputRef.current;
+      },
+      onSelect: (event: { currentTarget: HTMLTextAreaElement }) => {
+        if (event.currentTarget.selectionEnd > 0) {
+          entered.current = event.currentTarget;
+        }
+        field.fieldProps.onSelect(event);
+      },
+    },
     listProps: field.listProps,
     onIds: field.onIds,
     submit,

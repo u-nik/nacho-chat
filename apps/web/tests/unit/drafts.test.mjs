@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LIMITS } from "../../src/constants/limits.ts";
 import { SETTING_SWITCHES } from "../../src/constants/space.ts";
-import { automaticZone, profileDraft, profileUpdate } from "../../src/lib/profile.ts";
+import {
+  automaticZone,
+  memberProfileDraft,
+  memberProfileProblems,
+  memberProfileUpdate,
+  profileDraft,
+  profileUpdate,
+} from "../../src/lib/profile.ts";
 import { changedFields } from "../../src/lib/record-form.ts";
 import { settingsDraft, settingsUpdate } from "../../src/lib/space-settings.ts";
 
@@ -80,6 +88,7 @@ test("the profile sends name and language separately", () => {
     hoursWeekdays: [],
     hoursFrom: "",
     hoursTo: "",
+    showLocalTime: true,
   });
   assert.deepEqual(saved({ ...base, locale: "en" }), { locale: "en" });
   assert.deepEqual(saved({ ...base, name: " Ada L. " }), { name: "Ada L." });
@@ -157,4 +166,33 @@ test("a time zone that follows the browser can be chosen as it is, and then stay
   assert.equal(base.timeZone, "", "nobody has chosen it");
   assert.deepEqual(saved({ ...base, timeZone: "Europe/Berlin" }, account), { timeZone: "Europe/Berlin" });
   assert.equal(profileDraft({ ...account, timeZoneChosen: true }).timeZone, "Europe/Berlin");
+});
+
+test("others see the local time unless the account says otherwise, and only the change goes out", () => {
+  assert.equal(profileDraft(ACCOUNT).showLocalTime, true);
+  const hidden = { ...ACCOUNT, showLocalTime: false };
+  assert.equal(profileDraft(hidden).showLocalTime, false);
+  const draft = { ...profileDraft(hidden), showLocalTime: true };
+  assert.deepEqual(profileUpdate(changedFields(profileDraft(hidden), draft), draft, "Europe/Berlin"), {
+    showLocalTime: true,
+  });
+});
+
+test("the profile in a Space sends title and phone number only when they changed", () => {
+  const member = { displayName: "Anna", title: "Design" };
+  const draft = memberProfileDraft(member);
+  assert.deepEqual(draft, { displayName: "Anna", title: "Design", phone: "" });
+  assert.deepEqual(memberProfileUpdate(member, draft), {});
+  assert.deepEqual(memberProfileUpdate(member, { ...draft, displayName: " Anna " }), {});
+  assert.deepEqual(memberProfileUpdate(member, { ...draft, displayName: "Anni" }), { displayName: "Anni" });
+  assert.deepEqual(memberProfileUpdate(member, { ...draft, phone: " 030 1234 " }), { phone: "030 1234" });
+  // Emptied, the title is taken back.
+  assert.deepEqual(memberProfileUpdate(member, { ...draft, title: " " }), { title: "" });
+});
+
+test("the profile in a Space holds as many characters as the server takes, counted as people see them", () => {
+  const draft = { displayName: "", title: "😀".repeat(LIMITS.memberTitleLength), phone: "" };
+  assert.deepEqual(memberProfileProblems(draft), { displayName: null, title: null, phone: null });
+  const long = { ...draft, title: `${draft.title}!`, phone: "1".repeat(LIMITS.memberPhoneLength + 1) };
+  assert.deepEqual(memberProfileProblems(long), { displayName: null, title: "too_long", phone: "too_long" });
 });

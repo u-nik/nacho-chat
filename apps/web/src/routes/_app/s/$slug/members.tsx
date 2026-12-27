@@ -12,10 +12,11 @@ import { useMessages } from "@/messages";
 import type { Role, Space } from "@/types";
 
 // `role`: the filter is in the URL, where it survives a reload and can be shared; whatever is not a known filter counts
-// as none. `profile`: "Your profile in this space" is open at its colors, where the Space's header in the sidebar leads.
+// as none. `profile`: "Your profile in this space" is open, at its colors, where the Space's header in the sidebar leads,
+// or at what one's own profile card shows, where that card leads.
 const searchSchema = z.object({
   role: z.enum(["guest"]).optional().catch(undefined),
-  profile: z.literal("colors").optional().catch(undefined),
+  profile: z.enum(["colors", "details"]).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_app/s/$slug/members")({

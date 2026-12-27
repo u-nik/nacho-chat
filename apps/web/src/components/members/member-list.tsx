@@ -27,28 +27,29 @@ export function MemberList({ space, role }: MemberListProps) {
   const query = useInfiniteQuery(memberQueries.list(space.id, role));
   const handlers = useMemberActions(space);
   const [renaming, setRenaming] = useState<Member | null>(null);
-  // From the Space's header in the sidebar: the own profile at its colors. The own row may not be loaded yet.
-  const atColors = route.useSearch({ select: (search) => search.profile === "colors" });
+  // From the Space's header in the sidebar the own profile at its colors, from one's own profile card at its fields. The
+  // own row may not be loaded yet.
+  const asked = route.useSearch({ select: (search) => search.profile ?? null });
   const navigate = route.useNavigate();
-  const own = useQuery({ ...memberQueries.one(space.id, space.membership.memberId), enabled: atColors });
-  const [fromLink, setFromLink] = useState(false);
+  const own = useQuery({ ...memberQueries.one(space.id, space.membership.memberId), enabled: asked !== null });
+  const [atColors, setAtColors] = useState(false);
   const ownMember = own.data;
   const arrived = useRouterState({ select: (state) => state.resolvedLocation?.href === state.location.href });
   // The address does not keep the dialog: closing it, and going back after that, lead where the person came from.
   useEffect(() => {
-    if (!atColors || ownMember === undefined || !arrived) {
+    if (asked === null || ownMember === undefined || !arrived) {
       return;
     }
     // The member is here at once when the sidebar has loaded it. The menu with the link, and in a narrow window its
     // drawer, first hand on the focus: the dialog opens in the task after that and returns focus to where it went.
     const timer = window.setTimeout(() => {
       void navigate({ search: {}, replace: true }).then(() => {
-        setFromLink(true);
+        setAtColors(asked === "colors");
         setRenaming(ownMember);
       });
     });
     return () => window.clearTimeout(timer);
-  }, [atColors, ownMember, arrived, navigate]);
+  }, [asked, ownMember, arrived, navigate]);
 
   if (query.isPending) {
     return <LoadingLines label={messages.loading} testId="members-pending" avatar="md" />;
@@ -62,7 +63,7 @@ export function MemberList({ space, role }: MemberListProps) {
   return (
     <div className="flex flex-col gap-4">
       {query.isError && <ErrorNote error={query.error} testId="members-error" />}
-      {atColors && own.isError && <ErrorNote error={own.error} testId="own-member-error" />}
+      {asked !== null && own.isError && <ErrorNote error={own.error} testId="own-member-error" />}
       {members.length === 0 ? (
         // Only a filtered list can be empty: everybody else sees at least themselves.
         <p className="rounded-surface border border-border p-6 text-center text-muted" data-testid="members-empty">
@@ -98,14 +99,14 @@ export function MemberList({ space, role }: MemberListProps) {
         onOpenChange={(open) => {
           if (!open) {
             setRenaming(null);
-            setFromLink(false);
+            setAtColors(false);
           }
         }}
         title={messages.members.profile.title}
         description={messages.members.profile.description(space.name)}
         testId="display-name-dialog"
       >
-        {profile !== null && <MemberProfile space={space} member={profile} atColors={fromLink} />}
+        {profile !== null && <MemberProfile space={space} member={profile} atColors={atColors} />}
       </FormDialog>
     </div>
   );

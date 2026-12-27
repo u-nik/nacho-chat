@@ -75,6 +75,8 @@ export interface Content {
   standup: { name: string; text: string };
   /** The suggestion Deniz takes as a status until the end of the day, and the one the form shows. */
   status: { deniz: string; form: string };
+  /** What Anna and Deniz have on their profile cards. The numbers are ones that reach nobody. */
+  card: { anna: { title: string; phone: string }; deniz: { title: string; phone: string } };
   /** The application Anna has connected, and what it writes for her. */
   assistant: { name: string; text: string };
 }
@@ -182,6 +184,10 @@ const en: Content = {
   },
   standup: { name: "Standup", text: "Good morning! What are you working on today, and what is in your way?" },
   status: { deniz: "Working remotely", form: "In a meeting" },
+  card: {
+    anna: { title: "Project lead", phone: "+1 202 555 0119" },
+    deniz: { title: "Design, website team", phone: "+1 202 555 0142" },
+  },
   assistant: {
     name: "Assistant",
     text: "Lunch on Thursday as agreed: 12:30 at the Italian place around the corner, a table for five.",
@@ -289,6 +295,10 @@ const de: Content = {
   },
   standup: { name: "Standup", text: "Guten Morgen! Woran arbeitet ihr heute, und was steht euch im Weg?" },
   status: { deniz: "Im Homeoffice", form: "In einer Besprechung" },
+  card: {
+    anna: { title: "Projektleitung", phone: "+49 30 23125 119" },
+    deniz: { title: "Design, Team Website", phone: "+49 30 23125 142" },
+  },
   assistant: {
     name: "Assistent",
     text: "Mittagessen am Donnerstag wie besprochen: 12:30 Uhr beim Italiener um die Ecke, Tisch für fünf.",

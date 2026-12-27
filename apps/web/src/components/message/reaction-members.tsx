@@ -1,10 +1,11 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Avatar } from "@/components/account/avatar";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { MemberName } from "@/components/members/member-name";
+import { MemberPicture } from "@/components/members/member-picture";
 import { Button } from "@/components/ui/button";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { reactionQueries } from "@/lib/queries/reactions";
@@ -69,8 +70,8 @@ export function ReactionMembers({ spaceId, conversationId, messageId, customEmoj
               <span className="flex size-8 shrink-0 items-center justify-center text-title">
                 <ReactionEmoji emoji={reaction.emoji} customEmoji={customEmoji} size="picker" />
               </span>
-              <Avatar id={reaction.member.id} name={reaction.member.name} src={reaction.member.avatarUrl} size="sm" />
-              <span className="truncate text-label">{name}</span>
+              <MemberPicture member={reaction.member} size="sm" />
+              <MemberName member={reaction.member} className="text-label" testId="reaction-member-name" />
               <BotBadge kind={reaction.member.kind} />
               <GuestMark guest={reaction.member.guest} />
               <ExternalMark space={externalSpaceOf(reaction.member)} />

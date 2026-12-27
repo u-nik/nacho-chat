@@ -105,11 +105,11 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	inAcme := into[openapi.Member](t, a.setPicture(t, ada, memberPath(acme, acme.Membership.MemberId)+"/avatar", pngOf(t, 48, 48)), http.StatusOK)
 	profile, _ := a.account(t, ada)
-	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "light", "colorScheme": "dark"}, ifMatch(profile.Etag)); got.status != http.StatusOK {
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "light", "colorScheme": "dark", "showLocalTime": false}, ifMatch(profile.Etag)); got.status != http.StatusOK {
 		t.Fatalf("skin tone: status %d, body %q", got.status, got.body)
 	}
-	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, acme.Membership.MemberId), object{"colors": plum}); got.status != http.StatusOK {
-		t.Fatalf("colors: status %d, body %q", got.status, got.body)
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, acme.Membership.MemberId), object{"colors": plum, "title": "Design", "phone": "555 0100"}); got.status != http.StatusOK {
+		t.Fatalf("colors, title and phone: status %d, body %q", got.status, got.body)
 	}
 	seen := into[openapi.ActivityVisit](t, a.call(t, ada, http.MethodPut, spacePath(acme, "/activity/visit"), object{"visitedAt": time.Now()}), http.StatusOK)
 	a.openToApps(t, acme, true)
@@ -194,6 +194,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if export.Account.ColorScheme != openapi.ColorSchemeDark {
 		t.Errorf("color scheme in the export = %q, want dark", export.Account.ColorScheme)
 	}
+	if export.Account.ShowLocalTime {
+		t.Error("the export says that others see the local time, which the account has switched off")
+	}
 	if sound := export.Account.Notifications.Sound; sound == nil || *sound {
 		t.Errorf("the switch for the sound is exported as %v, want false", sound)
 	}
@@ -213,6 +216,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	own := export.Spaces[0]
 	if own.Membership.MemberId != acme.Membership.MemberId || own.Membership.Role != openapi.RoleOwner {
 		t.Errorf("membership %+v", own.Membership)
+	}
+	if own.Membership.Title != "Design" || own.Membership.Phone != "555 0100" {
+		t.Errorf("title and phone in the export are %q and %q", own.Membership.Title, own.Membership.Phone)
 	}
 	if colors := own.Membership.Colors; colors == nil || colors.Navigation != "#3b1a3e" || colors.Background != "#ffffff" {
 		t.Errorf("colors of the membership in the export = %+v", colors)
@@ -406,8 +412,8 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	a.bulk(t, acme, general.Id, cyMember.Id, 1100)
 	cyInAcme := into[openapi.Member](t, a.setPicture(t, cy, memberPath(acme, cyMember.Id)+"/avatar", pngOf(t, 40, 40)), http.StatusOK)
 	// Colors of one's own say nothing about the space: its export leaves them out (docs/specification.md 3.15).
-	if got := a.call(t, cy, http.MethodPatch, memberPath(acme, cyMember.Id), object{"colors": plum}); got.status != http.StatusOK {
-		t.Fatalf("colors: status %d, body %q", got.status, got.body)
+	if got := a.call(t, cy, http.MethodPatch, memberPath(acme, cyMember.Id), object{"colors": plum, "title": "Research", "phone": "555 0123"}); got.status != http.StatusOK {
+		t.Fatalf("colors, title and phone: status %d, body %q", got.status, got.body)
 	}
 	if got := a.setPicture(t, bob, "/api/v1/account/avatar", pngOf(t, 64, 64)); got.status != http.StatusOK {
 		t.Fatalf("avatar: status %d, body %q", got.status, got.body)
@@ -438,6 +444,9 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	}
 	emails := map[uuid.UUID]string{}
 	for _, member := range export.Members {
+		if want := map[bool]string{true: "Research 555 0123", false: " "}[member.Id == cyMember.Id]; member.Title+" "+member.Phone != want {
+			t.Errorf("member %s says %q of themselves in the export, want %q", member.Name, member.Title+" "+member.Phone, want)
+		}
 		if member.Email != nil {
 			emails[member.Id] = *member.Email
 		}

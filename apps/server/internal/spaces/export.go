@@ -88,6 +88,7 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			EmojiSkinTone:     openapi.EmojiSkinTone(row.EmojiSkinTone),
 			ColorScheme:       openapi.ColorScheme(row.ColorScheme),
 			TimeZoneChosen:    row.TimeZoneChosen,
+			ShowLocalTime:     row.ShowLocalTime,
 			WorkingHours:      row.Quiet.Working().API(),
 			PausedUntil:       row.Quiet.PausedUntil,
 			NotifyAnywayUntil: row.Quiet.AnywayUntil,
@@ -273,7 +274,8 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 			return err
 		}
 		membership = openapi.ExportedMembership{
-			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
+			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Title: row.Title, Phone: row.Phone,
+			Away: row.Away, JoinedAt: row.CreatedAt,
 			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData), Colors: colorsView(row.Colors), ChannelGroups: groups,
 			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt,
 			CustomStatus: customstatus.Row{
@@ -1018,7 +1020,8 @@ func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUI
 		},
 		func(row dbgen.ListMembersForExportRow) any {
 			return openapi.ExportedMember{
-				Id: row.ID, Kind: openapi.MemberKind(row.Kind), Name: row.Name, DisplayName: row.DisplayName, Email: row.Email,
+				Id: row.ID, Kind: openapi.MemberKind(row.Kind), Name: row.Name, DisplayName: row.DisplayName, Title: row.Title,
+				Phone: row.Phone, Email: row.Email,
 				Role: openapi.Role(row.Role), Status: openapi.MemberStatus(row.Status), JoinedAt: row.CreatedAt,
 				Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData),
 			}

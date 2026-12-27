@@ -30,10 +30,12 @@ import {
 import { attach } from "../support/files.ts";
 import { addToGroup, createGroup } from "../support/groups.ts";
 import type { Person } from "../support/person.ts";
+import { changeAccount, setOwnCard } from "../support/profile.ts";
 import { openStatusForm, saveStatus, statusOffer } from "../support/status.ts";
 import { connect, sendThrough } from "./application.ts";
 import { CONTENT, type Content, type Language, PEOPLE, type PersonKey } from "./content.ts";
 import { sessionFile, writeDemo } from "./state.ts";
+import { hourBehindZone } from "./time.ts";
 
 // Fills a Space with the people, channels and messages the pictures show (content.ts). Everything is created anew on
 // every run; earlier runs leave their Spaces behind in the local cluster.
@@ -424,6 +426,11 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   const status = await openStatusForm(deniz);
   await statusOffer(status, content.status.deniz).click();
   await saveStatus(deniz, status, content.status.deniz);
+
+  // The profile cards: Deniz lives where it is an hour earlier.
+  await setOwnCard(anna, spaceId, members.anna, content.card.anna);
+  await setOwnCard(deniz, spaceId, members.deniz, content.card.deniz);
+  await changeAccount(deniz, { timeZone: hourBehindZone() });
 
   // An emoji of the Space, drawn from Nacho's own picture.
   await openView(anna, "emoji");

@@ -5,6 +5,8 @@ import { MessageAttachments } from "@/components/files/message-attachments";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { MemberName } from "@/components/members/member-name";
+import { MemberPicture } from "@/components/members/member-picture";
 import { formatDateTime, formatMoment } from "@/lib/format";
 import { externalSpaceOf } from "@/lib/members";
 import { useLocale, useMessages } from "@/messages";
@@ -48,14 +50,20 @@ export function ForwardedBlock({
       data-testid="forwarded"
       data-original-deleted={forwarded.originalDeleted}
     >
-      <p className="flex min-w-0 items-center gap-2">
-        {/* Somebody of another Space has no profile here: the name stands for the tone. */}
-        <Avatar id={author?.id ?? name} name={forwarded.authorName} src={author?.avatarUrl ?? null} size="xs" />
-        <span className="truncate text-label font-semibold" data-testid="forwarded-author">
-          {name}
-        </span>
-        {author !== null && (
+      {/* Room for the finger that reaches around the author, so that it ends above the text. */}
+      <p className="flex min-w-0 items-center gap-2 pointer-coarse:mb-2">
+        {author === null ? (
           <>
+            {/* Somebody of another Space has no profile here: the name stands for the tone. */}
+            <Avatar id={name} name={forwarded.authorName} src={null} size="xs" />
+            <span className="truncate text-label font-semibold" data-testid="forwarded-author">
+              {name}
+            </span>
+          </>
+        ) : (
+          <>
+            <MemberPicture member={author} size="xs" />
+            <MemberName member={author} className="text-label font-semibold" testId="forwarded-author" />
             <BotBadge kind={author.kind} />
             <GuestMark guest={author.guest} />
             <ExternalMark space={externalSpaceOf(author)} />

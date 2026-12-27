@@ -32,6 +32,7 @@ type Account struct {
 	TimeZone         string
 	TimeZoneChosen   bool
 	Quiet            quiet.Rules
+	ShowLocalTime    bool
 }
 
 type AccountAvatar struct {
@@ -557,6 +558,8 @@ type Membership struct {
 	CustomStatusText    string
 	CustomStatusUntil   *time.Time
 	CustomStatusJob     *int64
+	Title               string
+	Phone               string
 }
 
 type Mention struct {

@@ -2571,6 +2571,11 @@ type Account struct {
 	// that moment and goes by this; at `until` and at `beginsAt` it changes by itself.
 	QuietTime *QuietTime `json:"quietTime,omitempty"`
 
+	// ShowLocalTime Whether the members of the Spaces of the account who see its person get its time zone
+	// (`Member.timeZone`) and so their local time. On for a new account. Missing in the answers of a pod of an
+	// earlier release; a client then does not offer the setting.
+	ShowLocalTime *bool `json:"showLocalTime,omitempty"`
+
 	// TimeZone The time zone of the account, by its IANA name such as `Europe/Berlin`: the clocks its working hours and
 	// the pauses "until tomorrow" and "until Monday" go by. `null` until a client has set it. Missing, like the
 	// fields below, in the answers of a pod of an earlier release; a client then offers neither a pause nor
@@ -2744,6 +2749,9 @@ type AccountUpdate struct {
 	// PausedUntil Pauses the notifications until this moment, in the future and at most `notificationPauseMaxDays` days ahead;
 	// `null` ends the pause. Not together with `pauseFor`.
 	PausedUntil MomentUpdate `json:"pausedUntil,omitempty"`
+
+	// ShowLocalTime Whether others see the local time of the account (`Account.showLocalTime`).
+	ShowLocalTime *bool `json:"showLocalTime,omitempty"`
 
 	// TimeZone The IANA name of a time zone, or `UTC`. It counts as chosen by the person unless `timeZoneChosen` says
 	// otherwise.
@@ -4381,6 +4389,9 @@ type ExportedAccount struct {
 	// their working hours or time zone; `null` if never.
 	QuietTimeEndedAt *time.Time `json:"quietTimeEndedAt"`
 
+	// ShowLocalTime Whether others in the Spaces of the account see its local time.
+	ShowLocalTime bool `json:"showLocalTime"`
+
 	// TimeZone The time zone of the account; `null` if none was ever set.
 	TimeZone *string `json:"timeZone"`
 
@@ -4648,10 +4659,16 @@ type ExportedMember struct {
 	// Name As with `Member`; empty for a deleted account.
 	Name string `json:"name"`
 
+	// Phone The phone number the member shows; empty as with `title`.
+	Phone string `json:"phone"`
+
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
 	// guest becomes a member and back, and nothing else.
 	Role   Role         `json:"role"`
 	Status MemberStatus `json:"status"`
+
+	// Title What the member says they do; empty without, for a former member and for an account being deleted.
+	Title string `json:"title"`
 }
 
 // ExportedMembership defines model for ExportedMembership.
@@ -4685,12 +4702,18 @@ type ExportedMembership struct {
 	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
 
+	// Phone The phone number the member shows; empty without.
+	Phone string `json:"phone"`
+
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
 	// guest becomes a member and back, and nothing else.
 	Role Role `json:"role"`
 
 	// SidebarSections Both sections of the sidebar below the groups, each with whether the account has collapsed it.
 	SidebarSections []SidebarSection `json:"sidebarSections"`
+
+	// Title What the member says they do; empty without.
+	Title string `json:"title"`
 }
 
 // ExportedMessage A message or reply as it currently stands. Mentions appear as IDs in the text, as in the API
@@ -5566,6 +5589,11 @@ type Locale string
 
 // Member defines model for Member.
 type Member struct {
+	// AccountName The name of the member's account where it differs from `name`, because they go by a display name in this
+	// Space. Missing otherwise, for a removed member, once the account is being deleted and for whoever has no
+	// account.
+	AccountName *string `json:"accountName,omitempty"`
+
 	// AvatarUrl Where the browser fetches the picture of the member (`getMemberAvatar`), relative to the
 	// application; empty without a picture. The address changes with the picture that applies: the
 	// member's own in the Space, otherwise that of their account.
@@ -5614,6 +5642,11 @@ type Member struct {
 	// `privateChannelsAsOnlyMember` is, and only for whoever may revoke invitations.
 	OpenInvitations *int `json:"openInvitations,omitempty"`
 
+	// Phone The phone number the member shows, as they wrote it. Whoever sees `email` sees it as well: every member of
+	// the Space, a guest only in their own entry, a bot's token never. Missing without one, for a removed member,
+	// once the account is being deleted and for whoever may not see it.
+	Phone *string `json:"phone,omitempty"`
+
 	// PrivateChannelsAsOnlyActiveMember How many private channels have no member but this one who is active in the Space, bots not counted:
 	// deactivating the member leaves them without an active member, and owners can then delete them
 	// (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
@@ -5633,6 +5666,16 @@ type Member struct {
 	// `avatarUrl` names the avatar of their account.
 	SpaceAvatar bool         `json:"spaceAvatar"`
 	Status      MemberStatus `json:"status"`
+
+	// TimeZone The time zone of the member's account by its IANA name, for example `Europe/Berlin`: what a client works
+	// their local time out from. Missing while the person does not show their local time
+	// (`AccountUpdate.showLocalTime`), in their own entry as well, and where the account has set no time zone; for
+	// whoever is not an active member, has no account, or belongs to another Space; and for a bot's token.
+	TimeZone *string `json:"timeZone,omitempty"`
+
+	// Title What the member says they do, for example "Design, Team Apollo". Plain text on one line. Missing without
+	// one, for a removed member and once the account is being deleted.
+	Title *string `json:"title,omitempty"`
 }
 
 // MemberKind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
@@ -5719,10 +5762,18 @@ type MemberUpdate struct {
 	// DisplayName Empty resets it to the name of the account.
 	DisplayName *string `json:"displayName,omitempty"`
 
+	// Phone A phone number for the profile card, in whatever form the member writes it: the server checks no format.
+	// Empty takes it away; only for the member themselves.
+	Phone *string `json:"phone,omitempty"`
+
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
 	// guest becomes a member and back, and nothing else.
 	Role   *Role               `json:"role,omitempty"`
 	Status *MemberUpdateStatus `json:"status,omitempty"`
+
+	// Title What the member does, for the others to see on their profile card. Empty takes it away; only for the member
+	// themselves.
+	Title *string `json:"title,omitempty"`
 }
 
 // MemberUpdateStatus defines model for MemberUpdate.Status.
@@ -5744,10 +5795,10 @@ type MemberUpdatedEvent struct {
 type MemberUpdatedEventType string
 
 // MembershipsChangedEvent The account is a member in different Spaces than before, its role in one has changed, or it has set
-// itself away there or changed its colors there; the client reloads its Spaces, and in those it still
-// belongs to the members and the members of the conversations: who becomes a guest sees fewer people.
-// Goes only to this account. If a deleted Space is restored, every active member of it hears this,
-// whoever restored it at once and the others shortly after through a job.
+// itself away there or changed its colors, its title or its phone number there; the client reloads its
+// Spaces, and in those it still belongs to the members and the members of the conversations: who becomes
+// a guest sees fewer people. Goes only to this account. If a deleted Space is restored, every active
+// member of it hears this, whoever restored it at once and the others shortly after through a job.
 type MembershipsChangedEvent struct {
 	Type MembershipsChangedEventType `json:"type"`
 }
@@ -10616,7 +10667,7 @@ type ServerInterface interface {
 	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
-	// UpdateMember Change role, status, display name, away status or colors
+	// UpdateMember Change role, status, display name, title, phone number, away status or colors
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
 	// DeleteMemberAvatar Remove the picture of one's own in the Space
@@ -31312,7 +31363,7 @@ type StrictServerInterface interface {
 	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(ctx context.Context, request GetMemberRequestObject) (GetMemberResponseObject, error)
-	// UpdateMember Change role, status, display name, away status or colors
+	// UpdateMember Change role, status, display name, title, phone number, away status or colors
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(ctx context.Context, request UpdateMemberRequestObject) (UpdateMemberResponseObject, error)
 	// DeleteMemberAvatar Remove the picture of one's own in the Space

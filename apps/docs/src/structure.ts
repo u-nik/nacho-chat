@@ -43,7 +43,14 @@ export const SECTIONS: Section[] = [
   },
   {
     label: { en: "Your account", de: "Dein Account" },
-    pages: ["account/profile", "account/status", "account/notifications", "account/security", "account/data"],
+    pages: [
+      "account/profile",
+      "account/profile-card",
+      "account/status",
+      "account/notifications",
+      "account/security",
+      "account/data",
+    ],
   },
   {
     label: { en: "Manage a space", de: "Einen Space verwalten" },

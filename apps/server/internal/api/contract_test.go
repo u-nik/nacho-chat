@@ -247,6 +247,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"retentionMaxDays":               retention.MaxDays,
 		"retentionNoticeDays":            int(retention.Notice / (24 * time.Hour)),
 		"retentionCountMax":              chat.RetentionCountLimit,
+		"memberTitleLength":              spaces.MaxMemberTitleLength,
+		"memberPhoneLength":              spaces.MaxMemberPhoneLength,
 		"pictureBytes":                   pictures.MaxBytes,
 		"pictureSourceSide":              pictures.MaxSourceSide,
 		"pictureSide":                    pictures.Side,

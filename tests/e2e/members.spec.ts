@@ -665,5 +665,5 @@ test('"Try again" does not drop focus, even when the view gives way to the loadi
   failing = false;
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("member-row")).toHaveCount(1);
-  await expect(ownMemberRow(page).getByTestId("member-menu")).toBeFocused();
+  await expect(ownMemberRow(page).getByTestId("member-name")).toBeFocused();
 });

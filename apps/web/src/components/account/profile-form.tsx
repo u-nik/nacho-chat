@@ -105,6 +105,21 @@ export function ProfileForm() {
           />
         </ul>
       </fieldset>
+      {/* A pod of an earlier release does not know the setting. */}
+      {account.showLocalTime !== undefined && (
+        <fieldset disabled={busy} className="flex flex-col gap-2" data-testid="profile-card-settings">
+          <legend className="pb-1 text-label">{texts.card.title}</legend>
+          <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
+            <SettingSwitch
+              label={texts.card.localTime}
+              hint={texts.card.localTimeHint}
+              checked={form.draft.showLocalTime}
+              onCheckedChange={(next) => form.setField("showLocalTime", next)}
+              testId="profile-show-local-time"
+            />
+          </ul>
+        </fieldset>
+      )}
       {/* A pod of an earlier release knows no working hours. */}
       {account.workingHours !== undefined && (
         <WorkingHours account={account} form={form} errors={hoursErrors} busy={busy} />

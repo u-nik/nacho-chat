@@ -2,6 +2,7 @@ import { ArrowDown, Bell, Check, LoaderCircle } from "lucide-react";
 import { useMemo } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { Composer } from "@/components/composer/composer";
+import { ComposerPlaceContext } from "@/components/composer/composer-place";
 import { useSendMessage } from "@/components/composer/use-send-message";
 import { ArchivedNotice } from "@/components/conversation/archived-notice";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
@@ -118,6 +119,8 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     actions.handlers.startEdit(message, returnFocus);
     return true;
   };
+  // The names in it can go into its composer (the profile card).
+  const place = useMemo(() => ({ conversationId: conversation.id, threadRootId: rootId }), [conversation.id, rootId]);
   const archived = conversation.archivedAt !== null;
   const replyCount = thread.root.thread?.replyCount ?? 0;
   const rowProps = (messageId: string) => ({
@@ -137,7 +140,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
   });
 
   return (
-    <>
+    <ComposerPlaceContext value={place}>
       <ThreadHeader context={{ name, kind: conversation.kind }} onClose={onClose}>
         <Button
           variant="secondary"
@@ -324,6 +327,6 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
           fallbackFocus={() => scrollerRef.current}
         />
       )}
-    </>
+    </ComposerPlaceContext>
   );
 }

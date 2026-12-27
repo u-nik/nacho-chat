@@ -16,6 +16,11 @@ export function formatTime(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(date);
 }
 
+// The time of day that the clocks in a time zone show at a moment.
+export function formatTimeIn(locale: string, at: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(at);
+}
+
 // Date and time written out, for the tooltip on the time.
 export function formatDateTime(locale: string, iso: string): string {
   const date = new Date(iso);

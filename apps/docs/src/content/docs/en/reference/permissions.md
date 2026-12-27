@@ -24,6 +24,8 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Export the space | yes | no | no | no |
 | Delete and restore the space | yes | no | no | no |
 | Set a [status](../account/status.md) of their own | yes | yes | yes | yes |
+| Fill in their own [profile card](../account/profile-card.md) | yes | yes | yes | yes |
+| See the email address and the phone number of others | yes | yes | yes | no |
 | Leave the space | yes, except the last owner | yes | yes | yes |
 
 ## Channels
