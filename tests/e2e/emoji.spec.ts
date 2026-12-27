@@ -38,7 +38,8 @@ async function submitEmoji(page: Page, dialog: Locator): Promise<{ id: string; n
   const name = await dialog.getByTestId("add-emoji-name").inputValue();
   expect(name).not.toBe("");
   await dialog.getByTestId("add-emoji-submit").click();
-  await expect(page.getByTestId("toast-emoji-added")).toBeVisible();
+  // The message about an emoji added just before may still show.
+  await expect(page.getByTestId("toast-emoji-added").filter({ hasText: `:${name}:` })).toBeVisible();
   const row = emojiRow(page, name);
   await expect(row).toBeVisible();
   const id = await row.getAttribute("data-emoji-id");
