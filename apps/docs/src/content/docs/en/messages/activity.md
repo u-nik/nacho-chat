@@ -31,7 +31,7 @@ The tabs above the list show **All**, only **Mentions**, only **Threads** or onl
 
 ## What the marks mean
 
-- **Unread**: you have not read the message yet. The mark goes once you have read the message, wherever you do that. Opening the activity is not enough.
+- **Unread**: you have not read the message yet. The mark goes once you have read the message, wherever you do that, or [marked it as read](../channels/sidebar.md#mark-everything-as-read). Opening the activity is not enough.
 - **New**: somebody reacted since you last looked at the reactions here, on whichever device.
 - The number next to **Activity** in the sidebar says how many mentions you have not read. Reactions are never counted and do not notify you.
 

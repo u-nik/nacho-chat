@@ -194,6 +194,8 @@ x-limits:
   # occupy (`SpaceStorage`).
   deletedFileDays: 30
   channelsPerSpace: 1000
+  # How many conversations one call marks as read; without a list, it is the whole Space, however many.
+  readAllConversations: 1000
   scheduledMessagesPerMember: 100
   scheduleMinSeconds: 60
   scheduleMaxDays: 120
@@ -4952,6 +4954,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkflowRun"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/read-all:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    post:
+      operationId: markAllRead
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [conversations]
+      summary: Mark everything as read
+      description: |
+        Everything the member has not read in the Space counts as read, up to the last message at the moment of
+        the request: every conversation they belong to, muted and archived ones too, every thread they follow
+        and what notified them in a thread they do not follow. What arrives afterwards is unread. With
+        `conversationIds`, only these conversations and the threads in them. A read state that is already
+        further stays, and there is no way back.
+
+        A conversation the member does not belong to is `not_found`, and then nothing changes. The devices of the
+        member hear one `conversations.changed` and one `threads.changed` without a thread, not one
+        `read.updated` per conversation; if nothing was unread, they hear nothing.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, forbidden, not_found, invalid_request, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReadAll"
+      responses:
+        "204":
+          description: Everything is read
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state:
@@ -13584,6 +13619,20 @@ components:
         nextCursor:
           type: string
           nullable: true
+    ReadAll:
+      type: object
+      properties:
+        conversationIds:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: |
+            Only these conversations and the threads in them; without the field, everything in the Space, and
+            so with `null`, which counts as missing. An empty list is `invalid_request`, more than
+            `readAllConversations` (`x-limits`) are `too_long`.
+          items:
+            type: string
+            format: uuid
     ReadStateUpdate:
       type: object
       required: [lastReadSeq]
@@ -15394,7 +15443,7 @@ components:
           description: |
             For a member who does not follow the thread: the latest reply that notified them through a group
             and that they have not read yet, `null` if there is none. Reporting a read state up to it
-            (`putThreadReadState`) marks it read; the member still does not follow.
+            (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
     SearchResult:
       type: object
       description: A hit of the search.
@@ -15595,7 +15644,10 @@ components:
         state there is different, or there is a new reply in a thread they follow. The client reloads the
         thread, the list of its threads, the threads it follows in the conversation (from which the history
         marks unread replies) and the counters. Goes only to this member, on all devices.
-      required: [type, spaceId, conversationId, messageId]
+
+        Without `conversationId` and `messageId`, which are there or missing together, it is about every thread of
+        the Space: the member has marked everything as read there, or in some of its conversations (`markAllRead`).
+      required: [type, spaceId]
       properties:
         type:
           type: string
@@ -15661,7 +15713,8 @@ components:
         client learns of it. If one is dropped, it is the first, and the member no longer hears what the
         departure triggers there. Also when an edit changes in how many unread messages a member is
         mentioned: to each such member on their own subject, or, beyond 500 of them, once to the members of
-        the conversation; the client then reloads the counters as well.
+        the conversation; the client then reloads the counters as well. And when the member has marked
+        conversations as read (`markAllRead`): to them, once, together with `threads.changed`.
       required: [type, spaceId]
       properties:
         type:
@@ -15803,7 +15856,8 @@ components:
       description: |
         The read state of the member has changed, on this or another device. Goes only to this member. Whoever
         sends has read up to that point and gets none for it, nor for a message with `via`, which says so only
-        where nothing before it was unread. `mentionCount` counts the mentions that are
+        where nothing before it was unread. `markAllRead` sends none either, also for a single conversation:
+        there, `conversations.changed` tells the devices. `mentionCount` counts the mentions that are
         unread after the new state; it is missing in events from an older server.
       required: [type, spaceId, conversationId, lastReadSeq]
       properties:

@@ -42,13 +42,14 @@ export function pushStep(input: {
 }
 
 // What the service worker learns from the page and what it tells the page (public/sw.js): what the page has heard
-// about, who is signed in and when the person signs out. The page hands over what it heard of (`heard`) for the worker
-// to decide whether it is shown, with what the page knows of the switches in the profile; where the browser shows
-// nothing anyway, it only reports it (`seen`).
+// about, who is signed in, that what is shown may have been read (`read`) and when the person signs out. The page hands
+// over what it heard of (`heard`) for the worker to decide whether it is shown, with what the page knows of the switches
+// in the profile; where the browser shows nothing anyway, it only reports it (`seen`).
 export type WorkerNotice =
   | HeardNotice
   | ({ type: "seen" } & NoticeSubject)
   | { type: "account"; accountId: string }
+  | { type: "read" }
   | { type: "forget" };
 // What tells one notification from another: its message, and for a reminder of a saved message, which comes beside what
 // the message itself gave and can come again, its moment too (keyOf in public/sw.js).

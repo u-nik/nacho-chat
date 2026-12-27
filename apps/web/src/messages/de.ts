@@ -653,6 +653,7 @@ export const de = {
     resize: "Breite der Seitenleiste",
     newGroup: "Neue Channel-Gruppe",
     sectionFailed: "Der Bereich ließ sich nicht ändern",
+    sectionActions: (name: string) => `Aktionen für ${name}`,
     groups: {
       name: "Name der Gruppe",
       emoji: "Emoji für den Namen wählen",
@@ -678,6 +679,19 @@ export const de = {
       tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
       loadFailed: "Deine Channel-Gruppen konnten nicht geladen werden.",
     },
+  },
+  markRead: {
+    item: "Als gelesen markieren",
+    allItem: "Alles als gelesen markieren",
+    section: {
+      title: (name: string) => `Alles in „${name}“ als gelesen markieren?`,
+      text: "Alle Unterhaltungen darin gelten dann als gelesen, auch stumme, samt den Threads, denen du dort folgst. Rückgängig machen lässt sich das nicht.",
+    },
+    space: {
+      title: (name: string) => `Alles in ${name} als gelesen markieren?`,
+      text: "Alle Unterhaltungen gelten dann als gelesen, auch stumme, samt allen Threads, denen du folgst, und allen Erwähnungen. Rückgängig machen lässt sich das nicht.",
+    },
+    failed: "Das Markieren als gelesen hat nicht geklappt",
   },
   conversation: {
     channelTitle: (name: string) => `#${name}`,
@@ -1721,6 +1735,7 @@ export const de = {
       "conversation.next": "Nächste Konversation",
       "conversation.previousUnread": "Vorige ungelesene Konversation",
       "conversation.nextUnread": "Nächste ungelesene Konversation",
+      "space.markRead": "Alles im Space als gelesen markieren",
       "threads.open": "Threads öffnen",
       "search.open": "Suche öffnen",
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",

@@ -46,6 +46,8 @@ const (
 	MaxLinkURLLength             = 2000
 	// MaxChannelsPerSpace counts every channel that is not deleted, archived ones too.
 	MaxChannelsPerSpace = 1000
+	// MaxReadAllConversations bounds the list of MarkAllRead; without a list, it is the whole space.
+	MaxReadAllConversations = 1000
 	// MaxGroupMentionsPerMessage is how many groups a text may mention; they do not count toward
 	// MaxMentionsPerMessage. A group with more active members than GroupMentionFreeMembers is a broadcast:
 	// mentioning it in a channel needs the right of @channel (docs/specification.md 3.21).
