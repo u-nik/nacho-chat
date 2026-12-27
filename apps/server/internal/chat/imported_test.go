@@ -9,13 +9,17 @@ import (
 )
 
 func TestTheNamesOfImportedChannels(t *testing.T) {
+	long := strings.Repeat("x", MaxChannelNameLength-len("o-slack"))
 	for name, c := range map[string]struct {
 		used, wanted, want []string
 	}{
-		"free":                     {nil, []string{"ideas", "general"}, []string{"ideas", "general"}},
-		"taken":                    {[]string{"general"}, []string{"general"}, []string{"general-slack"}},
-		"taken with the ending":    {[]string{"general", "general-slack"}, []string{"general"}, []string{"general-slack-2"}},
-		"twice":                    {nil, []string{"a", "a", "a"}, []string{"a", "a-slack", "a-slack-2"}},
+		"free":                  {nil, []string{"ideas", "general"}, []string{"ideas", "general"}},
+		"taken":                 {[]string{"general"}, []string{"general"}, []string{"general-slack"}},
+		"taken with the ending": {[]string{"general", "general-slack"}, []string{"general"}, []string{"general-slack-2"}},
+		"twice":                 {nil, []string{"a", "a", "a"}, []string{"a", "a-slack", "a-slack-2"}},
+		"long and almost the same": {
+			[]string{long + "one", long + "two"}, []string{long + "one", long + "two", long + "one"}, []string{long + "o-slack", long + "t-slack", long[:len(long)-1] + "-slack-2"},
+		},
 		"the ending is a name too": {nil, []string{"a", "a", "a-slack"}, []string{"a", "a-slack-2", "a-slack"}},
 	} {
 		used := map[string]bool{}

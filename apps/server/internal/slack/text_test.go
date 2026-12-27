@@ -109,6 +109,7 @@ func TestWhatTheEditorOfSlackMadeBecomesMarkdown(t *testing.T) {
 		{"a style that ends in a word", rich(section(`{"type": "text", "text": "(!)", "style": {"bold": true}}, {"type": "text", "text": "word"}`)), "(!)word"},
 		{"code", rich(section(`{"type": "text", "text": "x := ` + "`a`" + `", "style": {"code": true}}`)), "`` x := `a` ``"},
 		{"link", rich(section(`{"type": "link", "url": "https://example.com", "text": "here"}, {"type": "text", "text": " "}, {"type": "link", "url": "https://example.com/b"}`)), "[here](https://example.com) https://example.com/b"},
+		{"link of several lines", rich(section(`{"type": "link", "url": "https://example.com/a", "text": "one\ntwo"}`)), "[one two](https://example.com/a)"},
 		{"mentions", rich(section(`{"type": "user", "user_id": "U1"}, {"type": "text", "text": " "}, {"type": "channel", "channel_id": "C1"}, {"type": "text", "text": " "}, {"type": "broadcast", "range": "here"}`)), "<@anna> <#general> @here"},
 		{"emoji", rich(section(`{"type": "emoji", "name": "wave", "skin_tone": 2}, {"type": "emoji", "name": "new_one", "unicode": "1f600"}, {"type": "emoji", "name": "party_parrot"}`)), "👋🏻😀:party_parrot:"},
 		{"nested lists", rich(section(`{"type": "text", "text": "plan"}`) + "," + list("ordered", 0, 0, "one", "two") + "," + list("bullet", 1, 0, "a", "b") + "," + list("ordered", 0, 2, "three")), "plan\n1. one\n2. two\n   - a\n   - b\n3. three"},
@@ -196,6 +197,22 @@ func TestCodeOfBackticks(t *testing.T) {
 		if parts := Split(text, 200, math.MaxInt); len(parts) != 1 {
 			t.Errorf("%s: %d parts", name, len(parts))
 		}
+	}
+}
+
+// What is written around each line can make a text many times as long. It ends once it is longer than any message.
+func TestATextEndsWhereNobodyCanStoreIt(t *testing.T) {
+	for name, one := range map[string]block{
+		"quote": {kind: quote, spans: []span{{text: strings.Repeat("a\n", 4<<20)}}},
+		"items": {kind: item, number: 1_000_000_000, spans: []span{{text: strings.Repeat("a\n", 1<<20)}}},
+	} {
+		text := write([]block{one, one, one})
+		if size := len(text.Render(math.MaxInt, resolved)); !text.tooLong() || size > maxText+1<<10 {
+			t.Errorf("%s: the text has %d bytes", name, size)
+		}
+	}
+	if text := write([]block{{spans: []span{{text: strings.Repeat("a\n", 1<<20)}}}}); text.tooLong() {
+		t.Error("a text of two megabytes counts as too long for any message")
 	}
 }
 

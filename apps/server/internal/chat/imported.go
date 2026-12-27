@@ -107,10 +107,12 @@ func freeNames(wanted []string, used map[string]bool) []string {
 	tries := map[string]int{}
 	for i, name := range wanted {
 		stem := shortened(name, stemLength)
-		for names[i] == "" {
-			tries[stem]++
-			if next := withEnding(name, tries[stem]); !used[next] {
+		for try := 1; names[i] == ""; try = max(tries[stem], 1) + 1 {
+			if next := withEnding(name, try); !used[next] {
 				names[i], used[next] = next, true
+			}
+			if try > 1 {
+				tries[stem] = try
 			}
 		}
 	}

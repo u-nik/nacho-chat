@@ -487,7 +487,8 @@ func (a *Archive) Messages(file File, now time.Time) (Day, error) {
 	return day, nil
 }
 
-// read returns the entry as a message; ok is false if nobody can tell when it was written or by whom.
+// read returns the entry as a message; ok is false if nobody can tell when it was written or by whom, or if it is longer
+// than any message can be.
 func (m *rawMessage) read(now time.Time) (message Message, ok bool) {
 	at, ok := parseTimestamp(m.TS)
 	if !ok {
@@ -543,7 +544,7 @@ func (m *rawMessage) read(now time.Time) (message Message, ok bool) {
 		blocks = append(blocks, block{spans: []span{line}})
 	}
 	message.Text = write(blocks)
-	return message, true
+	return message, !message.Text.tooLong()
 }
 
 // author returns who wrote the entry. An application that posts for a person is that person; a bot is its user, its

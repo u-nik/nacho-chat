@@ -46,6 +46,15 @@ type Piece struct {
 // Text is the text of a message. Whom it mentions becomes a token or a name only when it is written into a Space.
 type Text []Piece
 
+// tooLong reports whether the text was not written to its end (maxText).
+func (t Text) tooLong() bool {
+	size := 0
+	for _, piece := range t {
+		size += len(piece.Markdown)
+	}
+	return size > maxText
+}
+
 // Mentions returns the people and channels a text names, in the order they stand.
 func (t Text) Mentions() []Mention {
 	var mentions []Mention
@@ -138,6 +147,17 @@ const maxDepth = 9
 type writer struct {
 	text Text
 	out  strings.Builder
+	// written is how many bytes of the text are not in out any more.
+	written int
+}
+
+// maxText is how many bytes a text may have as Markdown, more than anybody can store of one. What is written around the
+// lines of an entry can be many times as long as the entry.
+const maxText = 10 << 20
+
+// full reports whether the text is already longer than one may be. What is left of it does not matter then.
+func (w *writer) full() bool {
+	return w.written+w.out.Len() > maxText
 }
 
 // write writes the blocks as Markdown.
@@ -158,6 +178,9 @@ func write(blocks []block) Text {
 	// widths are how far the text of an item of each depth is indented.
 	var widths []int
 	for i, b := range kept {
+		if w.full() {
+			break
+		}
 		if b.kind != item {
 			widths = nil
 		}
@@ -221,7 +244,12 @@ func trimmed(b block) []span {
 		for ; i < len(b.spans) && b.spans[i].mention == nil && (b.kind == codeBlock || b.spans[i].style == s.style && b.spans[i].link == s.link); i++ {
 			text = append(text, b.spans[i].text)
 		}
-		if s.text = clean(strings.Join(text, "")); s.text != "" {
+		s.text = clean(strings.Join(text, ""))
+		if s.link != "" {
+			// A link has one line: each further one would have to repeat its address.
+			s.text = strings.ReplaceAll(s.text, "\n", " ")
+		}
+		if s.text != "" {
 			spans = append(spans, s)
 		}
 	}
@@ -282,6 +310,7 @@ func clean(text string) string {
 func (w *writer) flush() {
 	if w.out.Len() > 0 {
 		w.text = append(w.text, Piece{Markdown: w.out.String()})
+		w.written += w.out.Len()
 		w.out.Reset()
 	}
 }
@@ -341,6 +370,9 @@ func (w *writer) lines(spans []span, first, rest string) {
 			if i > 0 {
 				end()
 				w.out.WriteString("\n")
+			}
+			if w.full() {
+				return
 			}
 			// Behind a blank line, an indentation of four spaces would make the line code.
 			if len(line) == 0 && blank {

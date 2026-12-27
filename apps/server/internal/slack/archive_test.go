@@ -1,8 +1,11 @@
 package slack
 
 import (
+	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"slices"
@@ -267,6 +270,71 @@ func TestAStorageThatFailsIsNoBrokenArchive(t *testing.T) {
 	}
 	if _, err := Open(from, int64(len(packed)), DefaultLimits); !errors.Is(err, errStorage) || errors.Is(err, ErrNoExport) {
 		t.Errorf("the archive: %v", err)
+	}
+}
+
+// breaking is a storage whose connection breaks off behind so many bytes of an answer.
+type breaking struct {
+	io.ReaderAt
+	at  int64
+	err error
+}
+
+func (c *breaking) ReadAt(p []byte, off int64) (int, error) {
+	if off+int64(len(p)) <= c.at {
+		return c.ReaderAt.ReadAt(p, off)
+	}
+	n, _ := c.ReaderAt.ReadAt(p[:max(c.at-off, 0)], off)
+	return n, c.err
+}
+
+// A connection that breaks off says so with an error that wraps io.EOF. That is not the end of the file, wherever it
+// happens: messages would be missing, and nobody would try again.
+func TestAConnectionThatBreaksOffIsNotTheEndOfAFile(t *testing.T) {
+	entries := make([]string, 40)
+	for i := range entries {
+		entries[i] = fmt.Sprintf(`{"type": "message", "user": "U1", "ts": "17000000%02d.000100", "text": "%x"}`, i, sha256.Sum256([]byte{byte(i)}))
+	}
+	for _, method := range []uint16{zip.Store, zip.Deflate} {
+		var packed bytes.Buffer
+		writer := zip.NewWriter(&packed)
+		for _, one := range [][2]string{{"general/2023-11-14.json", "[" + strings.Join(entries, ",") + "]"}, {"users.json", "[]"}, {"channels.json", "[]"}} {
+			file, err := writer.CreateHeader(&zip.FileHeader{Name: one[0], Method: method})
+			if err == nil {
+				_, err = io.WriteString(file, one[1])
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for name, broken := range map[string]error{
+			"before the answer": fmt.Errorf("read part of object: %w", io.EOF),
+			"in the answer":     fmt.Errorf("read part of object: %w", io.ErrUnexpectedEOF),
+			"refused":           errStorage,
+		} {
+			from := &breaking{ReaderAt: bytes.NewReader(packed.Bytes()), at: math.MaxInt64, err: broken}
+			archive, err := Open(from, int64(packed.Len()), DefaultLimits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			failed := 0
+			for from.at = range int64(packed.Len()) {
+				day, err := archive.Messages(archive.days["general"][0], time.Now())
+				storage := (*storageError)(nil)
+				switch {
+				case errors.As(err, &storage):
+					failed++
+				case err != nil || len(day.Entries) != len(entries) || day.Unreadable != 0:
+					t.Fatalf("%s, method %d, behind %d bytes: %d messages, %d unreadable (%v)", name, method, from.at, len(day.Entries), day.Unreadable, err)
+				}
+			}
+			if failed == 0 {
+				t.Errorf("%s, method %d: the storage never failed", name, method)
+			}
+		}
 	}
 }
 

@@ -37,6 +37,8 @@ func hostile() map[string]string {
 		"reactions":         `"text": "x", "reactions": [{"name": "tada", "users": [` + fill(`"U1",`, 1) + `]}]`,
 		"files":             `"text": "x", "files": [` + fill(`{},`, 2) + `]`,
 		"items":             rich(`{"type": "rich_text_list", "style": "ordered", "indent": 8, "elements": [{"type": "rich_text_section", "elements": [{"type": "text", "text": "` + fill(`a\r`, 1) + `"}]}]}`),
+		"lines in a link":   `"text": "<https://example.com/` + strings.Repeat("x", 500_000) + `|` + strings.Repeat(`a\r`, 90_000) + `>"`,
+		"title with a link": `"text": "x", "attachments": [{"title": "` + strings.Repeat(`a\n`, 90_000) + `", "title_link": "https://example.com/` + strings.Repeat("x", 500_000) + `"}]`,
 		"attachments":       `"text": "x", "attachments": [` + fill(`{"text":"a"},`, 3) + `]`,
 	}
 }

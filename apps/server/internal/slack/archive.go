@@ -104,10 +104,12 @@ func (s *source) ReadAt(p []byte, off int64) (int, error) {
 		s.budget -= int64(len(p))
 	}
 	n, err := s.from.ReadAt(p, off)
-	if err != nil && !errors.Is(err, io.EOF) {
-		s.err = err
+	// Only io.EOF itself is the end of the archive: a connection that broke off wraps it.
+	if err == nil || err == io.EOF { //nolint:errorlint // see above
+		return n, err
 	}
-	return n, err
+	s.err = &storageError{err}
+	return n, s.err
 }
 
 const (
@@ -241,14 +243,24 @@ func rootOf(files []*zip.File) (string, bool) {
 type storageError struct{ err error }
 
 func (e *storageError) Error() string { return "read the archive: " + e.err.Error() }
-func (e *storageError) Unwrap() error { return e.err }
+
+// Is and As look into the error, as they would with Unwrap. But the end of a connection is not the end of a file, for
+// which everything that reads one would take it.
+func (e *storageError) Is(target error) bool {
+	return target != io.EOF && target != io.ErrUnexpectedEOF && errors.Is(e.err, target)
+}
+
+func (e *storageError) As(target any) bool { return errors.As(e.err, target) }
 
 // failed returns what became of a read: the error of the storage if it was that, or else what the archive is.
 func (a *Archive) failed(err, meaning error) error {
-	if a.source.err != nil {
-		failure := a.source.err
+	if failure := a.source.err; failure != nil {
 		a.source.err = nil
-		return &storageError{failure}
+		return failure
+	}
+	// A reader that has failed says so again.
+	if storage := (*storageError)(nil); errors.As(err, &storage) {
+		return storage
 	}
 	if errors.Is(err, meaning) {
 		return err
