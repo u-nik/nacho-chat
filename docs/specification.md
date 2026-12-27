@@ -1869,7 +1869,7 @@ This overturns decision 3. The reason that rejected a sign-in of Nacho's own sti
 
 Consequences: write calls need CSRF protection (origin check and a mandatory header), and the WebSocket handshake checks the origin. The session is stored server-side in PostgreSQL. If a provider that the session follows reports a sign-out or refuses to renew the token, the session ends and the WebSocket connection is closed.
 
-Native clients (#51) are open: Nacho issues tokens only to connected applications, for `/mcp` alone (below), so an app takes a session through the hand-over the desktop client uses (below), or that issue decides that Nacho issues tokens for the API.
+Native clients (#310) are open: Nacho issues tokens only to connected applications, for `/mcp` alone (below), so an app takes a session through the hand-over the desktop client uses (below), or that issue decides that Nacho issues tokens for the API.
 
 **Sign-in of the desktop client** (since v0.67, 3.16; proposed). The desktop client shows the web client in a web view of its own, which is a browser without the person's password manager, passkeys or sign-in. So the app signs in through the system browser and gets a session of its own from it; it remains a session like any other, with the cookie of its web view, and neither a token nor the code that hands the session over reaches a page. The hand-over works like PKCE (RFC 7636): only the app that started a sign-in can use what the browser hands it, and the browser hands it nothing before the person has confirmed.
 
