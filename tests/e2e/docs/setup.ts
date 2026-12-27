@@ -30,6 +30,7 @@ import {
 import { attach } from "../support/files.ts";
 import { addToGroup, createGroup } from "../support/groups.ts";
 import type { Person } from "../support/person.ts";
+import { openStatusForm, saveStatus, statusOffer } from "../support/status.ts";
 import { connect, sendThrough } from "./application.ts";
 import { CONTENT, type Content, type Language, PEOPLE, type PersonKey } from "./content.ts";
 import { sessionFile, writeDemo } from "./state.ts";
@@ -418,6 +419,11 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     await spaceVersion(anna, spaceId),
   );
   await sendThrough(await connect(anna), social, content.assistant.text);
+
+  // Deniz has a status until the end of the day.
+  const status = await openStatusForm(deniz);
+  await statusOffer(status, content.status.deniz).click();
+  await saveStatus(deniz, status, content.status.deniz);
 
   // An emoji of the Space, drawn from Nacho's own picture.
   await openView(anna, "emoji");

@@ -143,6 +143,9 @@ var limitedOperations = map[string]ratelimit.Class{
 	"GetMessageForm":         ratelimit.Messages,
 	"CreateFormSubmission":   ratelimit.Messages,
 	"RunCommand":             ratelimit.Commands,
+	// What /status does, in the same bucket.
+	"PutCustomStatus":    ratelimit.Commands,
+	"DeleteCustomStatus": ratelimit.Commands,
 	// Each of these calls the address of an event subscription from api, as a command calls its system.
 	"CreateEventSubscription":        ratelimit.Commands,
 	"UpdateEventSubscription":        ratelimit.Commands,

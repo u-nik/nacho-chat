@@ -15,6 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
@@ -115,12 +116,18 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		}
 	}
 	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
+	statuses := make(map[uuid.UUID]customstatus.Row, len(rows))
 	for _, row := range rows {
 		avatar := row.AvatarID
 		if !seen[row.ID] {
 			// A guest reads who wrote in their conversation, also somebody who has left it since, but gets no
-			// picture of a member they do not see: its route would answer them 404.
+			// picture of a member they do not see: its route would answer them 404. Nor do they get the status of one.
 			avatar = nil
+		} else {
+			statuses[row.ID] = customstatus.Row{
+				Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
+				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+			}
 		}
 		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar, row.ExternalSpace)
 	}
@@ -173,7 +180,7 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			ConversationId: message.ConversationID,
 			Seq:            message.Seq,
 			ClientId:       message.ClientID,
-			Author:         members[message.AuthorID],
+			Author:         withStatus(members[message.AuthorID], scope.Space.ID, statuses[message.AuthorID]),
 			Kind:           openapi.MessageKind(message.Kind),
 			Body:           message.Body,
 			Mentions:       []openapi.MemberRef{},
@@ -1002,7 +1009,8 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 }
 
 // narrowToEveryoneIn narrows the mentions of a message that goes to everybody in its conversation to what any
-// of them may see: the members of the conversation and no group. It does so whether or not a guest belongs
+// of them may see: the members of the conversation and no group, and so the status its author gave themselves, which a
+// guest does not get of somebody who has left. It does so whether or not a guest belongs
 // to the conversation now: a guest may be let in between this transaction and the publication of its event,
 // and a reaction, which locks only its message, does not wait for that (AGENTS.md). Whoever reads the message
 // anew gets the names they may see (present); the client resolves the rest from the text
@@ -1030,6 +1038,9 @@ func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *opena
 			ids = append(ids, ref.Id)
 		}
 	}
+	if message.Author.CustomStatus != nil {
+		ids = append(ids, message.Author.Id)
+	}
 	if len(ids) == 0 {
 		return nil
 	}
@@ -1047,6 +1058,9 @@ func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *opena
 			}
 		}
 		*refs = kept
+	}
+	if !slices.Contains(inside, message.Author.Id) {
+		message.Author.CustomStatus = nil
 	}
 	return nil
 }

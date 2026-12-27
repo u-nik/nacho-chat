@@ -21,7 +21,7 @@ export function nameQuery(text: string): string {
 }
 
 // What the cache shows of a member wherever it names them.
-export type MemberLook = Pick<Member, "id" | "name" | "displayName" | "avatarUrl" | "spaceAvatar"> &
+export type MemberLook = Pick<Member, "id" | "name" | "displayName" | "avatarUrl" | "spaceAvatar" | "customStatus"> &
   Partial<Pick<Member, "role">>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -32,6 +32,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // carry other IDs.
 function isEntryOf(value: Record<string, unknown>, memberId: string): boolean {
   return value.id === memberId && typeof value.name === "string" && "avatarUrl" in value;
+}
+
+// Whether two statuses (`customStatus`, possibly none) look the same.
+export function sameCustomStatus(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 }
 
 // Whether data from the cache shows the member anywhere: as author, participant, mention, in a list.
@@ -45,7 +50,7 @@ export function showsMember(value: unknown, memberId: string): boolean {
   return isEntryOf(value, memberId) || Object.values(value).some((item) => showsMember(item, memberId));
 }
 
-// Data from the cache with the member's name and picture as they are now, wherever it shows the member. What does not
+// Data from the cache with the member's name, picture and status as they are now, wherever it shows the member. What does not
 // change stays the same object, and so does all of it if nothing changes: nothing renders anew for it.
 export function withMember(value: unknown, member: MemberLook): unknown {
   if (Array.isArray(value)) {
@@ -68,6 +73,10 @@ export function withMember(value: unknown, member: MemberLook): unknown {
     // A `MemberRef` carries the mark of a guest, which goes with the role (docs/specification.md 3.3).
     if ("guest" in value && member.role !== undefined) {
       look.guest = member.role === "guest";
+    }
+    // An answer brings the status as an object of its own each time.
+    if (!sameCustomStatus(value.customStatus, member.customStatus)) {
+      look.customStatus = member.customStatus;
     }
     if (Object.entries(look).some(([field, shown]) => value[field] !== shown)) {
       changed = { ...value, ...look };

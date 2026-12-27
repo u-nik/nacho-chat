@@ -86,6 +86,7 @@ func (a *app) world(t *testing.T) world {
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
 	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
 	into[openapi.Member](t, a.setPicture(t, mia, memberPath(acme, member.Id)+"/avatar", picture), http.StatusOK)
+	into[openapi.Member](t, a.call(t, mia, http.MethodPut, spacePath(acme, "/members/me/status"), object{"text": "Mia is on vacation"}), http.StatusOK)
 	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
 	group := a.group(t, ada, acme, "crew", nil)
 	a.addToGroup(t, ada, acme, group.Id, member.Id)
@@ -165,6 +166,7 @@ func (w world) bodies() map[string]struct {
 		"putSpaceIcon":        {picture: w.picture},
 		"createCustomEmoji":   {picture: w.picture},
 		"putMemberAvatar":     {picture: w.picture},
+		"putCustomStatus":     {body: object{"emoji": "🌴", "text": "planted", "expiresAt": time.Now().Add(time.Hour)}},
 		"createGroup":         {body: object{"handle": "planted", "name": "Planted"}},
 		"updateGroup":         {body: object{"name": "Taken over"}, header: ifMatch(w.group.Etag)},
 
