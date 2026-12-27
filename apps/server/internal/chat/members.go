@@ -58,10 +58,10 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.ConversationMember{
-				Member:   memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace),
-				Role:     openapi.Role(row.Role),
-				JoinedAt: row.JoinedAt,
-				MayPost:  &row.MayPost,
+				Member:      memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace),
+				Role:        openapi.Role(row.Role),
+				JoinedAt:    row.JoinedAt,
+				NamedPoster: &row.MayPost,
 			})
 		}
 		if more {
@@ -133,7 +133,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			}
 		}
 		if existing != nil {
-			result.JoinedAt, result.MayPost = existing.JoinedAt, &existing.MayPost
+			result.JoinedAt, result.NamedPoster = existing.JoinedAt, &existing.MayPost
 			return nil
 		}
 		if err := mayJoinShared(ctx, scope, conversationID, target); err != nil {
@@ -163,7 +163,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		if joined == nil {
 			return errors.New("member is missing from the conversation it was added to")
 		}
-		result.JoinedAt, result.MayPost = joined.JoinedAt, &joined.MayPost
+		result.JoinedAt, result.NamedPoster = joined.JoinedAt, &joined.MayPost
 		if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
 			return err
 		}

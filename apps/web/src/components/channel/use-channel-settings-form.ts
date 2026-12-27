@@ -16,6 +16,7 @@ import {
   channelUpdate,
   descriptionProblem,
   isEditable,
+  storedPosting,
   topicProblem,
   withChannelField,
 } from "@/lib/channels";
@@ -33,7 +34,8 @@ interface ChannelSettingsForm {
   locks: ChannelLocks;
   // Nothing can be changed: the form only shows the channel.
   readOnly: boolean;
-  submit: (event: FormEvent) => void;
+  // `first` is what has to work before anything is saved; without it nothing is.
+  submit: (event: FormEvent, first?: () => Promise<boolean>) => void;
   busy: boolean;
   // `taken`: the server reports the name as taken (`channel_name_taken`).
   nameError: FieldErrorCode | "taken" | null;
@@ -64,10 +66,15 @@ export function useChannelSettingsForm(
   const conversationId = conversation.id;
 
   const mutation = $api.useMutation("patch", "/api/v1/spaces/{spaceId}/conversations/{conversationId}", {
-    onSuccess: (saved) => {
+    onSuccess: (saved, { body }) => {
       adoptConversation(queryClient, spaceId, saved);
-      toast.success(texts.saved, { testId: "toast-channel-saved" });
       closeDialog();
+      if (!storedPosting(body, saved)) {
+        // A pod of the previous release, during an update: it saves only what it knows.
+        toast.error(texts.postingNotSaved, { testId: "toast-channel-posting-not-saved" });
+        return;
+      }
+      toast.success(texts.saved, { testId: "toast-channel-saved" });
     },
     onError: async (error) => {
       // The server's state is fetched and the inputs stay: on a conflict the form lets the person choose, otherwise it
@@ -151,7 +158,7 @@ export function useChannelSettingsForm(
     },
     locks,
     readOnly: !isEditable(locks),
-    submit: async (event) => {
+    submit: async (event, first) => {
       event.preventDefault();
       if (busy || !form.dirty || form.outdated) {
         return;
@@ -162,7 +169,7 @@ export function useChannelSettingsForm(
       }
       const update = channelUpdate(changes);
       setConfirming(true);
-      const go = await confirmed(update);
+      const go = (await confirmed(update)) && (first === undefined || (await first()));
       setConfirming(false);
       if (go) {
         mutation.mutate({

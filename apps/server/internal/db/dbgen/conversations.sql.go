@@ -1024,7 +1024,7 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 }
 
 const listPostingRestrictedAmong = `-- name: ListPostingRestrictedAmong :many
-select c.id, c.replies_restricted, coalesce(cm.may_post, false)::boolean as may_post
+select coalesce(cm.may_post, false)::boolean as may_post
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
@@ -1041,26 +1041,20 @@ type ListPostingRestrictedAmongParams struct {
 	Ids      []uuid.UUID
 }
 
-type ListPostingRestrictedAmongRow struct {
-	ID                uuid.UUID
-	RepliesRestricted bool
-	MayPost           bool
-}
-
-// Which of the given channels only certain people may post in, and whether the member is named there.
-func (q *Queries) ListPostingRestrictedAmong(ctx context.Context, arg ListPostingRestrictedAmongParams) ([]ListPostingRestrictedAmongRow, error) {
+// For each of the given channels in which only certain people may post: whether the member is named there.
+func (q *Queries) ListPostingRestrictedAmong(ctx context.Context, arg ListPostingRestrictedAmongParams) ([]bool, error) {
 	rows, err := q.db.Query(ctx, listPostingRestrictedAmong, arg.MemberID, arg.SpaceID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListPostingRestrictedAmongRow
+	var items []bool
 	for rows.Next() {
-		var i ListPostingRestrictedAmongRow
-		if err := rows.Scan(&i.ID, &i.RepliesRestricted, &i.MayPost); err != nil {
+		var may_post bool
+		if err := rows.Scan(&may_post); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, may_post)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

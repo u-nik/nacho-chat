@@ -60,7 +60,7 @@ export function PostingNotice({ ref, space, conversation, threadRootId }: Postin
         place={{ spaceId: space.id, conversationId, threadRootId }}
         ownMemberId={space.membership.memberId}
       />
-      {/* biome-ignore lint/a11y/useSemanticElements: no fields to group, focus lands here so that the text is read out */}
+      {/* A group without fields: focus lands here, so that the text is read out. */}
       <div
         ref={ref}
         role="group"

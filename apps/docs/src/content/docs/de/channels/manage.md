@@ -46,7 +46,7 @@ Wer dazukommt, sieht den ganzen Verlauf. Um jemanden herauszunehmen, wähle in d
 In einem Channel für Ankündigungen schreiben wenige, und alle lesen. So geht Wichtiges nicht zwischen Antworten unter.
 
 1. Öffne das Menü, wähle **Einstellungen** und schalte **Nur bestimmte Personen dürfen schreiben** ein.
-2. Wähle unter **Wer schreiben darf** **Personen hinzufügen** und markiere Mitglieder des Channels. Auch Gäste und Bots sind möglich.
+2. Wähle unter **Wer schreiben darf** **Personen hinzufügen**, markiere Mitglieder des Channels und bestätige mit **Hinzufügen**. Auch Gäste und Bots sind möglich.
 3. Schalte **Alle dürfen in Threads antworten** aus, wenn Rückfragen woanders hingehören.
 4. Wähle **Speichern**.
 
@@ -59,7 +59,7 @@ Alle anderen lesen, reagieren, folgen Threads und ändern oder löschen, was sie
 ![Ein Channel, in dem statt des Eingabefelds steht, dass nur bestimmte Personen schreiben können](../../../../assets/screenshots/de/channels/posting-line.webp)
 
 - Ein Megafon in der Kopfzeile kennzeichnet einen solchen Channel.
-- Anheften, Links ändern, Anrufe starten und Webhooks oder Workflows einrichten können nur, die auch schreiben dürfen.
+- Anheften, Links ändern, Anrufe oder Workflows starten und Webhooks oder Workflows einrichten können nur, die auch schreiben dürfen.
 - Webhooks und Workflows des Channels schreiben weiter.
 - Warst du gerade am Schreiben, als der Channel umgestellt wurde, ist dein Text noch da: Kopier ihn mit **Text kopieren**.
 - In einem [mit einem anderen Space geteilten](./shared-channels.md) Channel dürfen immer alle schreiben.

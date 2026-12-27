@@ -30,9 +30,9 @@ Ein Bot sieht nur die Unterhaltungen, denen er angehört. In einem Channel zeigt
 
 Eine eigene Anwendung verbinden alle außer Gästen, sobald ein Owner den Space dafür geöffnet hat. Für alle anderen Wege: Owner und Admins. Ist in den [Einstellungen des Space](../space/settings.md) **Mitglieder dürfen Bots verwalten** eingeschaltet, dürfen es auch Mitglieder. Gäste dürfen es nie.
 
-Für Webhooks und Workflows in einem Channel musst du dort außerdem Personen hinzufügen dürfen.
+Für Webhooks und Workflows in einem Channel musst du dort außerdem Personen hinzufügen dürfen und, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), dazugehören.
 
-Zum Benutzen braucht es kein Recht: Alle in einem Channel außer Gästen können seine Workflows starten und die Commands des Space ausführen. Ein Stichwort, eine Reaktion oder ein Beitritt startet einen Workflow auch bei Gästen.
+Zum Benutzen braucht es kein eigenes Recht: Alle, die in einem Channel schreiben dürfen, außer Gästen, können dort seine Workflows starten und die Commands des Space ausführen. Ein Stichwort, eine Reaktion oder ein Beitritt startet einen Workflow auch bei Gästen.
 
 ## Wo du sie findest
 

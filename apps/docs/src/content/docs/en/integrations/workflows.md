@@ -19,7 +19,7 @@ If a channel has workflows to start by hand, its composer shows a lightning butt
 
 ![The form of a leave request with first day, last day, deputy and note](../../../../assets/screenshots/en/integrations/workflow-form.webp)
 
-Guests cannot start workflows by hand; a keyword, a reaction or joining counts for them as well. They can also answer buttons and forms in their channels.
+Guests cannot start workflows by hand; a keyword, a reaction or joining counts for them as well. Where [only certain people may post](../channels/manage.md#let-only-certain-people-post), only they start one by hand. Guests can also answer buttons and forms in their channels.
 
 ## Create a workflow
 
@@ -70,7 +70,7 @@ A workflow runs only when both are done:
 1. Choose **Publish**. If something is missing, the editor marks the place.
 2. Under **Channels**, choose a channel and then **Switch on**. The bot joins the channel.
 
-Repeat the second step for every channel it is to run in, up to 25. You can switch on a workflow only in channels you belong to and may add people to, and where [only certain people may post](../channels/manage.md#let-only-certain-people-post), only as one of them.
+Repeat the second step for every channel it is to run in, up to 25. You can switch on a workflow only in channels you belong to and may add people to, and where only certain people may post, only as one of them. The same goes for publishing or changing a workflow that already runs in such a channel or sends messages there.
 
 :::tip
 Try a new workflow in a private channel with only you in it before you switch it on for everybody.

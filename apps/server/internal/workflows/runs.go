@@ -145,7 +145,7 @@ func showRun(ctx context.Context, scope *tenant.Scope, run storedRun) (openapi.W
 	return shown[0], nil
 }
 
-// Start starts a workflow by hand in a channel it is switched on in, for a person who may write there. clientId
+// Start starts a workflow by hand in a channel it is switched on in, for a person who may post there. clientId
 // names the run: the same one again returns the run of the first call, and started is false. The start refuses at
 // once what it can check; what a step refuses later is in the history. A workflow that begins with a form starts with
 // its answers, checked as sending a form checks them, which become variables of the run; the engine then notes the
@@ -231,6 +231,10 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 		}
 		if !open {
 			return apierror.ConversationArchived()
+		}
+		// What a run writes, the answers of its form included, begins with whoever starts it.
+		if err := chat.CheckPosting(ctx, scope, conversationID); err != nil {
+			return err
 		}
 		if reason := inactiveInChannel(row.State, workflow.botActive, false, s.switchedOff(row.Steps), open, activation.BotInChannel); reason != nil {
 			return apierror.WorkflowInactive(inactiveCode(*reason))

@@ -61,6 +61,10 @@ test("where only certain people may post, only they create a webhook or give one
   assert.deepEqual(webhookRights("member", ALLOWED, reads), { manage: true, reissue: false, create: false });
   const posts = { ...PUBLIC, membership: { lastReadSeq: 0, canPost: true } };
   assert.deepEqual(webhookRights("member", ALLOWED, posts), { manage: true, reissue: true, create: true });
+  // From outside nobody is named: only the role helps.
+  const outside = { ...PUBLIC, membership: null, postingRestricted: true };
+  assert.deepEqual(webhookRights("member", ALLOWED, outside), { manage: true, reissue: false, create: false });
+  assert.deepEqual(webhookRights("admin", {}, outside), { manage: true, reissue: true, create: true });
 });
 
 test("a webhook is revoked for good, and inactive while it posts nothing", () => {

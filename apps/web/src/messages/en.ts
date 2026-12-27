@@ -762,6 +762,7 @@ export const en: Messages = {
       repliesHint: "Otherwise only those who may post reply there.",
       lock: channelLock,
       saved: "Channel saved",
+      postingNotSaved: "Who may post was not saved: the server is being updated. Please try again in a moment.",
       confirmMain: {
         title: (name) => `Make #${name} the main channel?`,
         text: "All members of the space are added, and nobody can leave the channel any more. The previous main channel stays a default channel.",
@@ -3646,6 +3647,8 @@ export const en: Messages = {
       notEditable:
         "It cannot be edited here, because this version does not know everything it holds. If the server was just updated, reload the page.",
       publishInvalid: "Not published: complete what is marked below.",
+      postingRestricted:
+        "This workflow posts in a channel in which only certain people may post, and you are not one of them.",
       publishFailed: "Not published",
       unpublishFailed: "The workflow was not made a draft",
       remove: {

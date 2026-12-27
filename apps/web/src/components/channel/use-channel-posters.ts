@@ -12,8 +12,8 @@ export interface ChannelPosters {
   // Whom the person is choosing to add; null: they are not choosing.
   chosen: readonly Member[] | null;
   choose: (chosen: readonly Member[] | null) => void;
-  // Names everybody chosen, one after another; whoever could not be named stays chosen.
-  add: () => void;
+  // Names everybody chosen, one after another, and says whether that worked; whoever could not be named stays chosen.
+  add: () => Promise<boolean>;
   adding: boolean;
   remove: (memberId: string) => void;
   // While a change is on its way, everything here is disabled.
@@ -39,9 +39,9 @@ export function useChannelPosters(space: Space, conversation: Conversation): Cha
   });
   const busy = adding || removal.isPending;
 
-  const add = async () => {
+  const add = async (): Promise<boolean> => {
     if (busy || chosen === null) {
-      return;
+      return false;
     }
     setAdding(true);
     let left = chosen;
@@ -51,10 +51,12 @@ export function useChannelPosters(space: Space, conversation: Conversation): Cha
         left = left.slice(1);
       }
       setChosen(null);
+      return true;
     } catch (error) {
       // The mutation's toast reports it. Whoever has left the channel in the meantime drops out of the selection:
       // otherwise every new attempt would fail on them.
       setChosen(hasErrorCode(error, "not_found") ? left.slice(1) : left);
+      return false;
     } finally {
       await reload();
       setAdding(false);
@@ -64,7 +66,7 @@ export function useChannelPosters(space: Space, conversation: Conversation): Cha
   return {
     chosen,
     choose: setChosen,
-    add: () => void add(),
+    add,
     adding,
     remove: (memberId) => {
       if (!busy) {

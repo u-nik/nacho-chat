@@ -83,7 +83,7 @@ info:
     the uniform format: `not_found` alike for an unknown, expired or used-up address, a wrong secret
     and one whose command, bot or member is gone; `invalid_request` for a body that is no such object or is larger
     than 64 KiB, with `fields` for `text` and `responseType`; and the errors of sending a message as that member
-    (`forbidden`, `conversation_archived`).
+    (`forbidden`, `posting_restricted`, `conversation_archived`).
 
     A bot is told what happens in the conversations it belongs to through event subscriptions (tag
     `subscriptions`): each call is a `POST` to the address of the subscription with a JSON body as `EventCall`,
@@ -4985,8 +4985,8 @@ paths:
       tags: [workflows]
       summary: Start a workflow by hand
       description: |
-        For every person who may write in the channel (`forbidden` in a public channel one has not joined, and
-        for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
+        For every person who may post in the channel (`posting_restricted` where only others may, `forbidden` in a
+        public channel one has not joined, and for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
         trigger `manual`. `clientId` names the run: the
         same one again returns the run of the first call (200) and starts nothing. The start refuses at once what
         it can check: a workflow that is not switched on in this channel or cannot be started by hand
@@ -5012,6 +5012,7 @@ paths:
         - forbidden
         - invalid_request
         - conversation_archived
+        - posting_restricted
         - workflow_draft
         - workflow_failing
         - workflow_bot_gone
@@ -5251,13 +5252,15 @@ paths:
         (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
         (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
         notified if the message is unread for them; whoever it no longer names loses the notification that
-        only the mention gave them.
+        only the mention gave them. A bot also edits only where it may post (`posting_restricted`); a person keeps
+        editing what they wrote before.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - rate_limited
@@ -9847,10 +9850,10 @@ components:
             - $ref: "#/components/schemas/NotificationLevel"
           nullable: true
           description: Empty as long as the default of the conversation applies.
-        mayPost:
+        namedPoster:
           type: boolean
           description: |
-            Whether the account is named among those who may post in the channel while only certain people may. Missing in a
+            Whether the channel names the account among those who may post while only certain people may. Missing in a
             file of a server that did not know it yet.
     ExportedOwnReaction:
       type: object
@@ -10249,11 +10252,11 @@ components:
         repliesRestricted:
           type: boolean
           description: Nobody else may reply in threads either, while only certain people may post.
-        posterIds:
+        namedPosterIds:
           type: array
           description: |
-            The members named among those who may post while only certain people may, whether or not that applies now;
-            owners and admins may post without it.
+            The members the channel names among those who may post while only certain people may, whether or not that
+            applies now. Owners and admins may post without being named.
           items:
             type: string
             format: uuid
@@ -12354,7 +12357,7 @@ components:
         startable:
           type: boolean
           description: |
-            Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
+            Whether whoever may post in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
             its bot is in the channel, the channel is not archived, it has no web request step where the
             installation switched outbound integrations off, and this version of the server knows all of it.
         form:
@@ -13579,11 +13582,12 @@ components:
         joinedAt:
           type: string
           format: date-time
-        mayPost:
+        namedPoster:
           type: boolean
           description: |
-            Whether the member is named among those who may post while only certain people may (`putChannelPoster`). Owners
-            and admins may post without it. Missing in the answers of a pod of an earlier release.
+            Whether the channel names the member among those who may post while only certain people may
+            (`putChannelPoster`). Not whether they may post: owners and admins may without being named. Missing in the
+            answers of a pod of an earlier release.
     ConversationMemberList:
       type: object
       required: [items, nextCursor]
@@ -14341,7 +14345,7 @@ components:
         createdBy:
           type: string
           format: uuid
-          description: The member who added the link; every member of the conversation may change it.
+          description: The member who added the link; everybody who may post in the conversation may change it.
         createdAt:
           type: string
           format: date-time

@@ -3,7 +3,7 @@ title: Anrufe
 description: Wie du in einem Channel oder einer Direktnachricht sprichst, die Kamera nutzt und den Bildschirm teilst, und was du tust, wenn Ton oder Bild fehlen.
 ---
 
-In jeder Unterhaltung ist ein Anruf möglich: mit Ton, Kamera und geteiltem Bildschirm, direkt im Browser. Alle, die zur Unterhaltung gehören, können ihn starten und beitreten, auch Gäste. Aufgezeichnet wird nichts.
+In jeder Unterhaltung ist ein Anruf möglich: mit Ton, Kamera und geteiltem Bildschirm, direkt im Browser. Alle, die zur Unterhaltung gehören, können ihn starten und beitreten, auch Gäste; wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), starten ihn nur diese. Aufgezeichnet wird nichts.
 
 ![Ein laufender Anruf über dem Verlauf mit drei Personen und den Knöpfen für Mikrofon, Kamera, Bildschirm und Verlassen](../../../../assets/screenshots/de/messages/call.webp)
 

@@ -46,7 +46,7 @@ The people added see the full history. To take somebody out, choose **Remove** i
 In a channel for announcements a few people post and everybody reads. That way nothing important gets lost between replies.
 
 1. Open the menu, choose **Settings** and switch on **Only certain people may post**.
-2. Under **Who may post**, choose **Add people** and select members of the channel. Guests and bots are possible too.
+2. Under **Who may post**, choose **Add people**, select members of the channel and confirm with **Add**. Guests and bots are possible too.
 3. Switch off **Everybody may reply in threads** if questions belong somewhere else.
 4. Choose **Save**.
 
@@ -59,7 +59,7 @@ Everybody else reads, reacts, follows threads and changes or deletes what they w
 ![A channel with the line that only certain people can post, instead of the composer](../../../../assets/screenshots/en/channels/posting-line.webp)
 
 - A megaphone in the header marks such a channel.
-- Pins and links are changed, calls started and webhooks and workflows set up only by those who may post.
+- Pins and links are changed, calls and workflows started and webhooks and workflows set up only by those who may post.
 - Webhooks and workflows of the channel go on posting.
 - If you were writing when the channel was changed, your text is still there: copy it with **Copy text**.
 - A channel [shared with another space](./shared-channels.md) stays open for everybody.

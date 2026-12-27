@@ -18,6 +18,7 @@ import {
   isEditable,
   leaveWarning,
   normalizeChannelName,
+  storedPosting,
   topicProblem,
   withChannelField,
 } from "../../src/lib/channels.ts";
@@ -728,6 +729,18 @@ test("who may post is sent like every other property, and replies only matter wh
   assert.deepEqual(carried(ALL, CHANNEL, { repliesRestricted: true }), channelDraft(CHANNEL));
   // Also for the main channel and a default channel.
   assert.equal(locks(ALL, { ...CHANNEL, isDefault: true, isMain: true }).postingRestricted, null);
+});
+
+test("an answer that does not carry who may post as asked comes from a server that does not know it yet", () => {
+  assert.equal(storedPosting({ postingRestricted: true }, { postingRestricted: true, repliesRestricted: false }), true);
+  assert.equal(
+    storedPosting({ repliesRestricted: true }, { postingRestricted: true, repliesRestricted: false }),
+    false,
+  );
+  assert.equal(storedPosting({ postingRestricted: true }, {}), false);
+  assert.equal(storedPosting({ postingRestricted: false }, {}), false);
+  // What the person did not change is not looked at.
+  assert.equal(storedPosting({ topic: "News" }, {}), true);
 });
 
 test("whoever restricts a channel names who may post in it, from inside and not in an archived or shared one", () => {

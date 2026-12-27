@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { memberLabel } from "@/lib/members";
 import { toggleSelected } from "@/lib/participants";
+import { canManageChannels } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { useMessages } from "@/messages";
 import type { Conversation, Member, Space } from "@/types";
@@ -35,7 +36,7 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
   const known = new Set(entries.map((entry) => entry.member.id));
   // Whoever is on a page that is not loaded can be named again: it changes nothing.
   const lockOf = (member: Member) =>
-    member.role === "owner" || member.role === "admin" || known.has(member.id) ? texts.adding.already : null;
+    canManageChannels(member.role) || known.has(member.id) ? texts.adding.already : null;
 
   return (
     <section
@@ -65,7 +66,7 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
             data-testid="channel-poster-list"
             data-complete={!query.hasNextPage}
           >
-            {entries.map(({ member, role, mayPost }) => {
+            {entries.map(({ member, role, namedPoster }) => {
               const name = memberLabel(member, messages.members.deletedAccount);
               return (
                 <li
@@ -74,7 +75,7 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
                   data-testid="channel-poster-row"
                   data-member-id={member.id}
                   data-name={name}
-                  data-named={mayPost === true}
+                  data-named={namedPoster === true}
                 >
                   <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="sm" />
                   <p className="flex min-w-32 flex-1 items-center gap-2 text-label">
@@ -89,7 +90,7 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
                     </Badge>
                   )}
                   <RoleBadge role={role} />
-                  {editable && mayPost === true && (
+                  {editable && namedPoster === true && (
                     <Button
                       variant="dangerGhost"
                       size="icon"
@@ -163,7 +164,7 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
             <Button
               disabled={posters.busy || chosen.length === 0}
               aria-busy={posters.adding}
-              onClick={posters.add}
+              onClick={() => void posters.add()}
               data-testid="channel-posters-submit"
             >
               {posters.adding ? texts.adding.submitting : texts.adding.submit(chosen.length)}

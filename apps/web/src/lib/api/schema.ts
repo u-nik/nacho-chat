@@ -2959,8 +2959,8 @@ export interface paths {
         put?: never;
         /**
          * Start a workflow by hand
-         * @description For every person who may write in the channel (`forbidden` in a public channel one has not joined, and
-         *     for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
+         * @description For every person who may post in the channel (`posting_restricted` where only others may, `forbidden` in a
+         *     public channel one has not joined, and for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
          *     trigger `manual`. `clientId` names the run: the
          *     same one again returns the run of the first call (200) and starts nothing. The start refuses at once what
          *     it can check: a workflow that is not switched on in this channel or cannot be started by hand
@@ -3125,7 +3125,8 @@ export interface paths {
          *     (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
          *     (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
          *     notified if the message is unread for them; whoever it no longer names loses the notification that
-         *     only the mention gave them.
+         *     only the mention gave them. A bot also edits only where it may post (`posting_restricted`); a person keeps
+         *     editing what they wrote before.
          */
         patch: operations["updateMessage"];
         trace?: never;
@@ -5752,10 +5753,10 @@ export interface components {
             /** @description Empty as long as the default of the conversation applies. */
             notificationLevel: components["schemas"]["NotificationLevel"] | null;
             /**
-             * @description Whether the account is named among those who may post in the channel while only certain people may. Missing in a
+             * @description Whether the channel names the account among those who may post while only certain people may. Missing in a
              *     file of a server that did not know it yet.
              */
-            mayPost?: boolean;
+            namedPoster?: boolean;
         };
         ExportedOwnReaction: {
             /** Format: uuid */
@@ -6006,10 +6007,10 @@ export interface components {
             /** @description Nobody else may reply in threads either, while only certain people may post. */
             repliesRestricted?: boolean;
             /**
-             * @description The members named among those who may post while only certain people may, whether or not that applies now;
-             *     owners and admins may post without it.
+             * @description The members the channel names among those who may post while only certain people may, whether or not that
+             *     applies now. Owners and admins may post without being named.
              */
-            posterIds?: string[];
+            namedPosterIds?: string[];
             memberIds: string[];
             /** @description The pinned messages and replies of the conversation, the newest pin first. */
             pins: components["schemas"]["ExportedPin"][];
@@ -7428,7 +7429,7 @@ export interface components {
             description: string;
             trigger: components["schemas"]["WorkflowTrigger"];
             /**
-             * @description Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
+             * @description Whether whoever may post in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
              *     its bot is in the channel, the channel is not archived, it has no web request step where the
              *     installation switched outbound integrations off, and this version of the server knows all of it.
              */
@@ -8211,10 +8212,11 @@ export interface components {
             /** Format: date-time */
             joinedAt: string;
             /**
-             * @description Whether the member is named among those who may post while only certain people may (`putChannelPoster`). Owners
-             *     and admins may post without it. Missing in the answers of a pod of an earlier release.
+             * @description Whether the channel names the member among those who may post while only certain people may
+             *     (`putChannelPoster`). Not whether they may post: owners and admins may without being named. Missing in the
+             *     answers of a pod of an earlier release.
              */
-            mayPost?: boolean;
+            namedPoster?: boolean;
         };
         ConversationMemberList: {
             items: components["schemas"]["ConversationMember"][];
@@ -8705,7 +8707,7 @@ export interface components {
             emoji: string | null;
             /**
              * Format: uuid
-             * @description The member who added the link; every member of the conversation may change it.
+             * @description The member who added the link; everybody who may post in the conversation may change it.
              */
             createdBy: string;
             /** Format: date-time */

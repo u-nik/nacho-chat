@@ -1,7 +1,7 @@
 import type { Schema } from "../types/schema.ts";
 import { botNameProblem } from "./bots.ts";
 import { canAddToChannel, canManageBots } from "./permissions.ts";
-import { canPost } from "./posting.ts";
+import { canPostAs } from "./posting.ts";
 import { trimSpace } from "./text.ts";
 
 // Incoming webhooks (specification 3.23). The checks mirror the server's and are never stricter.
@@ -21,11 +21,11 @@ export interface WebhookRights {
 export function webhookRights(
   role: Role,
   settings: { membersMayManageBots?: boolean },
-  channel: Pick<Schema<"Conversation">, "kind" | "membership" | "archivedAt">,
+  channel: Pick<Schema<"Conversation">, "kind" | "membership" | "archivedAt" | "postingRestricted">,
 ): WebhookRights {
   const isChannel = channel.kind === "public" || channel.kind === "private";
   const manage = isChannel && canManageBots(role, settings);
-  const reissue = manage && canPost(channel);
+  const reissue = manage && canPostAs(role, channel);
   return {
     manage,
     reissue,

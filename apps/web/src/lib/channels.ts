@@ -126,6 +126,17 @@ export function channelUpdate(changes: Partial<ChannelDraft>): Schema<"Conversat
   return update;
 }
 
+// Whether the answer carries who may post as the request asked: a pod of the previous release ignores what it does not
+// know and saves the rest.
+export function storedPosting(
+  update: Pick<Schema<"ConversationUpdate">, "postingRestricted" | "repliesRestricted">,
+  saved: Pick<Conversation, "postingRestricted" | "repliesRestricted">,
+): boolean {
+  return (["postingRestricted", "repliesRestricted"] as const).every(
+    (field) => update[field] === undefined || update[field] === saved[field],
+  );
+}
+
 export interface ChannelRights {
   // Name and "private".
   rename: boolean;

@@ -62,7 +62,7 @@ Owner und Admins haben diese Rechte in öffentlichen Channels und in den private
 | Anrufe starten und ihnen beitreten | ja | ja | ja | ja |
 | Die eingebauten Commands verwenden | ja | ja | ja | ja |
 
-In einem Channel, in dem [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), müssen Mitglieder und Gäste auf seiner Liste stehen, um dort Nachrichten zu schreiben, dorthin weiterzuleiten oder zu planen, einen Anruf zu starten, etwas anzuheften oder Links zu ändern. Lesen, reagieren, einem Anruf beitreten und eigene Nachrichten ändern können sie weiterhin, und in Threads antworten, solange der Channel nicht auch das einschränkt.
+In einem Channel, in dem [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), müssen Mitglieder und Gäste auf seiner Liste stehen, um dort Nachrichten zu schreiben, dorthin weiterzuleiten oder zu planen, einen Anruf oder einen Workflow zu starten, etwas anzuheften oder Links zu ändern. Lesen, reagieren, einem Anruf beitreten und eigene Nachrichten ändern können sie weiterhin, und in Threads antworten, solange der Channel nicht auch das einschränkt.
 
 ## Gruppen, Emoji und Integrationen
 

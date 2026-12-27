@@ -35,7 +35,7 @@ func (a *app) restrict(t *testing.T, who *person, space openapi.Space, channel u
 func (a *app) name(t *testing.T, who *person, space openapi.Space, channel, member uuid.UUID) {
 	t.Helper()
 	named := into[openapi.ConversationMember](t, a.call(t, who, http.MethodPut, posterPath(space, channel, member), nil), http.StatusOK)
-	if named.Member.Id != member || named.MayPost == nil || !*named.MayPost {
+	if named.Member.Id != member || named.NamedPoster == nil || !*named.NamedPoster {
 		t.Fatalf("named: %+v", named)
 	}
 }
@@ -410,11 +410,18 @@ func TestAWebhookPostsInARestrictedChannelAndOnlyWhoeverMayPostSetsOneUp(t *test
 	if got := a.last(t, mia, acme, general.Id); got.Body != "deployed" {
 		t.Errorf("the last message: %q", got.Body)
 	}
-	// Its bot is not named: with a token of its own it posts nothing.
-	if got := a.botSays(t, a.token(t, ada, acme, bot.Id, allScopes...).Secret, acme, general.Id, "by token"); !got.failed(t, http.StatusForbidden, "posting_restricted") {
-		t.Errorf("the bot of the webhook by its token: status %d, body %q", got.status, got.body)
+	// Its bot is not named: whoever holds a token of it posts nothing, nor puts words into what the webhook posted.
+	secret := a.token(t, mia, acme, bot.Id, allScopes...).Secret
+	posted := a.last(t, ada, acme, general.Id)
+	edit := func(message openapi.Message) answer {
+		return a.asBot(t, secret, http.MethodPatch, messagePath(acme, general.Id, message.Id), object{"body": "by token"})
 	}
 	unchanged := a.fingerprint(t)
+	for name, got := range map[string]answer{"posts": a.botSays(t, secret, acme, general.Id, "by token"), "edits": edit(posted)} {
+		if !got.failed(t, http.StatusForbidden, "posting_restricted") {
+			t.Errorf("the bot of the webhook %s by its token: status %d, body %q", name, got.status, got.body)
+		}
+	}
 	for name, got := range map[string]answer{
 		"create":  a.call(t, mia, http.MethodPost, conversationPath(acme, general.Id, "/webhooks"), object{"bot": object{"name": "Planted"}}),
 		"reissue": a.call(t, mia, http.MethodPost, webhookPath(acme, general.Id, before.Webhook.Id, "/addresses"), nil),
@@ -430,6 +437,19 @@ func TestAWebhookPostsInARestrictedChannelAndOnlyWhoeverMayPostSetsOneUp(t *test
 	a.postHook(t, created.Url, "by somebody named")
 	reissued := into[openapi.CreatedIncomingWebhook](t, a.call(t, nora, http.MethodPost, webhookPath(acme, general.Id, before.Webhook.Id, "/addresses"), nil), http.StatusOK)
 	a.postHook(t, reissued.Url, "with a new address")
+	// Named, the bot edits again; so it does without its name what it wrote in a thread that is open to everybody.
+	a.name(t, ada, acme, general.Id, bot.Id)
+	into[openapi.Message](t, edit(posted), http.StatusOK)
+	reply := into[openapi.Message](t, a.asBot(t, secret, http.MethodPost, messagePath(acme, general.Id, posted.Id)+"/replies",
+		object{"clientId": uuid.NewString(), "body": "details"}), http.StatusCreated)
+	if got := a.call(t, ada, http.MethodDelete, posterPath(acme, general.Id, bot.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("take the name back: status %d, body %q", got.status, got.body)
+	}
+	if got := edit(reply); !got.failed(t, http.StatusForbidden, "posting_restricted") {
+		t.Errorf("the bot edits its reply in a closed thread: status %d, body %q", got.status, got.body)
+	}
+	a.restrict(t, ada, acme, general.Id, true, false)
+	into[openapi.Message](t, edit(reply), http.StatusOK)
 	// Whoever manages bots still switches one off.
 	if got := a.call(t, mia, http.MethodPut, webhookPath(acme, general.Id, created.Webhook.Id, "/revocation"), nil); got.status != http.StatusOK {
 		t.Errorf("revoke by a member: status %d, body %q", got.status, got.body)
@@ -456,8 +476,8 @@ func TestAWorkflowPostsInARestrictedChannelOnceSomebodyWhoMayPostLetsIt(t *testi
 	a.restrict(t, ada, acme, news.Id, true, true)
 	a.name(t, ada, acme, news.Id, named.Id)
 
-	// Switched on before the channel was restricted, it goes on, and every member starts it.
-	if run := a.ended(t, ada, acme, a.start(t, mia, acme, news.Id, before.Id)); run.State != "succeeded" {
+	// Switched on before the channel was restricted, it goes on; only whoever may post there starts it by hand.
+	if run := a.ended(t, ada, acme, a.start(t, nora, acme, news.Id, before.Id)); run.State != "succeeded" {
 		t.Errorf("a run in the channel: %+v", run)
 	}
 	if got := a.last(t, mia, acme, news.Id); got.Body != "Hello from Standup" {
@@ -469,6 +489,7 @@ func TestAWorkflowPostsInARestrictedChannelOnceSomebodyWhoMayPostLetsIt(t *testi
 	other := a.workflow(t, mia, acme, "Other", nil)
 	unchanged := a.fingerprint(t)
 	for name, got := range map[string]answer{
+		"start one":                   a.startRun(t, mia, acme, news.Id, before.Id),
 		"switch another one on":       a.call(t, mia, http.MethodPut, workflowPath(acme, other.Id, "/channels/", news.Id.String()), nil),
 		"publish one that aims there": a.call(t, mia, http.MethodPut, workflowPath(acme, draft.Id, "/publication"), nil),
 		"change what it says": a.call(t, mia, http.MethodPut, workflowPath(acme, before.Id),
@@ -536,7 +557,7 @@ func TestTheRoutesOfWhoMayPost(t *testing.T) {
 		var found []string
 		for _, one := range list.Items {
 			name := one.Member.Name
-			if *one.MayPost {
+			if *one.NamedPoster {
 				name += "*"
 			}
 			found = append(found, name)

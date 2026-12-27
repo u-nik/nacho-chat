@@ -1127,6 +1127,12 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
+		// Whoever holds a bot's token would otherwise put their own words into what its webhook or a workflow posted.
+		if scope.Member.Bot {
+			if err := checkPosting(ctx, scope, conversation, message.ThreadRootID != nil && message.ConversationSeq == nil); err != nil {
+				return err
+			}
+		}
 		if text == "" {
 			files, err := scope.Queries.CountAttachments(ctx, dbgen.CountAttachmentsParams{SpaceID: spaceID, MessageID: &messageID})
 			if err != nil {

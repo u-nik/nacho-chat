@@ -3,7 +3,7 @@ title: Calls
 description: How to talk, use the camera and share the screen in a channel or a direct message, and what to do when sound or picture is missing.
 ---
 
-Every conversation can hold a call: with sound, camera and shared screen, directly in the browser. Everybody who belongs to the conversation can start and join it, guests included. Nothing is recorded.
+Every conversation can hold a call: with sound, camera and shared screen, directly in the browser. Everybody who belongs to the conversation can start and join it, guests included; where [only certain people may post](../channels/manage.md#let-only-certain-people-post), only they start one. Nothing is recorded.
 
 ![A running call above the history with three people and the buttons for microphone, camera, screen and leaving](../../../../assets/screenshots/en/messages/call.webp)
 

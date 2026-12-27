@@ -16,14 +16,15 @@ interface ComposerAreaProps {
 }
 
 // What stands below a history or a thread: the composer or, in its place, why there is none. Who may post can change
-// while somebody writes (3.5): whichever goes away with focus inside it hands focus on to what stands there next. The
-// keys keep the two apart: in one element they would share, the field is gone before that element is asked for focus.
+// while somebody writes (3.5), and the channel can be archived: whichever goes away with focus inside it hands focus on
+// to what stands there next. The keys keep the two apart: in one element they would share, the field is gone before that
+// element is asked for focus.
 export function ComposerArea({ space, conversation, threadRootId = null, onEditLast }: ComposerAreaProps) {
   const archived = conversation.archivedAt !== null;
   const writable = hasComposer(conversation, threadRootId !== null);
   const area = useRef<HTMLDivElement>(null);
   const notice = useRef<HTMLDivElement>(null);
-  const composerRef = useFocusHandover(writable, notice);
+  const composerRef = useFocusHandover(writable, archived ? area : notice);
   const noticeRef = useFocusHandover(archived || !writable, area);
   return (
     <div ref={area} tabIndex={-1} className="flex shrink-0 flex-col" data-testid="composer-area">

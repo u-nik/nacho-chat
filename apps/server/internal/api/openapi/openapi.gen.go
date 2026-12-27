@@ -3193,7 +3193,7 @@ type ChannelWorkflow struct {
 	// SendsMessageText Whether a web request step sends the text of a message (`trigger.message.text`) out.
 	SendsMessageText bool `json:"sendsMessageText"`
 
-	// Startable Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
+	// Startable Whether whoever may post in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
 	// its bot is in the channel, the channel is not archived, it has no web request step where the
 	// installation switched outbound integrations off, and this version of the server knows all of it.
 	Startable bool `json:"startable"`
@@ -3492,7 +3492,7 @@ type ConversationKind string
 type ConversationLink struct {
 	CreatedAt time.Time `json:"createdAt"`
 
-	// CreatedBy The member who added the link; every member of the conversation may change it.
+	// CreatedBy The member who added the link; everybody who may post in the conversation may change it.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
 
 	// Emoji The emoji before the title; `null` without one.
@@ -3561,12 +3561,13 @@ type ConversationList struct {
 type ConversationMember struct {
 	JoinedAt time.Time `json:"joinedAt"`
 
-	// MayPost Whether the member is named among those who may post while only certain people may (`putChannelPoster`). Owners
-	// and admins may post without it. Missing in the answers of a pod of an earlier release.
-	MayPost *bool `json:"mayPost,omitempty"`
-
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
+
+	// NamedPoster Whether the channel names the member among those who may post while only certain people may
+	// (`putChannelPoster`). Not whether they may post: owners and admins may without being named. Missing in the
+	// answers of a pod of an earlier release.
+	NamedPoster *bool `json:"namedPoster,omitempty"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
 	// guest becomes a member and back, and nothing else.
@@ -4369,12 +4370,12 @@ type ExportedConversation struct {
 	// Name Empty for direct messages.
 	Name *string `json:"name"`
 
+	// NamedPosterIds The members the channel names among those who may post while only certain people may, whether or not that
+	// applies now. Owners and admins may post without being named.
+	NamedPosterIds *[]openapi_types.UUID `json:"namedPosterIds,omitempty"`
+
 	// Pins The pinned messages and replies of the conversation, the newest pin first.
 	Pins []ExportedPin `json:"pins"`
-
-	// PosterIds The members named among those who may post while only certain people may, whether or not that applies now;
-	// owners and admins may post without it.
-	PosterIds *[]openapi_types.UUID `json:"posterIds,omitempty"`
 
 	// PostingRestricted Only certain people may post in the channel. Missing in a file of a server that did not know it yet, as the two
 	// fields below.
@@ -4395,12 +4396,12 @@ type ExportedConversationMembership struct {
 	Kind        ConversationKind `json:"kind"`
 	LastReadSeq int64            `json:"lastReadSeq"`
 
-	// MayPost Whether the account is named among those who may post in the channel while only certain people may. Missing in a
-	// file of a server that did not know it yet.
-	MayPost *bool `json:"mayPost,omitempty"`
-
 	// Name Empty for direct messages.
 	Name *string `json:"name"`
+
+	// NamedPoster Whether the channel names the account among those who may post while only certain people may. Missing in a
+	// file of a server that did not know it yet.
+	NamedPoster *bool `json:"namedPoster,omitempty"`
 
 	// NotificationLevel Empty as long as the default of the conversation applies.
 	NotificationLevel *NotificationLevel `json:"notificationLevel"`

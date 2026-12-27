@@ -239,8 +239,8 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	joined := []string{}
 	for _, conversation := range own.Conversations {
-		if named := conversation.Id == general.Id; conversation.MayPost == nil || *conversation.MayPost != named {
-			t.Errorf("%v says %v about being named among those who may post, want %t", conversation.Kind, conversation.MayPost, named)
+		if named := conversation.Id == general.Id; conversation.NamedPoster == nil || *conversation.NamedPoster != named {
+			t.Errorf("%v says %v about being named among those who may post, want %t", conversation.Kind, conversation.NamedPoster, named)
 		}
 		if conversation.Kind == openapi.Dm {
 			joined = append(joined, "her own")
@@ -474,11 +474,11 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	if _, ok := kinds[general.Id]; !ok || len(kinds) != 3 {
 		t.Errorf("conversations %+v, want the main channel, the direct conversation with Ada and Ada's own", export.Conversations)
 	}
-	if got := kinds[general.Id]; !*got.PostingRestricted || *got.RepliesRestricted || !slices.Equal(*got.PosterIds, []uuid.UUID{cyMember.Id}) {
-		t.Errorf("who may post in the main channel: %t, %t, %v", *got.PostingRestricted, *got.RepliesRestricted, *got.PosterIds)
+	if got := kinds[general.Id]; !*got.PostingRestricted || *got.RepliesRestricted || !slices.Equal(*got.NamedPosterIds, []uuid.UUID{cyMember.Id}) {
+		t.Errorf("who may post in the main channel: %t, %t, %v", *got.PostingRestricted, *got.RepliesRestricted, *got.NamedPosterIds)
 	}
-	if got := kinds[direct.Id]; *got.PostingRestricted || *got.RepliesRestricted || len(*got.PosterIds) != 0 {
-		t.Errorf("who may post in the direct conversation: %t, %t, %v", *got.PostingRestricted, *got.RepliesRestricted, *got.PosterIds)
+	if got := kinds[direct.Id]; *got.PostingRestricted || *got.RepliesRestricted || len(*got.NamedPosterIds) != 0 {
+		t.Errorf("who may post in the direct conversation: %t, %t, %v", *got.PostingRestricted, *got.RepliesRestricted, *got.NamedPosterIds)
 	}
 	if got := kinds[direct.Id].MemberIds; len(got) != 2 || !slices.Contains(got, bobMember.Id) {
 		t.Errorf("members of the direct conversation %v", got)

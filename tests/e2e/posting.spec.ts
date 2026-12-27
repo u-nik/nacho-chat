@@ -176,3 +176,31 @@ test("whoever is writing when a channel becomes one for announcements keeps the 
   await mainInput(bensPage).press("Enter");
   await expect(bodyAt(bensPage, 1)).toHaveText("Noch nicht fertig");
 });
+
+test("Save names whoever is ticked but not added yet, and focus stays with the names", async ({ page, newSession }) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const channel = await createChannel(page, space, `neues-${unique()}`);
+  await openConversation(page, channel.name);
+  await openChannelSettings(page);
+  await page.getByTestId("channel-setting-postingRestricted").click();
+  await page.getByTestId("channel-posters-add").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("member-search")).toBeFocused();
+  await expect(memberOption(page, ben)).toHaveCount(0);
+
+  // Whoever joins meanwhile is offered as well.
+  await joinChannel(bensPage, space, channel);
+  await memberOption(page, ben).click();
+  await saveChannelSettings(page);
+  await openConversation(bensPage, channel.name);
+  await expect(mainInput(bensPage)).toBeVisible();
+  await expect(bensPage.getByTestId("conversation-restricted")).toBeVisible();
+
+  await openChannelSettings(page);
+  await expect(posterRow(page, ben)).toHaveAttribute("data-named", "true");
+  await posterRow(page, ben).getByTestId("channel-poster-remove").focus();
+  await page.keyboard.press("Enter");
+  await expect(posterRow(page, ben)).toHaveCount(0);
+  await expect(page.getByTestId("channel-posters-add")).toBeFocused();
+  await expect(notice(bensPage)).toBeVisible();
+});

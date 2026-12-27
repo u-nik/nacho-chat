@@ -173,8 +173,8 @@ where space_id = @space_id
   and may_post <> @may_post;
 
 -- name: ListPostingRestrictedAmong :many
--- Which of the given channels only certain people may post in, and whether the member is named there.
-select c.id, c.replies_restricted, coalesce(cm.may_post, false)::boolean as may_post
+-- For each of the given channels in which only certain people may post: whether the member is named there.
+select coalesce(cm.may_post, false)::boolean as may_post
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id

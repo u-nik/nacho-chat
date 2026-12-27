@@ -19,7 +19,7 @@ Hat ein Channel Workflows, die man von Hand startet, zeigt sein Eingabefeld eine
 
 ![Das Formular eines Urlaubsantrags mit erstem Tag, letztem Tag, Vertretung und Notiz](../../../../assets/screenshots/de/integrations/workflow-form.webp)
 
-Gäste können keine Workflows von Hand starten; Stichwort, Reaktion und Beitritt zählen aber auch bei ihnen. Außerdem können sie in ihren Channels Buttons und Formulare beantworten.
+Gäste können keine Workflows von Hand starten; Stichwort, Reaktion und Beitritt zählen aber auch bei ihnen. Wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), starten nur diese einen von Hand. Gäste können in ihren Channels außerdem Buttons und Formulare beantworten.
 
 ## Einen Workflow anlegen
 
@@ -70,7 +70,7 @@ Ein Workflow läuft erst, wenn beides erledigt ist:
 1. Wähle **Veröffentlichen**. Fehlt etwas, markiert der Editor die Stelle.
 2. Wähle unter **Channels** einen Channel und dann **Einschalten**. Der Bot kommt in den Channel.
 
-Wiederhole den zweiten Schritt für jeden Channel, in dem er laufen soll, bis zu 25. Einschalten kannst du ihn nur in Channels, denen du angehörst und zu denen du Personen hinzufügen darfst; wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), musst du dazugehören.
+Wiederhole den zweiten Schritt für jeden Channel, in dem er laufen soll, bis zu 25. Einschalten kannst du ihn nur in Channels, denen du angehörst und zu denen du Personen hinzufügen darfst; wo nur bestimmte Personen schreiben dürfen, musst du dazugehören. Das gilt auch, wenn du einen Workflow veröffentlichst oder änderst, der schon in einem solchen Channel läuft oder dorthin schreibt.
 
 :::tip
 Probiere einen neuen Workflow in einem privaten Channel aus, in dem nur du bist, bevor du ihn für alle einschaltest.

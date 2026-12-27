@@ -95,4 +95,7 @@ export const memberKeys = {
   // members.
   outside: (spaceId: string, conversationId: string) =>
     ["get", MEMBERS_PATH, { params: { path: { spaceId }, query: { outside: conversationId } } }] as const,
+  // Those that offer who belongs to it; the same holds for them.
+  inside: (spaceId: string, conversationId: string) =>
+    ["get", MEMBERS_PATH, { params: { path: { spaceId }, query: { inside: conversationId } } }] as const,
 };

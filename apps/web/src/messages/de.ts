@@ -819,6 +819,8 @@ export const de = {
       repliesHint: "Sonst antworten dort nur, die auch schreiben dürfen.",
       lock: channelLock,
       saved: "Channel gespeichert",
+      postingNotSaved:
+        "Wer schreiben darf, wurde nicht gespeichert: Der Server wird gerade aktualisiert. Bitte versuche es gleich noch einmal.",
       confirmMain: {
         title: (name: string) => `#${name} zum Haupt-Channel machen?`,
         text: "Alle Mitglieder des Space werden hinzugefügt, und niemand kann den Channel mehr verlassen. Der bisherige Haupt-Channel bleibt ein Standard-Channel.",
@@ -3809,6 +3811,8 @@ export const de = {
       notEditable:
         "Er lässt sich hier nicht bearbeiten, weil diese Version nicht alles kennt, was er enthält. Wurde der Server gerade aktualisiert, lade die Seite neu.",
       publishInvalid: "Nicht veröffentlicht: Vervollständige, was unten markiert ist.",
+      postingRestricted:
+        "Dieser Workflow schreibt in einen Channel, in dem nur bestimmte Personen schreiben dürfen, und du gehörst nicht dazu.",
       publishFailed: "Nicht veröffentlicht",
       unpublishFailed: "Der Workflow wurde nicht zum Entwurf gemacht",
       remove: {

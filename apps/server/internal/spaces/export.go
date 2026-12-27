@@ -287,7 +287,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 				continue
 			}
 			joined := openapi.ExportedConversationMembership{
-				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, JoinedAt: *row.JoinedAt, MayPost: row.MayPost,
+				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, JoinedAt: *row.JoinedAt, NamedPoster: row.MayPost,
 			}
 			if row.LastReadSeq != nil {
 				joined.LastReadSeq = *row.LastReadSeq
@@ -1073,7 +1073,7 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, Topic: row.Topic,
 				Description: row.Description, IsDefault: row.IsDefault, IsMain: row.IsMain, CreatedBy: row.CreatedBy,
 				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, PostingRestricted: &row.PostingRestricted,
-				RepliesRestricted: &row.RepliesRestricted, PosterIds: &posters[i], MemberIds: members[i], Pins: pins[i], Links: &links[i],
+				RepliesRestricted: &row.RepliesRestricted, NamedPosterIds: &posters[i], MemberIds: members[i], Pins: pins[i], Links: &links[i],
 			})
 		}
 		if err := w.Flush(); err != nil {

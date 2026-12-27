@@ -62,7 +62,7 @@ Owners and admins have these rights in public channels and in the private channe
 | Start and join calls | yes | yes | yes | yes |
 | Use the built-in commands | yes | yes | yes | yes |
 
-In a channel where [only certain people may post](../channels/manage.md#let-only-certain-people-post), members and guests need their name on its list to write, forward or schedule messages there, start a call, pin or change links. Reading, reacting, joining a call and changing their own messages stay open to them, and replying in threads unless the channel restricts that too.
+In a channel where [only certain people may post](../channels/manage.md#let-only-certain-people-post), members and guests need their name on its list to write, forward or schedule messages there, start a call or a workflow, pin or change links. Reading, reacting, joining a call and changing their own messages stay open to them, and replying in threads unless the channel restricts that too.
 
 ## Groups, emoji and integrations
 

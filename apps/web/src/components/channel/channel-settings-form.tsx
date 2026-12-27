@@ -4,6 +4,7 @@ import { FormField } from "@/components/form/form-field";
 import { SettingSwitch } from "@/components/form/setting-switch";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { Notice } from "@/components/layout/notice";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
@@ -36,9 +37,10 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
   const offer = sharingOffer(space.membership.role, conversation);
   const sharing = useChannelSharing(space, conversation, offer);
   const posters = useChannelPosters(space, conversation);
+  const ticked = posters.chosen !== null && posters.chosen.length > 0;
   const { form, setField, locks, readOnly, submit, busy, nameError, topicError, descriptionError, error } =
     useChannelSettingsForm(space, conversation, {
-      dirty: sharing.unconfirmed || (posters.chosen !== null && posters.chosen.length > 0),
+      dirty: sharing.unconfirmed || ticked,
       busy: sharing.busy || posters.busy,
     });
   const formId = useId();
@@ -56,7 +58,8 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
     <div className="flex flex-col gap-6">
       <form
         id={formId}
-        onSubmit={submit}
+        // Whoever is ticked under "Who may post" but not added yet is named with "Save" as well.
+        onSubmit={(event) => submit(event, ticked && draft.postingRestricted ? posters.add : undefined)}
         noValidate
         className="flex flex-col gap-6"
         data-testid="channel-settings-form"
@@ -223,15 +226,19 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           </ul>
         </fieldset>
       </form>
-      {/* As soon as the switch is on, also before it is saved: whoever is to go on writing is named first. */}
-      {draft.postingRestricted && (
-        <ChannelPosters
-          space={space}
-          conversation={conversation}
-          editable={canNamePosters(channelRights(space.membership, conversation), conversation)}
-          posters={posters}
-        />
-      )}
+      {/* As soon as the switch is on, also before it is saved: whoever is to go on writing is named first. A name taken
+          back, "Add people" and its choice go with the button that has focus; the keeper stays as long as the dialog,
+          which otherwise takes the focus first. */}
+      <FocusKeeper className="empty:hidden">
+        {draft.postingRestricted && (
+          <ChannelPosters
+            space={space}
+            conversation={conversation}
+            editable={canNamePosters(channelRights(space.membership, conversation), conversation)}
+            posters={posters}
+          />
+        )}
+      </FocusKeeper>
       {offer !== "absent" && <ChannelSharing conversation={conversation} offer={offer} sharing={sharing} />}
       <div className="flex flex-col gap-4">
         {/* The conflict shows as soon as the newer state arrives, at the latest after the click on "Save"; the notice
