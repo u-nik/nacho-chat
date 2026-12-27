@@ -39,7 +39,8 @@ type Member struct {
 	// right depends on them.
 	Colors *string
 	// role is the one the member has, may what it allows and connectsApps whether the space lets the member connect an
-	// application. Only As sets them, together: a member put together without it may nothing beyond what everybody may.
+	// application. Only As sets them, together. A member put together without it may nothing beyond what everybody may, but
+	// is no guest either, who sees less than everybody: nobody acts as one.
 	role         Role
 	may          set
 	connectsApps bool

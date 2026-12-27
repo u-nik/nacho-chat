@@ -52,7 +52,34 @@ func (a *app) refreshed(t *testing.T, w world) world {
 	t.Helper()
 	w.space = into[openapi.Space](t, a.call(t, w.owner, http.MethodGet, spacePath(w.space), nil), http.StatusOK)
 	w.channel = a.conversation(t, w.owner, w.space, w.channel.Id)
+	w.subscription = into[openapi.EventSubscription](t, a.call(t, w.owner, http.MethodGet, subscriptionPath(w.space, w.bot.Id, w.subscription.Id, ""), nil), http.StatusOK)
 	return w
+}
+
+// takeAll sends every one of operations as who, who may do all of them, and fails the test for each that answers as if they
+// might not. What an operation is aimed at has to be there and as who has read it, or the answer says nothing about who
+// asks.
+func (a *app) takeAll(t *testing.T, w world, who *person, member uuid.UUID, operations []api.Operation) {
+	t.Helper()
+	inOrder(operations)
+	for _, op := range operations {
+		header := map[string]string{}
+		if op.Method != http.MethodGet {
+			header = a.writing()
+		}
+		// Another operation may have changed it since.
+		if w.bodies()[op.ID].header["If-Match"] != "" {
+			w = a.refreshed(t, w)
+		}
+		got := a.send(t, who.client, w, op, w.space.Id, member, header)
+		_, missing := nothingThere[op.ID]
+		switch {
+		case got.status == http.StatusUnauthorized, got.status == http.StatusForbidden && got.errorCode(t) == "forbidden":
+			t.Errorf("%s needs %v, but refuses %s, who has that: status %d, body %q", op.ID, op.Permission, who.name, got.status, got.body)
+		case got.status == http.StatusNotFound && !missing, got.status == http.StatusPreconditionFailed:
+			t.Errorf("%s does not get as far as asking who %s is: status %d, body %q", op.ID, who.name, got.status, got.body)
+		}
+	}
 }
 
 // meets reports whether somebody with these permissions has what an operation needs that is no conditional one.
@@ -74,12 +101,6 @@ func meets(op api.Operation, permissions []openapi.Permission, owner bool) bool 
 func (a *app) checkDeclared(t *testing.T, w world, who *person, member uuid.UUID, permissions []openapi.Permission, owner bool) (refused, let []string) {
 	t.Helper()
 	w = a.refreshed(t, w)
-	header := func(op api.Operation) map[string]string {
-		if op.Method == http.MethodGet {
-			return map[string]string{}
-		}
-		return a.writing()
-	}
 	var allowed []api.Operation
 	before := a.fingerprint(t)
 	for _, op := range api.LoadDescription(t).Operations {
@@ -92,24 +113,14 @@ func (a *app) checkDeclared(t *testing.T, w world, who *person, member uuid.UUID
 			continue
 		}
 		refused = append(refused, op.ID)
-		if got := a.send(t, who.client, w, op, w.space.Id, member, header(op)); !got.failed(t, http.StatusForbidden, "forbidden") {
+		if got := a.send(t, who.client, w, op, w.space.Id, member, a.writing()); !got.failed(t, http.StatusForbidden, "forbidden") {
 			t.Errorf("%s needs %v, but answers %s, who has %v: status %d, body %q", op.ID, op.Permission, who.name, permissions, got.status, got.body)
 		}
 	}
 	if after := a.fingerprint(t); after != before {
 		t.Errorf("what %s was refused changed something in the database", who.name)
 	}
-	inOrder(allowed)
-	for _, op := range allowed {
-		got := a.send(t, who.client, w, op, w.space.Id, member, header(op))
-		if got.status == http.StatusUnauthorized || (got.status == http.StatusForbidden && got.errorCode(t) == "forbidden") {
-			t.Errorf("%s needs %v, but refuses %s, who has %v: status %d, body %q", op.ID, op.Permission, who.name, permissions, got.status, got.body)
-		}
-		// Not found is no answer to who asks: what the operation is aimed at has to be there, or the check says nothing.
-		if _, expected := nothingThere[op.ID]; got.status == http.StatusNotFound && !expected {
-			t.Errorf("%s found nothing it could be refused for: body %q", op.ID, got.body)
-		}
-	}
+	a.takeAll(t, w, who, member, allowed)
 	return refused, let
 }
 
@@ -147,41 +158,33 @@ func TestEveryOperationAsksForThePermissionItDeclares(t *testing.T) {
 	}
 }
 
-// Everybody in the space may do what declares no permission: it answers somebody without any as it answers an admin in the
-// same place. What they aim at is the same, their own where it is about oneself.
+// Everybody in the space may do what declares no permission, somebody without any as well. Much of it is about what is
+// one's own, so who asks is the one who made everything there is and has been an owner until just now.
 func TestWhatDeclaresNoPermissionIsForEverybody(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	w := a.world(t)
-	sam, lou := a.person(t, "sam"), a.person(t, "lou")
-	samMember := a.join(t, w.owner, w.space, sam, "admin").Id
-	louMember := a.join(t, w.owner, w.space, lou, "member").Id
-	a.spaceSettings(t, w.owner, w.space, closedToMembers)
-	w = a.refreshed(t, w)
-	if got := a.permissionsOf(t, lou, w.space); len(got) != 0 {
-		t.Fatalf("lou has %v", got)
+	ada, sam := w.owner, a.person(t, "sam")
+	a.join(t, ada, w.space, sam, "owner")
+	adaMember := w.space.Membership.MemberId
+	w.channelGroup = a.channelGroup(t, ada, w.space, adaMember, object{"name": "Ada's", "conversationId": w.channel.Id}).Id
+	into[openapi.Member](t, a.setPicture(t, ada, memberPath(w.space, adaMember)+"/avatar", w.picture), http.StatusOK)
+	a.spaceSettings(t, sam, w.space, closedToMembers)
+	into[openapi.Member](t, a.call(t, sam, http.MethodPatch, memberPath(w.space, adaMember), object{"role": "member"}), http.StatusOK)
+	w.owner = sam
+	if got := a.permissionsOf(t, ada, w.space); len(got) != 0 {
+		t.Fatalf("ada has %v", got)
 	}
-	operations := api.LoadDescription(t).Operations
-	inOrder(operations)
-	covered := 0
-	for _, op := range operations {
-		if !strings.Contains(op.Path, "{spaceId}") || !op.Permission.Is(forAll) {
-			continue
-		}
-		covered++
-		header := map[string]string{}
-		if op.Method != http.MethodGet {
-			header = a.writing()
-		}
-		admin := a.send(t, sam.client, w, op, w.space.Id, samMember, header)
-		got := a.send(t, lou.client, w, op, w.space.Id, louMember, header)
-		if got.status != admin.status || (got.status >= 400 && got.errorCode(t) != admin.errorCode(t)) {
-			t.Errorf("%s answers somebody without any permission %d %q, an admin %d %q", op.ID, got.status, got.body, admin.status, admin.body)
+	var operations []api.Operation
+	for _, op := range api.LoadDescription(t).Operations {
+		if strings.Contains(op.Path, "{spaceId}") && op.Permission.Is(forAll) {
+			operations = append(operations, op)
 		}
 	}
-	if covered < 50 {
-		t.Errorf("only %d operations declare that they need no permission; the description lost some or the test does not find them", covered)
+	if len(operations) < 50 {
+		t.Errorf("only %d operations declare that they need no permission; the description lost some or the test does not find them", len(operations))
 	}
+	a.takeAll(t, w, ada, adaMember, operations)
 }
 
 // aim is a request at an object a case has made for it.
