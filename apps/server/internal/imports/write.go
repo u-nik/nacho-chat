@@ -366,7 +366,7 @@ func (r *writer) drafts(channel channelRow, message slack.Message) (drafts []dra
 	if fields.Err() != nil {
 		return nil, false
 	}
-	parts := slack.Split(body, chat.MaxMessageLength)
+	parts := slack.Split(body, chat.MaxMessageLength, maxParts)
 	if len(parts) == 0 || len(parts) > maxParts {
 		return nil, false
 	}

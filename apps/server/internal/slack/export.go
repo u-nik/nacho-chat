@@ -147,7 +147,8 @@ func email(value string) string {
 	if fields.Err() != nil {
 		return ""
 	}
-	return strings.ToLower(value)
+	// Whatever stood around it does not stay in memory with it.
+	return strings.Clone(strings.ToLower(value))
 }
 
 type rawPerson struct {

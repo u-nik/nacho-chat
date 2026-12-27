@@ -212,7 +212,11 @@ func trimmed(b block) []span {
 			spans = append(spans, s)
 			continue
 		}
-		// What looks the same is one span, and in a block of code everything does.
+		// Code has no other look, and leads nowhere.
+		if b.kind == codeBlock {
+			s.style, s.link = 0, ""
+		}
+		// What looks the same is one span.
 		text := []string{s.text}
 		for ; i < len(b.spans) && b.spans[i].mention == nil && (b.kind == codeBlock || b.spans[i].style == s.style && b.spans[i].link == s.link); i++ {
 			text = append(text, b.spans[i].text)

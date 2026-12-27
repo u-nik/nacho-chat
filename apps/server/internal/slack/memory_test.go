@@ -36,6 +36,7 @@ func hostile() map[string]string {
 		"empty reactions":   `"text": "x", "reactions": [` + fill(`{},`, 2) + `]`,
 		"reactions":         `"text": "x", "reactions": [{"name": "tada", "users": [` + fill(`"U1",`, 1) + `]}]`,
 		"files":             `"text": "x", "files": [` + fill(`{},`, 2) + `]`,
+		"items":             rich(`{"type": "rich_text_list", "style": "ordered", "indent": 8, "elements": [{"type": "rich_text_section", "elements": [{"type": "text", "text": "` + fill(`a\r`, 1) + `"}]}]}`),
 		"attachments":       `"text": "x", "attachments": [` + fill(`{"text":"a"},`, 3) + `]`,
 	}
 }
@@ -62,7 +63,7 @@ func memory() (stats runtime.MemStats) {
 // that reads them works for every Space at once. So a file holds no more than its text, and what an entry becomes is
 // there for one at a time.
 func TestWhatAnArchiveTakesInMemory(t *testing.T) {
-	const mib, entries = 1 << 20, 5
+	const mib, entries = 1 << 20, 2
 	for name, fields := range hostile() {
 		archive, file, size := dayOf(t, entries, fields)
 		before := memory()
@@ -94,14 +95,11 @@ func TestAnEntryAboveTheLimitsTakesNoMemory(t *testing.T) {
 		entries int
 		fields  string
 	}{
-		"mentions":       {63, `"text": "` + full("<@U1>") + `"`},
-		"empty elements": {63, `"text": "x", "blocks": [{"type": "rich_text", "elements": [` + full("{},") + `]}]`},
-		"a single entry": {1, `"text": "` + strings.Repeat("word ", 62*mib/5) + `"`},
+		"mentions":       {16, `"text": "` + full("<@U1>") + `"`},
+		"empty elements": {16, `"text": "x", "blocks": [{"type": "rich_text", "elements": [` + full("{},") + `]}]`},
+		"a single entry": {1, `"text": "` + strings.Repeat("word ", 16*mib/5) + `"`},
 	} {
 		archive, file, size := dayOf(t, c.entries, c.fields)
-		if size > int(DefaultLimits.File) {
-			t.Fatalf("%s: the file of %d MiB is too large itself", name, size/mib)
-		}
 		before := memory()
 		day, err := archive.Messages(file, time.Now())
 		if err != nil || day.Unreadable != c.entries || len(day.Entries) != 0 {

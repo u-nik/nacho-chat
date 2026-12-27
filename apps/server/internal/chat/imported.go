@@ -102,18 +102,23 @@ func freeNames(wanted []string, used map[string]bool) []string {
 			names[i], used[name] = name, true
 		}
 	}
-	// tries is how many endings of a name are taken: hundreds of channels may want the same one.
+	// tries is how many endings of a name are taken: thousands of channels may want the same one, or long ones that are the
+	// same once they are shortened for an ending.
 	tries := map[string]int{}
 	for i, name := range wanted {
+		stem := shortened(name, stemLength)
 		for names[i] == "" {
-			tries[name]++
-			if next := withEnding(name, tries[name]); !used[next] {
+			tries[stem]++
+			if next := withEnding(name, tries[stem]); !used[next] {
 				names[i], used[next] = next, true
 			}
 		}
 	}
 	return names
 }
+
+// stemLength is how many characters of a name every ending leaves, up to one with five digits.
+const stemLength = MaxChannelNameLength - len("-slack-00000")
 
 // withEnding returns the name with the ending -slack, and with a number behind it from the second try on.
 func withEnding(name string, try int) string {

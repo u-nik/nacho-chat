@@ -15,34 +15,39 @@ const longestToken = 64
 
 // Split divides text into parts of at most limit characters each, at the end of a line where it can, or else between
 // two words. A block of code that goes on is closed at the end of a part and opened again in the next, and so is a
-// quote. limit has to leave room for that.
-func Split(text string, limit int) []string {
+// quote. limit has to leave room for that. A text that needs more than most parts is too long, and not divided any
+// further.
+func Split(text string, limit, most int) []string {
 	var parts []string
-	for {
-		if offsetOf(text, limit) == len(text) {
-			return append(parts, text)
+	// mark is what a part begins with so that the code or the quote of the one before goes on. It stays apart from what is
+	// left of the text: together they would be a new text, as long as the rest, for every part.
+	mark := ""
+	for len(parts) <= most {
+		if offsetOf(text, limit-len(mark)) == len(text) {
+			return append(parts, mark+text)
 		}
 		// Room for the end of a block of code.
-		most := text[:offsetOf(text, limit-maxBackticks-2)]
-		at, begins := cutAt(most)
-		head, rest := most[:at], text[begins:]
+		part := mark + text[:offsetOf(text, limit-len(mark)-maxBackticks-2)]
+		at, begins := cutAt(part)
+		head, broken := part[:at], text[at-len(mark)] != '\n'
+		text = text[begins-len(mark):]
 		if fence := openFence(head); fence != "" {
 			head += "\n" + fence
-			rest = fence + "\n" + rest
+			mark = fence + "\n"
 		} else {
-			line := head[strings.LastIndexByte(head, '\n')+1:]
-			rest = strings.TrimLeft(rest, " \t\n")
+			mark = ""
 			// The line goes on in the next part.
-			if strings.HasPrefix(line, "> ") && text[at] != '\n' {
-				rest = "> " + rest
+			if line := head[strings.LastIndexByte(head, '\n')+1:]; broken && strings.HasPrefix(line, "> ") {
+				mark = "> "
 			}
+			text = strings.TrimLeft(text, " \t\n")
 		}
 		parts = append(parts, strings.TrimRight(head, " \t\n"))
-		if strings.TrimSpace(rest) == "" {
-			return parts
+		if mark == "" && strings.TrimSpace(text) == "" {
+			break
 		}
-		text = rest
 	}
+	return parts
 }
 
 func offsetOf(text string, characters int) int {

@@ -120,6 +120,8 @@ func TestWhatTheEditorOfSlackMadeBecomesMarkdown(t *testing.T) {
 		{"blocks without text", `{"text": "fallback", "blocks": [{"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Go"}}]}]}`, "fallback"},
 		{"blocks that are broken", `{"text": "still here", "blocks": {"type": "rich_text"}}`, "still here"},
 		{"attachment", `{"text": "", "attachments": [{"pretext": "Alert", "title": "Disk full", "title_link": "https://example.com/1", "text": "on *db-1*", "fields": [{"title": "Level", "value": "high"}], "fallback": "no"}]}`, "Alert\n> **[Disk full](https://example.com/1)**\n> on **db-1**\n> **Level**\n> high"},
+		{"attachment with code", `{"text": "", "attachments": [{"is_share": true, "blocks": [{"type": "rich_text", "elements": [{"type": "rich_text_preformatted", "elements": [
+			{"type": "link", "url": "https://example.com/a", "text": "example.com/a"}, {"type": "text", "text": "\nrm -rf build"}]}]}]}]}`, "> `example.com/a`\n> `rm -rf build`"},
 		{"attachment with a fallback only", `{"text": "", "attachments": [{"fallback": "Build failed"}]}`, "> Build failed"},
 		{"preview of a link", `{"text": "see <https://example.com>", "attachments": [{"from_url": "https://example.com", "title": "Example"}]}`, "see https://example.com"},
 		{"shared message", `{"text": "look", "attachments": [{"from_url": "https://x.slack.com/archives/C1/p1", "is_share": true, "author_name": "Carla", "text": "hello"}]}`, "look\n> **Carla**\n> hello"},
@@ -150,7 +152,7 @@ func TestHostileTextIsReadInTime(t *testing.T) {
 		"markup":              func(text string) { _ = rendered(mrkdwn(text)) },
 		"message":             func(text string) { _ = (&rawMessage{Text: text}).blocks() },
 		"message, one closes": func(text string) { _ = (&rawMessage{Text: text + ">"}).blocks() },
-		"split":               func(text string) { _ = Split(text, 200) },
+		"split":               func(text string) { _ = Split(text, 200, math.MaxInt) },
 	}
 	for _, unit := range []string{"*a ", "*a* ", "_*~a", "<", "<a", "`", "`a", "``` ", "<@U1>", ":a", "&gt;", "\n", "*`<", "[](", "<|>", "• \n"} {
 		for name, read := range readers {
@@ -191,7 +193,7 @@ func TestCodeOfBackticks(t *testing.T) {
 			t.Errorf("%s: %d backticks begin %.100q", name, len(mark), text)
 			continue
 		}
-		if parts := Split(text, 200); len(parts) != 1 {
+		if parts := Split(text, 200, math.MaxInt); len(parts) != 1 {
 			t.Errorf("%s: %d parts", name, len(parts))
 		}
 	}
@@ -211,7 +213,7 @@ func TestALongTextIsSplit(t *testing.T) {
 		"backticks":       strings.Repeat("`", 700),
 	} {
 		t.Run(name, func(t *testing.T) {
-			parts := Split(strings.TrimSpace(text), limit)
+			parts := Split(strings.TrimSpace(text), limit, math.MaxInt)
 			if len(parts) < 2 {
 				t.Fatalf("%d parts", len(parts))
 			}
@@ -235,7 +237,11 @@ func TestALongTextIsSplit(t *testing.T) {
 			}
 		})
 	}
-	if parts := Split("short", limit); !slices.Equal(parts, []string{"short"}) {
+	// What needs more parts than there may be is not divided to its end.
+	if parts := Split(strings.Repeat("word ", 1000), limit, 3); len(parts) != 4 {
+		t.Errorf("%d parts, want one more than allowed", len(parts))
+	}
+	if parts := Split("short", limit, math.MaxInt); !slices.Equal(parts, []string{"short"}) {
 		t.Errorf("a short text becomes %q", parts)
 	}
 }

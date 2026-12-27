@@ -792,6 +792,12 @@ func TestWhatCannotBeImportedChangesNothing(t *testing.T) {
 		strangers[i] = fmt.Sprintf(`{"type": "message", "user": "UNEW%d", "ts": "16417000%02d.000100", "text": "hello"}`, i, i)
 	}
 	crowded["ideas/2022-01-11.json"] = "[" + strings.Join(strangers, ",") + "]"
+	// Who began a thread that is left out itself is needed for its place.
+	begun := slacktest.Files(t)
+	for i := range strangers {
+		strangers[i] = fmt.Sprintf(`{"type": "message", "subtype": "channel_join", "user": "UNEW%d", "ts": "16417000%02d.000100", "thread_ts": "16417000%02d.000100"}`, i, i, i)
+	}
+	begun["ideas/2022-01-11.json"] = "[" + strings.Join(strangers, ",") + "]"
 	for name, c := range map[string]struct {
 		archive []byte
 		want    openapi.SpaceImportFailure
@@ -800,6 +806,7 @@ func TestWhatCannotBeImportedChangesNothing(t *testing.T) {
 		"another archive":         {slacktest.Pack(t, map[string]string{"notes.txt": "x"}), openapi.SpaceImportNoExport},
 		"unpacks to far too much": {packed(t, bomb), openapi.SpaceImportTooLarge},
 		"names far too many":      {slacktest.Pack(t, crowded), openapi.SpaceImportTooLarge},
+		"names them for a place":  {slacktest.Pack(t, begun), openapi.SpaceImportTooLarge},
 		"malware":                 {slacktest.Pack(t, infected), openapi.SpaceImportInfected},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -990,6 +997,49 @@ func TestACheckThatDiedInTheListsBeginsAgain(t *testing.T) {
 	}
 	if again := w.get(t, id); again.Status != openapi.SpaceImportReady || again.Contents != contents {
 		t.Errorf("the import is %s with %+v, want %+v", again.Status, again.Contents, contents)
+	}
+}
+
+// Two checks at once, because the cleanup took the first one for lost: the second one, which looked at the import before
+// the first stored its lists, leaves them alone and stops.
+func TestASecondCheckLeavesTheListsAlone(t *testing.T) {
+	t.Parallel()
+	w := newWorkspace(t)
+	id := w.upload(t, slacktest.Pack(t, slacktest.Files(t))).Id
+	w.complete(t, id)
+	check := step(imports.StepArgs{SpaceID: w.space.Id, ImportID: id, Step: "check"})
+	// The first one gets as far as the first message, and dies there.
+	first := imports.NewStepWorker(w.Imports, scanner(func(content string) clamav.Verdict {
+		if strings.Contains(content, `"ts"`) {
+			panic("out of memory")
+		}
+		return clamav.Clean
+	}))
+	begun := false
+	second := imports.NewStepWorker(w.Imports, scanner(func(string) clamav.Verdict {
+		if !begun {
+			begun = true
+			func() {
+				defer func() { _ = recover() }()
+				_ = first.Work(t.Context(), check)
+				t.Error("the first check did not die")
+			}()
+			w.SQL(t, "update import_people set name = 'first'")
+		}
+		return clamav.Clean
+	}))
+	if err := second.Work(t.Context(), check); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.Count(t, "select count(*) from import_people where name = 'first'"); n != 6 {
+		t.Errorf("%d people of the first check are left, want 6", n)
+	}
+	if current := w.get(t, id); current.Status != openapi.SpaceImportChecking {
+		t.Errorf("the import is %s", current.Status)
+	}
+	w.steps(t, imports.NewStepWorker(w.Imports, nil), nil)
+	if current := w.get(t, id); current.Status != openapi.SpaceImportReady || current.Contents.Messages != 16 || current.Contents.Channels != 3 {
+		t.Errorf("in the end the import is %+v", current)
 	}
 }
 

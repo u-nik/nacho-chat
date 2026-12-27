@@ -33,9 +33,9 @@ func TestTheNamesOfImportedChannels(t *testing.T) {
 func TestManyChannelsOfOneName(t *testing.T) {
 	const many = 10_000
 	longest := strings.Repeat("ж", MaxChannelNameLength)
-	wanted := make([]string, 0, 2*many)
+	wanted := make([]string, 0, 3*many)
 	for i := range many {
-		wanted = append(wanted, "slack", longest[:len(longest)-2*(i%5)])
+		wanted = append(wanted, "slack", longest[:len(longest)-2*(i%5)], strings.Repeat("x", MaxChannelNameLength-5)+fmt.Sprintf("%05d", i%(many/2)))
 	}
 	seen := map[string]bool{}
 	for i, name := range freeNames(wanted, map[string]bool{"slack": true}) {

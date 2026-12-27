@@ -2,6 +2,7 @@ package slack
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 )
@@ -17,6 +18,8 @@ type splitter struct {
 	// size and parts bound an entry (Limits.Message, Limits.Parts).
 	size, parts int
 	raw         []byte
+	// err is why the file could not be read on when somebody looked ahead: a reader says so once.
+	err error
 	// begun says that the bracket at the beginning is read, behind that an entry was, and ended that the one at the end is.
 	begun, behind, ended bool
 }
@@ -34,6 +37,9 @@ func space(c byte) bool {
 
 // read returns the next character. A file does not end inside of its array.
 func (s *splitter) read() (byte, error) {
+	if s.err != nil {
+		return 0, s.err
+	}
 	c, err := s.from.ReadByte()
 	if errors.Is(err, io.EOF) {
 		err = io.ErrUnexpectedEOF
@@ -82,6 +88,10 @@ func (s *splitter) next() ([]byte, error) {
 	}
 	for quoted := false; ; {
 		c, err := s.read()
+		if errors.Is(err, io.ErrUnexpectedEOF) && depth == 0 && fits && bytes.HasSuffix(s.raw, []byte("}")) {
+			// The file breaks off, but not in this entry. The next call says so.
+			return entry()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -91,12 +101,12 @@ func (s *splitter) next() ([]byte, error) {
 			if c, err = s.read(); err != nil {
 				return nil, err
 			}
-			if c == 'n' || c == 'u' && s.divides() {
+			if c == 'n' || c == 'r' || c == 'f' || c == 'u' && s.follows("00", "2028", "2029") {
 				parts++
 			}
 		case quoted:
 			quoted = c != '"'
-			if c == '<' || c == '*' || c == '_' || c == '~' || c == '`' {
+			if c == '<' || c == '*' || c == '_' || c == '~' || c == '`' || c == 0xe2 && s.follows("\x80\xa8", "\x80\xa9") {
 				parts++
 			}
 		case c == '"':
@@ -123,9 +133,19 @@ func (s *splitter) next() ([]byte, error) {
 	}
 }
 
-// divides reports whether the \u just read stands for a character of the first 256, which may be a mark or the end of a
-// line. The others of a text, whole alphabets among them, divide nothing.
-func (s *splitter) divides() bool {
-	code, err := s.from.Peek(2)
-	return err == nil && string(code) == "00"
+// follows reports whether one of these comes next. Behind the \u of an escape, that is a character of the first 256,
+// which may be a mark or the end of a line, or one of the two further ends of a line there are. The others of a text,
+// whole alphabets among them, divide nothing.
+func (s *splitter) follows(any ...string) bool {
+	for _, one := range any {
+		next, err := s.from.Peek(len(one))
+		if err != nil && !errors.Is(err, io.EOF) {
+			s.err = err
+			return false
+		}
+		if string(next) == one {
+			return true
+		}
+	}
+	return false
 }

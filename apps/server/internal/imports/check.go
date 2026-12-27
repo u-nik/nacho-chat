@@ -36,11 +36,12 @@ func (w *StepWorker) check(ctx context.Context, args StepArgs, until time.Time) 
 	if err != nil {
 		return false, err
 	}
+	at := positionOf(current)
 	if !current.Listed {
 		if err := w.scan(ctx, archive, archive.Lists()...); err != nil {
 			return false, err
 		}
-		if err := w.list(ctx, args, archive); err != nil {
+		if at, err = w.list(ctx, args, at, archive); err != nil {
 			return false, err
 		}
 	}
@@ -52,7 +53,6 @@ func (w *StepWorker) check(ctx context.Context, args StepArgs, until time.Time) 
 	if err != nil {
 		return false, err
 	}
-	at := positionOf(current)
 	counted := newTally()
 	for _, channel := range channels {
 		if channel.Position < at.channel {
@@ -116,18 +116,28 @@ type pin struct {
 }
 
 // list stores the people and the channels of the workspace, a batch at a time: together they can be more than a job
-// should hold. A job that died in the middle has left some of them, which go first.
-func (w *StepWorker) list(ctx context.Context, args StepArgs, archive *slack.Archive) error {
+// should hold. A job that died in the middle has left some of them, which go first. Each batch moves the import on by a
+// message, although none is counted yet: a second job that has not seen it stops instead of beginning again. list
+// returns where the import is then, still in front of the first file.
+func (w *StepWorker) list(ctx context.Context, args StepArgs, at position, archive *slack.Archive) (position, error) {
 	inBatch := func(store func(scope *tenant.Scope) error) error {
-		return w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-			if err := hold(ctx, scope, args.ImportID, statusChecking, position{}); err != nil {
+		next := position{message: at.message + 1}
+		err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+			if err := hold(ctx, scope, args.ImportID, statusChecking, at); err != nil {
 				return err
 			}
-			return store(scope)
+			if err := store(scope); err != nil {
+				return err
+			}
+			return move(ctx, scope, args.ImportID, next)
 		})
+		if err == nil {
+			at = next
+		}
+		return err
 	}
 	if err := inBatch(func(scope *tenant.Scope) error { return w.forget(ctx, scope, args.ImportID) }); err != nil {
-		return err
+		return at, err
 	}
 	people := &batches[slack.Person]{store: func(people []slack.Person) error {
 		return inBatch(func(scope *tenant.Scope) error { return addPeople(ctx, scope, args.ImportID, people) })
@@ -137,7 +147,7 @@ func (w *StepWorker) list(ctx context.Context, args StepArgs, archive *slack.Arc
 		err = people.flush()
 	}
 	if err != nil {
-		return err
+		return at, err
 	}
 	from := 0
 	channels := &batches[slack.Channel]{store: func(channels []slack.Channel) error {
@@ -150,13 +160,13 @@ func (w *StepWorker) list(ctx context.Context, args StepArgs, archive *slack.Arc
 		err = channels.flush()
 	}
 	if err != nil {
-		return err
+		return at, err
 	}
 	others, err := archive.Others()
 	if err != nil {
-		return err
+		return at, err
 	}
-	return inBatch(func(scope *tenant.Scope) error {
+	err = inBatch(func(scope *tenant.Scope) error {
 		err := scope.Queries.NoteImportLists(ctx, dbgen.NoteImportListsParams{
 			SpaceID: args.SpaceID, ID: args.ImportID, Unreadable: int32(unreadable + broken), PrivateConversations: int32(others),
 		})
@@ -165,6 +175,7 @@ func (w *StepWorker) list(ctx context.Context, args StepArgs, archive *slack.Arc
 		}
 		return nil
 	})
+	return at, err
 }
 
 // batches collects what is stored listBatch at a time.
@@ -259,6 +270,10 @@ func (t *tally) add(channel int32, read slack.Day, people *directory) {
 	sum.Unreadable += int32(read.Unreadable)
 	for _, message := range read.Entries {
 		if message.Gone {
+			// It is no message, but whoever wrote it is needed for its place.
+			if message.Author.ID != "" {
+				t.people[people.author(message.Author)] += 0
+			}
 			continue
 		}
 		at := message.At.Time()
