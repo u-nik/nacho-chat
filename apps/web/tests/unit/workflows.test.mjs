@@ -37,6 +37,7 @@ import {
   newTrigger,
   newTriggerVariable,
   offeredStepTypes,
+  ownChannels,
   placeholderFor,
   placeholders,
   problemAt,
@@ -48,6 +49,7 @@ import {
   runState,
   scheduleNote,
   scheduleRefresh,
+  sendableChannels,
   sendsDirect,
   sendsMessageText,
   startableWorkflows,
@@ -469,25 +471,27 @@ test("everybody in a channel sees its workflows; whoever manages them switches t
   });
 });
 
+// A channel of the person's own list.
+const listed = (id, name, extra = {}) => ({
+  id,
+  name,
+  kind: "public",
+  membership: { lastReadSeq: 0 },
+  archivedAt: null,
+  ...extra,
+});
+
 test("the editor offers the person's own channels that take a workflow, by name", () => {
-  const channel = (id, name, extra = {}) => ({
-    id,
-    name,
-    kind: "public",
-    membership: { lastReadSeq: 0 },
-    archivedAt: null,
-    ...extra,
-  });
   const offered = activatableChannels(
     [
-      channel("1", "zeta"),
-      channel("2", "alpha"),
-      channel("3", "archived", { archivedAt: "2026-12-01T00:00:00Z" }),
-      channel("4", "foreign", { membership: null }),
-      channel("5", null, { kind: "dm" }),
-      channel("6", "secret", { kind: "private" }),
-      channel("7", "already"),
-      channel("8", "announcements", { membership: { lastReadSeq: 0, canPost: false } }),
+      listed("1", "zeta"),
+      listed("2", "alpha"),
+      listed("3", "archived", { archivedAt: "2026-12-01T00:00:00Z" }),
+      listed("4", "foreign", { membership: null }),
+      listed("5", null, { kind: "dm" }),
+      listed("6", "secret", { kind: "private" }),
+      listed("7", "already"),
+      listed("8", "announcements", { membership: { lastReadSeq: 0, canPost: false } }),
     ],
     new Set(["7"]),
   );
@@ -495,6 +499,28 @@ test("the editor offers the person's own channels that take a workflow, by name"
     offered.map((entry) => entry.id),
     ["2", "6", "1"],
   );
+});
+
+test("a step sends only into channels the person may post in, and keeps the one it names", () => {
+  const own = ownChannels([
+    listed("1", "zeta"),
+    listed("2", "alpha"),
+    listed("3", "archived", { archivedAt: "2026-12-01T00:00:00Z" }),
+    listed("4", "foreign", { membership: null }),
+    listed("5", null, { kind: "dm" }),
+    listed("6", "announcements", { membership: { lastReadSeq: 0, canPost: false } }),
+  ]);
+  assert.deepEqual(
+    own.map((entry) => [entry.id, entry.canPost]),
+    [
+      ["2", true],
+      ["6", false],
+      ["1", true],
+    ],
+  );
+  const ids = (chosen) => sendableChannels(own, chosen).map((entry) => entry.id);
+  assert.deepEqual(ids(undefined), ["2", "1"]);
+  assert.deepEqual(ids("6"), ["2", "6", "1"]);
 });
 
 test("the composer offers what starts by hand and can be started now", () => {

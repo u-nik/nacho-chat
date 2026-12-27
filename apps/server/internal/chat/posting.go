@@ -21,7 +21,8 @@ import (
 // with it replies, commands, forwarded and scheduled messages, bots and connected applications (send), files, calls, pins
 // and links (checkPosting), and what posts later in the name of nobody who acts then, webhooks and workflows, when somebody
 // sets it up or starts it (CheckPosting). What needs no right to post is reading, reacting, following threads, choosing a
-// button, filling in a form, and changing or deleting what one has written; only a bot changes nothing where it may not post.
+// button, filling in a form, and editing or deleting what one has written; only a bot edits nothing where it may not post
+// (checkEditing).
 
 // postingOf is what a conversation says about who may post in it, for a member it names or not.
 func postingOf(conversation dbgen.Conversation, named bool) authz.Posting {
@@ -46,6 +47,15 @@ func checkPosting(ctx context.Context, scope *tenant.Scope, conversation dbgen.C
 		return apierror.PostingRestricted()
 	}
 	return nil
+}
+
+// checkEditing is posting_restricted for a bot that edits a message of its own where it may not post. A person goes on
+// editing what they wrote; whoever holds a bot's token would put their own words into what its webhook or a workflow posted.
+func checkEditing(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, message dbgen.Message) error {
+	if !scope.Member.Bot {
+		return nil
+	}
+	return checkPosting(ctx, scope, conversation, message.ThreadRootID != nil && message.ConversationSeq == nil)
 }
 
 // CheckPosting is posting_restricted unless the acting member may post in every one of the channels: for whoever lets

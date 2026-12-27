@@ -3645,7 +3645,8 @@ export interface paths {
          * @description Only whoever wrote the message. The preview stays removed, also when the message is edited and keeps
          *     the link; the message counts a new revision, and the conversation hears `message.updated`. Removing
          *     it again changes nothing. A position without a link is `not_found`, as is a deleted message. In an
-         *     archived channel everything stays as it is (`conversation_archived`).
+         *     archived channel everything stays as it is (`conversation_archived`). A bot removes one only where it may post
+         *     (`posting_restricted`), as it edits.
          */
         delete: operations["deleteLinkPreview"];
         options?: never;

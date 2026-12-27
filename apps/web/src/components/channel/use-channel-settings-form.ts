@@ -34,7 +34,7 @@ interface ChannelSettingsForm {
   locks: ChannelLocks;
   // Nothing can be changed: the form only shows the channel.
   readOnly: boolean;
-  // `first` is what has to work before anything is saved; without it nothing is.
+  // `first` is what has to work before anything is saved; it is enough on its own, without a change in the form.
   submit: (event: FormEvent, first?: () => Promise<boolean>) => void;
   busy: boolean;
   // `taken`: the server reports the name as taken (`channel_name_taken`).
@@ -160,7 +160,7 @@ export function useChannelSettingsForm(
     readOnly: !isEditable(locks),
     submit: async (event, first) => {
       event.preventDefault();
-      if (busy || !form.dirty || form.outdated) {
+      if (busy || form.outdated || (!form.dirty && first === undefined)) {
         return;
       }
       setChecked(true);
@@ -171,7 +171,10 @@ export function useChannelSettingsForm(
       setConfirming(true);
       const go = (await confirmed(update)) && (first === undefined || (await first()));
       setConfirming(false);
-      if (go) {
+      if (go && !form.dirty) {
+        closeDialog();
+        toast.success(texts.saved, { testId: "toast-channel-saved" });
+      } else if (go) {
         mutation.mutate({
           params: { path: { spaceId, conversationId }, header: { "If-Match": form.etag } },
           body: update,

@@ -45,6 +45,8 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
     });
   const formId = useId();
   const { draft } = form;
+  // Whoever is ticked under "Who may post" but not added yet is named with "Save" as well.
+  const naming = ticked && draft.postingRestricted;
   const onNameChange = useChannelNameInput((name) => setField("name", name));
   // If only the permission for everything is missing, one sentence at the top says so instead of one per field.
   const lockOf = (field: ChannelField) => {
@@ -58,8 +60,14 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
     <div className="flex flex-col gap-6">
       <form
         id={formId}
-        // Whoever is ticked under "Who may post" but not added yet is named with "Save" as well.
-        onSubmit={(event) => submit(event, ticked && draft.postingRestricted ? posters.add : undefined)}
+        onSubmit={(event) => {
+          // While names are being changed, Enter in a field waits as the button does.
+          if (posters.busy) {
+            event.preventDefault();
+          } else {
+            submit(event, naming ? posters.add : undefined);
+          }
+        }}
         noValidate
         className="flex flex-col gap-6"
         data-testid="channel-settings-form"
@@ -255,7 +263,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
             <SubmitButton
               form={formId}
               busy={busy}
-              disabled={!form.dirty || form.outdated}
+              disabled={(!form.dirty && !naming) || form.outdated || (posters.busy && !busy)}
               label={messages.common.save}
               busyLabel={messages.common.saving}
               data-testid="channel-settings-save"

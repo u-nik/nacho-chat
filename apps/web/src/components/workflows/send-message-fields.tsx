@@ -13,6 +13,7 @@ import {
   hasMessage,
   type MessageStep,
   problemAt,
+  sendableChannels,
   stepTextField,
   storedStepText,
   variableLabel,
@@ -95,8 +96,7 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
   const variableError = problemAt(problems, `${path}.to.variable`);
   const textError = problemAt(problems, `${path}.text`);
   const conversationId = to?.kind === "channel" ? to.conversationId : undefined;
-  // One chosen already stays, also where the person may no longer post.
-  const channels = own?.filter((channel) => channel.canPost || channel.id === conversationId);
+  const channels = own === undefined ? undefined : sendableChannels(own, conversationId);
   const listed = channels?.some((channel) => channel.id === conversationId) ?? false;
 
   return (

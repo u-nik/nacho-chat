@@ -2362,6 +2362,31 @@ export function activatableChannels<C extends ChannelLike & { id: string; name: 
     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
 }
 
+export interface OwnChannel {
+  id: string;
+  name: string;
+  // Whether the person may post there (3.5): only then do they let a workflow send into it.
+  canPost: boolean;
+}
+
+// The person's channels that can take the bot of a workflow, by name: those they belong to, not archived (3.25).
+export function ownChannels(
+  conversations: readonly (ChannelLike & { id: string; name: string | null })[],
+): OwnChannel[] {
+  return conversations
+    .filter(
+      (entry) =>
+        (entry.kind === "public" || entry.kind === "private") && entry.membership !== null && entry.archivedAt === null,
+    )
+    .map((entry) => ({ id: entry.id, name: entry.name ?? "", canPost: canPost(entry) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// The channels a step offers to send into. The one chosen already stays, also where the person may no longer post.
+export function sendableChannels(channels: readonly OwnChannel[], chosenId: string | undefined): OwnChannel[] {
+  return channels.filter((channel) => channel.canPost || channel.id === chosenId);
+}
+
 // A published workflow as a channel lists it once it is switched on there: its bot joins with it, so one that starts by
 // hand can be started. The channel's own answer follows and says what holds.
 export function channelEntry(

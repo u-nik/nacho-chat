@@ -175,6 +175,13 @@ test("whoever is writing when a channel becomes one for announcements keeps the 
   await expect(bensPage.getByTestId("composer-area")).toBeFocused();
   await mainInput(bensPage).press("Enter");
   await expect(bodyAt(bensPage, 1)).toHaveText("Noch nicht fertig");
+
+  // Focus stays there as well once the channel is archived under the line.
+  await changeChannel(page, channel, { postingRestricted: true });
+  await notice(bensPage).focus();
+  await changeChannel(page, channel, { archived: true });
+  await expect(bensPage.getByTestId("archived-notice")).toBeVisible();
+  await expect(bensPage.getByTestId("composer-area")).toBeFocused();
 });
 
 test("Save names whoever is ticked but not added yet, and focus stays with the names", async ({ page, newSession }) => {
@@ -203,4 +210,11 @@ test("Save names whoever is ticked but not added yet, and focus stays with the n
   await expect(posterRow(page, ben)).toHaveCount(0);
   await expect(page.getByTestId("channel-posters-add")).toBeFocused();
   await expect(notice(bensPage)).toBeVisible();
+
+  // Ticking somebody is enough for "Save", without any other change.
+  await expect(page.getByTestId("channel-settings-save")).toBeDisabled();
+  await page.keyboard.press("Enter");
+  await memberOption(page, ben).click();
+  await saveChannelSettings(page);
+  await expect(mainInput(bensPage)).toBeVisible();
 });

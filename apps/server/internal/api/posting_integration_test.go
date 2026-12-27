@@ -417,7 +417,11 @@ func TestAWebhookPostsInARestrictedChannelAndOnlyWhoeverMayPostSetsOneUp(t *test
 		return a.asBot(t, secret, http.MethodPatch, messagePath(acme, general.Id, message.Id), object{"body": "by token"})
 	}
 	unchanged := a.fingerprint(t)
-	for name, got := range map[string]answer{"posts": a.botSays(t, secret, acme, general.Id, "by token"), "edits": edit(posted)} {
+	for name, got := range map[string]answer{
+		"posts":             a.botSays(t, secret, acme, general.Id, "by token"),
+		"edits":             edit(posted),
+		"removes a preview": a.asBot(t, secret, http.MethodDelete, messagePath(acme, general.Id, posted.Id)+"/previews/0", nil),
+	} {
 		if !got.failed(t, http.StatusForbidden, "posting_restricted") {
 			t.Errorf("the bot of the webhook %s by its token: status %d, body %q", name, got.status, got.body)
 		}

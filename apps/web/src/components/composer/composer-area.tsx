@@ -25,7 +25,7 @@ export function ComposerArea({ space, conversation, threadRootId = null, onEditL
   const area = useRef<HTMLDivElement>(null);
   const notice = useRef<HTMLDivElement>(null);
   const composerRef = useFocusHandover(writable, archived ? area : notice);
-  const noticeRef = useFocusHandover(archived || !writable, area);
+  const noticeRef = useFocusHandover(!archived && !writable, area);
   return (
     <div ref={area} tabIndex={-1} className="flex shrink-0 flex-col" data-testid="composer-area">
       {writable ? (
