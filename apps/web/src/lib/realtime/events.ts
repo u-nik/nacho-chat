@@ -49,6 +49,20 @@ const MEMBER_STATUSES: readonly Schemas["MemberStatus"][] = ["active", "deactiva
 
 const MEMBER_KINDS: readonly Schemas["MemberKind"][] = ["person", "bot", "external"];
 
+// The status a member gave themselves (3.13); null without one, and from a pod of the previous release.
+function parseCustomStatus(value: unknown): Schemas["CustomStatus"] | null {
+  if (!isRecord(value) || !isId(value.emoji) || typeof value.text !== "string") {
+    return null;
+  }
+  const customEmoji = parseCustomEmoji([value.customEmoji])[0];
+  return {
+    emoji: value.emoji,
+    ...(customEmoji === undefined ? {} : { customEmoji }),
+    text: value.text,
+    expiresAt: typeof value.expiresAt === "string" ? value.expiresAt : null,
+  };
+}
+
 function parseMember(value: unknown): Schemas["MemberRef"] | null {
   if (!isRecord(value) || !isId(value.id) || typeof value.name !== "string") {
     return null;
@@ -60,7 +74,16 @@ function parseMember(value: unknown): Schemas["MemberRef"] | null {
   if (status === undefined) {
     return null;
   }
-  const member = { id: value.id, kind, name: value.name, avatarUrl, status, guest: value.guest === true };
+  const customStatus = parseCustomStatus(value.customStatus);
+  const member = {
+    id: value.id,
+    kind,
+    name: value.name,
+    avatarUrl,
+    status,
+    guest: value.guest === true,
+    ...(customStatus === null ? {} : { customStatus }),
+  };
   // Somebody of another Space (3.27) carries the name of their Space wherever they appear.
   return kind === "external"
     ? { ...member, externalSpace: typeof value.externalSpace === "string" ? value.externalSpace : null }

@@ -211,10 +211,13 @@ returning id, kind, member_count, deleted_at;
 -- The members of a conversation by the name they appear under, with their role in the Space.
 select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)
@@ -224,19 +227,25 @@ limit @max_rows;
 -- name: ListParticipants :many
 -- The participants of direct messages: at most eight per conversation.
 select cm.conversation_id, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where cm.space_id = @space_id
   and cm.conversation_id = any (@conversation_ids::uuid[])
 order by cm.conversation_id, m.id;
 
 -- name: GetMemberRef :one
 select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = @space_id
   and m.id = @id;
 

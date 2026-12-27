@@ -13,6 +13,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -55,8 +56,12 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
+			ref := memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace)
 			list.Items = append(list.Items, openapi.ConversationMember{
-				Member:   memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace),
+				Member: withStatus(ref, spaceID, customstatus.Row{
+					Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
+					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+				}),
 				Role:     openapi.Role(row.Role),
 				JoinedAt: row.JoinedAt,
 			})
@@ -121,6 +126,10 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			}
 		}
 		result.Member = memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.Role, target.AvatarID, target.ExternalSpace)
+		result.Member = withStatus(result.Member, spaceID, customstatus.Row{
+			Emoji: target.CustomStatusEmoji, Text: target.CustomStatusText, Until: target.CustomStatusUntil,
+			EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage,
+		})
 		result.Role = openapi.Role(target.Role)
 
 		existing := own
@@ -173,6 +182,10 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			return err
 		}
 		TellGuests(scope.Outbox, spaceID, guests)
+		if target.CustomStatusEmoji != "" {
+			// What the member wrote here before shows guests their status again.
+			showGuests(scope.Outbox, spaceID, guests, memberID)
+		}
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		return nil
 	})
@@ -211,9 +224,11 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 			return apierror.NotFound()
 		}
 		// The people of another space come and go with its own copy of the channel (docs/specification.md 3.27).
-		if target, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: spaceID, ID: memberID}); err != nil {
+		target, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: spaceID, ID: memberID})
+		if err != nil {
 			return fmt.Errorf("load member: %w", err)
-		} else if target.Kind == memberKindExternal {
+		}
+		if target.Kind == memberKindExternal {
 			return apierror.Forbidden()
 		}
 		if conversation.IsMain {
@@ -274,6 +289,10 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		conversationsChanged(scope.Outbox, spaceID, memberID)
 		conversationMembersChanged(scope.Outbox, conversation)
 		TellGuests(scope.Outbox, spaceID, guests)
+		if target.CustomStatusEmoji != "" {
+			// A guest who no longer sees them does not hear when their status ends: it goes from their messages now.
+			showGuests(scope.Outbox, spaceID, guests, memberID)
+		}
 		return nil
 	})
 }

@@ -42,13 +42,23 @@ test("the list marks where the typed text occurs in a name, case-insensitively, 
 });
 
 test("only whoever is active and has a name can be mentioned", () => {
+  const customStatus = { emoji: "🌴", text: "On vacation", expiresAt: null };
   const members = [
-    { id: "1", name: "Ada", status: "active", avatarUrl: "/bild-von-ada", role: "member" },
+    { id: "1", name: "Ada", status: "active", avatarUrl: "/bild-von-ada", role: "member", customStatus },
     { id: "2", name: "Ben", status: "deactivated", avatarUrl: null, role: "member" },
     { id: "3", name: "", status: "active", avatarUrl: null, role: "member" },
   ];
   assert.deepEqual(memberSuggestions(members), [
-    { kind: "member", id: "1", name: "Ada", avatarUrl: "/bild-von-ada", bot: false, guest: false, externalSpace: null },
+    {
+      kind: "member",
+      id: "1",
+      name: "Ada",
+      avatarUrl: "/bild-von-ada",
+      bot: false,
+      guest: false,
+      externalSpace: null,
+      customStatus,
+    },
   ]);
 });
 
