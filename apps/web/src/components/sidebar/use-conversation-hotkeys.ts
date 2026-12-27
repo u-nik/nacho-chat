@@ -37,7 +37,7 @@ export function useConversationHotkeys(space: Space): void {
     const ordered =
       directs === null
         ? sidebarOrder(grouped, sections.directs, currentId, unreadOnly, list?.sections)
-        : directs.ids.flatMap((id) => sections.directs.find((conversation) => conversation.id === id) ?? []);
+        : directs.ids().flatMap((id) => sections.directs.find((conversation) => conversation.id === id) ?? []);
     const target = neighbourConversation(ordered, currentId, step, unreadOnly);
     if (target !== null) {
       requestComposerFocus(target.id);

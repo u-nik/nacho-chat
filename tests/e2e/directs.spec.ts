@@ -28,6 +28,7 @@ import {
   setNotificationLevel,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { createGroup } from "./support/groups.ts";
 import { openThread, replyToBoth, thread } from "./support/interaction.ts";
 import { newPerson, type Person } from "./support/person.ts";
 
@@ -127,6 +128,41 @@ test("a message moves its conversation to the top without reloading; edited and 
   await call(bensPage, "DELETE", `${messages}/${first?.id}`);
   await expect(entry.getByTestId("directs-text")).toHaveText("Du: Hallo Ben");
   await expectFirst(page, withCarla, withBen);
+});
+
+test("an entry names whom a new message mentions, also somebody who is not in the conversation", async ({
+  page,
+  newSession,
+}) => {
+  const { carla, space, bensPage, carlasPage, withBen } = await spaceWithThree(page, newSession);
+  const group = await createGroup(page, withBen.spaceId, "kueche", "Küche");
+  const carlasId = await ownMemberId(carlasPage, space);
+  await openDirects(page);
+  await expect(entryOf(page, withBen).getByTestId("directs-text")).toHaveText("Du: Hallo Ben");
+  // The event names only the members of the conversation, and no group.
+  await postMessages(bensPage, withBen, [`Frag <@${carlasId}> oder <@&${group.id}>`]);
+  await expect(entryOf(page, withBen).getByTestId("directs-text")).toHaveText(`Frag @${carla.name} oder @kueche`);
+});
+
+test("what is said between the start of the page and its connection is in the list", async ({ page, newSession }) => {
+  const { space, bensPage, withBen, withCarla } = await spaceWithThree(page, newSession);
+  const late = await page.context().newPage();
+  let connect = () => {};
+  const held = new Promise<void>((resolve) => {
+    connect = resolve;
+  });
+  await late.routeWebSocket(/\/ws$/, async (socket) => {
+    await held;
+    socket.connectToServer();
+  });
+  await late.goto(`/s/${space.slug}/c/${withCarla.id}?directs=all`);
+  await expectFirst(late, withCarla, withBen);
+  await expect(late.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
+  await postMessages(bensPage, withBen, ["Noch vor der Verbindung"]);
+  await expect(entryOf(late, withBen).getByTestId("directs-text")).toHaveText("Du: Hallo Ben");
+  connect();
+  await expect(entryOf(late, withBen).getByTestId("directs-text")).toHaveText("Noch vor der Verbindung");
+  await expectFirst(late, withBen, withCarla);
 });
 
 test("a reply counts only if it goes to the conversation as well; a group names the author", async ({
@@ -296,6 +332,8 @@ test("the list survives a reload and the way back; a permalink leaves it", async
   await expect(entryOf(page, withBen)).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(entryOf(page, withCarla)).toHaveAttribute("aria-current", "page");
+  // The entry says so before the conversation is there.
+  await expectConversation(page, carla.name);
   await expect(column(page)).toBeVisible();
 
   // A thread comes and goes beside the conversation, also after the choice has changed in between.
@@ -383,7 +421,7 @@ test("in a narrow window the list is a page of its own, and the way back leads t
   page,
   newSession,
 }) => {
-  const { space, ben, bensPage, carlasPage, withBen, withCarla } = await spaceWithThree(page, newSession);
+  const { space, ben, carla, bensPage, carlasPage, withBen, withCarla } = await spaceWithThree(page, newSession);
   await openDirect(page, space, [await ownMemberId(bensPage, space), await ownMemberId(carlasPage, space)]);
   await page.setViewportSize({ width: 400, height: 420 });
   await page.keyboard.press(HOTKEY);
@@ -412,7 +450,21 @@ test("in a narrow window the list is a page of its own, and the way back leads t
   await expectConversation(page, ben.name);
   await page.goBack();
   await expect(page.getByTestId("directs-search")).toHaveValue(ben.name);
+  // So it is after a new direct message, which opens over the list as well.
+  await page.getByTestId("directs-search").fill(carla.name);
+  await page.getByTestId("directs-new").click();
+  await page.getByTestId("new-direct-dialog").getByTestId("member-search").fill(carla.name);
+  await memberOption(page, carla).click();
+  await page.getByTestId("new-direct-submit").click();
+  await expectConversation(page, carla.name);
+  await expect(page).toHaveURL(new RegExp(`/c/${withCarla.id}\\?directs=all$`));
+  await page.goBack();
+  await expect(page.getByTestId("directs-search")).toHaveValue(carla.name);
+  await expect(entryOf(page, withBen)).toHaveCount(0);
   await page.getByTestId("directs-search").fill("");
+  await entryOf(page, withBen).click();
+  await expectConversation(page, ben.name);
+  await page.goBack();
   await page.getByTestId("directs-unread-only").click();
   await expect(page).toHaveURL(/\/directs\?unread=true$/);
   await expect(page.getByTestId("directs-empty")).toBeVisible();
@@ -475,6 +527,11 @@ test("a list that does not load says so and is there on another try; the convers
   await expect(page.getByTestId("directs-error")).toBeVisible();
   // Without the last messages, the direct message created last stands beside it.
   await expect(page.getByTestId("conversation")).toHaveAttribute("data-conversation-id", withCarla.id);
+  // The view is open all the same: the shortcut leads into its field, and the address stays.
+  const address = page.url();
+  await page.keyboard.press(HOTKEY);
+  await expect(page.getByTestId("directs-search")).toBeFocused();
+  await expect(page).toHaveURL(address);
   await page.unroute(list);
   await page.getByTestId("directs-retry").click();
   await expectFirst(page, withCarla, withBen);

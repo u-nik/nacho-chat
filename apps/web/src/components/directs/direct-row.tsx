@@ -4,6 +4,7 @@ import { useWaitingDrafts } from "@/components/drafts/use-draft-sync";
 import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
 import { CustomStatusDetails } from "@/components/members/custom-status-details";
 import { useCustomStatus } from "@/components/members/use-custom-status";
+import { useNamedMessage } from "@/components/message/use-named-message";
 import { ConversationAvatar } from "@/components/sidebar/conversation-avatar";
 import { ConversationMarks } from "@/components/sidebar/conversation-marks";
 import { ConversationTitle } from "@/components/sidebar/conversation-title";
@@ -12,10 +13,11 @@ import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { directPeer, inactiveParticipants, isMuted, isOwnChat, reportedUnread } from "@/lib/conversations";
 import { type DirectEntry, type DirectsView, lastLine } from "@/lib/directs";
 import { formatDateTime, formatRecentShort } from "@/lib/format";
-import { said } from "@/lib/forwarding";
+import { type Said, said } from "@/lib/forwarding";
+import { lacksNames } from "@/lib/message-edit";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
-import type { Conversation, Space } from "@/types";
+import type { Conversation, Message, Space } from "@/types";
 
 // In the sidebar's place an entry looks like one of the sidebar, on the page like one of any other list.
 const ON_SHELL =
@@ -109,7 +111,7 @@ export const DirectRow = memo(function DirectRow({
               )}
             </span>
             <span className="flex min-h-5 min-w-0 items-center gap-2 text-caption">
-              <DirectText conversation={conversation} last={last} ownMemberId={ownMemberId} channels={channels} />
+              <DirectText space={space} conversation={conversation} last={last} channels={channels} />
               <SidebarCounters
                 counts={{ unread, mentions }}
                 pop={!open}
@@ -125,24 +127,53 @@ export const DirectRow = memo(function DirectRow({
 });
 
 interface DirectTextProps {
+  space: Space;
   conversation: Conversation;
   last: DirectEntry["last"];
-  ownMemberId: string;
   channels: Readonly<Record<string, string>>;
 }
 
 // What was said last, in one line; without a message, that there is none or what the chat with oneself is for.
-function DirectText({ conversation, last, ownMemberId, channels }: DirectTextProps) {
+function DirectText({ space, conversation, last, channels }: DirectTextProps) {
+  const texts = useMessages().directs;
+  const text = last == null ? null : said(last);
+  const line = { space, conversation, channels };
+  return (
+    <span className="min-w-0 flex-1 truncate" data-testid="directs-text">
+      {last == null || text === null ? (
+        last === null && (isOwnChat(conversation) ? texts.ownChat : texts.noMessages)
+      ) : lacksNames(text) ? (
+        <LookedUpLine {...line} message={last} text={text} />
+      ) : (
+        <LastLine {...line} message={last} text={text} />
+      )}
+    </span>
+  );
+}
+
+interface LastLineProps {
+  space: Space;
+  conversation: Conversation;
+  message: Message;
+  // What the message says, with the names its text refers to.
+  text: Said;
+  channels: Readonly<Record<string, string>>;
+}
+
+// Only a message that an event brought lacks names: no other entry looks any up.
+function LookedUpLine({ text, ...line }: LastLineProps) {
+  return <LastLine {...line} text={useNamedMessage(line.space.id, text)} />;
+}
+
+function LastLine({ space, conversation, message, text, channels }: LastLineProps) {
   const messages = useMessages();
   const texts = messages.directs;
+  const ownMemberId = space.membership.memberId;
+  const { mentions, groupMentions } = text;
   const parts = useMemo(() => {
-    if (last == null) {
-      return null;
-    }
-    const { mentions, groupMentions } = said(last);
     const { deletedAccount } = messages.members;
     return lastLine(
-      last,
+      message,
       conversation,
       ownMemberId,
       {
@@ -161,20 +192,14 @@ function DirectText({ conversation, last, ownMemberId, channels }: DirectTextPro
         deletedAccount,
       },
     );
-  }, [last, conversation, ownMemberId, channels, messages, texts]);
-  return (
-    <span className="min-w-0 flex-1 truncate" data-testid="directs-text">
-      {parts === null
-        ? last === null && (isOwnChat(conversation) ? texts.ownChat : texts.noMessages)
-        : parts.map((part, index) => {
-            // The pieces of a text are fixed: their position names them.
-            const key = `${index}`;
-            return part.kind === "text" ? (
-              <span key={key}>{part.text}</span>
-            ) : (
-              <CustomEmojiImage key={key} emoji={part.emoji} size="reaction" />
-            );
-          })}
-    </span>
-  );
+  }, [message, mentions, groupMentions, conversation, ownMemberId, channels, messages, texts]);
+  return parts.map((part, index) => {
+    // The pieces of a text are fixed: their position names them.
+    const key = `${index}`;
+    return part.kind === "text" ? (
+      <span key={key}>{part.text}</span>
+    ) : (
+      <CustomEmojiImage key={key} emoji={part.emoji} size="reaction" />
+    );
+  });
 }

@@ -4,8 +4,8 @@ import type { DirectsView } from "./directs";
 // (docs/specification.md 3.24), and the one that opens it leads into its search field instead.
 export interface DirectsInView {
   view: DirectsView;
-  // The conversations as they stand there, from top to bottom.
-  ids: readonly string[];
+  // The conversations as they stand there, from top to bottom; none while the list loads or after an error.
+  ids: () => readonly string[];
   focusSearch: () => void;
 }
 

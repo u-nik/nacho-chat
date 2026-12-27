@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
+import { useDirectsView } from "@/components/directs/use-directs-view";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { DIRECT_OTHERS_MAX } from "@/constants/limits";
 import { $api } from "@/lib/api/client";
 import { fieldErrorCode, hasErrorCode } from "@/lib/api/errors";
-import { keptDirects } from "@/lib/directs";
 import { isDirectSelection, toggleSelected } from "@/lib/participants";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { adoptConversation } from "@/lib/queries/sync";
@@ -30,7 +30,7 @@ interface NewDirectForm {
 export function useNewDirectForm(space: Space): NewDirectForm {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const search = useSearch({ strict: false });
+  const { view } = useDirectsView();
   const closeDialog = useCloseFormDialog();
   const [selected, setSelected] = useState<Member[]>([]);
 
@@ -40,7 +40,7 @@ export function useNewDirectForm(space: Space): NewDirectForm {
       adoptConversation(queryClient, space.id, conversation);
       const params = { slug: space.slug, conversationId: conversation.id };
       // Started from the list of all direct messages, it opens beside it.
-      await navigate({ to: "/s/$slug/c/$conversationId", params, search: keptDirects(search) });
+      await navigate({ to: "/s/$slug/c/$conversationId", params, search: view === null ? {} : { directs: view } });
       closeDialog();
     },
     // Usually someone from the selection is no longer active by now: they drop out of the selection, and the list shows

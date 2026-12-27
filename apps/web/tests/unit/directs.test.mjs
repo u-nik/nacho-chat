@@ -130,6 +130,19 @@ test("the search finds names without their accents and capitals, in either spell
   assert.equal(matchesNames(["Mia Müller"], "  "), true);
 });
 
+test("the search finds letters another keyboard lacks", () => {
+  for (const [name, typed] of [
+    ["Yılmaz Işık", "yilmaz isik"],
+    ["Łukasz Weiß", "lukasz weiss"],
+    ["Søren Ægir", "soren aegir"],
+    ["Đorđe Þór", "dorde thor"],
+  ]) {
+    assert.equal(matchesNames([name], typed), true, typed);
+    assert.equal(matchesNames([name], name), true, name);
+    assert.equal(matchesNames([name], name.toUpperCase()), true, name.toUpperCase());
+  }
+});
+
 test("each word of the search may be somebody else's name", () => {
   const conversations = [conversation("pair", [MIA]), conversation("group", [MIA, LEO]), conversation("gone", [GONE])];
   assert.deepEqual(shown(conversations, { query: "leo mia" }), ["group"]);
@@ -189,6 +202,16 @@ test("a forwarded message says so, unless it comes with a comment", () => {
   const file = { ...forwarded, body: "", attachments: [{ name: "plan.pdf" }] };
   assert.equal(line(message("1", "a", { body: "", forwarded: file })), "Forwarded: plan.pdf");
   assert.equal(line(message("1", "a", { body: "", forwarded: { ...forwarded, body: "" } })), "Forwarded message");
+});
+
+test("a message of nothing but signs of the formatting shows what was typed", () => {
+  for (const body of ["-", "*", "1.", "---"]) {
+    assert.equal(line(message("1", "a", { body })), body);
+  }
+  const forwarded = { kind: "text", body: "-", mentions: [], attachments: [], author: LEO };
+  assert.equal(line(message("1", "a", { body: "", forwarded })), "Forwarded: -");
+  // With a file, that says more.
+  assert.equal(line(message("1", "a", { body: "-", attachments: [{ name: "plan.pdf" }] })), "plan.pdf");
 });
 
 test("a call, an action and a message deleted meanwhile", () => {

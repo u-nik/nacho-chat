@@ -7,8 +7,9 @@ import { SidebarFailure } from "@/components/sidebar/sidebar-failure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { isComposing } from "@/lib/composer";
 import type { DirectsView } from "@/lib/directs";
-import { takeDirectsFocus } from "@/lib/directs-in-view";
+import { registerDirects, takeDirectsFocus } from "@/lib/directs-in-view";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -29,14 +30,16 @@ export function DirectsPanel({ space, view, onView, onShell, onNew }: DirectsPan
   const messages = useMessages();
   const texts = messages.directs;
   const switchId = useId();
-  const place = useListPlace();
-  const [query, setQuery] = useState(place.query);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const place = useListPlace(field, list);
+  const [query, setQuery] = useState(place.query);
   const focusSearch = useCallback(() => field.current?.focus(), []);
-  const { leave, returnTo } = place;
-  const onLeave = useCallback(() => leave(field.current?.value ?? "", list.current), [leave]);
-  const onShown = useCallback(() => returnTo(list.current), [returnTo]);
+
+  // The entries as they stand in the list; none while it loads and after an error.
+  const shown = useRef<readonly string[]>([]);
+  // For the keyboard shortcuts.
+  useEffect(() => registerDirects({ view, ids: () => shown.current, focusSearch }), [view, focusSearch]);
 
   // Whoever came by the keyboard shortcut wants to type a name.
   useEffect(() => {
@@ -47,7 +50,7 @@ export function DirectsPanel({ space, view, onView, onShell, onNew }: DirectsPan
 
   // From the field into the list: down to its first entry, up to its last; Enter opens the first.
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    if (isComposing(event.nativeEvent) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     }
     const entries: HTMLElement[] = [...(list.current?.querySelectorAll("a") ?? [])];
@@ -118,8 +121,8 @@ export function DirectsPanel({ space, view, onView, onShell, onNew }: DirectsPan
             query={query}
             onShell={onShell}
             listRef={list}
-            onLeave={onLeave}
-            onShown={onShown}
+            shownRef={shown}
+            onShown={place.returnTo}
             onNew={onNew}
             focusSearch={focusSearch}
           />

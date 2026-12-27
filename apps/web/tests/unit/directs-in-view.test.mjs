@@ -7,7 +7,7 @@ import {
   takeDirectsFocus,
 } from "../../src/lib/directs-in-view.ts";
 
-const shown = (ids) => ({ view: "all", ids, focusSearch: () => undefined });
+const shown = (ids) => ({ view: "all", ids: () => ids, focusSearch: () => undefined });
 
 test("the list is known while it is in view, as it stands there last", () => {
   assert.equal(directsInView(), null);
@@ -15,7 +15,7 @@ test("the list is known while it is in view, as it stands there last", () => {
   const second = registerDirects(shown(["b", "a"]));
   // The effect that replaces it cleans up after the new one is there.
   first();
-  assert.deepEqual(directsInView()?.ids, ["b", "a"]);
+  assert.deepEqual(directsInView()?.ids(), ["b", "a"]);
   second();
   assert.equal(directsInView(), null);
 });

@@ -8,7 +8,6 @@ import { rowAfterKey } from "@/lib/activity";
 import { requestComposerFocus } from "@/lib/composer-focus";
 import { isChannel } from "@/lib/conversations";
 import { type DirectsView, directEntries, shownDirects } from "@/lib/directs";
-import { registerDirects } from "@/lib/directs-in-view";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { directQueries } from "@/lib/queries/directs";
 import { cn } from "@/lib/utils";
@@ -25,8 +24,8 @@ interface DirectListProps {
   // In the sidebar's place, not on a page of its own.
   onShell: boolean;
   listRef: RefObject<HTMLUListElement | null>;
-  // Before a conversation takes the place of the list.
-  onLeave: () => void;
+  // Gets the conversations as they stand here, from top to bottom.
+  shownRef: RefObject<readonly string[]>;
   // The list is there, also after it had to load.
   onShown: () => void;
   onNew: () => void;
@@ -38,6 +37,13 @@ const channelNames = (list: ConversationList) =>
 
 function withModifier(event: MouseEvent | KeyboardEvent): boolean {
   return event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+}
+
+// Whoever opens a conversation by keyboard keeps writing there, as after a keyboard shortcut (composer-focus.ts).
+function onOpen(event: MouseEvent<HTMLElement>, conversationId: string): void {
+  if (event.detail === 0 && !withModifier(event)) {
+    requestComposerFocus(conversationId);
+  }
 }
 
 function startOfToday(): number {
@@ -53,7 +59,7 @@ export function DirectList({
   query,
   onShell,
   listRef,
-  onLeave,
+  shownRef,
   onShown,
   onNew,
   focusSearch,
@@ -84,30 +90,24 @@ export function DirectList({
     `${view} ${query}`,
   );
 
-  // For the keyboard shortcuts, which follow the list as it stands here.
-  useEffect(() => registerDirects({ view, ids, focusSearch }), [view, ids, focusSearch]);
+  useEffect(() => {
+    shownRef.current = ids;
+    return () => {
+      shownRef.current = [];
+    };
+  }, [ids, shownRef]);
   useLayoutEffect(() => onShown(), [onShown]);
   // Opened from elsewhere, the conversation shows in the list; one that moves does not take the view along.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: with each conversation that opens
   useEffect(() => {
-    listRef.current?.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
+    if (openId !== null) {
+      listRef.current?.querySelector(`[data-conversation-id="${CSS.escape(openId)}"]`)?.scrollIntoView({
+        block: "nearest",
+      });
+    }
   }, [openId, listRef]);
 
   const today = startOfToday();
-  // Both stay the same from one rendering to the next, for the rows (DirectRow).
-  const onOpen = useCallback(
-    (event: MouseEvent<HTMLElement>, conversationId: string) => {
-      if (withModifier(event)) {
-        return;
-      }
-      onLeave();
-      // Whoever opens it by keyboard keeps writing there, as after a keyboard shortcut (composer-focus.ts).
-      if (event.detail === 0) {
-        requestComposerFocus(conversationId);
-      }
-    },
-    [onLeave],
-  );
+  // The same from one rendering to the next, for the rows (DirectRow).
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
       if (withModifier(event)) {

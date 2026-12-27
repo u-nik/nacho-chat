@@ -1,8 +1,8 @@
 import { isLater } from "./activity.ts";
 import type { components } from "./api/schema";
 import { isChannel, otherParticipants, reportedCount } from "./conversations.ts";
-import type { EmojiTextPart } from "./custom-emoji.ts";
-import { said } from "./forwarding.ts";
+import { type EmojiTextPart, summaryOf } from "./custom-emoji.ts";
+import { type Said, said } from "./forwarding.ts";
 import { memberLabel } from "./members.ts";
 import { newerMessage } from "./messages.ts";
 import { plainLine, type TextNames } from "./plain-text.ts";
@@ -57,9 +57,26 @@ export function directEntries(
     });
 }
 
+// Letters that are no other letter with a mark for Unicode, but are typed as one without it on other keyboards.
+const PLAIN_LETTERS: Readonly<Record<string, string>> = {
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  ø: "o",
+  ł: "l",
+  đ: "d",
+  ð: "d",
+  þ: "th",
+  ı: "i",
+};
+
 // Without accents and capitals: "muller" finds "Müller", however the name spells the letter.
 function folded(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[ßæœøłđðþı]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
 }
 
 // Whether each word of what was typed is in one of the names.
@@ -151,22 +168,20 @@ export function lastLine(
   } else if (conversation.kind === "group_dm") {
     before.push(texts.by(author));
   }
-  const what = text.length > 0 ? text : withoutWords(message, shown.attachments, texts);
-  if (message.body === "" && message.forwarded != null && (text.length > 0 || shown.attachments.length > 0)) {
+  const what = text.length > 0 ? text : withoutWords(shown);
+  if (what.length === 0) {
+    what.push({ kind: "text", text: message.kind === "call" ? texts.call : texts.forwardedMessage });
+  } else if (message.body === "" && message.forwarded != null) {
     before.push(texts.forwarded);
   }
   return before.length === 0 ? what : [{ kind: "text", text: `${before.join(" ")} ` }, ...what];
 }
 
-function withoutWords(
-  message: Message,
-  files: readonly { name: string }[],
-  texts: LineTexts,
-): EmojiTextPart<CustomEmojiRef>[] {
-  if (files.length > 0) {
-    return [{ kind: "text", text: files.map((file) => file.name).join(", ") }];
-  }
-  return [{ kind: "text", text: message.kind === "call" ? texts.call : texts.forwardedMessage }];
+// What a message without a word says: the names of its files, or nothing but signs of the formatting, such as a single
+// "-".
+function withoutWords({ body, attachments }: Said): EmojiTextPart<CustomEmojiRef>[] {
+  const said = attachments.length > 0 ? attachments.map((file) => file.name).join(", ") : body;
+  return summaryOf([{ kind: "text", text: said }], LINE_LENGTH);
 }
 
 export interface DirectChange {

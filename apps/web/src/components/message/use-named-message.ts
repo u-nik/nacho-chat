@@ -1,14 +1,14 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { MEMBER_REFERENCE_STALE_MS } from "@/constants/chat";
-import { unnamedMembers, withKnownNames } from "@/lib/message-edit";
+import { type Named, unnamedMembers, withKnownNames } from "@/lib/message-edit";
 import { groupQueries } from "@/lib/queries/groups";
 import { memberQueries } from "@/lib/queries/members";
-import type { RepliedMessage } from "@/types";
 
-// The message a reply answers with the names its text refers to. What an event brings names only the members of the
+// A message that stands in one line, with the names its text refers to (the one a reply answers, the last of a direct
+// message). What an event brings names only the members of the
 // conversation and no group; the rest comes from where a mention in a message's text gets it too (Mention): the server
 // is asked for a member, the Space's groups are there already.
-export function useNamedMessage(spaceId: string, message: RepliedMessage): RepliedMessage {
+export function useNamedMessage<M extends Named>(spaceId: string, message: M): M {
   const members = useQueries({
     queries: unnamedMembers(message).map((id) => ({
       ...memberQueries.one(spaceId, id),
