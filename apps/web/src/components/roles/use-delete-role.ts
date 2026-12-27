@@ -16,8 +16,9 @@ interface DeleteRole {
   busy: boolean;
 }
 
-// Deletes a role of the Space after asking, with how many people become plain members, and leads back to the list.
-export function useDeleteRole(space: Space, role: SpaceRole): DeleteRole {
+// Deletes a role of the Space after asking, with how many people become plain members, and leads back to the list. The
+// button goes with the right to delete, also while the question is open: focus then goes to `fallbackFocus`.
+export function useDeleteRole(space: Space, role: SpaceRole, fallbackFocus: () => HTMLElement | null): DeleteRole {
   const texts = useMessages().roleEditor.delete;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -59,6 +60,7 @@ export function useDeleteRole(space: Space, role: SpaceRole): DeleteRole {
         description: texts.text(count),
         confirm: texts.confirm,
         tone: "danger",
+        fallbackFocus,
       });
       if (confirmed) {
         // The version on the page: nobody deletes what somebody else has just changed.

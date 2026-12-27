@@ -723,6 +723,12 @@ test("in the copy of a shared channel only whoever shares channels adds, and onl
   assert.deepEqual(channelAdding(channelRights(MEMBER, copy), copy), { people: false, groups: false });
   assert.deepEqual(channelAdding(channelRights(SHARER, copy), copy), { people: true, groups: false });
   assert.deepEqual(channelAdding(channelRights(MANAGER, copy), copy), { people: false, groups: false });
+  // A public copy has no guests either: whoever shares channels and manages guests adds nobody from outside, and has no
+  // menu there.
+  const outside = { ...OUTSIDE, shared: { ...SHARE, origin: false } };
+  const both = allowed(["guests.manage", "channels.share"], {}, "m8");
+  assert.deepEqual(channelAdding(channelRights(both, outside), outside), { people: false, groups: false });
+  assert.equal(channelMenu(both, outside), null);
   // The channel that was shared keeps its rules, as does every other channel.
   const origin = { ...CHANNEL, shared: SHARE };
   assert.deepEqual(channelAdding(channelRights(MEMBER, origin), origin), { people: true, groups: true });

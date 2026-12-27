@@ -328,7 +328,7 @@ export function channelMenu(space: Standing, conversation: MenuFacts): ChannelMe
 
 // Whom "Add" in a channel's members offers: people, and groups whose members join once. Whoever only puts guests into the
 // channel adds them one by one, and none into the main channel, which has no guests. In the copy of a shared channel
-// (3.27), only whoever shares channels adds people there; no group.
+// (3.27), only whoever shares channels adds people there; no group and no guest.
 export interface ChannelAdding {
   people: boolean;
   groups: boolean;
@@ -338,13 +338,12 @@ export function channelAdding(
   rights: Pick<ChannelRights, "add" | "addGuests" | "share">,
   channel: Pick<Conversation, "archivedAt" | "isMain"> & Partial<Pick<Conversation, "shared">>,
 ): ChannelAdding {
-  const guests = rights.addGuests && !channel.isMain;
+  const copy = channel.shared?.origin === false;
+  const guests = rights.addGuests && !channel.isMain && !copy;
   if ((!rights.add && !guests) || channel.archivedAt !== null) {
     return { people: false, groups: false };
   }
-  return channel.shared?.origin === false
-    ? { people: rights.share, groups: false }
-    : { people: true, groups: rights.add };
+  return copy ? { people: rights.share, groups: false } : { people: true, groups: rights.add };
 }
 
 // Whether a member can be removed from a channel by someone else: whoever manages it, not from the main channel (except a

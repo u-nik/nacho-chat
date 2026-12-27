@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { Area } from "@/components/layout/area";
 import { ContentPage } from "@/components/layout/content-page";
 import { ErrorPanel } from "@/components/layout/error-panel";
@@ -53,21 +53,27 @@ function RolePage() {
   const role = query.data?.items.find((entry) => entry.id === roleId);
   const count = query.data === undefined ? null : memberCountOf(query.data, roleId);
   const editable = canEditRoles(space.membership.role);
+  const region = useRef<HTMLDivElement>(null);
+  const fallbackFocus = () => region.current;
   const actions = editable && count !== null && (
     <>
       {/* Guests are never given a role of the Space, so none begins with theirs. */}
       {builtIn !== "guest" && <DuplicateRole space={space} roleId={roleId} />}
-      {role !== undefined && <DeleteRole key={role.id} space={space} role={role} />}
+      {role !== undefined && <DeleteRole key={role.id} space={space} role={role} fallbackFocus={fallbackFocus} />}
     </>
   );
   const permissions = (): ReactNode => {
     if (role !== undefined) {
-      return editable ? <RoleForm key={role.id} space={space} role={role} /> : <RoleView role={role} />;
+      return editable ? (
+        <RoleForm key={role.id} space={space} role={role} fallbackFocus={fallbackFocus} />
+      ) : (
+        <RoleView role={role} />
+      );
     }
     if (builtIn !== null && isSwitched(builtIn)) {
       return (
         <Area pending={<LoadingLines label={texts.page.pending} testId="role-settings-pending" />}>
-          <BuiltInRoleForm key={builtIn} space={space} role={builtIn} />
+          <BuiltInRoleForm key={builtIn} space={space} role={builtIn} fallbackFocus={fallbackFocus} />
         </Area>
       );
     }
@@ -86,42 +92,40 @@ function RolePage() {
       context={space.name}
       {...(actions === false ? {} : { actions })}
     >
-      {!allowed ? (
-        <Notice tone="warning" title={messages.noAccess.title} testId="no-access">
-          {messages.noAccess.roles}
-        </Notice>
-      ) : (
-        <FocusKeeper className="flex flex-col gap-12" testId="role-region">
-          {query.isPending ? (
-            <LoadingLines label={texts.page.pending} testId="role-pending" />
-          ) : query.data === undefined ? (
-            <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
-          ) : count === null ? (
-            <Notice
-              tone="warning"
-              actions={
-                <Link
-                  to="/s/$slug/roles"
-                  params={{ slug: space.slug }}
-                  className={buttonVariants({ variant: "secondary", size: "sm" })}
-                  data-testid="role-gone-back"
-                >
-                  {texts.page.back}
-                </Link>
-              }
-              testId="role-gone"
-            >
-              {texts.page.gone}
-            </Notice>
-          ) : (
-            <>
-              <RolePeople space={space} roleId={roleId} memberCount={count} />
-              {permissions()}
-              <OwnersOnly />
-            </>
-          )}
-        </FocusKeeper>
-      )}
+      <FocusKeeper ref={region} className="flex flex-col gap-12" testId="role-region">
+        {!allowed ? (
+          <Notice tone="warning" title={messages.noAccess.title} testId="no-access">
+            {messages.noAccess.roles}
+          </Notice>
+        ) : query.isPending ? (
+          <LoadingLines label={texts.page.pending} testId="role-pending" />
+        ) : query.data === undefined ? (
+          <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
+        ) : count === null ? (
+          <Notice
+            tone="warning"
+            actions={
+              <Link
+                to="/s/$slug/roles"
+                params={{ slug: space.slug }}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+                data-testid="role-gone-back"
+              >
+                {texts.page.back}
+              </Link>
+            }
+            testId="role-gone"
+          >
+            {texts.page.gone}
+          </Notice>
+        ) : (
+          <>
+            <RolePeople space={space} roleId={roleId} memberCount={count} />
+            {permissions()}
+            <OwnersOnly />
+          </>
+        )}
+      </FocusKeeper>
     </ContentPage>
   );
 }

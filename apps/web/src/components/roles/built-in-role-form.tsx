@@ -6,10 +6,17 @@ import type { Space } from "@/types";
 import { PermissionSwitches } from "./permission-switches";
 import { useBuiltInRoleForm } from "./use-built-in-role-form";
 
+interface BuiltInRoleFormProps {
+  space: Space;
+  role: SwitchedRole;
+  // Where focus goes from the question before saving if the form is gone by then.
+  fallbackFocus: () => HTMLElement | null;
+}
+
 // What the Space leaves to its members or its guests, saved as one form.
-export function BuiltInRoleForm({ space, role }: { space: Space; role: SwitchedRole }) {
+export function BuiltInRoleForm({ space, role, fallbackFocus }: BuiltInRoleFormProps) {
   const texts = useMessages().roleEditor.page;
-  const { form, lockOf, submit, busy, error } = useBuiltInRoleForm(space, role);
+  const { form, lockOf, submit, busy, error } = useBuiltInRoleForm(space, role, fallbackFocus);
   return (
     <form
       onSubmit={submit}

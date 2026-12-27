@@ -6,11 +6,18 @@ import { PermissionSwitches } from "./permission-switches";
 import { RoleFields } from "./role-fields";
 import { useRoleForm } from "./use-role-form";
 
+interface RoleFormProps {
+  space: Space;
+  role: SpaceRole;
+  // Where focus goes from the question before saving if the form is gone by then.
+  fallbackFocus: () => HTMLElement | null;
+}
+
 // A role of the Space: its name, its description and what it allows, saved as one form. For owners; whoever else looks
 // after the Space sees the role (RoleView).
-export function RoleForm({ space, role }: { space: Space; role: SpaceRole }) {
+export function RoleForm({ space, role, fallbackFocus }: RoleFormProps) {
   const texts = useMessages().roleEditor.page;
-  const { form, submit, busy, errors, error } = useRoleForm(space, role);
+  const { form, submit, saving, deleting, errors, error } = useRoleForm(space, role, fallbackFocus);
   return (
     <form
       onSubmit={submit}
@@ -20,7 +27,7 @@ export function RoleForm({ space, role }: { space: Space; role: SpaceRole }) {
       data-unsaved={form.dirty ? "" : undefined}
       data-etag={form.etag}
     >
-      <fieldset disabled={busy} className="flex flex-col gap-12">
+      <fieldset disabled={saving || deleting} className="flex flex-col gap-12">
         <Section title={texts.about}>
           <RoleFields draft={form.draft} setField={form.setField} errors={errors} />
         </Section>
@@ -28,7 +35,7 @@ export function RoleForm({ space, role }: { space: Space; role: SpaceRole }) {
           <PermissionSwitches values={form.draft} onChange={form.setField} />
         </Section>
       </fieldset>
-      <SaveBar form={form} busy={busy} error={error} testId="role" />
+      <SaveBar form={form} busy={saving} blocked={deleting} error={error} testId="role" />
     </form>
   );
 }

@@ -7,6 +7,8 @@ import type { RecordForm } from "./use-record-form";
 interface SaveBarProps {
   form: Pick<RecordForm<unknown, unknown>, "dirty" | "outdated" | "discard" | "rebase">;
   busy: boolean;
+  // Something else keeps the form from being saved for a moment, such as the deletion of its record.
+  blocked?: boolean;
   // An error of saving that belongs to no field; otherwise null.
   error: unknown;
   // The prefix of the parts for tests: `-save`, `-error`, `-unsaved`.
@@ -15,7 +17,7 @@ interface SaveBarProps {
 
 // The end of a form whose record has an ETag: what went wrong with the last attempt, "Save", and whether anything is
 // unsaved. The conflict shows after the click on "Save"; the notice therefore sits there and not at the top of the form.
-export function SaveBar({ form, busy, error, testId }: SaveBarProps) {
+export function SaveBar({ form, busy, blocked = false, error, testId }: SaveBarProps) {
   const messages = useMessages();
   return (
     <div className="flex flex-col gap-4">
@@ -24,7 +26,7 @@ export function SaveBar({ form, busy, error, testId }: SaveBarProps) {
       <div className="flex flex-wrap items-center gap-4">
         <SubmitButton
           busy={busy}
-          disabled={!form.dirty || form.outdated}
+          disabled={blocked || !form.dirty || form.outdated}
           label={messages.common.save}
           busyLabel={messages.common.saving}
           data-testid={`${testId}-save`}

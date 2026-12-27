@@ -26,6 +26,7 @@ import { newPerson, type Person } from "./support/sign-in.ts";
 const ROLE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/roles$/;
 const ROLE_PATH = /^\/api\/v1\/spaces\/[^/]+\/roles\/[^/]+$/;
 const MEMBER_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
+const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;
 const MESSAGE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+$/;
 
 interface Role {
@@ -276,6 +277,89 @@ test("what is changed while the page asks whom it affects is saved as well, and 
   await expect(page.getByTestId("role-description-input")).toHaveValue("Passt auf");
   await expect(page.getByTestId("permission-channels.create")).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("permission-messages.moderate")).toHaveAttribute("aria-checked", "false");
+
+  // The other way round, nobody saves a role that is being deleted; the button does not claim to be saving.
+  await page.getByTestId("role-description-input").fill("Passt nicht mehr auf");
+  await expect(page.getByTestId("role-save")).toBeEnabled();
+  const remove = await holdBack(page, "DELETE", ROLE_PATH);
+  await page.getByTestId("role-delete").click();
+  await confirmAlert(page);
+  await expect(page.getByTestId("role-save")).toBeDisabled();
+  await expect(page.getByTestId("role-save")).toHaveText("Speichern");
+  await expect(page.getByTestId("role-description-input")).toBeDisabled();
+  remove();
+  await expect(page.getByTestId("toast-role-deleted")).toBeVisible();
+});
+
+test("what is switched on the page of Member while it asks whom it affects is saved as well", async ({
+  page,
+  newSession,
+}) => {
+  await spaceWithTwo(page, newSession);
+  await openRole(page, "member");
+  const answer = await holdBack(page, "GET", ROLE_LIST_PATH);
+  await page.getByTestId("permission-channels.create").click();
+  await page.getByTestId("role-save").click();
+  await page.getByTestId("permission-emoji.add").click();
+  await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId("alert-dialog")).toContainText("Channels anlegen und Emoji hinzufügen");
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-role-saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("permission-channels.create")).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByTestId("permission-emoji.add")).toHaveAttribute("aria-checked", "false");
+});
+
+test("whoever is no owner any more while the page asks saves nothing, and focus stays on the page", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const members = `/api/v1/spaces/${main.spaceId}/members`;
+  const role = await createRole(page, main.spaceId, "Support", ["channels.create"]);
+  await call(page, "PATCH", `${members}/${await ownMemberId(bensPage, space)}`, { role: "owner" });
+  const cleo = newPerson();
+  const cleosPage = await newSession();
+  await signUp(cleosPage, cleo);
+  await addMember(page, cleosPage, space);
+  await giveRole(page, main.spaceId, await ownMemberId(cleosPage, space), role);
+  await openRole(page, "Support");
+  await page.getByTestId("permission-channels.create").click();
+  await page.getByTestId("role-save").click();
+  await expect(page.getByTestId("alert-dialog")).toBeVisible();
+
+  const saved: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PATCH") {
+      saved.push(request.url());
+    }
+  });
+  await call(bensPage, "PATCH", `${members}/${await ownMemberId(page, space)}`, { role: "admin" });
+  await expect(page.getByTestId("role-read-only")).toBeAttached();
+  await confirmAlert(page);
+  await expect(page.getByTestId("role-people-link")).toBeFocused();
+  await expect(page.getByTestId("permission-channels.create")).toHaveAttribute("aria-checked", "true");
+  expect(saved).toEqual([]);
+});
+
+test("nobody asks for the roles of a Space that somebody else has just deleted", async ({ page, newSession }) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  await call(page, "PATCH", `/api/v1/spaces/${main.spaceId}/members/${await ownMemberId(bensPage, space)}`, {
+    role: "owner",
+  });
+  await openRole(page, "member");
+  await expect(page.getByTestId("role-form")).toBeVisible();
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (ROLE_LIST_PATH.test(path) || SPACE_PATH.test(path)) {
+      asked.push(path);
+    }
+  });
+  await call(bensPage, "PUT", `/api/v1/spaces/${main.spaceId}/deletion`, { slug: space.slug });
+  await expect(page.getByTestId("deleted-space-purge")).toBeVisible();
+  expect(asked).toEqual([]);
 });
 
 test("whoever is no owner any more while they change a role sees it as it is saved", async ({ page, newSession }) => {
@@ -346,27 +430,37 @@ test("another role to begin with keeps what was changed, and stays chosen when i
 });
 
 test("narrowed to Member, the list shows the people the role counts, without bots", async ({ page, newSession }) => {
-  const { ben, main } = await spaceWithTwo(page, newSession);
+  const { ben, space, main } = await spaceWithTwo(page, newSession);
+  const cleo = newPerson();
+  const cleosPage = await newSession();
+  await signUp(cleosPage, cleo);
+  await addMember(page, cleosPage, space);
   await call(page, "POST", `/api/v1/spaces/${main.spaceId}/bots`, { name: "Helfer" });
-  // In a large Space the first page can hold nobody to show: here it is empty, and the next one has everybody.
+  // In a large Space, a page of the server can hold nobody to show: here the first one is empty, and between Ben's and
+  // Cleo's stands one with the bot alone.
+  const pages = [null, ben.name, "Helfer", cleo.name];
   await page.route(
     (url) => MEMBER_LIST_PATH.test(url.pathname) && url.searchParams.get("role") === "member",
     async (route) => {
       const url = new URL(route.request().url());
-      if (url.searchParams.has("cursor")) {
-        url.searchParams.delete("cursor");
-        await route.fulfill({ response: await route.fetch({ url: url.href }) });
-        return;
-      }
-      await route.fulfill({ json: { items: [], nextCursor: "more" } });
+      const index = Number(url.searchParams.get("cursor") ?? 0);
+      url.searchParams.delete("cursor");
+      const response = await route.fetch({ url: url.href });
+      const { items } = (await response.json()) as { items: { name: string }[] };
+      const nextCursor = index + 1 < pages.length ? String(index + 1) : null;
+      await route.fulfill({ json: { items: items.filter((item) => item.name === pages[index]), nextCursor } });
     },
   );
   await openRole(page, "member");
-  await expect(page.getByTestId("role-people")).toHaveAttribute("data-members", "1");
+  await expect(page.getByTestId("role-people")).toHaveAttribute("data-members", "2");
   await page.getByTestId("role-people-link").click();
   await expect(page.getByTestId("member-list")).toHaveAttribute("data-filter", "member");
   await expect(page.getByTestId("member-row")).toHaveCount(1);
   await expect(memberRow(page, ben)).toBeVisible();
+  await page.getByTestId("members-more").click();
+  await expect(memberRow(page, cleo)).toBeVisible();
+  await expect(page.getByTestId("member-row")).toHaveCount(2);
+  await expect(page.getByTestId("members-more")).toHaveCount(0);
   await page.getByTestId("member-filter").selectOption("");
   await expect(memberRow(page, { name: "Helfer" })).toBeVisible();
 });

@@ -3,6 +3,7 @@ import { alert } from "@/lib/alertdialog";
 import { useMessages } from "@/messages";
 import type { Permission, SpaceRoleList } from "@/types";
 import { useFreshRoles } from "./use-fresh-roles";
+import { useShown } from "./use-shown";
 
 interface Taking {
   // The name of the role.
@@ -14,11 +15,16 @@ interface Taking {
 }
 
 // Asks before people lose what their role allowed, and says how many they are. True: nobody loses anything, or the person
-// goes on. Once at a time: another attempt to save meanwhile does nothing.
-export function useConfirmTake(spaceId: string): (taking: Taking) => Promise<boolean> {
+// goes on and the form is still there: it goes with the right to change the role, also while the dialog is open. Then
+// focus goes to `fallbackFocus`. Once at a time: another attempt to save meanwhile does nothing.
+export function useConfirmTake(
+  spaceId: string,
+  fallbackFocus: () => HTMLElement | null,
+): (taking: Taking) => Promise<boolean> {
   const messages = useMessages();
   const texts = messages.roleEditor;
   const freshRoles = useFreshRoles(spaceId);
+  const shown = useShown();
   const asking = useRef(false);
   const ask = async ({ name, permissions, affected }: Taking): Promise<boolean> => {
     if (permissions().length === 0) {
@@ -33,7 +39,7 @@ export function useConfirmTake(spaceId: string): (taking: Taking) => Promise<boo
     if (count === 0) {
       return true;
     }
-    return alert({
+    const confirmed = await alert({
       title: texts.confirmTake.title(name),
       description: texts.confirmTake.text(
         count,
@@ -41,7 +47,9 @@ export function useConfirmTake(spaceId: string): (taking: Taking) => Promise<boo
       ),
       confirm: texts.confirmTake.confirm,
       tone: "danger",
+      fallbackFocus,
     });
+    return confirmed && shown.current;
   };
   return async (taking) => {
     if (asking.current) {

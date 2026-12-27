@@ -35,8 +35,12 @@ function savable(form: RecordForm<Space, SwitchDraft>): boolean {
 }
 
 // What members or guests may, as one form with If-Match. It is stored in the settings of the Space (3.3), so draft and
-// ETag come from the Space.
-export function useBuiltInRoleForm(space: Space, role: SwitchedRole): BuiltInRoleForm {
+// ETag come from the Space. `fallbackFocus` as for the question before people lose something (useConfirmTake).
+export function useBuiltInRoleForm(
+  space: Space,
+  role: SwitchedRole,
+  fallbackFocus: () => HTMLElement | null,
+): BuiltInRoleForm {
   const messages = useMessages();
   const texts = messages.roleEditor.page;
   const queryClient = useQueryClient();
@@ -44,11 +48,11 @@ export function useBuiltInRoleForm(space: Space, role: SwitchedRole): BuiltInRol
   const { data: current } = useSuspenseQuery(detail);
   const form = useRecordForm(current, ({ settings }) => switchDraft(role, settings));
   // The input goes on until the dialog about what is taken away is open: what is saved then is what stands there.
-  const latest = useRef(form);
+  const latest = useRef({ form, settings: current.settings });
   useEffect(() => {
-    latest.current = form;
+    latest.current = { form, settings: current.settings };
   });
-  const confirmTake = useConfirmTake(space.id);
+  const confirmTake = useConfirmTake(space.id, fallbackFocus);
   useUnsavedGuard(form.dirty);
   const name = messages.roles[role];
 
@@ -117,14 +121,14 @@ export function useBuiltInRoleForm(space: Space, role: SwitchedRole): BuiltInRol
       }
       const goOn = await confirmTake({
         name,
-        permissions: () => (savable(latest.current) ? takenPermissions(latest.current.changes) : []),
-        affected: (roles, taken) => affectedBySwitches(role, taken, current.settings, roles),
+        permissions: () => (savable(latest.current.form) ? takenPermissions(latest.current.form.changes) : []),
+        affected: (roles, taken) => affectedBySwitches(role, taken, latest.current.settings, roles),
       });
-      const { changes, etag } = latest.current;
-      if (goOn && savable(latest.current)) {
+      const { form: now } = latest.current;
+      if (goOn && savable(now)) {
         mutation.mutate({
-          params: { path: { spaceId: space.id }, header: { "If-Match": etag } },
-          body: switchesUpdate(role, changes),
+          params: { path: { spaceId: space.id }, header: { "If-Match": now.etag } },
+          body: switchesUpdate(role, now.changes),
         });
       }
     },

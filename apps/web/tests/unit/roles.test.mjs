@@ -17,8 +17,8 @@ import {
   canManageMember,
   chosenPermissions,
   hasMemberActions,
-  hasRole,
   isDemotion,
+  isPlainMember,
   isSwitched,
   listedPermissions,
   memberActions,
@@ -100,16 +100,15 @@ test("a role goes by the name of a built-in one or by its ID", () => {
   assert.deepEqual([...BUILT_IN_ROLES, "r-mod", "Owner"].map(builtInRole), [...BUILT_IN_ROLES, null, null]);
 });
 
-test("a list narrowed to a role shows the people it counts, no bots and nobody of another space", () => {
+test("plain members are people without a role of the space, no bots and nobody of another space", () => {
   const held = { id: MODERATOR.id, name: MODERATOR.name };
-  assert.equal(hasRole({ role: "member", kind: "person" }, "member"), true);
+  assert.equal(isPlainMember({ role: "member", kind: "person" }), true);
   // A pod of an earlier release does not name the kind.
-  assert.equal(hasRole({ role: "member" }, "member"), true);
-  assert.equal(hasRole({ role: "member", customRole: held, kind: "person" }, "member"), false);
-  assert.equal(hasRole({ role: "member", customRole: held, kind: "person" }, MODERATOR.id), true);
-  assert.equal(hasRole({ role: "guest", kind: "person" }, "guest"), true);
+  assert.equal(isPlainMember({ role: "member" }), true);
+  assert.equal(isPlainMember({ role: "member", customRole: held, kind: "person" }), false);
+  assert.equal(isPlainMember({ role: "guest", kind: "person" }), false);
   for (const kind of ["bot", "external", "imported"]) {
-    assert.equal(hasRole({ role: "member", kind }, "member"), false, kind);
+    assert.equal(isPlainMember({ role: "member", kind }), false, kind);
   }
 });
 

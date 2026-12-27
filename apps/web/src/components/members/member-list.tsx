@@ -7,7 +7,7 @@ import { ErrorPanel } from "@/components/layout/error-panel";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { Button } from "@/components/ui/button";
 import { memberQueries } from "@/lib/queries/members";
-import { hasRole } from "@/lib/roles";
+import { isPlainMember } from "@/lib/roles";
 import { useMessages } from "@/messages";
 import type { Member, Space, SpaceRole } from "@/types";
 import { MemberProfile } from "./member-profile";
@@ -54,17 +54,19 @@ export function MemberList({ space, roles, role }: MemberListProps) {
   }, [atColors, ownMember, arrived, navigate]);
 
   const loaded = query.data?.pages.flatMap((page) => page.items) ?? [];
-  const members = role === undefined ? loaded : loaded.filter((member) => hasRole(member, role));
-  // The server's page may hold nobody the filter shows (hasRole): the next one follows by itself.
-  const { hasNextPage, isError, isFetchingNextPage, fetchNextPage } = query;
-  const searching = members.length === 0 && hasNextPage && !isError;
+  const members = role === "member" ? loaded.filter(isPlainMember) : loaded;
+  // How many rows there were when the person asked for more. A page of the server may add none that the filter shows
+  // (isPlainMember): the next one follows by itself, and does not give up a reload that is under way.
+  const [asked, setAsked] = useState({ role, rows: 0 });
+  const { hasNextPage, isError, isFetching, fetchNextPage } = query;
+  const searching = members.length <= (asked.role === role ? asked.rows : 0) && hasNextPage && !isError;
   useEffect(() => {
-    if (searching && !isFetchingNextPage) {
-      void fetchNextPage();
+    if (searching && !isFetching) {
+      void fetchNextPage({ cancelRefetch: false });
     }
-  }, [searching, isFetchingNextPage, fetchNextPage]);
+  }, [searching, isFetching, fetchNextPage]);
 
-  if (query.isPending || searching) {
+  if (query.isPending || (searching && members.length === 0)) {
     return <LoadingLines label={messages.loading} testId="members-pending" avatar="md" />;
   }
   if (query.data === undefined) {
@@ -106,11 +108,14 @@ export function MemberList({ space, roles, role }: MemberListProps) {
         <div>
           <Button
             variant="secondary"
-            disabled={query.isFetchingNextPage}
-            onClick={() => void query.fetchNextPage()}
+            disabled={query.isFetchingNextPage || searching}
+            onClick={() => {
+              setAsked({ role, rows: members.length });
+              void query.fetchNextPage();
+            }}
             data-testid="members-more"
           >
-            {query.isFetchingNextPage ? messages.common.loadingMore : messages.common.loadMore}
+            {query.isFetchingNextPage || searching ? messages.common.loadingMore : messages.common.loadMore}
           </Button>
         </div>
       )}

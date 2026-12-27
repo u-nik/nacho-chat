@@ -18,7 +18,9 @@ import { useConfirmTake } from "./use-confirm-take";
 interface RoleForm {
   form: RecordForm<SpaceRole, RoleDraft>;
   submit: (event: FormEvent) => void;
-  busy: boolean;
+  saving: boolean;
+  // The role goes meanwhile: nobody saves it.
+  deleting: boolean;
   errors: RoleFieldErrors;
   // An error that is not attached to any of the fields; otherwise null.
   error: unknown;
@@ -29,17 +31,18 @@ function savable(form: RecordForm<SpaceRole, RoleDraft>): boolean {
   return form.dirty && !form.outdated && !roleErrors(form.draft, null, false).local;
 }
 
-// A role of the Space as one form with If-Match. Before it takes permissions from people it asks.
-export function useRoleForm(space: Space, role: SpaceRole): RoleForm {
+// A role of the Space as one form with If-Match. Before it takes permissions from people it asks; `fallbackFocus` as for
+// that dialog.
+export function useRoleForm(space: Space, role: SpaceRole, fallbackFocus: () => HTMLElement | null): RoleForm {
   const texts = useMessages().roleEditor;
   const queryClient = useQueryClient();
   const form = useRecordForm(role, roleDraft);
   // The input goes on until the dialog about what is taken away is open: what is saved then is what stands there.
-  const latest = useRef(form);
+  const latest = useRef({ form, role });
   useEffect(() => {
-    latest.current = form;
+    latest.current = { form, role };
   });
-  const confirmTake = useConfirmTake(space.id);
+  const confirmTake = useConfirmTake(space.id, fallbackFocus);
   // Errors at the fields appear only after the first attempt to save.
   const [checked, setChecked] = useState(false);
   useUnsavedGuard(form.dirty);
@@ -68,9 +71,7 @@ export function useRoleForm(space: Space, role: SpaceRole): RoleForm {
     },
   });
 
-  // The role goes meanwhile: nobody saves it.
   const deleting = useIsMutating({ mutationKey: ["delete", ROLE_PATH] }) > 0;
-  const busy = mutation.isPending || deleting;
   const { errors, error } = roleErrors(form.draft, mutation.error, checked);
   // The form itself shows the conflict as soon as the newer state is loaded.
   const conflictShown = hasErrorCode(mutation.error, "precondition_failed") && form.outdated;
@@ -101,7 +102,7 @@ export function useRoleForm(space: Space, role: SpaceRole): RoleForm {
     },
     submit: async (event) => {
       event.preventDefault();
-      if (busy) {
+      if (mutation.isPending || deleting) {
         return;
       }
       setChecked(true);
@@ -110,18 +111,19 @@ export function useRoleForm(space: Space, role: SpaceRole): RoleForm {
       }
       const goOn = await confirmTake({
         name: role.name,
-        permissions: () => (savable(latest.current) ? takenPermissions(latest.current.changes) : []),
+        permissions: () => (savable(latest.current.form) ? takenPermissions(latest.current.form.changes) : []),
         affected: (roles) => memberCountOf(roles, role.id) ?? 0,
       });
-      const { changes, etag } = latest.current;
-      if (goOn && savable(latest.current)) {
+      const { form: now, role: current } = latest.current;
+      if (goOn && savable(now)) {
         mutation.mutate({
-          params: { path: { spaceId: space.id, roleId: role.id }, header: { "If-Match": etag } },
-          body: roleUpdate(changes, role),
+          params: { path: { spaceId: space.id, roleId: role.id }, header: { "If-Match": now.etag } },
+          body: roleUpdate(now.changes, current),
         });
       }
     },
-    busy,
+    saving: mutation.isPending,
+    deleting,
     errors,
     error: conflictShown ? null : error,
   };

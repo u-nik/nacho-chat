@@ -22,11 +22,10 @@ export function roleKey(held: HeldRole): string {
   return held.customRole?.id ?? held.role;
 }
 
-// Whether a list narrowed to a role shows this member, among those the server answers with. To the server, whoever has a
-// role of the Space is a `member` with a name for it (openapi.yaml, listMembers), and so are bots and people of another
-// Space, whom nobody gives a role: they are not among those the role counts.
-export function hasRole(member: HeldRole & Pick<MemberTarget, "kind">, key: string): boolean {
-  return roleKey(member) === key && (member.kind ?? "person") === "person";
+// Whether somebody is among those the role "Member" counts. To the server, whoever has a role of the Space is a `member`
+// with a name for it (openapi.yaml, listMembers), and so are bots and people of another Space, whom nobody gives a role.
+export function isPlainMember(member: HeldRole & Pick<MemberTarget, "kind">): boolean {
+  return roleKey(member) === "member" && (member.kind ?? "person") === "person";
 }
 
 export function builtInRole(key: string): Role | null {

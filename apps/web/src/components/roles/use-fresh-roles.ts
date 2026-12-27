@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { reportMutationError } from "@/lib/queries/client";
 import { fetchRoles } from "@/lib/queries/roles";
 import type { SpaceRoleList } from "@/types";
+import { useShown } from "./use-shown";
 
 // Reads the roles anew before a confirmation, which says how many people it affects. Once at a time: another click
 // meanwhile does nothing. undefined: nothing is asked and nothing happens, because the page shows something else by the
@@ -10,13 +11,7 @@ import type { SpaceRoleList } from "@/types";
 export function useFreshRoles(spaceId: string): (failed: string) => Promise<SpaceRoleList | undefined> {
   const queryClient = useQueryClient();
   const reading = useRef(false);
-  const shown = useRef(false);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
+  const shown = useShown();
   return async (failed) => {
     if (reading.current) {
       return undefined;
