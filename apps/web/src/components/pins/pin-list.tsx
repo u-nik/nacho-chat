@@ -7,6 +7,7 @@ import { LoadingLines } from "@/components/layout/loading-lines";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ImportedMark } from "@/components/members/imported-mark";
 import { MessageLabel } from "@/components/message/message-label";
 import { MessageTime } from "@/components/message/message-time";
 import { ViaMark } from "@/components/message/via-mark";
@@ -94,6 +95,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                   <BotBadge kind={message.author.kind} />
                   <GuestMark guest={message.author.guest} />
                   <ExternalMark space={externalSpaceOf(message.author)} />
+                  <ImportedMark kind={message.author.kind} />
                   <MessageLabel label={message.label} />
                   <ViaMark via={message.via} />
                   <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />

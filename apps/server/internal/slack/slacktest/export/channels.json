@@ -1,0 +1,13 @@
+[
+  {
+    "id": "C0GENERAL", "name": "general", "created": 1614800000, "creator": "U0ANNA", "is_archived": false, "is_general": true,
+    "topic": {"value": "All of us :wave:"}, "purpose": {"value": "Talk about <https://example.com|the work>"},
+    "pins": [
+      {"id": "1614850200.000300", "type": "C", "created": 1614850300, "user": "U0ANNA"},
+      {"id": "1614999999.000100", "type": "C", "created": 1615000000, "user": "U0ANNA"}
+    ]
+  },
+  {"id": "C0IDEAS", "name": "ideas", "created": 1640000000, "is_archived": true, "topic": {"value": ""}, "purpose": {"value": ""}},
+  {"id": "C0QUIET", "name": "quiet", "created": 1640000001, "is_archived": false},
+  {"id": "C0BROKEN"}
+]

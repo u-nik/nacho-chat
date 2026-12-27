@@ -23,7 +23,8 @@ import (
 // and links (checkPosting), and what posts later in the name of nobody who acts then, webhooks and workflows, when somebody
 // sets it up or starts it (CheckPosting). What needs no right to post is reading, reacting, following threads, choosing a
 // button, filling in a form, saving a draft, and editing or deleting what one has written; only a bot edits nothing where
-// it may not post (checkEditing).
+// it may not post (checkEditing). An import asks for nothing either: it writes into channels of its own that nobody sees yet
+// (StoreImported).
 
 // postingOf is what a conversation says about who may post in it, for a member it names or not.
 func postingOf(conversation dbgen.Conversation, named bool) authz.Posting {

@@ -21,6 +21,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Appoint and demote owners | yes | no | no | no |
 | Set after how many days [messages are deleted](../space/retention.md), in the space or in one channel | yes | no | no | no |
 | Read the audit log | yes | no | no | no |
+| [Import a Slack workspace](../space/import.md) | yes | no | no | no |
 | Export the space | yes | no | no | no |
 | Delete and restore the space | yes | no | no | no |
 | Set a [status](../account/status.md) of their own | yes | yes | yes | yes |

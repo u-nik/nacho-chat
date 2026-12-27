@@ -5,6 +5,7 @@ import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ImportedMark } from "@/components/members/imported-mark";
 import { Button } from "@/components/ui/button";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { reactionQueries } from "@/lib/queries/reactions";
@@ -74,6 +75,7 @@ export function ReactionMembers({ spaceId, conversationId, messageId, customEmoj
               <BotBadge kind={reaction.member.kind} />
               <GuestMark guest={reaction.member.guest} />
               <ExternalMark space={externalSpaceOf(reaction.member)} />
+              <ImportedMark kind={reaction.member.kind} />
             </li>
           );
         })}

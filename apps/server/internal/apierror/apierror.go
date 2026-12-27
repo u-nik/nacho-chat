@@ -38,6 +38,8 @@ const (
 	CodeFileNotReleased          Code = "file_not_released"
 	CodeForbidden                Code = "forbidden"
 	CodeGroupHandleTaken         Code = "group_handle_taken"
+	CodeImportMovedOn            Code = "import_moved_on"
+	CodeImportRunning            Code = "import_running"
 	CodeInsufficientScope        Code = "insufficient_scope"
 	CodeIntegrationsOff          Code = "integrations_off"
 	CodeInternal                 Code = "internal"
@@ -82,7 +84,7 @@ const (
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
 	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
-	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
+	CodeGroupHandleTaken, CodeImportMovedOn, CodeImportRunning, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePostingRestricted, CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
@@ -98,6 +100,8 @@ const (
 	FieldInvalid    = "invalid"
 	FieldReserved   = "reserved"
 	FieldNotAllowed = "not_allowed"
+	// Something else of the space has the name.
+	FieldTaken = "taken"
 	// A new password that is on a list of common ones, and one that follows a simple pattern (auth.CheckPassword).
 	FieldTooCommon = "too_common"
 	FieldTooSimple = "too_simple"
@@ -263,6 +267,16 @@ func ConversationArchived() *Error {
 // reading there.
 func PostingRestricted() *Error {
 	return &Error{Status: http.StatusForbidden, Code: CodePostingRestricted, Message: "only certain people may post in the channel"}
+}
+
+// ImportRunning answers the start of an import in a space with one that has not ended (docs/specification.md 3.34).
+func ImportRunning() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeImportRunning, Message: "another import of the space has not ended"}
+}
+
+// ImportMovedOn answers a step of an import that is not where the step belongs.
+func ImportMovedOn() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeImportMovedOn, Message: "the import is in another state"}
 }
 
 // UploadIncomplete answers the confirmation of an upload whose content is not in the object store, or not

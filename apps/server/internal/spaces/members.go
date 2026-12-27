@@ -36,6 +36,7 @@ const (
 	kindPerson   = "person"
 	kindBot      = "bot"
 	kindExternal = "external"
+	kindImported = "imported"
 )
 
 // memberRow is what the queries for one member and for a page of them have in common.
@@ -105,7 +106,7 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 	if err != nil {
 		return openapi.Member{}, fmt.Errorf("load member: %w", err)
 	}
-	return memberView(viewer, spaceID, memberRow{
+	view := memberView(viewer, spaceID, memberRow{
 		ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 		GuestUntil:    row.GuestUntil,
@@ -115,7 +116,16 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
 			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
 		},
-	}), nil
+	})
+	// Whom a stand-in of an imported workspace stands for is for owners: they see whom they could still invite
+	// (docs/specification.md 3.34).
+	if row.Kind == kindImported && viewer.Role == authz.RoleOwner {
+		view.Email, err = queries.GetImportedMemberEmail(ctx, dbgen.GetImportedMemberEmailParams{SpaceID: spaceID, MemberID: memberID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return openapi.Member{}, fmt.Errorf("load address of stand-in: %w", err)
+		}
+	}
+	return view, nil
 }
 
 type memberCursor struct {
@@ -430,6 +440,12 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		// answering with it would tell this space about the other spaces of the member.
 		if err := scope.Queries.UpdateMembership(ctx, next); err != nil {
 			return fmt.Errorf("update member: %w", err)
+		}
+		if next.Status == statusActive && target.Status != statusActive && target.AccountID != nil {
+			err := scope.Queries.ForgetImportedAddress(ctx, dbgen.ForgetImportedAddressParams{SpaceID: spaceID, AccountID: *target.AccountID})
+			if err != nil {
+				return fmt.Errorf("forget whom a stand-in stood for: %w", err)
+			}
 		}
 
 		if next.Role != target.Role {

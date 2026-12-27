@@ -1373,3 +1373,112 @@ func TestTheMigrationOfTheFilesOfAConversationRunsAgainAfterAnInterruption(t *te
 		t.Errorf("after 81 ran twice the index is %s", index)
 	}
 }
+
+// Without 00092 nothing knows a channel that an import was still writing: the way down takes it along with its messages.
+// What an import has finished stays, and whoever wrote it keeps their name as a removed member.
+func TestTheWayDownFromTheImportsLeavesNoHalfWrittenChannel(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	space, standIn, finished, unfinished := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind, display_name) values ($1, $2, 'member', 'removed', 'imported', 'Carla')", space, standIn)
+	exec("insert into conversations (space_id, id, kind, name, imported_at) values ($1, $2, 'public', 'done', now())", space, finished)
+	exec("insert into conversations (space_id, id, kind, name, importing, deleted_at) values ($1, $2, 'public', 'half', true, now())", space, unfinished)
+	for _, channel := range []uuid.UUID{finished, unfinished} {
+		exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, 1, $4, $2, 'hello')", space, uuid.New(), channel, standIn)
+	}
+	if _, err := provider.DownTo(ctx, 91); err != nil {
+		t.Fatalf("down to 91: %v", err)
+	}
+	var channels, messages string
+	var kind, status string
+	err = conn.QueryRowContext(ctx, `
+		select (select string_agg(name, ',') from conversations where kind = 'public'),
+		       (select string_agg(c.name, ',') from messages m join conversations c on c.id = m.conversation_id),
+		       m.kind, m.status
+		from memberships m where m.id = $1`, standIn).Scan(&channels, &messages, &kind, &status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if channels != "done" || messages != "done" || kind != "person" || status != "removed" {
+		t.Errorf("left are the channels %s, messages in %s and a %s who is %s", channels, messages, kind, status)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
+// The release before 00093 lets everybody post and does not know a scheduled message that failed because only certain
+// people may: the way down gives it a reason that release has. What an import brought stays.
+func TestTheWayDownFromWhoMayPostOpensTheChannels(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	space, standIn, channel := uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind, display_name) values ($1, $2, 'member', 'removed', 'imported', 'Carla')", space, standIn)
+	exec("insert into conversations (space_id, id, kind, name, imported_at, posting_restricted, replies_restricted) values ($1, $2, 'public', 'news', now(), true, true)", space, channel)
+	exec("insert into conversation_members (space_id, conversation_id, member_id, may_post) values ($1, $2, $3, true)", space, channel, standIn)
+	exec("insert into scheduled_messages (space_id, id, conversation_id, author_id, client_id, body, send_at, state, failure) values ($1, $2, $3, $4, $2, 'hello', now(), 'failed', 'posting_restricted')", space, uuid.New(), channel, standIn)
+	if _, err := provider.DownTo(ctx, 92); err != nil {
+		t.Fatalf("down to 92: %v", err)
+	}
+	var failure, kind string
+	var imported bool
+	err = conn.QueryRowContext(ctx, `
+		select s.failure, m.kind, c.imported_at is not null
+		from scheduled_messages s
+		join conversations c on c.space_id = s.space_id and c.id = s.conversation_id
+		join memberships m on m.space_id = s.space_id and m.id = s.author_id`).Scan(&failure, &kind, &imported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failure != "no_access" || kind != "imported" || !imported {
+		t.Errorf("left is a message that failed for %s, by a member of the kind %s, in a channel that was imported: %t", failure, kind, imported)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	var restricted, named bool
+	err = conn.QueryRowContext(ctx, `
+		select c.posting_restricted or c.replies_restricted, cm.may_post
+		from conversations c join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id
+		where c.id = $1`, channel).Scan(&restricted, &named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restricted || named {
+		t.Errorf("up again, the channel is restricted: %t, and names somebody: %t", restricted, named)
+	}
+}

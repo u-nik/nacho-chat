@@ -83,6 +83,8 @@ export interface Content {
   status: { deniz: string; form: string };
   /** The application Anna has connected, and what it writes for her. */
   assistant: { name: string; text: string };
+  /** The Slack workspace Anna is about to import: how much each channel holds, and from which days. */
+  workspace: { name: string; messages: number; from: string; to: string; files?: number; archived?: boolean }[];
 }
 
 const en: Content = {
@@ -202,6 +204,12 @@ const en: Content = {
     name: "Assistant",
     text: "Lunch on Thursday as agreed: 12:30 at the Italian place around the corner, a table for five.",
   },
+  workspace: [
+    { name: "general", messages: 1284, from: "2017-02-06", to: "2026-11-27", files: 38 },
+    { name: "design", messages: 963, from: "2017-02-06", to: "2026-11-26", files: 214 },
+    { name: "customers", messages: 2170, from: "2018-05-14", to: "2026-11-27", files: 57 },
+    { name: "office-move", messages: 146, from: "2019-09-02", to: "2020-01-17", files: 9, archived: true },
+  ],
 };
 
 const de: Content = {
@@ -319,6 +327,12 @@ const de: Content = {
     name: "Assistent",
     text: "Mittagessen am Donnerstag wie besprochen: 12:30 Uhr beim Italiener um die Ecke, Tisch für fünf.",
   },
+  workspace: [
+    { name: "allgemein", messages: 1284, from: "2017-02-06", to: "2026-11-27", files: 38 },
+    { name: "design", messages: 963, from: "2017-02-06", to: "2026-11-26", files: 214 },
+    { name: "kunden", messages: 2170, from: "2018-05-14", to: "2026-11-27", files: 57 },
+    { name: "büroumzug", messages: 146, from: "2019-09-02", to: "2020-01-17", files: 9, archived: true },
+  ],
 };
 
 export const CONTENT: Record<Language, Content> = { en, de };

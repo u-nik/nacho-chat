@@ -27,6 +27,7 @@ Open the **Settings** of the space and choose **Open audit log**. The newest ent
 | Channels | created, archived, deleted, shared; retention changed; people added and removed; who may post |
 | Messages and files | messages of others deleted, files blocked |
 | Groups and emoji | created, changed, removed |
+| [Imports](./import.md) | started, finished, cancelled, failed |
 | Integrations | bots, tokens, webhooks, commands, subscriptions and workflows created, changed and removed |
 | [Connected applications](../integrations/ai-assistants.md) | connected, with the permission to read or also write; ended, with the reason |
 

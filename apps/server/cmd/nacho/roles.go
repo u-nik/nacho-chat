@@ -437,6 +437,7 @@ func runWorker(ctx context.Context) error {
 		Public:    public,
 		Events:    events.NewPublisher(nats, registry),
 		Store:     store,
+		Archives:  store,
 		Marks:     store,
 		WebAssets: store,
 		// Who is at a browser decides whether a push or an e-mail goes out; worker only reads it.

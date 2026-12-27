@@ -2,6 +2,7 @@ import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Messages } from "./de";
 
 const plural = new Intl.PluralRules("en");
+const number = new Intl.NumberFormat("en");
 const days = (count: number) => (plural.select(count) === "one" ? `${count} day` : `${count} days`);
 const times = (count: number) => (plural.select(count) === "one" ? `${count} time` : `${count} times`);
 const unread = (count: number) =>
@@ -15,6 +16,8 @@ const chosen = (memberCount: number, groupCount: number) =>
   [memberCount > 0 ? members(memberCount) : null, groupCount > 0 ? groups(groupCount) : null]
     .filter((part) => part !== null)
     .join(" and ");
+const manyMessages = (count: number) =>
+  plural.select(count) === "one" ? `${number.format(count)} message` : `${number.format(count)} messages`;
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} reaction` : `${count} reactions`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} file` : `${count} files`);
@@ -412,6 +415,8 @@ export const en: Messages = {
     default_channel: "This is not possible while the channel is a default channel.",
     file_not_released: "This file has not been released yet.",
     forbidden: "You do not have permission to do this.",
+    import_moved_on: "This import has moved on in the meantime. The page shows where it is.",
+    import_running: "An import is already running in this space. The next one can begin once it has ended.",
     insufficient_scope: "The token lacks the permission for this.",
     integrations_off: "This installation calls none of your systems at the moment.",
     internal: "Something went wrong on the server.",
@@ -485,6 +490,7 @@ export const en: Messages = {
     auditLog: "Only owners read the audit log of a space.",
     sharedChannels: "Only owners and admins manage the shared channels of a space.",
     emoji: "Guests use the emoji of a space but do not look after them.",
+    imports: "Only owners import a workspace from Slack.",
   },
   loading: "Loading …",
   discard: {
@@ -1924,6 +1930,7 @@ export const en: Messages = {
       of: (space) => `Member of the space ${space}`,
       unnamed: "Another space",
     },
+    imported: "Imported",
     deletedAccount: "Deleted user",
     status: {
       active: "Active",
@@ -2358,6 +2365,11 @@ export const en: Messages = {
       text: "Who changed members, roles, invitations, channels and settings, and when. Reading the log is not recorded in it.",
       open: "Open audit log",
     },
+    import: {
+      title: "Import from Slack",
+      text: "Brings the history of a Slack workspace’s public channels into this space, with people, times and threads. The search finds it from then on.",
+      open: "Open import",
+    },
     export: {
       title: "Export",
       text: "A JSON file with settings, members and the audit log, with the public channels and the conversations you belong to, including their messages. Files appear as references. Every export is recorded in the audit log.",
@@ -2409,6 +2421,7 @@ export const en: Messages = {
         workflows: "Workflows",
         emoji: "Emoji",
         applications: "Connected applications",
+        imports: "Imports",
       },
       wholeGroup: {
         space: "Everything about the space",
@@ -2421,6 +2434,7 @@ export const en: Messages = {
         workflows: "Everything about workflows",
         emoji: "Everything about emoji",
         applications: "Everything about connected applications",
+        imports: "Everything about imports",
       },
       actions: {
         "space.created": "Space created",
@@ -2479,6 +2493,10 @@ export const en: Messages = {
         "workflow.deactivated": "Workflow switched off in a channel",
         "workflow.reissued": "New secret of a workflow",
         "workflow.address_reissued": "Workflow address replaced",
+        "import.started": "Import started",
+        "import.finished": "Import finished",
+        "import.cancelled": "Import cancelled",
+        "import.failed": "Import failed",
         "subscription.created": "Subscription added",
         "subscription.updated": "Subscription changed",
         "subscription.enabled": "Subscription switched on again",
@@ -2693,6 +2711,14 @@ export const en: Messages = {
         const why = connectionEnd(reason);
         return why === null ? ended : `${ended}: ${why}`;
       },
+      "import.started": ({ actor, channels: count }) => `${actor} started to import ${channels(count)} from Slack`,
+      "import.finished": ({ channels: count, messages, keptForever }) =>
+        `The import from Slack is finished: ${channels(count)} with ${manyMessages(messages)}${keptForever ? ", kept forever until an owner sets another period" : ""}`,
+      "import.cancelled": ({ actor }) => `${actor} cancelled the import from Slack`,
+      "import.failed": ({ reason }) =>
+        reason === "expired"
+          ? "The import from Slack failed: it was not finished in time"
+          : "The import from Slack failed",
     },
     unknown: (actor, code) => `${actor}: ${code}`,
   },
@@ -4078,6 +4104,190 @@ export const en: Messages = {
       validUntil: (date) => `Valid until ${date}`,
       revoke: "Revoke",
     },
+  },
+  imports: {
+    title: "Import from Slack",
+    description: "Bring the history of your public channels in Slack into this space.",
+    start: {
+      title: "Begin an import",
+      text: "Nacho reads the export that Slack itself creates; there is no connection to Slack. Before anything appears in this space, you see what the export holds and choose from it.",
+      steps: "How to get the export",
+      slack:
+        "In Slack, click “Admin” in the sidebar, then “Workspace settings”, “Security” and “Import & export data”. Only people who manage the workspace can do this.",
+      range:
+        "On the “Export” tab, choose the date range and click “Start Export”. Slack sends you an email once the export is ready.",
+      download:
+        "Download the ZIP file through the link in that email and choose it here just as it is: you do not have to unpack it.",
+      scope:
+        "Public channels are imported with their messages, threads, reactions and pinned messages. Private channels and direct messages stay in Slack, and of files only the name remains. Nobody is notified.",
+      file: "Export",
+      choose: "Choose ZIP file",
+      hint: (size, perDay, keptDays) =>
+        `At most ${size}. Nacho deletes the file as soon as the import has ended, after ${days(keptDays)} at the latest. A space begins at most ${perDay} imports a day.`,
+      problem: (problem, size) =>
+        ({
+          not_zip: "This is not a ZIP file.",
+          empty: "This file is empty.",
+          too_large: `This file is larger than ${size}.`,
+        })[problem],
+    },
+    upload: {
+      title: "The export is being uploaded",
+      text: "Keep this tab open until the file has arrived. Meanwhile, you can go on elsewhere in Nacho.",
+      progress: (percent) => `${percent}% uploaded`,
+      confirming: "The file has arrived and is being handed over …",
+      failed: (reason) => `The upload broke off: ${reason}`,
+      retry: "Upload again",
+      elsewhere: {
+        title: "This import is waiting for its file",
+        text: (name) =>
+          `${name} started it. The file is being uploaded in another tab, or the upload broke off. In that case, cancel the import and begin again.`,
+      },
+    },
+    working: {
+      checking: {
+        title: "Nacho is looking through the export",
+        text: "Nothing in this space changes meanwhile. You can leave the page; afterwards you choose the channels here.",
+      },
+      importing: {
+        title: "The import is running",
+        text: "The channels appear together once all of them are finished; until then, nobody sees them. You can leave the page and get an email when the import has ended.",
+      },
+      cancelling: {
+        title: "The import is being undone",
+        text: "Nacho removes what was already written. Afterwards the space is as it was before.",
+      },
+      progress: (percent) => `${percent}%`,
+    },
+    preview: {
+      title: "What the export holds",
+      text: "Nothing is imported yet. Choose the channels, and change their names if you like.",
+      kept: {
+        title: "Imported channels keep their messages",
+        text: "This space has a period after which it deletes messages in channels. It does not apply to the channels you import: each of them keeps its messages forever, until an owner sets another period in the settings of the channel, under “Retention”.",
+      },
+      channels: {
+        title: "Channels",
+        text: "Every chosen channel is created new and public, at first with you as its only member. If its name is taken here, it gets the ending “-slack”.",
+        filter: "Filter channels",
+        all: "Choose all",
+        none: "Choose none",
+        chosen: (count, total) => `${number.format(count)} of ${number.format(total)} chosen`,
+        choose: (name) => `Import #${name}`,
+        name: (name) => `Name of #${name} in this space`,
+        messages: manyMessages,
+        empty: "no messages",
+        archived: "archived",
+        noMatch: "No channel matches the filter.",
+        problems: (count) =>
+          plural.select(count) === "one"
+            ? `The name of ${count} channel does not work like this.`
+            : `The names of ${count} channels do not work like this.`,
+        showAll: "Show all channels",
+        problem: {
+          required: "Please enter a name.",
+          too_long: "This name is too long.",
+          invalid: "Lower-case letters, digits and hyphens are allowed.",
+          taken: "There is already a channel with this name.",
+        },
+      },
+      people: {
+        title: "People",
+        text: "Whoever has the address of an active member is that member. Everybody else stands next to their messages by name, marked “Imported”, without an account and without rights. If somebody with that confirmed address joins later, the messages become theirs.",
+        messages: manyMessages,
+        noEmail: "no address",
+        bot: "Bot or app",
+        is: (name) => `is ${name}`,
+        empty: "Nobody wrote anything in the export.",
+      },
+      start: (count) =>
+        plural.select(count) === "one"
+          ? `Import ${number.format(count)} channel`
+          : `Import ${number.format(count)} channels`,
+      starting: "The import begins …",
+      none: "Choose at least one channel.",
+      tooMany: (max) => `A space has at most ${number.format(max)} channels. Choose fewer.`,
+      limitReached: (max) =>
+        `This space has no room for that many channels: it has at most ${number.format(max)}. Choose fewer.`,
+      leave: {
+        title: "Leave this page?",
+        text: "What you have chosen is lost then. The import waits for you here.",
+        confirm: "Leave",
+        cancel: "Stay",
+      },
+    },
+    contents: {
+      channels: "Channels",
+      messages: "Messages",
+      members: "Members",
+      standIns: "Imported people",
+      leftOut: "What does not come along",
+      kinds: {
+        files: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} file; its message names it with its size`
+            : `${number.format(count)} files; their messages name them with their size`,
+        workspaceEmoji: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} reaction with a custom emoji of the workspace`
+            : `${number.format(count)} reactions with custom emoji of the workspace`,
+        privateConversations: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} private channel or direct message`
+            : `${number.format(count)} private channels and direct messages`,
+        leftOut: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} notice of Slack itself, such as who joined`
+            : `${number.format(count)} notices of Slack itself, such as who joined`,
+        unreadable: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} entry that Nacho could not read`
+            : `${number.format(count)} entries that Nacho could not read`,
+      },
+    },
+    cancel: {
+      button: "Cancel import",
+      failed: "The import was not cancelled",
+      confirm: "Cancel import",
+      keep: "Keep importing",
+      title: "Cancel the import?",
+      waiting: "The uploaded file is deleted. Nothing in this space has changed yet.",
+      importing: "Everything already written is removed again, and the uploaded file is deleted.",
+    },
+    report: {
+      title: "Latest import",
+      done: "The import is finished",
+      doneText: (date) =>
+        `Finished on ${date}. The channels are public: whoever wants to read and search them joins them.`,
+      cancelled: "The import was cancelled",
+      cancelledText: (date) => `Cancelled on ${date}. Nothing of it is left in this space.`,
+      failed: "The import failed",
+      failure: {
+        no_export: "This file is not the export of a Slack workspace.",
+        too_large: "There is more in this file than Nacho reads.",
+        infected: "This file contains known malware.",
+        expired: "The import was not finished in time, and its file is deleted.",
+        error: "The server could not finish the import.",
+      },
+      nothingLeft: "Nothing of it is left in this space. You can begin again.",
+      channels: "Imported channels",
+    },
+    history: {
+      title: "Earlier imports",
+      startedBy: (name, date) => `Started by ${name} on ${date}`,
+      summary: (channelCount, messageCount) => `${channels(channelCount)}, ${manyMessages(messageCount)}`,
+      status: {
+        uploading: "Waiting for the file",
+        checking: "Being read",
+        ready: "Waiting for your choice",
+        importing: "Running",
+        cancelling: "Being undone",
+        done: "Finished",
+        cancelled: "Cancelled",
+        failed: "Failed",
+      },
+    },
+    showMore: "Show more",
   },
   channelInvitation: {
     title: (space) => `${space} shares a channel`,

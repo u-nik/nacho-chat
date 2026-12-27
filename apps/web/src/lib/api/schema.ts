@@ -1172,6 +1172,196 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Imports of a Space
+         * @description Owners only: the imports of Slack workspaces into the Space, the latest first, with what became of each of them
+         *     (specification 3.34). At most one of them has not ended (`uploading`, `checking`, `ready`, `importing`,
+         *     `cancelling`), and that is always the first.
+         */
+        get: operations["listSpaceImports"];
+        put?: never;
+        /**
+         * Start an import
+         * @description Owners only. Registers the export of a Slack workspace: the ZIP file as Slack wrote it, at most `importSize`
+         *     bytes. The response contains the signed address to which the browser uploads it with `PUT`, directly into the
+         *     object storage; then follows `putSpaceImportCompletion`. The archive does not count toward the quota of the
+         *     Space. It is deleted as soon as the import has ended, at the latest after `importArchiveDays`.
+         *
+         *     A Space has at most one import that has not ended (`import_running`) and starts at most `importsPerSpaceAndDay`
+         *     within 24 hours (`rate_limited` with `Retry-After`).
+         */
+        post: operations["createSpaceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * An import
+         * @description Owners only. How far the import is, and what it holds. No event tells that it went on: whoever watches it asks
+         *     again every few seconds.
+         */
+        get: operations["getSpaceImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Confirm the upload of the archive
+         * @description Owners only. The archive is in the object storage, as large as registered (otherwise `upload_incomplete`). The
+         *     server now scans what it reads of it and counts what is in it (`checking`); nothing in the Space changes. Then
+         *     the import is `ready` for the owner to choose, or `failed`. Repeating the confirmation changes nothing and
+         *     answers with the current state.
+         */
+        put: operations["putSpaceImportCompletion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Channels of an import
+         * @description Owners only. The public channels of the workspace in the order of the export, from `ready` on; once the import
+         *     has been started, only the ones that were chosen. `name` is what the channel will be called: its name in the
+         *     workspace, or with the ending `-slack` where the Space has a channel of that name.
+         */
+        get: operations["listImportChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * People of an import
+         * @description Owners only. Who wrote something in the public channels of the workspace, whoever wrote most first, and which
+         *     member each of them is: the active one whose account has the same email address. Everybody else gets a member of
+         *     the kind `imported`. The list is there from `ready` until the import has ended.
+         */
+        get: operations["listImportPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose the channels and import them
+         * @description Owners only, once the import is `ready` (otherwise `import_moved_on`). Names the channels to import and what
+         *     each will be called, and starts to write them (`importing`). A name follows the rules of `createChannel`; one the
+         *     Space already has, or two channels of the selection share, is `invalid_request` with `taken` at
+         *     `channels.<index>.name`. A name that is taken until the import has finished gets the ending `-slack`. The Space
+         *     needs room for all of them (`limit_reached`).
+         *
+         *     The channels are new, public and appear together at the end, with the owner who started the import as their only
+         *     member. Nobody is notified, nothing counts as unread, and no workflow, event subscription or link preview
+         *     begins. Where the Space has a period for its channels then, in effect or ahead (`Space.retention`), each of them
+         *     gets one of its own that keeps its messages forever (`Conversation.retention`).
+         */
+        put: operations["putSpaceImportSelection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Cancel an import
+         * @description Owners only, as long as the import has not ended (otherwise `import_moved_on`). Everything it has written so far
+         *     is removed (`cancelling`, then `cancelled`), and so is the archive. Repeating the request changes nothing.
+         */
+        put: operations["putSpaceImportCancellation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/audit-events": {
         parameters: {
             query?: never;
@@ -6390,7 +6580,7 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "space.retention_changed" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.poster_added" | "channel.poster_removed" | "channel.retention_changed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "space.retention_changed" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.poster_added" | "channel.poster_removed" | "channel.retention_changed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended" | "import.started" | "import.finished" | "import.cancelled" | "import.failed";
         /** @enum {string} */
         AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
@@ -6482,6 +6672,12 @@ export interface components {
              *       entry holds an address, a path, a query or the secret.
              *     - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
              *     - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
+             *     - `import.started`, `import.finished`, `import.cancelled`, `import.failed`: the target is the Space;
+             *       `import`, the ID of the import (`getSpaceImport`). `import.started`: `channels`, how many;
+             *       `import.finished`: `channels`, `messages`, `members` and `standIns`, how many of each, `keptForever`
+             *       (`true`) if its channels got "keep forever" as a retention of their own, and nobody acted;
+             *       `import.failed`: `reason` (`SpaceImportFailure`). What ends before its channels were chosen leaves no
+             *       entry.
              */
             data: {
                 [key: string]: unknown;
@@ -6708,9 +6904,12 @@ export interface components {
          *     through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
          *     person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
          *     author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
+         *     `imported` stands for somebody of an imported Slack workspace who is no member of the Space (specification
+         *     3.34): the author of what they wrote there. It has no account and always the status `removed`; clients mark it
+         *     next to the name. Once the person joins with the same email address, this member becomes a `person`.
          * @enum {string}
          */
-        MemberKind: "person" | "bot" | "external";
+        MemberKind: "person" | "bot" | "external" | "imported";
         Member: {
             /** Format: uuid */
             id: string;
@@ -6738,7 +6937,8 @@ export interface components {
             spaceAvatar: boolean;
             /**
              * @description The address of the member's account. Every member of the Space sees it, a guest only in their own
-             *     entry, a bot's token never. Not set for a bot, a removed member or a deleted account.
+             *     entry, a bot's token never. Not set for a bot, a removed member or a deleted account. With `kind: imported`,
+             *     the address the imported workspace had for the person: only owners see it, and only in `getMember`.
              */
             email?: string | null;
             /**
@@ -8254,7 +8454,8 @@ export interface components {
             field: string;
             /**
              * @description What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
-             *     values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), and for a new password
+             *     values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), `taken` (something else
+             *     has this name), and for a new password
              *     `too_common` (on the list of common passwords) or `too_simple` (follows a simple pattern). Clients
              *     treat an unknown value like `invalid`.
              */
@@ -9605,6 +9806,152 @@ export interface components {
             file: components["schemas"]["File"];
             upload: components["schemas"]["UploadTarget"];
         };
+        SpaceImportCreate: {
+            /** @description Name of the ZIP file. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Exact size of the archive in bytes; the upload address takes nothing else.
+             */
+            size: number;
+        };
+        SpaceImportUpload: {
+            import: components["schemas"]["SpaceImport"];
+            upload: components["schemas"]["UploadTarget"];
+        };
+        /**
+         * @description `uploading`: the archive is awaited. `checking`: the server scans it and counts what is in it. `ready`: the owner
+         *     chooses. `importing`: the channels are written, hidden from everybody. `cancelling`: what was written is being
+         *     removed. Ended are `done`, `cancelled` and `failed`; after the last two nothing of the import is left.
+         * @enum {string}
+         */
+        SpaceImportStatus: "uploading" | "checking" | "ready" | "importing" | "cancelling" | "done" | "cancelled" | "failed";
+        /**
+         * @description Why an import failed: the file is no export of a Slack workspace (`no_export`), is larger inside than the server
+         *     reads (`too_large`), contains known malware (`infected`), was not finished before its archive was deleted
+         *     (`expired`), or the server could not go on (`error`). Clients treat an unknown value like `error`.
+         * @enum {string}
+         */
+        SpaceImportFailure: "no_export" | "too_large" | "infected" | "expired" | "error";
+        SpaceImport: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["SpaceImportStatus"];
+            /** @description Only of a failed import; while it is still `cancelling`, why it will be one. */
+            failure: components["schemas"]["SpaceImportFailure"] | null;
+            fileName: string;
+            /** Format: int64 */
+            fileSize: number;
+            startedBy: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it ended.
+             */
+            finishedAt: string | null;
+            /** @description How far `checking` or `importing` is, in percent; 0 before and 100 after. */
+            progress: number;
+            contents: components["schemas"]["SpaceImportContents"];
+        };
+        /**
+         * @description What the import holds: until the owner has chosen, everything in the export, from then on the channels that were
+         *     chosen. All zero as long as nothing was counted, and for an import that did not get through.
+         */
+        SpaceImportContents: {
+            channels: number;
+            /**
+             * Format: int64
+             * @description Messages and replies, as the workspace had them; a long one becomes several.
+             */
+            messages: number;
+            /** @description How many of those who wrote something are members of the Space. */
+            members: number;
+            /** @description How many of them get, or got, a member of the kind `imported`. */
+            standIns: number;
+            /**
+             * Format: int64
+             * @description Files that are not imported; their messages name them.
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description Messages of Slack itself, such as who joined, and empty ones. They are left out.
+             */
+            leftOut: number;
+            /**
+             * Format: int64
+             * @description Entries of the export that the server could not read.
+             */
+            unreadable: number;
+            /**
+             * Format: int64
+             * @description Reactions with an emoji of the workspace, which are left out.
+             */
+            workspaceEmoji: number;
+            /** @description Private channels and direct conversations in the export, which are never imported. */
+            privateConversations: number;
+        };
+        SpaceImportList: {
+            items: components["schemas"]["SpaceImport"][];
+            nextCursor: string | null;
+        };
+        ImportChannel: {
+            /** @description The ID of the channel in Slack. */
+            id: string;
+            /** @description Its name in the workspace. */
+            sourceName: string;
+            /** @description Its name in the Space. */
+            name: string;
+            /** @description The channel is archived in the workspace, and will be here. */
+            archived: boolean;
+            messages: number;
+            /**
+             * Format: date-time
+             * @description Time of the first message, null without one.
+             */
+            firstAt: string | null;
+            /** Format: date-time */
+            lastAt: string | null;
+            files: number;
+            leftOut: number;
+            unreadable: number;
+            workspaceEmoji: number;
+            /**
+             * Format: uuid
+             * @description The channel in the Space, once the import is `done`.
+             */
+            conversationId: string | null;
+        };
+        ImportChannelList: {
+            items: components["schemas"]["ImportChannel"][];
+            nextCursor: string | null;
+        };
+        ImportPerson: {
+            /** @description The ID of the person or the bot in Slack. */
+            id: string;
+            name: string;
+            /** @description The address the export has for them, null without one. */
+            email: string | null;
+            bot: boolean;
+            /** @description How many messages of the export are theirs. */
+            messages: number;
+            /** @description The member who has this address; null for whoever gets a member of the kind `imported`. */
+            member: components["schemas"]["MemberRef"] | null;
+        };
+        ImportPersonList: {
+            items: components["schemas"]["ImportPerson"][];
+            nextCursor: string | null;
+        };
+        SpaceImportSelection: {
+            channels: components["schemas"]["ImportChannelChoice"][];
+        };
+        ImportChannelChoice: {
+            /** @description The channel in Slack (`ImportChannel.id`). */
+            id: string;
+            /** @description What it will be called here. */
+            name: string;
+        };
         Command: {
             /** @description The name without the slash, for example `topic`. */
             name: string;
@@ -10283,7 +10630,8 @@ export interface components {
          * @description The member belongs to different conversations than before (joined, added, removed, new direct
          *     message); the client reloads its list and the history it shows in this Space, because it may have
          *     loaded that before the connection followed the member. Goes to this member on all devices; if all
-         *     members of the Space join a channel (new main channel), to the whole Space. If a conversation is
+         *     members of the Space join a channel (new main channel), or the channels of an import from Slack
+         *     appear, to the whole Space. If a conversation is
          *     added, this is the last event of the change: the connection hears the new conversation before the
          *     client learns of it. If one is dropped, it is the first, and the member no longer hears what the
          *     departure triggers there. Also when an edit changes in how many unread messages a member is
@@ -10691,6 +11039,7 @@ export interface components {
         ConversationId: string;
         LinkId: string;
         GroupId: string;
+        ImportId: string;
         CustomEmojiId: string;
         /**
          * @description The name of the emoji: 2 to `customEmojiNameLength` lowercase letters, digits, `_` and `-`. A message shows it
@@ -12168,6 +12517,220 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpaceExport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listSpaceImports: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the imports */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImportList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSpaceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceImportCreate"];
+            };
+        };
+        responses: {
+            /** @description The import and where its archive goes */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImportUpload"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSpaceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSpaceImportCompletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import in its current state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listImportChannels: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the channels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportChannelList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listImportPeople: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the people */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPersonList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSpaceImportSelection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceImportSelection"];
+            };
+        };
+        responses: {
+            /** @description The import, which now writes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSpaceImportCancellation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import in its current state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImport"];
                 };
             };
             default: components["responses"]["Error"];
