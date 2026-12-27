@@ -125,7 +125,8 @@ func connectable(rows []dbgen.ListSpacesForConnectionRow) []ConnectableSpace {
 }
 
 func connectableSpace(space dbgen.Space, role string) ConnectableSpace {
-	member := authz.Member{}.As(authz.Role(role), tenant.SettingsOf(space))
+	// Whether the space lets applications in is no permission, so a role of the space makes no difference.
+	member := authz.Member{}.As(authz.BuiltIn(authz.Role(role)), tenant.SettingsOf(space))
 	return ConnectableSpace{
 		Space: space,
 		Open:  member.CanConnectApps(),

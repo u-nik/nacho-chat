@@ -178,6 +178,9 @@ const (
 	AuditActionMemberRoleChanged       AuditAction = "member.role_changed"
 	AuditActionMessageDeleted          AuditAction = "message.deleted"
 	AuditActionMessageFileRemoved      AuditAction = "message.file_removed"
+	AuditActionRoleCreated             AuditAction = "role.created"
+	AuditActionRoleDeleted             AuditAction = "role.deleted"
+	AuditActionRoleUpdated             AuditAction = "role.updated"
 	AuditActionSpaceCreated            AuditAction = "space.created"
 	AuditActionSpaceDeleted            AuditAction = "space.deleted"
 	AuditActionSpaceExported           AuditAction = "space.exported"
@@ -295,6 +298,12 @@ func (e AuditAction) Valid() bool {
 		return true
 	case AuditActionMessageFileRemoved:
 		return true
+	case AuditActionRoleCreated:
+		return true
+	case AuditActionRoleDeleted:
+		return true
+	case AuditActionRoleUpdated:
+		return true
 	case AuditActionSpaceCreated:
 		return true
 	case AuditActionSpaceDeleted:
@@ -362,6 +371,7 @@ const (
 	AuditObjectTypeInvitation   AuditObjectType = "invitation"
 	AuditObjectTypeMember       AuditObjectType = "member"
 	AuditObjectTypeMessage      AuditObjectType = "message"
+	AuditObjectTypeRole         AuditObjectType = "role"
 	AuditObjectTypeSpace        AuditObjectType = "space"
 	AuditObjectTypeToken        AuditObjectType = "token"
 	AuditObjectTypeWorkflow     AuditObjectType = "workflow"
@@ -385,6 +395,8 @@ func (e AuditObjectType) Valid() bool {
 	case AuditObjectTypeMember:
 		return true
 	case AuditObjectTypeMessage:
+		return true
+	case AuditObjectTypeRole:
 		return true
 	case AuditObjectTypeSpace:
 		return true
@@ -3087,7 +3099,8 @@ type AuditEvent struct {
 	// - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
 	// - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
 	//   no actor.
-	// - `member.role_changed`: `from` and `to`, the roles.
+	// - `member.role_changed`: `from` and `to`, the roles; `fromRole` and `toRole`, the names a role of the Space had at
+	//   that moment, with `from` and `to` being `member`; each is missing for a role every Space has.
 	// - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
 	//   account was deleted.
 	// - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`; for an invitation as a guest
@@ -3102,6 +3115,10 @@ type AuditEvent struct {
 	// - `channel.member_removed`: `member`.
 	// - `channel.poster_added`, `channel.poster_removed`: `member`, who was named to post in the channel while only
 	//   certain people may, or no longer is.
+	// - `role.created`: `name` and `permissions`, what it allows.
+	// - `role.updated`: `name`, the one it has from then on; `changed`, the fields (`name`, `description`,
+	//   `permissions`); with `permissions` changed, `added` and `removed`, which ones.
+	// - `role.deleted`: `name` and `permissions` as they were last, and `members`, how many people had it.
 	// - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
 	// - `group.member_added`, `group.member_removed`: `member`.
 	// - `message.deleted`: `conversation` and `author`.
@@ -3159,7 +3176,7 @@ type AuditObject struct {
 	// MessageId For a file the owner can see, the message it is attached to; missing before it is sent.
 	MessageId *openapi_types.UUID `json:"messageId,omitempty"`
 
-	// Name The name as it is now; for an invitation by email that is still open, its address; for a user
+	// Name The name as it is now; for an invitation by email that is still open, its address; for a role of the Space, its name; for a user
 	// group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
 	// for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
 	// refers to it any more. Empty (`""`)
@@ -3248,6 +3265,23 @@ type BotTokenList struct {
 type BotUpdate struct {
 	Description *string `json:"description,omitempty"`
 	Name        *string `json:"name,omitempty"`
+}
+
+// BuiltInRole One of the four roles every Space has. Nobody renames, changes or deletes it: what it allows follows from the role
+// and, for `member` and `guest`, from the settings of the Space.
+type BuiltInRole struct {
+	// MemberCount How many people have it, deactivated ones included. For `member`, whoever has a role of the Space is not
+	// counted.
+	MemberCount int `json:"memberCount"`
+
+	// Permissions What the role allows in this Space at the moment beyond what everybody in it may. What only owners may is in
+	// no permission.
+	Permissions []Permission `json:"permissions"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
+	Role Role `json:"role"`
 }
 
 // ButtonStyle How a button looks; `plain` unless set.
@@ -3826,7 +3860,8 @@ type ConversationMember struct {
 	NamedPoster *bool `json:"namedPoster,omitempty"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 }
 
@@ -4318,6 +4353,12 @@ type CustomEmojiRef struct {
 	Id       openapi_types.UUID `json:"id"`
 	ImageUrl string             `json:"imageUrl"`
 	Name     string             `json:"name"`
+}
+
+// CustomRole The role of the Space a member has, by its name as it is now.
+type CustomRole struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
 }
 
 // CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
@@ -4958,8 +4999,12 @@ type ExportedLink struct {
 type ExportedMember struct {
 	// Avatar The picture the member has in this Space; empty if the avatar of their account applies, which
 	// belongs to the account and not to the Space.
-	Avatar      *ExportedPicture `json:"avatar"`
-	DisplayName string           `json:"displayName"`
+	Avatar *ExportedPicture `json:"avatar"`
+
+	// CustomRoleId The role of the Space the member has (`roles`), with `role` being `member`; empty without. Missing in a file of
+	// a server that did not know them yet.
+	CustomRoleId *openapi_types.UUID `json:"customRoleId"`
+	DisplayName  string              `json:"displayName"`
 
 	// Email Empty for a deleted account.
 	Email    *string            `json:"email"`
@@ -4979,7 +5024,8 @@ type ExportedMember struct {
 	Name string `json:"name"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role   Role         `json:"role"`
 	Status MemberStatus `json:"status"`
 }
@@ -4999,6 +5045,10 @@ type ExportedMembership struct {
 	// Colors The colors of one's own in the Space; empty without.
 	Colors *ThemeColors `json:"colors"`
 
+	// CustomRole The role of the Space the account has there, with `role` being `member`; empty without. Missing in a file of a
+	// pod of an earlier release.
+	CustomRole *CustomRole `json:"customRole"`
+
 	// CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
 	// reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
 	// requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
@@ -5016,7 +5066,8 @@ type ExportedMembership struct {
 	MemberId openapi_types.UUID `json:"memberId"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 
 	// SidebarSections Both sections of the sidebar below the groups, each with whether the account has collapsed it.
@@ -5140,6 +5191,17 @@ type ExportedPushSubscription struct {
 type ExportedReaction struct {
 	Emoji     string               `json:"emoji"`
 	MemberIds []openapi_types.UUID `json:"memberIds"`
+}
+
+// ExportedRole defines model for ExportedRole.
+type ExportedRole struct {
+	CreatedAt   time.Time          `json:"createdAt"`
+	Description string             `json:"description"`
+	Id          openapi_types.UUID `json:"id"`
+	Name        string             `json:"name"`
+
+	// Permissions What it allows, as `Permission` names it.
+	Permissions []string `json:"permissions"`
 }
 
 // ExportedSavedMessage defines model for ExportedSavedMessage.
@@ -5568,7 +5630,8 @@ type GroupMember struct {
 	Member MemberRef `json:"member"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 }
 
@@ -5967,6 +6030,10 @@ type Member struct {
 	// member's own in the Space, otherwise that of their account.
 	AvatarUrl *string `json:"avatarUrl"`
 
+	// CustomRole The role of the Space the member has, with `role` being `member`; empty for whoever has one of the four roles
+	// every Space has. Never set for a guest who asks. Missing in the answers of a pod of an earlier release.
+	CustomRole *CustomRole `json:"customRole"`
+
 	// CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
 	// reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
 	// requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
@@ -6021,12 +6088,13 @@ type Member struct {
 
 	// PrivateChannelsAsOnlyMember How many private channels have no member but this one: removing the member, or the member leaving,
 	// deletes them with everything in them. Only in `getMember`, for whoever may remove the member
-	// (`members.manage`, an owner only by an owner) and in the member's own entry, and not for a removed
+	// (`deleteMember`) and in the member's own entry, and not for a removed
 	// member. A number without names.
 	PrivateChannelsAsOnlyMember *int `json:"privateChannelsAsOnlyMember,omitempty"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 
 	// SpaceAvatar Whether the member has a picture of their own in this Space (`putMemberAvatar`); otherwise
@@ -6125,9 +6193,12 @@ type MemberUpdate struct {
 	// DisplayName Empty resets it to the name of the account.
 	DisplayName *string `json:"displayName,omitempty"`
 
-	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
-	Role   *Role               `json:"role,omitempty"`
+	// Role One of the four roles every Space has. With `member`, a role of the Space goes.
+	Role *Role `json:"role,omitempty"`
+
+	// RoleId A role of the Space, instead of `role`; both together are `invalid_request`. One that does not exist, or that
+	// another Space has, is `not_found`. A pod of an earlier release ignores it.
+	RoleId *openapi_types.UUID `json:"roleId,omitempty"`
 	Status *MemberUpdateStatus `json:"status,omitempty"`
 }
 
@@ -7124,7 +7195,8 @@ type RetentionPeriod struct {
 }
 
 // Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-// guest becomes a member and back, and nothing else.
+// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+// `member` here, and `customRole` of the member names that role.
 type Role string
 
 // SavedChangedEvent What the member has saved in the Space has changed: an entry is new or gone, also with its message, its
@@ -7536,7 +7608,7 @@ type Space struct {
 	Usage *SpaceUsage `json:"usage,omitempty"`
 }
 
-// SpaceChangedEvent Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
+// SpaceChangedEvent Something about the Space has changed: name, icon, settings, one of its roles or its deletion (`space.changed`), or its
 // members, their roles, their status or their display names in the Space (`members.changed`), or its
 // groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
 // changed or removed, or the name of the bot they answer as), or its emoji (`emoji.changed`: added or removed). The client reloads what it shows of it; with
@@ -7606,9 +7678,13 @@ type SpaceExport struct {
 	Members []ExportedMember `json:"members"`
 
 	// Messages Messages and replies of all conversations in the file, by time.
-	Messages []ExportedMessage  `json:"messages"`
-	Space    ExportedSpace      `json:"space"`
-	Version  SpaceExportVersion `json:"version"`
+	Messages []ExportedMessage `json:"messages"`
+
+	// Roles The roles the Space made for itself, by name; `customRoleId` of a member names the one they have. Missing in a
+	// file of a server that did not know them yet.
+	Roles   *[]ExportedRole    `json:"roles,omitempty"`
+	Space   ExportedSpace      `json:"space"`
+	Version SpaceExportVersion `json:"version"`
 
 	// Workflows The workflows of the Space that are not removed, by ID, with the channels they are switched on in as
 	// far as the file carries those channels. Missing in a file of a server that did not know workflows yet.
@@ -7741,7 +7817,8 @@ type SpaceMembership struct {
 	Permissions *[]Permission `json:"permissions,omitempty"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 }
 
@@ -7762,6 +7839,54 @@ type SpaceRetentionUpdate struct {
 
 	// DirectMessages The same for direct messages, between two and in groups.
 	DirectMessages *int32 `json:"directMessages"`
+}
+
+// SpaceRole A role the Space made for itself. A member has exactly one role, so it is all they may beyond what everybody in the
+// Space may: the settings `membersMay…` say nothing about it, and it may allow less than `member` as well as more.
+type SpaceRole struct {
+	CreatedAt   time.Time `json:"createdAt"`
+	Description string    `json:"description"`
+
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag ETag               `json:"etag"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// MemberCount How many people have it, deactivated ones included.
+	MemberCount int `json:"memberCount"`
+
+	// Name Unique in the Space, regardless of case.
+	Name string `json:"name"`
+
+	// Permissions What the role allows, in the order of `Permission`.
+	Permissions []Permission `json:"permissions"`
+}
+
+// SpaceRoleCreate defines model for SpaceRoleCreate.
+type SpaceRoleCreate struct {
+	Description *string `json:"description,omitempty"`
+	Name        string  `json:"name"`
+
+	// Permissions What the role allows; none for an empty list. One the server does not know is `invalid_request`.
+	Permissions []Permission `json:"permissions"`
+}
+
+// SpaceRoleList defines model for SpaceRoleList.
+type SpaceRoleList struct {
+	// BuiltIn The four roles every Space has, `owner` first.
+	BuiltIn []BuiltInRole `json:"builtIn"`
+
+	// Items The roles of this Space, sorted by name.
+	Items []SpaceRole `json:"items"`
+}
+
+// SpaceRoleUpdate defines model for SpaceRoleUpdate.
+type SpaceRoleUpdate struct {
+	Description *string `json:"description,omitempty"`
+	Name        *string `json:"name,omitempty"`
+
+	// Permissions The whole list; what is missing in it, the role no longer allows.
+	Permissions *[]Permission `json:"permissions,omitempty"`
 }
 
 // SpaceSettings defines model for SpaceSettings.
@@ -7810,7 +7935,8 @@ type SpaceSettings struct {
 	SearchLanguage SearchLanguage `json:"searchLanguage"`
 }
 
-// SpaceSettingsUpdate defines model for SpaceSettingsUpdate.
+// SpaceSettingsUpdate Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
+// themselves (`forbidden`): it would otherwise be a way to more than one has.
 type SpaceSettingsUpdate struct {
 	GuestsMayMentionChannel *bool `json:"guestsMayMentionChannel,omitempty"`
 	InvitationLinksEnabled  *bool `json:"invitationLinksEnabled,omitempty"`
@@ -7867,8 +7993,11 @@ type SpaceStorage struct {
 
 // SpaceUpdate defines model for SpaceUpdate.
 type SpaceUpdate struct {
-	Icon     *string              `json:"icon,omitempty"`
-	Name     *string              `json:"name,omitempty"`
+	Icon *string `json:"icon,omitempty"`
+	Name *string `json:"name,omitempty"`
+
+	// Settings Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
+	// themselves (`forbidden`): it would otherwise be a way to more than one has.
 	Settings *SpaceSettingsUpdate `json:"settings,omitempty"`
 }
 
@@ -9225,6 +9354,9 @@ type PreviewPosition = int
 // RetentionDays defines model for RetentionDays.
 type RetentionDays = int32
 
+// RoleId defines model for RoleId.
+type RoleId = openapi_types.UUID
+
 // RunId defines model for RunId.
 type RunId = openapi_types.UUID
 
@@ -9678,8 +9810,12 @@ type ListMembersParams struct {
 	// Status Only members with this status.
 	Status *ListMembersParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 
-	// Role Only members with this role.
+	// Role Only members with this role. Whoever has a role of the Space is one with `member`, as in `Member`.
 	Role *Role `form:"role,omitempty" json:"role,omitempty"`
+
+	// RoleId Only members with this role of the Space. One that does not exist is `not_found`, and so is every one for a
+	// guest. A pod of an earlier release ignores it.
+	RoleId *openapi_types.UUID `form:"roleId,omitempty" json:"roleId,omitempty"`
 
 	// Outside Only members who do not belong to this conversation. Whoever may not see the conversation gets
 	// `not_found`, as with the conversation itself.
@@ -9773,6 +9909,20 @@ type CountSpaceRetentionParams struct {
 
 // CountSpaceRetentionParamsOf defines parameters for CountSpaceRetention.
 type CountSpaceRetentionParamsOf string
+
+// DeleteRoleParams defines parameters for DeleteRole.
+type DeleteRoleParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// UpdateRoleParams defines parameters for UpdateRole.
+type UpdateRoleParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
 
 // ListSavedMessagesParams defines parameters for ListSavedMessages.
 type ListSavedMessagesParams struct {
@@ -10088,6 +10238,12 @@ type MarkAllReadJSONRequestBody = ReadAll
 
 // PutSpaceRetentionJSONRequestBody defines body for PutSpaceRetention for application/json ContentType.
 type PutSpaceRetentionJSONRequestBody = SpaceRetentionUpdate
+
+// CreateRoleJSONRequestBody defines body for CreateRole for application/json ContentType.
+type CreateRoleJSONRequestBody = SpaceRoleCreate
+
+// UpdateRoleJSONRequestBody defines body for UpdateRole for application/json ContentType.
+type UpdateRoleJSONRequestBody = SpaceRoleUpdate
 
 // PutSavedMessageJSONRequestBody defines body for PutSavedMessage for application/json ContentType.
 type PutSavedMessageJSONRequestBody = SavedMessageUpdate
@@ -11346,6 +11502,21 @@ type ServerInterface interface {
 	// CountSpaceRetention How many messages a period of the Space would delete
 	// (GET /api/v1/spaces/{spaceId}/retention/due)
 	CountSpaceRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params CountSpaceRetentionParams)
+	// ListRoles Roles of a Space
+	// (GET /api/v1/spaces/{spaceId}/roles)
+	ListRoles(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// CreateRole Create a role
+	// (POST /api/v1/spaces/{spaceId}/roles)
+	CreateRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeleteRole Delete a role
+	// (DELETE /api/v1/spaces/{spaceId}/roles/{roleId})
+	DeleteRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId, params DeleteRoleParams)
+	// GetRole A role of the Space
+	// (GET /api/v1/spaces/{spaceId}/roles/{roleId})
+	GetRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId)
+	// UpdateRole Change a role
+	// (PATCH /api/v1/spaces/{spaceId}/roles/{roleId})
+	UpdateRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId, params UpdateRoleParams)
 	// ListSavedMessageMarks Which messages one has saved
 	// (GET /api/v1/spaces/{spaceId}/saved-message-marks)
 	ListSavedMessageMarks(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -18629,6 +18800,19 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "roleId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "roleId", r.URL.Query(), &params.RoleId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "roleId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "outside" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "outside", r.URL.Query(), &params.Outside, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
@@ -19731,6 +19915,211 @@ func (siw *ServerInterfaceWrapper) CountSpaceRetention(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CountSpaceRetention(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRoles operation middleware
+func (siw *ServerInterfaceWrapper) ListRoles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRoles(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRole operation middleware
+func (siw *ServerInterfaceWrapper) CreateRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRole(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRole operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "roleId" -------------
+	var roleId RoleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roleId", r.PathValue("roleId"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteRoleParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRole(w, r, spaceId, roleId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRole operation middleware
+func (siw *ServerInterfaceWrapper) GetRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "roleId" -------------
+	var roleId RoleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roleId", r.PathValue("roleId"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRole(w, r, spaceId, roleId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRole operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "roleId" -------------
+	var roleId RoleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roleId", r.PathValue("roleId"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateRoleParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRole(w, r, spaceId, roleId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21665,6 +22054,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.DeleteMember)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.GetMember)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.UpdateMember)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles", wrapper.ListRoles)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles", wrapper.CreateRole)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles/{roleId}", wrapper.DeleteRole)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles/{roleId}", wrapper.GetRole)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles/{roleId}", wrapper.UpdateRole)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/groups", wrapper.ListGroups)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/groups", wrapper.CreateGroup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/groups/{groupId}", wrapper.DeleteGroup)
@@ -30932,6 +31326,252 @@ func (response CountSpaceRetentiondefaultJSONResponse) VisitCountSpaceRetentionR
 	return err
 }
 
+type ListRolesRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type ListRolesResponseObject interface {
+	VisitListRolesResponse(w http.ResponseWriter) error
+}
+
+type ListRoles200JSONResponse SpaceRoleList
+
+func (response ListRoles200JSONResponse) VisitListRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRolesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListRolesdefaultJSONResponse) VisitListRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRoleRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *CreateRoleJSONRequestBody
+}
+
+type CreateRoleResponseObject interface {
+	VisitCreateRoleResponse(w http.ResponseWriter) error
+}
+
+type CreateRole201ResponseHeaders struct {
+	ETag     string
+	Location string
+}
+
+type CreateRole201JSONResponse struct {
+	Body    SpaceRole
+	Headers CreateRole201ResponseHeaders
+}
+
+func (response CreateRole201JSONResponse) VisitCreateRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRoledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateRoledefaultJSONResponse) VisitCreateRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRoleRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	RoleId  RoleId  `json:"roleId"`
+	Params  DeleteRoleParams
+}
+
+type DeleteRoleResponseObject interface {
+	VisitDeleteRoleResponse(w http.ResponseWriter) error
+}
+
+type DeleteRole204Response struct {
+}
+
+func (response DeleteRole204Response) VisitDeleteRoleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRoledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteRoledefaultJSONResponse) VisitDeleteRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRoleRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	RoleId  RoleId  `json:"roleId"`
+}
+
+type GetRoleResponseObject interface {
+	VisitGetRoleResponse(w http.ResponseWriter) error
+}
+
+type GetRole200ResponseHeaders struct {
+	ETag string
+}
+
+type GetRole200JSONResponse struct {
+	Body    SpaceRole
+	Headers GetRole200ResponseHeaders
+}
+
+func (response GetRole200JSONResponse) VisitGetRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRoledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetRoledefaultJSONResponse) VisitGetRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRoleRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	RoleId  RoleId  `json:"roleId"`
+	Params  UpdateRoleParams
+	Body    *UpdateRoleJSONRequestBody
+}
+
+type UpdateRoleResponseObject interface {
+	VisitUpdateRoleResponse(w http.ResponseWriter) error
+}
+
+type UpdateRole200ResponseHeaders struct {
+	ETag string
+}
+
+type UpdateRole200JSONResponse struct {
+	Body    SpaceRole
+	Headers UpdateRole200ResponseHeaders
+}
+
+func (response UpdateRole200JSONResponse) VisitUpdateRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRoledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateRoledefaultJSONResponse) VisitUpdateRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListSavedMessageMarksRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 }
@@ -33471,6 +34111,21 @@ type StrictServerInterface interface {
 	// CountSpaceRetention How many messages a period of the Space would delete
 	// (GET /api/v1/spaces/{spaceId}/retention/due)
 	CountSpaceRetention(ctx context.Context, request CountSpaceRetentionRequestObject) (CountSpaceRetentionResponseObject, error)
+	// ListRoles Roles of a Space
+	// (GET /api/v1/spaces/{spaceId}/roles)
+	ListRoles(ctx context.Context, request ListRolesRequestObject) (ListRolesResponseObject, error)
+	// CreateRole Create a role
+	// (POST /api/v1/spaces/{spaceId}/roles)
+	CreateRole(ctx context.Context, request CreateRoleRequestObject) (CreateRoleResponseObject, error)
+	// DeleteRole Delete a role
+	// (DELETE /api/v1/spaces/{spaceId}/roles/{roleId})
+	DeleteRole(ctx context.Context, request DeleteRoleRequestObject) (DeleteRoleResponseObject, error)
+	// GetRole A role of the Space
+	// (GET /api/v1/spaces/{spaceId}/roles/{roleId})
+	GetRole(ctx context.Context, request GetRoleRequestObject) (GetRoleResponseObject, error)
+	// UpdateRole Change a role
+	// (PATCH /api/v1/spaces/{spaceId}/roles/{roleId})
+	UpdateRole(ctx context.Context, request UpdateRoleRequestObject) (UpdateRoleResponseObject, error)
 	// ListSavedMessageMarks Which messages one has saved
 	// (GET /api/v1/spaces/{spaceId}/saved-message-marks)
 	ListSavedMessageMarks(ctx context.Context, request ListSavedMessageMarksRequestObject) (ListSavedMessageMarksResponseObject, error)
@@ -39570,6 +40225,155 @@ func (sh *strictHandler) CountSpaceRetention(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CountSpaceRetentionResponseObject); ok {
 		if err := validResponse.VisitCountSpaceRetentionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRoles operation middleware
+func (sh *strictHandler) ListRoles(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request ListRolesRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRoles(ctx, request.(ListRolesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRoles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRolesResponseObject); ok {
+		if err := validResponse.VisitListRolesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRole operation middleware
+func (sh *strictHandler) CreateRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request CreateRoleRequestObject
+
+	request.SpaceId = spaceId
+
+	var body CreateRoleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRole(ctx, request.(CreateRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRoleResponseObject); ok {
+		if err := validResponse.VisitCreateRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRole operation middleware
+func (sh *strictHandler) DeleteRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId, params DeleteRoleParams) {
+	var request DeleteRoleRequestObject
+
+	request.SpaceId = spaceId
+	request.RoleId = roleId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteRole(ctx, request.(DeleteRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRoleResponseObject); ok {
+		if err := validResponse.VisitDeleteRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRole operation middleware
+func (sh *strictHandler) GetRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId) {
+	var request GetRoleRequestObject
+
+	request.SpaceId = spaceId
+	request.RoleId = roleId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRole(ctx, request.(GetRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRoleResponseObject); ok {
+		if err := validResponse.VisitGetRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateRole operation middleware
+func (sh *strictHandler) UpdateRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId, params UpdateRoleParams) {
+	var request UpdateRoleRequestObject
+
+	request.SpaceId = spaceId
+	request.RoleId = roleId
+	request.Params = params
+
+	var body UpdateRoleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateRole(ctx, request.(UpdateRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateRoleResponseObject); ok {
+		if err := validResponse.VisitUpdateRoleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

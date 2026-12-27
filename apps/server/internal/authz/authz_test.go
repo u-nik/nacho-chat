@@ -16,7 +16,7 @@ func member(role authz.Role) authz.Member {
 
 // in is somebody with the role in a space with these settings.
 func in(role authz.Role, settings authz.Settings) authz.Member {
-	return authz.Member{ID: uuid.New()}.As(role, settings)
+	return authz.Member{ID: uuid.New()}.As(authz.BuiltIn(role), settings)
 }
 
 // allowed is a space that allows its members and guests everything it can allow.
@@ -93,7 +93,7 @@ func TestPermissionsOfTheBuiltInRoles(t *testing.T) {
 }
 
 var ownerActions = []authz.OwnerAction{
-	authz.DeleteSpace, authz.ExportSpace, authz.CleanUpPrivateChannels, authz.OpenToApps, authz.ImportWorkspace, authz.SetRetention,
+	authz.DeleteSpace, authz.ExportSpace, authz.CleanUpPrivateChannels, authz.OpenToApps, authz.EditRoles, authz.ImportWorkspace, authz.SetRetention,
 }
 
 func TestWhatIsLeftToOwners(t *testing.T) {
@@ -146,10 +146,10 @@ func TestAMemberWithoutPermissionsMayNothingBeyondEverybody(t *testing.T) {
 		"connects an application":             who.CanConnectApps(),
 		"invites guests":                      who.CanInvite(true),
 		"sees the numbers of the space":       who.SeesUsage(),
-		"makes an owner a member":             who.CanSetRole(authz.RoleOwner, authz.RoleMember),
-		"makes a member an admin":             who.CanSetRole(authz.RoleMember, authz.RoleAdmin),
-		"manages an owner":                    who.CanManage(authz.RoleOwner),
-		"manages a member":                    who.CanManage(authz.RoleMember),
+		"makes an owner a member":             who.CanSetRole(authz.BuiltIn(authz.RoleOwner), authz.BuiltIn(authz.RoleMember)),
+		"makes a member an admin":             who.CanSetRole(authz.BuiltIn(authz.RoleMember), authz.BuiltIn(authz.RoleAdmin)),
+		"manages an owner":                    who.CanManage(authz.BuiltIn(authz.RoleOwner)),
+		"manages a member":                    who.CanManage(authz.BuiltIn(authz.RoleMember)),
 		"sees the end of a guest":             who.SeesGuestUntil(other),
 		"renames a channel of somebody else":  who.CanRenameChannel(&other),
 		"posts where only certain people may": who.CanPost(authz.Posting{Restricted: true}),
@@ -169,7 +169,7 @@ func TestAMemberWithoutPermissionsMayNothingBeyondEverybody(t *testing.T) {
 // Another role, or other settings of the space, replace what somebody had: nothing is left of it.
 func TestAnotherRoleLeavesNothingOfTheOneBefore(t *testing.T) {
 	who := in(authz.RoleOwner, allowed)
-	if got := who.As(authz.RoleMember, authz.Settings{MembersMayInvite: true}); got.ID != who.ID || got.Role() != authz.RoleMember ||
+	if got := who.As(authz.BuiltIn(authz.RoleMember), authz.Settings{MembersMayInvite: true}); got.ID != who.ID || got.Role() != authz.RoleMember ||
 		!slices.Equal(got.Permissions(), []authz.Permission{authz.InviteMembers}) || got.CanConnectApps() {
 		t.Errorf("an owner as a member has %v", got.Permissions())
 	}
@@ -182,13 +182,13 @@ func TestOnlyOwnersAppointAndDemoteOwners(t *testing.T) {
 			for _, next := range roles {
 				want := actor == authz.RoleOwner ||
 					(actor == authz.RoleAdmin && current != authz.RoleOwner && next != authz.RoleOwner)
-				if got := member(actor).CanSetRole(current, next); got != want {
+				if got := member(actor).CanSetRole(authz.BuiltIn(current), authz.BuiltIn(next)); got != want {
 					t.Errorf("%s changes %s to %s: allowed = %t, want %t", actor, current, next, got, want)
 				}
 			}
 		}
 		for _, invalid := range []authz.Role{"", "root"} {
-			if member(actor).CanSetRole(authz.RoleMember, invalid) {
+			if member(actor).CanSetRole(authz.BuiltIn(authz.RoleMember), authz.BuiltIn(invalid)) {
 				t.Errorf("%s may assign the role %q, which does not exist", actor, invalid)
 			}
 		}
@@ -212,7 +212,7 @@ func TestGuestsBecomeMembersAndBackOnly(t *testing.T) {
 			{authz.RoleAdmin, authz.RoleGuest, false},
 			{authz.RoleOwner, authz.RoleGuest, false},
 		} {
-			if got := member(actor).CanSetRole(tc.current, tc.next); got != tc.want {
+			if got := member(actor).CanSetRole(authz.BuiltIn(tc.current), authz.BuiltIn(tc.next)); got != tc.want {
 				t.Errorf("%s changes %s to %s: allowed = %t, want %t", actor, tc.current, tc.next, got, tc.want)
 			}
 		}
@@ -254,7 +254,7 @@ func TestAdminsManageEverybodyButOwners(t *testing.T) {
 		{authz.RoleMember, authz.RoleMember, false},
 	}
 	for _, tc := range cases {
-		if got := member(tc.actor).CanManage(tc.target); got != tc.want {
+		if got := member(tc.actor).CanManage(authz.BuiltIn(tc.target)); got != tc.want {
 			t.Errorf("%s manages %s: allowed = %t, want %t", tc.actor, tc.target, got, tc.want)
 		}
 	}
@@ -265,11 +265,11 @@ func TestNobodySetsTheirOwnStatus(t *testing.T) {
 	roles := []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember}
 	for _, role := range roles {
 		actor := member(role)
-		if actor.CanSetStatus(actor.ID, role) {
+		if actor.CanSetStatus(actor.ID, authz.BuiltIn(role)) {
 			t.Errorf("%s may set their own status", role)
 		}
 		for _, target := range roles {
-			if got, want := actor.CanSetStatus(uuid.New(), target), actor.CanManage(target); got != want {
+			if got, want := actor.CanSetStatus(uuid.New(), authz.BuiltIn(target)), actor.CanManage(authz.BuiltIn(target)); got != want {
 				t.Errorf("%s sets the status of another %s: allowed = %t, want %t", role, target, got, want)
 			}
 		}
@@ -281,11 +281,11 @@ func TestEverybodyLeavesAndManagersRemove(t *testing.T) {
 	roles := []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember}
 	for _, role := range roles {
 		actor := member(role)
-		if !actor.CanRemove(actor.ID, role) {
+		if !actor.CanRemove(actor.ID, authz.BuiltIn(role)) {
 			t.Errorf("%s may not leave", role)
 		}
 		for _, target := range roles {
-			if got, want := actor.CanRemove(uuid.New(), target), actor.CanManage(target); got != want {
+			if got, want := actor.CanRemove(uuid.New(), authz.BuiltIn(target)), actor.CanManage(authz.BuiltIn(target)); got != want {
 				t.Errorf("%s removes another %s: allowed = %t, want %t", role, target, got, want)
 			}
 		}
@@ -325,7 +325,7 @@ func TestEveryPersonInTheSpaceSeesTheAddressesOfTheOthers(t *testing.T) {
 			t.Errorf("%s does not see their own address", role)
 		}
 	}
-	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)
+	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.BuiltIn(authz.RoleMember), allowed)
 	if bot.SeesEmail(other) || bot.SeesEmail(bot.ID) {
 		t.Error("a bot sees an address")
 	}
@@ -343,7 +343,7 @@ func TestTheEndOfAGuestIsForManagersAndTheGuest(t *testing.T) {
 	if !self.SeesGuestUntil(self.ID) {
 		t.Error("a guest does not see their own end")
 	}
-	if bot := (authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)); bot.SeesGuestUntil(guest) {
+	if bot := (authz.Member{ID: uuid.New(), Bot: true}.As(authz.BuiltIn(authz.RoleMember), allowed)); bot.SeesGuestUntil(guest) {
 		t.Error("a bot sees the end of a guest")
 	}
 }
@@ -499,7 +499,7 @@ func TestManagingAGroup(t *testing.T) {
 		{"a guest who created it as a member", authz.RoleGuest, mia, open, false},
 	}
 	for _, tc := range cases {
-		if got := (authz.Member{ID: mia}).As(tc.role, tc.settings).CanManageGroup(tc.createdBy); got != tc.want {
+		if got := (authz.Member{ID: mia}).As(authz.BuiltIn(tc.role), tc.settings).CanManageGroup(tc.createdBy); got != tc.want {
 			t.Errorf("%s: allowed = %t, want %t", tc.name, got, tc.want)
 		}
 	}
@@ -513,7 +513,7 @@ func TestABotDoesNotBrowseChannels(t *testing.T) {
 			t.Errorf("%q does not browse channels", role)
 		}
 	}
-	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)
+	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.BuiltIn(authz.RoleMember), allowed)
 	if bot.BrowsesChannels() {
 		t.Error("a bot browses channels")
 	}
@@ -523,7 +523,7 @@ func TestABotDoesNotBrowseChannels(t *testing.T) {
 // creates another, lets another company in or changes the emoji of the space (docs/specification.md 3.22).
 func TestWhatNoBotMay(t *testing.T) {
 	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember} {
-		bot := authz.Member{ID: uuid.New(), Bot: true}.As(role, allowed)
+		bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.BuiltIn(role), allowed)
 		for _, permission := range []authz.Permission{authz.ManageIntegrations, authz.ShareChannels, authz.AddEmoji, authz.ManageEmoji} {
 			if bot.Can(permission) {
 				t.Errorf("a bot with the role %s has %s", role, permission)
@@ -534,7 +534,7 @@ func TestWhatNoBotMay(t *testing.T) {
 		}
 	}
 	// The rest of what the space allows its members goes for its bots.
-	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)
+	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.BuiltIn(authz.RoleMember), allowed)
 	want := []authz.Permission{authz.InviteMembers, authz.CreateChannels, authz.MentionAll, authz.CreateGroups}
 	if got := bot.Permissions(); !slices.Equal(got, want) {
 		t.Errorf("a bot has %v, want %v", got, want)
@@ -545,7 +545,7 @@ func TestWhatNoBotMay(t *testing.T) {
 // emoji; a guest and a bot remove none (docs/specification.md 3.28).
 func TestRemovingAnEmoji(t *testing.T) {
 	mia := member(authz.RoleMember)
-	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)
+	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.BuiltIn(authz.RoleMember), allowed)
 	cases := []struct {
 		name      string
 		who       authz.Member
@@ -556,7 +556,7 @@ func TestRemovingAnEmoji(t *testing.T) {
 		{"an admin, an emoji of somebody else", member(authz.RoleAdmin), uuid.New(), true},
 		{"a member, their own emoji", mia, mia.ID, true},
 		{"a member, an emoji of somebody else", mia, uuid.New(), false},
-		{"a guest who added it as a member", mia.As(authz.RoleGuest, allowed), mia.ID, false},
+		{"a guest who added it as a member", mia.As(authz.BuiltIn(authz.RoleGuest), allowed), mia.ID, false},
 		{"a bot, an emoji it is named for", bot, bot.ID, false},
 	}
 	for _, tc := range cases {

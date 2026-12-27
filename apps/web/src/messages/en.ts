@@ -406,6 +406,7 @@ export const en: Messages = {
     channel_shared:
       "This does not go together with sharing: a channel shared with another space is neither archived nor made a default or the main channel, and everybody may post in it.",
     group_handle_taken: "There is already a group with this handle.",
+    role_name_taken: "There is already a role with this name.",
     emoji_name_taken: "This space already has an emoji with this name.",
     command_failed:
       "The system behind this command gave no usable answer. Try again later or ask whoever set up the command.",
@@ -2412,7 +2413,7 @@ export const en: Messages = {
       customActions: (count) => `${count} selected actions`,
       groups: {
         space: "Space",
-        members: "Members",
+        members: "Members and roles",
         invitations: "Invitations",
         channels: "Channels",
         groups: "User groups",
@@ -2425,7 +2426,7 @@ export const en: Messages = {
       },
       wholeGroup: {
         space: "Everything about the space",
-        members: "Everything about members",
+        members: "Everything about members and roles",
         invitations: "Everything about invitations",
         channels: "Everything about channels",
         groups: "Everything about user groups",
@@ -2449,6 +2450,9 @@ export const en: Messages = {
         "member.reactivated": "Reactivated",
         "member.removed": "Removed from the space",
         "member.left": "Left the space",
+        "role.created": "Role created",
+        "role.updated": "Role edited",
+        "role.deleted": "Role deleted",
         "invitation.created": "Invited",
         "invitation.renewed": "Invitation sent again",
         "invitation.revoked": "Invitation revoked",
@@ -2546,6 +2550,7 @@ export const en: Messages = {
       handle: "handle",
       topic: "topic",
       description: "description",
+      permissions: "permissions",
       private: "visibility",
       archived: "archiving",
       postingRestricted: "who may post",
@@ -2581,6 +2586,15 @@ export const en: Messages = {
         reason === "account_deleted"
           ? `${target} left the space because the account was deleted`
           : `${target} left the space`,
+      "role.created": ({ actor, spaceRole }) => `${actor} created the role ${spaceRole}`,
+      "role.updated": ({ actor, spaceRole, changed }) =>
+        changed === ""
+          ? `${actor} changed the role ${spaceRole}`
+          : `${actor} changed the role ${spaceRole}: ${changed}`,
+      "role.deleted": ({ actor, spaceRole, holders }) =>
+        holders === 0
+          ? `${actor} deleted the role ${spaceRole}`
+          : `${actor} deleted the role ${spaceRole}, which ${members(holders)} had`,
       "invitation.created": ({ actor, kind, invitee }) => {
         if (kind === "link") {
           return `${actor} created an invitation link`;

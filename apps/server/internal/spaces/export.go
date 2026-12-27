@@ -273,7 +273,8 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 			return err
 		}
 		membership = openapi.ExportedMembership{
-			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
+			MemberId: row.ID, Role: openapi.Role(row.Role), CustomRole: customRoleView(authz.Stored(row.Role, row.RoleID, row.RoleName, row.RolePermissions)),
+			DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
 			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData), Colors: colorsView(row.Colors), ChannelGroups: groups,
 			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt,
 			CustomStatus: customstatus.Row{
@@ -967,7 +968,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 			w.Value("exportedBy", exporter)
 			w.Value("space", space)
 			steps := []func(context.Context, uuid.UUID, uuid.UUID, []dbgen.ListConversationsForExportRow, *jsonstream.Writer) error{
-				s.exportMembers, s.exportConversations, s.exportSpaceMessages, s.exportAuditEvents, s.exportWorkflows,
+				s.exportRoles, s.exportMembers, s.exportConversations, s.exportSpaceMessages, s.exportAuditEvents, s.exportWorkflows,
 				s.exportCustomEmoji,
 			}
 			for _, step := range steps {
@@ -1035,6 +1036,31 @@ func exportPages[T any](ctx context.Context, s *Service, accountID, spaceID uuid
 	return w.Err()
 }
 
+// exportRoles writes the roles the space made for itself, with everything that is stored of them: a permission only a newer
+// release knows as well.
+func (s *Service) exportRoles(ctx context.Context, accountID, spaceID uuid.UUID, _ []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
+	var roles []dbgen.ListSpaceRolesRow
+	err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
+		var err error
+		if roles, err = scope.Queries.ListSpaceRoles(ctx, spaceID); err != nil {
+			return fmt.Errorf("list roles: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	w.Array("roles")
+	for _, row := range roles {
+		role := row.SpaceRole
+		w.Value("", openapi.ExportedRole{
+			Id: role.ID, Name: role.Name, Description: role.Description, Permissions: role.Permissions, CreatedAt: role.CreatedAt,
+		})
+	}
+	w.End()
+	return w.Flush()
+}
+
 func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUID, _ []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
 	return exportPages(ctx, s, accountID, spaceID, w, "members", exportMemberPage,
 		func(scope *tenant.Scope, last *dbgen.ListMembersForExportRow) ([]dbgen.ListMembersForExportRow, error) {
@@ -1051,7 +1077,7 @@ func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUI
 		func(row dbgen.ListMembersForExportRow) any {
 			return openapi.ExportedMember{
 				Id: row.ID, Kind: openapi.MemberKind(row.Kind), Name: row.Name, DisplayName: row.DisplayName, Email: row.Email,
-				Role: openapi.Role(row.Role), Status: openapi.MemberStatus(row.Status), JoinedAt: row.CreatedAt,
+				Role: openapi.Role(row.Role), CustomRoleId: spaceRoleID(authz.Stored(row.Role, row.RoleID, nil, nil)), Status: openapi.MemberStatus(row.Status), JoinedAt: row.CreatedAt,
 				Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData),
 			}
 		})

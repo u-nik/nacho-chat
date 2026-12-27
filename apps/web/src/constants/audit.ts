@@ -20,6 +20,9 @@ export const AUDIT_GROUPS = {
     "member.reactivated",
     "member.removed",
     "member.left",
+    "role.created",
+    "role.updated",
+    "role.deleted",
   ],
   invitations: ["invitation.created", "invitation.renewed", "invitation.revoked"],
   channels: [

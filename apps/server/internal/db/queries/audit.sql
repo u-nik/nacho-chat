@@ -78,6 +78,13 @@ from user_groups
 where space_id = @space_id
   and id = any (@ids::uuid[]);
 
+-- name: ListAuditRoles :many
+-- Roles of the Space that entries of the audit log name, as long as they exist.
+select id, name
+from space_roles
+where space_id = @space_id
+  and id = any (@ids::uuid[]);
+
 -- name: ListAuditTokens :many
 -- Tokens of bots that entries of the audit log name, also revoked ones: the row of a token stays. A token goes by
 -- its name; its secret is in no table.

@@ -333,6 +333,6 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	}
 	// The other owners hear of it as when an owner leaves (docs/specification.md 3.3): the member is the
 	// one who acts.
-	scope.Member = authz.Member{ID: memberID, SpaceID: spaceID, AccountID: accountID}.As(authz.Role(target.Role), tenant.SettingsOf(scope.Space))
+	scope.Member = authz.Member{ID: memberID, SpaceID: spaceID, AccountID: accountID}.As(authz.BuiltIn(authz.Role(target.Role)), tenant.SettingsOf(scope.Space))
 	return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, nil, Actor{AccountID: accountID})
 }

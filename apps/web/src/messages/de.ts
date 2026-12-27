@@ -453,6 +453,7 @@ export const de = {
     channel_shared:
       "Das verträgt sich nicht mit dem Teilen: Ein mit einem anderen Space geteilter Channel wird weder archiviert noch Standard- oder Haupt-Channel, und in ihm dürfen alle schreiben.",
     group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
+    role_name_taken: "Eine Rolle mit diesem Namen gibt es schon.",
     emoji_name_taken: "Ein Emoji mit diesem Namen gibt es in diesem Space schon.",
     command_failed:
       "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
@@ -2560,7 +2561,7 @@ export const de = {
       customActions: (count: number) => `${count} ausgewählte Aktionen`,
       groups: {
         space: "Space",
-        members: "Mitglieder",
+        members: "Mitglieder und Rollen",
         invitations: "Einladungen",
         channels: "Channels",
         groups: "Gruppen",
@@ -2573,7 +2574,7 @@ export const de = {
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
-        members: "Alles zu Mitgliedern",
+        members: "Alles zu Mitgliedern und Rollen",
         invitations: "Alles zu Einladungen",
         channels: "Alles zu Channels",
         groups: "Alles zu Gruppen",
@@ -2597,6 +2598,9 @@ export const de = {
         "member.reactivated": "Wieder aktiviert",
         "member.removed": "Aus dem Space entfernt",
         "member.left": "Space verlassen",
+        "role.created": "Rolle angelegt",
+        "role.updated": "Rolle bearbeitet",
+        "role.deleted": "Rolle gelöscht",
         "invitation.created": "Eingeladen",
         "invitation.renewed": "Einladung erneut gesendet",
         "invitation.revoked": "Einladung zurückgezogen",
@@ -2696,6 +2700,7 @@ export const de = {
       handle: "Handle",
       topic: "Thema",
       description: "Beschreibung",
+      permissions: "Berechtigungen",
       private: "Sichtbarkeit",
       archived: "Archivierung",
       postingRestricted: "wer schreiben darf",
@@ -2735,6 +2740,15 @@ export const de = {
         reason === "account_deleted"
           ? `${target} hat den Space verlassen, weil das Konto gelöscht wurde`
           : `${target} hat den Space verlassen`,
+      "role.created": ({ actor, spaceRole }) => `${actor} hat die Rolle „${spaceRole}“ angelegt`,
+      "role.updated": ({ actor, spaceRole, changed }) =>
+        changed === ""
+          ? `${actor} hat die Rolle „${spaceRole}“ geändert`
+          : `${actor} hat die Rolle „${spaceRole}“ geändert: ${changed}`,
+      "role.deleted": ({ actor, spaceRole, holders }) =>
+        holders === 0
+          ? `${actor} hat die Rolle „${spaceRole}“ gelöscht`
+          : `${actor} hat die Rolle „${spaceRole}“ gelöscht, die für ${members(holders)} galt`,
       "invitation.created": ({ actor, kind, invitee }) => {
         if (kind === "link") {
           return `${actor} hat einen Einladungslink erzeugt`;

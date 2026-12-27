@@ -110,10 +110,13 @@ export interface AuditParts {
   invitee: string | null;
   // What kind of invitation (`email`, `link`) or channel (`public`, `private`).
   kind: string;
-  // Roles, as the person's language names them.
+  // Roles, as the person's language names them, and those of the Space by the name they had at the time.
   from: string;
   to: string;
   role: string;
+  // The name a role of the Space had when it was made, changed or deleted, and how many had it when it was deleted.
+  spaceRole: string;
+  holders: number;
   // The fields that changed, as a list in the person's language; empty if the entry names none.
   changed: string;
   reason: string;
@@ -254,9 +257,11 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     conversation: conversation.id === "" ? "" : conversationName(conversation.object, conversation.id, words),
     invitee: target?.type === "invitation" && target.name !== null && target.name !== "" ? target.name : null,
     kind,
-    from: roleName(from, words),
-    to: roleName(text(data, "to"), words),
+    from: text(data, "fromRole") || roleName(from, words),
+    to: text(data, "toRole") || roleName(text(data, "to"), words),
     role: roleName(text(data, "role"), words),
+    spaceRole: event.action.startsWith("role.") ? text(data, "name") : "",
+    holders: numberOf(data, "members"),
     changed: words.list(texts(data, "changed").map((field) => words.fields[field] ?? field)),
     reason: text(data, "reason"),
     all: data.all === true,

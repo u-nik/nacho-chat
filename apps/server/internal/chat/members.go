@@ -46,13 +46,14 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 			return err
 		}
 		rows, err := scope.Queries.ListConversationMembers(ctx, dbgen.ListConversationMembersParams{
-			SpaceID:        spaceID,
-			ConversationID: conversationID,
-			PostersOnly:    posters,
-			PostingRoles:   authz.RolesWith(authz.ManageChannels, tenant.SettingsOf(scope.Space)),
-			AfterName:      position.Name,
-			AfterID:        position.ID,
-			MaxRows:        int32(size + 1),
+			SpaceID:           spaceID,
+			ConversationID:    conversationID,
+			PostersOnly:       posters,
+			PostingRoles:      authz.RolesWith(authz.ManageChannels, tenant.SettingsOf(scope.Space)),
+			PostingPermission: string(authz.ManageChannels),
+			AfterName:         position.Name,
+			AfterID:           position.ID,
+			MaxRows:           int32(size + 1),
 		})
 		if err != nil {
 			return fmt.Errorf("list members of conversation: %w", err)

@@ -233,7 +233,7 @@ returning id, kind, member_count, deleted_at;
 -- name: ListConversationMembers :many
 -- The members of a conversation by the name they appear under, with their role in the Space. may_post says who is named to
 -- post there; posters_only narrows the list to those and to whoever may post without being named: everybody with one of
--- these roles (authz.Member.CanPost, authz.RolesWith).
+-- these built-in roles, and whoever has a role of the Space with the permission (authz.Member.CanPost, authz.RolesWith).
 select m.id, m.status, m.role, cm.joined_at, cm.may_post, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
@@ -243,9 +243,12 @@ from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id
-  and (not @posters_only::boolean or cm.may_post or m.role = any (@posting_roles::text[]))
+  and (not @posters_only::boolean or cm.may_post
+       or case when m.role = 'member' and m.role_id is not null then @posting_permission::text = any (sr.permissions)
+               else m.role = any (@posting_roles::text[]) end)
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
 limit @max_rows;

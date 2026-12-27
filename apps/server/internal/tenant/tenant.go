@@ -115,7 +115,7 @@ func (s *Scope) Emit(subject string, payload any) {
 
 // Lock puts the transaction in a row with everything else that changes members, roles and invitations of
 // the space, and reads again what was read before the wait: the space, and the role of who acts with what it
-// allows. Somebody who lost the membership or a role in the meantime acts with what is left of it. Every such change takes
+// allows, a role of the space included: whoever changes one takes this lock as well. Somebody who lost the membership or a role in the meantime acts with what is left of it. Every such change takes
 // this lock before it locks a member or an invitation, so that two of them never wait for each other.
 func (s *Scope) Lock(ctx context.Context) error {
 	space, err := s.Queries.LockSpace(ctx, s.Space.ID)
@@ -138,7 +138,7 @@ func (s *Scope) Lock(ctx context.Context) error {
 	}
 	s.Member.Away = membership.Away
 	s.Member.Colors = membership.Colors
-	s.Member = s.Member.As(authz.Role(membership.Role), SettingsOf(space))
+	s.Member = s.Member.As(membership.Held, SettingsOf(space))
 	if !admits(space, s.Member, s.access) || !s.open() {
 		return apierror.NotFound()
 	}
@@ -202,7 +202,7 @@ func (p Principal) IsBot() bool {
 // membershipRow is what InSpace and Lock read about the membership of whoever acts.
 type membershipRow struct {
 	ID   uuid.UUID
-	Role string
+	Held authz.Held
 	Away bool
 	// A bot has no colors of its own.
 	Colors *string
@@ -216,7 +216,8 @@ type membershipRow struct {
 func (p Principal) membership(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID) (membershipRow, error) {
 	if p.IsBot() {
 		row, err := queries.GetActiveBotMembership(ctx, dbgen.GetActiveBotMembershipParams{SpaceID: spaceID, ID: p.Bot})
-		return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away}, err
+		// A bot has the role Member and none of the space (docs/specification.md 3.22).
+		return membershipRow{ID: row.ID, Held: authz.BuiltIn(authz.Role(row.Role)), Away: row.Away}, err
 	}
 	if p.AccountID == uuid.Nil {
 		return membershipRow{}, pgx.ErrNoRows
@@ -225,10 +226,12 @@ func (p Principal) membership(ctx context.Context, queries *dbgen.Queries, space
 		row, err := queries.GetConnectedMembership(ctx, dbgen.GetConnectedMembershipParams{
 			SpaceID: spaceID, AccountID: &p.AccountID, ConnectionID: p.Connection,
 		})
-		return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away, Colors: row.Colors, Application: &row.Application}, err
+		held := authz.Stored(row.Role, row.RoleID, row.RoleName, row.RolePermissions)
+		return membershipRow{ID: row.ID, Held: held, Away: row.Away, Colors: row.Colors, Application: &row.Application}, err
 	}
 	row, err := queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: spaceID, AccountID: &p.AccountID})
-	return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away, Colors: row.Colors}, err
+	held := authz.Stored(row.Role, row.RoleID, row.RoleName, row.RolePermissions)
+	return membershipRow{ID: row.ID, Held: held, Away: row.Away, Colors: row.Colors}, err
 }
 
 type Tenants struct {
@@ -340,7 +343,7 @@ func (a *Account) Reaches(ctx context.Context, who Principal) (func(spaceID uuid
 	reached := make(map[uuid.UUID]bool, len(rows))
 	for _, row := range rows {
 		settings := authz.Settings{MembersMayConnectApps: row.MembersMayConnectApps}
-		reached[row.ID] = authz.Member{}.As(authz.Role(row.MemberRole), settings).CanConnectApps()
+		reached[row.ID] = authz.Member{}.As(authz.BuiltIn(authz.Role(row.MemberRole)), settings).CanConnectApps()
 	}
 	return func(spaceID uuid.UUID) bool { return reached[spaceID] }, nil
 }
@@ -419,7 +422,7 @@ func (t *Tenants) InSpace(ctx context.Context, who Principal, spaceID uuid.UUID,
 		member := authz.Member{
 			ID: membership.ID, SpaceID: spaceID, AccountID: who.AccountID,
 			Away: membership.Away, Bot: who.IsBot(), Colors: membership.Colors,
-		}.As(authz.Role(membership.Role), SettingsOf(space))
+		}.As(membership.Held, SettingsOf(space))
 		scope := &Scope{
 			Tx: tx, Queries: queries, Member: member, Space: space, Outbox: outbox, Via: membership.Application, access: access, who: who,
 		}

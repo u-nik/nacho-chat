@@ -188,10 +188,12 @@ func (q *Queries) HoldSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 }
 
 const listSpacesOfAccount = `-- name: ListSpacesOfAccount :many
-select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, m.id as member_id, m.role as member_role, m.away as member_away, m.colors as member_colors,
+select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, m.id as member_id, m.role as member_role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.away as member_away, m.colors as member_colors,
        lower(s.name collate name_order)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where m.account_id = $1
   and m.status = 'active'
   and (s.deleted_at is null or m.role = 'owner')
@@ -209,12 +211,15 @@ type ListSpacesOfAccountParams struct {
 }
 
 type ListSpacesOfAccountRow struct {
-	Space        Space
-	MemberID     uuid.UUID
-	MemberRole   string
-	MemberAway   bool
-	MemberColors *string
-	SortName     string
+	Space           Space
+	MemberID        uuid.UUID
+	MemberRole      string
+	RoleID          *uuid.UUID
+	RoleName        *string
+	RolePermissions []string
+	MemberAway      bool
+	MemberColors    *string
+	SortName        string
 }
 
 // A deleted Space only appears for its Owners. First the live ones, then the deleted ones, each by name;
@@ -271,6 +276,9 @@ func (q *Queries) ListSpacesOfAccount(ctx context.Context, arg ListSpacesOfAccou
 			&i.Space.DirectRetentionFrom,
 			&i.MemberID,
 			&i.MemberRole,
+			&i.RoleID,
+			&i.RoleName,
+			&i.RolePermissions,
 			&i.MemberAway,
 			&i.MemberColors,
 			&i.SortName,

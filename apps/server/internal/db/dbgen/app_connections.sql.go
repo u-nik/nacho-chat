@@ -268,8 +268,9 @@ func (q *Queries) GetAppConnection(ctx context.Context, arg GetAppConnectionPara
 }
 
 const getConnectedMembership = `-- name: GetConnectedMembership :one
-select m.id, m.role, m.away, m.colors, c.application
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions, m.away, m.colors, c.application
 from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 join app_connection_spaces r on r.space_id = m.space_id and r.account_id = m.account_id
 join app_connections c on c.account_id = r.account_id and c.id = r.connection_id
 where m.space_id = $1
@@ -286,11 +287,14 @@ type GetConnectedMembershipParams struct {
 }
 
 type GetConnectedMembershipRow struct {
-	ID          uuid.UUID
-	Role        string
-	Away        bool
-	Colors      *string
-	Application string
+	ID              uuid.UUID
+	Role            string
+	RoleID          *uuid.UUID
+	RoleName        *string
+	RolePermissions []string
+	Away            bool
+	Colors          *string
+	Application     string
 }
 
 // The person as a member of a Space their connection reaches: what GetActiveMembership says, for a connection that was
@@ -301,6 +305,9 @@ func (q *Queries) GetConnectedMembership(ctx context.Context, arg GetConnectedMe
 	err := row.Scan(
 		&i.ID,
 		&i.Role,
+		&i.RoleID,
+		&i.RoleName,
+		&i.RolePermissions,
 		&i.Away,
 		&i.Colors,
 		&i.Application,
