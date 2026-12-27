@@ -19,12 +19,12 @@ import {
 } from "./support/app.ts";
 import {
   bodyAt,
+  call,
   channelMemberRow,
   conversationLink,
   createChannel,
   expectConversation,
   joinChannel,
-  call,
   mainChannel,
   memberOption,
   messageAt,
@@ -180,7 +180,9 @@ test("a guest sees only the channel they are invited into, and the others see th
   await cleosPage.getByTestId("member-search").fill(gil.name);
   await expect(memberOption(cleosPage, gil)).toHaveAttribute("data-locked", "true");
   await expect(memberOption(cleosPage, gil)).toBeDisabled();
-  await expect(memberOption(cleosPage, gil)).toHaveAccessibleDescription("Gäste fügt nur hinzu, wer Gäste verwalten darf.");
+  await expect(memberOption(cleosPage, gil)).toHaveAccessibleDescription(
+    "Gäste fügt nur hinzu, wer Gäste verwalten darf.",
+  );
   await expect(
     cleosPage.getByTestId("member-options").getByText("Gäste fügt nur hinzu, wer Gäste verwalten darf."),
   ).toBeVisible();
@@ -314,6 +316,67 @@ test("a member who may invite sees an invitation as a guest, but only owners and
   await expect(bensPage.getByTestId("toast-invitation-sent")).toContainText(kim.email);
   await expect(bensPage.getByTestId("invite-guests-lost")).toHaveCount(0);
   await expect(invitationRow(bensPage, kim.email)).not.toHaveAttribute("data-role", "guest");
+});
+
+test("what was filled in for a guest invites no member when the permissions change meanwhile", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const ben = `/api/v1/spaces/${main.spaceId}/members/${await ownMemberId(bensPage, space)}`;
+  const roles = `/api/v1/spaces/${main.spaceId}/roles`;
+  const project = await createChannel(page, space, "project");
+  await joinChannel(bensPage, space, project);
+  await allowRole(page, "member", "members.invite");
+  const host = await call<{ id: string; etag: string }>(page, "POST", roles, {
+    name: "Empfang",
+    permissions: ["guests.manage"],
+  });
+  const form = bensPage.getByTestId("email-invitation-form");
+  const channel = bensPage.locator('[data-testid="guest-channel-option"][data-name="project"]');
+  const until = "2099-01-31";
+
+  // Ben may invite members, and then only guests: what he has typed stays, and the form asks for channels.
+  await openView(bensPage, "invitations");
+  const kim = newPerson();
+  await bensPage.getByTestId("invite-email").fill(kim.email);
+  await expect(form).toHaveAttribute("data-role", "member");
+  await call(page, "PATCH", ben, { roleId: host.id });
+  await expect(form).toHaveAttribute("data-role", "guest");
+  await expect(bensPage.getByTestId("invite-role")).toHaveCount(0);
+  await channel.click();
+  await bensPage.getByTestId("invite-guest-until").fill(until);
+
+  // An owner lets him invite members as well: the form stays with the guest and everything about them.
+  const both = await call<{ etag: string }>(
+    page,
+    "PATCH",
+    `${roles}/${host.id}`,
+    { permissions: ["guests.manage", "members.invite"] },
+    host.etag,
+  );
+  await expect(bensPage.getByTestId("invite-role")).toHaveValue("guest");
+  await expect(channel).toBeChecked();
+  await expect(bensPage.getByTestId("invite-guest-until")).toHaveValue(until);
+  await bensPage.getByTestId("invite-email-submit").click();
+  await expect(bensPage.getByTestId("toast-invitation-sent")).toContainText(kim.email);
+  await expect(invitationRow(bensPage, kim.email).getByTestId("guest-mark")).toBeVisible();
+  await expect(form).toHaveAttribute("data-role", "member");
+
+  // Back to guests alone, and then a plain member, who invites members here: he is told before anything goes out.
+  await call(page, "PATCH", `${roles}/${host.id}`, { permissions: ["guests.manage"] }, both.etag);
+  await expect(form).toHaveAttribute("data-role", "guest");
+  const lee = newPerson();
+  await bensPage.getByTestId("invite-email").fill(lee.email);
+  await channel.click();
+  await call(page, "PATCH", ben, { role: "member" });
+  await expect(form).toHaveAttribute("data-role", "member");
+  await bensPage.getByTestId("invite-email-submit").click();
+  await expect(bensPage.getByTestId("invite-guests-lost")).toBeVisible();
+  await expect(invitationRow(bensPage, lee.email)).toHaveCount(0);
+  await bensPage.getByTestId("invite-email-submit").click();
+  await expect(bensPage.getByTestId("toast-invitation-sent").filter({ hasText: lee.email })).toBeVisible();
+  await expect(invitationRow(bensPage, lee.email)).not.toHaveAttribute("data-role", "guest");
 });
 
 test("whoever manages guests puts one into a public channel they are not in, and nobody else", async ({

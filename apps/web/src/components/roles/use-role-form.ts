@@ -62,8 +62,8 @@ export function useRoleForm(space: Space, role: SpaceRole, fallbackFocus: () => 
       // The person's own role is in the list of Spaces: if they are no owner any more, the page shows the role without
       // the means to change it.
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
-      // A role that is gone or has a newer state shows as such once the list is there; the input stays, and the person
-      // decides.
+      // Once the list is there, a newer state shows as a conflict, and the person decides what becomes of the input. For
+      // a role that is gone the page says so, without the form.
       const reloaded = queryClient.invalidateQueries({ queryKey: listKey });
       if (hasErrorCode(error, "precondition_failed")) {
         await reloaded;

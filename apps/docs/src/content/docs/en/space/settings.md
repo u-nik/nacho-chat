@@ -1,6 +1,6 @@
 ---
 title: Settings of a space
-description: All settings owners and admins can change, from storage, name and icon to invitation links, connected applications, link previews and the language of the search.
+description: All settings of a space and who can change them, from storage, name and icon to invitation links, connected applications, link previews and the language of the search.
 ---
 
 Owners, admins and everybody whose [role](./members-and-roles.md#roles-of-your-own) allows **Manage the space** open the menu behind the name of the space and choose **Settings**. Some sections at the end of the page are visible only to owners.

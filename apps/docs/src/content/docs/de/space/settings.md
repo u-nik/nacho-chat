@@ -1,6 +1,6 @@
 ---
 title: Einstellungen eines Space
-description: Alle Einstellungen, die Owner und Admins ändern können, von Speicher, Name und Icon über Einladungslinks und verbundene Anwendungen bis zu Vorschauen für Links und der Sprache der Suche.
+description: Alle Einstellungen eines Space und wer sie ändern kann, von Speicher, Name und Icon über Einladungslinks und verbundene Anwendungen bis zu Vorschauen für Links und der Sprache der Suche.
 ---
 
 Owner, Admins und alle, deren [Rolle](./members-and-roles.md#eigene-rollen) **Space verwalten** erlaubt, öffnen das Menü hinter dem Namen des Space und wählen **Einstellungen**. Einige Abschnitte am Ende der Seite sehen nur Owner.

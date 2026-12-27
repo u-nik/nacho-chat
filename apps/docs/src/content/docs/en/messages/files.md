@@ -55,7 +55,7 @@ Deleting a message deletes its files too.
 | Storage of a space | 5 GB |
 | Storage of a space, deleted files included | 10 GB |
 
-When the 5 GB are full, nobody can upload until files or messages are deleted. A deleted file makes room there at once, but Nacho keeps it for another 30 days. If all files together, those included, reach the 10 GB, uploads work again only as old files are removed for good. Owners and admins see both under **Storage** in the [settings](../space/settings.md#storage).
+When the 5 GB are full, nobody can upload until files or messages are deleted. A deleted file makes room there at once, but Nacho keeps it for another 30 days. If all files together, those included, reach the 10 GB, uploads work again only as old files are removed for good. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Manage the space** see both under **Storage** in the [settings](../space/settings.md#storage).
 
 ## Related
 

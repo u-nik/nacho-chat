@@ -63,7 +63,7 @@ export function MemberMenu({ member, name, allowed, handlers, onRename }: Member
                   data-role={choice.key}
                   data-lock={choice.lock ?? undefined}
                 >
-                  <span className="flex min-w-0 flex-col">
+                  <span className="flex min-w-0 flex-col py-1">
                     <span className="truncate">{choice.customRole?.name ?? messages.roles[choice.role]}</span>
                     {choice.lock !== null && (
                       <span className="text-caption text-muted">{texts.roleLocks[choice.lock]}</span>
