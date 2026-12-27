@@ -105,7 +105,10 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   (`.github/scripts/latest-json.mjs`) and the key of the updates (`plugins.updater.pubkey` in
   `apps/desktop/src-tauri/tauri.conf.json`) stay as they are. A release signed with another key reaches no installed
   app, and one that needs a newer system than the release before it is installed by apps that cannot start it: an entry
-  names no version of the system. Both take a release in between (specification 5.12, 7.6).
+  names no version of the system. Both take a release in between (specification 5.12, 7.6). Apps that receive
+  pre-release versions ask the release with the tag `desktop-prerelease` for its `latest.json` as well
+  (`.github/scripts/desktop-prerelease.mjs`): under another tag they would get no pre-release any more, and nobody would
+  notice.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
 - A rule of a domain package (who may, what counts, what goes with what) is tested in that package, without HTTP:
@@ -166,8 +169,9 @@ findings:
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
   the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0 (specification 6):
   permissive, or copyleft limited to its own files such as MPL-2.0; no GPL, AGPL, or SSPL.
-- An unattended agent changes no setting and no ruleset of the repository on GitHub, creates no version tag, approves no
-  workflow run from outside and registers no runner: that is up to the maintainer (`docs/repository.md`).
+- An unattended agent changes no setting and no ruleset of the repository on GitHub, creates no version tag, offers no
+  pre-release to the desktop apps (`task desktop:prerelease`), approves no workflow run from outside and registers no
+  runner: that is up to the maintainer (`docs/repository.md`).
 - No destructive Git commands without explicit request. The local kind cluster and its data are disposable.
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. Only

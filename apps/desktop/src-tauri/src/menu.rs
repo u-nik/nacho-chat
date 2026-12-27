@@ -25,6 +25,7 @@ const ZOOM_RESET: &str = "zoom-reset";
 const SWITCHER: &str = "switcher";
 const SHORTCUTS: &str = "shortcuts";
 const UPDATE: &str = "update";
+const PRERELEASES: &str = "prereleases";
 
 /// The entries about the app's own updates, in the menu and in the tray: their text follows what the app knows
 /// (src/update.rs).
@@ -64,6 +65,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let switch = MenuItem::with_id(app, SWITCH, t.switch_installation, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, t.quit, true, Some("CmdOrCtrl+Q"))?;
     let update = update_entry(app)?;
+    // Unmarked until the app has read its settings (src/update.rs, setup). Not in the tray, like "Start at login".
+    let prereleases = if update::can_receive_prereleases() {
+        Some(CheckMenuItem::with_id(app, PRERELEASES, t.receive_prereleases, true, false, None::<&str>)?)
+    } else {
+        None
+    };
     let separator = || PredefinedMenuItem::separator(app);
 
     let edit = Submenu::with_items(
@@ -117,6 +124,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         // Below "About", where macOS has it.
         let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&about];
         items.extend(update.iter().map(|update| update as &dyn IsMenuItem<Wry>));
+        items.extend(prereleases.iter().map(|prereleases| prereleases as &dyn IsMenuItem<Wry>));
         items.extend([
             &separators[0] as &dyn IsMenuItem<Wry>,
             &start_at_login,
@@ -148,6 +156,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         let separator_file = separator()?;
         let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&switch, &start_at_login];
         items.extend(update.iter().map(|update| update as &dyn IsMenuItem<Wry>));
+        items.extend(prereleases.iter().map(|prereleases| prereleases as &dyn IsMenuItem<Wry>));
         items.extend([&separator_file as &dyn IsMenuItem<Wry>, &close_window, &quit]);
         let file = Submenu::with_items(app, t.file, true, &items)?;
         Menu::with_items(app, &[&file, &edit, &view, &go])
@@ -161,6 +170,7 @@ pub fn handle(app: &AppHandle, event: &MenuEvent) {
         QUIT => app.exit(0),
         AUTOSTART => toggle_autostart(app),
         UPDATE => update::chosen(app),
+        PRERELEASES => shell::soon(app, update::switch_chosen),
         RELOAD => {
             if let Some(window) = shell::main_window(app) {
                 let _ = window.reload();
@@ -188,15 +198,26 @@ fn toggle_autostart(app: &AppHandle) {
         eprintln!("nacho: start at login not changed: {error}");
     }
     let enabled = autolaunch.is_enabled().unwrap_or(enabled);
-    if let Some(item) = app.menu().and_then(|menu| find_check(&menu.items().unwrap_or_default())) {
-        let _ = item.set_checked(enabled);
+    set_mark(app, AUTOSTART, enabled);
+}
+
+/// Shows in the menu whether the person receives pre-release versions.
+pub fn show_prereleases(app: &AppHandle, on: bool) {
+    set_mark(app, PRERELEASES, on);
+}
+
+/// Sets the mark of a check entry. The system changes it by itself with the click, before the app knows what comes of
+/// it.
+fn set_mark(app: &AppHandle, id: &str, on: bool) {
+    if let Some(item) = app.menu().and_then(|menu| find_check(&menu.items().unwrap_or_default(), id)) {
+        let _ = item.set_checked(on);
     }
 }
 
-fn find_check(items: &[tauri::menu::MenuItemKind<Wry>]) -> Option<CheckMenuItem<Wry>> {
+fn find_check(items: &[tauri::menu::MenuItemKind<Wry>], id: &str) -> Option<CheckMenuItem<Wry>> {
     items.iter().find_map(|item| match item {
-        tauri::menu::MenuItemKind::Check(check) if check.id().as_ref() == AUTOSTART => Some(check.clone()),
-        tauri::menu::MenuItemKind::Submenu(submenu) => find_check(&submenu.items().unwrap_or_default()),
+        tauri::menu::MenuItemKind::Check(check) if check.id().as_ref() == id => Some(check.clone()),
+        tauri::menu::MenuItemKind::Submenu(submenu) => find_check(&submenu.items().unwrap_or_default(), id),
         _ => None,
     })
 }

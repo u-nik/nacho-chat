@@ -25,7 +25,8 @@ asking. The builds of this repository leave it empty: the first-run screen asks.
 #149.
 
 Only a build that names the address of `latest.json` in `NACHO_DESKTOP_UPDATES` looks for updates ("Updates" below).
-A release's build does; every other one asks nobody and has no "Check for updates …" in its menu.
+A release's build does; every other one asks nobody and has neither "Check for updates …" nor "Receive pre-release
+versions" in its menu.
 
 The app's identifier is `io.github.u-nik.nacho` (`src-tauri/tauri.conf.json`). It names the folder of its settings and
 its web view's data and is how the systems know the app; the signed packages of #148 keep it.
@@ -85,6 +86,12 @@ published release, and finds there the version and, for its kind of installation
 | The sources, a pull request | Nothing: the build names no address                                                  |
 | A release before #157       | Nothing: it is replaced by hand, once                                                |
 
+With "Receive pre-release versions" turned on in the menu, the app asks a second address as well,
+`https://github.com/u-nik/nacho-chat/releases/download/desktop-prerelease/latest.json`, and takes whichever version is
+higher. The release with this fixed tag carries nothing but that file, a copy of the `latest.json` of the pre-release on
+offer ("Rehearsing a release" says how it gets there). Only an app that installs its update itself has the entry: from
+the `.dmg`, from the `-setup.exe` or as an AppImage.
+
 ### The key
 
 The app takes a package only with a signature of the key whose public half is `plugins.updater.pubkey` in
@@ -110,13 +117,15 @@ for the version of the tag.
 
 ### Rehearsing a release
 
-A pre-release reaches nobody: GitHub's latest release is never one. Its packages are those of a release all the same,
+A pre-release that is only published reaches nobody: GitHub's latest release is never one, and the apps that receive
+pre-release versions get only the one on offer. Its packages are those of a release all the same,
 built, signed and listed in a `latest.json` of their own, and an installed app asks that file instead of the latest
 release's when it is started with the tag in `NACHO_DESKTOP_UPDATES_FROM`. So the update is tried before the release
 that everybody gets, on macOS, Windows and Linux, with the app of the release before:
 
 1. Tag the commit that is to be released as a pre-release (README, "Release"), for example `v1.5.0-rc.1`, wait for
-   `release.yml` and publish its draft as a pre-release.
+   `release.yml` and publish its draft as a pre-release. It takes the version of the open release pull request, so that
+   the release that follows is higher and replaces it.
 2. Quit the installed app of the release before and start it with the tag. An app looks for updates from the first
    release with them on; before that one, install a first pre-release by hand and update it to a second.
 
@@ -130,10 +139,20 @@ that everybody gets, on macOS, Windows and Linux, with the app of the release be
    ```
 
 3. Go through step 11 of the list below.
+4. Offer it to the apps that receive pre-release versions, with your own `gh`, and go through step 12:
+
+   ```sh
+   task desktop:prerelease -- v1.5.0-rc.1
+   ```
+
+   The task refuses a draft, a release without `latest.json` and one whose `latest.json` names another version, and
+   changes nothing but the file of the release `desktop-prerelease`, which it creates the first time. To take a
+   pre-release back, offer the one before or remove the file: `gh release delete-asset desktop-prerelease latest.json`.
 
 The app then runs the pre-release; the release that follows updates it like any other. While the variable is set,
 "Check for updates …" names the address it asked under an answer that found nothing or failed. If that is the latest
-release's, the app did not take the tag: a tag starts with `v`.
+release's, the app did not take the tag: a tag starts with `v`. For that start the app asks the file of the tag alone,
+whatever "Receive pre-release versions" says.
 
 ### Rehearsing an update
 
@@ -178,6 +197,10 @@ and serve the folder (`python3 -m http.server 8765 --bind 127.0.0.1`):
 Start the copied app: a minute later it downloads the package and asks. A package changed after signing, or a
 `latest.json` that names another version than the signature, is refused, and the app says why on its standard error.
 The dialogs, the entry in the menu and the notification have not been looked at this way yet (specification 9).
+
+For pre-releases, the address has to look like GitHub's: serve the folder with
+`NACHO_DESKTOP_UPDATES=http://127.0.0.1:8765/releases/latest/download/latest.json`, and put the `latest.json` of the
+pre-release into `releases/download/desktop-prerelease/`.
 
 ## Where things are
 
@@ -232,3 +255,9 @@ macOS, Windows and Linux, with the packages of the release (or of a run of the w
     window. An app from the `.msi`, a `.deb` or an `.rpm` names the version and opens the page of the release. After
     the release itself is published, one app of the release before updates once more; if it does not, make the last
     release with a `latest.json` the latest again (README, "Release").
+12. Pre-release versions, with the pre-release on offer and the app of the release before, installed as in step 11:
+    "Receive pre-release versions" asks first, and "Cancel" leaves the entry without its mark; "Turn on" marks it and
+    leads to the pre-release at once, as in step 11. After the restart the entry still has its mark. Turned off again,
+    the app stays on the pre-release and says that it is up to date, and the release replaces it once it is published.
+    Turned off before the restart, the entry about updates offers the pre-release no more. An app from the `.msi`, a
+    `.deb` or an `.rpm` has no such entry.
