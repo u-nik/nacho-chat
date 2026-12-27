@@ -54,7 +54,7 @@ Von da an wirst du über jede neue Nachricht mit einem davon benachrichtigt, in 
 - Code, Adressen von Links, E-Mail-Adressen und Erwähnungen zählen nicht.
 - Über deine eigenen Nachrichten wirst du nicht benachrichtigt, und auch nicht über ein Wort, das jemand erst beim Bearbeiten einer Nachricht ergänzt.
 
-Je Space kannst du bis zu 20 Schlüsselwörter haben, jedes 2 bis 50 Zeichen lang.
+Je Space kannst du bis zu 20 Schlüsselwörter haben, jedes 2 bis 50 Zeichen lang. Verglichen werden nur Buchstaben und Ziffern: „C++“ ist deshalb zu kurz, davon bleibt nur das „C“.
 
 ## Auf welchem Weg
 

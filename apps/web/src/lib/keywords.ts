@@ -11,7 +11,7 @@ const WORD = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
 // An address that is in the text itself: a link without markup, as GitHub's Markdown recognizes it, and an email
 // address. Each starts where nothing of it can come before, which keeps the search linear.
 const ADDRESS =
-  /(?<![A-Za-z])https?:\/\/[\p{L}\p{N}_-][^\s<]*|(?<![^\s*_~()[\]])www\.[\p{L}\p{N}_-][^\s<]*|(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+/giu;
+  /(?<![A-Za-z])https?:\/\/[\p{L}\p{N}_-][^\s<]*|(?<![^\s\p{P}\p{S}])www\.[\p{L}\p{N}_-][^\s<]*|(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+/giu;
 
 export interface SpokenWord {
   // In the form in which words are compared.
@@ -118,7 +118,8 @@ export interface KeywordEntries {
 
 function problemOf(entry: string, words: string): KeywordProblem | null {
   const length = lengthOf(entry);
-  if (length > LIMITS.keywordLength) {
+  // Some letters are two characters in the form in which words are compared.
+  if (length > LIMITS.keywordLength || lengthOf(words) > LIMITS.keywordLength) {
     return "too_long";
   }
   if (words === "") {

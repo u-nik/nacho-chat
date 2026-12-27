@@ -58,6 +58,7 @@ test("a message with one of the person's keywords notifies them and highlights t
   const match = keywordMatches(messageAt(bensPage, invoice?.seq ?? 0));
   await expect(match).toHaveText("RECHNUNG");
   await expect(match).toHaveCSS("text-decoration-line", "underline");
+  await expect(messageAt(bensPage, other?.seq ?? 0)).toContainText("Rechnungen");
   await expect(keywordMatches(messageAt(bensPage, other?.seq ?? 0))).toHaveCount(0);
   await expect(messageAt(page, invoice?.seq ?? 0)).toBeVisible();
   await expect(keywordMatches(page)).toHaveCount(0);
@@ -66,8 +67,10 @@ test("a message with one of the person's keywords notifies them and highlights t
   const [own] = await postMessages(bensPage, main, ["Meine Rechnung"]);
   const [code, both] = await postMessages(page, main, ["`Rechnung`", "Release\nNotes und Rechnung"]);
   await expect(keywordMatches(messageAt(bensPage, both?.seq ?? 0))).toHaveText([/^Release\s*Notes$/, "Rechnung"]);
-  await expect(keywordMatches(messageAt(bensPage, own?.seq ?? 0))).toHaveCount(0);
-  await expect(keywordMatches(messageAt(bensPage, code?.seq ?? 0))).toHaveCount(0);
+  for (const plain of [own, code]) {
+    await expect(messageAt(bensPage, plain?.seq ?? 0)).toContainText("Rechnung");
+    await expect(keywordMatches(messageAt(bensPage, plain?.seq ?? 0))).toHaveCount(0);
+  }
 });
 
 test("a reply in a thread the person does not follow notifies them of a keyword, and they still do not follow it", async ({

@@ -110,6 +110,10 @@ test("an entry that breaks a rule says which one", () => {
   });
   // Characters count, not the units of a string.
   assert.deepEqual(readKeywords("𝒂".repeat(LIMITS.keywordLength)).problems, []);
+  // A letter that is two of them once composed counts as two.
+  const composed = "\u0958".repeat(LIMITS.keywordLength / 2);
+  assert.deepEqual(readKeywords(composed).problems, []);
+  assert.equal(readKeywords(`${composed}\u0958`).problems[0]?.problem, "too_long");
 });
 
 test("more keywords than a member may have are too many; the same one twice is none more", () => {

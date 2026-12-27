@@ -18,6 +18,8 @@ var (
 	// the link, and the parenthesis at its end.
 	wholeTarget = regexp.MustCompile(`\]\(\s*(?:<[^<>\n]*>|[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*)` +
 		`(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)`)
+	// escaped is a bracket that is only text, and a backslash that is, so that a bracket after it stays one.
+	escaped = regexp.MustCompile(`\\[\\\[\]]`)
 	// reference is a character reference: a rich-text composer writes some characters that way.
 	reference = regexp.MustCompile(`&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
 )
@@ -53,9 +55,11 @@ func referred(reference string) string {
 func withoutTargets(paragraph string) string {
 	var kept strings.Builder
 	end := 0
+	// The same length, with a space for every character of an escape.
+	brackets := escaped.ReplaceAllString(paragraph, "  ")
 	for _, match := range wholeTarget.FindAllStringIndex(paragraph, -1) {
-		// Without an opening bracket, or with an escaped closing one, it is no link, and what stands there is text.
-		if !strings.Contains(paragraph[end:match[0]], "[") || strings.HasSuffix(paragraph[:match[0]], `\`) {
+		// Without an opening bracket, or with an escaped one, it is no link, and what stands there is text.
+		if !strings.Contains(brackets[end:match[0]], "[") || brackets[match[0]] != ']' {
 			continue
 		}
 		kept.WriteString(paragraph[end:match[0]] + "] ")

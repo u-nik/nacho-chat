@@ -114,6 +114,9 @@ func keywordsFrom(entries []string) (keywordList, error) {
 			case utf8.RuneCountInString(normalized) < MinKeywordLength:
 				// "C++" would match every "c".
 				own.Add(field, apierror.FieldTooShort)
+			case utf8.RuneCountInString(normalized) > MaxKeywordLength:
+				// Some letters are two characters once composed, and phrasesIn finds nothing longer.
+				own.Add(field, apierror.FieldTooLong)
 			}
 		}
 		if !fields.Within("", own) && !slices.Contains(list.normalized, normalized) {

@@ -127,6 +127,8 @@ func TestWhatAListOfKeywordsMayHold(t *testing.T) {
 		{"one character", []string{"ok", "a"}, nil, invalid("keywords[1]", apierror.FieldTooShort)},
 		{"one letter with signs", []string{"C++"}, nil, invalid("keywords[0]", apierror.FieldTooShort)},
 		{"one character too many", []string{strings.Repeat("ü", 51)}, nil, invalid("keywords[0]", apierror.FieldTooLong)},
+		{"letters that become two characters", []string{strings.Repeat("\u0958", 25)}, []string{strings.Repeat("\u0958", 25)}, nil},
+		{"one of them too many", []string{strings.Repeat("\u0958", 26)}, nil, invalid("keywords[0]", apierror.FieldTooLong)},
 		{"empty", []string{"  "}, nil, invalid("keywords[0]", apierror.FieldRequired)},
 		{"four words", []string{"one two three four"}, nil, invalid("keywords[0]", apierror.FieldInvalid)},
 		{"four words by hyphens", []string{"state-of-the-art"}, nil, invalid("keywords[0]", apierror.FieldInvalid)},

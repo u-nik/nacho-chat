@@ -54,7 +54,7 @@ From then on you are notified about every new message with one of them, in all c
 - Code, the addresses of links, email addresses and mentions do not count.
 - Your own messages do not notify you, and neither does a word that somebody adds by editing a message.
 
-You can have up to 20 keywords per space, each 2 to 50 characters long.
+You can have up to 20 keywords per space, each 2 to 50 characters long. Only letters and digits are compared, so “C++” is too short: just the “C” remains of it.
 
 ## How you are reached
 
