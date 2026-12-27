@@ -543,6 +543,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from import_channels where space_id = $1",
 			"update import_people set email = '' where space_id = $1",
 			"delete from import_people where space_id = $1",
+			"update imported_members set email = null where space_id = $1",
 			"delete from imported_members where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"update member_avatars set data = '\\x00'::bytea where space_id = $1",

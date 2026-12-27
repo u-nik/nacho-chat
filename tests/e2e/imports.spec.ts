@@ -20,6 +20,7 @@ import {
   call,
   conversationLink,
   joinChannel,
+  mainChannel,
   messageAt,
   railUnread,
   readState,
@@ -177,10 +178,29 @@ test("an Owner imports the export of a workspace and finds a message of years ag
   await expect(page.getByTestId("audit-entry").first()).toHaveAttribute("data-action", "import.finished");
 });
 
-test("an Owner takes an import back before it starts, and nothing of it is left", async ({ page }) => {
+test("an Owner takes an import back before it starts, and nothing of it is left", async ({ page, guard }) => {
+  guard.allowStatus(409, /\/imports$/);
+  await page.clock.install();
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openImports(page);
+
+  // Another tab was first: this one is refused and shows that import instead.
+  const { spaceId } = await mainChannel(page, space);
+  const other = await call<{ import: { id: string } }>(page, "POST", `/api/v1/spaces/${spaceId}/imports`, {
+    name: "other.zip",
+    size: 10,
+  });
+  await upload(page, textFile("export.zip", "Kommt nie an."));
+  await expect(page.getByTestId("import-elsewhere")).toBeVisible();
+  // It ends there too. Once this tab asks again, nothing is left of the refusal: the way is free.
+  await call(page, "PUT", `/api/v1/spaces/${spaceId}/imports/${other.import.id}/cancellation`);
+  await openView(page, "settings");
+  await page.clock.fastForward("01:00");
+  await page.getByTestId("space-import-link").click();
+  await expect(page.getByTestId("import-start")).toBeVisible({ timeout: JOBS_MS });
+  await expect(page.getByTestId("import-start-error")).toHaveCount(0);
+
   await upload(
     page,
     workspaceExport(
