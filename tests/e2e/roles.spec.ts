@@ -113,7 +113,8 @@ test("an owner makes a role and gives it; what it allows comes and goes without 
   await openView(page, "roles");
   await expect(roleRow(page, "Moderator")).toHaveAttribute("data-members", "1");
 
-  // Ben has not reloaded: he deletes Anna's message, and invitations stay closed to him.
+  // Ben has not reloaded: he reads what his role is called and deletes Anna's message; invitations stay closed to him.
+  await expect(bensPage.getByTestId("own-role")).toHaveText("Moderator");
   await expect.poll(() => offersToDelete(bensPage, 1)).toBe(true);
   await openMessageMenu(bensPage, messageAt(bensPage, 1));
   await bensPage.getByTestId("message-delete").click();
@@ -174,6 +175,7 @@ test("a deleted role leaves its people as plain members", async ({ page, newSess
   await expect(roleRow(page, "member")).toHaveAttribute("data-members", "1");
   await openView(page, "members");
   await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "member");
+  await expect(bensPage.getByTestId("own-role")).toHaveText("Mitglied");
   // The page Ben has open closes for him.
   await expect(bensPage.getByTestId("invitations").getByTestId("no-access")).toBeVisible();
 });

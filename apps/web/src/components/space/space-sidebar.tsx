@@ -13,6 +13,7 @@ import { seesWholeSpace } from "@/lib/permissions";
 import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
+import { OwnRole } from "./own-role";
 import { OwnStatus } from "./own-status";
 import { SpaceIcon } from "./space-icon";
 import { SpaceMenu } from "./space-menu";
@@ -40,7 +41,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <SpaceMenu space={space} />
           <p className="flex min-w-0 items-center gap-1 text-caption text-muted">
-            <span className="truncate">{messages.roles[role]}</span>
+            <OwnRole space={space} />
             <span aria-hidden="true">·</span>
             <OwnStatus space={space} />
           </p>
