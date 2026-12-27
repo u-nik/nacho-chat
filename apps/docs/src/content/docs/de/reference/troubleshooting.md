@@ -86,7 +86,7 @@ Beginnt die Unterhaltung mit „Ältere Nachrichten wurden gelöscht.“, lösch
 
 ### Eine geplante Nachricht wurde nicht gesendet
 
-Sie steht unter **Geplant** mit dem Grund: [Wenn eine Nachricht nicht rausgeht](../messages/schedule.md#wenn-eine-nachricht-nicht-rausgeht).
+Sie steht unter **Entwürfe und Geplantes** mit dem Grund: [Wenn eine Nachricht nicht rausgeht](../messages/schedule.md#wenn-eine-nachricht-nicht-rausgeht).
 
 ## Anrufe
 

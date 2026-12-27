@@ -8,6 +8,7 @@ import { reloadAfterFetch, reloadShownOrDrop } from "./changes";
 import { conversationFileKeys } from "./conversation-files";
 import { conversationLinkKeys } from "./conversation-links";
 import { conversationQueries, fetchConversations } from "./conversations";
+import { draftKeys } from "./drafts";
 import { messageKeys } from "./messages";
 import { fetchSpaces, spaceQueries } from "./spaces";
 import { threadKeys } from "./threads";
@@ -113,6 +114,11 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
   for (const query of queryClient.getQueryCache().findAll({ queryKey: threadKeys.inConversations() })) {
     reloadShownOrDrop(queryClient, query.queryKey);
   }
+  // And the person's drafts, which no startup brings either: what another device saved in the gap would be missed.
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: draftKeys.lists() })) {
+    reloadAfterFetch(queryClient, query.queryKey);
+  }
+  void queryClient.invalidateQueries({ queryKey: draftKeys.lists() }, { cancelRefetch: false });
   catchUpActivity(queryClient);
   const listKey = shown === null ? null : conversationQueries.list(shown.id).queryKey;
   const sentAt = Date.now();

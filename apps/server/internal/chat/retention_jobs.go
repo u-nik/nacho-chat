@@ -437,6 +437,9 @@ func (s *Service) removeExpired(ctx context.Context, scope *tenant.Scope, batch 
 	if err := scope.Queries.DeleteNotificationsOfMessages(ctx, dbgen.DeleteNotificationsOfMessagesParams{SpaceID: spaceID, MessageIds: ids}); err != nil {
 		return fmt.Errorf("remove notifications of messages: %w", err)
 	}
+	if err := dropDraftsOfThreads(ctx, scope, over); err != nil {
+		return err
+	}
 	if going := slices.Concat(batch.replies, over); len(going) > 0 {
 		gone, err := scope.Queries.PurgeMessages(ctx, dbgen.PurgeMessagesParams{SpaceID: spaceID, Ids: going})
 		if err != nil {

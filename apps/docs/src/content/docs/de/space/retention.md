@@ -36,6 +36,7 @@ Es zählt, wann eine Nachricht gesendet wurde, nicht, wann sie bearbeitet wurde.
 - Hat jemand die Nachricht [weitergeleitet](../messages/forward.md), bleibt der eigene Kommentar, und statt der Nachricht steht dort **Das Original wurde gelöscht**.
 - Auch der Eintrag eines [Anrufs](../messages/calls.md) geht nach seiner Zeit.
 - Eine [geplante Nachricht](../messages/schedule.md) zählt von dem Moment an, in dem sie gesendet wird.
+- Ein [Entwurf](../messages/write.md#entwürfe) ist noch keine Nachricht und bleibt. Nur der Entwurf einer Antwort geht, zusammen mit der ersten Nachricht seines Threads.
 
 Channels, ihre Mitglieder und das [Audit-Protokoll](./audit-log.md) bleiben. Archivierte Channels sind nicht ausgenommen: Ihre Nachrichten gehen nach derselben Zeit.
 
