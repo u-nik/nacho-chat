@@ -130,9 +130,9 @@ that everybody gets, on macOS, Windows and Linux, with the app of the release be
 
 3. Go through step 11 of the list below.
 
-The app then runs the pre-release; the release that follows updates it like any other. If the app says it is up to
-date instead, it did not take the tag and asked the latest release: a tag starts with `v`, and the app says on its
-standard error output where it looks.
+The app then runs the pre-release; the release that follows updates it like any other. While the variable is set,
+"Check for updates …" names the address it asked under an answer that found nothing or failed. If that is the latest
+release's, the app did not take the tag: a tag starts with `v`.
 
 ### Rehearsing an update
 

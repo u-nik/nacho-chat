@@ -187,14 +187,16 @@ on; specification 7.6) before the draft is published.
   update an installed app of the release before on each system (`apps/desktop/README.md`, "Rehearsing a release"), and
   only then is the release pull request merged. If a published release turns out wrong all the same, `gh release edit
   <tag> --latest` with the last published release that carries a `latest.json` makes that one the latest again until a
-  fixed one follows: the apps find the wrong release no more, and one that has it ready drops it with its next check,
-  six hours later at most.
+  fixed one follows: the apps find the wrong release no more, and one that has it ready drops it with its next check
+  that gets an answer.
 - The desktop apps' updates have a key of their own, apart from cosign's: `release.yml` signs the update packages with
   the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and fails without them,
-  and an installed app takes only what the key signed whose public half its release carried
-  (`plugins.updater.pubkey` in `apps/desktop/src-tauri/tauri.conf.json`). `apps/desktop/README.md` ("Updates") says how
-  the key is made. Keep the key and its password in a second place outside GitHub, which shows no secret again: without
-  the key, no installed app ever updates itself again, and everybody installs anew.
+  and an installed app takes only what the key signed whose public half its release carried (`plugins.updater.pubkey` in
+  `apps/desktop/src-tauri/tauri.conf.json`). `apps/desktop/README.md` ("Updates") says how the key is made. If the
+  secret is another key's, the run fails at its last job, before anything is attached: correct the secret and re-run the
+  job "Sign the desktop updates", which the last job follows. Keep the key and its password in a second place outside
+  GitHub, which shows no secret again: without the key, no installed app ever updates itself again, and everybody
+  installs anew.
 - Only a pre-release such as `v1.2.0-rc.1` is tagged by hand; `release.yml` then creates its draft release itself. A
   version `vX.Y.Z` comes only from release-please, which would otherwise propose the same version again later:
   `release.yml` publishes it only from the commit on `main` that raises `.github/release-please-manifest.json` to it.

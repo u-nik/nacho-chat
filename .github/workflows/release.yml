@@ -252,7 +252,8 @@ jobs:
         run: |
           (cd apps/desktop && npm ci --ignore-scripts)
           # One package of each kind that installs its update itself, or the builds did not make what a release needs.
-          node .github/scripts/latest-json.mjs packages dist | tee packages.txt
+          node .github/scripts/latest-json.mjs packages dist > packages.txt
+          cat packages.txt
       # Nothing runs here but the Tauri CLI. The version goes into the signature: an app refuses a package that
       # latest.json announces as another version.
       - name: Sign

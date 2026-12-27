@@ -65,6 +65,8 @@ struct Updates {
     state: State,
     /// A check or a download is running.
     busy: bool,
+    /// The person asked for the check that runs, at its start or while it ran, and waits for its answer.
+    by_hand: bool,
     /// The downloaded package, with what installs it. It stays in memory: an app that quits downloads it again.
     package: Option<Package>,
     /// The version the person was asked to restart for; "Later" asks no more for it while the app runs.
@@ -260,6 +262,7 @@ pub fn setup(app: &AppHandle) {
         address,
         state: not_installed.clone().map_or(State::Current, State::Available),
         busy: false,
+        by_hand: false,
         package: None,
         asked: None,
         asking: false,
@@ -303,19 +306,23 @@ pub fn in_front(app: &AppHandle) {
 }
 
 /// Looks for a newer version and downloads its package. A check the app makes by itself says nothing when it finds
-/// nothing or fails, and tries again with the next one; "Check for updates …" answers either way.
+/// nothing or fails, and tries again with the next one; "Check for updates …" answers either way, and so does a
+/// check that runs already when the person asks (`finish`).
 async fn look(app: &AppHandle, by_hand: bool) {
     let Some((address, before, failed)) = updates(app).and_then(|mut updates| {
         if updates.busy {
+            updates.by_hand |= by_hand;
             return None;
         }
         updates.busy = true;
+        updates.by_hand = by_hand;
         Some((updates.address.clone(), updates.state.clone(), updates.failed.clone()))
     }) else {
         return;
     };
     refresh(app);
-    let found = find(app, address).await;
+    let rehearsal = std::env::var_os(REHEARSAL).is_some();
+    let found = find(app, address.clone()).await;
     let t = texts();
     let update = match found {
         Ok(Found::Package(update)) if failed.as_deref() != Some(update.version.as_str()) => *update,
@@ -325,26 +332,27 @@ async fn look(app: &AppHandle, by_hand: bool) {
                 Found::Version(version) => Some(version),
                 Found::Nothing => None,
             };
-            let known = finish(app, |updates| after_no_package(updates, version));
+            let (known, by_hand) = finish(app, |updates| after_no_package(updates, version));
             if known {
                 announce(app, by_hand);
             } else if by_hand {
                 let version = app.package_info().version.to_string();
-                tell(app, t.up_to_date.to_owned(), (t.up_to_date_text)(&version));
+                tell(app, t.up_to_date.to_owned(), answer((t.up_to_date_text)(&version), rehearsal, &address));
             }
             return;
         }
         Err(error) => {
             eprintln!("nacho: no check for updates: {error}");
-            finish(app, |_| ());
+            let (_, by_hand) = finish(app, |_| ());
             if by_hand {
-                tell(app, t.check_failed.to_owned(), t.check_failed_text.to_owned());
+                tell(app, t.check_failed.to_owned(), answer(t.check_failed_text.to_owned(), rehearsal, &address));
             }
             return;
         }
     };
     let version = update.version.clone();
-    // The package of this version is here already: found again by a later check.
+    // The package of this version is here already: found again by a later check, or by the one that follows a
+    // second "Restart now" while the first installs (`restart`). There is nothing new to say.
     if before == State::Ready(version.clone()) {
         finish(app, |_| ());
         return;
@@ -357,7 +365,7 @@ async fn look(app: &AppHandle, by_hand: bool) {
     refresh(app);
     match fetch(update).await {
         Ok(package) => {
-            finish(app, |updates| {
+            let (_, by_hand) = finish(app, |updates| {
                 updates.package = Some(package);
                 updates.state = State::Ready(version);
             });
@@ -367,12 +375,19 @@ async fn look(app: &AppHandle, by_hand: bool) {
         // tries again.
         Err(error) => {
             eprintln!("nacho: update {version} not downloaded: {error}");
-            finish(app, |updates| updates.state = State::Current);
+            let (_, by_hand) = finish(app, |updates| updates.state = State::Current);
             if by_hand {
                 tell(app, t.download_failed.to_owned(), t.download_failed_text.to_owned());
             }
         }
     }
+}
+
+/// What a check by hand says when it found nothing or failed, with the address it asked while a rehearsal is on
+/// (`REHEARSAL`). An app that did not take the tag asks the latest release, finds itself up to date and would look
+/// like a rehearsal that worked, and the app of a release has no standard error output on Windows to say so.
+fn answer(text: String, rehearsal: bool, address: &Url) -> String {
+    if rehearsal { format!("{text}\n\n{address}") } else { text }
 }
 
 /// A check that answered and found no package to download, only a higher `version` or nothing: the state follows what
@@ -385,15 +400,18 @@ fn after_no_package(updates: &mut Updates, version: Option<String>) -> bool {
     updates.state != State::Current
 }
 
-/// Ends a check: `change` notes what it came to, and the menu follows.
-fn finish<T>(app: &AppHandle, change: impl FnOnce(&mut Updates) -> T) -> T
+/// Ends a check: `change` notes what it came to, and the menu follows. True with it if the person waits for the
+/// answer: they asked for this check or, while it ran, for another one, which this one answers. Both in one hold of
+/// the lock, or a question in between would be lost.
+fn finish<T>(app: &AppHandle, change: impl FnOnce(&mut Updates) -> T) -> (T, bool)
 where
     T: Default,
 {
     let result = updates(app)
         .map(|mut updates| {
             updates.busy = false;
-            change(&mut updates)
+            let by_hand = std::mem::take(&mut updates.by_hand);
+            (change(&mut updates), by_hand)
         })
         .unwrap_or_default();
     refresh(app);
@@ -571,8 +589,8 @@ fn restart(app: &AppHandle) {
         updates(app).and_then(|mut updates| Some((updates.package.take()?, Arc::clone(&updates.apart))))
     else {
         // The package went while the question waited for its answer (`after_no_package`), or a restart is under way
-        // already. The person chose something and gets an answer: a check says what the releases name now, and it
-        // says nothing where the version is the one being installed.
+        // already. The person chose something and gets an answer: a check says what the releases name now, the
+        // one that runs already if there is one, and it says nothing where the version is the one being installed.
         let app = app.clone();
         tauri::async_runtime::spawn(async move { look(&app, true).await });
         return;
@@ -829,11 +847,25 @@ mod tests {
     }
 
     #[test]
+    fn a_rehearsal_says_where_it_asked() {
+        let address = url("https://github.com/u-nik/nacho-chat/releases/download/v1.5.0-rc.1/latest.json");
+        assert_eq!(
+            answer("Nacho 1.4.0 is the latest version.".into(), false, &address),
+            "Nacho 1.4.0 is the latest version."
+        );
+        assert_eq!(
+            answer("Nacho 1.4.0 is the latest version.".into(), true, &address),
+            "Nacho 1.4.0 is the latest version.\n\nhttps://github.com/u-nik/nacho-chat/releases/download/v1.5.0-rc.1/latest.json"
+        );
+    }
+
+    #[test]
     fn a_release_that_was_taken_back_is_offered_no_more() {
         let mut updates = Updates {
             address: url("https://updates.example.com/latest.json"),
             state: State::Ready("1.5.0".into()),
             busy: true,
+            by_hand: false,
             package: None,
             asked: Some("1.5.0".into()),
             asking: false,

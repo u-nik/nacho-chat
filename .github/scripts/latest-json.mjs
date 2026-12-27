@@ -77,7 +77,8 @@ export function verify({ data, signature, key, name }) {
   if (!ok) {
     throw new Refused(
       `The signature of ${name} is not one of the key in tauri.conf.json over this file: installed apps would refuse ` +
-        "the update. The secret TAURI_SIGNING_PRIVATE_KEY and plugins.updater.pubkey belong together (README, \"Release\")",
+        "the update. The secret TAURI_SIGNING_PRIVATE_KEY and plugins.updater.pubkey belong together (README, \"Release\"). " +
+        'With the right secret, re-run the job "Sign the desktop updates": this job alone finds the same signatures again',
     );
   }
   // Tab-separated fields; the app refuses a package whose signature names another version than latest.json
