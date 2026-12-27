@@ -58,7 +58,8 @@ for no key update;
 -- the database ("C" with CloudNativePG) an upper-case umlaut would stay upper-case, and whoever types it in
 -- lower case would search in vain.
 -- The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
--- status, if not empty, only lets through members with this status, role only those with this role;
+-- status, if not empty, only lets through members with this status, role only those with this role; bots, if
+-- set, only the bots or only everybody else;
 -- outside, if set, only those who do not belong to this conversation, inside only those who do. guest, if set, is a
 -- guest who asks:
 -- they see only themselves and whoever shares a conversation with them (specification 3.3). The address as
@@ -90,6 +91,7 @@ where m.space_id = @space_id
                                       and mine.member_id = @viewer_id))))
   and (@status::text = '' or m.status = @status::text)
   and (@role::text = '' or m.role = @role::text)
+  and (sqlc.narg(bots)::boolean is null or (m.kind = 'bot') = sqlc.narg(bots)::boolean)
   and (sqlc.narg(guest)::uuid is null
        or m.id = sqlc.narg(guest)::uuid
        or exists (select 1

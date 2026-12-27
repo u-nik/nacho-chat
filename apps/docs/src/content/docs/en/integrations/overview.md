@@ -22,7 +22,7 @@ A connected application acts as the person who connected it. All the other ways 
 
 A bot is a member of the space without an account. Whatever an integration writes appears under the name and picture of its bot, with a mark that says it is one. You can mention a bot, look at its profile and add it to channels or remove it from them.
 
-A bot sees only the conversations it belongs to. In a channel, **Members** shows whether a bot is there. Whoever manages the bots of the space can then read along through it.
+A bot sees only the conversations it belongs to. In a channel, **Members** shows whether a bot is there. Whoever manages the bots of the space can then read along through it. The members of the space do not list bots: all bots of the space are under **Integrations**.
 
 ![The page Integrations with two bots, the ID of the space and the button to create a bot](../../../../assets/screenshots/en/integrations/overview.webp)
 

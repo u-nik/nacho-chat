@@ -110,11 +110,11 @@ test("a bot posts into its channel with a token, marked as a bot, until its toke
   expect(read.status()).toBe(403);
   expect((await read.json()).code).toBe("insufficient_scope");
 
-  // In the member list the bot carries its mark, and it offers nothing to do there.
+  // The member list names the people of the space: the bot has its place on "Integrations" alone.
   await openView(bensPage, "members");
-  const row = memberRow(bensPage, { name: "Deploy" });
-  await expect(row.getByTestId("bot-badge")).toBeVisible();
-  await expect(memberRow(bensPage, ben).getByTestId("bot-badge")).toHaveCount(0);
+  await expect(memberRow(bensPage, ben)).toBeVisible();
+  await expect(bensPage.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
+  await expect(memberRow(bensPage, { name: "Deploy" })).toHaveCount(0);
 
   // Revoked, the token no longer counts.
   await token.getByTestId("token-revoke").click();

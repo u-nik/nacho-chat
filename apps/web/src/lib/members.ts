@@ -14,6 +14,14 @@ export function externalSpaceOf(member: { kind?: Member["kind"]; externalSpace?:
   return member.kind === "external" ? (member.externalSpace ?? "") : null;
 }
 
+// A page of the member list without the bots of the Space, which "Integrations" lists (docs/specification.md 3.22). The
+// list asks the server for it (`bots`); a pod of the previous release does not know that and names them all the same.
+export function withoutBots<Page extends { items: Pick<Member, "kind">[] }>(page: Page): Page {
+  return page.items.some((member) => member.kind === "bot")
+    ? { ...page, items: page.items.filter((member) => member.kind !== "bot") }
+    : page;
+}
+
 // What a member search asks the server: at most as many characters as a name can have (the server accepts no more). A
 // longer text, such as a pasted paragraph, would not find anyone anyway.
 export function nameQuery(text: string): string {

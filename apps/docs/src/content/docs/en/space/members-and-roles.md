@@ -7,7 +7,7 @@ Open the menu behind the name of the space and choose **Members**.
 
 ![The list of members with name, email address, status and role](../../../../assets/screenshots/en/space/members.webp)
 
-The list shows everybody in the space with role and status. With **Guests only** you see just the people from outside. Bots carry the mark **Bot**.
+The list shows everybody in the space with role and status. With **Guests only** you see just the people from outside. Bots are not in the list: whoever [may manage them](../integrations/overview.md#who-may-set-them-up) finds them under **Integrations**.
 
 ## The four roles
 

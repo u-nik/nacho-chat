@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { LIMITS } from "@/constants/limits";
 import { $api, api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
-import { nameQuery } from "@/lib/members";
+import { nameQuery, withoutBots } from "@/lib/members";
 import type { Role } from "@/types";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
@@ -16,7 +16,7 @@ type MemberListQuery = NonNullable<paths["/api/v1/spaces/{spaceId}/members"]["ge
 
 export const memberQueries = {
   // The whole list in the largest pages: every page counts against the server's rate limit. With `role` only the
-  // members with that role, such as the guests.
+  // members with that role, such as the guests. Never the bots: they are listed in "Integrations".
   list: (spaceId: string, role?: Role) =>
     cursorQueryOptions(
       $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", {
@@ -26,11 +26,16 @@ export const memberQueries = {
         const { data } = await api.GET("/api/v1/spaces/{spaceId}/members", {
           params: {
             path: { spaceId },
-            query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax, ...(role === undefined ? {} : { role }) },
+            query: {
+              ...cursorQuery(cursor),
+              limit: LIMITS.pageSizeMax,
+              bots: false,
+              ...(role === undefined ? {} : { role }),
+            },
           },
           signal,
         });
-        return data;
+        return data === undefined ? data : withoutBots(data);
       },
     ),
   // Whom a selection offers: active members whose name contains `query`, with `outside` only those who do not belong to

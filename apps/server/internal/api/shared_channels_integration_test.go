@@ -181,6 +181,14 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 			t.Errorf("the list shows %s of globex with the address %q", member.Name, *member.Email)
 		}
 	}
+	// A stand-in is no bot of this space: the list without the bots keeps it, the list of the bots does not have it.
+	others := into[openapi.MemberList](t, a.call(t, s.mia, http.MethodGet, spacePath(s.acme, "/members?bots=false"), nil), http.StatusOK).Items
+	if got := names(others); !slices.Equal(got, []string{"Ada", "Bob", "Mia", "Tim"}) {
+		t.Errorf("acme's members without its bots are %v, want its people and those of globex", got)
+	}
+	if bots := into[openapi.MemberList](t, a.call(t, s.mia, http.MethodGet, spacePath(s.acme, "/members?bots=true"), nil), http.StatusOK).Items; len(bots) != 0 {
+		t.Errorf("acme's bots are %v, want none", names(bots))
+	}
 
 	// A message with a mention of the other space's person, as acme knows them.
 	said := a.say(t, s.ada, s.acme, s.launch.Id, "hello <@"+timThere.Id.String()+"> and <#"+s.launch.Id.String()+">")

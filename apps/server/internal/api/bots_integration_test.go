@@ -158,6 +158,17 @@ func TestOwnersAndAdminsManageBotsAndMembersWhereTheSpaceAllowsIt(t *testing.T) 
 	if self := a.member(t, mia, acme, into[openapi.Space](t, a.call(t, mia, http.MethodGet, spacePath(acme), nil), http.StatusOK).Membership.MemberId); self.Kind != openapi.MemberKindPerson {
 		t.Errorf("a person is listed as %q", self.Kind)
 	}
+	// The list names the bots with everybody, alone or not at all, as it is asked (3.15).
+	for query, want := range map[string][]string{
+		"":            {"Ada", "backup", "Deploy", "Mia", "Sam"},
+		"?bots=false": {"Ada", "Mia", "Sam"},
+		"?bots=true":  {"backup", "Deploy"},
+	} {
+		list := into[openapi.MemberList](t, a.call(t, mia, http.MethodGet, spacePath(acme, "/members"+query), nil), http.StatusOK)
+		if got := names(list.Items); !slices.Equal(got, want) || list.NextCursor != nil {
+			t.Errorf("the members under %q are %v, next cursor %v, want %v", query, got, list.NextCursor, want)
+		}
+	}
 
 	// A bot joins no channel on its own, not even the main channel.
 	if n := a.count(t, "select count(*) from conversation_members where member_id = $1", deploy.Id); n != 0 {

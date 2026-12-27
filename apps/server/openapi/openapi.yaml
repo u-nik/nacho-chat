@@ -2465,7 +2465,8 @@ paths:
         that contain the text, regardless of case: this is how whoever selects or mentions someone searches
         without loading the whole list. `status` and `outside` narrow further, to those that can be selected
         for a direct message or a channel, `inside` to the members of a conversation, `role` to one role, such
-        as the guests. A guest gets themselves and whoever shares a conversation with them.
+        as the guests, `bots` to the bots or to everybody else. A guest gets themselves and whoever shares a
+        conversation with them.
       x-guest: filtered
       x-error-codes: [unauthenticated, not_found, invalid_request, rate_limited, insufficient_scope, internal]
       parameters:
@@ -2488,6 +2489,13 @@ paths:
           description: Only members with this role.
           schema:
             $ref: "#/components/schemas/Role"
+        - name: bots
+          in: query
+          description: |
+            `true` lists only the bots of the Space (`kind: bot`), `false` only everybody else; without it, all of
+            them.
+          schema:
+            type: boolean
         - name: outside
           in: query
           description: |
@@ -3125,8 +3133,8 @@ paths:
       summary: The bots of a Space
       description: |
         Only for those who may manage bots: owners and admins, and members where the Space allows it
-        (`membersMayManageBots`). Removed bots do not appear. Every member sees the bots in the member list
-        anyway, with `kind: bot`.
+        (`membersMayManageBots`). Removed bots do not appear. Every member reads the bots from the member list
+        anyway, with `kind: bot` (`listMembers`, with `bots` only them).
       x-guest: forbidden
       x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
       parameters:

@@ -100,7 +100,7 @@ Ein Workflow von jemand anderem kann, was er liest, an dessen System schicken. P
 
 ## Ausschalten oder entfernen
 
-**Ausschalten** beendet den Workflow in einem Channel. Der Bot bleibt dort; entferne ihn über die Mitgliederliste, wenn er nicht mehr gebraucht wird. **Workflow entfernen** beendet ihn überall und bricht offene Läufe ab. Was er geschrieben hat, bleibt.
+**Ausschalten** beendet den Workflow in einem Channel. Der Bot bleibt dort; entferne ihn im Menü des Channels unter **Mitglieder**, wenn er nicht mehr gebraucht wird. **Workflow entfernen** beendet ihn überall und bricht offene Läufe ab. Was er geschrieben hat, bleibt.
 
 ## Verwandte Seiten
 

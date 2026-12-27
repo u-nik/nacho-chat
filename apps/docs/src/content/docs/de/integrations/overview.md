@@ -22,7 +22,7 @@ Eine verbundene Anwendung handelt als die Person, die sie verbunden hat. Alle an
 
 Ein Bot ist ein Mitglied des Space ohne Account. Was eine Integration schreibt, erscheint unter Name und Bild ihres Bots, mit einer Kennzeichnung als Bot. Du kannst einen Bot erwähnen, sein Profil ansehen und ihn zu Channels hinzufügen oder daraus entfernen.
 
-Ein Bot sieht nur die Unterhaltungen, denen er angehört. In einem Channel zeigt **Mitglieder**, ob ein Bot dabei ist. Wer die Bots des Space verwaltet, kann dann über ihn mitlesen.
+Ein Bot sieht nur die Unterhaltungen, denen er angehört. In einem Channel zeigt **Mitglieder**, ob ein Bot dabei ist. Wer die Bots des Space verwaltet, kann dann über ihn mitlesen. Die Mitglieder des Space führen keine Bots auf: Alle Bots des Space stehen unter **Integrationen**.
 
 ![Die Seite Integrationen mit zwei Bots, der ID des Space und der Schaltfläche zum Anlegen eines Bots](../../../../assets/screenshots/de/integrations/overview.webp)
 

@@ -138,9 +138,11 @@ type memberCursor struct {
 // with that status, Role those with that role, Outside those who do not belong to that conversation: whom
 // one may still add. Inside keeps those who do: whom a channel may name among whoever may post.
 type MemberFilter struct {
-	Query   *string
-	Status  *openapi.ListMembersParamsStatus
-	Role    *openapi.Role
+	Query  *string
+	Status *openapi.ListMembersParamsStatus
+	Role   *openapi.Role
+	// Bots, if set, lets through only the bots of the space or only everybody else.
+	Bots    *bool
 	Outside *uuid.UUID
 	Inside  *uuid.UUID
 }
@@ -202,6 +204,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 			SpaceID:   spaceID,
 			Status:    status,
 			Role:      role,
+			Bots:      filter.Bots,
 			Guest:     guest,
 			ViewerID:  scope.Member.ID,
 			Outside:   filter.Outside,
