@@ -319,8 +319,9 @@ jobs:
 
           An installed app finds this release by itself once it is published: the macOS app, the app from the
           `-setup.exe` and the AppImage download it and install it with a restart they ask for; an app from an `.msi`,
-          `.deb` or `.rpm` says that it exists. `latest.json` and the `.app.tar.gz` are what the apps read for that,
-          nothing to download by hand.
+          `.deb` or `.rpm` says that it exists. An app of 0.45.0 or earlier does not look for updates yet and is
+          replaced by hand, once. `latest.json` and the `.app.tar.gz` are what the apps read, nothing to download by
+          hand.
           NOTES
             } > notes.md
             gh release edit "$TAG" --notes-file notes.md

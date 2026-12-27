@@ -1,4 +1,4 @@
-//! The texts of the menu and the tray in the language of the operating system: German or English,
+//! The texts of the menu, the tray and the app's updates in the language of the operating system: German or English,
 //! like the web client (docs/specification.md 3.16). The first-run screen has its own (src/start.js).
 
 pub struct Texts {
@@ -98,7 +98,7 @@ static DE: Texts = Texts {
     restart_now: "Jetzt neu starten",
     later: "Später",
     update_exists: |version| format!("Nacho {version} ist verfügbar"),
-    update_exists_text: "Diese Installation von Nacho aktualisiert sich nicht selbst. Die neue Version steht auf der Seite des Releases.",
+    update_exists_text: "Diese App aktualisiert sich nicht selbst. Die neue Version steht auf der Seite des Releases.",
     open_release_page: "Seite des Releases öffnen",
     up_to_date: "Nacho ist aktuell",
     up_to_date_text: |version| format!("Du hast die neueste Version, {version}."),
@@ -154,7 +154,7 @@ static EN: Texts = Texts {
     restart_now: "Restart Now",
     later: "Later",
     update_exists: |version| format!("Nacho {version} is available"),
-    update_exists_text: "This installation of Nacho does not update itself. The new version is on the release page.",
+    update_exists_text: "This app does not update itself. The new version is on the release page.",
     open_release_page: "Open Release Page",
     up_to_date: "Nacho is up to date",
     up_to_date_text: |version| format!("You have the latest version, {version}."),

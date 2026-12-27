@@ -183,10 +183,11 @@ on; specification 7.6) before the draft is published.
   private key are the repository secrets `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`. Without them, the
   workflow "Release pull request" fails on every push to `main`.
 - Publishing the draft offers the release to the installed desktop apps, which ask GitHub for the latest published
-  release (specification 3.16, 5.12); a draft and a pre-release reach none. After publishing, update an app of the
-  release before on each system (`apps/desktop/README.md`, "By hand"). If that fails, `gh release edit <tag of the
-  release before> --latest` makes the earlier release the latest again until a fixed one follows: apps offer the
-  release no more, and one that has it ready drops it with its next check.
+  release (specification 3.16, 5.12); a draft and a pre-release reach none. So a pre-release goes first: its packages
+  update an installed app of the release before on each system (`apps/desktop/README.md`, "Rehearsing a release"), and
+  only then is the release pull request merged. If a published release turns out wrong all the same, `gh release edit
+  <tag> --latest` with the last published release that carries a `latest.json` makes that one the latest again until a
+  fixed one follows: the apps offer the wrong release no more, and one that has it ready drops it with its next check.
 - The desktop apps' updates have a key of their own, apart from cosign's: `release.yml` signs the update packages with
   the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and fails without them,
   and an installed app takes only what the key signed whose public half its release carried

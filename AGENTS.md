@@ -101,9 +101,10 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   file host in the `img-src` of the page's content security policy, and the paths that are no page. A change adds the
   new way next to the old one (specification 5.12); a comment at each names the app's side.
 - The app updates itself from the releases of this repository, and an installed app keeps asking where its release
-  taught it to: the address of `latest.json`, the names of its entries (`.github/scripts/latest-json.mjs`) and the key
-  of the updates (`plugins.updater.pubkey` in `apps/desktop/src-tauri/tauri.conf.json`) stay as they are. A release
-  signed with another key reaches no installed app (specification 5.12, 7.6).
+  taught it to: the address of `latest.json`, the names and the shape of its entries
+  (`.github/scripts/latest-json.mjs`) and the key of the updates (`plugins.updater.pubkey` in
+  `apps/desktop/src-tauri/tauri.conf.json`) stay as they are. A release signed with another key reaches no installed
+  app, and neither does one that needs a newer system than the apps check for (specification 5.12, 7.6).
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
 - A rule of a domain package (who may, what counts, what goes with what) is tested in that package, without HTTP:

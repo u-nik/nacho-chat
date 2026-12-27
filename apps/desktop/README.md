@@ -64,8 +64,10 @@ The packages are not signed for the systems yet, and the systems say so:
 - Windows: SmartScreen warns about an unknown publisher; "More info" → "Run anyway" installs it.
 - Linux: AppImage, `.deb` and `.rpm` carry no signature that the systems check.
 
-The release notes say the same. Signing and notarization follow with #148. An update needs neither: the app fetches it
-itself, so macOS puts it in no quarantine, and its signature is the one of the key of the updates.
+The release notes say the same. Signing and notarization follow with #148. An update carries the signature of the
+key of the updates instead, and the app fetches it itself: in the trial on macOS, the app that replaced itself carried
+no quarantine and started without a question. Whether that holds for the packages of a release on every system is part
+of rehearsing a release (below).
 
 ## Updates
 
@@ -81,6 +83,7 @@ published release, and finds there the version and, for its kind of installation
 | AppImage                    | Downloads the AppImage, asks, replaces its own file and restarts                     |
 | `.msi`, `.deb`, `.rpm`      | Says that the version exists and opens the page of the release: no entry in the file |
 | The sources, a pull request | Nothing: the build names no address                                                  |
+| A release before #157       | Nothing: it is replaced by hand, once                                                |
 
 ### The key
 
@@ -99,10 +102,35 @@ npx tauri signer generate -w <a file outside the repository>   # asks for a pass
 - A copy of both stays outside GitHub. Installed apps trust this key alone: without it, none of them updates itself
   ever again.
 
-`release.yml` passes the secrets to the build step, has the Tauri CLI write and sign the update packages
-(`src-tauri/tauri.updates.conf.json`), and writes `latest.json` with `.github/scripts/latest-json.mjs`, which refuses
-unless every signature is one of that public key for the version of the tag. A pre-release tag rehearses all of this
-without reaching anybody: GitHub's latest release is never a pre-release.
+`release.yml` has the Tauri CLI write the update packages (`src-tauri/tauri.updates.conf.json`), signs them with the
+key in a step of its own, out of reach of everything the build runs, and writes `latest.json` with
+`.github/scripts/latest-json.mjs`, which refuses unless every signature is one of that public key for the version of
+the tag.
+
+### Rehearsing a release
+
+A pre-release reaches nobody: GitHub's latest release is never one. Its packages are those of a release all the same,
+built, signed and listed in a `latest.json` of their own, and an installed app asks that file instead of the latest
+release's when it is started with the tag in `NACHO_DESKTOP_UPDATES_FROM`. So the update is tried before the release
+that everybody gets, on macOS, Windows and Linux, with the app of the release before:
+
+1. Tag the commit that is to be released as a pre-release (README, "Release"), for example `v1.5.0-rc.1`, wait for
+   `release.yml` and publish its draft as a pre-release.
+2. Quit the installed app of the release before and start it with the tag. An app looks for updates from the first
+   release with them on; before that one, install a first pre-release by hand and update it to a second.
+
+   ```sh
+   # macOS
+   NACHO_DESKTOP_UPDATES_FROM=v1.5.0-rc.1 /Applications/Nacho.app/Contents/MacOS/nacho-desktop
+   # Linux
+   NACHO_DESKTOP_UPDATES_FROM=v1.5.0-rc.1 ./Nacho_1.4.0_amd64.AppImage
+   # Windows, in PowerShell; the folder is the one the installer chose
+   $env:NACHO_DESKTOP_UPDATES_FROM = "v1.5.0-rc.1"; & "$env:LOCALAPPDATA\Nacho\nacho-desktop.exe"
+   ```
+
+3. Go through step 11 of the list below.
+
+The app then runs the pre-release; the release that follows updates it like any other.
 
 ### Rehearsing an update
 
@@ -146,6 +174,7 @@ and serve the folder (`python3 -m http.server 8765 --bind 127.0.0.1`):
 
 Start the copied app: a minute later it downloads the package and asks. A package changed after signing, or a
 `latest.json` that names another version than the signature, is refused, and the app says why on its standard error.
+The dialogs, the entry in the menu and the notification have not been looked at this way yet (specification 9).
 
 ## Where things are
 
@@ -191,10 +220,12 @@ macOS, Windows and Linux, with the packages of the release (or of a run of the w
     `__Host-` cookie with a `Domain` from a server; whether WebView2 keeps it from the app as a host-only cookie is not
     documented. The read-back after the sign-in catches a refusal, not a cookie widened to subdomains: check it in the
     web view's developer tools (Application, Cookies) with an installation that has a subdomain.
-11. The update, right after the release is published, with the app of the release before installed from the `.dmg`,
-    the `-setup.exe` and as an AppImage: "Check for updates …" downloads the new version and asks; "Later" leaves the
-    entry "Restart to update to …", "Restart now" starts the new version with its window shown, still signed in, and
-    "Check for updates …" then says that the app is up to date. Once with the window closed: a notification says that
-    the version is ready, and the question comes with the window. An app from the `.msi`, a `.deb` or an `.rpm` names
-    the version and opens the page of the release. If an update fails, make the release before the latest again
-    (README, "Release").
+11. The update, with a pre-release before the release ("Rehearsing a release") and the app of the release before
+    installed from the `.dmg`, the `-setup.exe` and as an AppImage: "Check for updates …" downloads the new version
+    and asks; "Later" leaves the entry "Restart to update to …", "Restart now" starts the new version with its window
+    shown, still signed in, without a warning of Gatekeeper or SmartScreen and with notifications still allowed, and
+    "Check for updates …" then says that the app is up to date. Once without a click: start the app and close its
+    window within the first minute; a notification says that the version is ready, and the question comes with the
+    window. An app from the `.msi`, a `.deb` or an `.rpm` names the version and opens the page of the release. After
+    the release itself is published, one app of the release before updates once more; if it does not, make the last
+    release with a `latest.json` the latest again (README, "Release").

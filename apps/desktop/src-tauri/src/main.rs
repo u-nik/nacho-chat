@@ -95,8 +95,10 @@ fn main() {
             });
             #[cfg(target_os = "linux")]
             spelling::enable(&handle);
-            // A link that started the app.
-            if let Ok(Some(urls)) = app.deep_link().get_current() {
+            // A link that started the app. Not after an update: its restart repeats the arguments of the start before
+            // it (Windows, Linux), and the link among them has been followed then.
+            let updated = shell::restarted(&handle) == Some(update::Restarted::Installed);
+            if !updated && let Ok(Some(urls)) = app.deep_link().get_current() {
                 for url in urls {
                     shell::follow(&handle, url.as_str());
                 }

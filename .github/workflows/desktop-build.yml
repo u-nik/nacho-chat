@@ -17,6 +17,8 @@
 # the key of the updates, `<package>.sig`, which .github/scripts/latest-json.mjs puts into that file: the macOS app as
 # an archive of the app bundle next to the .dmg, the NSIS installer and the AppImage. Only release.yml builds so, and
 # passes the key. Every other build asks nobody, or a build under test would replace itself with the latest release.
+# The key signs in a step of its own, after the build and out of its reach: installed apps trust it for good, and it
+# cannot be taken back from them.
 #
 # The actions are pinned to commits, with their version as a comment: release.yml signs what this workflow builds.
 name: Desktop client packages
@@ -182,27 +184,49 @@ jobs:
       # one.
       - name: Remove earlier packages
         run: rm -rf apps/desktop/src-tauri/target/release/bundle apps/desktop/src-tauri/target/*/release/bundle
-      # The key reaches this step only, and only as the variables the Tauri CLI reads it from.
+      # Everything from the registries runs here: npm's packages, the build scripts of every crate and the bundlers'
+      # tools, one of them from a moving release (docs/specification.md 6). The key of the updates stays out of this
+      # step. The Tauri CLI writes the update packages only when it can sign them at once, so it signs with a key made
+      # for this build and gone with the job; the next step signs again with the key the apps trust.
       - name: Build
         env:
           BUNDLES: ${{ steps.packages.outputs.bundles }}
           TARGET: ${{ matrix.target }}
           UPDATES: ${{ inputs.updates }}
-          UPDATES_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          UPDATES_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           options=(--bundles "$BUNDLES")
           if [ -n "$TARGET" ]; then
             options+=(--target "$TARGET")
           fi
           if [ -n "$UPDATES" ]; then
+            # The CLI from the lock file, which the build installs otherwise.
+            (cd apps/desktop && npm ci && npx tauri signer generate --ci -w "$RUNNER_TEMP/build-only.key" > /dev/null)
+            export TAURI_SIGNING_PRIVATE_KEY="$RUNNER_TEMP/build-only.key"
             # The app is compiled with the address (build.rs), and tauri.updates.conf.json has the CLI write the
-            # update packages and sign them.
+            # update packages.
             export NACHO_DESKTOP_UPDATES="$UPDATES"
-            export TAURI_SIGNING_PRIVATE_KEY="$UPDATES_KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$UPDATES_KEY_PASSWORD"
             options+=(--config src-tauri/tauri.updates.conf.json)
           fi
           task desktop:build -- "${options[@]}"
+      # Nothing runs here but the Tauri CLI. Its signature replaces the one of the build's own key; latest-json.mjs
+      # checks in the release that it is one of the public key in tauri.conf.json, for this version.
+      - name: Sign the update package
+        if: inputs.updates != ''
+        env:
+          TARGET: ${{ matrix.target }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        working-directory: apps/desktop
+        run: |
+          shopt -s nullglob
+          bundle="src-tauri/target/${TARGET:+$TARGET/}release/bundle"
+          files=("$bundle"/macos/*.app.tar.gz "$bundle"/nsis/*-setup.exe "$bundle"/appimage/*.AppImage)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "::error::Expected one package that installs its update itself, found ${#files[@]}: ${files[*]}"
+            exit 1
+          fi
+          version=$(node -p 'require("./package.json").version')
+          npx tauri signer sign --app-version "$version" "${files[0]}"
       # Exactly one file of each kind, or the build did not make what the release expects.
       - name: Collect the packages
         env:
@@ -241,8 +265,8 @@ jobs:
             fi
             name=${name:-$(basename "${files[0]}")}
             cp "${files[0]}" "dist/$name"
-            # The signature of the key of the updates, for the kinds that install their update themselves; the CLI
-            # signs the packages of the systems as well, which nobody reads.
+            # The signature of the key of the updates, for the kinds that install their update themselves. The
+            # packages of the systems keep the signature of the build's own key, which nobody reads.
             if [[ -n "$UPDATES" && "$kind" =~ ^(app|nsis|appimage)$ ]]; then
               if [ ! -f "${files[0]}.sig" ]; then
                 echo "::error::The $kind package ${files[0]} has no signature of the updates (.sig)"

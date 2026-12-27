@@ -9,9 +9,13 @@
 //! - The macOS app, the NSIS installer and the AppImage install themselves. A package of the system (`.msi`, `.deb`,
 //!   `.rpm`) needs administrator rights and often belongs to somebody else: there the app only says that a new version
 //!   exists and opens the release page.
+//! - The state follows what the releases say now: a release that was taken back is offered no more, and an
+//!   installation that failed is told once, at the latest by the start that follows it.
 //!
 //! The lock on `Updates` is never held while the app calls into a window, the menu or the shell, as for `Shell`.
 
+use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -29,6 +33,11 @@ use crate::texts::{Texts, texts};
 /// The address of `latest.json`, which a release's build sets; empty in every other build (docs/specification.md 3.16).
 /// Installed apps keep asking there: the address, the format of the file and the key are contracts with them (5.12).
 const ADDRESS: Option<&str> = option_env!("NACHO_DESKTOP_UPDATES");
+/// For a rehearsal (apps/desktop/README.md): the tag of another release of the same repository, as a rule a
+/// pre-release, whose `latest.json` the app asks instead of the latest release's. So the packages of a release update
+/// an installed app of the release before on every system before the release reaches anybody. The key stays the one
+/// in tauri.conf.json, and only a higher version counts, as ever.
+const REHEARSAL: &str = "NACHO_DESKTOP_UPDATES_FROM";
 /// The app looks a minute after its start, then every six hours: it runs for weeks in the tray.
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -64,6 +73,10 @@ struct Updates {
     asking: bool,
     /// A version whose installation failed: the app does not try it again while it runs.
     failed: Option<String>,
+    /// A version whose installation failed and the person has not been told so yet.
+    unsaid: Option<String>,
+    /// The plugin has taken the app apart to hand over to the installer (Windows; `find`).
+    apart: Arc<AtomicBool>,
 }
 
 struct Package {
@@ -85,6 +98,17 @@ enum Question {
     Restart(String),
     /// A version this installation does not install itself: open the release page?
     Page(String),
+    /// The installation of this version failed: open the release page?
+    NotInstalled(String),
+}
+
+/// What became of the update that the run before this one started to install.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Restarted {
+    /// The app is the version it was installing.
+    Installed,
+    /// The app is still older than this version: the installation did not happen.
+    NotInstalled(String),
 }
 
 /// Why the app considers asking.
@@ -121,9 +145,42 @@ fn address(raw: Option<&str>) -> Option<Url> {
 }
 
 /// Whether the app installs the package of an installation of this kind itself. macOS knows the app bundle only, from
-/// the `.dmg` too; a binary started from its folder has no kind.
+/// the `.dmg` too. A binary started from its folder has no kind, except on macOS, where it counts as the app bundle:
+/// there the installation fails and says so.
 fn installs_itself(bundle: Option<BundleType>) -> bool {
     matches!(bundle, Some(BundleType::App | BundleType::Dmg | BundleType::Nsis | BundleType::AppImage))
+}
+
+/// The `latest.json` of the release with this tag, for an address of the latest release's on GitHub
+/// (`…/releases/latest/download/<file>` becomes `…/releases/download/<tag>/<file>`); None for any other address and for
+/// what is no tag of a version.
+fn of_release(address: &Url, tag: &str) -> Option<Url> {
+    let version = tag.strip_prefix('v')?;
+    let plain = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+    if !version.split('.').all(plain) {
+        return None;
+    }
+    let segments: Vec<&str> = address.path_segments()?.collect();
+    let [before @ .., "releases", "latest", "download", file] = segments.as_slice() else {
+        return None;
+    };
+    let mut release = address.clone();
+    release.set_path(&[before, &["releases", "download", tag, file]].concat().join("/"));
+    Some(release)
+}
+
+/// What became of the update the run before started: `into` is the version it noted before it installed
+/// (src/settings.rs, `restarts_into`), `own` the version of the app that starts now. A note about a lower version is
+/// from before somebody installed a newer one by hand, and says nothing.
+pub fn restarted<V: FromStr + PartialOrd>(own: &V, into: Option<&str>) -> Option<Restarted> {
+    let version = into?.parse::<V>().ok()?;
+    if version == *own {
+        Some(Restarted::Installed)
+    } else if version > *own {
+        into.map(|into| Restarted::NotInstalled(into.to_owned()))
+    } else {
+        None
+    }
 }
 
 /// The page of the release that `latest.json` belongs to. GitHub serves the file under
@@ -177,15 +234,35 @@ pub fn setup(app: &AppHandle) {
     let Some(address) = address(ADDRESS) else {
         return;
     };
+    let address = match std::env::var(REHEARSAL).ok().and_then(|tag| of_release(&address, tag.trim())) {
+        Some(release) => {
+            eprintln!("nacho: looking for updates at {release} ({REHEARSAL})");
+            release
+        }
+        None => address,
+    };
+    // The run before started to install a version, and the app that starts is still the old one: the installer did
+    // not start, failed or was cancelled. The person hears of it with the window (`ask`), and the app does not try
+    // that version again by itself.
+    let not_installed = match shell::restarted(app) {
+        Some(Restarted::NotInstalled(version)) => Some(version),
+        _ => None,
+    };
+    if let Some(version) = &not_installed {
+        shell::note_told_of_update(app, version);
+    }
     app.manage(Mutex::new(Updates {
         address,
-        state: State::Current,
+        state: not_installed.clone().map_or(State::Current, State::Available),
         busy: false,
         package: None,
         asked: None,
         asking: false,
-        failed: None,
+        failed: not_installed.clone(),
+        unsaid: not_installed,
+        apart: Arc::default(),
     }));
+    refresh(app);
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(FIRST_CHECK);
@@ -268,6 +345,8 @@ async fn look(app: &AppHandle, by_hand: bool) {
         return;
     }
     if let Some(mut updates) = updates(app) {
+        // The releases name another version than the one that was ready: its package goes, as in `after_no_package`.
+        updates.package = None;
         updates.state = State::Downloading(version.clone());
     }
     refresh(app);
@@ -279,10 +358,11 @@ async fn look(app: &AppHandle, by_hand: bool) {
             });
             announce(app, by_hand);
         }
-        // A wrong signature ends here as well: the package is dropped, and what was ready before stays.
+        // A wrong signature ends here as well: the package is dropped. Nothing is ready then, and the next check
+        // tries again.
         Err(error) => {
             eprintln!("nacho: update {version} not downloaded: {error}");
-            finish(app, |updates| updates.state = before);
+            finish(app, |updates| updates.state = State::Current);
             if by_hand {
                 tell(app, t.download_failed.to_owned(), t.download_failed_text.to_owned());
             }
@@ -321,10 +401,19 @@ where
 async fn find(app: &AppHandle, address: Url) -> tauri_plugin_updater::Result<Found> {
     let higher = Arc::new(Mutex::new(None::<String>));
     let seen = Arc::clone(&higher);
+    let apart = updates(app).map(|updates| Arc::clone(&updates.apart)).unwrap_or_default();
+    let whole = app.clone();
     let updater = app
         .updater_builder()
         .endpoints(vec![address])?
         .timeout(CHECK_TIMEOUT)
+        // On Windows the plugin runs this before it starts the installer and ends the process. It is the plugin's own
+        // hook, which takes the tray, the windows and the lock of the single start away, with a note that it ran: if
+        // the installer does not start after it, the app is no longer whole (`restart`).
+        .on_before_exit(move || {
+            apart.store(true, Ordering::SeqCst);
+            whole.cleanup_before_exit();
+        })
         // Only a higher version counts, as without a comparison of the app's own: there is no downgrade.
         .version_comparator(move |current, release| {
             let newer = release.version > current;
@@ -394,13 +483,15 @@ fn ask(app: &AppHandle, because: Because) -> bool {
         Because::Found => shell::attended(app),
     };
     let Some(question) = updates(app).and_then(|mut updates| {
-        if updates.asking {
+        if updates.asking || !in_front {
             return None;
         }
-        let question = match because {
-            Because::ByHand => due(&updates.state, None, None, true),
-            _ => due(&updates.state, updates.asked.as_deref(), told.as_deref(), in_front),
-        }?;
+        // An installation that failed comes first: the person waits for a new version that is not there.
+        let question = match (updates.unsaid.take(), because) {
+            (Some(version), _) => Question::NotInstalled(version),
+            (None, Because::ByHand) => due(&updates.state, None, None, true)?,
+            (None, _) => due(&updates.state, updates.asked.as_deref(), told.as_deref(), true)?,
+        };
         updates.asking = true;
         if let Question::Restart(version) = &question {
             updates.asked = Some(version.clone());
@@ -441,6 +532,19 @@ fn ask(app: &AppHandle, because: Because) -> bool {
                 },
             );
         }
+        Question::NotInstalled(version) => choose(
+            app,
+            t.install_failed.to_owned(),
+            (t.install_failed_text)(&version),
+            t.open_release_page,
+            t.later,
+            move |open| {
+                asked(&answered);
+                if open {
+                    open_release_page(&answered);
+                }
+            },
+        ),
     }
     true
 }
@@ -452,12 +556,15 @@ fn asked(app: &AppHandle) {
     }
 }
 
-/// Installs the package and starts the app again; the settings note the version, so that the new start shows the
-/// window (src/shell.rs, setup). On Windows the installer ends the app and starts it; elsewhere the app is replaced
-/// where it lies and restarts itself. Never on the main thread: installing waits for it where macOS asks for an
-/// administrator.
+/// Installs the package and starts the app again. The settings note the version first: the start that follows shows
+/// the window if it is that version, and says that the installation failed if it is not (src/shell.rs, setup). On
+/// Windows the plugin starts the installer and ends the process, and the installer starts the app; elsewhere the app
+/// is replaced where it lies and restarts itself. Never on the main thread: installing waits for it where macOS asks
+/// for an administrator.
 fn restart(app: &AppHandle) {
-    let Some(package) = updates(app).and_then(|mut updates| updates.package.take()) else {
+    let Some((package, apart)) =
+        updates(app).and_then(|mut updates| Some((updates.package.take()?, Arc::clone(&updates.apart))))
+    else {
         return;
     };
     let version = package.update.version.clone();
@@ -466,29 +573,24 @@ fn restart(app: &AppHandle) {
     let Err(error) = package.update.install(&package.bytes) else {
         app.restart();
     };
-    // The app on a read-only volume, or in a folder the person may not write to: the release page has the package.
+    // The app on a read-only volume or in a folder the person may not write to, an administrator's question that was
+    // cancelled, an installer that did not start: the release page has the package.
     eprintln!("nacho: update {version} not installed: {error}");
+    // On Windows the app is taken apart by now (`find`), and Tauri allows nothing after that but to end: only a new
+    // start makes it whole again. It finds the note above and says what happened.
+    if apart.load(Ordering::SeqCst) {
+        app.restart();
+    }
     shell::restarts_into(app, None);
     shell::note_told_of_update(app, &version);
     if let Some(mut updates) = updates(app) {
         updates.failed = Some(version.clone());
-        updates.state = State::Available(version.clone());
+        updates.unsaid = Some(version.clone());
+        updates.state = State::Available(version);
     }
     refresh(app);
-    let t = texts();
-    let answered = app.clone();
-    choose(
-        app,
-        t.install_failed.to_owned(),
-        (t.install_failed_text)(&version),
-        t.open_release_page,
-        t.later,
-        move |open| {
-            if open {
-                open_release_page(&answered);
-            }
-        },
-    );
+    // The person asked for the restart a moment ago: the answer comes at once, wherever the window is.
+    ask(app, Because::ByHand);
 }
 
 fn open_release_page(app: &AppHandle) {
@@ -666,6 +768,56 @@ mod tests {
         }
     }
 
+    /// A version as Tauri reads the app's own.
+    fn version(text: &str) -> tauri::PackageInfo {
+        tauri::PackageInfo {
+            name: String::new(),
+            version: text.parse().unwrap(),
+            authors: "",
+            description: "",
+            crate_name: "",
+        }
+    }
+
+    #[test]
+    fn the_start_after_an_update_knows_what_became_of_it() {
+        let own = version("1.5.0").version;
+        assert_eq!(restarted(&own, None), None);
+        assert_eq!(restarted(&own, Some("1.5.0")), Some(Restarted::Installed));
+        // The installer did not start, failed or was cancelled: the app is still the old one.
+        assert_eq!(restarted(&own, Some("1.6.0")), Some(Restarted::NotInstalled("1.6.0".into())));
+        assert_eq!(restarted(&own, Some("1.5.1-rc.1")), Some(Restarted::NotInstalled("1.5.1-rc.1".into())));
+        // Somebody installed a newer version by hand in between, or the note is no version.
+        assert_eq!(restarted(&own, Some("1.4.0")), None);
+        assert_eq!(restarted(&own, Some("1.5.0-rc.1")), None);
+        assert_eq!(restarted(&own, Some("")), None);
+        assert_eq!(restarted(&own, Some("latest")), None);
+    }
+
+    #[test]
+    fn a_rehearsal_asks_another_release_of_the_same_repository() {
+        let latest = url("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json");
+        assert_eq!(
+            of_release(&latest, "v1.5.0-rc.1"),
+            Some(url("https://github.com/u-nik/nacho-chat/releases/download/v1.5.0-rc.1/latest.json"))
+        );
+        assert_eq!(
+            of_release(&latest, "v1.5.0"),
+            Some(url("https://github.com/u-nik/nacho-chat/releases/download/v1.5.0/latest.json"))
+        );
+        // Only the tag of a version: nothing that leads to another path, host or file.
+        for tag in ["", "v", "1.5.0", "latest", "v1.5.0/../../x", "v1.5.0?x", "v1..5", "v1.5.0 ", "v1.5.0#x", "v1%2F5"]
+        {
+            assert_eq!(of_release(&latest, tag), None, "{tag:?}");
+        }
+        // Only for the address of the latest release: a build that asks elsewhere keeps asking there.
+        assert_eq!(of_release(&url("https://updates.example.com/nacho/latest.json"), "v1.5.0"), None);
+        assert_eq!(
+            of_release(&url("https://github.com/u-nik/nacho-chat/releases/download/v1.4.0/latest.json"), "v1.5.0"),
+            None
+        );
+    }
+
     #[test]
     fn a_release_that_was_taken_back_is_offered_no_more() {
         let mut updates = Updates {
@@ -676,6 +828,8 @@ mod tests {
             asked: Some("1.5.0".into()),
             asking: false,
             failed: None,
+            unsaid: None,
+            apart: Arc::default(),
         };
         // The releases name nothing newer any more.
         assert!(!after_no_package(&mut updates, None));

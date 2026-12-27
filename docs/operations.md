@@ -51,7 +51,9 @@ the web client your installation serves.
 - An app installed from the `.msi`, a `.deb` or an `.rpm` installs nothing by itself: it says that a new version exists
   and opens the page of the release. Whoever distributes the app to managed computers takes these packages and decides
   about the version.
-- Where computers reach neither host, the app finds no update and says so only when asked.
+- Where computers reach neither host, the app finds no update and says so only when asked. It does not read the
+  system's proxy settings: behind a proxy it reaches neither.
+- An app of a release from before the updates has no "Check for updates …" in its menu and is replaced by hand, once.
 
 The chart installs from the registry directly, with Helm or as the source of an ArgoCD application (repository
 `ghcr.io/u-nik/nacho-chat`, chart `nacho`). Its defaults are a minimal setup for a single node; a production

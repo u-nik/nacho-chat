@@ -53,6 +53,8 @@ pub struct Shell {
     /// An installation a `nacho://` link led to that the app does not know yet: the first-run screen offers it.
     offered: Option<Url>,
     windows: u32,
+    /// What became of an update the run before started to install (src/update.rs).
+    restarted: Option<update::Restarted>,
 }
 
 #[derive(Clone)]
@@ -127,13 +129,18 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         settings.remember(Installation::new(&preset, None));
     }
     let current = settings.current().and_then(Installation::origin);
-    // A restart into an update repeats the arguments of the start before it: the person asked for it in front of the
-    // window, so this start shows it (src/update.rs, restart).
-    let noted = settings.restarts_into.is_some();
-    let updated = settings.updated_to(&app.package_info().version.to_string());
-    if noted && let Err(error) = settings.save(&settings_path) {
+    // The run before started to install an update (src/update.rs, restart), and its note goes with this start. The
+    // person asked for the restart in front of the window, so this start shows it, whether the app is the new version
+    // or the installation failed, also where the system started the app hidden before (`--autostart`, which the
+    // restart repeats).
+    let into = settings.restarts_into.take();
+    if into.is_some()
+        && let Err(error) = settings.save(&settings_path)
+    {
         eprintln!("nacho: settings not saved: {error}");
     }
+    let restarted = update::restarted(&app.package_info().version, into.as_deref());
+    let shown = restarted.is_some();
     app.manage(Mutex::new(Shell {
         settings,
         settings_path,
@@ -142,8 +149,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         deferred: None,
         offered: None,
         windows: 0,
+        restarted,
     }));
-    let hidden = !updated && std::env::args().any(|arg| arg == AUTOSTART_ARG);
+    let hidden = !shown && std::env::args().any(|arg| arg == AUTOSTART_ARG);
     match current {
         Some(origin) => open_main(app, &origin, None, !hidden),
         None => open_start(app),
@@ -773,18 +781,26 @@ pub fn watching(app: &AppHandle) -> bool {
     })
 }
 
-/// The window of the app that is on the screen: the main window, or the first-run screen. A dialog of the app goes over
-/// it (src/update.rs).
+/// The window of the app that is on the screen, the main window or the first-run screen: the one with the focus, or
+/// else the first that is shown. A dialog of the app goes over it (src/update.rs).
 pub fn shown_window(app: &AppHandle) -> Option<WebviewWindow> {
-    [main_window(app), app.get_webview_window(START)]
+    let shown: Vec<WebviewWindow> = [main_window(app), app.get_webview_window(START)]
         .into_iter()
         .flatten()
-        .find(|window| window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false))
+        .filter(|window| window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false))
+        .collect();
+    let focused = shown.iter().position(|window| window.is_focused().unwrap_or(false)).unwrap_or(0);
+    shown.into_iter().nth(focused)
 }
 
-/// Whether the person sits in front of the app, at the main window or the first-run screen.
+/// Whether the person sits in front of the app: the main window or the first-run screen has the focus.
 pub fn attended(app: &AppHandle) -> bool {
     shown_window(app).is_some_and(|window| window.is_focused().unwrap_or(false))
+}
+
+/// What became of an update the run before started to install (setup).
+pub fn restarted(app: &AppHandle) -> Option<update::Restarted> {
+    lock(app).restarted.clone()
 }
 
 /// A click on a notification opens its message in the main window. The one about an update that is ready only brings
@@ -859,8 +875,8 @@ pub fn note_told_of_update(app: &AppHandle, version: &str) {
     }
 }
 
-/// Notes the version an update is restarting the app into, for the start that follows (setup); None takes the note
-/// back after an installation that failed.
+/// Notes the version an update is about to install, for the start that follows (setup); None takes the note back
+/// after an installation that failed while the app stayed whole.
 pub fn restarts_into(app: &AppHandle, version: Option<&str>) {
     let mut shell = lock(app);
     shell.settings.restarts_into = version.map(str::to_owned);
@@ -1028,6 +1044,7 @@ mod tests {
             deferred: None,
             offered: None,
             windows: 0,
+            restarted: None,
         }
     }
 
