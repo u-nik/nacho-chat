@@ -469,6 +469,10 @@ test("an import from Slack says how much came, who cancelled it and why it faile
     said("import.finished", { actor: null, data }),
     "The import from Slack is finished: 2 channels with 1,204 messages",
   );
+  assert.equal(
+    said("import.finished", { actor: null, data: { ...data, keptForever: true } }),
+    "The import from Slack is finished: 2 channels with 1,204 messages, kept forever until an owner sets another period",
+  );
   assert.equal(said("import.cancelled", { data }), "Ada cancelled the import from Slack");
   assert.equal(
     said("import.failed", { actor: null, data: { ...data, reason: "expired" } }),

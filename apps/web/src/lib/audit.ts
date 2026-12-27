@@ -123,6 +123,8 @@ export interface AuditParts {
   // How much an import from Slack chose or brought: channels, and messages with their replies.
   channels: number;
   messages: number;
+  // The channels it brought got “keep forever” as a retention of their own (3.34).
+  keptForever: boolean;
   signature: string;
   // The name of a file that was removed from a message.
   fileName: string;
@@ -261,6 +263,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     count: numberOf(data, "count"),
     channels: numberOf(data, "channels"),
     messages: numberOf(data, "messages"),
+    keptForever: data.keptForever === true,
     signature: text(data, "signature"),
     fileName: text(data, "name"),
     bot: bot.id === "" ? "" : memberName(bot.object, bot.id, words),

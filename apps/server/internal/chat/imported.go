@@ -403,37 +403,38 @@ type PublishedChannel struct {
 //
 // Their messages carry the times of long ago. If the space deletes what is older than a period, now or from a day on,
 // that would take most of what was just imported within the hour, without the seven days every shorter period waits. So
-// the channels get one of their own, "keep forever", until an owner sets another (docs/specification.md 3.34, 3.35).
-func PublishImported(ctx context.Context, scope *tenant.Scope, channels []PublishedChannel, owner *uuid.UUID) ([]string, error) {
+// the channels get one of their own, "keep forever", until an owner sets another (docs/specification.md 3.34, 3.35); keep
+// says whether they did.
+func PublishImported(ctx context.Context, scope *tenant.Scope, channels []PublishedChannel, owner *uuid.UUID) (names []string, keep bool, err error) {
 	spaceID := scope.Space.ID
 	ids, wanted := make([]uuid.UUID, len(channels)), make([]string, len(channels))
 	for i, channel := range channels {
 		ids[i], wanted[i] = channel.ID, channel.Name
 	}
 	if _, err := scope.Queries.LockImportingConversations(ctx, dbgen.LockImportingConversationsParams{SpaceID: spaceID, Ids: ids}); err != nil {
-		return nil, fmt.Errorf("lock channels of import: %w", err)
+		return nil, false, fmt.Errorf("lock channels of import: %w", err)
 	}
-	names, err := FreeChannelNames(ctx, scope, wanted)
+	names, err = FreeChannelNames(ctx, scope, wanted)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	keep := retention.ChannelsOf(scope.Space).Days != nil
+	keep = retention.ChannelsOf(scope.Space).Days != nil
 	for i, channel := range channels {
 		conversation, err := scope.Queries.PublishConversation(ctx, dbgen.PublishConversationParams{
 			SpaceID: spaceID, ID: channel.ID, Name: names[i], Archived: channel.Archived, KeepForever: keep,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("publish channel: %w", err)
+			return nil, false, fmt.Errorf("publish channel: %w", err)
 		}
 		if owner == nil {
 			continue
 		}
 		if _, err := addMember(ctx, scope.Queries, &conversation, *owner); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	everyonesConversationsChanged(scope.Outbox, spaceID)
-	return names, nil
+	return names, keep, nil
 }
 
 // DiscardImported removes the channels a cancelled import has written: as deleted ones, in jobs of their own.

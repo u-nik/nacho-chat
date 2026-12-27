@@ -1200,6 +1200,16 @@ func TestASpaceThatDeletesOldMessagesKeepsWhatAnImportBrings(t *testing.T) {
 		}
 		same(t, "period "+name, bodies(channel), everything)
 	}
+	// The audit log and the email say it, also where the preview could not.
+	for what, query := range map[string]string{
+		"audit log": "select string_agg(coalesce(data->>'keptForever', '-'), ' ' order by id) from audit_events where action = 'import.finished'",
+		"emails":    "select string_agg(coalesce(args->>'keptForever', '-'), ' ' order by id) from river.river_job where kind = 'import_report'",
+	} {
+		var said string
+		if err := w.Owner(t).QueryRow(t.Context(), query).Scan(&said); err != nil || said != "- true true true" {
+			t.Errorf("%s: kept forever = %q, %v", what, said, err)
+		}
+	}
 	var delay float64
 	if err := w.Owner(t).QueryRow(t.Context(), "select nacho_retention_delay()").Scan(&delay); err != nil || delay != 0 {
 		t.Errorf("retention is %f seconds behind, %v", delay, err)

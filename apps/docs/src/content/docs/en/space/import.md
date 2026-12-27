@@ -33,7 +33,7 @@ Imported channels are new and public, with you as their only member. Everybody e
 
 A channel that is archived in Slack is archived here too. Nobody can join it until you restore it.
 
-If your space deletes the messages of its channels after a [period](./retention.md), imported channels are left out of it, or most of their history would be gone within an hour. Each of them keeps its messages forever until an owner sets [a period of its own](./retention.md#a-channel-with-a-period-of-its-own) or has it follow the space.
+If your space deletes the messages of its channels after a [period](./retention.md), imported channels are left out of it, or most of their history would be gone within an hour. Each of them keeps its messages forever until an owner sets [a period of its own](./retention.md#a-channel-with-a-period-of-its-own) or has it follow the space. The email at the end and the [audit log](./audit-log.md) say so.
 
 ## Whose messages they are
 

@@ -2831,8 +2831,8 @@ export const de = {
       },
       "import.started": ({ actor, channels: count }) =>
         `${actor} hat den Import von ${channels(count)} aus Slack begonnen`,
-      "import.finished": ({ channels: count, messages }) =>
-        `Der Import aus Slack ist fertig: ${channels(count)} mit ${manyMessages(messages)}`,
+      "import.finished": ({ channels: count, messages, keptForever }) =>
+        `Der Import aus Slack ist fertig: ${channels(count)} mit ${manyMessages(messages)}${keptForever ? ", unbegrenzt aufbewahrt, bis ein Owner eine andere Frist setzt" : ""}`,
       "import.cancelled": ({ actor }) => `${actor} hat den Import aus Slack abgebrochen`,
       "import.failed": ({ reason }): string =>
         reason === "expired"

@@ -490,9 +490,11 @@ func (w *StepWorker) finish(ctx context.Context, args StepArgs, at position, cur
 			published[i] = chat.PublishedChannel{ID: *channel.ConversationID, Name: channel.Name, Archived: channel.Archived}
 			named.Positions = append(named.Positions, channel.Position)
 		}
-		if named.Names, err = chat.PublishImported(ctx, scope, published, owner); err != nil {
+		names, keep, err := chat.PublishImported(ctx, scope, published, owner)
+		if err != nil {
 			return err
 		}
+		named.Names = names
 		if err := scope.Queries.NameImportChannels(ctx, named); err != nil {
 			return fmt.Errorf("name channels of import: %w", err)
 		}
@@ -513,7 +515,7 @@ func (w *StepWorker) finish(ctx context.Context, args StepArgs, at position, cur
 		if err != nil {
 			return err
 		}
-		if err := w.queueReport(ctx, scope, args.ImportID); err != nil {
+		if err := w.queueReport(ctx, scope, ReportArgs{ImportID: args.ImportID, KeptForever: keep}); err != nil {
 			return err
 		}
 		shown, err := w.show(ctx, scope, done)
@@ -521,12 +523,15 @@ func (w *StepWorker) finish(ctx context.Context, args StepArgs, at position, cur
 			return err
 		}
 		contents := shown[0].Contents
+		data := map[string]any{
+			"import": args.ImportID, "channels": contents.Channels, "messages": contents.Messages,
+			"members": contents.Members, "standIns": contents.StandIns,
+		}
+		if keep {
+			data["keptForever"] = true
+		}
 		return audit.Record(ctx, scope.Queries, args.SpaceID, audit.Event{
-			Action: audit.ImportFinished, TargetType: audit.TargetSpace, Target: args.SpaceID,
-			Data: map[string]any{
-				"import": args.ImportID, "channels": contents.Channels, "messages": contents.Messages,
-				"members": contents.Members, "standIns": contents.StandIns,
-			},
+			Action: audit.ImportFinished, TargetType: audit.TargetSpace, Target: args.SpaceID, Data: data,
 		})
 	})
 }

@@ -22,12 +22,16 @@ import (
 type ReportArgs struct {
 	SpaceID  uuid.UUID `json:"spaceId"`
 	ImportID uuid.UUID `json:"importId"`
+	// The channels got "keep forever" as a period of their own, because the space deletes old messages. An owner may have
+	// set that while the import ran, so that its preview did not say so (chat.PublishImported).
+	KeptForever bool `json:"keptForever,omitempty"`
 }
 
 func (ReportArgs) Kind() string { return "import_report" }
 
-func (s *Service) queueReport(ctx context.Context, scope *tenant.Scope, importID uuid.UUID) error {
-	if _, err := s.jobs.InsertTx(ctx, scope.Tx, ReportArgs{SpaceID: scope.Space.ID, ImportID: importID}, nil); err != nil {
+func (s *Service) queueReport(ctx context.Context, scope *tenant.Scope, args ReportArgs) error {
+	args.SpaceID = scope.Space.ID
+	if _, err := s.jobs.InsertTx(ctx, scope.Tx, args, nil); err != nil {
 		return fmt.Errorf("queue report of import: %w", err)
 	}
 	return nil
@@ -89,7 +93,7 @@ func (w *ReportWorker) write(ctx context.Context, args ReportArgs) (*mail.Messag
 		if err != nil {
 			return err
 		}
-		written := reportMail(locale.Resolve(recipient.Locale, found.Language), recipient.Email, scope.Space.Name, w.public.Imports(scope.Space.Slug), shown[0])
+		written := reportMail(locale.Resolve(recipient.Locale, found.Language), recipient.Email, scope.Space.Name, w.public.Imports(scope.Space.Slug), shown[0], args.KeptForever)
 		message = &written
 		return nil
 	})
@@ -132,18 +136,22 @@ func lines(language string, of ...line) []string {
 	return said
 }
 
-func reportMail(language, to, space, link string, of openapi.SpaceImport) mail.Message {
+func reportMail(language, to, space, link string, of openapi.SpaceImport, keptForever bool) mail.Message {
 	german := language == locale.German
 	if of.Status != openapi.SpaceImportDone {
 		return failedMail(language, to, space, link)
 	}
 	contents := of.Contents
 	if german {
+		paragraphs := []string{fmt.Sprintf("die Channels aus Slack sind jetzt im Space „%s“: für alle Mitglieder zu finden, mit dir als erstem Mitglied. Niemand wurde benachrichtigt.", space)}
+		if keptForever {
+			paragraphs = append(paragraphs, "Der Space hat eine Frist, nach der er Nachrichten in Channels löscht. Für die importierten Channels gilt sie nicht: Jeder bewahrt seine Nachrichten unbegrenzt auf, bis ein Owner in den Einstellungen des Channels unter „Aufbewahrung“ eine andere Frist setzt.")
+		}
 		return mail.Letter{
 			Language:   locale.German,
 			Subject:    fmt.Sprintf("Der Import in den Space „%s“ ist fertig", space),
 			Greeting:   "Hallo,",
-			Paragraphs: []string{fmt.Sprintf("die Channels aus Slack sind jetzt im Space „%s“: für alle Mitglieder zu finden, mit dir als erstem Mitglied. Niemand wurde benachrichtigt.", space)},
+			Paragraphs: paragraphs,
 			List: lines(language,
 				line{int64(contents.Channels), "Importiert: 1 Channel", "Importiert: %s Channels"},
 				line{contents.Messages, "Importiert: 1 Nachricht", "Importiert: %s Nachrichten"},
@@ -159,11 +167,15 @@ func reportMail(language, to, space, link string, of openapi.SpaceImport) mail.M
 			Notes:  []string{"Du bekommst diese Nachricht, weil du den Import gestartet hast."},
 		}.Message(to)
 	}
+	paragraphs := []string{fmt.Sprintf("the channels from Slack are now in the space “%s”: every member can find them, and you are their first member. Nobody was notified.", space)}
+	if keptForever {
+		paragraphs = append(paragraphs, "The space has a period after which it deletes messages in channels. It does not apply to the imported channels: each of them keeps its messages forever, until an owner sets another period in the settings of the channel, under “Retention”.")
+	}
 	return mail.Letter{
 		Language:   locale.English,
 		Subject:    fmt.Sprintf("The import into the space “%s” is finished", space),
 		Greeting:   "Hello,",
-		Paragraphs: []string{fmt.Sprintf("the channels from Slack are now in the space “%s”: every member can find them, and you are their first member. Nobody was notified.", space)},
+		Paragraphs: paragraphs,
 		List: lines(language,
 			line{int64(contents.Channels), "Imported: 1 channel", "Imported: %s channels"},
 			line{contents.Messages, "Imported: 1 message", "Imported: %s messages"},

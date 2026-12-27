@@ -6592,7 +6592,8 @@ export interface components {
              *     - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
              *     - `import.started`, `import.finished`, `import.cancelled`, `import.failed`: the target is the Space;
              *       `import`, the ID of the import (`getSpaceImport`). `import.started`: `channels`, how many;
-             *       `import.finished`: `channels`, `messages`, `members` and `standIns`, how many of each, and nobody acted;
+             *       `import.finished`: `channels`, `messages`, `members` and `standIns`, how many of each, `keptForever`
+             *       (`true`) if its channels got "keep forever" as a retention of their own, and nobody acted;
              *       `import.failed`: `reason` (`SpaceImportFailure`). What ends before its channels were chosen leaves no
              *       entry.
              */

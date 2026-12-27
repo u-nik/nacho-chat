@@ -113,7 +113,7 @@ func (s *Service) stop(ctx context.Context, scope *tenant.Scope, current dbgen.S
 		}
 		if failure != "" {
 			// Whoever started it was told that they may leave.
-			if err := s.queueReport(ctx, scope, current.ID); err != nil {
+			if err := s.queueReport(ctx, scope, ReportArgs{ImportID: current.ID}); err != nil {
 				return current, err
 			}
 		}
@@ -430,7 +430,7 @@ func (w *StepWorker) removeSome(ctx context.Context, args StepArgs) (left leftov
 		if _, err = w.enter(ctx, scope, args.ImportID, statusFailed, ""); err != nil {
 			return err
 		}
-		return w.queueReport(ctx, scope, args.ImportID)
+		return w.queueReport(ctx, scope, ReportArgs{ImportID: args.ImportID})
 	})
 	return left, err
 }

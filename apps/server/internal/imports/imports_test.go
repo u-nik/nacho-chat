@@ -6,13 +6,27 @@ import (
 	"errors"
 	"io"
 	"math/rand/v2"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/slack"
 )
+
+func TestTheReportSaysWhenChannelsKeepTheirMessages(t *testing.T) {
+	for language, words := range map[string]string{locale.English: "keeps its messages forever", locale.German: "bewahrt seine Nachrichten unbegrenzt auf"} {
+		for _, kept := range []bool{false, true} {
+			letter := reportMail(language, "anna@example.com", "Bakery", "https://chat.example/s/bakery/imports", openapi.SpaceImport{Status: openapi.SpaceImportDone}, kept)
+			if strings.Contains(letter.Body, words) != kept {
+				t.Errorf("%s, kept %t: %s", language, kept, letter.Body)
+			}
+		}
+	}
+}
 
 func TestTheIDOfAMessageCarriesItsTime(t *testing.T) {
 	one, other := uuid.MustParse("01900000-0000-7000-8000-000000000001"), uuid.MustParse("01900000-0000-7000-8000-000000000002")
