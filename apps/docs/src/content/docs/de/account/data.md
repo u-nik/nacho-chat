@@ -27,7 +27,7 @@ Bist du der einzige Owner eines Space, nennt Nacho ihn vorher. Mach dort jemand 
 
 ## Was bleibt
 
-Deine Nachrichten und Dateien bleiben in den Spaces, damit Unterhaltungen lesbar bleiben. Statt deines Namens steht dort **Gelöschter Nutzer**. Willst du einzelne Nachrichten entfernen, lösche sie, bevor du deinen Account löschst. Ein privater Channel, in dem ohne dich niemand mehr ist, wird mit allem darin gelöscht, ebenso in jedem Space dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
+Deine Nachrichten und Dateien bleiben in den Spaces, damit Unterhaltungen lesbar bleiben; hat ein Space eine [Frist für seine Nachrichten](../space/retention.md), bis diese vorbei ist. Statt deines Namens steht dort **Gelöschter Nutzer**. Willst du einzelne Nachrichten entfernen, lösche sie, bevor du deinen Account löschst. Ein privater Channel, in dem ohne dich niemand mehr ist, wird mit allem darin gelöscht, ebenso in jedem Space dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
 
 Mit derselben Adresse kannst du dich später neu registrieren, als neuer Account ohne Spaces.
 

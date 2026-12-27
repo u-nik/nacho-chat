@@ -112,3 +112,10 @@ test("a step branch: its branches, the name of a branch and the comparisons of a
   assert.equal(steps.maxItems, LIMITS.stepsPerWorkflow);
   assert.equal(otherwise.maxItems, LIMITS.stepsPerWorkflow);
 });
+
+test("a period of retention has the same limits for a Space and for a channel", () => {
+  const { channels, directMessages } = schemas.SpaceRetentionUpdate.properties;
+  for (const days of [channels, directMessages, schemas.ConversationRetentionUpdate.properties.days]) {
+    assert.deepEqual([days.minimum, days.maximum], [1, LIMITS.retentionMaxDays]);
+  }
+});

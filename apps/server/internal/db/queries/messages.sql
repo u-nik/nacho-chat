@@ -1,5 +1,5 @@
 -- name: NextMessageSeq :one
--- Assigns the next sequence number; the row of the conversation is locked meanwhile, the sequence stays gapless.
+-- Assigns the next sequence number; the row of the conversation is locked meanwhile, no number is left out.
 update conversations
 set last_seq = last_seq + 1
 where space_id = @space_id
@@ -408,13 +408,14 @@ returning member_id;
 
 -- name: PassOwnReply :exec
 -- What an application sends for a member does not say that the member has read what came before (specification 3.30):
--- their read state in the thread moves past the reply only where nothing before it was unread.
+-- their read state in the thread moves past the reply only where nothing before it was unread. The replies up to
+-- expired_reply_seq are gone (3.35).
 update thread_subscriptions
 set last_read_seq = @seq
 where space_id = @space_id
   and root_id = @root_id
   and member_id = @member_id
-  and last_read_seq + 1 = @seq;
+  and greatest(last_read_seq, @expired_reply_seq::bigint) + 1 = @seq;
 
 -- name: UnfollowThread :execrows
 delete from thread_subscriptions
@@ -438,7 +439,8 @@ where space_id = @space_id
 
 -- name: ListUnreadThreadPositions :many
 -- The threads the member follows and has not read to the end, and how far they reach: those of the Space, or with
--- conversation_ids those in these conversations. Only from conversations they still belong to.
+-- conversation_ids those in these conversations. Only from conversations they still belong to. Everybody is past the
+-- replies up to expired_reply_seq.
 select ts.root_id, r.last_reply_seq
 from thread_subscriptions ts
 join messages r on r.space_id = ts.space_id and r.id = ts.root_id
@@ -447,7 +449,7 @@ join conversation_members cm
 join conversations c on c.space_id = ts.space_id and c.id = ts.conversation_id and c.deleted_at is null
 where ts.space_id = @space_id
   and ts.member_id = @member_id
-  and r.last_reply_seq > ts.last_read_seq
+  and r.last_reply_seq > greatest(ts.last_read_seq, r.expired_reply_seq)
   and (@everything::boolean or ts.conversation_id = any (@conversation_ids::uuid[]))
 order by ts.root_id;
 
@@ -572,8 +574,8 @@ order by id
 for update;
 
 -- name: PurgeMessages :execrows
--- With each message goes what hangs on it. The policy allows it only in a deleted channel or a Space whose removal has
--- begun.
+-- With each message goes what hangs on it. The policy allows it only in a deleted channel, in a Space whose removal has
+-- begun, and for what retention removes (3.35).
 delete from messages
 where space_id = @space_id
   and id = any (@ids::uuid[]);

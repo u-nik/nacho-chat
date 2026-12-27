@@ -8,6 +8,7 @@ import {
   findMessage,
   HISTORY_WINDOW,
   type History,
+  type HistoryPage,
   type HistoryParam,
   historyEntry,
   openingSeq,
@@ -20,12 +21,17 @@ import { ownMemberIdIn } from "./spaces";
 
 const MESSAGES_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages" satisfies keyof paths;
 
+// A page as the server returned it, with whether it is the first one.
+export function pageOf(list: MessageList, param: HistoryParam): HistoryPage {
+  return param.after === undefined && list.items.length < HISTORY_PAGE_SIZE ? { ...list, start: true } : list;
+}
+
 export async function fetchHistoryPage(
   spaceId: string,
   conversationId: string,
   param: HistoryParam,
   signal?: AbortSignal,
-): Promise<MessageList> {
+): Promise<HistoryPage> {
   const { data } = await api.GET(MESSAGES_PATH, {
     params: { path: { spaceId, conversationId }, query: { ...param, limit: HISTORY_PAGE_SIZE } },
     ...(signal === undefined ? {} : { signal }),
@@ -33,13 +39,13 @@ export async function fetchHistoryPage(
   if (data === undefined) {
     throw clientError("unknown", "Response without body");
   }
-  return data;
+  return pageOf(data, param);
 }
 
 // What a page of a slice (the history or a thread's replies) contains no longer waits for its confirmation in the
 // slice's outbox. Even a message whose sending counts as failed here may have arrived; its entry then disappears
 // instead of reappearing as soon as the slice no longer shows the message.
-export function settleStored(queryClient: QueryClient, outboxKey: QueryKey, spaceId: string, page: MessageList): void {
+export function settleStored(queryClient: QueryClient, outboxKey: QueryKey, spaceId: string, page: HistoryPage): void {
   const outbox = queryClient.getQueryData<OutgoingMessage[]>(outboxKey);
   const ownMemberId = ownMemberIdIn(queryClient, spaceId);
   if (outbox === undefined || outbox.length === 0 || ownMemberId === null) {
@@ -113,7 +119,7 @@ export async function showSliceAt(
   sliceKey: QueryKey,
   targetSeq: number,
   param: HistoryParam,
-  fetchPage: (param: HistoryParam) => Promise<MessageList>,
+  fetchPage: (param: HistoryParam) => Promise<HistoryPage>,
 ): Promise<void> {
   if (coversSeq(queryClient.getQueryData<History>(sliceKey), targetSeq)) {
     return;
@@ -193,7 +199,7 @@ export function historyOpensAt(
   if (messageId !== null) {
     return findMessage(history, messageId) !== null;
   }
-  return coversSeq(history, openingSeq(conversation));
+  return coversSeq(history, openingSeq(conversation), conversation.expiredSeq ?? 0);
 }
 
 // Fetches the slice at which the history opens. A linked message that no longer exists opens it as if there were no

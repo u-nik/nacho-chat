@@ -412,8 +412,8 @@ export function withAllRead(list: ConversationList, conversationIds: readonly st
 }
 
 // The list with what `withAllRead` read taken back, because the server refused it: `before` and `read` are the lists
-// before and after. A conversation whose read state something else has set since keeps it, and what has arrived since
-// stays unread.
+// before and after. A conversation whose read state something else has set since keeps it, what has arrived since stays
+// unread, and what retention has removed since stays behind everybody.
 export function withReadTakenBack(
   list: ConversationList,
   before: ConversationList,
@@ -428,7 +428,7 @@ export function withReadTakenBack(
         return entry;
       }
       const mentions = was.membership.mentionCount + (entry.membership?.mentionCount ?? 0);
-      return positioned(entry, entry.lastSeq, was.membership.lastReadSeq, mentions);
+      return positioned(entry, entry.lastSeq, Math.max(was.membership.lastReadSeq, entry.expiredSeq ?? 0), mentions);
     }),
   };
 }
@@ -461,6 +461,21 @@ export function pinned(conversation: Conversation, count: number): Conversation 
     return conversation;
   }
   return { ...conversation, membership: { ...conversation.membership, pinCount: count } };
+}
+
+// The conversation after retention has removed its messages up to `seq` (specification 3.35): everybody is past them.
+export function expired(conversation: Conversation, seq: number): Conversation {
+  const expiredSeq = Math.max(conversation.expiredSeq ?? 0, seq);
+  const read = Math.max(conversation.membership?.lastReadSeq ?? 0, expiredSeq);
+  return positioned({ ...conversation, expiredSeq }, Math.max(conversation.lastSeq, seq), read);
+}
+
+export function withExpiry(
+  list: ConversationList | undefined,
+  conversationId: string,
+  seq: number,
+): ConversationList | undefined {
+  return changed(list, conversationId, (conversation) => expired(conversation, seq));
 }
 
 export function levelled(conversation: Conversation, level: NotificationLevel): Conversation {

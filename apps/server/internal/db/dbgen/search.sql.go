@@ -144,7 +144,7 @@ func (q *Queries) ListMessagesToIndex(ctx context.Context, arg ListMessagesToInd
 }
 
 const listSearchHits = `-- name: ListSearchHits :many
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq,
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq,
        ts_headline(nacho_search_config($1),
                    regexp_replace(m.body || coalesce(E'\n' || w.body, ''), '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config($1), $2),
@@ -228,6 +228,8 @@ func (q *Queries) ListSearchHits(ctx context.Context, arg ListSearchHitsParams) 
 			&i.Message.PeerMessageID,
 			&i.Message.Via,
 			&i.Message.ConversationSeq,
+			&i.Message.ExpiredAt,
+			&i.Message.ExpiredReplySeq,
 			&i.Marked,
 		); err != nil {
 			return nil, err
@@ -241,7 +243,7 @@ func (q *Queries) ListSearchHits(ctx context.Context, arg ListSearchHitsParams) 
 }
 
 const lockMessagesToIndex = `-- name: LockMessagesToIndex :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
 from messages
 where space_id = $1
   and id = any ($2::uuid[])
@@ -292,6 +294,8 @@ func (q *Queries) LockMessagesToIndex(ctx context.Context, arg LockMessagesToInd
 			&i.PeerMessageID,
 			&i.Via,
 			&i.ConversationSeq,
+			&i.ExpiredAt,
+			&i.ExpiredReplySeq,
 		); err != nil {
 			return nil, err
 		}

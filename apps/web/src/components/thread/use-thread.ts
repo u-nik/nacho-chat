@@ -1,7 +1,15 @@
 import { useQuery, useQueryClient, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { $api } from "@/lib/api/client";
-import { type History, type HistoryRow, historyMessages, historyRows, latestPage } from "@/lib/messages";
+import {
+  type History,
+  type HistoryRow,
+  hasOlder,
+  historyMessages,
+  historyRows,
+  latestPage,
+  reachesEnd,
+} from "@/lib/messages";
 import { isSending, pendingOutgoing } from "@/lib/outbox";
 import { trimUnlessShown } from "@/lib/queries/changes";
 import { reportMutationError } from "@/lib/queries/client";
@@ -63,20 +71,15 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   const { data: thread } = useSuspenseQuery(threadQueries.detail(spaceId, conversationId, rootId));
   const query = useSuspenseInfiniteQuery(threadQueries.replies(spaceId, conversationId, rootId));
   const { data: outbox } = useQuery(threadQueries.outbox(spaceId, conversationId, rootId));
-  const { pages } = query.data;
   // Counts only on opening: the "New" divider does not move with the read state.
   const [unreadAfterSeq] = useState(() => (thread.following && thread.unreadCount > 0 ? thread.lastReadSeq : null));
   // The jump to the end: how many fetches are running for it and how many have arrived.
   const [jump, setJump] = useState({ running: 0, landed: 0 });
 
   const replies = useMemo(() => historyMessages(query.data), [query.data]);
-  const firstSeq = replies[0]?.seq ?? 0;
   const lastSeq = replies.at(-1)?.seq ?? 0;
   const lastReplySeq = thread.root.thread?.lastReplySeq ?? 0;
-  // An empty page at the edge is the server's statement that nothing more comes there; it takes precedence over what
-  // the root message thinks.
-  const hasOlder = firstSeq > 1 && !(pages.length > 1 && pages[0]?.items.length === 0);
-  const atEnd = lastSeq >= lastReplySeq || (pages.length > 1 && pages.at(-1)?.items.length === 0);
+  const atEnd = reachesEnd(query.data, lastReplySeq);
 
   // Also in a slice that stops before the end of the thread: whoever sends from there is taken to the end, but if
   // that fails, the reply stays in reach where they are, on its way or failed with its retry.
@@ -130,7 +133,7 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
     noticeSeq: thread.noticeSeq,
     replies,
     rows,
-    hasOlder,
+    hasOlder: hasOlder(query.data),
     atEnd,
     lastSeq,
     lastQueuedAt: outbox.at(-1)?.createdAt ?? null,

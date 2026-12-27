@@ -92,7 +92,7 @@ func TestOwnersListThePrivateChannelsTheyDoNotBelongTo(t *testing.T) {
 	if err := json.Unmarshal(raw.body, &page); err != nil || len(page.Items) != 2 {
 		t.Fatalf("list: %q (%v)", raw.body, err)
 	}
-	want := []string{"activeMemberCount", "createdAt", "id", "lastMessageAt", "memberCount", "name"}
+	want := []string{"activeMemberCount", "createdAt", "etag", "id", "lastMessageAt", "memberCount", "name", "retention"}
 	for _, item := range page.Items {
 		if got := slices.Sorted(maps.Keys(item)); !slices.Equal(got, want) {
 			t.Errorf("a private channel carries the keys %v, want %v", got, want)
