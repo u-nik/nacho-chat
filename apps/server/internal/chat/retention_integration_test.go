@@ -674,8 +674,8 @@ func TestMarkingAllAsReadGoesByWhatIsLeft(t *testing.T) {
 }
 
 // The link of a message that is gone is no longer one of the messages that passed it on (3.12, 3.32): the search does not
-// find them by it, whether the original is gone or stands as the placeholder of a thread, and not only once the job that
-// clears the copies has come by. The links they have themselves stay.
+// find them by it, whether the original is gone or stands as the placeholder of a thread. Until the job that clears the
+// copies has come by, the filter finds none of them (5.11), and after it those that have a link themselves.
 func TestTheLinkOfAnExpiredMessageGoesFromItsCopies(t *testing.T) {
 	t.Parallel()
 	d := apptest.NewDomain(t)
@@ -712,17 +712,19 @@ func TestTheLinkOfAnExpiredMessageGoesFromItsCopies(t *testing.T) {
 	if n := indexed(); n != 3 {
 		t.Fatalf("the index knows %d links before the job, want 3: the test shows nothing otherwise", n)
 	}
-	for _, when := range []string{"before the job", "after the job"} {
-		finds(when, "harvest", false)
-		finds(when, "harvest", true)
-		finds(when, "remember", true, own)
-		finds(when, "remember", false, own, ofStands, ofGone)
-		for _, job := range clearings(t, d) {
-			if err := chat.NewForwardsClearWorker(d.Chat).Work(t.Context(), &river.Job[chat.ForwardsClearArgs]{JobRow: &rivertype.JobRow{}, Args: job}); err != nil {
-				t.Fatal(err)
-			}
+	finds("before the job", "harvest", false)
+	finds("before the job", "harvest", true)
+	finds("before the job", "remember", true)
+	finds("before the job", "remember", false, own, ofStands, ofGone)
+	for _, job := range clearings(t, d) {
+		if err := chat.NewForwardsClearWorker(d.Chat).Work(t.Context(), &river.Job[chat.ForwardsClearArgs]{JobRow: &rivertype.JobRow{}, Args: job}); err != nil {
+			t.Fatal(err)
 		}
 	}
+	finds("after the job", "harvest", false)
+	finds("after the job", "harvest", true)
+	finds("after the job", "remember", true, own)
+	finds("after the job", "remember", false, own, ofStands, ofGone)
 	if n := indexed(); n != 1 {
 		t.Errorf("the index knows %d links after the job, want the one of the comment", n)
 	}

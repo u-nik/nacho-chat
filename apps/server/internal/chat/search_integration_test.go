@@ -106,11 +106,13 @@ func (n planNode) each(visit func(planNode)) {
 }
 
 // explained is what a search did: how often it read the index of the words, how many rows of the search index it
-// looked at, whether it went on without candidates, and the plans to show when a test fails.
+// looked at, whether it went on without candidates, whether it read messages by the index retention has for what is due
+// in a conversation, and the plans to show when a test fails.
 type explained struct {
 	byWords int
 	read    int
 	wentOn  bool
+	bySaid  bool
 	plans   []string
 }
 
@@ -132,6 +134,7 @@ func (e *explained) note(t *testing.T, notice *pgconn.Notice) {
 		if node.Index == "message_search_idx" {
 			e.byWords++
 		}
+		e.bySaid = e.bySaid || node.Index == "messages_said_idx"
 		if node.Table == "message_search" {
 			e.read += int((node.Rows + node.RemovedFilter + node.RemovedCheck) * node.Loops)
 		}
@@ -214,6 +217,10 @@ func TestTheSearchUsesTheIndexOfTheWordsAsTheApplication(t *testing.T) {
 			if (seen.byWords > 0) != tc.byWords || seen.read > tc.most {
 				t.Fatalf("round %d, %q: read the index of the words %d times and looked at %d messages, want at most %d\n%s",
 					round, tc.words, seen.byWords, seen.read, tc.most, strings.Join(seen.plans, "\n"))
+			}
+			// It holds the ID last: for each candidate, PostgreSQL would read all of its conversation there.
+			if seen.bySaid {
+				t.Fatalf("round %d, %q: looked for the candidates in the index of retention\n%s", round, tc.words, strings.Join(seen.plans, "\n"))
 			}
 		}
 	}
