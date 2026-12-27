@@ -3990,9 +3990,9 @@ export interface paths {
          *     paragraph; code, the addresses of links and mentions do not count. It has `keywordMinLength` to `keywordLength`
          *     characters and at most `keywordWords` words, where a word is letters and digits: "e-mail" is two. An entry
          *     that breaks this is `invalid_request` on the field `keywords[n]`, counted from 0: `too_short` (also if its
-         *     words have too few letters and digits), `too_long`, or `invalid` for one without a word or with too many.
-         *     More than `keywordsPerMember` entries are `too_long` on `keywords`. Of entries that match the same, the
-         *     first stays.
+         *     words have too few letters and digits), `too_long` (also if its words are longer in the composed form in
+         *     which they are compared), or `invalid` for one without a word or with too many. More than
+         *     `keywordsPerMember` entries are `too_long` on `keywords`. Of entries that match the same, the first stays.
          *
          *     The change needs the `etag` of the list that was read (`If-Match`): without it `precondition_required`,
          *     with an outdated one `precondition_failed`. The member hears `keywords.changed`.
