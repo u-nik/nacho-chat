@@ -73,6 +73,12 @@
   },
   "overrides": [
     {
+      "includes": ["src/messages/*.json"],
+      "formatter": {
+        "enabled": false
+      }
+    },
+    {
       "includes": ["src/lib/schema.ts"],
       "linter": {
         "rules": {

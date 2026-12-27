@@ -50,7 +50,9 @@ export function useReminderForm(spaceId: string, messageId: string): ReminderFor
       if (saved !== undefined) {
         adoptSaved(queryClient, spaceId, saved);
       }
-      toast.success(texts.reminderSet(formatDue(locale, remindAt ?? "", new Date())), { testId: "toast-reminder-set" });
+      toast.success(texts.reminderSet({ when: formatDue(locale, remindAt ?? "", new Date()) }), {
+        testId: "toast-reminder-set",
+      });
       closeDialog();
     },
     // On a conflict the reloaded state lets the form offer the choice.
