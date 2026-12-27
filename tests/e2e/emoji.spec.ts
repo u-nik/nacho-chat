@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { confirmAlert, openView } from "./support/app.ts";
+import { confirmAlert, openProfile, openView } from "./support/app.ts";
 import {
   call,
   clickOnMessage,
@@ -267,7 +267,24 @@ for (const colorScheme of ["light", "dark"] as const) {
     const playing = bensPage.getByTestId("animated-emoji");
     await bensPage.goto("/account");
     await expect(playing).toBeChecked();
-    await playing.click();
+    // Until the account has answered, the switch says that it waits, and keeps the focus.
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await bensPage.route("**/api/v1/account/client-settings/animated-emoji", async (route) => {
+      if (route.request().method() === "PUT") {
+        await answered;
+      }
+      await route.continue();
+    });
+    await playing.focus();
+    await playing.press("Space");
+    await expect(playing).not.toBeChecked();
+    await expect(playing).toHaveAttribute("aria-disabled", "true");
+    await expect(playing).toBeFocused();
+    answer();
+    await expect(playing).not.toHaveAttribute("aria-disabled");
     await expect(playing).not.toBeChecked();
     await bensPage.goBack();
     await expectConversation(bensPage, main.name);
@@ -359,4 +376,34 @@ test("an animation that does not load leaves the still picture", async ({ page, 
   guard.allowStatus(404, /\/emoji\/[^/]+\/animation$/);
   const party = await addEmoji(page, "party.gif", animatedGif());
   await expectPicture(customEmoji(emojiRow(page, party.name), party.id), "still");
+});
+
+test("a setting that could not be loaded leaves emoji still, and the profile asks for it again", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  await spaceWithTwo(page, newSession);
+  const party = await addEmoji(page, "party.gif", animatedGif());
+  const shown = customEmoji(emojiRow(page, party.name), party.id);
+  await expectPicture(shown, "moving");
+
+  const setting = "**/api/v1/account/client-settings/animated-emoji";
+  guard.allowStatus(503, "/api/v1/account/client-settings/animated-emoji");
+  await page.route(setting, (route) => route.fulfill({ status: 503 }));
+  await page.reload();
+  await expectPicture(shown, "still");
+  await openProfile(page);
+  const playing = page.getByTestId("animated-emoji");
+  await expect(page.getByTestId("animated-emoji-lock")).toHaveAttribute("data-lock", "unknown", { timeout: 15_000 });
+  await expect(playing).toBeDisabled();
+  await page.goBack();
+  await expectPicture(shown, "still");
+
+  await page.unroute(setting);
+  await openProfile(page);
+  await expect(playing).toBeEnabled();
+  await expect(playing).toBeChecked();
+  await page.goBack();
+  await expectPicture(shown, "moving");
 });

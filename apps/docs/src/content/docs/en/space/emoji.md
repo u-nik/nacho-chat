@@ -38,7 +38,7 @@ Click the bin next to the emoji and choose **Remove emoji**. Owners and admins c
 ## Limits
 
 - 500 emoji per space.
-- PNG, JPEG, GIF and WebP, at most 256 KiB.
-- An animated GIF has at most 128 × 128 pixels and 100 frames.
+- PNG, JPEG, GIF and WebP.
+- An animated GIF has at most 256 KiB, 128 × 128 pixels and 100 frames.
 - Guests use the emoji but do not add any.
 - In [shared channels](../channels/shared-channels.md), the other space sees only the name of the emoji.

@@ -16,6 +16,9 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/imagingtest"
 )
 
+// An extension the decoder knows, a chain of blocks from the start.
+const gifComment = 0xfe
+
 const (
 	animationSide   = 128
 	animationFrames = 100
@@ -310,9 +313,25 @@ func TestTheFramesOfAGIFAreCountedWhereTheDecoderFindsThem(t *testing.T) {
 			t.Errorf("%s: %d frames, the decoder finds %d", name, got, want)
 		}
 	}
-	unknown := slices.Concat(data[:screen], []byte{gifExtension, 0x42, 0}, data[screen:])
-	if Animated(unknown) {
-		t.Error("a block the decoder refuses is read over")
+}
+
+// A browser passes over an extension it does not know and shows every frame, the decoder refuses the file: it is refused
+// as an animation and does not become a picture of its first frame.
+func TestAGIFWithABlockTheDecoderDoesNotKnowIsRefusedAsAnAnimation(t *testing.T) {
+	data := imagingtest.Animation(8, 8, frames(3, 8, 8)...)
+	const screen = 13 + 3*4
+	one := imagingtest.Animation(8, 8, frames(1, 8, 8)...)
+	unknown := []byte{gifExtension, 0x42, 2, 1, 2, 0}
+	for name, file := range map[string][]byte{
+		"before the first frame": slices.Concat(data[:screen], unknown, data[screen:]),
+		"between two frames":     slices.Concat(one[:len(one)-1], unknown, data[screen:]),
+	} {
+		if !Animated(file) {
+			t.Errorf("%s: it counts as a still picture", name)
+		}
+		if _, err := makeAnimation(file); !errors.Is(err, ErrNotAnImage) {
+			t.Errorf("%s: %v, want ErrNotAnImage", name, err)
+		}
 	}
 }
 

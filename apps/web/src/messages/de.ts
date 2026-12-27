@@ -4788,7 +4788,7 @@ export const de = {
       animatedEmoji: {
         label: "Animierte Emoji abspielen",
         hint: "Animierte Emoji deiner Spaces bewegen sich, auf allen deinen Geräten. Wünscht ein Gerät weniger Bewegung, stehen sie dort in jedem Fall still.",
-        unknown: "Diese Einstellung lässt sich gerade nicht lesen. Bis dahin stehen Emoji still.",
+        unknown: "Diese Einstellung konnte nicht geladen werden. Emoji stehen still.",
         failed: "Ob animierte Emoji abgespielt werden, wurde nicht gespeichert.",
       },
     },

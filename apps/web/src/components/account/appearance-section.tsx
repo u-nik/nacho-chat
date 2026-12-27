@@ -1,10 +1,11 @@
 import { Check, Monitor, Moon, Sun } from "lucide-react";
-import { useAnimatedEmojiSetting } from "@/components/emoji/animated-emoji-setting";
 import { SettingSwitch } from "@/components/form/setting-switch";
 import { Section } from "@/components/layout/section";
 import { Button } from "@/components/ui/button";
+import { ANIMATED_EMOJI_SETTING, playsAnimatedEmoji } from "@/lib/custom-emoji";
 import { useMessages } from "@/messages";
 import type { ColorScheme } from "@/types";
+import { useClientSetting } from "./use-client-setting";
 import { useColorScheme } from "./use-color-scheme";
 
 const SCHEMES = [
@@ -18,7 +19,9 @@ const SCHEMES = [
 export function AppearanceSection() {
   const texts = useMessages().profile.appearance;
   const { scheme, choose, pending } = useColorScheme();
-  const emoji = useAnimatedEmojiSetting();
+  // Opening the profile asks again after a failure, because the section reads the setting itself.
+  const animated = useClientSetting(ANIMATED_EMOJI_SETTING, texts.animatedEmoji.failed);
+  const unknown = animated.state === "unknown";
   return (
     <Section title={texts.title} description={texts.text} testId="profile-appearance">
       <fieldset aria-busy={pending} className="flex flex-wrap gap-2">
@@ -43,10 +46,11 @@ export function AppearanceSection() {
         <SettingSwitch
           label={texts.animatedEmoji.label}
           hint={texts.animatedEmoji.hint}
-          lock={emoji.unknown ? texts.animatedEmoji.unknown : null}
-          lockCode={emoji.unknown ? "unknown" : null}
-          checked={emoji.on}
-          onCheckedChange={emoji.turn}
+          lock={unknown ? texts.animatedEmoji.unknown : null}
+          lockCode={unknown ? "unknown" : null}
+          waiting={!unknown && !animated.changeable}
+          checked={!unknown && playsAnimatedEmoji(animated.value)}
+          onCheckedChange={animated.change}
           testId="animated-emoji"
         />
       </ul>

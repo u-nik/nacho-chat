@@ -287,7 +287,7 @@ func TestAPictureThatIsTooLargeOrNoImageIsRefused(t *testing.T) {
 	}{
 		{"an animation of more than 100 frames", dots(101, 8), "image: invalid"},
 		{"an animation of more than 128 pixels a side", dots(2, 129), "image: invalid"},
-		{"an animation that is cut off", moving()[:100], "image: invalid"},
+		{"an animation that is cut off in its second frame", moving()[:len(moving())-10], "image: invalid"},
 		{"more than 256 KiB", asPNG(t, noise(300, 300)), "image: too_long"},
 		{"no image", []byte("just some text"), "image: invalid"},
 		{"more than 1024 pixels a side", asPNG(t, plain(1025, 10, color.NRGBA{A: 255})), "image: invalid"},

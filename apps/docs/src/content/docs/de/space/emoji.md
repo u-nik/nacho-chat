@@ -38,7 +38,7 @@ Klick auf den Papierkorb neben dem Emoji und wähle **Emoji entfernen**. Owner u
 ## Grenzen
 
 - 500 Emoji je Space.
-- PNG, JPEG, GIF und WebP, höchstens 256 KiB.
-- Ein animiertes GIF hat höchstens 128 × 128 Pixel und 100 Einzelbilder.
+- PNG, JPEG, GIF und WebP.
+- Ein animiertes GIF hat höchstens 256 KiB, 128 × 128 Pixel und 100 Einzelbilder.
 - Gäste verwenden die Emoji, fügen aber keine hinzu.
 - In [geteilten Channels](../channels/shared-channels.md) sieht der andere Space nur den Namen des Emoji.

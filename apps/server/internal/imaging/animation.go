@@ -113,10 +113,9 @@ type gifFrame struct {
 const (
 	gifExtension       = 0x21
 	gifImageDescriptor = 0x2c
-	// The extensions the decoder of the standard library knows; it refuses every other.
+	// The extensions that begin with fields of their own; every other is a chain of blocks from the start.
 	gifText           = 0x01
 	gifGraphicControl = 0xf9
-	gifComment        = 0xfe
 	gifApplication    = 0xff
 )
 
@@ -130,7 +129,9 @@ func gifColours(fields byte) int {
 
 // gifFrames reads the frames of a GIF from the blocks of the file, at most most of them. It steps through the file as
 // the decoder of the standard library does and stops where that one stops or refuses to go on, so that it sees every
-// frame the decoder would decode. A frame counts from its descriptor on, whether or not its pixels are all there.
+// frame the decoder would decode. Only an extension the decoder does not know is passed over, as a browser does: the
+// file moves there, so it must not count as one of a single frame, and MakeAnimation refuses it. A frame counts from its
+// descriptor on, whether or not its pixels are all there.
 func gifFrames(data []byte, most int) []gifFrame {
 	const screen = 13
 	if len(data) < screen {
@@ -171,9 +172,6 @@ func gifFrames(data []byte, most int) []gifFrame {
 					return frames
 				}
 				at += 1 + int(data[at])
-			case gifComment:
-			default:
-				return frames
 			}
 			if !skip() {
 				return frames

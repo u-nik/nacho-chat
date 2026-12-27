@@ -4571,7 +4571,7 @@ export const en: Messages = {
       animatedEmoji: {
         label: "Play animated emoji",
         hint: "Animated emoji of your spaces move, on all your devices. If a device asks for reduced motion, they stand still there either way.",
-        unknown: "This setting cannot be read right now. Until then emoji stand still.",
+        unknown: "This setting could not be loaded. Emoji stand still.",
         failed: "Whether animated emoji play was not saved.",
       },
     },
