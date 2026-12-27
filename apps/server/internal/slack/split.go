@@ -2,11 +2,13 @@ package slack
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
-var fenceLine = regexp.MustCompile("^`{3,}$")
+// fenceLine is a line that begins or ends a block of code. A longer row than this package writes is none: with it at the
+// beginning of each, the parts would never come to an end.
+var fenceLine = regexp.MustCompile("^`{3," + strconv.Itoa(maxBackticks+1) + "}$")
 
 // longestToken is how far a cut may move back to keep a mention in one piece.
 const longestToken = 64
@@ -17,7 +19,7 @@ const longestToken = 64
 func Split(text string, limit int) []string {
 	var parts []string
 	for {
-		if utf8.RuneCountInString(text) <= limit {
+		if offsetOf(text, limit) == len(text) {
 			return append(parts, text)
 		}
 		// Room for the end of a block of code.

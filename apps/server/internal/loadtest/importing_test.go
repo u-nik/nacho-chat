@@ -28,7 +28,11 @@ func TestTheExportOfTheLoadIsOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	channels, unreadable, err := archive.Channels()
+	var channels []slack.Channel
+	unreadable, err := archive.Channels(func(channel slack.Channel) error {
+		channels = append(channels, channel)
+		return nil
+	})
 	if err != nil || len(channels) != importChannels || unreadable != 0 {
 		t.Fatalf("%d channels, %d unreadable (%v)", len(channels), unreadable, err)
 	}
@@ -39,7 +43,7 @@ func TestTheExportOfTheLoadIsOne(t *testing.T) {
 			if err != nil || day.Unreadable != 0 || day.LeftOut != 0 {
 				t.Fatalf("%s of %s: %d unreadable, %d left out (%v)", file.Day, channel.Folder, day.Unreadable, day.LeftOut, err)
 			}
-			messages += len(day.Messages)
+			messages += len(day.Entries)
 		}
 	}
 	if messages != want {

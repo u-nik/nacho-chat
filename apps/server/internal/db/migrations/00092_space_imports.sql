@@ -38,8 +38,9 @@ alter table conversations add column imported_at timestamptz;
 alter table conversations add constraint conversations_importing_check check (not importing or deleted_at is not null) not valid;
 
 -- An import, from the upload of the archive to the report. at_channel, at_day and at_message say where the next job
--- goes on: the channel in the order of import_channels, the file of the channel and the message in the file. object_key
--- is where the archive lies, empty once it is gone.
+-- goes on: the channel in the order of import_channels, the file of the channel and the message in the file. open_turns
+-- counts the turns of its jobs that have begun and not ended: more than one means that a process died with them.
+-- object_key is where the archive lies, empty once it is gone.
 create table space_imports (
     space_id              uuid        not null references spaces (id) on delete cascade,
     id                    uuid        not null,
@@ -55,6 +56,7 @@ create table space_imports (
     at_channel            integer     not null default 0,
     at_day                integer     not null default 0,
     at_message            integer     not null default 0,
+    open_turns            integer     not null default 0,
     unreadable            integer     not null default 0,
     private_conversations integer     not null default 0,
     members               integer     not null default 0,
@@ -197,7 +199,8 @@ drop table imported_members;
 drop table import_people;
 drop table import_channels;
 drop table space_imports;
--- A channel that was still being written stays a deleted one.
+-- A channel that was still being written goes with its messages: nobody has seen it, and nothing would remove it later.
+delete from conversations where importing;
 alter table conversations drop constraint conversations_importing_check;
 alter table conversations drop column imported_at;
 alter table conversations drop column importing;

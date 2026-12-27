@@ -9,10 +9,10 @@ package slack
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"cmp"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,12 +31,15 @@ type Limits struct {
 	Unpacked int64
 	// File is how large one file of a day may be, People the list of the people and the one of the channels.
 	File, People int64
-	// Message is how large one entry of a file may be.
-	Message int
+	// Message is how large one entry of a file may be, and Parts how many it may consist of: the values of its JSON, and
+	// what divides a text, such as a mention, a mark or the end of a line. In memory each part becomes an object of its
+	// own, however small it is in the file.
+	Message, Parts int
 	// Messages is how many entries one file of a day may have.
 	Messages int
-	// Members and Channels are how many people and channels the archive may name.
-	Members, Channels int
+	// Members and Channels are how many people and channels the archive may name, and Pins how many pinned messages of a
+	// channel are kept.
+	Members, Channels, Pins int
 }
 
 // DefaultLimits are far above what a workspace of years has. Each file stays below what the virus scanner takes at a
@@ -48,9 +51,11 @@ var DefaultLimits = Limits{
 	File:      64 << 20,
 	People:    96 << 20,
 	Message:   1 << 20,
+	Parts:     100_000,
 	Messages:  50_000,
 	Members:   100_000,
 	Channels:  10_000,
+	Pins:      100,
 }
 
 var (
@@ -311,9 +316,10 @@ func (c *content) Close() error {
 	return c.from.Close()
 }
 
-// each hands every entry of a file that is a JSON array to take, as the text it is, and returns how many it could not:
-// those that are too large, and one for a file that breaks off. An error comes from the storage or from take.
-func (a *Archive) each(file File, most int, take func(raw json.RawMessage) error) (unreadable int, err error) {
+// each hands every entry of a file that is a JSON array to take, as the text it is, which is good until take returns. It
+// returns how many entries it could not hand over: those that are too large, and one for a file that breaks off. An
+// error comes from the storage or from take.
+func (a *Archive) each(file File, most int, take func(raw []byte) error) (unreadable int, err error) {
 	from, err := a.Open(file)
 	if errors.Is(err, ErrUnreadable) {
 		return 1, nil
@@ -322,30 +328,19 @@ func (a *Archive) each(file File, most int, take func(raw json.RawMessage) error
 		return 0, err
 	}
 	defer func() { _ = from.Close() }()
-	decoder := json.NewDecoder(from)
-	broken := func(err error) (int, error) {
-		// The decoder passes on what the reader said. Everything else is about the file.
-		if storage := (*storageError)(nil); errors.As(err, &storage) {
+	entries := &splitter{from: bufio.NewReaderSize(from, 64<<10), size: a.limits.Message, parts: a.limits.Parts}
+	for count := 0; ; count++ {
+		raw, err := entries.next()
+		storage := (*storageError)(nil)
+		switch {
+		case errors.Is(err, io.EOF):
+			return unreadable, nil
+		case errors.As(err, &storage):
 			return unreadable, err
-		}
-		return unreadable + 1, nil
-	}
-	start, err := decoder.Token()
-	if err != nil {
-		return broken(err)
-	}
-	if start != json.Delim('[') {
-		return 1, nil
-	}
-	for count := 0; decoder.More(); count++ {
-		if count == most {
+		case err != nil && !errors.Is(err, errEntry), count >= most:
+			// The rest of the file is lost: it breaks off, or has more than it may.
 			return unreadable + 1, nil
-		}
-		var raw json.RawMessage
-		if err := decoder.Decode(&raw); err != nil {
-			return broken(err)
-		}
-		if len(raw) > a.limits.Message {
+		case err != nil:
 			unreadable++
 			continue
 		}
@@ -353,8 +348,4 @@ func (a *Archive) each(file File, most int, take func(raw json.RawMessage) error
 			return unreadable, err
 		}
 	}
-	if _, err := decoder.Token(); err != nil {
-		return broken(err)
-	}
-	return unreadable, nil
 }

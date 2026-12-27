@@ -58,10 +58,14 @@ func (t Text) Mentions() []Mention {
 }
 
 // Render returns the text as it is stored. resolve returns the token of a mention, empty if it has none, and the name
-// to show instead.
-func (t Text) Render(resolve func(Mention) (token, name string)) string {
+// to show instead. A mention of a few characters can become a long name, so the text ends once it has more than most
+// bytes: it is too long then, and nobody needs the rest to know that.
+func (t Text) Render(most int, resolve func(Mention) (token, name string)) string {
 	var out strings.Builder
 	for _, piece := range t {
+		if out.Len() > most {
+			break
+		}
 		if piece.Mention == nil {
 			out.WriteString(piece.Markdown)
 			continue
@@ -82,7 +86,7 @@ func (t Text) Render(resolve func(Mention) (token, name string)) string {
 		switch {
 		case piece.Verbatim:
 			// Neither the end of the code around it nor a token can be made of a name.
-			out.WriteString(sign + strings.NewReplacer("`", "", "<", "").Replace(name))
+			out.WriteString(sign + inCode.Replace(name))
 		case token != "":
 			out.WriteString(token)
 		default:
@@ -91,6 +95,9 @@ func (t Text) Render(resolve func(Mention) (token, name string)) string {
 	}
 	return out.String()
 }
+
+// inCode takes what a name in code cannot have.
+var inCode = strings.NewReplacer("`", "", "<", "")
 
 type style uint8
 
@@ -205,9 +212,9 @@ func trimmed(b block) []span {
 			spans = append(spans, s)
 			continue
 		}
-		// What looks the same is one span.
+		// What looks the same is one span, and in a block of code everything does.
 		text := []string{s.text}
-		for ; i < len(b.spans) && b.spans[i].mention == nil && b.spans[i].style == s.style && b.spans[i].link == s.link; i++ {
+		for ; i < len(b.spans) && b.spans[i].mention == nil && (b.kind == codeBlock || b.spans[i].style == s.style && b.spans[i].link == s.link); i++ {
 			text = append(text, b.spans[i].text)
 		}
 		if s.text = clean(strings.Join(text, "")); s.text != "" {
@@ -255,8 +262,7 @@ var longBackticks = regexp.MustCompile("`{" + strconv.Itoa(maxBackticks+1) + ",}
 func clean(text string) string {
 	text = strings.ToValidUTF8(text, "")
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = longBackticks.ReplaceAllString(text, strings.Repeat("`", maxBackticks))
-	return strings.Map(func(r rune) rune {
+	text = strings.Map(func(r rune) rune {
 		switch {
 		case r == '\r' || r == '\v' || r == '\f' || r == '\u2028' || r == '\u2029':
 			return '\n'
@@ -265,6 +271,8 @@ func clean(text string) string {
 		}
 		return r
 	}, text)
+	// Last: what stood between two rows may be gone now.
+	return longBackticks.ReplaceAllString(text, strings.Repeat("`", maxBackticks))
 }
 
 func (w *writer) flush() {

@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
-	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/slack"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -22,7 +21,7 @@ const (
 	countFiles  = 200
 	countPeople = 5000
 	countTime   = 2 * time.Second
-	// listBatch is how many people or channels one statement stores.
+	// listBatch is how many people or channels one transaction stores.
 	listBatch = 1000
 )
 
@@ -73,6 +72,9 @@ func (w *StepWorker) check(ctx context.Context, args StepArgs, until time.Time) 
 				return false, err
 			}
 			counted.add(channel.Position, read, people)
+			if people.full() {
+				return false, slack.ErrTooLarge
+			}
 			if !counted.due() {
 				continue
 			}
@@ -89,9 +91,12 @@ func (w *StepWorker) check(ctx context.Context, args StepArgs, until time.Time) 
 	return true, w.ready(ctx, args, at, counted, channels)
 }
 
+// channelRow is a channel of an import as its jobs go through them.
+type channelRow = dbgen.ListAllImportChannelsRow
+
 // channels loads the channels of an import, in the order of the export.
-func (w *StepWorker) channels(ctx context.Context, args StepArgs) ([]dbgen.ImportChannel, error) {
-	var channels []dbgen.ImportChannel
+func (w *StepWorker) channels(ctx context.Context, args StepArgs) ([]channelRow, error) {
+	var channels []channelRow
 	err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		var err error
 		channels, err = scope.Queries.ListAllImportChannels(ctx, dbgen.ListAllImportChannelsParams{SpaceID: args.SpaceID, ImportID: args.ImportID})
@@ -110,17 +115,40 @@ type pin struct {
 	By      string          `json:"b"`
 }
 
-// list stores the people and the channels of the workspace.
+// list stores the people and the channels of the workspace, a batch at a time: together they can be more than a job
+// should hold. A job that died in the middle has left some of them, which go first.
 func (w *StepWorker) list(ctx context.Context, args StepArgs, archive *slack.Archive) error {
-	var people []slack.Person
-	unreadable, err := archive.People(func(one slack.Person) error {
-		people = append(people, one)
-		return nil
-	})
+	inBatch := func(store func(scope *tenant.Scope) error) error {
+		return w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+			if err := hold(ctx, scope, args.ImportID, statusChecking, position{}); err != nil {
+				return err
+			}
+			return store(scope)
+		})
+	}
+	if err := inBatch(func(scope *tenant.Scope) error { return w.forget(ctx, scope, args.ImportID) }); err != nil {
+		return err
+	}
+	people := &batches[slack.Person]{store: func(people []slack.Person) error {
+		return inBatch(func(scope *tenant.Scope) error { return addPeople(ctx, scope, args.ImportID, people) })
+	}}
+	unreadable, err := archive.People(people.add)
+	if err == nil {
+		err = people.flush()
+	}
 	if err != nil {
 		return err
 	}
-	channels, broken, err := archive.Channels()
+	from := 0
+	channels := &batches[slack.Channel]{store: func(channels []slack.Channel) error {
+		err := inBatch(func(scope *tenant.Scope) error { return addChannels(ctx, scope, args.ImportID, from, channels) })
+		from += len(channels)
+		return err
+	}}
+	broken, err := archive.Channels(channels.add)
+	if err == nil {
+		err = channels.flush()
+	}
 	if err != nil {
 		return err
 	}
@@ -128,23 +156,7 @@ func (w *StepWorker) list(ctx context.Context, args StepArgs, archive *slack.Arc
 	if err != nil {
 		return err
 	}
-	return w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		if err := db.AllowLonger(ctx, scope.Tx, stepTimeout); err != nil {
-			return err
-		}
-		if err := hold(ctx, scope, args.ImportID, statusChecking, position{}); err != nil {
-			return err
-		}
-		for from := 0; from < len(people); from += listBatch {
-			if err := addPeople(ctx, scope, args.ImportID, people[from:min(from+listBatch, len(people))]); err != nil {
-				return err
-			}
-		}
-		for from := 0; from < len(channels); from += listBatch {
-			if err := addChannels(ctx, scope, args.ImportID, from, channels[from:min(from+listBatch, len(channels))]); err != nil {
-				return err
-			}
-		}
+	return inBatch(func(scope *tenant.Scope) error {
 		err := scope.Queries.NoteImportLists(ctx, dbgen.NoteImportListsParams{
 			SpaceID: args.SpaceID, ID: args.ImportID, Unreadable: int32(unreadable + broken), PrivateConversations: int32(others),
 		})
@@ -153,6 +165,29 @@ func (w *StepWorker) list(ctx context.Context, args StepArgs, archive *slack.Arc
 		}
 		return nil
 	})
+}
+
+// batches collects what is stored listBatch at a time.
+type batches[T any] struct {
+	waiting []T
+	store   func([]T) error
+}
+
+func (b *batches[T]) add(one T) error {
+	if b.waiting = append(b.waiting, one); len(b.waiting) < listBatch {
+		return nil
+	}
+	return b.flush()
+}
+
+// flush stores what is still waiting.
+func (b *batches[T]) flush() error {
+	if len(b.waiting) == 0 {
+		return nil
+	}
+	err := b.store(b.waiting)
+	b.waiting = nil
+	return err
 }
 
 func addPeople(ctx context.Context, scope *tenant.Scope, importID uuid.UUID, people []slack.Person) error {
@@ -178,8 +213,7 @@ func addChannels(ctx context.Context, scope *tenant.Scope, importID uuid.UUID, f
 		for j, one := range channel.Pins {
 			pins[j] = pin{Message: one.Message, At: one.At, By: one.By}
 		}
-		// The newest ones are all a channel can have (chat.PinImported).
-		encoded, err := json.Marshal(newestPins(pins))
+		encoded, err := json.Marshal(pins)
 		if err != nil {
 			return err
 		}
@@ -223,7 +257,7 @@ func (t *tally) add(channel int32, read slack.Day, people *directory) {
 	}
 	sum.LeftOut += int32(read.LeftOut)
 	sum.Unreadable += int32(read.Unreadable)
-	for _, message := range read.Messages {
+	for _, message := range read.Entries {
 		if message.Gone {
 			continue
 		}
@@ -277,7 +311,7 @@ func (w *StepWorker) count(ctx context.Context, args StepArgs, from, to position
 }
 
 // ready ends the check: every channel has a name it can have here, and the owner chooses.
-func (w *StepWorker) ready(ctx context.Context, args StepArgs, from position, counted *tally, channels []dbgen.ImportChannel) error {
+func (w *StepWorker) ready(ctx context.Context, args StepArgs, from position, counted *tally, channels []channelRow) error {
 	named := dbgen.NameImportChannelsParams{SpaceID: args.SpaceID, ImportID: args.ImportID}
 	wanted := make([]string, len(channels))
 	for i, channel := range channels {

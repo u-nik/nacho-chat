@@ -34,6 +34,9 @@ const (
 	stepAttempts = 10
 	// removalWait is how long the removal waits before it looks again whether the channels are gone.
 	removalWait = 5 * time.Second
+	// lostTurns is how many turns in a row may begin without coming to an end before the import is given up. Such a turn took
+	// its process with it, and with that the work of every other Space. Once may be the fault of something else.
+	lostTurns = 2
 	// standInBatch is how many stand-ins one transaction deletes. For each of them, the database looks through the tables
 	// that refer to members.
 	standInBatch = 20
@@ -169,12 +172,14 @@ type StepWorker struct {
 	*Service
 	// scanner is nil where the environment has none.
 	scanner chat.Scanner
-	batch   int
-	turn    time.Duration
+	// batch and size bound what one transaction writes, turn is how long a job goes on, and people how many the archive may
+	// name.
+	batch, size, people int
+	turn                time.Duration
 }
 
 func NewStepWorker(service *Service, scanner chat.Scanner) *StepWorker {
-	return &StepWorker{Service: service, scanner: scanner, batch: writeBatch, turn: turn}
+	return &StepWorker{Service: service, scanner: scanner, batch: writeBatch, size: writeSize, people: maxPeople, turn: turn}
 }
 
 // WithBatches makes the worker write that many messages per transaction and go on for that long; for tests of what
@@ -184,19 +189,31 @@ func (w *StepWorker) WithBatches(size int, turn time.Duration) *StepWorker {
 	return w
 }
 
+// WithPeople makes the worker give up an archive that names more people; for tests.
+func (w *StepWorker) WithPeople(most int) *StepWorker {
+	w.people = most
+	return w
+}
+
 func (w *StepWorker) Timeout(*river.Job[StepArgs]) time.Duration {
 	return stepTimeout
 }
 
+// stepFunc works one turn of a step. finished says that nothing is left of it.
+type stepFunc = func(ctx context.Context, args StepArgs, until time.Time) (finished bool, err error)
+
 func (w *StepWorker) Work(ctx context.Context, job *river.Job[StepArgs]) error {
 	args := job.Args
-	steps := map[string]func(ctx context.Context, args StepArgs, until time.Time) (finished bool, err error){
+	steps := map[string]stepFunc{
 		stepCheck: w.check, stepWrite: w.write, stepRemove: w.remove, stepClear: w.clear,
 	}
 	step, ok := steps[args.Step]
 	if !ok {
 		// A step of a newer release, queued while both run side by side: it waits for a worker that knows it.
 		return fmt.Errorf("unknown step %q", args.Step)
+	}
+	if args.Step == stepCheck || args.Step == stepWrite {
+		step = w.counted(step)
 	}
 	finished, err := step(ctx, args, time.Now().Add(w.turn))
 	switch {
@@ -219,6 +236,53 @@ func (w *StepWorker) Work(ctx context.Context, job *river.Job[StepArgs]) error {
 	return err
 }
 
+// errLost says that an import has ended the process that worked it, again and again.
+var errLost = errors.New("the last turns of the import did not come to an end")
+
+// counted notes that a turn of the step begins and that it has ended, whatever came of it. A job that dies with its
+// process cannot say so any more: the next one finds a turn without an end. A panic is none either.
+func (w *StepWorker) counted(step stepFunc) stepFunc {
+	return func(ctx context.Context, args StepArgs, until time.Time) (bool, error) {
+		if err := w.begin(ctx, args); err != nil {
+			return false, err
+		}
+		finished, err := step(ctx, args, until)
+		return finished, errors.Join(err, w.end(ctx, args))
+	}
+}
+
+// begin notes that a turn has begun, unless too many before it have not ended. A pod that stops meanwhile does not break
+// it off: nobody could tell whether the turn counts.
+func (w *StepWorker) begin(ctx context.Context, args StepArgs) error {
+	noting, cancel := queue.Lasting(ctx)
+	defer cancel()
+	return w.tenants.InSpaceAsSystem(noting, args.SpaceID, func(scope *tenant.Scope) error {
+		begun, err := scope.Queries.BeginImportTurn(noting, dbgen.BeginImportTurnParams{SpaceID: args.SpaceID, ID: args.ImportID})
+		switch {
+		case isNoRows(err):
+			return errMovedOn
+		case err != nil:
+			return fmt.Errorf("begin turn of import: %w", err)
+		case begun > lostTurns:
+			return errLost
+		}
+		return nil
+	})
+}
+
+// end notes that the turn has come to its end, also if the pod is stopping.
+func (w *StepWorker) end(ctx context.Context, args StepArgs) error {
+	noting, cancel := queue.Lasting(ctx)
+	defer cancel()
+	err := w.tenants.InSpaceAsSystem(noting, args.SpaceID, func(scope *tenant.Scope) error {
+		return scope.Queries.EndImportTurn(noting, dbgen.EndImportTurnParams{SpaceID: args.SpaceID, ID: args.ImportID})
+	})
+	if err != nil && !errors.Is(err, tenant.ErrSpaceGone) {
+		return fmt.Errorf("end turn of import: %w", err)
+	}
+	return nil
+}
+
 // reasonOf says why an import can never go on after err, empty if trying again may help.
 func reasonOf(err error) string {
 	switch {
@@ -231,6 +295,8 @@ func reasonOf(err error) string {
 	case errors.Is(err, storage.ErrNotFound):
 		// Nobody but this package deletes an archive, and only once its time is over (CleanupWorker).
 		return failureExpired
+	case errors.Is(err, errLost):
+		return failureError
 	}
 	return ""
 }

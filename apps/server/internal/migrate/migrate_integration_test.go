@@ -1292,3 +1292,53 @@ func TestTheMigrationOfTheFilesOfAConversationRunsAgainAfterAnInterruption(t *te
 		t.Errorf("after 81 ran twice the index is %s", index)
 	}
 }
+
+// Without 00092 nothing knows a channel that an import was still writing: the way down takes it along with its messages.
+// What an import has finished stays, and whoever wrote it keeps their name as a removed member.
+func TestTheWayDownFromTheImportsLeavesNoHalfWrittenChannel(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	space, standIn, finished, unfinished := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind, display_name) values ($1, $2, 'member', 'removed', 'imported', 'Carla')", space, standIn)
+	exec("insert into conversations (space_id, id, kind, name, imported_at) values ($1, $2, 'public', 'done', now())", space, finished)
+	exec("insert into conversations (space_id, id, kind, name, importing, deleted_at) values ($1, $2, 'public', 'half', true, now())", space, unfinished)
+	for _, channel := range []uuid.UUID{finished, unfinished} {
+		exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, 1, $4, $2, 'hello')", space, uuid.New(), channel, standIn)
+	}
+	if _, err := provider.DownTo(ctx, 81); err != nil {
+		t.Fatalf("down to 81: %v", err)
+	}
+	var channels, messages string
+	var kind, status string
+	err = conn.QueryRowContext(ctx, `
+		select (select string_agg(name, ',') from conversations where kind = 'public'),
+		       (select string_agg(c.name, ',') from messages m join conversations c on c.id = m.conversation_id),
+		       m.kind, m.status
+		from memberships m where m.id = $1`, standIn).Scan(&channels, &messages, &kind, &status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if channels != "done" || messages != "done" || kind != "person" || status != "removed" {
+		t.Errorf("left are the channels %s, messages in %s and a %s who is %s", channels, messages, kind, status)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}

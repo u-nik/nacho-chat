@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +20,27 @@ func open(t *testing.T, archive []byte, limits Limits) *Archive {
 		t.Fatal(err)
 	}
 	return opened
+}
+
+func channelsOf(t *testing.T, archive *Archive) ([]Channel, int) {
+	t.Helper()
+	var channels []Channel
+	unreadable, err := archive.Channels(func(channel Channel) error {
+		channels = append(channels, channel)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return channels, unreadable
+}
+
+func messagesOf(day Day) []Message {
+	messages := make([]Message, len(day.Entries))
+	for i := range day.Entries {
+		messages[i] = day.Entries[i].Message()
+	}
+	return messages
 }
 
 func TestAnExportIsRead(t *testing.T) {
@@ -39,9 +61,9 @@ func TestAnExportIsRead(t *testing.T) {
 		t.Errorf("the bot is %+v", bot)
 	}
 
-	channels, unreadable, err := archive.Channels()
-	if err != nil || unreadable != 1 || len(channels) != 3 {
-		t.Fatalf("%d channels, %d unreadable (%v)", len(channels), unreadable, err)
+	channels, unreadable := channelsOf(t, archive)
+	if unreadable != 1 || len(channels) != 3 {
+		t.Fatalf("%d channels, %d unreadable", len(channels), unreadable)
 	}
 	general := channels[0]
 	if general.Topic != "All of us 👋" || general.Purpose != "Talk about the work (https://example.com)" || len(general.Pins) != 2 || !channels[1].Archived {
@@ -64,10 +86,11 @@ func TestAnExportIsRead(t *testing.T) {
 		t.Fatalf("days are %+v", days)
 	}
 	first, err := archive.Messages(days[0], time.Now())
-	if err != nil || len(first.Messages) != 10 || first.LeftOut != 1 || first.Unreadable != 3 {
-		t.Fatalf("the first day has %d messages, %d left out, %d unreadable (%v)", len(first.Messages), first.LeftOut, first.Unreadable, err)
+	if err != nil || len(first.Entries) != 10 || first.LeftOut != 1 || first.Unreadable != 3 {
+		t.Fatalf("the first day has %d messages, %d left out, %d unreadable (%v)", len(first.Entries), first.LeftOut, first.Unreadable, err)
 	}
-	thread, broadcast, edited, action, files := first.Messages[1], first.Messages[3], first.Messages[4], first.Messages[5], first.Messages[6]
+	messages := messagesOf(first)
+	thread, broadcast, edited, action, files := messages[1], messages[3], messages[4], messages[5], messages[6]
 	if thread.Thread != 0 || !slices.Equal(thread.Reactions[0].By, []string{"U0ANNA", "U0DORA"}) || thread.Reactions[0].Emoji != "👍" || thread.WorkspaceEmoji != 1 {
 		t.Errorf("the beginning of the thread is %+v", thread)
 	}
@@ -77,25 +100,39 @@ func TestAnExportIsRead(t *testing.T) {
 	if !edited.Edited || edited.EditedAt.Unix() != 1614850400 || !action.Action {
 		t.Errorf("the edited message is %+v, the action %+v", edited, action)
 	}
-	if text := files.Text.Render(resolved); text != "📎 recipe.pdf (1 MB)" || files.Files != 1 {
+	if text := files.Text.Render(math.MaxInt, resolved); text != "📎 recipe.pdf (1 MB)" || files.Files != 1 {
 		t.Errorf("the message with a file says %q", text)
 	}
 	for i, id := range map[int]string{7: "B0DEPLOY", 8: "U0DEPLOY", 9: "U0GUEST"} {
-		if author := first.Messages[i].Author; author.ID != id || author.Bot != (i < 9) || author.Name == "" {
+		if author := messages[i].Author; author.ID != id || author.Bot != (i < 9) || author.Name == "" {
 			t.Errorf("message %d is by %+v, want %s", i, author, id)
 		}
 	}
+	// What a file is counted by is that of its messages.
+	for i, entry := range first.Entries {
+		if m := messages[i]; entry.At != m.At || entry.Author != m.Author || entry.Files != m.Files || entry.WorkspaceEmoji != m.WorkspaceEmoji || entry.Gone != m.Gone {
+			t.Errorf("entry %d is %+v, its message %+v", i, entry, m)
+		}
+	}
+	// An edit from the future cannot be true, and the message stays as it is.
+	early, err := archive.Messages(days[0], edited.EditedAt.Add(-time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message := messagesOf(early)[4]; message.At != edited.At || message.Edited {
+		t.Errorf("before it was edited, the message is %+v", message)
+	}
 
 	second, err := archive.Messages(days[1], time.Now())
-	if err != nil || len(second.Messages) != 2 || second.Messages[0].At > second.Messages[1].At {
+	if err != nil || len(second.Entries) != 2 || second.Entries[0].At > second.Entries[1].At {
 		t.Errorf("the second day is %+v (%v)", second, err)
 	}
 	broken, err := archive.Messages(days[2], time.Now())
-	if err != nil || len(broken.Messages) != 1 || broken.Unreadable != 1 {
+	if err != nil || len(broken.Entries) != 1 || broken.Unreadable != 1 {
 		t.Errorf("the file that breaks off is %+v (%v)", broken, err)
 	}
-	early, err := archive.Messages(days[1], time.Unix(1614936550, 0))
-	if err != nil || len(early.Messages) != 1 || early.Unreadable != 1 {
+	early, err = archive.Messages(days[1], time.Unix(1614936550, 0))
+	if err != nil || len(early.Entries) != 1 || early.Unreadable != 1 {
 		t.Errorf("a message from the future counts as %+v (%v)", early, err)
 	}
 }
@@ -109,9 +146,9 @@ func TestNamesOfChannels(t *testing.T) {
 			{"id": "C4", "name": "` + strings.Repeat("x", maxFolder+1) + `"}]`,
 		"bu\u0308ro/2024-01-01.json": `[{"type": "message", "user": "U1", "ts": "1704100000.000100", "text": "hello"}]`,
 	}), DefaultLimits)
-	channels, unreadable, err := archive.Channels()
-	if err != nil || len(channels) != 1 || unreadable != 3 {
-		t.Fatalf("%d channels, %d unreadable (%v), want 1 and 3", len(channels), unreadable, err)
+	channels, unreadable := channelsOf(t, archive)
+	if len(channels) != 1 || unreadable != 3 {
+		t.Fatalf("%d channels, %d unreadable, want 1 and 3", len(channels), unreadable)
 	}
 	if days := archive.Days(channels[0]); len(days) != 1 {
 		t.Errorf("%d days of the channel with an umlaut, want 1", len(days))
@@ -124,9 +161,8 @@ func TestAnExportInAFolder(t *testing.T) {
 		files["My export Mar 4 2021/"+name] = content
 	}
 	archive := open(t, slacktest.Pack(t, files), DefaultLimits)
-	channels, _, err := archive.Channels()
-	if err != nil || len(channels) != 3 || len(archive.Days(channels[0])) != 3 {
-		t.Errorf("%d channels (%v)", len(channels), err)
+	if channels, _ := channelsOf(t, archive); len(channels) != 3 || len(archive.Days(channels[0])) != 3 {
+		t.Errorf("%d channels", len(channels))
 	}
 }
 
@@ -172,16 +208,24 @@ func TestLimitsOfAnArchive(t *testing.T) {
 	// One file above the limit is passed over, and so is one with more or larger entries than it may have.
 	opened := open(t, archive, with(func(l *Limits) { l.File, l.People = 5<<20, 5<<20 }))
 	days := opened.days["general"]
-	if day, err := opened.Messages(days[3], time.Now()); err != nil || day.Unreadable != 1 || len(day.Messages) != 0 {
+	if day, err := opened.Messages(days[3], time.Now()); err != nil || day.Unreadable != 1 || len(day.Entries) != 0 {
 		t.Errorf("a file that is too large counts as %+v (%v)", day, err)
 	}
 	opened = open(t, archive, with(func(l *Limits) { l.Messages = 3 }))
-	if day, err := opened.Messages(days[0], time.Now()); err != nil || day.Unreadable != 1 || len(day.Messages) != 2 {
+	if day, err := opened.Messages(days[0], time.Now()); err != nil || day.Unreadable != 1 || len(day.Entries) != 2 {
 		t.Errorf("a file with too many entries counts as %+v (%v)", day, err)
 	}
 	opened = open(t, archive, with(func(l *Limits) { l.Message = 200 }))
-	if day, err := opened.Messages(days[1], time.Now()); err != nil || day.Unreadable != 1 {
+	if day, err := opened.Messages(days[1], time.Now()); err != nil || day.Unreadable != 1 || len(day.Entries) != 1 {
 		t.Errorf("an entry that is too large counts as %+v (%v)", day, err)
+	}
+	opened = open(t, archive, with(func(l *Limits) { l.Parts = 12 }))
+	if day, err := opened.Messages(days[1], time.Now()); err != nil || day.Unreadable != 1 || len(day.Entries) != 1 {
+		t.Errorf("an entry of too many parts counts as %+v (%v)", day, err)
+	}
+	opened = open(t, archive, with(func(l *Limits) { l.Pins = 1 }))
+	if channels, _ := channelsOf(t, opened); len(channels[0].Pins) != 1 {
+		t.Errorf("the channel keeps %d pins, want the newest", len(channels[0].Pins))
 	}
 }
 
@@ -229,10 +273,11 @@ func TestAStorageThatFailsIsNoBrokenArchive(t *testing.T) {
 func TestTheBeginningOfAThreadThatIsGone(t *testing.T) {
 	archive := open(t, slacktest.Pack(t, slacktest.Files(t)), DefaultLimits)
 	day, err := archive.Messages(archive.days["ideas"][0], time.Now())
-	if err != nil || len(day.Messages) != 4 || day.LeftOut != 1 {
+	if err != nil || len(day.Entries) != 4 || day.LeftOut != 1 {
 		t.Fatalf("the day is %+v (%v)", day, err)
 	}
-	if first, reply := day.Messages[0], day.Messages[1]; !first.Gone || len(first.Text) != 0 || reply.Thread != first.At || reply.Gone {
+	messages := messagesOf(day)
+	if first, reply := messages[0], messages[1]; !first.Gone || len(first.Text) != 0 || reply.Thread != first.At || reply.Gone {
 		t.Errorf("the deleted message is %+v, its reply %+v", first, reply)
 	}
 }

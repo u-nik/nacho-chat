@@ -137,6 +137,28 @@ func (q *Queries) AddImportedReactions(ctx context.Context, arg AddImportedReact
 	return err
 }
 
+const beginImportTurn = `-- name: BeginImportTurn :one
+update space_imports
+set open_turns = open_turns + 1
+where space_id = $1
+  and id = $2
+  and status in ('checking', 'importing')
+returning open_turns
+`
+
+type BeginImportTurnParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// A job begins to read the archive. Returns how many turns have begun since one ended, this one included.
+func (q *Queries) BeginImportTurn(ctx context.Context, arg BeginImportTurnParams) (int32, error) {
+	row := q.db.QueryRow(ctx, beginImportTurn, arg.SpaceID, arg.ID)
+	var open_turns int32
+	err := row.Scan(&open_turns)
+	return open_turns, err
+}
+
 const chooseImportChannels = `-- name: ChooseImportChannels :execrows
 update import_channels c
 set name            = picked.name,
@@ -454,7 +476,7 @@ const createSpaceImport = `-- name: CreateSpaceImport :one
 
 insert into space_imports (space_id, id, created_by, language, file_name, file_size, object_key)
 values ($1, $2, $3, $4, $5, $6, $7)
-returning space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
+returning space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, open_turns, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
 `
 
 type CreateSpaceImportParams struct {
@@ -493,6 +515,7 @@ func (q *Queries) CreateSpaceImport(ctx context.Context, arg CreateSpaceImportPa
 		&i.AtChannel,
 		&i.AtDay,
 		&i.AtMessage,
+		&i.OpenTurns,
 		&i.Unreadable,
 		&i.PrivateConversations,
 		&i.Members,
@@ -577,6 +600,25 @@ func (q *Queries) DiscardConversation(ctx context.Context, arg DiscardConversati
 	return result.RowsAffected(), nil
 }
 
+const endImportTurn = `-- name: EndImportTurn :exec
+update space_imports
+set open_turns = 0
+where space_id = $1
+  and id = $2
+  and open_turns > 0
+`
+
+type EndImportTurnParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// The job came to its end, whatever came of it.
+func (q *Queries) EndImportTurn(ctx context.Context, arg EndImportTurnParams) error {
+	_, err := q.db.Exec(ctx, endImportTurn, arg.SpaceID, arg.ID)
+	return err
+}
+
 const forgetImportArchive = `-- name: ForgetImportArchive :exec
 update space_imports
 set object_key = null
@@ -635,6 +677,27 @@ func (q *Queries) ForgetImportedAddress(ctx context.Context, arg ForgetImportedA
 	return err
 }
 
+const getImportChannelPins = `-- name: GetImportChannelPins :one
+select pins
+from import_channels
+where space_id = $1
+  and import_id = $2
+  and position = $3
+`
+
+type GetImportChannelPinsParams struct {
+	SpaceID  uuid.UUID
+	ImportID uuid.UUID
+	Position int32
+}
+
+func (q *Queries) GetImportChannelPins(ctx context.Context, arg GetImportChannelPinsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getImportChannelPins, arg.SpaceID, arg.ImportID, arg.Position)
+	var pins []byte
+	err := row.Scan(&pins)
+	return pins, err
+}
+
 const getImportedMemberByEmail = `-- name: GetImportedMemberByEmail :one
 select member_id
 from imported_members
@@ -675,7 +738,7 @@ func (q *Queries) GetImportedMemberEmail(ctx context.Context, arg GetImportedMem
 }
 
 const getSpaceImport = `-- name: GetSpaceImport :one
-select space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
+select space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, open_turns, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
 from space_imports
 where space_id = $1
   and id = $2
@@ -703,6 +766,7 @@ func (q *Queries) GetSpaceImport(ctx context.Context, arg GetSpaceImportParams) 
 		&i.AtChannel,
 		&i.AtDay,
 		&i.AtMessage,
+		&i.OpenTurns,
 		&i.Unreadable,
 		&i.PrivateConversations,
 		&i.Members,
@@ -754,7 +818,7 @@ func (q *Queries) ListActiveMembersByEmail(ctx context.Context, arg ListActiveMe
 }
 
 const listAllImportChannels = `-- name: ListAllImportChannels :many
-select space_id, import_id, position, source_id, source_name, name, topic, description, archived, created_at, pins, messages, first_at, last_at, files, left_out, unreadable, workspace_emoji, chosen, conversation_id, imported
+select position, source_id, source_name, name, archived, chosen, conversation_id
 from import_channels
 where space_id = $1
   and import_id = $2
@@ -766,37 +830,34 @@ type ListAllImportChannelsParams struct {
 	ImportID uuid.UUID
 }
 
-func (q *Queries) ListAllImportChannels(ctx context.Context, arg ListAllImportChannelsParams) ([]ImportChannel, error) {
+type ListAllImportChannelsRow struct {
+	Position       int32
+	SourceID       string
+	SourceName     string
+	Name           string
+	Archived       bool
+	Chosen         bool
+	ConversationID *uuid.UUID
+}
+
+// All of them, without what only one at a time is needed for.
+func (q *Queries) ListAllImportChannels(ctx context.Context, arg ListAllImportChannelsParams) ([]ListAllImportChannelsRow, error) {
 	rows, err := q.db.Query(ctx, listAllImportChannels, arg.SpaceID, arg.ImportID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ImportChannel
+	var items []ListAllImportChannelsRow
 	for rows.Next() {
-		var i ImportChannel
+		var i ListAllImportChannelsRow
 		if err := rows.Scan(
-			&i.SpaceID,
-			&i.ImportID,
 			&i.Position,
 			&i.SourceID,
 			&i.SourceName,
 			&i.Name,
-			&i.Topic,
-			&i.Description,
 			&i.Archived,
-			&i.CreatedAt,
-			&i.Pins,
-			&i.Messages,
-			&i.FirstAt,
-			&i.LastAt,
-			&i.Files,
-			&i.LeftOut,
-			&i.Unreadable,
-			&i.WorkspaceEmoji,
 			&i.Chosen,
 			&i.ConversationID,
-			&i.Imported,
 		); err != nil {
 			return nil, err
 		}
@@ -914,6 +975,53 @@ func (q *Queries) ListImportChannels(ctx context.Context, arg ListImportChannels
 			&i.Chosen,
 			&i.ConversationID,
 			&i.Imported,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listImportChannelsAmong = `-- name: ListImportChannelsAmong :many
+select source_id, topic, description, created_at
+from import_channels
+where space_id = $1
+  and import_id = $2
+  and source_id = any ($3::text[])
+`
+
+type ListImportChannelsAmongParams struct {
+	SpaceID   uuid.UUID
+	ImportID  uuid.UUID
+	SourceIds []string
+}
+
+type ListImportChannelsAmongRow struct {
+	SourceID    string
+	Topic       string
+	Description string
+	CreatedAt   *time.Time
+}
+
+// What the channels with these IDs in the workspace are made of.
+func (q *Queries) ListImportChannelsAmong(ctx context.Context, arg ListImportChannelsAmongParams) ([]ListImportChannelsAmongRow, error) {
+	rows, err := q.db.Query(ctx, listImportChannelsAmong, arg.SpaceID, arg.ImportID, arg.SourceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListImportChannelsAmongRow
+	for rows.Next() {
+		var i ListImportChannelsAmongRow
+		if err := rows.Scan(
+			&i.SourceID,
+			&i.Topic,
+			&i.Description,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1127,7 +1235,7 @@ func (q *Queries) ListMessagesAmong(ctx context.Context, arg ListMessagesAmongPa
 }
 
 const listSpaceImports = `-- name: ListSpaceImports :many
-select space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
+select space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, open_turns, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
 from space_imports
 where space_id = $1
   and id < $2
@@ -1165,6 +1273,7 @@ func (q *Queries) ListSpaceImports(ctx context.Context, arg ListSpaceImportsPara
 			&i.AtChannel,
 			&i.AtDay,
 			&i.AtMessage,
+			&i.OpenTurns,
 			&i.Unreadable,
 			&i.PrivateConversations,
 			&i.Members,
@@ -1184,7 +1293,7 @@ func (q *Queries) ListSpaceImports(ctx context.Context, arg ListSpaceImportsPara
 }
 
 const listStaleImports = `-- name: ListStaleImports :many
-select space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
+select space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, open_turns, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
 from space_imports
 where space_id = $1
   and ((object_key is not null and created_at < $2)
@@ -1233,6 +1342,7 @@ func (q *Queries) ListStaleImports(ctx context.Context, arg ListStaleImportsPara
 			&i.AtChannel,
 			&i.AtDay,
 			&i.AtMessage,
+			&i.OpenTurns,
 			&i.Unreadable,
 			&i.PrivateConversations,
 			&i.Members,
@@ -1293,16 +1403,12 @@ select name::text as name
 from conversations
 where space_id = $1
   and deleted_at is null
-  and name = any ($2::text[])
+  and name is not null
 `
 
-type ListTakenChannelNamesParams struct {
-	SpaceID uuid.UUID
-	Names   []string
-}
-
-func (q *Queries) ListTakenChannelNames(ctx context.Context, arg ListTakenChannelNamesParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listTakenChannelNames, arg.SpaceID, arg.Names)
+// The names of all channels of the Space: there are as many as it may have (MaxChannelsPerSpace).
+func (q *Queries) ListTakenChannelNames(ctx context.Context, spaceID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTakenChannelNames, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -1467,7 +1573,7 @@ func (q *Queries) LockImportingConversations(ctx context.Context, arg LockImport
 }
 
 const lockSpaceImport = `-- name: LockSpaceImport :one
-select space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
+select space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, open_turns, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
 from space_imports
 where space_id = $1
   and id = $2
@@ -1496,6 +1602,7 @@ func (q *Queries) LockSpaceImport(ctx context.Context, arg LockSpaceImportParams
 		&i.AtChannel,
 		&i.AtDay,
 		&i.AtMessage,
+		&i.OpenTurns,
 		&i.Unreadable,
 		&i.PrivateConversations,
 		&i.Members,
@@ -1853,11 +1960,12 @@ set status      = $1,
     at_channel  = 0,
     at_day      = 0,
     at_message  = 0,
+    open_turns  = 0,
     finished_at = case when $3::boolean then now() end,
     updated_at  = now()
 where space_id = $4
   and id = $5
-returning space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
+returning space_id, id, status, created_by, language, file_name, file_size, object_key, failure, listed, at_channel, at_day, at_message, open_turns, unreadable, private_conversations, members, stand_ins, created_at, updated_at, finished_at
 `
 
 type SetSpaceImportStatusParams struct {
@@ -1891,6 +1999,7 @@ func (q *Queries) SetSpaceImportStatus(ctx context.Context, arg SetSpaceImportSt
 		&i.AtChannel,
 		&i.AtDay,
 		&i.AtMessage,
+		&i.OpenTurns,
 		&i.Unreadable,
 		&i.PrivateConversations,
 		&i.Members,

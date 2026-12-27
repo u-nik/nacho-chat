@@ -70,6 +70,7 @@ set status      = @status,
     at_channel  = 0,
     at_day      = 0,
     at_message  = 0,
+    open_turns  = 0,
     finished_at = case when @finished::boolean then now() end,
     updated_at  = now()
 where space_id = @space_id
@@ -85,6 +86,23 @@ set at_channel = @at_channel,
     updated_at = now()
 where space_id = @space_id
   and id = @id;
+
+-- name: BeginImportTurn :one
+-- A job begins to read the archive. Returns how many turns have begun since one ended, this one included.
+update space_imports
+set open_turns = open_turns + 1
+where space_id = @space_id
+  and id = @id
+  and status in ('checking', 'importing')
+returning open_turns;
+
+-- name: EndImportTurn :exec
+-- The job came to its end, whatever came of it.
+update space_imports
+set open_turns = 0
+where space_id = @space_id
+  and id = @id
+  and open_turns > 0;
 
 -- name: NoteImportLists :exec
 -- The people and channels of the export are read.
@@ -193,11 +211,27 @@ where space_id = @space_id
   and position = @position;
 
 -- name: ListAllImportChannels :many
-select *
+-- All of them, without what only one at a time is needed for.
+select position, source_id, source_name, name, archived, chosen, conversation_id
 from import_channels
 where space_id = @space_id
   and import_id = @import_id
 order by position;
+
+-- name: ListImportChannelsAmong :many
+-- What the channels with these IDs in the workspace are made of.
+select source_id, topic, description, created_at
+from import_channels
+where space_id = @space_id
+  and import_id = @import_id
+  and source_id = any (@source_ids::text[]);
+
+-- name: GetImportChannelPins :one
+select pins
+from import_channels
+where space_id = @space_id
+  and import_id = @import_id
+  and position = @position;
 
 -- name: ListImportChannels :many
 -- A page of the channels in the order of the export; after_position is the last one of the previous page.
@@ -395,11 +429,12 @@ order by id
 for update;
 
 -- name: ListTakenChannelNames :many
+-- The names of all channels of the Space: there are as many as it may have (MaxChannelsPerSpace).
 select name::text as name
 from conversations
 where space_id = @space_id
   and deleted_at is null
-  and name = any (@names::text[]);
+  and name is not null;
 
 -- name: SetConversationSeq :exec
 update conversations

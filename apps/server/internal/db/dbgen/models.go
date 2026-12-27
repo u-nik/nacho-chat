@@ -852,6 +852,7 @@ type SpaceImport struct {
 	AtChannel            int32
 	AtDay                int32
 	AtMessage            int32
+	OpenTurns            int32
 	Unreadable           int32
 	PrivateConversations int32
 	Members              int32

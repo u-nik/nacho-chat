@@ -55,9 +55,6 @@ type ImportedMessage struct {
 	Reactions []ImportedReaction
 }
 
-// maxImportSuffix is how many endings a name is tried with. A space has fewer channels than names with so many.
-const maxImportSuffix = MaxChannelsPerSpace + 1
-
 // ImportedChannelName makes the name of a channel elsewhere one a channel here can have: in lower case, with a hyphen
 // for what a name does not take.
 func ImportedChannelName(name string) string {
@@ -89,45 +86,55 @@ func CheckChannelName(fields *validate.Fields, field, value string) string {
 // FreeChannelNames returns the names the channels of an import get, in the order of wanted: each its own, or with the
 // ending -slack if the space or an earlier one of them has it, and with a number behind that if need be.
 func FreeChannelNames(ctx context.Context, scope *tenant.Scope, wanted []string) ([]string, error) {
-	candidate := func(name string, try int) string {
-		if try == 0 {
-			return name
-		}
-		ending := "-slack"
-		if try > 1 {
-			ending += "-" + strconv.Itoa(try)
-		}
-		return shortened(name, MaxChannelNameLength-len(ending)) + ending
+	used, err := TakenChannelNames(ctx, scope)
+	if err != nil {
+		return nil, err
 	}
+	return freeNames(wanted, used), nil
+}
+
+// freeNames is FreeChannelNames for a space that has the names in used. It adds the ones it gives away.
+func freeNames(wanted []string, used map[string]bool) []string {
 	names := make([]string, len(wanted))
-	used := map[string]bool{}
-	open := make([]int, len(wanted))
-	for i := range wanted {
-		open[i] = i
+	// Whoever wants a name that is free has it, whatever endings the others get.
+	for i, name := range wanted {
+		if !used[name] {
+			names[i], used[name] = name, true
+		}
 	}
-	for try := 0; len(open) > 0 && try < maxImportSuffix; try++ {
-		asked := make([]string, len(open))
-		for i, at := range open {
-			asked[i] = candidate(wanted[at], try)
-		}
-		taken, err := scope.Queries.ListTakenChannelNames(ctx, dbgen.ListTakenChannelNamesParams{SpaceID: scope.Space.ID, Names: asked})
-		if err != nil {
-			return nil, fmt.Errorf("look up names of channels: %w", err)
-		}
-		for _, name := range taken {
-			used[name] = true
-		}
-		left := open[:0:0]
-		for i, at := range open {
-			if used[asked[i]] {
-				left = append(left, at)
-				continue
+	// tries is how many endings of a name are taken: hundreds of channels may want the same one.
+	tries := map[string]int{}
+	for i, name := range wanted {
+		for names[i] == "" {
+			tries[name]++
+			if next := withEnding(name, tries[name]); !used[next] {
+				names[i], used[next] = next, true
 			}
-			used[asked[i]], names[at] = true, asked[i]
 		}
-		open = left
 	}
-	return names, nil
+	return names
+}
+
+// withEnding returns the name with the ending -slack, and with a number behind it from the second try on.
+func withEnding(name string, try int) string {
+	ending := "-slack"
+	if try > 1 {
+		ending += "-" + strconv.Itoa(try)
+	}
+	return shortened(name, MaxChannelNameLength-len(ending)) + ending
+}
+
+// TakenChannelNames returns the names the channels of the space have.
+func TakenChannelNames(ctx context.Context, scope *tenant.Scope) (map[string]bool, error) {
+	names, err := scope.Queries.ListTakenChannelNames(ctx, scope.Space.ID)
+	if err != nil {
+		return nil, fmt.Errorf("look up names of channels: %w", err)
+	}
+	taken := make(map[string]bool, len(names))
+	for _, name := range names {
+		taken[name] = true
+	}
+	return taken, nil
 }
 
 // RoomForChannels reports whether the space may get that many channels more. The caller holds the lock of the space,

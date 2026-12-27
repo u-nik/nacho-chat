@@ -786,6 +786,12 @@ func TestWhatCannotBeImportedChangesNothing(t *testing.T) {
 	}
 	infected := slacktest.Files(t)
 	infected["ideas/2022-01-11.json"] = `["MALWARE"]`
+	crowded := slacktest.Files(t)
+	strangers := make([]string, 20)
+	for i := range strangers {
+		strangers[i] = fmt.Sprintf(`{"type": "message", "user": "UNEW%d", "ts": "16417000%02d.000100", "text": "hello"}`, i, i)
+	}
+	crowded["ideas/2022-01-11.json"] = "[" + strings.Join(strangers, ",") + "]"
 	for name, c := range map[string]struct {
 		archive []byte
 		want    openapi.SpaceImportFailure
@@ -793,6 +799,7 @@ func TestWhatCannotBeImportedChangesNothing(t *testing.T) {
 		"no archive":              {[]byte("a text"), openapi.SpaceImportNoExport},
 		"another archive":         {slacktest.Pack(t, map[string]string{"notes.txt": "x"}), openapi.SpaceImportNoExport},
 		"unpacks to far too much": {packed(t, bomb), openapi.SpaceImportTooLarge},
+		"names far too many":      {slacktest.Pack(t, crowded), openapi.SpaceImportTooLarge},
 		"malware":                 {slacktest.Pack(t, infected), openapi.SpaceImportInfected},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -803,7 +810,7 @@ func TestWhatCannotBeImportedChangesNothing(t *testing.T) {
 					return clamav.Infected
 				}
 				return clamav.Clean
-			}))
+			})).WithPeople(20)
 			id := w.upload(t, c.archive).Id
 			w.complete(t, id)
 			w.steps(t, worker, nil)
@@ -863,6 +870,127 @@ func TestAnImportThatCannotGoOnIsRemoved(t *testing.T) {
 	same(t, "audit log", w.audited(t), []string{
 		`import.failed {"import": "` + id.String() + `", "reason": "error"}`, `import.started {"import": "` + id.String() + `", "channels": 3}`,
 	})
+}
+
+// An import whose jobs take their process with them is given up instead of coming again and again: each time it would end
+// the work of every other Space as well.
+func TestAnImportThatEndsItsWorkerIsGivenUp(t *testing.T) {
+	t.Parallel()
+	w := newWorkspace(t)
+	id := w.upload(t, slacktest.Pack(t, slacktest.Files(t))).Id
+	w.complete(t, id)
+	turn := func(worker *imports.StepWorker, name string) (died bool) {
+		t.Helper()
+		defer func() { died = recover() != nil }()
+		if err := worker.Work(t.Context(), step(imports.StepArgs{SpaceID: w.space.Id, ImportID: id, Step: name})); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		return false
+	}
+	reports := func() int {
+		t.Helper()
+		return w.Count(t, "select count(*) from river.river_job where kind = 'import_report'")
+	}
+	dying := imports.NewStepWorker(w.Imports, scanner(func(string) clamav.Verdict { panic("out of memory") }))
+	healthy := imports.NewStepWorker(w.Imports, nil).WithBatches(3, 0)
+
+	// Once is no reason: the next turn goes on, and with its end the lost one is forgotten.
+	if !turn(dying, "check") || turn(healthy, "check") {
+		t.Fatal("the wrong worker died")
+	}
+	w.steps(t, healthy, nil)
+	w.choose(t, id)
+	// What a killed process leaves behind is a turn without an end.
+	w.SQL(t, "update space_imports set open_turns = 1")
+	turn(healthy, "write")
+	if current, n := w.get(t, id), w.Count(t, "select open_turns from space_imports"); current.Status != openapi.SpaceImportImporting || n != 0 {
+		t.Errorf("after a turn that ended the import is %s, with %d lost turns", current.Status, n)
+	}
+	// Twice in a row is one.
+	w.SQL(t, "update space_imports set open_turns = 2")
+	turn(healthy, "write")
+	if current := w.get(t, id); current.Status != openapi.SpaceImportCancelling || current.Failure == nil || *current.Failure != openapi.SpaceImportError || reports() != 0 {
+		t.Fatalf("after two lost turns the import is %+v", current)
+	}
+	w.steps(t, healthy, nil)
+	if ended := w.get(t, id); ended.Status != openapi.SpaceImportFailed || reports() != 1 {
+		t.Errorf("the import is %s, %d emails say so", ended.Status, reports())
+	}
+	if n := w.Count(t, "select count(*) from messages") + w.Count(t, "select count(*) from memberships where kind = 'imported'"); n != 0 {
+		t.Errorf("%d messages and stand-ins are left", n)
+	}
+
+	// The same while the archive is read.
+	id = w.upload(t, slacktest.Pack(t, slacktest.Files(t))).Id
+	w.complete(t, id)
+	for range 2 {
+		if !turn(dying, "check") {
+			t.Fatal("the worker did not die")
+		}
+	}
+	if current := w.get(t, id); current.Status != openapi.SpaceImportChecking {
+		t.Errorf("before the third turn the import is %s", current.Status)
+	}
+	if turn(dying, "check") {
+		t.Error("a third turn read the archive")
+	}
+	if ended := w.get(t, id); ended.Status != openapi.SpaceImportFailed || ended.Failure == nil || *ended.Failure != openapi.SpaceImportError || reports() != 2 {
+		t.Errorf("after two lost turns the import is %+v, %d emails", ended, reports())
+	}
+}
+
+// A few kilobytes can become a hundred messages each. How many of them one transaction writes goes by what they become.
+func TestMessagesThatMultiplyAreWrittenOneByOne(t *testing.T) {
+	t.Parallel()
+	w := newWorkspace(t)
+	const messages, mentions = 4, 4000
+	said := make([]string, messages)
+	for i := range said {
+		said[i] = fmt.Sprintf(`{"type": "message", "user": "U1", "ts": "1700000000.00010%d", "text": "%s"}`, i, strings.Repeat("<@U2>", mentions))
+	}
+	archive := slacktest.Pack(t, map[string]string{
+		"users.json":           `[{"id": "U1", "name": "one"}, {"id": "U2", "name": "two"}]`,
+		"channels.json":        `[{"id": "C1", "name": "loud"}]`,
+		"loud/2023-11-14.json": "[" + strings.Join(said, ",") + "]",
+	})
+	if len(archive) > 4<<10 {
+		t.Fatalf("the archive has %d bytes", len(archive))
+	}
+	// Each batch ends the turn, so that the turns count the batches. As many messages as here fit into one by their number.
+	worker := imports.NewStepWorker(w.Imports, nil).WithBatches(200, 0)
+	id := w.ready(t, worker, archive)
+	w.choose(t, id)
+	var written []int
+	w.steps(t, worker, func(int) {
+		written = append(written, w.Count(t, "select coalesce(sum(imported), 0) from import_channels"))
+	})
+	if want := []int{1, 2, 3, 4}; !slices.Equal(written[:min(len(written), messages)], want) {
+		t.Errorf("after each turn %v messages are written, want %v", written, want)
+	}
+	// Five characters of the export are a token of 39 here.
+	if n := w.Count(t, "select count(*) from messages"); n < messages*mentions*39/chat.MaxMessageLength {
+		t.Errorf("%d messages of the export became %d", messages, n)
+	}
+	if done := w.get(t, id); done.Status != openapi.SpaceImportDone || done.Contents.Messages != messages {
+		t.Errorf("the import is %+v", done)
+	}
+}
+
+// The people and the channels are stored a batch at a time. A check that died between two of them begins again.
+func TestACheckThatDiedInTheListsBeginsAgain(t *testing.T) {
+	t.Parallel()
+	w := newWorkspace(t)
+	worker := imports.NewStepWorker(w.Imports, nil)
+	id := w.ready(t, worker, slacktest.Pack(t, slacktest.Files(t)))
+	contents := w.get(t, id).Contents
+	w.SQL(t, "update space_imports set status = 'checking', listed = false")
+	w.SQL(t, "delete from import_people where source_id = 'U0BEN'")
+	if err := worker.Work(t.Context(), step(imports.StepArgs{SpaceID: w.space.Id, ImportID: id, Step: "check"})); err != nil {
+		t.Fatal(err)
+	}
+	if again := w.get(t, id); again.Status != openapi.SpaceImportReady || again.Contents != contents {
+		t.Errorf("the import is %s with %+v, want %+v", again.Status, again.Contents, contents)
+	}
 }
 
 func TestTheChoiceOfTheOwner(t *testing.T) {

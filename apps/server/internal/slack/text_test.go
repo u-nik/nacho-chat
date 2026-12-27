@@ -25,7 +25,7 @@ func resolved(mention Mention) (token, name string) {
 }
 
 func rendered(blocks []block) string {
-	return write(blocks).Render(resolved)
+	return write(blocks).Render(math.MaxInt, resolved)
 }
 
 func TestTheMarkupOfSlackBecomesMarkdown(t *testing.T) {
@@ -150,6 +150,7 @@ func TestHostileTextIsReadInTime(t *testing.T) {
 		"markup":              func(text string) { _ = rendered(mrkdwn(text)) },
 		"message":             func(text string) { _ = (&rawMessage{Text: text}).blocks() },
 		"message, one closes": func(text string) { _ = (&rawMessage{Text: text + ">"}).blocks() },
+		"split":               func(text string) { _ = Split(text, 200) },
 	}
 	for _, unit := range []string{"*a ", "*a* ", "_*~a", "<", "<a", "`", "`a", "``` ", "<@U1>", ":a", "&gt;", "\n", "*`<", "[](", "<|>", "• \n"} {
 		for name, read := range readers {
@@ -170,6 +171,32 @@ func TestHostileTextIsReadInTime(t *testing.T) {
 	}
 }
 
+// The marks around code are longer than any row of backticks in it, and stand in every part of a long message. So no row
+// may be long, whatever stood between its pieces: the parts would never come to an end.
+func TestCodeOfBackticks(t *testing.T) {
+	row := strings.Repeat("`", maxBackticks)
+	rich := func(kind, parts string) string {
+		return `"blocks": [{"type": "rich_text", "elements": [{"type": "` + kind + `", "elements": [` + parts + `]}]}]`
+	}
+	hidden := `{"type": "text", "text": "` + strings.Repeat(row+`\u0001`, 700) + `"`
+	for name, fields := range map[string]string{
+		"block":          rich("rich_text_preformatted", hidden+`}`),
+		"line":           rich("rich_text_section", hidden+`, "style": {"code": true}}`),
+		"block of links": rich("rich_text_preformatted", strings.Repeat(`{"type": "text", "text": "`+row+`"}, {"type": "link", "url": "https://example.com", "text": "`+row+`"}, `, 300)+`{"type": "text", "text": "x"}`),
+	} {
+		message, _ := messageOf([]byte(`{"type": "message", "user": "U1", "ts": "1700000000.000100", `+fields+`}`), time.Now())
+		text := message.Text.Render(math.MaxInt, resolved)
+		mark, _, _ := strings.Cut(strings.TrimRight(text, "\n "), strings.TrimLeft(text, "`"))
+		if len(mark) != maxBackticks+1 || strings.Contains(text, mark+"`") {
+			t.Errorf("%s: %d backticks begin %.100q", name, len(mark), text)
+			continue
+		}
+		if parts := Split(text, 200); len(parts) != 1 {
+			t.Errorf("%s: %d parts", name, len(parts))
+		}
+	}
+}
+
 func TestALongTextIsSplit(t *testing.T) {
 	limit := 200
 	code := strings.Repeat("some line of code\n", 40)
@@ -181,6 +208,7 @@ func TestALongTextIsSplit(t *testing.T) {
 		"code":            "before\n```\n" + code + "```\nafter",
 		"quote":           "> " + strings.Repeat("quoted ", 100),
 		"mentions":        strings.Repeat("<@018f0000-0000-7000-8000-000000000000>", 30),
+		"backticks":       strings.Repeat("`", 700),
 	} {
 		t.Run(name, func(t *testing.T) {
 			parts := Split(strings.TrimSpace(text), limit)

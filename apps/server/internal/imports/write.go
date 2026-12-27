@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -27,6 +27,9 @@ const (
 	// writeBatch is how many messages of the export one transaction writes. It holds only rows nobody else asks for:
 	// those of the import and of its channels, which are hidden.
 	writeBatch = 200
+	// writeSize is how many bytes the messages of a transaction take at most (slack.Message.Size), unless it is a single
+	// one: 200 of them can be as many paragraphs, or a book each.
+	writeSize = 4 << 20
 	// writeRest is how many times as long as a batch took nothing is written after it. An import writes as fast as the
 	// database takes it, and whoever sends a message then waits for the same disk (docs/specification.md 4.1). The slower
 	// the database is, the longer it is left alone.
@@ -34,6 +37,8 @@ const (
 	// maxParts is how many messages one of the export becomes at most. More than a file of the export can hold of text
 	// that somebody wrote, and still a number the ID of a part has room for.
 	maxParts = 250
+	// maxBody is more bytes than the text of so many messages can have.
+	maxBody = maxParts * chat.MaxMessageLength * utf8.UTFMax
 )
 
 // messageID is the ID of a message of the import, or of the first part of a long one. It begins with the time of the
@@ -72,8 +77,8 @@ func (w *StepWorker) write(ctx context.Context, args StepArgs, until time.Time) 
 	if err != nil {
 		return false, err
 	}
-	run := &writer{StepWorker: w, args: args, archive: archive, started: current.CreatedAt, people: people, wrote: map[*person]bool{}, at: positionOf(current), channels: map[string]dbgen.ImportChannel{}, until: until}
-	var chosen []dbgen.ImportChannel
+	run := &writer{StepWorker: w, args: args, archive: archive, started: current.CreatedAt, people: people, wrote: map[*person]bool{}, at: positionOf(current), channels: map[string]channelRow{}, until: until}
+	var chosen []channelRow
 	for _, channel := range all {
 		run.channels[channel.SourceID] = channel
 		if channel.Chosen && channel.ConversationID != nil {
@@ -104,53 +109,53 @@ type writer struct {
 	people  *directory
 	// wrote are those of whom the import has noted that they wrote something.
 	wrote    map[*person]bool
-	channels map[string]dbgen.ImportChannel
+	channels map[string]channelRow
 	at       position
 	until    time.Time
 }
 
 // channel writes a channel to its end, unless the turn is over before.
-func (r *writer) channel(ctx context.Context, channel dbgen.ImportChannel) (bool, error) {
+func (r *writer) channel(ctx context.Context, channel channelRow) (bool, error) {
 	days := r.archive.Days(slack.Channel{Folder: channel.SourceName})
 	first, skip := 0, 0
 	if channel.Position == r.at.channel {
 		first, skip = int(r.at.day), int(r.at.message)
 	}
 	var waiting []slack.Message
+	size := 0
 	for i := first; i < len(days); i++ {
-		read, err := r.archive.Messages(days[i], r.started)
+		day, err := r.archive.Messages(days[i], r.started)
 		if err != nil {
 			return false, err
 		}
-		messages := read.Messages
-		if i == first {
-			messages = messages[min(skip, len(messages)):]
-		}
-		done := len(read.Messages) - len(messages)
-		for len(waiting)+len(messages) >= r.batch {
-			taken := r.batch - len(waiting)
-			waiting, messages, done = append(waiting, messages[:taken]...), messages[taken:], done+taken
-			if err := r.store(ctx, channel, waiting, position{channel: channel.Position, day: int32(i), message: int32(done)}); err != nil {
-				return false, err
+		for n := skip; n < len(day.Entries); n++ {
+			message := day.Entries[n].Message()
+			more := message.Size()
+			if len(waiting) == r.batch || (len(waiting) > 0 && size+more > r.size) {
+				if err := r.store(ctx, channel, waiting, position{channel: channel.Position, day: int32(i), message: int32(n)}); err != nil {
+					return false, err
+				}
+				waiting, size = nil, 0
+				if time.Now().After(r.until) {
+					return false, nil
+				}
 			}
-			waiting = nil
-			if time.Now().After(r.until) {
-				return false, nil
-			}
+			waiting, size = append(waiting, message), size+more
 		}
-		waiting = append(waiting, messages...)
+		skip = 0
 	}
 	return true, r.store(ctx, channel, waiting, position{channel: channel.Position + 1})
 }
 
 // store writes messages of a channel in one transaction, and notes next as where the import goes on. With the last ones
 // of a channel come its pins. Afterwards it leaves the database alone for a while (writeRest).
-func (r *writer) store(ctx context.Context, channel dbgen.ImportChannel, batch []slack.Message, next position) error {
+func (r *writer) store(ctx context.Context, channel channelRow, batch []slack.Message, next position) error {
 	began := time.Now()
 	var pins []pin
 	if next.channel > channel.Position {
-		if err := json.Unmarshal(channel.Pins, &pins); err != nil {
-			return fmt.Errorf("read pins of channel: %w", err)
+		var err error
+		if pins, err = r.pins(ctx, channel); err != nil {
+			return err
 		}
 	}
 	if err := r.meet(ctx, r.args.SpaceID, r.args.ImportID, r.at, r.needed(batch, pins)); err != nil {
@@ -225,7 +230,7 @@ func rest(ctx context.Context, wait time.Duration) error {
 	}
 }
 
-func (r *writer) put(ctx context.Context, scope *tenant.Scope, channel dbgen.ImportChannel, drafts []draft, pins []pin) error {
+func (r *writer) put(ctx context.Context, scope *tenant.Scope, channel channelRow, drafts []draft, pins []pin) error {
 	if len(drafts) > 0 {
 		messages, err := withRoots(ctx, scope, drafts)
 		if err != nil {
@@ -258,10 +263,25 @@ func (r *writer) sometime(at time.Time, message slack.Timestamp) time.Time {
 	return at
 }
 
-func newestPins(pins []pin) []pin {
-	pins = slices.Clone(pins)
-	slices.SortStableFunc(pins, func(a, b pin) int { return b.At.Compare(a.At) })
-	return pins[:min(len(pins), chat.MaxPinsPerConversation)]
+// pins loads the pins of a channel.
+func (r *writer) pins(ctx context.Context, channel channelRow) ([]pin, error) {
+	var stored []byte
+	err := r.tenants.InSpaceAsSystem(ctx, r.args.SpaceID, func(scope *tenant.Scope) error {
+		var err error
+		stored, err = scope.Queries.GetImportChannelPins(ctx, dbgen.GetImportChannelPinsParams{SpaceID: r.args.SpaceID, ImportID: r.args.ImportID, Position: channel.Position})
+		if isNoRows(err) {
+			return errMovedOn
+		}
+		return err
+	})
+	var pins []pin
+	if err == nil {
+		err = json.Unmarshal(stored, &pins)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read pins of channel: %w", err)
+	}
+	return pins, nil
 }
 
 // needed returns everybody a batch names as a member: who wrote, who reacted, who is mentioned, who began a thread whose
@@ -326,7 +346,7 @@ type draft struct {
 
 // drafts returns what a message of the export becomes: one message, or several in a row if it is longer than one can be.
 // ok is false for one that cannot be stored.
-func (r *writer) drafts(channel dbgen.ImportChannel, message slack.Message) (drafts []draft, ok bool) {
+func (r *writer) drafts(channel channelRow, message slack.Message) (drafts []draft, ok bool) {
 	id := func(at slack.Timestamp, part int) uuid.UUID {
 		return messageID(r.args.ImportID, channel.SourceID, at, part)
 	}
@@ -380,7 +400,7 @@ func (r *writer) drafts(channel dbgen.ImportChannel, message slack.Message) (dra
 // render returns a text as Markdown, with a token for whoever is a member here and for the channels of this import.
 func (r *writer) render(text slack.Text) string {
 	tokens := named(text)
-	return text.Render(func(mention slack.Mention) (token, name string) {
+	return text.Render(maxBody, func(mention slack.Mention) (token, name string) {
 		if mention.Kind == slack.MentionChannel {
 			channel, known := r.channels[mention.ID]
 			if known && channel.Chosen && channel.ConversationID != nil && tokens[mention.ID] {
@@ -444,7 +464,7 @@ func withRoots(ctx context.Context, scope *tenant.Scope, drafts []draft) ([]chat
 }
 
 // finish lets the channels appear, all in one transaction, and with them ends the import.
-func (w *StepWorker) finish(ctx context.Context, args StepArgs, at position, current dbgen.SpaceImport, chosen []dbgen.ImportChannel) error {
+func (w *StepWorker) finish(ctx context.Context, args StepArgs, at position, current dbgen.SpaceImport, chosen []channelRow) error {
 	return w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		if err := db.AllowLonger(ctx, scope.Tx, stepTimeout); err != nil {
 			return err

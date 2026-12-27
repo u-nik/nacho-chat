@@ -27,6 +27,17 @@ type person struct {
 type directory struct {
 	people  map[string]*person
 	aliases map[string]string
+	// most is how many people the directory may have.
+	most int
+}
+
+// maxPeople is how many people an import may know. The list of a workspace has at most 100,000 (slack.Limits); the
+// others are known only by what they wrote, and an archive can name a new one with every message.
+const maxPeople = 150_000
+
+// full reports whether the archive names more people than an import may know.
+func (d *directory) full() bool {
+	return len(d.people) > d.most
 }
 
 func (d *directory) add(one *person, aliases []string) {
@@ -71,7 +82,7 @@ func (w *StepWorker) directory(ctx context.Context, spaceID, importID uuid.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("load people of import: %w", err)
 	}
-	loaded := &directory{people: make(map[string]*person, len(rows)), aliases: map[string]string{}}
+	loaded := &directory{people: make(map[string]*person, len(rows)), aliases: map[string]string{}, most: w.people}
 	for _, row := range rows {
 		loaded.add(&person{id: row.SourceID, name: row.Name, email: row.Email, bot: row.Bot, member: row.MemberID}, row.Aliases)
 	}
@@ -79,12 +90,13 @@ func (w *StepWorker) directory(ctx context.Context, spaceID, importID uuid.UUID)
 }
 
 // meet makes sure that each of the people is a member here: the active one with their address, the stand-in an earlier
-// import made for them, or a new one (docs/specification.md 5.16). It happens in a transaction of its own, ahead of the
-// batch that needs them: whatever changes members holds the space, and a batch would hold it for too long.
+// import made for them, or a new one (docs/specification.md 5.16). Nobody is among them twice. It happens in a
+// transaction of its own, ahead of the batch that needs them: whatever changes members holds the space, and a batch
+// would hold it for too long.
 func (w *StepWorker) meet(ctx context.Context, spaceID, importID uuid.UUID, at position, people []*person) error {
 	var strangers []*person
 	for _, one := range people {
-		if one.member == nil && !slices.Contains(strangers, one) {
+		if one.member == nil {
 			strangers = append(strangers, one)
 		}
 	}

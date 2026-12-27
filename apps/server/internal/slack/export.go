@@ -1,6 +1,8 @@
 package slack
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"math"
 	"slices"
@@ -42,7 +44,8 @@ type Channel struct {
 	Purpose  string
 	Archived bool
 	Created  time.Time
-	Pins     []Pin
+	// Pins are the newest ones, at most Limits.Pins.
+	Pins []Pin
 }
 
 // Timestamp is the time of a message, in microseconds since 1970. It is the ID of the message in its channel.
@@ -81,6 +84,7 @@ func epoch(seconds float64) time.Time {
 	return time.Unix(int64(seconds), 0).UTC()
 }
 
+// MaxID is how many characters an ID of Slack may have.
 const MaxID = 64
 
 // validID reports whether value looks like an ID of Slack: it becomes part of keys and is shown where a name is missing.
@@ -120,8 +124,12 @@ func shownName(names ...string) string {
 	return ""
 }
 
-// cut returns value without what is beyond length characters.
+// cut returns value without what is beyond length characters. The rest does not stay in memory with it.
 func cut(value string, length int) string {
+	return strings.Clone(first(value, length))
+}
+
+func first(value string, length int) string {
 	count := 0
 	for at := range value {
 		if count == length {
@@ -157,7 +165,7 @@ type rawPerson struct {
 }
 
 // entryOf reads an entry of a list; ok is false for one that is no such thing.
-func entryOf[T any](raw json.RawMessage) (entry T, ok bool) {
+func entryOf[T any](raw []byte) (entry T, ok bool) {
 	err := json.Unmarshal(raw, &entry)
 	return entry, err == nil
 }
@@ -168,7 +176,7 @@ const slackbot = "USLACKBOT"
 // People hands everybody the workspace lists to take, and returns how many entries could not be read.
 func (a *Archive) People(take func(Person) error) (int, error) {
 	invalid := 0
-	unreadable, err := a.each(File{file: a.users}, a.limits.Members, func(raw json.RawMessage) error {
+	unreadable, err := a.each(File{file: a.users}, a.limits.Members, func(raw []byte) error {
 		entry, ok := entryOf[rawPerson](raw)
 		if !ok || !validID(entry.ID) {
 			invalid++
@@ -211,12 +219,14 @@ type rawChannel struct {
 	} `json:"pins"`
 }
 
-// Channels returns the public channels in the order of the export, and how many entries could not be read.
-func (a *Archive) Channels() ([]Channel, int, error) {
-	var channels []Channel
+// maxAbout is how many characters of a topic or a purpose are kept, more than Slack allows.
+const maxAbout = 1000
+
+// Channels hands the public channels to take, in the order of the export, and returns how many entries could not be read.
+func (a *Archive) Channels(take func(Channel) error) (int, error) {
 	invalid := 0
 	seen, folders := map[string]bool{}, map[string]bool{}
-	unreadable, err := a.each(File{file: a.channels}, a.limits.Channels, func(raw json.RawMessage) error {
+	unreadable, err := a.each(File{file: a.channels}, a.limits.Channels, func(raw []byte) error {
 		entry, ok := entryOf[rawChannel](raw)
 		// Two channels of one name would both have the files of that folder, however large they are together.
 		if !ok || !validID(entry.ID) || !validFolder(entry.Name) || seen[entry.ID] || folders[folderKey(entry.Name)] {
@@ -224,33 +234,41 @@ func (a *Archive) Channels() ([]Channel, int, error) {
 			return nil
 		}
 		seen[entry.ID], folders[folderKey(entry.Name)] = true, true
-		channel := Channel{
+		return take(Channel{
 			ID: entry.ID, Folder: entry.Name, Archived: entry.Archived, Created: epoch(entry.Created),
-			Topic: plainText(entry.Topic.Value), Purpose: plainText(entry.Purpose.Value),
-		}
-		for _, pin := range entry.Pins {
-			at, ok := parseTimestamp(pin.ID)
-			// "C" is a message; files were pinned as well.
-			if !ok || (pin.Type != "" && pin.Type != "C") {
-				continue
-			}
-			if !validID(pin.User) {
-				pin.User = ""
-			}
-			channel.Pins = append(channel.Pins, Pin{Message: at, At: epoch(pin.Created), By: pin.User})
-		}
-		channels = append(channels, channel)
-		return nil
+			Topic: cut(plainText(entry.Topic.Value), maxAbout), Purpose: cut(plainText(entry.Purpose.Value), maxAbout),
+			Pins: entry.pins(a.limits.Pins),
+		})
 	})
-	return channels, unreadable + invalid, err
+	return unreadable + invalid, err
+}
+
+// pins returns the newest messages that are pinned in the channel, at most as many as given.
+func (c *rawChannel) pins(most int) []Pin {
+	var pins []Pin
+	for _, pin := range c.Pins {
+		at, ok := parseTimestamp(pin.ID)
+		// "C" is a message; files were pinned as well.
+		if !ok || (pin.Type != "" && pin.Type != "C") {
+			continue
+		}
+		if !validID(pin.User) {
+			pin.User = ""
+		}
+		pins = append(pins, Pin{Message: at, At: epoch(pin.Created), By: pin.User})
+	}
+	slices.SortStableFunc(pins, func(a, b Pin) int { return b.At.Compare(a.At) })
+	return slices.Clone(pins[:min(len(pins), most)])
 }
 
 // Others returns how many private channels and direct conversations the export has, which only that of a paid plan does.
 func (a *Archive) Others() (int, error) {
 	count := 0
 	for _, file := range a.others {
-		if _, err := a.each(File{file: file}, a.limits.Channels, func(json.RawMessage) error {
-			count++
+		if _, err := a.each(File{file: file}, a.limits.Channels, func(raw []byte) error {
+			if json.Valid(raw) {
+				count++
+			}
 			return nil
 		}); err != nil {
 			return count, err
@@ -296,14 +314,55 @@ type Message struct {
 	Gone bool
 }
 
+// Size returns about how many bytes the message takes on its way into a Space, at most: what it says, with a name for
+// everybody it mentions, and its reactions. A few bytes of an export can become many, so whoever holds several messages
+// goes by this and not by their number.
+func (m *Message) Size() int {
+	size := 0
+	for _, piece := range m.Text {
+		size += pieceSize + len(piece.Markdown)
+		if piece.Mention != nil {
+			size += maxFolder
+		}
+	}
+	for _, reaction := range m.Reactions {
+		size += len(reaction.By) * reactionSize
+	}
+	return size
+}
+
+const (
+	// pieceSize and reactionSize are what a part of a text and a reaction take without their words.
+	pieceSize, reactionSize = 64, 128
+)
+
 // Day is what one file of a channel holds.
 type Day struct {
-	// Messages are in the order of their times.
-	Messages []Message
+	// Entries are its messages in the order of their times.
+	Entries []Entry
 	// LeftOut are the entries that no person wrote (somebody joined, a topic changed), and those with nothing to show.
 	LeftOut int
 	// Unreadable are the entries nobody can read.
 	Unreadable int
+}
+
+// Entry is a message as it stands in the export, with what a list of messages is counted by. What it says takes many
+// times the memory of its text, and a file has thousands of them: so it is read only when somebody asks for it.
+type Entry struct {
+	At     Timestamp
+	Author Author
+	// Files, WorkspaceEmoji and Gone are those of the message.
+	Files, WorkspaceEmoji int
+	Gone                  bool
+
+	raw []byte
+	now time.Time
+}
+
+// Message reads the entry.
+func (e *Entry) Message() Message {
+	message, _ := messageOf(e.raw, e.now)
+	return message
 }
 
 type rawMessage struct {
@@ -353,51 +412,82 @@ var said = []string{
 	"slackbot_response", "assistant_app_thread", "document_mention",
 }
 
-// Messages reads a file of a channel. Entries from after now cannot be true and count as unreadable.
+// verdict says what becomes of an entry.
+type verdict int
+
+const (
+	// kept is a message.
+	kept verdict = iota
+	// leftOut is an entry that is no message, or shows nothing.
+	leftOut
+	// beginning is one of those that began a thread: its place is kept for the replies (Message.Gone).
+	beginning
+	// unreadable is one nobody can read.
+	unreadable
+)
+
+// messageOf reads an entry of a file. One from after now cannot be true.
+func messageOf(raw []byte, now time.Time) (Message, verdict) {
+	entry, ok := entryOf[rawMessage](raw)
+	if !ok {
+		return Message{}, unreadable
+	}
+	nothing := func() (Message, verdict) {
+		if at, ok := parseTimestamp(entry.TS); ok && entry.ThreadTS == entry.TS && !at.Time().After(now) {
+			author, _ := entry.author()
+			return Message{At: at, Author: author, Gone: true}, beginning
+		}
+		return Message{}, leftOut
+	}
+	if (entry.Type != "" && entry.Type != "message") || entry.Hidden || !slices.Contains(said, entry.Subtype) {
+		return nothing()
+	}
+	message, ok := entry.read(now)
+	switch {
+	case !ok || message.At.Time().After(now):
+		return Message{}, unreadable
+	case len(message.Text) == 0:
+		// Nothing is left to show: a file that is gone, or a message of buttons only.
+		return nothing()
+	}
+	return message, kept
+}
+
+// Messages reads a file of a channel. Entries from after now count as unreadable. The file is held as the text it is,
+// so it takes no more memory than its limit allows it to be large.
 func (a *Archive) Messages(file File, now time.Time) (Day, error) {
 	var day Day
-	unreadable, err := a.each(file, a.limits.Messages, func(raw json.RawMessage) error {
-		entry, ok := entryOf[rawMessage](raw)
-		if !ok {
+	broken, err := a.each(file, a.limits.Messages, func(raw []byte) error {
+		message, verdict := messageOf(raw, now)
+		switch verdict {
+		case unreadable:
 			day.Unreadable++
 			return nil
-		}
-		leaveOut := func() error {
+		case leftOut:
 			day.LeftOut++
-			if at, ok := parseTimestamp(entry.TS); ok && entry.ThreadTS == entry.TS && !at.Time().After(now) {
-				author, _ := entry.author()
-				day.Messages = append(day.Messages, Message{At: at, Author: author, Gone: true})
-			}
 			return nil
+		case beginning:
+			day.LeftOut++
 		}
-		if (entry.Type != "" && entry.Type != "message") || entry.Hidden || !slices.Contains(said, entry.Subtype) {
-			return leaveOut()
-		}
-		message, ok := entry.read()
-		if !ok || message.At.Time().After(now) {
-			day.Unreadable++
-			return nil
-		}
-		if len(message.Text) == 0 {
-			// Nothing is left to show: a file that is gone, or a message of buttons only.
-			return leaveOut()
-		}
-		day.Messages = append(day.Messages, message)
+		day.Entries = append(day.Entries, Entry{
+			At: message.At, Author: message.Author, Files: message.Files, WorkspaceEmoji: message.WorkspaceEmoji, Gone: message.Gone,
+			raw: bytes.Clone(raw), now: now,
+		})
 		return nil
 	})
-	day.Unreadable += unreadable
+	day.Unreadable += broken
 	if err != nil {
 		return day, err
 	}
-	slices.SortStableFunc(day.Messages, func(a, b Message) int { return int(a.At - b.At) })
-	kept := slices.CompactFunc(day.Messages, func(a, b Message) bool { return a.At == b.At })
-	day.Unreadable += len(day.Messages) - len(kept)
-	day.Messages = kept
+	slices.SortStableFunc(day.Entries, func(a, b Entry) int { return cmp.Compare(a.At, b.At) })
+	single := slices.CompactFunc(day.Entries, func(a, b Entry) bool { return a.At == b.At })
+	day.Unreadable += len(day.Entries) - len(single)
+	day.Entries = single
 	return day, nil
 }
 
 // read returns the entry as a message; ok is false if nobody can tell when it was written or by whom.
-func (m *rawMessage) read() (message Message, ok bool) {
+func (m *rawMessage) read(now time.Time) (message Message, ok bool) {
 	at, ok := parseTimestamp(m.TS)
 	if !ok {
 		return message, false
@@ -418,7 +508,7 @@ func (m *rawMessage) read() (message Message, ok bool) {
 	// A reply without its thread is a message of the channel.
 	message.Broadcast = message.Broadcast && message.Thread != 0
 	if m.Edited != nil {
-		if edited, ok := parseTimestamp(m.Edited.TS); ok && edited > at {
+		if edited, ok := parseTimestamp(m.Edited.TS); ok && edited > at && !edited.Time().After(now) {
 			message.Edited, message.EditedAt = true, edited.Time()
 		}
 	}

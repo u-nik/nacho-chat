@@ -485,24 +485,23 @@ func field(index int, name string) string {
 // create makes the chosen channels, still hidden. The caller holds the space and the import.
 func (s *Service) create(ctx context.Context, scope *tenant.Scope, importID uuid.UUID, choice []openapi.ImportChannelChoice, names []string) error {
 	spaceID := scope.Space.ID
-	known, err := scope.Queries.ListAllImportChannels(ctx, dbgen.ListAllImportChannelsParams{SpaceID: spaceID, ImportID: importID})
+	picked := dbgen.ChooseImportChannelsParams{SpaceID: spaceID, ImportID: importID, Names: names}
+	for _, channel := range choice {
+		picked.SourceIds = append(picked.SourceIds, channel.Id)
+	}
+	known, err := scope.Queries.ListImportChannelsAmong(ctx, dbgen.ListImportChannelsAmongParams{SpaceID: spaceID, ImportID: importID, SourceIds: picked.SourceIds})
 	if err != nil {
 		return fmt.Errorf("list channels of import: %w", err)
 	}
-	bySource := map[string]dbgen.ImportChannel{}
+	bySource := map[string]dbgen.ListImportChannelsAmongRow{}
 	for _, channel := range known {
 		bySource[channel.SourceID] = channel
 	}
-	taken, err := scope.Queries.ListTakenChannelNames(ctx, dbgen.ListTakenChannelNamesParams{SpaceID: spaceID, Names: names})
+	used, err := chat.TakenChannelNames(ctx, scope)
 	if err != nil {
-		return fmt.Errorf("look up names of channels: %w", err)
-	}
-	used := map[string]bool{}
-	for _, name := range taken {
-		used[name] = true
+		return err
 	}
 	var fields validate.Fields
-	picked := dbgen.ChooseImportChannelsParams{SpaceID: spaceID, ImportID: importID, Names: names}
 	for i, channel := range choice {
 		if _, found := bySource[channel.Id]; !found {
 			fields.Add(field(i, "id"), apierror.FieldInvalid)
@@ -537,7 +536,6 @@ func (s *Service) create(ctx context.Context, scope *tenant.Scope, importID uuid
 		if err != nil {
 			return err
 		}
-		picked.SourceIds = append(picked.SourceIds, channel.Id)
 		picked.ConversationIds = append(picked.ConversationIds, id)
 	}
 	if _, err := scope.Queries.ChooseImportChannels(ctx, picked); err != nil {
