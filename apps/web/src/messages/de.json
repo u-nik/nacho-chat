@@ -1,0 +1,112 @@
+{
+  "appSignIn": {
+    "title": "In der App anmelden",
+    "question": "Die Nacho-App möchte sich als {email} anmelden.",
+    "hint": "Bestätige nur, wenn du die Anmeldung eben selbst in der App gestartet hast.",
+    "changed": "In diesem Browser ist inzwischen ein anderer Account angemeldet. Prüfe, als wer sich die App anmeldet, und bestätige noch einmal.",
+    "confirm": "In der App anmelden",
+    "cancel": "Abbrechen",
+    "signedOut": "Du bist in diesem Browser nicht angemeldet.",
+    "signIn": "Anmelden",
+    "done": "Dein Browser fragt gleich, ob er die App öffnen darf. Danach geht es in der App weiter.",
+    "open": "App öffnen",
+    "stay": "Im Browser weiter",
+    "invalid": "Dieser Link gilt nicht. Starte die Anmeldung in der App noch einmal."
+  },
+  "retention": {
+    "title": "Aufbewahrung",
+    "text": "Nach wie vielen Tagen dieser Space seine Nachrichten löscht, für alle und endgültig. Es zählt, wann eine Nachricht gesendet wurde. Ein Channel kann in seinen Einstellungen eine eigene Frist bekommen.",
+    "line": {
+      "now": {
+        "forever": "Nachrichten bleiben unbegrenzt erhalten.",
+        "days": "Nachrichten werden nach {count, plural, one {# Tag} other {# Tagen}} gelöscht."
+      },
+      "next": {
+        "forever": "Ab dem {date} bleiben sie unbegrenzt erhalten.",
+        "days": "Ab dem {date} werden sie nach {count, plural, one {# Tag} other {# Tagen}} gelöscht."
+      }
+    },
+    "channels": "Nachrichten in Channels",
+    "directMessages": "Direktnachrichten",
+    "ofChannel": "Nachrichten in diesem Channel",
+    "channelText": "Statt dessen, was der Space festlegt, kann dieser Channel eine eigene Frist haben.",
+    "forever": "Unbegrenzt aufbewahren",
+    "after": "Nach {count, plural, one {# Tag} other {# Tagen}} löschen",
+    "asSpace": {
+      "forever": "Wie der Space: unbegrenzt",
+      "days": "Wie der Space: nach {count, plural, one {# Tag} other {# Tagen}} löschen"
+    },
+    "other": "Andere Frist …",
+    "days": "{label}: Zahl der Tage",
+    "invalid": "Gib eine Zahl von Tagen zwischen 1 und {max, number} ein.",
+    "set": "Frist setzen",
+    "saved": "Die Aufbewahrung ist gesetzt",
+    "takeBack": "Zurücknehmen",
+    "takenBack": "Die Änderung ist zurückgenommen",
+    "traces": "Die Dateien einer gelöschten Nachricht bleiben noch {fileDays, plural, one {# Tag} other {# Tage}} im Speicher. Das Backup von Nacho kann eine gelöschte Nachricht noch bis zu {backupDays, plural, one {# Tag} other {# Tage}} enthalten, und eine Datei ebenso lange, nachdem sie aus dem Speicher entfernt ist. Die genaue Frist kennt, wer diese Installation betreibt.",
+    "confirm": {
+      "title": "Ältere Nachrichten ab dem {date} löschen?",
+      "due": "{scope}: alles, was älter ist als {days, plural, one {# Tag} other {# Tage}}, Stand heute {amount, plural, =0 {keine Nachricht} one {# Nachricht} other {# Nachrichten}}.",
+      "dueMore": "{scope}: alles, was älter ist als {days, plural, one {# Tag} other {# Tage}}, Stand heute mehr als {amount, plural, one {# Nachricht} other {# Nachrichten}}.",
+      "text": "Sie verschwinden für alle, mit ihren Dateien und Reaktionen, und niemand kann sie zurückholen. Alle Owner erfahren es per E-Mail. Bis zum {date} kann jeder von ihnen die Änderung zurücknehmen.",
+      "confirm": "Frist setzen"
+    },
+    "privateChannels": {
+      "title": "Private Channels, zu denen du nicht gehörst",
+      "text": "Du siehst ihren Namen und ihre Frist und nichts von dem, was dort steht.",
+      "change": "Ändern …",
+      "changeOf": "Aufbewahrung in #{name} ändern",
+      "dialog": "Aufbewahrung in #{name}"
+    }
+  },
+  "saved": {
+    "title": "Gespeichert",
+    "description": "Nachrichten in diesem Space, die du für dich gespeichert hast. Niemand sonst sieht das.",
+    "due": "{count, plural, one {# fällige Erinnerung} other {# fällige Erinnerungen}}",
+    "filter": "Gespeicherte Nachrichten filtern",
+    "all": "Alle",
+    "onlyDue": "Fällig",
+    "empty": {
+      "title": "Nichts gespeichert",
+      "text": "Mit „Für später speichern“ im Menü einer Nachricht legst du sie hier ab, nur für dich."
+    },
+    "nothingDue": {
+      "title": "Nichts fällig",
+      "text": "Hier stehen Nachrichten, an die du erinnert wurdest, bis du sie erledigst oder eine neue Zeit setzt."
+    },
+    "save": "Für später speichern",
+    "remove": "Aus Gespeichert entfernen",
+    "remind": "Erinnern",
+    "changeReminder": "Erinnerung ändern",
+    "removeReminder": "Erinnerung entfernen",
+    "done": "Erledigt",
+    "mark": {
+      "saved": "Für später gespeichert",
+      "reminder": "Für später gespeichert, Erinnerung {when}",
+      "due": "Für später gespeichert, fällig seit {when}"
+    },
+    "reminder": "Erinnerung {when}",
+    "dueSince": "Fällig seit {when}",
+    "times": {
+      "inHalfAnHour": "In 30 Minuten",
+      "inOneHour": "In einer Stunde",
+      "inThreeHours": "In 3 Stunden"
+    },
+    "saved": "Für später gespeichert",
+    "reminderSet": "Du wirst erinnert: {when}",
+    "reminderRemoved": "Erinnerung entfernt",
+    "reminderUp": "Erinnerung an eine gespeicherte Nachricht",
+    "toMessage": "Zur Nachricht",
+    "removed": "Aus Gespeichert entfernt",
+    "saveFailed": "Die Nachricht wurde nicht gespeichert",
+    "reminderFailed": "Die Erinnerung wurde nicht geändert",
+    "removeFailed": "Die Nachricht ist weiter gespeichert",
+    "changed": "Du hast das inzwischen auf einem anderen Gerät geändert. Sieh nach und versuche es noch einmal.",
+    "limit": "Du hast in diesem Space schon {max, number} gespeicherte Nachrichten. Erledige oder entferne zuerst welche.",
+    "dialog": {
+      "title": "Erinnern",
+      "description": "Wähle, wann du an diese Nachricht erinnert wirst.",
+      "submit": "Erinnerung setzen"
+    }
+  }
+}
