@@ -3,7 +3,7 @@ title: Nachrichten schreiben
 description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und löschst, wo Entwürfe bleiben und wie du einen Link zu einer Nachricht kopierst.
 ---
 
-Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels.
+Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels und dort, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen).
 
 ![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
 

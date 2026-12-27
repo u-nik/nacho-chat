@@ -119,6 +119,7 @@ type conversationOut struct {
 	SharedWith string `json:"sharedWith,omitempty" jsonschema:"the other Space the conversation is shared with"`
 	Archived   bool   `json:"archived,omitempty"`
 	Joined     bool   `json:"joined" jsonschema:"the person belongs to it; only then it can be read"`
+	MayWrite   string `json:"mayWrite,omitempty" jsonschema:"set where only certain people may post and the person is none of them: replies if they may still reply in threads, nothing if not even that"`
 	Muted      bool   `json:"muted,omitempty"`
 	Unread     int64  `json:"unread,omitempty"`
 	Mentions   int64  `json:"mentions,omitempty" jsonschema:"how many of the unread messages mention the person"`
@@ -135,6 +136,13 @@ func conversationOf(who *caller, space openapi.Space, from openapi.Conversation)
 	if own := from.Membership; own != nil {
 		shown.Joined, shown.Unread, shown.Mentions = true, own.UnreadCount, own.MentionCount
 		shown.Muted = own.NotificationLevel == openapi.Muted
+		switch {
+		case own.CanPost == nil || *own.CanPost:
+		case own.CanReply != nil && *own.CanReply:
+			shown.MayWrite = "replies"
+		default:
+			shown.MayWrite = "nothing"
+		}
 	}
 	return shown
 }

@@ -289,6 +289,10 @@ func (s *Service) StartCall(ctx context.Context, who tenant.Principal, spaceID, 
 		if !isNoRows(err) {
 			return fmt.Errorf("look up running call: %w", err)
 		}
+		// A new call writes an entry into the history; the one that runs is open to every member.
+		if err := checkPosting(ctx, scope, conversation, false); err != nil {
+			return err
+		}
 		callID, err := uuid.NewV7()
 		if err != nil {
 			return err

@@ -180,6 +180,8 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	a.sql(t, `insert into pinned_messages (space_id, conversation_id, message_id, pinned_by)
 		select space_id, conversation_id, id, author_id from messages where space_id = $1 and body like 'bulk %'`, acme.Id)
 
+	a.name(t, ada, acme, general.Id, acme.Membership.MemberId)
+
 	export := exported[openapi.AccountExport](t, a, ada, "/api/v1/account/export", "nacho-account")
 
 	if export.Format != openapi.NachoAccountExport || export.Version != openapi.AccountExportVersionN1 {
@@ -237,6 +239,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	joined := []string{}
 	for _, conversation := range own.Conversations {
+		if named := conversation.Id == general.Id; conversation.MayPost == nil || *conversation.MayPost != named {
+			t.Errorf("%v says %v about being named among those who may post, want %t", conversation.Kind, conversation.MayPost, named)
+		}
 		if conversation.Kind == openapi.Dm {
 			joined = append(joined, "her own")
 			continue
@@ -426,6 +431,10 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 		}
 	}
 
+	// Only certain people may post in the main channel from now on, Cy among them (docs/specification.md 3.5).
+	a.restrict(t, ada, acme, general.Id, true, false)
+	a.name(t, ada, acme, general.Id, cyMember.Id)
+
 	export, raw := exportedWithBody[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme")
 	if strings.Contains(strings.ToLower(string(raw)), "#3b1a3e") {
 		t.Error("the export of the space holds the colors of a member")
@@ -464,6 +473,12 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	}
 	if _, ok := kinds[general.Id]; !ok || len(kinds) != 3 {
 		t.Errorf("conversations %+v, want the main channel, the direct conversation with Ada and Ada's own", export.Conversations)
+	}
+	if got := kinds[general.Id]; !*got.PostingRestricted || *got.RepliesRestricted || !slices.Equal(*got.PosterIds, []uuid.UUID{cyMember.Id}) {
+		t.Errorf("who may post in the main channel: %t, %t, %v", *got.PostingRestricted, *got.RepliesRestricted, *got.PosterIds)
+	}
+	if got := kinds[direct.Id]; *got.PostingRestricted || *got.RepliesRestricted || len(*got.PosterIds) != 0 {
+		t.Errorf("who may post in the direct conversation: %t, %t, %v", *got.PostingRestricted, *got.RepliesRestricted, *got.PosterIds)
 	}
 	if got := kinds[direct.Id].MemberIds; len(got) != 2 || !slices.Contains(got, bobMember.Id) {
 		t.Errorf("members of the direct conversation %v", got)

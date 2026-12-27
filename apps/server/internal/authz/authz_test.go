@@ -262,6 +262,53 @@ func TestChannelsAreRenamedByTheirCreatorAndByManagers(t *testing.T) {
 	}
 }
 
+// docs/specification.md 3.5: who posts in a channel is decided by whoever renames it, from inside.
+func TestAChannelIsRestrictedFromInsideByWhoRenamesIt(t *testing.T) {
+	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, authz.RoleGuest: false} {
+		actor := member(role)
+		other := uuid.New()
+		for name, tc := range map[string]struct {
+			createdBy *uuid.UUID
+			want      bool
+		}{
+			"of somebody else": {&other, manages},
+			"nobody created":   {nil, manages},
+			"of their own":     {&actor.ID, role != authz.RoleGuest},
+		} {
+			if got := actor.CanRestrictChannel(tc.createdBy, true); got != tc.want {
+				t.Errorf("%q restricts a channel %s: allowed = %t, want %t", role, name, got, tc.want)
+			}
+			if actor.CanRestrictChannel(tc.createdBy, false) {
+				t.Errorf("%q restricts a channel %s from outside", role, name)
+			}
+		}
+	}
+}
+
+func TestInARestrictedChannelOnlyManagersAndWhomItNamesPost(t *testing.T) {
+	for role, manages := range map[authz.Role]bool{
+		authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false, authz.RoleGuest: false, "": false,
+	} {
+		for _, tc := range []struct {
+			in             authz.Posting
+			posts, replies bool
+		}{
+			{authz.Posting{}, true, true},
+			{authz.Posting{Named: true}, true, true},
+			// Closed threads count only where not everybody may post.
+			{authz.Posting{RepliesRestricted: true}, true, true},
+			{authz.Posting{Restricted: true}, manages, true},
+			{authz.Posting{Restricted: true, RepliesRestricted: true}, manages, manages},
+			{authz.Posting{Restricted: true, Named: true}, true, true},
+			{authz.Posting{Restricted: true, RepliesRestricted: true, Named: true}, true, true},
+		} {
+			if posts, replies := member(role).CanPost(tc.in), member(role).CanReply(tc.in); posts != tc.posts || replies != tc.replies {
+				t.Errorf("%q in %+v: posts = %t, replies = %t, want %t and %t", role, tc.in, posts, replies, tc.posts, tc.replies)
+			}
+		}
+	}
+}
+
 func TestMembersOfAChannelAddOthersAndManagersAddToPublicChannels(t *testing.T) {
 	for role, manages := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: false} {
 		actor := member(role)

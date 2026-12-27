@@ -14,8 +14,7 @@ import { toast } from "sonner";
 import { CallBar } from "@/components/call/call-bar";
 import { CallStage } from "@/components/call/call-stage";
 import { useChannelActions } from "@/components/channel/use-channel-actions";
-import { Composer } from "@/components/composer/composer";
-import { ArchivedNotice } from "@/components/conversation/archived-notice";
+import { ComposerArea } from "@/components/composer/composer-area";
 import type { ColumnControl } from "@/components/conversation/column-control";
 import { ConversationFailed } from "@/components/conversation/conversation-failed";
 import { ConversationHeader } from "@/components/conversation/conversation-header";
@@ -399,15 +398,11 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins, files }:
         />
       </Area>
       <Area>
-        {conversation.archivedAt !== null ? (
-          <ArchivedNotice />
-        ) : (
-          <Composer
-            space={space}
-            conversation={conversation}
-            onEditLast={(returnFocus) => editLast.current?.(returnFocus) ?? false}
-          />
-        )}
+        <ComposerArea
+          space={space}
+          conversation={conversation}
+          onEditLast={(returnFocus) => editLast.current?.(returnFocus) ?? false}
+        />
       </Area>
     </>
   );

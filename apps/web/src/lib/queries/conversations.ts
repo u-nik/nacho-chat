@@ -93,6 +93,21 @@ export const conversationQueries = {
         return data;
       },
     ),
+  // Who may post in a channel in which only certain people may (3.5): its owners and admins, and whom it names. Reloads
+  // with the conversation's members, whose path it shares.
+  posters: (spaceId: string, conversationId: string) =>
+    cursorQueryOptions(
+      $api.queryOptions("get", MEMBERS_PATH, {
+        params: { path: { spaceId, conversationId }, query: { posters: true } },
+      }).queryKey,
+      async (cursor, signal) => {
+        const { data } = await api.GET(MEMBERS_PATH, {
+          params: { path: { spaceId, conversationId }, query: { posters: true, ...cursorQuery(cursor) } },
+          signal,
+        });
+        return data;
+      },
+    ),
 };
 
 export const conversationKeys = {

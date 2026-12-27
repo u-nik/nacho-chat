@@ -369,6 +369,23 @@ picture("channels/settings", async (stage) => {
   return { parts: [page.getByTestId("channel-settings-dialog")] };
 });
 
+picture("channels/posting", async (stage) => {
+  const page = await stage.as("clara", TALL);
+  await openChannel(page, stage, stage.demo.channels.news);
+  await openChannelSettings(page);
+  const [first, last] = [page.getByTestId("channel-setting-postingRestricted"), page.getByTestId("channel-posters")];
+  await expect(page.getByTestId("channel-poster-row")).toHaveCount(2);
+  await page.getByTestId("channel-settings-save").scrollIntoViewIfNeeded();
+  return { page, parts: [first, last] };
+});
+
+picture("channels/posting-line", async (stage) => {
+  const page = await stage.as("deniz");
+  await openChannel(page, stage, stage.demo.channels.news);
+  await expect(page.getByTestId("posting-notice")).toHaveAttribute("data-settled", "true");
+  return { page, parts: [page.getByTestId("conversation-header"), page.getByTestId("posting-notice")], padding: 0 };
+});
+
 picture("channels/share", async (stage) => {
   const page = await stage.as("anna", TALL);
   await openChannel(page, stage, stage.demo.channels.design);

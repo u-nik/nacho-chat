@@ -68,6 +68,9 @@ export function channelDraft(conversation: Conversation): ChannelDraft {
     default: conversation.isDefault,
     main: conversation.isMain,
     archived: conversation.archivedAt !== null,
+    // A server of the previous release restricts nothing.
+    postingRestricted: conversation.postingRestricted ?? false,
+    repliesRestricted: conversation.repliesRestricted ?? false,
     addExistingMembers: false,
   };
 }
@@ -102,6 +105,12 @@ export function channelUpdate(changes: Partial<ChannelDraft>): Schema<"Conversat
   if (changes.archived !== undefined) {
     update.archived = changes.archived;
   }
+  if (changes.postingRestricted !== undefined) {
+    update.postingRestricted = changes.postingRestricted;
+  }
+  if (changes.repliesRestricted !== undefined) {
+    update.repliesRestricted = changes.repliesRestricted;
+  }
   if (changes.main === true) {
     update.main = true;
   } else if (changes.default === false) {
@@ -126,12 +135,13 @@ export interface ChannelRights {
   manage: boolean;
   // Add others.
   add: boolean;
-  // Is a member of the channel: only someone who still sees it afterwards makes it private.
+  // Is a member of the channel: only someone who still sees it afterwards makes it private, and only from inside is
+  // decided who may post in it.
   member: boolean;
   // Guests belong to the channel: the main channel has none, so it does not become one (`channel_has_guests`).
   guests: boolean;
-  // The channel is shared with another Space (3.27): it is neither archived nor made a default or the main channel
-  // while the connection lasts (`channel_shared`).
+  // The channel is shared with another Space (3.27): it is neither archived nor made a default or the main channel nor
+  // restricted to certain people while the connection lasts (`channel_shared`).
   shared: boolean;
 }
 
@@ -154,10 +164,28 @@ export function channelRights(actor: ChannelActor, channel: ChannelFacts): Chann
 
 // Why a field cannot be used: the right is missing, the person is not a member of the channel, or the channel is
 // archived, private, a default or the main channel, has guests or is shared with another Space, and the server
-// therefore rejected the change.
-export type ChannelLock = "right" | "member" | "archived" | "private" | "default" | "main" | "guests" | "shared";
+// therefore rejected the change. `open`: everybody may post, so there is nothing to say about replies yet.
+export type ChannelLock =
+  | "right"
+  | "member"
+  | "archived"
+  | "private"
+  | "default"
+  | "main"
+  | "guests"
+  | "shared"
+  | "open";
 
-export type ChannelField = "name" | "topic" | "description" | "private" | "default" | "main" | "archived";
+export type ChannelField =
+  | "name"
+  | "topic"
+  | "description"
+  | "private"
+  | "default"
+  | "main"
+  | "archived"
+  | "postingRestricted"
+  | "repliesRestricted";
 
 export type ChannelLocks = Record<ChannelField, ChannelLock | null>;
 
@@ -177,7 +205,7 @@ export function channelLocks(rights: ChannelRights, base: ChannelDraft, draft: C
   // What keeps a channel public and open: nobody takes away its rank as main channel, but its rank as default channel
   // can be taken away.
   const held = draft.main ? "main" : draft.default ? "default" : null;
-  // A shared channel does not become what it is not yet: archived, a default or the main channel.
+  // A shared channel does not become what it is not yet: archived, a default or the main channel, or restricted.
   const shared = (already: boolean): ChannelLock | null => (rights.shared && !already ? "shared" : null);
   return {
     name: gate(rights.rename, null),
@@ -191,11 +219,23 @@ export function channelLocks(rights: ChannelRights, base: ChannelDraft, draft: C
     main: gate(rights.manage, base.main ? "main" : (rank ?? shared(false) ?? (rights.guests ? "guests" : null))),
     // Restoring is always possible; no default channel can be archived.
     archived: rights.manage ? (held ?? shared(base.archived)) : "right",
+    postingRestricted: gate(rights.rename, rights.member ? shared(base.postingRestricted) : "member"),
+    repliesRestricted: gate(rights.rename, rights.member ? (draft.postingRestricted ? null : "open") : "member"),
   };
 }
 
 // In this order the person's own changes are applied to a state; if two exclude each other, the earlier one stays.
-const CARRIED: ChannelField[] = ["archived", "default", "main", "private", "name", "topic", "description"];
+const CARRIED: ChannelField[] = [
+  "archived",
+  "default",
+  "main",
+  "private",
+  "name",
+  "topic",
+  "description",
+  "postingRestricted",
+  "repliesRestricted",
+];
 
 function withChange<K extends ChannelField>(
   draft: ChannelDraft,
@@ -235,6 +275,12 @@ export function carriedDraft(rights: ChannelRights, base: ChannelDraft, changes:
 
 export function isEditable(locks: ChannelLocks): boolean {
   return Object.values(locks).some((lock) => lock === null);
+}
+
+// Whether the person names who may post in the channel: whoever may restrict it. Naming holds at once, also before the
+// restriction is saved, so that nobody is shut out in between.
+export function canNamePosters(rights: ChannelRights, channel: Pick<Conversation, "archivedAt">): boolean {
+  return rights.rename && rights.member && channel.archivedAt === null && !rights.shared;
 }
 
 export interface ChannelMenu {

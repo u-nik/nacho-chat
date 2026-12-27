@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { SWITCHER_GROUP_MAX } from "@/constants/chat";
 import { $api } from "@/lib/api/client";
+import { hasComposer } from "@/lib/posting";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { adoptConversation } from "@/lib/queries/sync";
@@ -22,7 +23,7 @@ interface ForwardTargets {
   error: unknown;
 }
 
-// Where a message can go, for what is typed: the person's own conversations that are not archived and, as in the quick
+// Where a message can go, for what is typed: the person's own conversations in which they may post and, as in the quick
 // switcher, the members the server finds. A person's direct message opens as soon as they are chosen.
 export function useForwardTargets(
   space: Space,
@@ -38,7 +39,7 @@ export function useForwardTargets(
   const asked = useSettled(wanted);
   // Read only: the sidebar holds the list of the person's conversations.
   const own = useQuery({ ...conversationQueries.list(space.id), enabled: false }).data?.items;
-  const writable = useMemo(() => (own ?? []).filter((conversation) => conversation.archivedAt === null), [own]);
+  const writable = useMemo(() => (own ?? []).filter((conversation) => hasComposer(conversation, false)), [own]);
   const search = useQuery({
     ...memberQueries.search(space.id, asked),
     enabled: asked !== "",

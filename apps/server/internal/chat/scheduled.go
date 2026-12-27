@@ -281,6 +281,9 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
+		if err := checkPosting(ctx, scope, conversation, ready.isReply()); err != nil {
+			return err
+		}
 		if ready.ThreadRootID != nil {
 			if err := replyRoot(ctx, scope, conversationID, *ready.ThreadRootID); err != nil {
 				return err

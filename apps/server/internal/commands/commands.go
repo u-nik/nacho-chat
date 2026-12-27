@@ -508,7 +508,7 @@ func mention(id uuid.UUID) string {
 
 func runWho(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
 	size := whoShown
-	members, err := s.chat.ListConversationMembers(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, nil, &size)
+	members, err := s.chat.ListConversationMembers(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, nil, &size, false)
 	if err != nil {
 		return openapi.CommandResult{}, err
 	}

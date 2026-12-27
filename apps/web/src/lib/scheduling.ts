@@ -151,6 +151,7 @@ const FAILURES: readonly ScheduledFailure[] = [
   "not_member",
   "no_access",
   "archived",
+  "posting_restricted",
   "mention_not_allowed",
   "thread_gone",
   "invalid",

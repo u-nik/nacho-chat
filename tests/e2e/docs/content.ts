@@ -20,6 +20,7 @@ export interface Content {
     support: { name: string; topic: string; description: string };
     social: { name: string; topic: string; description: string };
     leads: { name: string; topic: string; description: string };
+    news: { name: string; topic: string; description: string };
     archived: { name: string; topic: string; description: string };
   };
   groups: { design: { handle: string; name: string }; support: { handle: string; name: string } };
@@ -42,6 +43,9 @@ export interface Content {
   design: string[];
   designFiles: { text: string; picture: string; others: [string, string] };
   support: string[];
+  /** Announcements in a channel in which only certain people may post, and what somebody asks about the last one. */
+  news: [string, string];
+  newsReply: string;
   direct: string[];
   /** What Anna writes about the picture she forwards, and about the question from a direct message. */
   forward: { picture: string; question: string };
@@ -90,6 +94,7 @@ const en: Content = {
     support: { name: "support", topic: "Questions from customers", description: "Whoever is free takes the next one." },
     social: { name: "lunch", topic: "Who eats where?", description: "" },
     leads: { name: "leads", topic: "", description: "Planning among the leads." },
+    news: { name: "studio-news", topic: "What everybody should know", description: "Announcements from the office." },
     archived: { name: "summer-party", topic: "", description: "Planning of last summer's party." },
   },
   groups: {
@@ -139,6 +144,11 @@ const en: Content = {
     "A customer asks whether the invoice can go to a second address.",
     "Yes, under *Billing*, *Recipients*. I'll answer them.",
   ],
+  news: [
+    "The new chairs arrive on Tuesday. Please clear the space around your desk on Monday evening.",
+    "From April on, the studio opens at 8:00. The alarm switches itself off from then on.",
+  ],
+  newsReply: "Does that go for the workshop as well?",
   direct: [
     "Do you have a moment for the offer to Harbor Print?",
     "Sure, right after the meeting. I'll call you.",
@@ -198,6 +208,7 @@ const de: Content = {
     support: { name: "support", topic: "Fragen von Kunden", description: "Wer Zeit hat, nimmt die nächste." },
     social: { name: "mittagessen", topic: "Wer isst wo?", description: "" },
     leads: { name: "leitung", topic: "", description: "Planung in der Leitung." },
+    news: { name: "studio-news", topic: "Was alle wissen sollten", description: "Ankündigungen aus dem Büro." },
     archived: { name: "sommerfest", topic: "", description: "Planung des letzten Sommerfests." },
   },
   groups: {
@@ -247,6 +258,11 @@ const de: Content = {
     "Eine Kundin fragt, ob die Rechnung an eine zweite Adresse gehen kann.",
     "Ja, unter *Abrechnung*, *Empfänger*. Ich antworte ihr.",
   ],
+  news: [
+    "Die neuen Stühle kommen am Dienstag. Räumt bitte am Montagabend den Platz um euren Tisch frei.",
+    "Ab April öffnet das Studio um 8:00 Uhr. Die Alarmanlage schaltet sich dann von selbst aus.",
+  ],
+  newsReply: "Gilt das auch für die Werkstatt?",
   direct: [
     "Hast du einen Moment für das Angebot an Hafendruck?",
     "Klar, gleich nach der Besprechung. Ich rufe dich an.",

@@ -115,9 +115,9 @@ func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, s
 			return err
 		}
 		for _, row := range rows {
-			own := dbgen.GetConversationMemberRow{LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt, NotificationLevel: row.NotificationLevel}
+			own := dbgen.GetConversationMemberRow{LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt, NotificationLevel: row.NotificationLevel, MayPost: row.MayPost}
 			id := row.Conversation.ID
-			list.Items = append(list.Items, conversationView(row.Conversation, &own, participants[id], mentions[id], pins[id], guests[id]))
+			list.Items = append(list.Items, conversationView(scope.Member, row.Conversation, &own, participants[id], mentions[id], pins[id], guests[id]))
 		}
 		if err := annotateShared(ctx, scope.Queries, spaceID, list.Items); err != nil {
 			return err
@@ -216,11 +216,13 @@ func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceI
 		}
 		for _, row := range rows {
 			var own *dbgen.GetConversationMemberRow
-			if row.LastReadSeq != nil && row.JoinedAt != nil {
-				own = &dbgen.GetConversationMemberRow{LastReadSeq: *row.LastReadSeq, JoinedAt: *row.JoinedAt, NotificationLevel: row.NotificationLevel}
+			if row.LastReadSeq != nil && row.JoinedAt != nil && row.MayPost != nil {
+				own = &dbgen.GetConversationMemberRow{
+					LastReadSeq: *row.LastReadSeq, JoinedAt: *row.JoinedAt, NotificationLevel: row.NotificationLevel, MayPost: *row.MayPost,
+				}
 			}
 			id := row.Conversation.ID
-			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[id], pins[id], guests[id]))
+			list.Items = append(list.Items, conversationView(scope.Member, row.Conversation, own, nil, mentions[id], pins[id], guests[id]))
 		}
 		if err := annotateShared(ctx, scope.Queries, spaceID, list.Items); err != nil {
 			return err
@@ -390,7 +392,7 @@ func (s *Service) CreateChannel(ctx context.Context, who tenant.Principal, space
 			return err
 		}
 		conversationsChanged(scope.Outbox, spaceID, scope.Member.ID)
-		result = conversationView(conversation, own, nil, 0, 0, 0)
+		result = conversationView(scope.Member, conversation, own, nil, 0, 0, 0)
 		return nil
 	})
 	return result, err
@@ -402,11 +404,13 @@ type channelUpdate struct {
 	private, main            bool
 	archived, standard       *bool
 	addExistingMembers       bool
+	// restricted lets only certain people post, threads closes the threads to everybody else as well.
+	restricted, threads *bool
 }
 
 func readChannelUpdate(body openapi.ConversationUpdate) (channelUpdate, error) {
 	fields := &validate.Fields{}
-	update := channelUpdate{archived: body.Archived, standard: body.Default}
+	update := channelUpdate{archived: body.Archived, standard: body.Default, restricted: body.PostingRestricted, threads: body.RepliesRestricted}
 	if body.Name != nil {
 		name := checkChannelName(fields, "name", *body.Name)
 		update.name = &name
@@ -446,7 +450,13 @@ func readChannelUpdate(body openapi.ConversationUpdate) (channelUpdate, error) {
 
 // onlyArchives reports whether the update asks for nothing but what an archived channel already is.
 func (u channelUpdate) onlyArchives() bool {
-	return u.name == nil && u.topic == nil && u.description == nil && !u.private && !u.main && u.standard == nil
+	return u.name == nil && u.topic == nil && u.description == nil && !u.private && !u.main && u.standard == nil &&
+		!u.restricts()
+}
+
+// restricts reports whether the update says anything about who may post in the channel.
+func (u channelUpdate) restricts() bool {
+	return u.restricted != nil || u.threads != nil
 }
 
 func notAllowed(field string) error {
@@ -467,6 +477,8 @@ func changedChannelFields(before, after dbgen.Conversation) []string {
 		{"archived", (before.ArchivedAt == nil) != (after.ArchivedAt == nil)},
 		{"default", before.IsDefault != after.IsDefault},
 		{"main", before.IsMain != after.IsMain},
+		{"postingRestricted", before.PostingRestricted != after.PostingRestricted},
+		{"repliesRestricted", before.RepliesRestricted != after.RepliesRestricted},
 	} {
 		if field.differs {
 			changed = append(changed, field.name)
@@ -477,15 +489,17 @@ func changedChannelFields(before, after dbgen.Conversation) []string {
 
 func updateParams(conversation dbgen.Conversation) dbgen.UpdateConversationParams {
 	return dbgen.UpdateConversationParams{
-		SpaceID:     conversation.SpaceID,
-		ID:          conversation.ID,
-		Name:        conversation.Name,
-		Topic:       conversation.Topic,
-		Description: conversation.Description,
-		Kind:        conversation.Kind,
-		IsDefault:   conversation.IsDefault,
-		IsMain:      conversation.IsMain,
-		ArchivedAt:  conversation.ArchivedAt,
+		SpaceID:           conversation.SpaceID,
+		ID:                conversation.ID,
+		Name:              conversation.Name,
+		Topic:             conversation.Topic,
+		Description:       conversation.Description,
+		Kind:              conversation.Kind,
+		IsDefault:         conversation.IsDefault,
+		IsMain:            conversation.IsMain,
+		ArchivedAt:        conversation.ArchivedAt,
+		PostingRestricted: conversation.PostingRestricted,
+		RepliesRestricted: conversation.RepliesRestricted,
 	}
 }
 
@@ -540,6 +554,12 @@ func (s *Service) next(conversation dbgen.Conversation, update channelUpdate) (d
 	if update.description != nil {
 		next.Description = *update.description
 	}
+	if update.restricted != nil {
+		next.PostingRestricted = *update.restricted
+	}
+	if update.threads != nil {
+		next.RepliesRestricted = *update.threads
+	}
 	return next, nil
 }
 
@@ -585,6 +605,8 @@ func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, 
 		// be out of everybody's sight, with nobody to let anybody in.
 		case update.private && conversation.Kind == kindPublic && own == nil:
 			return apierror.Forbidden()
+		case update.restricts() && !scope.Member.CanRestrictChannel(conversation.CreatedBy, own != nil):
+			return apierror.Forbidden()
 		case (update.archived != nil || update.standard != nil || update.main) && !manages:
 			return apierror.Forbidden()
 		}
@@ -597,8 +619,10 @@ func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, 
 		}
 		changed := changedChannelFields(conversation, next)
 		// A shared channel stays in use, and the copy stays as it was created, while the connection lasts
-		// (docs/specification.md 3.27): no archive, no default or main channel, and what is private stays private.
-		if (next.ArchivedAt != nil && conversation.ArchivedAt == nil) || (next.IsDefault && !conversation.IsDefault) || (next.IsMain && !conversation.IsMain) {
+		// (docs/specification.md 3.27): no archive, no default or main channel, and what is private stays private. Nor
+		// can only certain people post in it: the other space decides about its own people.
+		if (next.ArchivedAt != nil && conversation.ArchivedAt == nil) || (next.IsDefault && !conversation.IsDefault) ||
+			(next.IsMain && !conversation.IsMain) || (next.PostingRestricted && !conversation.PostingRestricted) {
 			link, err := activeLink(ctx, scope.Queries, spaceID, conversationID)
 			if err != nil {
 				return err

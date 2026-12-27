@@ -462,6 +462,10 @@ type Post struct {
 	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
 	// once: an incoming webhook carries this permission itself.
 	MentionChannel *bool
+	// Admitted says that whoever may post in the channel let the message in when they set up what sends it: an incoming
+	// webhook, or a workflow that is switched on in the channel or names it (CheckPosting). Its bot then posts there
+	// without being named (docs/specification.md 3.5).
+	Admitted bool
 	// Actions are the buttons the message carries, nil for none. Only a bot sends them; in this release only the bot
 	// of a workflow (docs/specification.md 3.7, 3.25).
 	Actions *Actions
@@ -654,6 +658,11 @@ type prepared struct {
 	unread bool
 }
 
+// isReply reports whether the post stays in a thread: one that also goes to the conversation is a message there.
+func (p Post) isReply() bool {
+	return p.ThreadRootID != nil && !p.AlsoInConversation
+}
+
 func (p Post) labelName() *string {
 	if p.Label == nil {
 		return nil
@@ -828,6 +837,11 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	post.named = named
 	if conversation.ArchivedAt != nil {
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureArchived, apierror.ConversationArchived())
+	}
+	if !post.Admitted {
+		if err := checkPosting(ctx, scope, conversation, post.isReply()); err != nil {
+			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailurePostingRestricted, err)
+		}
 	}
 	var taken *forwarding
 	if post.Forward != nil {

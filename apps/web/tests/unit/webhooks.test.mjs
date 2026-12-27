@@ -18,28 +18,49 @@ const PUBLIC = { kind: "public", membership: { lastReadSeq: 0 }, archivedAt: nul
 const ALLOWED = { membersMayManageBots: true };
 
 test("whoever may manage bots sees the webhooks of a channel and creates one where they may add others", () => {
-  assert.deepEqual(webhookRights("owner", {}, PUBLIC), { manage: true, create: true });
-  assert.deepEqual(webhookRights("admin", {}, { ...PUBLIC, membership: null }), { manage: true, create: true });
-  assert.deepEqual(webhookRights("member", {}, PUBLIC), { manage: false, create: false });
+  assert.deepEqual(webhookRights("owner", {}, PUBLIC), { manage: true, reissue: true, create: true });
+  assert.deepEqual(webhookRights("admin", {}, { ...PUBLIC, membership: null }), {
+    manage: true,
+    reissue: true,
+    create: true,
+  });
+  assert.deepEqual(webhookRights("member", {}, PUBLIC), { manage: false, reissue: false, create: false });
   // A pod of the previous release does not name the setting: then only owners and admins.
-  assert.deepEqual(webhookRights("member", { membersMayManageBots: false }, PUBLIC), { manage: false, create: false });
-  assert.deepEqual(webhookRights("member", ALLOWED, PUBLIC), { manage: true, create: true });
+  assert.deepEqual(webhookRights("member", { membersMayManageBots: false }, PUBLIC), {
+    manage: false,
+    reissue: false,
+    create: false,
+  });
+  assert.deepEqual(webhookRights("member", ALLOWED, PUBLIC), { manage: true, reissue: true, create: true });
   // A member who is not in a public channel cannot add anybody to it.
-  assert.deepEqual(webhookRights("member", ALLOWED, { ...PUBLIC, membership: null }), { manage: true, create: false });
+  assert.deepEqual(webhookRights("member", ALLOWED, { ...PUBLIC, membership: null }), {
+    manage: true,
+    reissue: true,
+    create: false,
+  });
   // Managing the space does not open a private channel.
   const outsideSecret = { kind: "private", membership: null, archivedAt: null };
-  assert.deepEqual(webhookRights("admin", {}, outsideSecret), { manage: true, create: false });
+  assert.deepEqual(webhookRights("admin", {}, outsideSecret), { manage: true, reissue: true, create: false });
 });
 
 test("an archived channel takes no new webhook, and a direct message has none", () => {
   assert.deepEqual(webhookRights("owner", {}, { ...PUBLIC, archivedAt: "2030-01-01T00:00:00Z" }), {
     manage: true,
+    reissue: true,
     create: false,
   });
   assert.deepEqual(webhookRights("owner", {}, { kind: "dm", membership: {}, archivedAt: null }), {
     manage: false,
+    reissue: false,
     create: false,
   });
+});
+
+test("where only certain people may post, only they create a webhook or give one a new address", () => {
+  const reads = { ...PUBLIC, membership: { lastReadSeq: 0, canPost: false } };
+  assert.deepEqual(webhookRights("member", ALLOWED, reads), { manage: true, reissue: false, create: false });
+  const posts = { ...PUBLIC, membership: { lastReadSeq: 0, canPost: true } };
+  assert.deepEqual(webhookRights("member", ALLOWED, posts), { manage: true, reissue: true, create: true });
 });
 
 test("a webhook is revoked for good, and inactive while it posts nothing", () => {

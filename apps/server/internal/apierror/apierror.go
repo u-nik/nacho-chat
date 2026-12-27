@@ -58,6 +58,7 @@ const (
 	CodeNameRequired             Code = "name_required"
 	CodeNotFound                 Code = "not_found"
 	CodeOriginRejected           Code = "origin_rejected"
+	CodePostingRestricted        Code = "posting_restricted"
 	CodePreconditionFailed       Code = "precondition_failed"
 	CodePreconditionRequired     Code = "precondition_required"
 	CodeRateLimited              Code = "rate_limited"
@@ -84,7 +85,7 @@ var Codes = []Code{
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
+	CodePostingRestricted, CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNewerVersion, CodeWorkflowNoAccess,
 }
@@ -255,6 +256,13 @@ func ActionClosed() *Error {
 // ConversationArchived answers a change to an archived channel or to what is said in it.
 func ConversationArchived() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeConversationArchived, Message: "the channel is archived"}
+}
+
+// PostingRestricted answers whoever writes in a channel in which only certain people may post and is none of them
+// (docs/specification.md 3.5). It has a code of its own beside forbidden: whoever gets it belongs to the channel and goes on
+// reading there.
+func PostingRestricted() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodePostingRestricted, Message: "only certain people may post in the channel"}
 }
 
 // UploadIncomplete answers the confirmation of an upload whose content is not in the object store, or not

@@ -420,6 +420,7 @@ test("runs: known states, the reason of a failure, and whether one can be cancel
   assert.equal(runFailure(null), null);
   assert.equal(runFailure("recipient_gone"), "recipient_gone");
   assert.equal(runFailure("limit_exceeded"), "limit_exceeded");
+  assert.equal(runFailure("posting_restricted"), "posting_restricted");
   assert.equal(runFailure("timeout"), "error");
   assert.equal(runOpen({ endedAt: null }), true);
   // A stop request to a run that ended meanwhile returns it as it ended.
@@ -438,6 +439,13 @@ test("everybody in a channel sees its workflows; whoever manages them switches t
     activate: true,
   });
   assert.deepEqual(channelWorkflowRights("owner", {}, { ...joined, archivedAt: "2026-12-01T00:00:00Z" }), {
+    see: true,
+    manage: true,
+    activate: false,
+  });
+  // Where only certain people may post, only they switch one on.
+  const reads = { ...joined, membership: { lastReadSeq: 0, canPost: false } };
+  assert.deepEqual(channelWorkflowRights("member", { membersMayManageBots: true }, reads), {
     see: true,
     manage: true,
     activate: false,
@@ -479,6 +487,7 @@ test("the editor offers the person's own channels that take a workflow, by name"
       channel("5", null, { kind: "dm" }),
       channel("6", "secret", { kind: "private" }),
       channel("7", "already"),
+      channel("8", "announcements", { membership: { lastReadSeq: 0, canPost: false } }),
     ],
     new Set(["7"]),
   );

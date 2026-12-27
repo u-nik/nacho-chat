@@ -26,7 +26,7 @@ If a reply matters to everybody, click into the field and tick **Also send to** 
 - It counts in the channel like any other message: it is unread there, and `@channel` and `@here` address the channel, not only those who follow the thread.
 - It stays one message. If you edit or delete it, it changes in both places.
 
-You decide this when you send: a reply cannot be sent to the channel later. Slash commands such as `/me` go only into the thread.
+You decide this when you send: a reply cannot be sent to the channel later. The box is missing where you may reply but [not post](../channels/manage.md#let-only-certain-people-post). Slash commands such as `/me` go only into the thread.
 
 ## Follow a thread
 

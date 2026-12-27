@@ -70,7 +70,7 @@ A workflow runs only when both are done:
 1. Choose **Publish**. If something is missing, the editor marks the place.
 2. Under **Channels**, choose a channel and then **Switch on**. The bot joins the channel.
 
-Repeat the second step for every channel it is to run in, up to 25. You can switch on a workflow only in channels you belong to and may add people to.
+Repeat the second step for every channel it is to run in, up to 25. You can switch on a workflow only in channels you belong to and may add people to, and where [only certain people may post](../channels/manage.md#let-only-certain-people-post), only as one of them.
 
 :::tip
 Try a new workflow in a private channel with only you in it before you switch it on for everybody.

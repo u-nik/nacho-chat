@@ -119,12 +119,13 @@ type memberCursor struct {
 // MemberFilter narrows the member list. Query keeps names that contain the text, whatever the case: whoever
 // picks or mentions somebody searches this way instead of loading the whole list. Status keeps the members
 // with that status, Role those with that role, Outside those who do not belong to that conversation: whom
-// one may still add.
+// one may still add. Inside keeps those who do: whom a channel may name among whoever may post.
 type MemberFilter struct {
 	Query   *string
 	Status  *openapi.ListMembersParamsStatus
 	Role    *openapi.Role
 	Outside *uuid.UUID
+	Inside  *uuid.UUID
 }
 
 // ListMembers returns a page of the active and deactivated members of a space, by name, as filter narrows
@@ -168,8 +169,11 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		list = openapi.MemberList{Items: []openapi.Member{}}
-		if filter.Outside != nil {
-			if err := chat.CheckVisible(ctx, scope, *filter.Outside); err != nil {
+		for _, conversation := range []*uuid.UUID{filter.Outside, filter.Inside} {
+			if conversation == nil {
+				continue
+			}
+			if err := chat.CheckVisible(ctx, scope, *conversation); err != nil {
 				return err
 			}
 		}
@@ -184,6 +188,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 			Guest:     guest,
 			ViewerID:  scope.Member.ID,
 			Outside:   filter.Outside,
+			Inside:    filter.Inside,
 			Search:    search,
 			AfterName: position.Name,
 			AfterID:   position.ID,

@@ -109,11 +109,16 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       if (field === "name" || field === "private") {
         return "Das ändern Owner, Admins und wer den Channel angelegt hat.";
       }
+      if (field === "postingRestricted" || field === "repliesRestricted") {
+        return "Das legen Owner, Admins und wer den Channel angelegt hat fest.";
+      }
       return field === "topic" || field === "description"
         ? "Das ändern die Mitglieder des Channels sowie Owner und Admins."
         : "Das legen Owner und Admins fest.";
     case "member":
-      return "Privat macht einen Channel nur, wer ihm angehört. Tritt vorher bei.";
+      return field === "private"
+        ? "Privat macht einen Channel nur, wer ihm angehört. Tritt vorher bei."
+        : "Wer in einem Channel schreiben darf, legt nur fest, wer ihm angehört. Tritt vorher bei.";
     case "archived":
       return "Das geht nicht, solange der Channel archiviert ist.";
     case "private":
@@ -143,9 +148,14 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       if (field === "main") {
         return "Ein geteilter Channel wird nicht Haupt-Channel. Beende zuerst das Teilen.";
       }
+      if (field === "postingRestricted") {
+        return "In einem geteilten Channel dürfen alle schreiben. Beende zuerst das Teilen.";
+      }
       return field === "default"
         ? "Ein geteilter Channel wird kein Standard-Channel. Beende zuerst das Teilen."
         : "Das geht nicht, solange der Channel geteilt ist.";
+    case "open":
+      return "Das zählt nur, solange nur bestimmte Personen schreiben dürfen.";
   }
 }
 
@@ -423,7 +433,7 @@ export const de = {
       "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
     channel_shared:
-      "Dieser Channel ist mit einem anderen Space geteilt. Solange das gilt, wird er weder archiviert noch Standard- oder Hauptchannel.",
+      "Das verträgt sich nicht mit dem Teilen: Ein mit einem anderen Space geteilter Channel wird weder archiviert noch Standard- oder Haupt-Channel, und in ihm dürfen alle schreiben.",
     group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
     emoji_name_taken: "Ein Emoji mit diesem Namen gibt es in diesem Space schon.",
     command_failed:
@@ -459,6 +469,7 @@ export const de = {
     name_required: "Bitte gib zuerst deinen Namen an.",
     not_found: "Das gibt es nicht oder nicht mehr.",
     origin_rejected: "Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte lade die Seite neu.",
+    posting_restricted: "In diesem Channel dürfen nur bestimmte Personen schreiben, und du gehörst nicht dazu.",
     precondition_failed: "Jemand hat das inzwischen geändert. Deine Eingaben sind nicht gespeichert.",
     precondition_required: "Der Stand zum Speichern fehlt. Bitte lade die Seite neu.",
     rate_limited: "Das war zu viel in kurzer Zeit. Bitte warte einen Moment und versuche es dann noch einmal.",
@@ -696,6 +707,14 @@ export const de = {
       title: "Dieser Channel ist archiviert",
       text: "Er lässt sich weiter lesen, nimmt aber keine Nachrichten mehr an.",
     },
+    posting: {
+      restricted: "In diesem Channel können nur bestimmte Personen schreiben",
+      who: (names: readonly string[], more: boolean) =>
+        `Wer schreiben kann: ${list.format(more ? [...names, "andere"] : names)}.`,
+      reply: "In Threads kannst du antworten.",
+      draft: "Was du geschrieben hast, ist noch da",
+      copyDraft: "Text kopieren",
+    },
     join: {
       title: (name: string) => `Du bist #${name} noch nicht beigetreten`,
       text: "Tritt bei, um den Verlauf zu lesen und mitzuschreiben.",
@@ -794,6 +813,10 @@ export const de = {
       mainHint: "Ihm gehören alle Mitglieder des Space an, und niemand kann ihn verlassen. Hier öffnet der Space.",
       archived: "Archiviert",
       archivedHint: "Der Channel bleibt lesbar, nimmt aber keine Nachrichten mehr an.",
+      posting: "Nur bestimmte Personen dürfen schreiben",
+      postingHint: "Für Ankündigungen: Alle anderen lesen, reagieren und folgen Threads.",
+      replies: "Alle dürfen in Threads antworten",
+      repliesHint: "Sonst antworten dort nur, die auch schreiben dürfen.",
       lock: channelLock,
       saved: "Channel gespeichert",
       confirmMain: {
@@ -805,6 +828,22 @@ export const de = {
         title: (name: string) => `#${name} privat machen?`,
         text: "Nur die jetzigen Mitglieder sehen den Channel dann noch; neue kommen nur dazu, wenn jemand sie hinzufügt. Das lässt sich nicht zurücknehmen.",
         confirm: "Privat machen",
+      },
+    },
+    posters: {
+      title: "Wer schreiben darf",
+      text: "Owner und Admins, die dem Channel angehören, dürfen es immer, dazu alle, die hier benannt sind. Das gilt sofort und bleibt gespeichert, solange alle schreiben dürfen.",
+      textReadOnly: "Owner und Admins, die dem Channel angehören, und wen sie benannt haben.",
+      add: "Personen hinzufügen",
+      remove: (name: string) => `${name} von denen entfernen, die schreiben dürfen`,
+      removeFailed: "Der Name wurde nicht entfernt",
+      adding: {
+        title: "Wer darf noch schreiben?",
+        none: "Dem Channel gehört sonst niemand an.",
+        already: "Darf schon schreiben.",
+        submit: (count: number) => (count === 0 ? "Hinzufügen" : `${members(count)} hinzufügen`),
+        submitting: "Wird hinzugefügt …",
+        failed: "Nicht alle wurden hinzugefügt",
       },
     },
     members: {
@@ -1507,6 +1546,7 @@ export const de = {
       not_member: "Du warst in diesem Space nicht mehr aktiv.",
       no_access: "Du gehörtest der Konversation nicht mehr an.",
       archived: "Der Channel wurde archiviert.",
+      posting_restricted: "Im Channel durften nur noch bestimmte Personen schreiben, und du warst nicht dabei.",
       mention_not_allowed: "Du durftest @channel und @here dort nicht mehr verwenden.",
       thread_gone: "Die Nachricht, auf die du antwortest, wurde gelöscht.",
       invalid:
@@ -2341,6 +2381,8 @@ export const de = {
         "channel.deleted": "Channel gelöscht",
         "channel.member_added": "Zu einem Channel hinzugefügt",
         "channel.member_removed": "Aus einem Channel entfernt",
+        "channel.poster_added": "Zu denen hinzugefügt, die schreiben dürfen",
+        "channel.poster_removed": "Von denen entfernt, die schreiben dürfen",
         "channel.share_invited": "Space in einen Channel eingeladen",
         "channel.share_revoked": "Einladung in einen Channel zurückgezogen",
         "channel.shared": "Channel mit einem Space geteilt",
@@ -2427,6 +2469,8 @@ export const de = {
       description: "Beschreibung",
       private: "Sichtbarkeit",
       archived: "Archivierung",
+      postingRestricted: "wer schreiben darf",
+      repliesRestricted: "wer in Threads antworten darf",
       default: "Standard-Channel",
       main: "Haupt-Channel",
       usageHint: "Argumente",
@@ -2501,6 +2545,10 @@ export const de = {
           ? `${actor} hat ${members(count)} des Space zu ${target} hinzugefügt`
           : `${actor} hat ${member} zu ${target} hinzugefügt`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus ${target} entfernt`,
+      "channel.poster_added": ({ actor, target, member }) =>
+        `${actor} hat ${member} zu denen hinzugefügt, die in ${target} schreiben dürfen`,
+      "channel.poster_removed": ({ actor, target, member }) =>
+        `${actor} hat ${member} von denen entfernt, die in ${target} schreiben dürfen`,
       "channel.share_invited": ({ actor, target }) => `${actor} hat einen anderen Space in ${target} eingeladen`,
       "channel.share_revoked": ({ actor, target }) =>
         `${actor} hat die Einladung eines anderen Space in ${target} zurückgezogen`,
@@ -2938,6 +2986,7 @@ export const de = {
     create: "Webhook anlegen",
     archived: "Dieser Channel ist archiviert: Er nimmt keine neuen Webhooks an, und seine Webhooks schreiben nichts.",
     noCreate: "Einen Webhook legt hier an, wer andere zu diesem Channel hinzufügen darf.",
+    noPost: "Nur wer in diesem Channel schreiben darf, legt hier Webhooks an oder gibt einem eine neue Adresse.",
     createdBy: (name: string, date: string) => `Angelegt von ${name} am ${date}`,
     reissued: (date: string) => `Adresse ersetzt am ${date}`,
     revokedOn: (date: string) => `Widerrufen am ${date}`,
@@ -3902,6 +3951,7 @@ export const de = {
         bot_gone: "Der Bot des Workflows war kein Mitglied des Space mehr.",
         no_access: "Der Bot gehörte der Unterhaltung nicht an, oder es gab sie nicht mehr.",
         archived: "Der Channel war archiviert.",
+        posting_restricted: "Im Channel dürfen nur bestimmte Personen schreiben, und der Bot ist dort nicht benannt.",
         mention_not_allowed: "Der Text spricht alle oder eine große Gruppe an, und das darf der Workflow nicht.",
         recipient_gone:
           "Das Mitglied, für das die Direktnachricht war oder das hinzugefügt werden sollte, war nicht mehr aktiv.",
@@ -3938,6 +3988,7 @@ export const de = {
       list: "Workflows dieses Channels",
       empty: "In diesem Channel ist kein Workflow eingeschaltet.",
       startable: "Startet am Eingabefeld",
+      startableByPosters: "Starten am Eingabefeld alle, die hier schreiben dürfen",
       notStartable: "Lässt sich gerade nicht starten",
       calls: (hosts: readonly string[]) => `Sendet Daten an ${list.format(hosts)}`,
       messageText: "Sendet dabei den Text von Nachrichten",
@@ -3950,6 +4001,7 @@ export const de = {
       activate: "Einschalten",
       noneLeft: "Jeder veröffentlichte Workflow dieses Space ist hier schon eingeschaltet.",
       archived: "Dieser Channel ist archiviert: Er nimmt keinen neuen Workflow auf.",
+      noPost: "Nur wer in diesem Channel schreiben darf, schaltet hier Workflows ein.",
     },
     start: {
       label: "Workflow starten",

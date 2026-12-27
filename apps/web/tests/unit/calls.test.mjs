@@ -41,6 +41,13 @@ test("a call is offered to the members of a conversation, not in an archived or 
   assert.equal(offersCall(old, true), true);
 });
 
+test("where only certain people may post, only they start a call; everybody joins one that runs", () => {
+  const reads = { lastReadSeq: 0, canPost: false };
+  assert.equal(offersCall(conversation({ membership: reads, call: null }), true), false);
+  assert.equal(offersCall(conversation({ membership: reads }), true), true);
+  assert.equal(offersCall(conversation({ membership: { ...reads, canPost: true }, call: null }), true), true);
+});
+
 test("a page offers calls where the installation runs a media server, but not in the desktop app", () => {
   assert.equal(callsOnPage(true, false), true);
   // The desktop app has no access to microphone, camera and screen yet (3.29).

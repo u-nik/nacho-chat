@@ -21,6 +21,7 @@ import {
 } from "@/lib/mentions";
 import { type Draft, type DraftPlace, readDraft, writeDraft } from "@/lib/message-drafts";
 import { canMentionChannel } from "@/lib/permissions";
+import { canPost } from "@/lib/posting";
 import { commandQueries } from "@/lib/queries/commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
@@ -69,6 +70,8 @@ interface Composer {
   broadcast: boolean;
   // A thread's composer: whether the next reply goes to the conversation as well. Chosen anew for each one.
   also: {
+    // Not where only certain people may post and the person may only reply (3.5).
+    offered: boolean;
     checked: boolean;
     // A command answers only where it was typed.
     disabled: boolean;
@@ -172,7 +175,8 @@ export function useComposer(
   // A command carries no files: they stay on the field and do not hold it up.
   const submission = submissionOf(body);
   const isCommand = submission.kind === "command";
-  const alsoInConversation = alsoChecked && threadRootId !== null && !isCommand;
+  const alsoOffered = threadRootId !== null && canPost(conversation);
+  const alsoInConversation = alsoChecked && alsoOffered && !isCommand;
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
     : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !running;
@@ -396,6 +400,7 @@ export function useComposer(
     canSend,
     broadcast,
     also: {
+      offered: alsoOffered,
       checked: alsoInConversation,
       disabled: running || isCommand,
       change: setAlsoChecked,

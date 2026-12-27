@@ -68,6 +68,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },
+  // Only certain people may post in the channel, and the person is none of them.
+  posting_restricted: { tone: "warning", retryable: false },
   precondition_failed: { tone: "warning", retryable: false },
   precondition_required: { tone: "error", retryable: false },
   // The rate limit releases again after seconds: a fetch may try again after its pause.

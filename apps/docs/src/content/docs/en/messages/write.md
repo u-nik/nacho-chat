@@ -3,7 +3,7 @@ title: Write messages
 description: How to write, format, send, edit and delete messages, where drafts are kept and how to copy a link to a message.
 ---
 
-Everybody who belongs to a conversation can write there, except in archived channels.
+Everybody who belongs to a conversation can write there, except in archived channels and in channels where [only certain people may post](../channels/manage.md#let-only-certain-people-post).
 
 ![The composer with its toolbar for formatting, the paper clip, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
 

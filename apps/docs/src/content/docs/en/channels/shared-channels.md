@@ -15,7 +15,7 @@ Both spaces must be on the same Nacho installation. Owners and admins share, acc
 2. Choose **Create invitation link** and copy the link. It is shown only once.
 3. Send it to an owner or admin of the other space.
 
-The link works once and for 7 days. The main channel, archived channels and channels that are already shared cannot be shared.
+The link works once and for 7 days. The main channel, archived channels, channels that are already shared and those where [only certain people may post](./manage.md#let-only-certain-people-post) cannot be shared.
 
 ## Accept an invitation
 
@@ -38,7 +38,7 @@ Your space gets a new private channel. It begins empty: earlier messages are not
 - An emoji of one space appears in the other as its name, such as `:nacho:`.
 - [Calls](../messages/calls.md) are not possible in shared channels.
 - In the space that accepted, only owners and admins add more people.
-- As long as it is shared, a channel cannot be archived or become a default or main channel.
+- As long as it is shared, a channel cannot be archived or become a default or main channel, and everybody in it may post.
 - What you write is also stored in the other space. Bots, exports and [connected applications](../integrations/ai-assistants.md) of its members can read it there, even if your own space is closed to applications.
 
 ## See all shared channels

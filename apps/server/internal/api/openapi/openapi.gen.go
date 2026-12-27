@@ -142,6 +142,8 @@ const (
 	AuditActionChannelDeleted          AuditAction = "channel.deleted"
 	AuditActionChannelMemberAdded      AuditAction = "channel.member_added"
 	AuditActionChannelMemberRemoved    AuditAction = "channel.member_removed"
+	AuditActionChannelPosterAdded      AuditAction = "channel.poster_added"
+	AuditActionChannelPosterRemoved    AuditAction = "channel.poster_removed"
 	AuditActionChannelShareInvited     AuditAction = "channel.share_invited"
 	AuditActionChannelShareRevoked     AuditAction = "channel.share_revoked"
 	AuditActionChannelShared           AuditAction = "channel.shared"
@@ -214,6 +216,10 @@ func (e AuditAction) Valid() bool {
 	case AuditActionChannelMemberAdded:
 		return true
 	case AuditActionChannelMemberRemoved:
+		return true
+	case AuditActionChannelPosterAdded:
+		return true
+	case AuditActionChannelPosterRemoved:
 		return true
 	case AuditActionChannelShareInvited:
 		return true
@@ -1539,6 +1545,7 @@ const (
 	ScheduledMessageFailureMentionNotAllowed ScheduledMessageFailure = "mention_not_allowed"
 	ScheduledMessageFailureNoAccess          ScheduledMessageFailure = "no_access"
 	ScheduledMessageFailureNotMember         ScheduledMessageFailure = "not_member"
+	ScheduledMessageFailurePostingRestricted ScheduledMessageFailure = "posting_restricted"
 	ScheduledMessageFailureThreadGone        ScheduledMessageFailure = "thread_gone"
 )
 
@@ -1556,6 +1563,8 @@ func (e ScheduledMessageFailure) Valid() bool {
 	case ScheduledMessageFailureNoAccess:
 		return true
 	case ScheduledMessageFailureNotMember:
+		return true
+	case ScheduledMessageFailurePostingRestricted:
 		return true
 	case ScheduledMessageFailureThreadGone:
 		return true
@@ -2019,6 +2028,7 @@ const (
 	WorkflowRunFailureMentionNotAllowed WorkflowRunFailure = "mention_not_allowed"
 	WorkflowRunFailureMessageGone       WorkflowRunFailure = "message_gone"
 	WorkflowRunFailureNoAccess          WorkflowRunFailure = "no_access"
+	WorkflowRunFailurePostingRestricted WorkflowRunFailure = "posting_restricted"
 	WorkflowRunFailureRecipientGone     WorkflowRunFailure = "recipient_gone"
 	WorkflowRunFailureRequestFailed     WorkflowRunFailure = "request_failed"
 	WorkflowRunFailureThreadGone        WorkflowRunFailure = "thread_gone"
@@ -2044,6 +2054,8 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureMessageGone:
 		return true
 	case WorkflowRunFailureNoAccess:
+		return true
+	case WorkflowRunFailurePostingRestricted:
 		return true
 	case WorkflowRunFailureRecipientGone:
 		return true
@@ -2841,12 +2853,14 @@ type AuditEvent struct {
 	//   also `role` and `channels`, how many channels it names.
 	// - `channel.created`: `kind`, `public` or `private`.
 	// - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
-	//   `default`, `main`).
+	//   `default`, `main`, `postingRestricted`, `repliesRestricted`).
 	// - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
 	//   `orphaned` if an owner cleaned up a private channel without an active member (3.5).
 	// - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
 	//   added at once. With `invitation`, a guest joined the channel through that invitation.
 	// - `channel.member_removed`: `member`.
+	// - `channel.poster_added`, `channel.poster_removed`: `member`, who was named to post in the channel while only
+	//   certain people may, or no longer is.
 	// - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
 	// - `group.member_added`, `group.member_removed`: `member`.
 	// - `message.deleted`: `conversation` and `author`.
@@ -3416,6 +3430,15 @@ type Conversation struct {
 	// Participants The participants of a direct message, at most eight; empty for channels.
 	Participants []MemberRef `json:"participants"`
 
+	// PostingRestricted Only certain people may post in the channel: owners and admins of the Space, and the members named
+	// (`putChannelPoster`). `ConversationMembership.canPost` says whether the requesting member is one of them. Never set
+	// in a direct message. Missing in the answers of a pod of an earlier release.
+	PostingRestricted *bool `json:"postingRestricted,omitempty"`
+
+	// RepliesRestricted While `postingRestricted` applies, nobody else may reply in threads either; without it, it changes nothing.
+	// Missing in the answers of a pod of an earlier release.
+	RepliesRestricted *bool `json:"repliesRestricted,omitempty"`
+
 	// Shared The connection to another Space, while the conversation is shared with one; `null` otherwise. Missing in
 	// the answers of a pod of an earlier release.
 	Shared *ConversationShare `json:"shared"`
@@ -3538,6 +3561,10 @@ type ConversationList struct {
 type ConversationMember struct {
 	JoinedAt time.Time `json:"joinedAt"`
 
+	// MayPost Whether the member is named among those who may post while only certain people may (`putChannelPoster`). Owners
+	// and admins may post without it. Missing in the answers of a pod of an earlier release.
+	MayPost *bool `json:"mayPost,omitempty"`
+
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
 
@@ -3566,6 +3593,15 @@ type ConversationMembersAddition struct {
 
 // ConversationMembership What the conversation is for the requesting member.
 type ConversationMembership struct {
+	// CanPost Whether the member may post in the conversation: always, unless only certain people may
+	// (`Conversation.postingRestricted`) and the member is none of them. It covers messages, scheduled messages, calls,
+	// pins and the links of the conversation. Whether the channel is archived, `archivedAt` says. Missing in the answers
+	// of a pod of an earlier release, which lets everybody post.
+	CanPost *bool `json:"canPost,omitempty"`
+
+	// CanReply Whether the member may reply in the threads of the conversation, as `canPost` says for posting. Whoever may post
+	// may reply. Missing in the answers of a pod of an earlier release.
+	CanReply *bool     `json:"canReply,omitempty"`
 	JoinedAt time.Time `json:"joinedAt"`
 
 	// LastReadSeq Sequence number of the last read message; 0 if none has been read yet.
@@ -3645,9 +3681,15 @@ type ConversationUpdate struct {
 	Main *bool   `json:"main,omitempty"`
 	Name *string `json:"name,omitempty"`
 
+	// PostingRestricted Only certain people may post in the channel.
+	PostingRestricted *bool `json:"postingRestricted,omitempty"`
+
 	// Private Only `true`; a private channel never becomes public.
-	Private *bool   `json:"private,omitempty"`
-	Topic   *string `json:"topic,omitempty"`
+	Private *bool `json:"private,omitempty"`
+
+	// RepliesRestricted Nobody else may reply in threads either, while only certain people may post.
+	RepliesRestricted *bool   `json:"repliesRestricted,omitempty"`
+	Topic             *string `json:"topic,omitempty"`
 }
 
 // ConversationsChangedEvent The member belongs to different conversations than before (joined, added, removed, new direct
@@ -4328,8 +4370,19 @@ type ExportedConversation struct {
 	Name *string `json:"name"`
 
 	// Pins The pinned messages and replies of the conversation, the newest pin first.
-	Pins  []ExportedPin `json:"pins"`
-	Topic string        `json:"topic"`
+	Pins []ExportedPin `json:"pins"`
+
+	// PosterIds The members named among those who may post while only certain people may, whether or not that applies now;
+	// owners and admins may post without it.
+	PosterIds *[]openapi_types.UUID `json:"posterIds,omitempty"`
+
+	// PostingRestricted Only certain people may post in the channel. Missing in a file of a server that did not know it yet, as the two
+	// fields below.
+	PostingRestricted *bool `json:"postingRestricted,omitempty"`
+
+	// RepliesRestricted Nobody else may reply in threads either, while only certain people may post.
+	RepliesRestricted *bool  `json:"repliesRestricted,omitempty"`
+	Topic             string `json:"topic"`
 }
 
 // ExportedConversationMembership defines model for ExportedConversationMembership.
@@ -4341,6 +4394,10 @@ type ExportedConversationMembership struct {
 	// themselves in it is a `dm` with one participant.
 	Kind        ConversationKind `json:"kind"`
 	LastReadSeq int64            `json:"lastReadSeq"`
+
+	// MayPost Whether the account is named among those who may post in the channel while only certain people may. Missing in a
+	// file of a server that did not know it yet.
+	MayPost *bool `json:"mayPost,omitempty"`
 
 	// Name Empty for direct messages.
 	Name *string `json:"name"`
@@ -6626,7 +6683,8 @@ type ScheduledMessageCreate struct {
 
 // ScheduledMessageFailure Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
 // was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
-// archived. `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
+// archived. `posting_restricted`: only certain people may post in the channel, and the member was none of them.
+// `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
 // allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
 // the checks of sending, for example a file the virus scan blocked. `error`: the server could not send it
 // for another reason, after several attempts. A client that does not know a value shows it like `error`.
@@ -7662,7 +7720,8 @@ type WorkflowRunDetail struct {
 
 // WorkflowRunFailure Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
 // `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
-// conversation was gone. `archived`: the channel was archived. `mention_not_allowed`: the text addresses
+// conversation was gone. `archived`: the channel was archived. `posting_restricted`: only certain people may post in
+// the channel a variable holds, and the bot was none of them. `mention_not_allowed`: the text addresses
 // `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
 // direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
 // message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
@@ -8604,6 +8663,9 @@ type UpdateConversationLinkParams struct {
 
 // ListConversationMembersParams defines parameters for ListConversationMembers.
 type ListConversationMembersParams struct {
+	// Posters Only who may post while only certain people may.
+	Posters *bool `form:"posters,omitempty" json:"posters,omitempty"`
+
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
@@ -8754,6 +8816,10 @@ type ListMembersParams struct {
 	// Outside Only members who do not belong to this conversation. Whoever may not see the conversation gets
 	// `not_found`, as with the conversation itself.
 	Outside *openapi_types.UUID `form:"outside,omitempty" json:"outside,omitempty"`
+
+	// Inside Only members who belong to this conversation, such as those a channel can name among whoever may post.
+	// Whoever may not see the conversation gets `not_found`.
+	Inside *openapi_types.UUID `form:"inside,omitempty" json:"inside,omitempty"`
 }
 
 // ListMembersParamsStatus defines parameters for ListMembers.
@@ -10034,6 +10100,12 @@ type ServerInterface interface {
 	// PutConversationMember Join a channel or add someone
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId})
 	PutConversationMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, memberId MemberId)
+	// DeleteChannelPoster Take back the name of somebody who may post in a channel
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting)
+	DeleteChannelPoster(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, memberId MemberId)
+	// PutChannelPoster Name somebody who may post in a channel
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting)
+	PutChannelPoster(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, memberId MemberId)
 	// ListMessages History of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListMessagesParams)
@@ -13662,6 +13734,19 @@ func (siw *ServerInterfaceWrapper) ListConversationMembers(w http.ResponseWriter
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListConversationMembersParams
 
+	// ------------- Optional query parameter "posters" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "posters", r.URL.Query(), &params.Posters, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "posters"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "posters", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "cursor" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -13813,6 +13898,94 @@ func (siw *ServerInterfaceWrapper) PutConversationMember(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutConversationMember(w, r, spaceId, conversationId, memberId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteChannelPoster operation middleware
+func (siw *ServerInterfaceWrapper) DeleteChannelPoster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteChannelPoster(w, r, spaceId, conversationId, memberId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutChannelPoster operation middleware
+func (siw *ServerInterfaceWrapper) PutChannelPoster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId MemberId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutChannelPoster(w, r, spaceId, conversationId, memberId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16757,6 +16930,19 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "inside" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "inside", r.URL.Query(), &params.Inside, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "inside"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "inside", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListMembers(w, r, spaceId, params)
 	}))
@@ -19619,6 +19805,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members", wrapper.AddConversationMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}", wrapper.DeleteConversationMember)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}", wrapper.PutConversationMember)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting", wrapper.DeleteChannelPoster)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting", wrapper.PutChannelPoster)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks", wrapper.ListIncomingWebhooks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks", wrapper.CreateIncomingWebhook)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}", wrapper.GetIncomingWebhook)
@@ -23925,6 +24113,82 @@ type PutConversationMemberdefaultJSONResponse struct {
 }
 
 func (response PutConversationMemberdefaultJSONResponse) VisitPutConversationMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteChannelPosterRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MemberId       MemberId       `json:"memberId"`
+}
+
+type DeleteChannelPosterResponseObject interface {
+	VisitDeleteChannelPosterResponse(w http.ResponseWriter) error
+}
+
+type DeleteChannelPoster204Response struct {
+}
+
+func (response DeleteChannelPoster204Response) VisitDeleteChannelPosterResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteChannelPosterdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteChannelPosterdefaultJSONResponse) VisitDeleteChannelPosterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutChannelPosterRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MemberId       MemberId       `json:"memberId"`
+}
+
+type PutChannelPosterResponseObject interface {
+	VisitPutChannelPosterResponse(w http.ResponseWriter) error
+}
+
+type PutChannelPoster200JSONResponse ConversationMember
+
+func (response PutChannelPoster200JSONResponse) VisitPutChannelPosterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutChannelPosterdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutChannelPosterdefaultJSONResponse) VisitPutChannelPosterResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -30065,6 +30329,12 @@ type StrictServerInterface interface {
 	// PutConversationMember Join a channel or add someone
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId})
 	PutConversationMember(ctx context.Context, request PutConversationMemberRequestObject) (PutConversationMemberResponseObject, error)
+	// DeleteChannelPoster Take back the name of somebody who may post in a channel
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting)
+	DeleteChannelPoster(ctx context.Context, request DeleteChannelPosterRequestObject) (DeleteChannelPosterResponseObject, error)
+	// PutChannelPoster Name somebody who may post in a channel
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting)
+	PutChannelPoster(ctx context.Context, request PutChannelPosterRequestObject) (PutChannelPosterResponseObject, error)
 	// ListMessages History of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages)
 	ListMessages(ctx context.Context, request ListMessagesRequestObject) (ListMessagesResponseObject, error)
@@ -33240,6 +33510,62 @@ func (sh *strictHandler) PutConversationMember(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutConversationMemberResponseObject); ok {
 		if err := validResponse.VisitPutConversationMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteChannelPoster operation middleware
+func (sh *strictHandler) DeleteChannelPoster(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, memberId MemberId) {
+	var request DeleteChannelPosterRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MemberId = memberId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteChannelPoster(ctx, request.(DeleteChannelPosterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteChannelPoster")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteChannelPosterResponseObject); ok {
+		if err := validResponse.VisitDeleteChannelPosterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutChannelPoster operation middleware
+func (sh *strictHandler) PutChannelPoster(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, memberId MemberId) {
+	var request PutChannelPosterRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MemberId = memberId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutChannelPoster(ctx, request.(PutChannelPosterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutChannelPoster")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutChannelPosterResponseObject); ok {
+		if err := validResponse.VisitPutChannelPosterResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

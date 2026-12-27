@@ -15,7 +15,7 @@ Beide Spaces müssen auf derselben Nacho-Installation liegen. Teilen, annehmen u
 2. Wähle **Einladungslink erstellen** und kopiere den Link. Er wird nur einmal angezeigt.
 3. Schick ihn an Owner oder Admins des anderen Space.
 
-Der Link gilt einmal und 7 Tage lang. Der Haupt-Channel, archivierte und schon geteilte Channels lassen sich nicht teilen.
+Der Link gilt einmal und 7 Tage lang. Der Haupt-Channel, archivierte und schon geteilte Channels und solche, in denen [nur bestimmte Personen schreiben dürfen](./manage.md#nur-bestimmte-personen-schreiben-lassen), lassen sich nicht teilen.
 
 ## Eine Einladung annehmen
 
@@ -38,7 +38,7 @@ Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachr
 - Ein Emoji eines Space erscheint im anderen als sein Name, etwa `:nacho:`.
 - [Anrufe](../messages/calls.md) sind in geteilten Channels nicht möglich.
 - Im Space, der angenommen hat, fügen nur Owner und Admins weitere Personen hinzu.
-- Solange ein Channel geteilt ist, lässt er sich nicht archivieren und wird weder Standard- noch Haupt-Channel.
+- Solange ein Channel geteilt ist, lässt er sich nicht archivieren und wird weder Standard- noch Haupt-Channel, und alle in ihm dürfen schreiben.
 - Was du schreibst, liegt auch im anderen Space. Bots, Exporte und [verbundene Anwendungen](../integrations/ai-assistants.md) seiner Mitglieder können es dort lesen, auch wenn dein eigener Space für Anwendungen geschlossen ist.
 
 ## Alle geteilten Channels sehen

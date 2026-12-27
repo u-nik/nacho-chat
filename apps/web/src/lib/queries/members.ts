@@ -34,14 +34,15 @@ export const memberQueries = {
       },
     ),
   // Whom a selection offers: active members whose name contains `query`, with `outside` only those who do not belong to
-  // this conversation. The search runs on the server, further pages on request.
-  choices: (spaceId: string, text: string, outside?: string) => {
+  // this conversation, with `inside` only those who do. The search runs on the server, further pages on request.
+  choices: (spaceId: string, text: string, { outside, inside }: { outside?: string; inside?: string } = {}) => {
     const query = nameQuery(text);
     const filter: MemberListQuery = {
       status: "active",
       limit: MEMBER_CHOICE_SIZE,
       ...(query === "" ? {} : { query }),
       ...(outside === undefined ? {} : { outside }),
+      ...(inside === undefined ? {} : { inside }),
     };
     return cursorQueryOptions(
       $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", { params: { path: { spaceId }, query: filter } })

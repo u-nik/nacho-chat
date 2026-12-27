@@ -1168,8 +1168,8 @@ export interface paths {
          * @description Active and deactivated members, sorted by name. Removed ones do not appear. `query` narrows to names
          *     that contain the text, regardless of case: this is how whoever selects or mentions someone searches
          *     without loading the whole list. `status` and `outside` narrow further, to those that can be selected
-         *     for a direct message or a channel, `role` to one role, such as the guests. A guest gets themselves and
-         *     whoever shares a conversation with them.
+         *     for a direct message or a channel, `inside` to the members of a conversation, `role` to one role, such
+         *     as the guests. A guest gets themselves and whoever shares a conversation with them.
          */
         get: operations["listMembers"];
         put?: never;
@@ -1758,6 +1758,9 @@ export interface paths {
          *     was created with. Where the installation switched outbound integrations off, a workflow that is published or
          *     switched off is saved with a step `web_request` no more (`integrations_off`). The first save with a step
          *     `web_request` gives the workflow its secret, in `secret` of the answer and nowhere else.
+         *     Where only certain people may post, a workflow that is published or switched off
+         *     is saved only by them, for every such channel it is switched on in or a step names to send into
+         *     (`posting_restricted`).
          */
         put: operations["updateWorkflow"];
         post?: never;
@@ -1822,7 +1825,9 @@ export interface paths {
          *     channel a condition compares with it does not join. Publishing a workflow the system switched off switches it on again; publishing
          *     a published one changes nothing. A workflow whose bot was removed from the Space is published no more
          *     (`workflow_bot_gone`), and neither is one with a step `web_request` where the installation switched outbound
-         *     integrations off (`integrations_off`). The channels it is switched on in hear `workflows.changed`; the audit
+         *     integrations off (`integrations_off`). A channel in which only certain people may post, and which the workflow is
+         *     switched on in or a step names to send into, needs somebody who may post there (`posting_restricted`); the
+         *     workflow then posts there as well. The channels it is switched on in hear `workflows.changed`; the audit
          *     log names the hosts the workflow calls, never the path, the query or the secret.
          */
         put: operations["putWorkflowPublication"];
@@ -1908,7 +1913,8 @@ export interface paths {
          *     archived channel no new one (`conversation_archived`). A workflow is switched on in at most
          *     `channelsPerWorkflow` channels, a channel has at most `workflowsPerChannel` workflows (`limit_reached`).
          *     A workflow whose bot was removed from the Space is switched on nowhere new (`workflow_bot_gone`). Switching
-         *     on what is switched on changes nothing. The channel hears `workflows.changed`. For a workflow with the
+         *     on what is switched on changes nothing. In a channel in which only certain people may post, only they switch it on
+         *     (`posting_restricted`); it then posts there as well. The channel hears `workflows.changed`. For a workflow with the
          *     trigger `webhook` the activation gets an address, and the answer carries it in `url`: the only time it is
          *     shown.
          */
@@ -1943,7 +1949,8 @@ export interface paths {
          * @description For those who may manage bots and see the channel: a new address with a new secret for the trigger `webhook`;
          *     the previous address no longer starts the workflow. An activation switched on while the workflow had another
          *     trigger gets its first address so. `not_found` if the workflow is not switched on in the channel, and
-         *     `invalid_request` if its trigger is not `webhook`. The answer is the only time the new address is shown.
+         *     `invalid_request` if its trigger is not `webhook`. Where only certain people may post, only they give it one
+         *     (`posting_restricted`). The answer is the only time the new address is shown.
          */
         post: operations["createWorkflowChannelAddress"];
         delete?: never;
@@ -2494,7 +2501,7 @@ export interface paths {
          *     Space connects one of its own channels to this one (`createSharedChannel`). Its address appears only in
          *     this response. An open invitation of the channel is revoked by it. Only owners and admins who see the
          *     channel; not the main channel (`main_channel`), not an archived one (`conversation_archived`), and not one
-         *     that is shared already (`channel_shared`). Direct messages are not shared this way (`not_found`).
+         *     that is shared already or in which only certain people may post (`channel_shared`). Direct messages are not shared this way (`not_found`).
          */
         post: operations["createChannelInvitation"];
         delete?: never;
@@ -2684,6 +2691,11 @@ export interface paths {
          *     A channel shared with another Space is neither archived nor made a default or the main channel while the
          *     connection lasts (`channel_shared`); the copy a Space created by accepting an invitation stays private
          *     (`channel_shared`).
+         *
+         *     Whoever may rename the channel and belongs to it decides whether only certain people may post there
+         *     (`postingRestricted`) and whether that goes for replies in threads as well (`repliesRestricted`); a channel
+         *     shared with another Space cannot be restricted (`channel_shared`). Who may post then: owners and admins, and
+         *     the members named with `putChannelPoster`.
          */
         patch: operations["updateConversation"];
         trace?: never;
@@ -2700,7 +2712,8 @@ export interface paths {
         };
         /**
          * Members of a conversation
-         * @description Sorted by name. Visible like the conversation itself.
+         * @description Sorted by name. Visible like the conversation itself. With `posters`, only who may post in the channel while only
+         *     certain people may: its owners and admins and the members named there, whether or not it is restricted now.
          */
         get: operations["listConversationMembers"];
         put?: never;
@@ -2764,6 +2777,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Name somebody who may post in a channel
+         * @description Names a member of the channel among those who may post there while only certain people may
+         *     (`Conversation.postingRestricted`), a guest or a bot as well; owners and admins of the Space may post without it. Whoever
+         *     may rename the channel and belongs to it names, also themselves (`forbidden` otherwise, and in a direct message).
+         *     The name stays while everybody may post and counts again once the channel is restricted again; it goes when the
+         *     member leaves the channel. Somebody who does not belong to the channel is `not_found`, an external member
+         *     `forbidden`, and an archived channel stays as it is (`conversation_archived`). Naming somebody who is named changes
+         *     nothing. The members of the channel hear `conversation.changed`.
+         */
+        put: operations["putChannelPoster"];
+        post?: never;
+        /**
+         * Take back the name of somebody who may post in a channel
+         * @description The counterpart of `putChannelPoster`, with its rules. Taking back a name that is not there changes nothing. What
+         *     the member has posted stays, and they go on editing and deleting it.
+         */
+        delete: operations["deleteChannelPoster"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks": {
         parameters: {
             query?: never;
@@ -2788,7 +2836,8 @@ export interface paths {
          *     the webhook may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`; only
          *     whoever may do that themselves gives it (`forbidden`). A channel has at most `webhooksPerChannel` webhooks
          *     that are not revoked, and a new bot counts toward `botsPerSpace` (`limit_reached`). An archived channel
-         *     takes none (`conversation_archived`). The response is the only time the address is shown.
+         *     takes none (`conversation_archived`), and one in which only certain people may post takes one only from those
+         *     (`posting_restricted`); what comes through the webhook is posted there. The response is the only time the address is shown.
          */
         post: operations["createIncomingWebhook"];
         delete?: never;
@@ -2859,7 +2908,7 @@ export interface paths {
         /**
          * Reissue an incoming webhook
          * @description A new address with a new secret; the previous address no longer posts. The webhook keeps its ID, its bot
-         *     and its permission. A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
+         *     and its permission. Where only certain people may post, only they reissue it (`posting_restricted`). A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
          *     the new address is shown.
          */
         post: operations["createIncomingWebhookAddress"];
@@ -3019,7 +3068,8 @@ export interface paths {
          *     second one. Whoever sends has read the conversation up to this message; there is no separate
          *     `read.updated` for this, the other devices read it from `message.created`. A message with `via` says so
          *     only where nothing before it was unread. An archived channel accepts no messages
-         *     (`conversation_archived`).
+         *     (`conversation_archived`), and one in which only certain people may post takes them only from those
+         *     (`posting_restricted`, `ConversationMembership.canPost`).
          *
          *     A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
          *     on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
@@ -3112,6 +3162,9 @@ export interface paths {
          *     (`Message.conversationPlace`): it stays one message, counts as unread there as well, and `<@channel>` and
          *     `<@here>` address the conversation. The read state of the conversation moves past it where nothing before
          *     it was unread.
+         *
+         *     Where only certain people may post, everybody else may reply only while `Conversation.repliesRestricted` is off,
+         *     and not with `alsoInConversation` (`posting_restricted`, `ConversationMembership.canReply`).
          */
         post: operations["createReply"];
         delete?: never;
@@ -3390,7 +3443,8 @@ export interface paths {
         get?: never;
         /**
          * Pin a message
-         * @description Every member of the conversation pins a message or a reply there. A message that is already pinned
+         * @description Every member of the conversation pins a message or a reply there; where only certain people may post, only they
+         *     do (`posting_restricted`). A message that is already pinned
          *     comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
          *     Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
          *     (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
@@ -3400,7 +3454,7 @@ export interface paths {
         post?: never;
         /**
          * Unpin a message
-         * @description Every member of the conversation unpins any pin there, whoever set it. Unpinning a message that is not
+         * @description Whoever may pin there unpins any pin, whoever set it. Unpinning a message that is not
          *     pinned is no error.
          */
         delete: operations["deletePin"];
@@ -3429,7 +3483,8 @@ export interface paths {
         put?: never;
         /**
          * Add a link to a conversation
-         * @description Every member of the conversation adds a link; it goes after the others. A conversation has at most
+         * @description Every member of the conversation adds a link; where only certain people may post, only they do
+         *     (`posting_restricted`). It goes after the others. A conversation has at most
          *     `linksPerConversation` (`limit_reached`), and an archived channel takes none (`conversation_archived`). The
          *     title is 1 to `linkTitleLength` characters without the whitespace at its ends (`required`, `too_long` on the
          *     field). The address starts with `https://` or `http://`, names a host, carries no sign-in details and has at
@@ -3464,7 +3519,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a link from a conversation
-         * @description Every member of the conversation removes every link, whoever added it; in an archived channel the links stay
+         * @description Whoever may add a link there removes every link, whoever added it; in an archived channel the links stay
          *     as they are (`conversation_archived`). A link that is gone already is `not_found`. The conversation hears
          *     `conversation-links.changed`.
          */
@@ -3474,8 +3529,8 @@ export interface paths {
         /**
          * Change a link of a conversation
          * @description Changes what the body names of title, address and emoji, based on the version that was read (`If-Match`), with
-         *     the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Every member of the
-         *     conversation changes every link, whoever added it; in an archived channel the links stay as they are
+         *     the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Whoever may add a link there
+         *     changes every link, whoever added it; in an archived channel the links stay as they are
          *     (`conversation_archived`). The conversation hears `conversation-links.changed`.
          */
         patch: operations["updateConversationLink"];
@@ -3496,7 +3551,8 @@ export interface paths {
         /**
          * Move a link of a conversation
          * @description Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; without
-         *     a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
+         *     a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and whoever
+         *     may add a link there changes it.
          *     The last change wins: moving takes no `If-Match` and leaves the `ETag` of the link as it is. In an archived
          *     channel the links stay as they are (`conversation_archived`). The conversation hears
          *     `conversation-links.changed`.
@@ -3527,7 +3583,8 @@ export interface paths {
          *     joins with `createCallToken`. A conversation runs one call at a time: while one runs, the answer is that call,
          *     with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
          *     name of who started it) tells the members as a message does, in a direct message as a call that rings. Not in an
-         *     archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); not
+         *     archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); where only
+         *     certain people may post, only they start one (`posting_restricted`), and every member joins it; not
          *     at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
          *     `message.created`.
          */
@@ -3655,7 +3712,8 @@ export interface paths {
          *     `upload.headers` and exactly the registered size; the file does not pass through the API. Afterwards
          *     it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
          *     `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
-         *     nothing. The server removes whatever is not attached to a message after 24 hours.
+         *     nothing, and a channel in which the member may not even reply no file of theirs (`posting_restricted`,
+         *     `ConversationMembership.canReply`). The server removes whatever is not attached to a message after 24 hours.
          */
         post: operations["createFile"];
         delete?: never;
@@ -4084,7 +4142,8 @@ export interface paths {
          *     sending: the same call a second time does not create a second one.
          *
          *     A custom command of the Space (`source: custom` in the list) needs the right to write in the
-         *     conversation: `forbidden` without it, `conversation_archived` in an archived channel, `not_found` for a
+         *     conversation: `forbidden` without it, `conversation_archived` in an archived channel, `posting_restricted` where
+         *     only certain people may post and the person who runs it is none of them, `not_found` for a
          *     `threadRootId` that takes no answers; all of that before its system is called. It calls its address
          *     and waits at most `commandTimeoutSeconds`; its answer decides the result: nothing, `reply`, or `message`,
          *     posted as the command's bot with the checks of sending as the person who ran it. A call that fails (no
@@ -4152,7 +4211,7 @@ export interface paths {
          *     `scheduleMaxDays` ahead (`invalid_request` on the field `sendAt`). Everything that sending checks is
          *     checked now as well and again at sending: text and files as for `createMessage`, belonging to the
          *     conversation (`forbidden` in a public channel one has not joined), an archived channel
-         *     (`conversation_archived`), the permission for `@channel` and `@here` (`forbidden`) and the message
+         *     (`conversation_archived`), one in which the member may not post (`posting_restricted`), the permission for `@channel` and `@here` (`forbidden`) and the message
          *     replied to (`not_found`). The files belong to the scheduled message from now on: nobody withdraws them
          *     after 24 hours, and they cannot be attached to another message. A member has at most
          *     `scheduledMessagesPerMember` scheduled messages per Space, pending and failed ones together; the next
@@ -5692,6 +5751,11 @@ export interface components {
             lastReadSeq: number;
             /** @description Empty as long as the default of the conversation applies. */
             notificationLevel: components["schemas"]["NotificationLevel"] | null;
+            /**
+             * @description Whether the account is named among those who may post in the channel while only certain people may. Missing in a
+             *     file of a server that did not know it yet.
+             */
+            mayPost?: boolean;
         };
         ExportedOwnReaction: {
             /** Format: uuid */
@@ -5934,6 +5998,18 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             archivedAt: string | null;
+            /**
+             * @description Only certain people may post in the channel. Missing in a file of a server that did not know it yet, as the two
+             *     fields below.
+             */
+            postingRestricted?: boolean;
+            /** @description Nobody else may reply in threads either, while only certain people may post. */
+            repliesRestricted?: boolean;
+            /**
+             * @description The members named among those who may post while only certain people may, whether or not that applies now;
+             *     owners and admins may post without it.
+             */
+            posterIds?: string[];
             memberIds: string[];
             /** @description The pinned messages and replies of the conversation, the newest pin first. */
             pins: components["schemas"]["ExportedPin"][];
@@ -5992,7 +6068,7 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.poster_added" | "channel.poster_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended";
         /** @enum {string} */
         AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
@@ -6046,12 +6122,14 @@ export interface components {
              *       also `role` and `channels`, how many channels it names.
              *     - `channel.created`: `kind`, `public` or `private`.
              *     - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
-             *       `default`, `main`).
+             *       `default`, `main`, `postingRestricted`, `repliesRestricted`).
              *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
              *       `orphaned` if an owner cleaned up a private channel without an active member (3.5).
              *     - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
              *       added at once. With `invitation`, a guest joined the channel through that invitation.
              *     - `channel.member_removed`: `member`.
+             *     - `channel.poster_added`, `channel.poster_removed`: `member`, who was named to post in the channel while only
+             *       certain people may, or no longer is.
              *     - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
              *     - `group.member_added`, `group.member_removed`: `member`.
              *     - `message.deleted`: `conversation` and `author`.
@@ -7372,7 +7450,8 @@ export interface components {
         /**
          * @description Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
          *     `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
-         *     conversation was gone. `archived`: the channel was archived. `mention_not_allowed`: the text addresses
+         *     conversation was gone. `archived`: the channel was archived. `posting_restricted`: only certain people may post in
+         *     the channel a variable holds, and the bot was none of them. `mention_not_allowed`: the text addresses
          *     `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
          *     direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
          *     message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
@@ -7390,7 +7469,7 @@ export interface components {
          *     value shows it like `error`.
          * @enum {string}
          */
-        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "message_gone" | "invalid_input" | "invalid" | "limit_exceeded" | "request_failed" | "error";
+        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "posting_restricted" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "message_gone" | "invalid_input" | "invalid" | "limit_exceeded" | "request_failed" | "error";
         /** @description One execution of a workflow in one channel. */
         WorkflowRun: {
             /** Format: uuid */
@@ -7872,6 +7951,18 @@ export interface components {
              *     number.
              */
             pinCount?: number;
+            /**
+             * @description Whether the member may post in the conversation: always, unless only certain people may
+             *     (`Conversation.postingRestricted`) and the member is none of them. It covers messages, scheduled messages, calls,
+             *     pins and the links of the conversation. Whether the channel is archived, `archivedAt` says. Missing in the answers
+             *     of a pod of an earlier release, which lets everybody post.
+             */
+            canPost?: boolean;
+            /**
+             * @description Whether the member may reply in the threads of the conversation, as `canPost` says for posting. Whoever may post
+             *     may reply. Missing in the answers of a pod of an earlier release.
+             */
+            canReply?: boolean;
         };
         Conversation: {
             /** Format: uuid */
@@ -7888,6 +7979,17 @@ export interface components {
             isMain: boolean;
             /** Format: date-time */
             archivedAt: string | null;
+            /**
+             * @description Only certain people may post in the channel: owners and admins of the Space, and the members named
+             *     (`putChannelPoster`). `ConversationMembership.canPost` says whether the requesting member is one of them. Never set
+             *     in a direct message. Missing in the answers of a pod of an earlier release.
+             */
+            postingRestricted?: boolean;
+            /**
+             * @description While `postingRestricted` applies, nobody else may reply in threads either; without it, it changes nothing.
+             *     Missing in the answers of a pod of an earlier release.
+             */
+            repliesRestricted?: boolean;
             /**
              * Format: uuid
              * @description Member ID; empty for the main channel of a Space that predates channels.
@@ -8094,6 +8196,10 @@ export interface components {
             main?: boolean;
             /** @description Only together with `default: true`; adds all members of the Space. */
             addExistingMembers?: boolean;
+            /** @description Only certain people may post in the channel. */
+            postingRestricted?: boolean;
+            /** @description Nobody else may reply in threads either, while only certain people may post. */
+            repliesRestricted?: boolean;
         };
         DirectConversationOpen: {
             memberIds: string[];
@@ -8104,6 +8210,11 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Format: date-time */
             joinedAt: string;
+            /**
+             * @description Whether the member is named among those who may post while only certain people may (`putChannelPoster`). Owners
+             *     and admins may post without it. Missing in the answers of a pod of an earlier release.
+             */
+            mayPost?: boolean;
         };
         ConversationMemberList: {
             items: components["schemas"]["ConversationMember"][];
@@ -8691,13 +8802,14 @@ export interface components {
         /**
          * @description Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
          *     was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
-         *     archived. `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
+         *     archived. `posting_restricted`: only certain people may post in the channel, and the member was none of them.
+         *     `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
          *     allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
          *     the checks of sending, for example a file the virus scan blocked. `error`: the server could not send it
          *     for another reason, after several attempts. A client that does not know a value shows it like `error`.
          * @enum {string}
          */
-        ScheduledMessageFailure: "not_member" | "no_access" | "archived" | "mention_not_allowed" | "thread_gone" | "invalid" | "error";
+        ScheduledMessageFailure: "not_member" | "no_access" | "archived" | "posting_restricted" | "mention_not_allowed" | "thread_gone" | "invalid" | "error";
         /**
          * @description A message that the server sends at `sendAt` as if its author sent it then. Only its author sees it. Once
          *     it is sent, it is gone, and the conversation has the message with the same `clientId`.
@@ -11423,6 +11535,11 @@ export interface operations {
                  *     `not_found`, as with the conversation itself.
                  */
                 outside?: string;
+                /**
+                 * @description Only members who belong to this conversation, such as those a channel can name among whoever may post.
+                 *     Whoever may not see the conversation gets `not_found`.
+                 */
+                inside?: string;
             };
             header?: never;
             path: {
@@ -13664,6 +13781,8 @@ export interface operations {
     listConversationMembers: {
         parameters: {
             query?: {
+                /** @description Only who may post while only certain people may. */
+                posters?: boolean;
                 /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Maximum number of entries on a page. */
@@ -13766,6 +13885,54 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The member no longer belongs to the channel. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putChannelPoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member, who is named now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMember"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteChannelPoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member is not named. */
             204: {
                 headers: {
                     [name: string]: unknown;

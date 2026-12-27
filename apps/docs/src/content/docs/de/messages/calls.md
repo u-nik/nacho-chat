@@ -32,7 +32,7 @@ Für alle endet der Anruf, wenn die letzte Person gegangen ist. Im Verlauf steht
 
 - Kein Ton: Wähle **Ton einschalten**, wenn der Knopf da ist; manche Browser warten auf einen Klick.
 - Mikrofon oder Kamera fehlt: Erlaube beides für die Adresse von Nacho in den Einstellungen des Browsers und wähle dann das richtige Gerät unter **Geräte wählen**.
-- Kein Hörer in der Kopfzeile: Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App, der Channel ist archiviert oder [mit einem anderen Space geteilt](../channels/shared-channels.md), oder es ist dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
+- Kein Hörer in der Kopfzeile: Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App, der Channel ist archiviert oder [mit einem anderen Space geteilt](../channels/shared-channels.md), dort dürfen [nur bestimmte Personen schreiben](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) und noch niemand hat einen Anruf gestartet, oder es ist dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
 
 ## Grenzen
 

@@ -21,6 +21,7 @@ import { botNameProblem } from "./bots.ts";
 import { comparedWith, comparisonProblems, newComparison, typeOf } from "./comparisons.ts";
 import { decodeMentions, encodeMentions } from "./mentions.ts";
 import { canAddToChannel, canManageBots, seesWholeSpace } from "./permissions.ts";
+import { canPost } from "./posting.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
 import { iconProblem } from "./validation.ts";
 import { isTimeOfDay, isZoneName } from "./wallclock.ts";
@@ -2310,7 +2311,7 @@ export function canManageWorkflows(role: Role, settings: { membersMayManageBots?
 
 interface ChannelLike {
   kind: ConversationKind;
-  membership: unknown;
+  membership: Schema<"ConversationMembership"> | null;
   archivedAt: string | null;
 }
 
@@ -2319,7 +2320,8 @@ export interface ChannelWorkflowRights {
   see: boolean;
   // Switch workflows on and off there and open their editor: whoever manages workflows.
   manage: boolean;
-  // Switch one on: who also may add others to the channel, as long as it is not archived; the bot joins it.
+  // Switch one on: who also may add others to the channel and post in it, as long as it is not archived; the bot joins
+  // it.
   activate: boolean;
 }
 
@@ -2337,12 +2339,13 @@ export function channelWorkflowRights(
     activate:
       manage &&
       channel.archivedAt === null &&
+      canPost(channel) &&
       canAddToChannel(role, channel.membership !== null, channel.kind === "public"),
   };
 }
 
-// The channels the editor offers to switch a workflow on in: the person's own channels that are not archived and
-// where it is not switched on yet, by name. Being in a channel lets one add others to it (3.5).
+// The channels the editor offers to switch a workflow on in: the person's own channels that are not archived, in which
+// they may post and where it is not switched on yet, by name. Being in a channel lets one add others to it (3.5).
 export function activatableChannels<C extends ChannelLike & { id: string; name: string | null }>(
   conversations: readonly C[],
   active: ReadonlySet<string>,
@@ -2353,6 +2356,7 @@ export function activatableChannels<C extends ChannelLike & { id: string; name: 
         (conversation.kind === "public" || conversation.kind === "private") &&
         conversation.membership !== null &&
         conversation.archivedAt === null &&
+        canPost(conversation) &&
         !active.has(conversation.id),
     )
     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));

@@ -70,7 +70,7 @@ Ein Workflow läuft erst, wenn beides erledigt ist:
 1. Wähle **Veröffentlichen**. Fehlt etwas, markiert der Editor die Stelle.
 2. Wähle unter **Channels** einen Channel und dann **Einschalten**. Der Bot kommt in den Channel.
 
-Wiederhole den zweiten Schritt für jeden Channel, in dem er laufen soll, bis zu 25. Einschalten kannst du ihn nur in Channels, denen du angehörst und zu denen du Personen hinzufügen darfst.
+Wiederhole den zweiten Schritt für jeden Channel, in dem er laufen soll, bis zu 25. Einschalten kannst du ihn nur in Channels, denen du angehörst und zu denen du Personen hinzufügen darfst; wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), musst du dazugehören.
 
 :::tip
 Probiere einen neuen Workflow in einem privaten Channel aus, in dem nur du bist, bevor du ihn für alle einschaltest.

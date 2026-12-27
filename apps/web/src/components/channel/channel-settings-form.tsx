@@ -10,12 +10,14 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
-import type { ChannelField } from "@/lib/channels";
+import { type ChannelField, canNamePosters, channelRights } from "@/lib/channels";
 import { sharingOffer } from "@/lib/shared-channels";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import { ChannelPosters } from "./channel-posters";
 import { ChannelSharing } from "./channel-sharing";
 import { useChannelNameInput } from "./use-channel-name-input";
+import { useChannelPosters } from "./use-channel-posters";
 import { useChannelSettingsForm } from "./use-channel-settings-form";
 import { useChannelSharing } from "./use-channel-sharing";
 
@@ -24,17 +26,21 @@ interface ChannelSettingsFormProps {
   conversation: Conversation;
 }
 
-// The content of a channel's dialog: its details and properties, and for owners and admins sharing it with another
-// Space (3.27). Whoever may not change anything only sees them. Sharing stays outside the form: its buttons and the
-// link's field neither submit nor take part in saving.
+// The content of a channel's dialog: its details and properties, who may post where only certain people may (3.5), and
+// for owners and admins sharing it with another Space (3.27). Whoever may not change anything only sees them. The names
+// and sharing stay outside the form: their buttons and fields neither submit nor take part in saving.
 export function ChannelSettingsForm({ space, conversation }: ChannelSettingsFormProps) {
   const messages = useMessages();
   const texts = messages.channel;
   const settings = texts.settings;
   const offer = sharingOffer(space.membership.role, conversation);
   const sharing = useChannelSharing(space, conversation, offer);
+  const posters = useChannelPosters(space, conversation);
   const { form, setField, locks, readOnly, submit, busy, nameError, topicError, descriptionError, error } =
-    useChannelSettingsForm(space, conversation, { dirty: sharing.unconfirmed, busy: sharing.busy });
+    useChannelSettingsForm(space, conversation, {
+      dirty: sharing.unconfirmed || (posters.chosen !== null && posters.chosen.length > 0),
+      busy: sharing.busy || posters.busy,
+    });
   const formId = useId();
   const { draft } = form;
   const onNameChange = useChannelNameInput((name) => setField("name", name));
@@ -182,6 +188,30 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
               testId="channel-setting-main"
             />
             <SettingSwitch
+              label={settings.posting}
+              hint={settings.postingHint}
+              lock={lockOf("postingRestricted")}
+              lockCode={locks.postingRestricted}
+              checked={draft.postingRestricted}
+              onCheckedChange={(next) => {
+                setField("postingRestricted", next);
+                // Whoever was being chosen goes with the list.
+                posters.choose(null);
+              }}
+              testId="channel-setting-postingRestricted"
+            />
+            {draft.postingRestricted && (
+              <SettingSwitch
+                label={settings.replies}
+                hint={settings.repliesHint}
+                lock={lockOf("repliesRestricted")}
+                lockCode={locks.repliesRestricted}
+                checked={!draft.repliesRestricted}
+                onCheckedChange={(next) => setField("repliesRestricted", !next)}
+                testId="channel-setting-replies"
+              />
+            )}
+            <SettingSwitch
               label={settings.archived}
               hint={settings.archivedHint}
               lock={lockOf("archived")}
@@ -193,6 +223,15 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           </ul>
         </fieldset>
       </form>
+      {/* As soon as the switch is on, also before it is saved: whoever is to go on writing is named first. */}
+      {draft.postingRestricted && (
+        <ChannelPosters
+          space={space}
+          conversation={conversation}
+          editable={canNamePosters(channelRights(space.membership, conversation), conversation)}
+          posters={posters}
+        />
+      )}
       {offer !== "absent" && <ChannelSharing conversation={conversation} offer={offer} sharing={sharing} />}
       <div className="flex flex-col gap-4">
         {/* The conflict shows as soon as the newer state arrives, at the latest after the click on "Save"; the notice

@@ -265,23 +265,25 @@ type CommandResponse struct {
 }
 
 type Conversation struct {
-	SpaceID     uuid.UUID
-	ID          uuid.UUID
-	Kind        string
-	Name        *string
-	Topic       string
-	Description string
-	IsDefault   bool
-	IsMain      bool
-	DmKey       *string
-	CreatedBy   *uuid.UUID
-	Version     int32
-	LastSeq     int64
-	MemberCount int32
-	ArchivedAt  *time.Time
-	DeletedAt   *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	SpaceID           uuid.UUID
+	ID                uuid.UUID
+	Kind              string
+	Name              *string
+	Topic             string
+	Description       string
+	IsDefault         bool
+	IsMain            bool
+	DmKey             *string
+	CreatedBy         *uuid.UUID
+	Version           int32
+	LastSeq           int64
+	MemberCount       int32
+	ArchivedAt        *time.Time
+	DeletedAt         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	PostingRestricted bool
+	RepliesRestricted bool
 }
 
 type ConversationLink struct {
@@ -304,6 +306,7 @@ type ConversationMember struct {
 	LastReadSeq       int64
 	JoinedAt          time.Time
 	NotificationLevel *string
+	MayPost           bool
 }
 
 type CustomCommand struct {

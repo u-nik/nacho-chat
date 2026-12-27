@@ -21,6 +21,8 @@ export const AUDIT_GROUPS = {
     "channel.deleted",
     "channel.member_added",
     "channel.member_removed",
+    "channel.poster_added",
+    "channel.poster_removed",
     "channel.share_invited",
     "channel.share_revoked",
     "channel.shared",
