@@ -45,14 +45,16 @@ test("numbers and plural forms follow the language", () => {
 });
 
 test("cases, ordinals and placeholders inside of them", () => {
-  const texts = load(
-    withSource({
+  const files = {
+    en: {
       by: "{who, select, you {You, {name}} other {{name}}} came {n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}",
-    }),
-    "en",
-  );
-  assert.equal(texts.by({ who: "you", name: "Ada", n: 2 }), "You, Ada came 2nd");
-  assert.equal(texts.by({ who: "other", name: "Ada", n: 11 }), "Ada came 11th");
+    },
+    de: { by: "{who, select, you {Du, {name}} other {{name}}} kam als {n, selectordinal, other {#.}}" },
+  };
+  const said = (language, who, n) => load(files, language).by({ who, name: "Ada", n });
+  assert.equal(said("en", "you", 2), "You, Ada came 2nd");
+  assert.equal(said("en", "other", 11), "Ada came 11th");
+  assert.equal(said("de", "you", 2), "Du, Ada kam als 2.");
 });
 
 test("the types come from the English text", () => {
@@ -90,7 +92,8 @@ test("a translation takes the placeholders of the source, all of them and in the
   const problem = (a) => problems(withSource(source, { fr: { a } }))[0];
   assert.equal(problem("{name} {n} {kind, select, other {o}}"), undefined);
   assert.match(problem("{name} {n, number}"), /^fr\.json: a lacks the placeholder \{kind\}$/);
-  assert.match(problem("{name} {n} {kind} {nom}"), /has the placeholder \{nom\}, which the English text does not have/);
+  assert.match(problem("{name} {n} {kind}"), /shows \{kind\} itself, which only selects between cases/);
+  assert.match(problem("{name} {n} {nom} {kind}"), /has the placeholder \{nom\}, which the English text does not have/);
   assert.match(problem("{name, number} {n} {kind}"), /uses \{name\} as a number/);
   assert.match(problem("{name} {n} {kind, select, robot {r} other {o}}"), /selects \{kind\} by "robot"/);
   assert.match(problem("{name, select, other {o}} {n} {kind}"), /selects \{name\} by "other"/);
@@ -104,6 +107,7 @@ test("a translation has the plural forms of its language", () => {
     /lacks the plural form "many", "few" of \{n\}/,
   );
   assert.equal(problem("ja", "{n, plural, other {#日}}"), undefined);
+  assert.match(problem("fr", "{n, plural, zero {rien} one {# jour} other {# jours}}"), /has the plural form "zero"/);
   // French has a form for millions, which falls back to `other`.
   assert.equal(problem("fr", "{n, plural, one {# jour} other {# jours}}"), undefined);
 });
@@ -119,9 +123,17 @@ test("what cannot be read is refused, with language and key", () => {
   assert.match(problem("{n, number} {n, select, other {o}}"), /as a number and as a case/);
   assert.match(problem(""), /is empty/);
   assert.match(problem(["a"]), /x\.a is neither a text nor a group/);
+  assert.match(problem(null), /^en\.json: x\.a is neither a text nor a group/);
   assert.match(problems({ en: { "a.b": "A" }, de: {} })[0], /has a key with something else/);
   assert.match(problems(withSource({ a: "A" }, { zh_Hant: {} }))[0], /^zh_Hant\.json: is not named after a language/);
   assert.match(problems(withSource({ a: "A" }, { "not a language": {} }))[0], /is not named after a language/);
+});
+
+test("an apostrophe does not swallow a placeholder", () => {
+  const problem = (a) => problems(withSource({ a: "{name} {n, plural, one {#} other {#}}" }, { fr: { a } }))[0];
+  assert.match(problem("l'{name} et l'{name} {n}"), /has a straight apostrophe right before a placeholder/);
+  assert.match(problem("{name} {n, plural, one {moins d'# jusqu'à} other {#}}"), /has a straight apostrophe/);
+  assert.equal(problem("l’{name} l''{name} aujourd'hui {n, plural, one {'#'{name} #} other {#}}"), undefined);
 });
 
 test("a text stays a text, whatever stands in it", () => {

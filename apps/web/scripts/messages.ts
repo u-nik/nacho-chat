@@ -3,7 +3,7 @@
 // function with named arguments. `npm run messages:generate` writes them, typecheck, build and unit tests do so first,
 // and Vite does whenever a file changes; they are not committed, so that a pull request of a translation tool needs
 // nothing but its JSON.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -47,6 +47,10 @@ function eachPlaceholder(elements: MessageFormatElement[], use: (element: Placeh
 }
 
 function read(text: string): MessageFormatElement[] {
+  // ICU takes an apostrophe right before one of these as the beginning of a quotation and drops both ends of it.
+  if (/\p{L}'[{}#]/u.test(text)) {
+    throw new Error("has a straight apostrophe right before a placeholder, which quotes it: write ’ instead");
+  }
   let elements: MessageFormatElement[];
   try {
     elements = parse(text, { ignoreTag: true });
@@ -87,22 +91,22 @@ function kindsOf(elements: MessageFormatElement[]): Kinds {
   return kinds;
 }
 
-// The plural forms a language has for whole numbers. Others, for fractions and millions, fall back to `other`.
-function formsOf(language: string, type: Intl.PluralRuleType): Set<string> {
-  const rules = new Intl.PluralRules(language, { type });
-  return new Set(Array.from({ length: 200 }, (_, number) => rules.select(number)));
-}
-
 function checkForms(elements: MessageFormatElement[], language: string): void {
   eachPlaceholder(elements, (element) => {
     if (element.type !== TYPE.plural) {
       return;
     }
-    const missing = [...formsOf(language, element.pluralType ?? "cardinal")].filter(
-      (form) => !(form in element.options),
-    );
+    const rules = new Intl.PluralRules(language, { type: element.pluralType ?? "cardinal" });
+    // Those for fractions and millions may be missing: `other` stands in for them.
+    const needed = new Set(Array.from({ length: 200 }, (_, number) => rules.select(number)));
+    const missing = [...needed].filter((form) => !(form in element.options));
     if (missing.length > 0) {
       throw new Error(`lacks the plural form "${missing.join('", "')}" of {${element.value}}`);
+    }
+    const known: string[] = rules.resolvedOptions().pluralCategories;
+    const unknown = Object.keys(element.options).filter((form) => !form.startsWith("=") && !known.includes(form));
+    if (unknown.length > 0) {
+      throw new Error(`has the plural form "${unknown.join('", "')}", which the language does not use ("=0" is for 0)`);
     }
   });
 }
@@ -120,6 +124,8 @@ function checkAgainst(kinds: Kinds, elements: MessageFormatElement[]): void {
       if (unknown.length > 0) {
         throw new Error(`selects {${name}} by "${unknown.join('", "')}", which the English text does not know`);
       }
+    } else if (expected instanceof Set) {
+      throw new Error(`shows {${name}} itself, which only selects between cases`);
     } else if (kind === "number" && expected !== "number") {
       throw new Error(`uses {${name}} as a number, which it is not in the English text`);
     }
@@ -255,7 +261,7 @@ export function compileMessages(files: Record<string, unknown>): Record<string, 
     });
   }
 
-  const modules: Record<string, string> = {};
+  const translated = new Map<string, Map<string, Message>>();
   for (const language of Object.keys(files)) {
     if (!isLanguage(language)) {
       problems.push(`${language}.json: is not named after a language, such as "pl" or "zh-Hant"`);
@@ -286,15 +292,19 @@ export function compileMessages(files: Record<string, unknown>): Record<string, 
         }
       }
     }
-    modules[language] = moduleOf(language, files[SOURCE] as Tree, messages, kinds);
+    translated.set(language, messages);
   }
   if (problems.length > 0) {
     throw new Error(problems.join("\n"));
   }
-  return modules;
+  const source = files[SOURCE] as Tree;
+  return Object.fromEntries(
+    [...translated].map(([language, messages]) => [language, moduleOf(language, source, messages, kinds)]),
+  );
 }
 
-// Reads the files and writes the modules that have changed: Vite reloads what is written.
+// Reads the files and writes the modules that have changed: Vite reloads what is written. The module of a language that
+// is gone goes too, or `tsc` would go on checking it.
 export function writeMessages(): void {
   const files: Record<string, unknown> = {};
   for (const file of readdirSync(MESSAGES).filter((name) => name.endsWith(".json"))) {
@@ -306,9 +316,14 @@ export function writeMessages(): void {
   }
   const target = `${MESSAGES}generated/`;
   mkdirSync(target, { recursive: true });
+  const modules = new Map(Object.entries(compileMessages(files)).map(([language, code]) => [`${language}.ts`, code]));
   const before = new Set(readdirSync(target));
-  for (const [language, code] of Object.entries(compileMessages(files))) {
-    const file = `${language}.ts`;
+  for (const file of before) {
+    if (!modules.has(file)) {
+      rmSync(`${target}${file}`);
+    }
+  }
+  for (const [file, code] of modules) {
     if (!before.has(file) || readFileSync(`${target}${file}`, "utf8") !== code) {
       writeFileSync(`${target}${file}`, code);
     }

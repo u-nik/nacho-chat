@@ -254,12 +254,14 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Texts are ICU messages in `src/messages/<language>.json`, with English as the source (`../../docs/specification.md`
   5.12). `scripts/messages.ts` turns them into typed functions in `src/messages/generated/`, which nobody edits or
   commits; components get them through `useMessages` alone and contain no hard-coded display texts. A new or changed
-  text goes into `en.json` and `de.json`, never into another language: those come from translators.
+  text goes into `en.json` and `de.json`; the other languages come from translators. If the placeholders of a text
+  change, delete it from the other languages: they show the English one until it is translated again.
   - One message is a whole sentence. A sentence is never put together from pieces, because another language orders them
     differently: a condition chooses between two messages (`due`, `dueMore`), a count is a `plural` inside the message,
     and a word that depends on a case a `select`.
   - A number is `{max, number}` or a `plural`, never a string the component has formatted. Dates come as text from
     `src/lib/format.ts`. Inside a `plural`, `#` is the number: a channel is `'#'{name}` there.
+  - An apostrophe is `’`: a straight one right before a placeholder quotes it, and the generator refuses that.
   - Keys consist of letters, digits and underscores; translation tools take a dot as a level.
   - `de.ts` and `en.ts` hold the sections that have not moved yet (issue 316). They get no new section, and whoever
     moves one compares every text before and after.

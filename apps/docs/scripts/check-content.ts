@@ -30,8 +30,9 @@ function texts(catalog: Catalog): Set<string> {
   const walk = (part: Catalog) => {
     for (const value of Object.values(part)) {
       if (typeof value === "string") {
-        // Of an ICU message also what stands around its placeholders and in its cases.
-        for (const label of [value, ...trimmed(value.split(/[{}]/))]) {
+        // Of an ICU message also what stands around its placeholders and in its cases, without their names.
+        const pieces = value.replace(/\{\w+(, \w+)?\}/g, "{}").split(/\{\w+, \w+,|=?\w+ \{(?!\})|[{}]/);
+        for (const label of [value, ...trimmed(pieces)]) {
           labels.add(label);
         }
       } else if (typeof value === "function") {
