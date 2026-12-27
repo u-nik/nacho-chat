@@ -17,7 +17,7 @@ The time is between one minute and 120 days ahead and counts in the time zone of
 
 ## Change or cancel it
 
-Choose **Scheduled** in the sidebar.
+Choose **Drafts and scheduled** in the sidebar, then **Scheduled**.
 
 ![The list of scheduled messages with the actions edit, change time, send now and delete](../../../../assets/screenshots/en/messages/scheduled.webp)
 

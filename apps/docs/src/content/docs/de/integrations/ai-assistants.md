@@ -81,7 +81,7 @@ In deinem Profil steht unter **Verbundene Anwendungen**, was jede darf, welche S
 
 ![Die verbundenen Anwendungen im Profil, mit der Adresse zum Kopieren und einer Anwendung, die lesen und schreiben darf](../../../../assets/screenshots/de/integrations/assistant-connected.webp)
 
-Mit **Trennen** beendest du eine. Ab sofort erhält sie nichts mehr von Nacho. Was sie gelesen hat, bleibt bei dem, der sie anbietet. Was sie für dich geplant hat, geht trotzdem noch heraus: Sieh in jedem Space, den sie erreicht hat, in der Seitenleiste unter **Geplant** nach und lösche, was du nicht willst.
+Mit **Trennen** beendest du eine. Ab sofort erhält sie nichts mehr von Nacho. Was sie gelesen hat, bleibt bei dem, der sie anbietet. Was sie für dich geplant hat, geht trotzdem noch heraus: Sieh in jedem Space, den sie erreicht hat, in der Seitenleiste unter **Entwürfe und Geplantes** nach und lösche, was du nicht willst.
 
 Eine Verbindung endet außerdem
 

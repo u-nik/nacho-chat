@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useDraftSync } from "@/components/drafts/use-draft-sync";
 import { $api } from "@/lib/api/client";
 import type { OutgoingAttachment } from "@/lib/attachments";
 import {
@@ -11,6 +12,7 @@ import {
   retried,
   settled,
 } from "@/lib/outbox";
+import { sendScope } from "@/lib/queries/draft-store";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
@@ -44,27 +46,39 @@ export interface SendMessage {
 }
 
 // Sending is optimistic: the message is in the cache at once with its client ID until the response or the event
-// replaces it; a failure stays there. With `threadRootId` it goes into that thread as a reply.
+// replaces it; a failure stays there. With `threadRootId` it goes into that thread as a reply. The message takes the
+// draft of its composer along: the server deletes it as it stores the message, unless something new has been begun there
+// before a failed message is tried again (`keepDraft`).
 export function useSendMessage(
   spaceId: string,
   conversationId: string,
   threadRootId: string | null = null,
 ): SendMessage {
   const queryClient = useQueryClient();
+  const drafts = useDraftSync();
   const outboxKey =
     threadRootId === null
       ? messageQueries.outbox(spaceId, conversationId).queryKey
       : threadQueries.outbox(spaceId, conversationId, threadRootId).queryKey;
   // A conversation's messages go out one after another: the order of writing is the order in the history. The read
-  // state (use-read-state) joins the same queue.
-  const scope = { id: `send:${conversationId}` };
+  // state (use-read-state) and the drafts (draft-store.ts) join the same queue.
+  const scope = sendScope(conversationId);
 
   // Response and error belong to the conversation of the call, even if the view shows another one by now.
   const message = $api.useMutation("post", MESSAGES_PATH, {
     scope,
-    onSuccess: (sent, variables) => applyMessage(queryClient, variables.params.path.spaceId, sent, true),
+    onSuccess: (sent, variables) => {
+      const { path } = variables.params;
+      applyMessage(queryClient, path.spaceId, sent, true);
+      if (variables.body.keepDraft !== true) {
+        drafts.sent({ ...path, threadRootId: null });
+      }
+    },
     onError: (error, variables) => {
       const { path } = variables.params;
+      if (variables.body.keepDraft !== true) {
+        drafts.failed({ ...path, threadRootId: null });
+      }
       queryClient.setQueryData(messageQueries.outbox(path.spaceId, path.conversationId).queryKey, (outbox) =>
         outbox === undefined ? outbox : failed(outbox, variables.body.clientId, error),
       );
@@ -72,9 +86,18 @@ export function useSendMessage(
   });
   const reply = $api.useMutation("post", REPLIES_PATH, {
     scope,
-    onSuccess: (sent, variables) => applyMessage(queryClient, variables.params.path.spaceId, sent, true),
+    onSuccess: (sent, variables) => {
+      const { spaceId, conversationId, messageId } = variables.params.path;
+      applyMessage(queryClient, spaceId, sent, true);
+      if (variables.body.keepDraft !== true) {
+        drafts.sent({ spaceId, conversationId, threadRootId: messageId });
+      }
+    },
     onError: (error, variables) => {
       const { path } = variables.params;
+      if (variables.body.keepDraft !== true) {
+        drafts.failed({ spaceId: path.spaceId, conversationId: path.conversationId, threadRootId: path.messageId });
+      }
       queryClient.setQueryData(
         threadQueries.outbox(path.spaceId, path.conversationId, path.messageId).queryKey,
         (outbox) => (outbox === undefined ? outbox : failed(outbox, variables.body.clientId, error)),
@@ -87,10 +110,12 @@ export function useSendMessage(
     body: string,
     attachments: readonly OutgoingAttachment[],
     alsoInConversation: boolean,
+    keepDraft: boolean,
   ) => {
     const content = {
       clientId,
       body,
+      ...(keepDraft && { keepDraft }),
       ...(attachments.length > 0 && { attachments: attachments.map((file) => file.id) }),
     };
     if (threadRootId === null) {
@@ -102,6 +127,8 @@ export function useSendMessage(
       });
     }
   };
+
+  const spot = { spaceId, conversationId, threadRootId };
 
   return {
     send: (body, mentioned, attachments = [], alsoInConversation = false) => {
@@ -120,18 +147,20 @@ export function useSendMessage(
           alsoInConversation,
         ),
       );
-      post(clientId, body, attachments, alsoInConversation);
+      drafts.take(spot);
+      post(clientId, body, attachments, alsoInConversation, false);
     },
     retry: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         outbox === undefined ? outbox : retried(outbox, entry.clientId),
       );
-      post(entry.clientId, entry.body, entry.attachments, entry.alsoInConversation);
+      post(entry.clientId, entry.body, entry.attachments, entry.alsoInConversation, !drafts.retake(spot));
     },
     discard: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         outbox === undefined ? outbox : settled(outbox, entry.clientId),
       );
+      drafts.discard(spot);
     },
   };
 }

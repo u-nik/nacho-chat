@@ -86,7 +86,7 @@ If the conversation begins with “Older messages have been deleted.”, the spa
 
 ### A scheduled message was not sent
 
-It is under **Scheduled** with the reason: [If a message is not sent](../messages/schedule.md#if-a-message-is-not-sent).
+It is under **Drafts and scheduled** with the reason: [If a message is not sent](../messages/schedule.md#if-a-message-is-not-sent).
 
 ## Calls
 

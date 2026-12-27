@@ -43,6 +43,9 @@ import { newPerson } from "./support/sign-in.ts";
 
 const CARD = '[data-testid="profile-card"]';
 
+// The clock of whoever reads the cards, from which theirs say how far away somebody is; a runner's own may be another.
+test.use({ timezoneId: "Europe/Berlin" });
+
 /** The button in the text of a message that names this member. */
 function mention(message: Locator, memberId: string): Locator {
   return message.locator(`button[data-testid="mention"][data-profile-of="${memberId}"]`);

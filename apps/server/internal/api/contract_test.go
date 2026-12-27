@@ -238,6 +238,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
 		"readAllConversations":           chat.MaxReadAllConversations,
 		"scheduledMessagesPerMember":     chat.MaxScheduledMessagesPerMember,
+		"draftsPerMember":                chat.MaxDraftsPerMember,
+		"mentionsPerDraft":               chat.MaxMentionsPerDraft,
 		"savedMessagesPerMember":         chat.MaxSavedMessagesPerMember,
 		"scheduleMinSeconds":             chat.ScheduleMinSeconds,
 		"scheduleMaxDays":                chat.ScheduleMaxDays,

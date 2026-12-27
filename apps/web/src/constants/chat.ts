@@ -44,6 +44,18 @@ export const LARGE_EMOJI_MAX = 3;
 // click, which would otherwise hit something else in the history above it.
 export const COMPOSER_REST_MS = 300;
 
+// A draft goes to the server this long after the last key.
+export const DRAFT_SAVE_DELAY_MS = 2_000;
+
+// For this long after the last key, a composer that has focus is not overwritten by a later change of another device.
+export const DRAFT_GUARD_MS = 30_000;
+
+// A draft whose saving failed is tried again after this pause.
+export const DRAFT_RETRY_MS = 20_000;
+
+// Signing out waits this long at the most for the drafts that are only on this device.
+export const DRAFT_SIGN_OUT_MS = 5_000;
+
 // The counter at the composer appears only when the limit comes into sight.
 export const COMPOSER_COUNTER_FROM = 0.9;
 

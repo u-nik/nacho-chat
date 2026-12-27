@@ -365,7 +365,7 @@ func (s *Service) ListReplies(ctx context.Context, who tenant.Principal, spaceID
 func (s *Service) CreateReply(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, body openapi.ReplyCreate) (openapi.Message, bool, error) {
 	return s.Send(ctx, who, spaceID, conversationID, Post{
 		ClientID: body.ClientId, Body: body.Body, ThreadRootID: &messageID, Attachments: attachmentsIn(body.Attachments),
-		AlsoInConversation: body.AlsoInConversation != nil && *body.AlsoInConversation,
+		AlsoInConversation: body.AlsoInConversation != nil && *body.AlsoInConversation, FromComposer: fromComposer(body.KeepDraft),
 	})
 }
 
