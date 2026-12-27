@@ -3,6 +3,7 @@ package slack
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -131,21 +132,39 @@ func TestWhatTheEditorOfSlackMadeBecomesMarkdown(t *testing.T) {
 	}
 }
 
-// What a stranger writes must not take longer the longer a line gets: each of these is a megabyte.
+// What a stranger writes must not take longer the longer a line gets: a text of sixteen times the length takes about
+// sixteen times as long, where a reader that starts over at every sign takes 256 times. How long that is depends on the
+// machine and on what else runs there, so each is measured until it is fast enough, at most a few times.
 func TestHostileTextIsReadInTime(t *testing.T) {
-	const size = 1 << 20
-	for _, unit := range []string{"*a ", "*a* ", "_*~a", "<", "<a", "`", "`a", "``` ", "<@U1>", ":a", "&gt;", "\n", "*`<", "[](", "<|>", "• \n"} {
-		text := strings.Repeat(unit, size/len(unit))
-		started := time.Now()
-		_ = rendered(mrkdwn(text))
-		if taken := time.Since(started); taken > 3*time.Second {
-			t.Errorf("%q takes %s", unit, taken)
+	const short, long, times = 16 << 10, 256 << 10, 64
+	fastest := func(read func(string), text string) time.Duration {
+		best := time.Duration(math.MaxInt64)
+		for range 5 {
+			started := time.Now()
+			read(text)
+			best = min(best, time.Since(started))
 		}
-		for _, end := range []string{"", ">"} {
-			started = time.Now()
-			_ = (&rawMessage{Text: text + end}).blocks()
-			if taken := time.Since(started); taken > 3*time.Second {
-				t.Errorf("%q takes %s as the text of a message that ends with %q", unit, taken, end)
+		return best
+	}
+	readers := map[string]func(string){
+		"markup":              func(text string) { _ = rendered(mrkdwn(text)) },
+		"message":             func(text string) { _ = (&rawMessage{Text: text}).blocks() },
+		"message, one closes": func(text string) { _ = (&rawMessage{Text: text + ">"}).blocks() },
+	}
+	for _, unit := range []string{"*a ", "*a* ", "_*~a", "<", "<a", "`", "`a", "``` ", "<@U1>", ":a", "&gt;", "\n", "*`<", "[](", "<|>", "• \n"} {
+		for name, read := range readers {
+			limit := times * max(fastest(read, strings.Repeat(unit, short/len(unit))), time.Millisecond)
+			text := strings.Repeat(unit, long/len(unit))
+			var taken time.Duration
+			for range 5 {
+				started := time.Now()
+				read(text)
+				if taken = time.Since(started); taken <= limit {
+					break
+				}
+			}
+			if taken > limit {
+				t.Errorf("%s: %d bytes of %q take %s, more than %s", name, len(text), unit, taken, limit)
 			}
 		}
 	}
