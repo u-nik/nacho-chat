@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
-import { discardAttachmentsAt, useAttachmentStore } from "@/lib/attachment-store";
+import { discardAttachments, useAttachmentStore } from "@/lib/attachment-store";
 import type { ShownDraft } from "@/lib/draft-sync";
 import { useMessages } from "@/messages";
 import { useDraftSync } from "./use-draft-sync";
@@ -34,7 +34,7 @@ export function useDraftActions(): DraftActions {
       const files = useAttachmentStore.getState().places[entry.key]?.items.length ?? 0;
       const description = files > 0 ? textWithFiles(files) : text;
       if (await alert({ title, description, confirm, tone: "danger" })) {
-        discardAttachmentsAt(entry.key);
+        discardAttachments(new Set([entry.key]));
         sync.erase(entry);
       }
     },

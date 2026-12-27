@@ -24,7 +24,7 @@ Das Audit-Protokoll hält Änderungen am Space fest: wer was getan hat und wann.
 | Space | Einstellungen und [Aufbewahrung](./retention.md) geändert, exportiert, gelöscht, wiederhergestellt |
 | Mitglieder | beigetreten, Rolle geändert, deaktiviert, entfernt, gegangen |
 | Einladungen | gesendet, erneut gesendet, zurückgezogen |
-| Channels | angelegt, archiviert, gelöscht, geteilt; Aufbewahrung geändert; Personen hinzugefügt und entfernt |
+| Channels | angelegt, archiviert, gelöscht, geteilt; Aufbewahrung geändert; Personen hinzugefügt und entfernt; wer schreiben darf |
 | Nachrichten und Dateien | Nachrichten anderer gelöscht, Dateien blockiert |
 | Gruppen und Emoji | angelegt, geändert, entfernt |
 | [Importe](./import.md) | begonnen, beendet, abgebrochen, fehlgeschlagen |

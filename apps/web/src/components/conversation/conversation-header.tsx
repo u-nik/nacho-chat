@@ -23,6 +23,7 @@ import { ConversationMenu } from "./conversation-menu";
 import { DirectMenu } from "./direct-menu";
 import { FilesButton } from "./files-button";
 import { PinsButton } from "./pins-button";
+import { RestrictedMark } from "./restricted-mark";
 import { SharedMark } from "./shared-mark";
 import { useConversationName } from "./use-conversation-name";
 
@@ -77,6 +78,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
           {counterpart !== undefined && conversation.shared == null && (
             <ExternalMark space={externalSpaceOf(counterpart)} />
           )}
+          <RestrictedMark conversation={conversation} />
           <SharedMark conversation={conversation} />
           {conversation.archivedAt !== null && (
             <Badge variant="warning" data-testid="conversation-archived">

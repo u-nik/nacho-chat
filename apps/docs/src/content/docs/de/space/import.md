@@ -31,6 +31,8 @@ Niemand wird benachrichtigt, und nichts zählt als ungelesen.
 
 Importierte Channels sind neu und öffentlich, und du bist ihr einziges Mitglied. Alle anderen finden sie unter **Channels durchstöbern** und treten bei. Die Suche umfasst nur Channels, denen man angehört: Wer im Verlauf suchen möchte, tritt also zuerst bei. Sollen alle auf einmal hinein, mach den Channel zum [Standard-Channel](../channels/manage.md#standard-channels-und-der-haupt-channel).
 
+Wer beitritt, darf dort schreiben. In einem Channel für Ankündigungen kannst du nach dem Import [nur bestimmte Personen schreiben lassen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen).
+
 Ein Channel, der in Slack archiviert ist, ist es auch hier. Beitreten kann ihm erst jemand, wenn du ihn wiederherstellst.
 
 Löscht dein Space die Nachrichten seiner Channels nach einer [Frist](./retention.md), sind importierte Channels davon ausgenommen, sonst wäre ihr Verlauf zum größten Teil nach einer Stunde weg. Jeder von ihnen bewahrt seine Nachrichten unbegrenzt auf, bis ein Owner ihm [eine eigene Frist](./retention.md#ein-channel-mit-eigener-frist) gibt oder ihn dem Space folgen lässt. Das steht auch in der E-Mail am Ende und im [Audit-Log](./audit-log.md).

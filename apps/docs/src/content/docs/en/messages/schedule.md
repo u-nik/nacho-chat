@@ -34,6 +34,7 @@ Common reasons:
 
 - You no longer belong to the conversation.
 - The channel was archived.
+- Only certain people may post in the channel now, and you are not one of them.
 - You may not use `@channel` there any more.
 - The message you replied to was deleted.
 - The virus check blocked a file.

@@ -68,6 +68,8 @@ set name        = @name,
     is_default  = @is_default,
     is_main     = @is_main,
     archived_at = @archived_at,
+    posting_restricted = @posting_restricted,
+    replies_restricted = @replies_restricted,
     version     = version + 1,
     updated_at  = now()
 where space_id = @space_id
@@ -97,7 +99,7 @@ where space_id = @space_id
 -- name: ListConversationsOfMember :many
 -- The conversations the member belongs to, with their read state; after_id is the last entry of the previous
 -- page.
-select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level
+select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = @space_id
@@ -122,7 +124,7 @@ limit @max_rows;
 -- All public channels of a Space by name, including archived ones; with the read state where the member
 -- belongs. A non-empty `channel_ids` narrows them to those IDs, `joined_only` to those the member belongs
 -- to (a bot's view).
-select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level
+select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id
@@ -137,7 +139,7 @@ order by c.name collate name_order, c.id
 limit @max_rows;
 
 -- name: GetConversationMember :one
-select last_read_seq, joined_at, notification_level
+select last_read_seq, joined_at, notification_level, may_post
 from conversation_members
 where space_id = @space_id
   and conversation_id = @conversation_id
@@ -160,6 +162,27 @@ where m.space_id = @space_id
   and m.kind = 'person'
   and m.role <> 'guest'
 on conflict do nothing;
+
+-- name: SetMayPost :execrows
+-- Names a member of a channel among those who may post there, or takes the name back; no row where it stands so already.
+update conversation_members
+set may_post = @may_post
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and member_id = @member_id
+  and may_post <> @may_post;
+
+-- name: ListPostingRestrictedAmong :many
+-- For each of the given channels in which only certain people may post: whether the member is named there.
+select coalesce(cm.may_post, false)::boolean as may_post
+from conversations c
+left join conversation_members cm
+       on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id
+where c.space_id = @space_id
+  and c.id = any (@ids::uuid[])
+  and c.posting_restricted
+  and c.deleted_at is null
+order by c.id;
 
 -- name: RemoveConversationMember :execrows
 delete from conversation_members
@@ -208,8 +231,10 @@ where space_id = @space_id
 returning id, kind, member_count, deleted_at;
 
 -- name: ListConversationMembers :many
--- The members of a conversation by the name they appear under, with their role in the Space.
-select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+-- The members of a conversation by the name they appear under, with their role in the Space. may_post says who is named to
+-- post there; posters_only narrows the list to those and to the owners and admins, who may post without being named
+-- (authz.Member.CanPost).
+select m.id, m.status, m.role, cm.joined_at, cm.may_post, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
@@ -220,6 +245,7 @@ left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id
+  and (not @posters_only::boolean or cm.may_post or m.role in ('owner', 'admin'))
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
 limit @max_rows;

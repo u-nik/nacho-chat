@@ -59,7 +59,8 @@ for no key update;
 -- lower case would search in vain.
 -- The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
 -- status, if not empty, only lets through members with this status, role only those with this role;
--- outside, if set, only those who do not belong to this conversation. guest, if set, is a guest who asks:
+-- outside, if set, only those who do not belong to this conversation, inside only those who do. guest, if set, is a
+-- guest who asks:
 -- they see only themselves and whoever shares a conversation with them (specification 3.3). The address as
 -- in GetMember. An external member stands for somebody of another space in what the two share (specification
 -- 3.27): whoever reads (viewer) sees them only where they see a conversation the external member belongs to, a public
@@ -100,6 +101,9 @@ where m.space_id = @space_id
   and (sqlc.narg(outside)::uuid is null
        or not exists (select 1 from conversation_members cm
                       where cm.space_id = m.space_id and cm.conversation_id = sqlc.narg(outside)::uuid and cm.member_id = m.id))
+  and (sqlc.narg(inside)::uuid is null
+       or exists (select 1 from conversation_members cm
+                  where cm.space_id = m.space_id and cm.conversation_id = sqlc.narg(inside)::uuid and cm.member_id = m.id))
   and (@search::text = ''
        or position(lower(sqlc.arg(search)::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)

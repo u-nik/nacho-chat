@@ -1227,6 +1227,96 @@ func TestASpaceThatDeletesOldMessagesKeepsWhatAnImportBrings(t *testing.T) {
 	same(t, "a channel that follows the space again", bodies(inEffect), left)
 }
 
+// An imported channel is open like any new one. Once only certain people may post in it, nobody does so for having written
+// there before: a stand-in is no member of the channel and cannot be named, and whoever becomes one by joining the space
+// waits to be named like everybody else (docs/specification.md 3.5, 3.34).
+func TestWhoMayPostInAnImportedChannel(t *testing.T) {
+	t.Parallel()
+	w := newWorkspace(t)
+	w.SQL(t, "update spaces set channel_retention_days = 30, channel_retention_from = now() - interval '1 day' where id = $1", w.space.Id)
+	worker := imports.NewStepWorker(w.Imports, nil)
+	id := w.ready(t, worker, slacktest.Pack(t, slacktest.Files(t)))
+	w.choose(t, id, "general")
+	w.steps(t, worker, nil)
+	channel := w.channels(t)["general-slack"]
+	carla := uuid.MustParse(w.member(t, "carla@example.com"))
+
+	posters := func(when, want string) {
+		t.Helper()
+		list, err := w.Chat.ListConversationMembers(t.Context(), w.anna.Principal(), w.space.Id, channel.Id, nil, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, one := range list.Items {
+			name := one.Member.Name
+			if *one.NamedPoster {
+				name += "*"
+			}
+			names = append(names, name)
+		}
+		if got := strings.Join(names, " "); got != want {
+			t.Errorf("%s, %q may post, want %q", when, got, want)
+		}
+	}
+	update := func(change openapi.ConversationUpdate) openapi.Conversation {
+		t.Helper()
+		current := w.Conversation(t, w.anna, w.space, channel.Id)
+		changed, err := w.Chat.UpdateConversation(t.Context(), w.anna.Principal(), w.space.Id, channel.Id, &current.Etag, change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	join := func(who *apptest.Person, memberID uuid.UUID) {
+		t.Helper()
+		if _, _, err := w.Chat.AddConversationMember(t.Context(), who.Principal(), w.space.Id, channel.Id, memberID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ben := uuid.MustParse(w.member(t, "ben@example.com"))
+
+	if *channel.PostingRestricted || *channel.RepliesRestricted {
+		t.Errorf("the import restricts who writes in its channel: %+v", channel)
+	}
+	posters("after the import", "Anna")
+	join(w.ben, ben)
+	w.Say(t, w.ben, w.space, channel.Id, "so this is where it went")
+
+	// A default channel, so that whoever joins the space lands in it.
+	changed := update(openapi.ConversationUpdate{Default: ptr(true), PostingRestricted: ptr(true), RepliesRestricted: ptr(true)})
+	if own := changed.Retention; !*changed.PostingRestricted || own == nil || !own.Own || own.Days != nil {
+		t.Errorf("restricted: %t, and the channel keeps its messages for %+v, want forever", *changed.PostingRestricted, own)
+	}
+	if _, err := w.Chat.AddChannelPoster(t.Context(), w.anna.Principal(), w.space.Id, channel.Id, carla); !apptest.Refused(err, apierror.CodeNotFound) {
+		t.Errorf("a stand-in is named: %v", err)
+	}
+	posters("while Carla is a stand-in", "Anna")
+
+	person := w.Person(t, "carla")
+	if joined := w.Join(t, w.anna, w.space, person); joined.Id != carla {
+		t.Fatalf("joined as %s, want the stand-in %s", joined.Id, carla)
+	}
+	say := func() error {
+		_, _, err := w.Chat.CreateMessage(t.Context(), person.Principal(), w.space.Id, channel.Id, openapi.ConversationMessageCreate{ClientId: uuid.New(), Body: "hello"})
+		return err
+	}
+	if own := w.Conversation(t, person, w.space, channel.Id).Membership; own == nil || *own.CanPost || *own.CanReply {
+		t.Errorf("the author of imported messages belongs to the channel with %+v", own)
+	}
+	if err := say(); !apptest.Refused(err, apierror.CodePostingRestricted) {
+		t.Errorf("the author of imported messages posts: %v", err)
+	}
+	posters("once Carla joined", "Anna")
+	if _, err := w.Chat.AddChannelPoster(t.Context(), w.anna.Principal(), w.space.Id, channel.Id, carla); err != nil {
+		t.Fatal(err)
+	}
+	posters("once Carla is named", "Anna Carla*")
+	if err := say(); err != nil {
+		t.Errorf("Carla is named and cannot post: %v", err)
+	}
+}
+
 func TestASpaceImportsOneWorkspaceAtATime(t *testing.T) {
 	t.Parallel()
 	w := newWorkspace(t)

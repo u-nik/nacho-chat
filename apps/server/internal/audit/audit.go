@@ -42,6 +42,10 @@ const (
 	// leaves no entry.
 	ChannelMemberAdded   = "channel.member_added"
 	ChannelMemberRemoved = "channel.member_removed"
+	// A member was named among those who may post in a channel while only certain people may, or the name was taken
+	// back (docs/specification.md 3.5). A name that goes because the member leaves has no entry of its own.
+	ChannelPosterAdded   = "channel.poster_added"
+	ChannelPosterRemoved = "channel.poster_removed"
 	// User groups: created, changed (data names the fields), deleted, and a member added or taken out by
 	// somebody. Leaving the space leaves its groups without an entry of their own: member.left says it.
 	GroupCreated       = "group.created"
@@ -128,6 +132,7 @@ var Actions = []string{
 	MemberJoined, MemberRoleChanged, MemberDeactivated, MemberReactivated, MemberRemoved, MemberLeft,
 	InvitationCreated, InvitationRenewed, InvitationRevoked,
 	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
+	ChannelPosterAdded, ChannelPosterRemoved,
 	ChannelRetentionChanged,
 	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
 	MessageDeleted, MessageFileRemoved,

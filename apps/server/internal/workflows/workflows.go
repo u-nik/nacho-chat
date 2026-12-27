@@ -855,6 +855,18 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 	return channels, fields.Err()
 }
 
+// mayPostWhere is posting_restricted unless whoever publishes or saves a workflow may post in every channel it posts in
+// from then on without a further question (admitted): those it is switched on in, and those its steps name to send into.
+// Whoever could change the text of a workflow without that right would post through it. A channel a step adds somebody to
+// needs no such right.
+func mayPostWhere(ctx context.Context, scope *tenant.Scope, workflowID uuid.UUID, made definition) error {
+	channels, err := scope.Queries.ListConversationsOfWorkflow(ctx, dbgen.ListConversationsOfWorkflowParams{SpaceID: scope.Space.ID, WorkflowID: workflowID})
+	if err != nil {
+		return fmt.Errorf("list channels of workflow: %w", err)
+	}
+	return chat.CheckPosting(ctx, scope, append(channels, channelsSentInto(made.steps)...)...)
+}
+
 // letIn puts the bot of a workflow into the channels its steps name, where it is not yet.
 func (s *Service) letIn(ctx context.Context, scope *tenant.Scope, channels []chat.BotChannel, botID uuid.UUID) error {
 	for _, channel := range channels {
@@ -923,6 +935,9 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		var channels []chat.BotChannel
 		if runs {
 			if channels, err = s.complete(ctx, scope, current, made); err != nil {
+				return err
+			}
+			if err := mayPostWhere(ctx, scope, workflowID, made); err != nil {
 				return err
 			}
 		}
@@ -1057,6 +1072,9 @@ func (s *Service) Publish(ctx context.Context, who tenant.Principal, spaceID, wo
 		}
 		channels, err := s.complete(ctx, scope, current, made)
 		if err != nil {
+			return err
+		}
+		if err := mayPostWhere(ctx, scope, workflowID, made); err != nil {
 			return err
 		}
 		row, err := lockWorkflow(ctx, scope, workflowID)

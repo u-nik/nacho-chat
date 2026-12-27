@@ -784,6 +784,7 @@ export async function reloadConversation(
   } finally {
     void queryClient.invalidateQueries({ queryKey: conversationQueries.members(spaceId, conversationId).queryKey });
     void queryClient.invalidateQueries({ queryKey: memberKeys.outside(spaceId, conversationId) });
+    void queryClient.invalidateQueries({ queryKey: memberKeys.inside(spaceId, conversationId) });
   }
 }
 

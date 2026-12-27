@@ -24,7 +24,7 @@ Open the **Settings** of the space and choose **Open audit log**. The newest ent
 | Space | settings and [retention](./retention.md) changed, exported, deleted, restored |
 | Members | joined, role changed, deactivated, removed, left |
 | Invitations | sent, sent again, revoked |
-| Channels | created, archived, deleted, shared; retention changed; people added and removed |
+| Channels | created, archived, deleted, shared; retention changed; people added and removed; who may post |
 | Messages and files | messages of others deleted, files blocked |
 | Groups and emoji | created, changed, removed |
 | [Imports](./import.md) | started, finished, cancelled, failed |

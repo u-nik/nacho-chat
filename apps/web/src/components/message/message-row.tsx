@@ -20,6 +20,7 @@ import { type FieldMentions, NO_MENTIONS } from "@/lib/mentions";
 import { isEditable, type MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
+import { canPost, canReply } from "@/lib/posting";
 import { justArrived } from "@/lib/realtime/arrivals";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -151,7 +152,9 @@ export const MessageRow = memo(function MessageRow({
   // reply. A thread that exists opens through its line: the replies (ThreadSummary), or what a reply answers
   // (RepliedMark). With a mouse, a click stays free for selecting text.
   const touched = coarse && !editing && !deleted;
-  const startsThread = touched && openThread !== null && !archived && message.thread === null && place === null;
+  // Where only certain people may post, whoever may not still reads and reacts, and perhaps replies in threads (3.5).
+  const mayReply = !archived && canReply(conversation);
+  const startsThread = touched && openThread !== null && mayReply && message.thread === null && place === null;
   const press = usePress({
     onHold: touched ? () => setMenuOpen(true) : null,
     onTap: startsThread ? () => openThread(message) : null,
@@ -362,7 +365,7 @@ export const MessageRow = memo(function MessageRow({
               <SmilePlus aria-hidden="true" />
             </EmojiPicker>
           )}
-          {openThread !== null && !archived && (
+          {openThread !== null && mayReply && (
             <Button
               variant="ghost"
               size="icon"
@@ -380,8 +383,8 @@ export const MessageRow = memo(function MessageRow({
             author={author}
             canEdit={!archived && isEditable(actor, message)}
             canDelete={!archived && canDeleteMessage(actor, message.author.id)}
-            canReply={!archived}
-            canPin={!archived}
+            canReply={mayReply}
+            canPin={!archived && canPost(conversation)}
             mark={saved}
             handlers={handlers}
             triggerRef={menuRef}

@@ -85,6 +85,7 @@ func TestAStatusIsShownWhereverTheMemberIsUntilItEnds(t *testing.T) {
 		t.Fatalf("react: status %d, body %q", got.status, got.body)
 	}
 	direct := a.direct(t, ada, acme, member)
+	a.name(t, ada, acme, general.Id, member)
 	l := a.startRealtime(t)
 	adaTab, bobTab, eveTab := l.open(t, ada), l.open(t, bob), l.open(t, eve)
 	heard := func() {
@@ -109,17 +110,22 @@ func TestAStatusIsShownWhereverTheMemberIsUntilItEnds(t *testing.T) {
 				shown["the direct message"] = shownStatus(ref.CustomStatus)
 			}
 		}
-		for _, item := range into[openapi.ConversationMemberList](t, a.call(t, ada, http.MethodGet, conversationPath(acme, general.Id, "/members"), nil), http.StatusOK).Items {
-			if item.Member.Id == member {
-				shown["the members of the channel"] = shownStatus(item.Member.CustomStatus)
+		for place, query := range map[string]string{"the members of the channel": "", "who may post there": "?posters=true"} {
+			for _, item := range into[openapi.ConversationMemberList](t, a.call(t, ada, http.MethodGet, conversationPath(acme, general.Id, "/members")+query, nil), http.StatusOK).Items {
+				if item.Member.Id == member {
+					shown[place] = shownStatus(item.Member.CustomStatus)
+				}
 			}
 		}
+		// Named already, so that this changes nothing.
+		named := into[openapi.ConversationMember](t, a.call(t, ada, http.MethodPut, posterPath(acme, general.Id, member), nil), http.StatusOK)
+		shown["naming who may post"] = shownStatus(named.Member.CustomStatus)
 		return shown
 	}
 	everywhere := func(when, want string) {
 		t.Helper()
 		shown := places()
-		if len(shown) != 5 {
+		if len(shown) != 7 {
 			t.Fatalf("%s: looked at %v", when, shown)
 		}
 		for place, got := range shown {

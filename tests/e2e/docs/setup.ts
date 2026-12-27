@@ -15,6 +15,7 @@ import {
   archiveChannel,
   type Conversation,
   call,
+  changeChannel,
   conversationLink,
   createChannel,
   history,
@@ -304,6 +305,17 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     emma: "",
   };
   await addToChannel(anna, leads, members.ben);
+  // Without Anna, whose sidebar is in most pictures: Clara lets only herself and the admins post.
+  const announced = content.channels.news;
+  const news = await createChannel(clara, space, announced.name, {
+    topic: announced.topic,
+    description: announced.description,
+    private: true,
+  });
+  await addToChannel(clara, news, members.ben);
+  await addToChannel(clara, news, members.deniz);
+  await call(clara, "PUT", `/api/v1/spaces/${spaceId}/conversations/${news.id}/members/${members.clara}/posting`);
+  await changeChannel(clara, news, { postingRestricted: true });
 
   // Emma is a guest from the customer in one channel.
   await openView(anna, "invitations");
@@ -392,6 +404,11 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await expect(withFiles.getByTestId("attachment-image")).toBeVisible({ timeout: 30_000 });
   const [question] = await postMessages(ben, support, [content.support[0] as string]);
   await postReplies(clara, support, question as Message, [content.support[1] as string]);
+
+  const [chairs, hours] = await postMessages(clara, news, content.news);
+  await react(deniz, news, chairs as Message, "🪑");
+  await react(ben, news, hours as Message, "👍");
+  await postReplies(deniz, news, hours as Message, [content.newsReply]);
 
   // What Anna keeps for later: one message with a reminder that has come by the time the picture is taken, one with a
   // reminder of tomorrow and one without.
@@ -515,7 +532,7 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     spaceId,
     partner,
     members,
-    channels: { main, website, design, support, social, leads },
+    channels: { main, website, design, support, social, leads, news },
     direct,
     review: review as Message,
     leaveWorkflow,

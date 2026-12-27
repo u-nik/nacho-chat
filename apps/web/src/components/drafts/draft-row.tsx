@@ -7,6 +7,7 @@ import { LIMITS } from "@/constants/limits";
 import { requestComposerFocus } from "@/lib/composer-focus";
 import type { ShownDraft } from "@/lib/draft-sync";
 import { formatDateTime, formatRecent } from "@/lib/format";
+import { hasComposer } from "@/lib/posting";
 import { lengthOf } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
@@ -24,16 +25,16 @@ interface DraftRowProps {
 }
 
 // A draft in the overview: where it waits, how it begins and when it was last changed. It leads to its composer, also to
-// shorten one that is too long to be saved; where there is none any more (an archived channel, a thread that takes no
-// replies), the whole text is here, to copy.
+// shorten one that is too long to be saved; where there is none any more (an archived channel, one in which the person
+// may no longer post, a thread that takes no replies), the whole text is here, to copy.
 export function DraftRow({ space, entry, conversation, now, onCopy, onDelete }: DraftRowProps) {
   const texts = useMessages().drafts;
   const locale = useLocale();
   const nameOf = useConversationName(space);
   const { conversationId, threadRootId } = entry;
-  const archived = conversation !== undefined && conversation.archivedAt !== null;
+  const closed = conversation !== undefined && !hasComposer(conversation, threadRootId !== null);
   const tooLong = lengthOf(entry.draft.text) > LIMITS.messageLength;
-  const writable = !archived && (entry.onlyHere !== "refused" || tooLong);
+  const writable = !closed && (entry.onlyHere !== "refused" || tooLong);
   const changedAt = new Date(entry.changedAt).toISOString();
   const target = {
     to: "/s/$slug/c/$conversationId",
@@ -80,7 +81,11 @@ export function DraftRow({ space, entry, conversation, now, onCopy, onDelete }: 
         {entry.draft.text.trim()}
       </p>
       <FilesElsewhere count={entry.filesElsewhere} />
-      {archived && <p className="text-caption text-muted">{texts.archived}</p>}
+      {closed && (
+        <p className="text-caption text-muted" data-testid="draft-closed">
+          {conversation.archivedAt === null ? texts.restricted : texts.archived}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {writable ? (
           <Link {...target} className={buttonVariants({ variant: "ghost", size: "sm" })} data-testid="draft-open">

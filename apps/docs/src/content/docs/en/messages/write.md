@@ -3,7 +3,7 @@ title: Write messages
 description: How to write, format, send, edit and delete messages, where drafts are kept and how to copy a link to a message.
 ---
 
-Everybody who belongs to a conversation can write there, except in archived channels.
+Everybody who belongs to a conversation can write there, except in archived channels and in channels where [only certain people may post](../channels/manage.md#let-only-certain-people-post).
 
 ![The composer with its toolbar for formatting, the paper clip, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
 
@@ -94,7 +94,7 @@ Good to know:
 - If you write in the same place on two devices, the last change counts. Nacho does not replace a text while you are typing in its field.
 - Attached files stay on the device you added them on. The draft on your other devices tells you that some wait there.
 - Without a connection, a draft stays on the device and is saved once the connection is back. If you sign out before that, Nacho asks you first.
-- A draft in an archived channel stays in the list, to copy or to delete. If you leave a conversation or the space, or the channel is deleted, your drafts there are deleted.
+- A draft in an archived channel, or in one where [only certain people may post](../channels/manage.md#let-only-certain-people-post) and you are none of them, stays in the list, to copy or to delete. If you leave a conversation or the space, or the channel is deleted, your drafts there are deleted.
 - Nacho saves up to 200 drafts per person and space. Further ones stay on the device, marked with **Only on this device**.
 
 ## Related

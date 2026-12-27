@@ -203,6 +203,7 @@ test("an empty field or a day that does not exist names no instant", () => {
 test("an unknown reason for a failure counts as the general one", () => {
   assert.equal(failureOf({ failure: "archived" }), "archived");
   assert.equal(failureOf({ failure: "thread_gone" }), "thread_gone");
+  assert.equal(failureOf({ failure: "posting_restricted" }), "posting_restricted");
   assert.equal(failureOf({ failure: "quota_exceeded" }), "error");
   assert.equal(failureOf({ failure: null }), "error");
 });

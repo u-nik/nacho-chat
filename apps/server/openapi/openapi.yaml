@@ -83,7 +83,7 @@ info:
     the uniform format: `not_found` alike for an unknown, expired or used-up address, a wrong secret
     and one whose command, bot or member is gone; `invalid_request` for a body that is no such object or is larger
     than 64 KiB, with `fields` for `text` and `responseType`; and the errors of sending a message as that member
-    (`forbidden`, `conversation_archived`).
+    (`forbidden`, `posting_restricted`, `conversation_archived`).
 
     A bot is told what happens in the conversations it belongs to through event subscriptions (tag
     `subscriptions`): each call is a `POST` to the address of the subscription with a JSON body as `EventCall`,
@@ -2464,8 +2464,8 @@ paths:
         Active and deactivated members, sorted by name. Removed ones do not appear. `query` narrows to names
         that contain the text, regardless of case: this is how whoever selects or mentions someone searches
         without loading the whole list. `status` and `outside` narrow further, to those that can be selected
-        for a direct message or a channel, `role` to one role, such as the guests. A guest gets themselves and
-        whoever shares a conversation with them.
+        for a direct message or a channel, `inside` to the members of a conversation, `role` to one role, such
+        as the guests. A guest gets themselves and whoever shares a conversation with them.
       x-guest: filtered
       x-error-codes: [unauthenticated, not_found, invalid_request, rate_limited, insufficient_scope, internal]
       parameters:
@@ -2493,6 +2493,14 @@ paths:
           description: |
             Only members who do not belong to this conversation. Whoever may not see the conversation gets
             `not_found`, as with the conversation itself.
+          schema:
+            type: string
+            format: uuid
+        - name: inside
+          in: query
+          description: |
+            Only members who belong to this conversation, such as those a channel can name among whoever may post.
+            Whoever may not see the conversation gets `not_found`.
           schema:
             type: string
             format: uuid
@@ -3545,12 +3553,16 @@ paths:
         was created with. Where the installation switched outbound integrations off, a workflow that is published or
         switched off is saved with a step `web_request` no more (`integrations_off`). The first save with a step
         `web_request` gives the workflow its secret, in `secret` of the answer and nowhere else.
+        Where only certain people may post, a workflow that is published or switched off
+        is saved only by them, for every such channel it is switched on in or a step names to send into
+        (`posting_restricted`).
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - precondition_required
         - precondition_failed
@@ -3648,7 +3660,9 @@ paths:
         channel a condition compares with it does not join. Publishing a workflow the system switched off switches it on again; publishing
         a published one changes nothing. A workflow whose bot was removed from the Space is published no more
         (`workflow_bot_gone`), and neither is one with a step `web_request` where the installation switched outbound
-        integrations off (`integrations_off`). The channels it is switched on in hear `workflows.changed`; the audit
+        integrations off (`integrations_off`). A channel in which only certain people may post, and which the workflow is
+        switched on in or a step names to send into, needs somebody who may post there (`posting_restricted`); the
+        workflow then posts there as well. The channels it is switched on in hear `workflows.changed`; the audit
         log names the hosts the workflow calls, never the path, the query or the secret.
       x-guest: forbidden
       x-error-codes:
@@ -3656,6 +3670,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - workflow_bot_gone
@@ -3761,7 +3776,8 @@ paths:
         archived channel no new one (`conversation_archived`). A workflow is switched on in at most
         `channelsPerWorkflow` channels, a channel has at most `workflowsPerChannel` workflows (`limit_reached`).
         A workflow whose bot was removed from the Space is switched on nowhere new (`workflow_bot_gone`). Switching
-        on what is switched on changes nothing. The channel hears `workflows.changed`. For a workflow with the
+        on what is switched on changes nothing. In a channel in which only certain people may post, only they switch it on
+        (`posting_restricted`); it then posts there as well. The channel hears `workflows.changed`. For a workflow with the
         trigger `webhook` the activation gets an address, and the answer carries it in `url`: the only time it is
         shown.
       x-guest: forbidden
@@ -3770,6 +3786,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - workflow_bot_gone
         - limit_reached
@@ -3816,9 +3833,10 @@ paths:
         For those who may manage bots and see the channel: a new address with a new secret for the trigger `webhook`;
         the previous address no longer starts the workflow. An activation switched on while the workflow had another
         trigger gets its first address so. `not_found` if the workflow is not switched on in the channel, and
-        `invalid_request` if its trigger is not `webhook`. The answer is the only time the new address is shown.
+        `invalid_request` if its trigger is not `webhook`. Where only certain people may post, only they give it one
+        (`posting_restricted`). The answer is the only time the new address is shown.
       x-guest: forbidden
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, posting_restricted, invalid_request, internal]
       responses:
         "200":
           description: The activation with its new address in `url`
@@ -4605,7 +4623,7 @@ paths:
         Space connects one of its own channels to this one (`createSharedChannel`). Its address appears only in
         this response. An open invitation of the channel is revoked by it. Only owners and admins who see the
         channel; not the main channel (`main_channel`), not an archived one (`conversation_archived`), and not one
-        that is shared already (`channel_shared`). Direct messages are not shared this way (`not_found`).
+        that is shared already or in which only certain people may post (`channel_shared`). Direct messages are not shared this way (`not_found`).
       x-guest: forbidden
       x-error-codes:
         [unauthenticated, origin_rejected, not_found, forbidden, main_channel, conversation_archived, channel_shared, internal]
@@ -4881,6 +4899,11 @@ paths:
         A channel shared with another Space is neither archived nor made a default or the main channel while the
         connection lasts (`channel_shared`); the copy a Space created by accepting an invitation stays private
         (`channel_shared`).
+
+        Whoever may rename the channel and belongs to it decides whether only certain people may post there
+        (`postingRestricted`) and whether that goes for replies in threads as well (`repliesRestricted`); a channel
+        shared with another Space cannot be restricted (`channel_shared`). Who may post then: owners and admins, and
+        the members named with `putChannelPoster`.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -5020,10 +5043,17 @@ paths:
       x-scope: "conversations:read"
       tags: [conversations]
       summary: Members of a conversation
-      description: Sorted by name. Visible like the conversation itself.
+      description: |
+        Sorted by name. Visible like the conversation itself. With `posters`, only who may post in the channel while only
+        certain people may: its owners and admins and the members named there, whether or not it is restricted now.
       x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
+        - name: posters
+          in: query
+          description: Only who may post while only certain people may.
+          schema:
+            type: boolean
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -5141,6 +5171,64 @@ paths:
           description: The member no longer belongs to the channel.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MemberId"
+    put:
+      operationId: putChannelPoster
+      x-scope: "conversations:write"
+      tags: [conversations]
+      summary: Name somebody who may post in a channel
+      description: |
+        Names a member of the channel among those who may post there while only certain people may
+        (`Conversation.postingRestricted`), a guest or a bot as well; owners and admins of the Space may post without it. Whoever
+        may rename the channel and belongs to it names, also themselves (`forbidden` otherwise, and in a direct message).
+        The name stays while everybody may post and counts again once the channel is restricted again; it goes when the
+        member leaves the channel. Somebody who does not belong to the channel is `not_found`, an external member
+        `forbidden`, and an archived channel stays as it is (`conversation_archived`). Naming somebody who is named changes
+        nothing. The members of the channel hear `conversation.changed`.
+      x-guest: forbidden
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - insufficient_scope
+        - internal
+      responses:
+        "200":
+          description: The member, who is named now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMember"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteChannelPoster
+      x-scope: "conversations:write"
+      tags: [conversations]
+      summary: Take back the name of somebody who may post in a channel
+      description: |
+        The counterpart of `putChannelPoster`, with its rules. Taking back a name that is not there changes nothing. What
+        the member has posted stays, and they go on editing and deleting it.
+      x-guest: forbidden
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - insufficient_scope
+        - internal
+      responses:
+        "204":
+          description: The member is not named.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -5179,13 +5267,15 @@ paths:
         the webhook may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`; only
         whoever may do that themselves gives it (`forbidden`). A channel has at most `webhooksPerChannel` webhooks
         that are not revoked, and a new bot counts toward `botsPerSpace` (`limit_reached`). An archived channel
-        takes none (`conversation_archived`). The response is the only time the address is shown.
+        takes none (`conversation_archived`), and one in which only certain people may post takes one only from those
+        (`posting_restricted`); what comes through the webhook is posted there. The response is the only time the address is shown.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -5271,10 +5361,10 @@ paths:
       summary: Reissue an incoming webhook
       description: |
         A new address with a new secret; the previous address no longer posts. The webhook keeps its ID, its bot
-        and its permission. A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
+        and its permission. Where only certain people may post, only they reissue it (`posting_restricted`). A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
         the new address is shown.
       x-guest: forbidden
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, webhook_revoked, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, posting_restricted, webhook_revoked, internal]
       responses:
         "200":
           description: The webhook with its new address
@@ -5324,8 +5414,8 @@ paths:
       tags: [workflows]
       summary: Start a workflow by hand
       description: |
-        For every person who may write in the channel (`forbidden` in a public channel one has not joined, and
-        for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
+        For every person who may post in the channel (`posting_restricted` where only others may, `forbidden` in a
+        public channel one has not joined, and for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
         trigger `manual`. `clientId` names the run: the
         same one again returns the run of the first call (200) and starts nothing. The start refuses at once what
         it can check: a workflow that is not switched on in this channel or cannot be started by hand
@@ -5351,6 +5441,7 @@ paths:
         - forbidden
         - invalid_request
         - conversation_archived
+        - posting_restricted
         - workflow_draft
         - workflow_failing
         - workflow_bot_gone
@@ -5539,8 +5630,9 @@ paths:
         second one. Whoever sends has read the conversation up to this message; there is no separate
         `read.updated` for this, the other devices read it from `message.created`. A message with `via` says so
         only where nothing before it was unread. An archived channel accepts no messages
-        (`conversation_archived`). What the person had begun to write in the conversation is deleted with it, unless
-        the request says `keepDraft` or forwards a message (`forward`).
+        (`conversation_archived`), and one in which only certain people may post takes them only from those
+        (`posting_restricted`, `ConversationMembership.canPost`). What the person had begun to write in the
+        conversation is deleted with it, unless the request says `keepDraft` or forwards a message (`forward`).
 
         A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
         on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
@@ -5559,6 +5651,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -5623,13 +5716,15 @@ paths:
         (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
         (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
         notified if the message is unread for them; whoever it no longer names loses the notification that
-        only the mention gave them.
+        only the mention gave them. A bot also edits only where it may post (`posting_restricted`); a person keeps
+        editing what they wrote before.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - rate_limited
@@ -5734,12 +5829,16 @@ paths:
         (`Message.conversationPlace`): it stays one message, counts as unread there as well, and `<@channel>` and
         `<@here>` address the conversation. The read state of the conversation moves past it where nothing before
         it was unread.
+
+        Where only certain people may post, everybody else may reply only while `Conversation.repliesRestricted` is off,
+        and not with `alsoInConversation` (`posting_restricted`, `ConversationMembership.canReply`).
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - rate_limited
@@ -6127,7 +6226,8 @@ paths:
       tags: [messages]
       summary: Pin a message
       description: |
-        Every member of the conversation pins a message or a reply there. A message that is already pinned
+        Every member of the conversation pins a message or a reply there; where only certain people may post, only they
+        do (`posting_restricted`). A message that is already pinned
         comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
         Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
         (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
@@ -6138,6 +6238,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - limit_reached
         - rate_limited
@@ -6158,7 +6259,7 @@ paths:
       tags: [messages]
       summary: Unpin a message
       description: |
-        Every member of the conversation unpins any pin there, whoever set it. Unpinning a message that is not
+        Whoever may pin there unpins any pin, whoever set it. Unpinning a message that is not
         pinned is no error.
       x-guest: allowed
       x-error-codes:
@@ -6166,6 +6267,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - rate_limited
         - insufficient_scope
@@ -6205,7 +6307,8 @@ paths:
       tags: [conversations]
       summary: Add a link to a conversation
       description: |
-        Every member of the conversation adds a link; it goes after the others. A conversation has at most
+        Every member of the conversation adds a link; where only certain people may post, only they do
+        (`posting_restricted`). It goes after the others. A conversation has at most
         `linksPerConversation` (`limit_reached`), and an archived channel takes none (`conversation_archived`). The
         title is 1 to `linkTitleLength` characters without the whitespace at its ends (`required`, `too_long` on the
         field). The address starts with `https://` or `http://`, names a host, carries no sign-in details and has at
@@ -6218,6 +6321,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -6276,8 +6380,8 @@ paths:
       summary: Change a link of a conversation
       description: |
         Changes what the body names of title, address and emoji, based on the version that was read (`If-Match`), with
-        the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Every member of the
-        conversation changes every link, whoever added it; in an archived channel the links stay as they are
+        the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Whoever may add a link there
+        changes every link, whoever added it; in an archived channel the links stay as they are
         (`conversation_archived`). The conversation hears `conversation-links.changed`.
       x-guest: allowed
       x-error-codes:
@@ -6285,6 +6389,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - precondition_required
         - precondition_failed
@@ -6318,7 +6423,7 @@ paths:
       tags: [conversations]
       summary: Remove a link from a conversation
       description: |
-        Every member of the conversation removes every link, whoever added it; in an archived channel the links stay
+        Whoever may add a link there removes every link, whoever added it; in an archived channel the links stay
         as they are (`conversation_archived`). A link that is gone already is `not_found`. The conversation hears
         `conversation-links.changed`.
       x-guest: allowed
@@ -6327,6 +6432,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - rate_limited
         - insufficient_scope
@@ -6348,7 +6454,8 @@ paths:
       summary: Move a link of a conversation
       description: |
         Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; without
-        a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
+        a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and whoever
+        may add a link there changes it.
         The last change wins: moving takes no `If-Match` and leaves the `ETag` of the link as it is. In an archived
         channel the links stay as they are (`conversation_archived`). The conversation hears
         `conversation-links.changed`.
@@ -6358,6 +6465,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - rate_limited
@@ -6395,7 +6503,8 @@ paths:
         joins with `createCallToken`. A conversation runs one call at a time: while one runs, the answer is that call,
         with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
         name of who started it) tells the members as a message does, in a direct message as a call that rings. Not in an
-        archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); not
+        archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); where only
+        certain people may post, only they start one (`posting_restricted`), and every member joins it; not
         at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
         `message.created`.
       x-guest: allowed
@@ -6404,6 +6513,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - channel_shared
         - calls_off
@@ -6479,13 +6589,15 @@ paths:
         Only whoever wrote the message. The preview stays removed, also when the message is edited and keeps
         the link; the message counts a new revision, and the conversation hears `message.updated`. Removing
         it again changes nothing. A position without a link is `not_found`, as is a deleted message. In an
-        archived channel everything stays as it is (`conversation_archived`).
+        archived channel everything stays as it is (`conversation_archived`). A bot removes one only where it may post
+        (`posting_restricted`), as it edits.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - rate_limited
@@ -6596,13 +6708,15 @@ paths:
         `upload.headers` and exactly the registered size; the file does not pass through the API. Afterwards
         it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
         `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
-        nothing. The server removes whatever is not attached to a message after 24 hours.
+        nothing, and a channel in which the member may not even reply no file of theirs (`posting_restricted`,
+        `ConversationMembership.canReply`). The server removes whatever is not attached to a message after 24 hours.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -7413,7 +7527,8 @@ paths:
         its draft after every other command.
 
         A custom command of the Space (`source: custom` in the list) needs the right to write in the
-        conversation: `forbidden` without it, `conversation_archived` in an archived channel, `not_found` for a
+        conversation: `forbidden` without it, `conversation_archived` in an archived channel, `posting_restricted` where
+        only certain people may post and the person who runs it is none of them, `not_found` for a
         `threadRootId` that takes no answers; all of that before its system is called. It calls its address
         and waits at most `commandTimeoutSeconds`; its answer decides the result: nothing, `reply`, or `message`,
         posted as the command's bot with the checks of sending as the person who ran it. A call that fails (no
@@ -7427,6 +7542,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - unknown_command
         - command_failed
@@ -7569,7 +7685,7 @@ paths:
         `scheduleMaxDays` ahead (`invalid_request` on the field `sendAt`). Everything that sending checks is
         checked now as well and again at sending: text and files as for `createMessage`, belonging to the
         conversation (`forbidden` in a public channel one has not joined), an archived channel
-        (`conversation_archived`), the permission for `@channel` and `@here` (`forbidden`) and the message
+        (`conversation_archived`), one in which the member may not post (`posting_restricted`), the permission for `@channel` and `@here` (`forbidden`) and the message
         replied to (`not_found`). The files belong to the scheduled message from now on: nobody withdraws them
         after 24 hours, and they cannot be attached to another message. A member has at most
         `scheduledMessagesPerMember` scheduled messages per Space, pending and failed ones together; the next
@@ -7584,6 +7700,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -7785,8 +7902,9 @@ paths:
 
         The later change wins, by when it was made on its device (`ageMs`): where the stored draft was changed later
         than that, it stays, and the answer holds it instead. A change that goes on from the stored draft (`replaces`)
-        always counts as the later one. An archived channel takes no draft (`conversation_archived`). A member has at
-        most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
+        always counts as the later one. An archived channel takes no draft (`conversation_archived`); one in which the
+        member may not post does (`ConversationMembership.canPost`), so that nothing they had begun there is lost. A
+        member has at most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
@@ -7862,8 +7980,9 @@ paths:
 
         The later change wins, by when it was made on its device (`ageMs`): where the stored draft was changed later
         than that, it stays, and the answer holds it instead. A change that goes on from the stored draft (`replaces`)
-        always counts as the later one. An archived channel takes no draft (`conversation_archived`). A member has at
-        most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
+        always counts as the later one. An archived channel takes no draft (`conversation_archived`); one in which the
+        member may not reply does (`ConversationMembership.canReply`), so that nothing they had begun there is lost. A
+        member has at most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
@@ -10553,6 +10672,11 @@ components:
             - $ref: "#/components/schemas/NotificationLevel"
           nullable: true
           description: Empty as long as the default of the conversation applies.
+        namedPoster:
+          type: boolean
+          description: |
+            Whether the channel names the account among those who may post while only certain people may. Missing in a
+            file of a server that did not know it yet.
     ExportedOwnReaction:
       type: object
       required: [messageId, conversationId, emoji, createdAt]
@@ -10944,6 +11068,22 @@ components:
           type: string
           format: date-time
           nullable: true
+        postingRestricted:
+          type: boolean
+          description: |
+            Only certain people may post in the channel. Missing in a file of a server that did not know it yet, as the two
+            fields below.
+        repliesRestricted:
+          type: boolean
+          description: Nobody else may reply in threads either, while only certain people may post.
+        namedPosterIds:
+          type: array
+          description: |
+            The members the channel names among those who may post while only certain people may, whether or not that
+            applies now. Owners and admins may post without being named.
+          items:
+            type: string
+            format: uuid
         memberIds:
           type: array
           items:
@@ -11053,6 +11193,8 @@ components:
         - channel.deleted
         - channel.member_added
         - channel.member_removed
+        - channel.poster_added
+        - channel.poster_removed
         - channel.retention_changed
         - group.created
         - group.updated
@@ -11175,12 +11317,14 @@ components:
               also `role` and `channels`, how many channels it names.
             - `channel.created`: `kind`, `public` or `private`.
             - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
-              `default`, `main`).
+              `default`, `main`, `postingRestricted`, `repliesRestricted`).
             - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
               `orphaned` if an owner cleaned up a private channel without an active member (3.5).
             - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
               added at once. With `invitation`, a guest joined the channel through that invitation.
             - `channel.member_removed`: `member`.
+            - `channel.poster_added`, `channel.poster_removed`: `member`, who was named to post in the channel while only
+              certain people may, or no longer is.
             - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
             - `group.member_added`, `group.member_removed`: `member`.
             - `message.deleted`: `conversation` and `author`.
@@ -13251,7 +13395,7 @@ components:
         startable:
           type: boolean
           description: |
-            Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
+            Whether whoever may post in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
             its bot is in the channel, the channel is not archived, it has no web request step where the
             installation switched outbound integrations off, and this version of the server knows all of it.
         form:
@@ -13282,11 +13426,12 @@ components:
             $ref: "#/components/schemas/ChannelWorkflow"
     WorkflowRunFailure:
       type: string
-      enum: [bot_gone, no_access, archived, mention_not_allowed, recipient_gone, thread_gone, message_gone, invalid_input, invalid, limit_exceeded, request_failed, error]
+      enum: [bot_gone, no_access, archived, posting_restricted, mention_not_allowed, recipient_gone, thread_gone, message_gone, invalid_input, invalid, limit_exceeded, request_failed, error]
       description: |
         Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
         `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
-        conversation was gone. `archived`: the channel was archived. `mention_not_allowed`: the text addresses
+        conversation was gone. `archived`: the channel was archived. `posting_restricted`: only certain people may post in
+        the channel a variable holds, and the bot was none of them. `mention_not_allowed`: the text addresses
         `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
         direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
         message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
@@ -14055,6 +14200,18 @@ components:
             How many messages and replies of the conversation are pinned; the member hears every change with
             `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
             number.
+        canPost:
+          type: boolean
+          description: |
+            Whether the member may post in the conversation: always, unless only certain people may
+            (`Conversation.postingRestricted`) and the member is none of them. It covers messages, scheduled messages, calls,
+            pins and the links of the conversation. Whether the channel is archived, `archivedAt` says. Missing in the answers
+            of a pod of an earlier release, which lets everybody post.
+        canReply:
+          type: boolean
+          description: |
+            Whether the member may reply in the threads of the conversation, as `canPost` says for posting. Whoever may post
+            may reply. Missing in the answers of a pod of an earlier release.
     Conversation:
       type: object
       required:
@@ -14100,6 +14257,17 @@ components:
           type: string
           format: date-time
           nullable: true
+        postingRestricted:
+          type: boolean
+          description: |
+            Only certain people may post in the channel: owners and admins of the Space, and the members named
+            (`putChannelPoster`). `ConversationMembership.canPost` says whether the requesting member is one of them. Never set
+            in a direct message. Missing in the answers of a pod of an earlier release.
+        repliesRestricted:
+          type: boolean
+          description: |
+            While `postingRestricted` applies, nobody else may reply in threads either; without it, it changes nothing.
+            Missing in the answers of a pod of an earlier release.
         createdBy:
           type: string
           format: uuid
@@ -14452,6 +14620,12 @@ components:
         addExistingMembers:
           type: boolean
           description: "Only together with `default: true`; adds all members of the Space."
+        postingRestricted:
+          type: boolean
+          description: Only certain people may post in the channel.
+        repliesRestricted:
+          type: boolean
+          description: Nobody else may reply in threads either, while only certain people may post.
     DirectConversationOpen:
       type: object
       required: [memberIds]
@@ -14475,6 +14649,12 @@ components:
         joinedAt:
           type: string
           format: date-time
+        namedPoster:
+          type: boolean
+          description: |
+            Whether the channel names the member among those who may post while only certain people may
+            (`putChannelPoster`). Not whether they may post: owners and admins may without being named. Missing in the
+            answers of a pod of an earlier release.
     ConversationMemberList:
       type: object
       required: [items, nextCursor]
@@ -15246,7 +15426,7 @@ components:
         createdBy:
           type: string
           format: uuid
-          description: The member who added the link; every member of the conversation may change it.
+          description: The member who added the link; everybody who may post in the conversation may change it.
         createdAt:
           type: string
           format: date-time
@@ -15505,11 +15685,12 @@ components:
         Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
     ScheduledMessageFailure:
       type: string
-      enum: [not_member, no_access, archived, mention_not_allowed, thread_gone, invalid, error]
+      enum: [not_member, no_access, archived, posting_restricted, mention_not_allowed, thread_gone, invalid, error]
       description: |
         Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
         was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
-        archived. `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
+        archived. `posting_restricted`: only certain people may post in the channel, and the member was none of them.
+        `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
         allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
         the checks of sending, for example a file the virus scan blocked. `error`: the server could not send it
         for another reason, after several attempts. A client that does not know a value shows it like `error`.

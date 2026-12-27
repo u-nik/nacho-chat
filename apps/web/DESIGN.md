@@ -475,7 +475,9 @@ field takes the full width with the buttons in a row below it, Send at its end, 
 (`px-3`). The toolbar would take two rows there: the button "Formatting" shows it. The placeholder names the
 conversation, a channel with its "#"; in the narrow layout it is only "Write a message". In a thread the box
 begins with a row for the next reply: a checkbox and "Also send to", the channel's name at 600; at rest it is there only
-while the checkbox is ticked or has focus. Editing a message is the same box with its files inside; below it, the hint
+while the checkbox is ticked or has focus. Where the person may not post, a notice in `surface-raised` with a megaphone
+stands in the box's place, as for an archived channel; a megaphone as a `muted` badge after the name in the header marks
+such a channel. Editing a message is the same box with its files inside; below it, the hint
 on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,

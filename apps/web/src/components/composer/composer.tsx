@@ -223,7 +223,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
             data-field={richShown ? "rich" : "text"}
           >
             {/* At rest it stays while it is ticked: a draft sent from there does not go to the channel unnoticed. */}
-            {inThread && (active || composer.also.checked || alsoFocused) && (
+            {composer.also.offered && (active || composer.also.checked || alsoFocused) && (
               <AlsoInConversation
                 ref={alsoRow}
                 channel={isChannel(conversation) ? name : null}

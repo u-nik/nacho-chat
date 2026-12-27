@@ -85,11 +85,16 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       if (field === "name" || field === "private") {
         return "Owners, admins and whoever created the channel change this.";
       }
+      if (field === "postingRestricted" || field === "repliesRestricted") {
+        return "Owners, admins and whoever created the channel decide this.";
+      }
       return field === "topic" || field === "description"
         ? "The members of the channel, owners and admins change this."
         : "Owners and admins decide this.";
     case "member":
-      return "Only somebody who belongs to a channel makes it private. Join it first.";
+      return field === "private"
+        ? "Only somebody who belongs to a channel makes it private. Join it first."
+        : "Only somebody who belongs to a channel decides who may post in it. Join it first.";
     case "archived":
       return "This is not possible while the channel is archived.";
     case "private":
@@ -117,9 +122,14 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       if (field === "main") {
         return "A shared channel does not become the main channel. End the sharing first.";
       }
+      if (field === "postingRestricted") {
+        return "In a shared channel everybody may post. End the sharing first.";
+      }
       return field === "default"
         ? "A shared channel does not become a default channel. End the sharing first."
         : "This is not possible while the channel is shared.";
+    case "open":
+      return "This matters only while only certain people may post.";
   }
 }
 
@@ -394,7 +404,7 @@ export const en: Messages = {
     channel_has_members: "An active member still belongs to this channel. Its members manage it.",
     channel_name_taken: "There is already a channel with this name.",
     channel_shared:
-      "This channel is shared with another space. While it is, it is neither archived nor made a default or the main channel.",
+      "This does not go together with sharing: a channel shared with another space is neither archived nor made a default or the main channel, and everybody may post in it.",
     group_handle_taken: "There is already a group with this handle.",
     emoji_name_taken: "This space already has an emoji with this name.",
     command_failed:
@@ -428,6 +438,7 @@ export const en: Messages = {
     name_required: "Please enter your name first.",
     not_found: "This does not exist, or not any more.",
     origin_rejected: "The request was rejected for security reasons. Please reload the page.",
+    posting_restricted: "Only certain people may post in this channel, and you are not one of them.",
     precondition_failed: "Someone has changed this in the meantime. Your input is not saved.",
     precondition_required: "The version to save against is missing. Please reload the page.",
     rate_limited: "That was too much in a short time. Please wait a moment and try again.",
@@ -671,6 +682,13 @@ export const en: Messages = {
       title: "This channel is archived",
       text: "You can still read it, but it no longer takes messages.",
     },
+    posting: {
+      restricted: "Only certain people can post in this channel",
+      who: (names, more) => `Who can post: ${list.format(more ? [...names, "others"] : names)}.`,
+      reply: "You can reply in threads.",
+      draft: "What you wrote is still here",
+      copyDraft: "Copy text",
+    },
     join: {
       title: (name) => `You have not joined #${name} yet`,
       text: "Join to read the history and take part.",
@@ -766,8 +784,13 @@ export const en: Messages = {
       mainHint: "All members of the space belong to it, and nobody can leave it. The space opens here.",
       archived: "Archived",
       archivedHint: "The channel stays readable but no longer takes messages.",
+      posting: "Only certain people may post",
+      postingHint: "For announcements: everybody else reads, reacts and follows threads.",
+      replies: "Everybody may reply in threads",
+      repliesHint: "Otherwise only those who may post reply there.",
       lock: channelLock,
       saved: "Channel saved",
+      postingNotSaved: "Who may post was not saved: the server is being updated. Please try again in a moment.",
       confirmMain: {
         title: (name) => `Make #${name} the main channel?`,
         text: "All members of the space are added, and nobody can leave the channel any more. The previous main channel stays a default channel.",
@@ -777,6 +800,22 @@ export const en: Messages = {
         title: (name) => `Make #${name} private?`,
         text: "Only the current members will still see the channel; new ones only join when somebody adds them. This cannot be undone.",
         confirm: "Make private",
+      },
+    },
+    posters: {
+      title: "Who may post",
+      text: "Owners and admins who belong to the channel always may, and so may everybody named here. Names apply at once and stay while everybody may post.",
+      textReadOnly: "Owners and admins who belong to the channel, and whom they named.",
+      add: "Add people",
+      remove: (name) => `Remove ${name} from those who may post`,
+      removeFailed: "The name was not removed",
+      adding: {
+        title: "Who else may post?",
+        none: "Nobody else belongs to the channel.",
+        already: "May post already.",
+        submit: (count) => (count === 0 ? "Add" : `Add ${members(count)}`),
+        submitting: "Adding …",
+        failed: "Not everyone was added",
       },
     },
     members: {
@@ -1371,6 +1410,7 @@ export const en: Messages = {
     reply: "In a thread",
     unknownConversation: "A conversation you no longer see",
     archived: "The channel is archived. You can copy the text or delete the draft.",
+    restricted: "Only certain people can post in this channel. You can copy the text or delete the draft.",
     onlyHere: "Only on this device",
     full: (max) =>
       `You have ${max} drafts in this space, as many as are saved. Further ones stay on this device until you send or delete some.`,
@@ -1536,6 +1576,7 @@ export const en: Messages = {
       not_member: "You were no longer active in this space.",
       no_access: "You no longer belonged to the conversation.",
       archived: "The channel was archived.",
+      posting_restricted: "Only certain people could still post in the channel, and you were not one of them.",
       mention_not_allowed: "You were no longer allowed to use @channel and @here there.",
       thread_gone: "The message you reply to was deleted.",
       invalid:
@@ -2417,6 +2458,8 @@ export const en: Messages = {
         "channel.deleted": "Channel deleted",
         "channel.member_added": "Added to a channel",
         "channel.member_removed": "Removed from a channel",
+        "channel.poster_added": "Added to those who may post",
+        "channel.poster_removed": "Removed from those who may post",
         "channel.share_invited": "Space invited into a channel",
         "channel.share_revoked": "Invitation into a channel revoked",
         "channel.shared": "Channel shared with a space",
@@ -2505,6 +2548,8 @@ export const en: Messages = {
       description: "description",
       private: "visibility",
       archived: "archiving",
+      postingRestricted: "who may post",
+      repliesRestricted: "who may reply in threads",
       default: "default channel",
       main: "main channel",
       usageHint: "arguments",
@@ -2575,6 +2620,10 @@ export const en: Messages = {
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all ? `${actor} added ${members(count)} of the space to ${target}` : `${actor} added ${member} to ${target}`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} removed ${member} from ${target}`,
+      "channel.poster_added": ({ actor, target, member }) =>
+        `${actor} added ${member} to those who may post in ${target}`,
+      "channel.poster_removed": ({ actor, target, member }) =>
+        `${actor} removed ${member} from those who may post in ${target}`,
       "channel.share_invited": ({ actor, target }) => `${actor} invited another space into ${target}`,
       "channel.share_revoked": ({ actor, target }) => `${actor} revoked the invitation of another space into ${target}`,
       // In the space that shared the channel, the system connects it once the other space has accepted.
@@ -3006,6 +3055,7 @@ export const en: Messages = {
     create: "Create webhook",
     archived: "This channel is archived: it takes no new webhooks, and its webhooks post nothing.",
     noCreate: "Whoever may add others to this channel creates a webhook here.",
+    noPost: "Only those who may post in this channel create webhooks here or give one a new address.",
     createdBy: (name, date) => `Created by ${name} on ${date}`,
     reissued: (date) => `Address replaced on ${date}`,
     revokedOn: (date) => `Revoked on ${date}`,
@@ -3813,6 +3863,8 @@ export const en: Messages = {
       notEditable:
         "It cannot be edited here, because this version does not know everything it holds. If the server was just updated, reload the page.",
       publishInvalid: "Not published: complete what is marked below.",
+      postingRestricted:
+        "This workflow posts in a channel in which only certain people may post, and you are not one of them.",
       publishFailed: "Not published",
       unpublishFailed: "The workflow was not made a draft",
       remove: {
@@ -3949,6 +4001,7 @@ export const en: Messages = {
         bot_gone: "The bot of the workflow was no longer a member of the space.",
         no_access: "The bot did not belong to the conversation, or it was gone.",
         archived: "The channel was archived.",
+        posting_restricted: "Only certain people may post in the channel, and the bot is not named there.",
         mention_not_allowed: "The text addresses everybody or a large group, and the workflow may not do that.",
         recipient_gone: "The member the direct message was for, or who was to be added, was no longer active.",
         thread_gone: "The message whose thread the reply was for was gone.",
@@ -3985,6 +4038,7 @@ export const en: Messages = {
       list: "Workflows of this channel",
       empty: "No workflow is switched on in this channel.",
       startable: "Starts from the composer",
+      startableByPosters: "Started from the composer by those who may post here",
       notStartable: "Cannot be started at the moment",
       calls: (hosts) => `Sends data to ${list.format(hosts)}`,
       messageText: "Sends the text of messages along",
@@ -3997,6 +4051,7 @@ export const en: Messages = {
       activate: "Switch on",
       noneLeft: "Every published workflow of this space is switched on here already.",
       archived: "This channel is archived: it takes no new workflow.",
+      noPost: "Only those who may post in this channel switch workflows on here.",
     },
     start: {
       label: "Start a workflow",

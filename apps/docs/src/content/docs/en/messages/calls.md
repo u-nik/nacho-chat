@@ -3,7 +3,7 @@ title: Calls
 description: How to talk, use the camera and share the screen in a channel or a direct message, and what to do when sound or picture is missing.
 ---
 
-Every conversation can hold a call: with sound, camera and shared screen, directly in the browser. Everybody who belongs to the conversation can start and join it, guests included. Nothing is recorded.
+Every conversation can hold a call: with sound, camera and shared screen, directly in the browser. Everybody who belongs to the conversation can start and join it, guests included; where [only certain people may post](../channels/manage.md#let-only-certain-people-post), only they start one. Nothing is recorded.
 
 ![A running call above the history with three people and the buttons for microphone, camera, screen and leaving](../../../../assets/screenshots/en/messages/call.webp)
 
@@ -32,7 +32,7 @@ The call ends for everybody when the last person has left. The history then says
 
 - No sound: choose **Turn on sound** if the button is shown; some browsers wait for a click.
 - Microphone or camera is missing: allow both for the address of Nacho in the settings of the browser, then choose the right device under **Choose devices**.
-- No phone button: your installation does not offer calls, you use the desktop app, the channel is archived or [shared with another space](../channels/shared-channels.md), or it is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself).
+- No phone button: your installation does not offer calls, you use the desktop app, the channel is archived or [shared with another space](../channels/shared-channels.md), [only certain people may post](../channels/manage.md#let-only-certain-people-post) there and nobody has started a call yet, or it is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself).
 
 ## Limits
 

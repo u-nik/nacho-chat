@@ -213,7 +213,7 @@ func (q *Queries) CountPrivateChannelsLeftBehind(ctx context.Context, arg CountP
 const createConversation = `-- name: CreateConversation :one
 insert into conversations (space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 `
 
 type CreateConversationParams struct {
@@ -270,6 +270,8 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 		&i.ExpiredBefore,
 		&i.Importing,
 		&i.ImportedAt,
+		&i.PostingRestricted,
+		&i.RepliesRestricted,
 	)
 	return i, err
 }
@@ -320,7 +322,7 @@ func (q *Queries) DecrementConversationMemberCounts(ctx context.Context, arg Dec
 }
 
 const getChannelByName = `-- name: GetChannelByName :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 from conversations
 where space_id = $1
   and name = $2::text
@@ -363,12 +365,14 @@ func (q *Queries) GetChannelByName(ctx context.Context, arg GetChannelByNamePara
 		&i.ExpiredBefore,
 		&i.Importing,
 		&i.ImportedAt,
+		&i.PostingRestricted,
+		&i.RepliesRestricted,
 	)
 	return i, err
 }
 
 const getConversation = `-- name: GetConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 from conversations
 where space_id = $1
   and id = $2
@@ -410,12 +414,14 @@ func (q *Queries) GetConversation(ctx context.Context, arg GetConversationParams
 		&i.ExpiredBefore,
 		&i.Importing,
 		&i.ImportedAt,
+		&i.PostingRestricted,
+		&i.RepliesRestricted,
 	)
 	return i, err
 }
 
 const getConversationByDMKey = `-- name: GetConversationByDMKey :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 from conversations
 where space_id = $1
   and dm_key = $2
@@ -456,12 +462,14 @@ func (q *Queries) GetConversationByDMKey(ctx context.Context, arg GetConversatio
 		&i.ExpiredBefore,
 		&i.Importing,
 		&i.ImportedAt,
+		&i.PostingRestricted,
+		&i.RepliesRestricted,
 	)
 	return i, err
 }
 
 const getConversationMember = `-- name: GetConversationMember :one
-select last_read_seq, joined_at, notification_level
+select last_read_seq, joined_at, notification_level, may_post
 from conversation_members
 where space_id = $1
   and conversation_id = $2
@@ -478,17 +486,23 @@ type GetConversationMemberRow struct {
 	LastReadSeq       int64
 	JoinedAt          time.Time
 	NotificationLevel *string
+	MayPost           bool
 }
 
 func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversationMemberParams) (GetConversationMemberRow, error) {
 	row := q.db.QueryRow(ctx, getConversationMember, arg.SpaceID, arg.ConversationID, arg.MemberID)
 	var i GetConversationMemberRow
-	err := row.Scan(&i.LastReadSeq, &i.JoinedAt, &i.NotificationLevel)
+	err := row.Scan(
+		&i.LastReadSeq,
+		&i.JoinedAt,
+		&i.NotificationLevel,
+		&i.MayPost,
+	)
 	return i, err
 }
 
 const getMainConversation = `-- name: GetMainConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 from conversations
 where space_id = $1
   and is_main
@@ -525,6 +539,8 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 		&i.ExpiredBefore,
 		&i.Importing,
 		&i.ImportedAt,
+		&i.PostingRestricted,
+		&i.RepliesRestricted,
 	)
 	return i, err
 }
@@ -711,7 +727,7 @@ func (q *Queries) ListConversationIDsOfMember(ctx context.Context, arg ListConve
 }
 
 const listConversationMembers = `-- name: ListConversationMembers :many
-select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select m.id, m.status, m.role, cm.joined_at, cm.may_post, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
@@ -722,14 +738,16 @@ left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where cm.space_id = $1
   and cm.conversation_id = $2
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($3::text, $4::uuid)
+  and (not $3::boolean or cm.may_post or m.role in ('owner', 'admin'))
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($4::text, $5::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
-limit $5
+limit $6
 `
 
 type ListConversationMembersParams struct {
 	SpaceID        uuid.UUID
 	ConversationID uuid.UUID
+	PostersOnly    bool
 	AfterName      string
 	AfterID        uuid.UUID
 	MaxRows        int32
@@ -740,6 +758,7 @@ type ListConversationMembersRow struct {
 	Status            string
 	Role              string
 	JoinedAt          time.Time
+	MayPost           bool
 	Kind              string
 	AvatarID          *uuid.UUID
 	Name              string
@@ -753,11 +772,14 @@ type ListConversationMembersRow struct {
 	SortName          string
 }
 
-// The members of a conversation by the name they appear under, with their role in the Space.
+// The members of a conversation by the name they appear under, with their role in the Space. may_post says who is named to
+// post there; posters_only narrows the list to those and to the owners and admins, who may post without being named
+// (authz.Member.CanPost).
 func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversationMembersParams) ([]ListConversationMembersRow, error) {
 	rows, err := q.db.Query(ctx, listConversationMembers,
 		arg.SpaceID,
 		arg.ConversationID,
+		arg.PostersOnly,
 		arg.AfterName,
 		arg.AfterID,
 		arg.MaxRows,
@@ -774,6 +796,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.Status,
 			&i.Role,
 			&i.JoinedAt,
+			&i.MayPost,
 			&i.Kind,
 			&i.AvatarID,
 			&i.Name,
@@ -797,7 +820,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 }
 
 const listConversationsOfMember = `-- name: ListConversationsOfMember :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, c.importing, c.imported_at, cm.last_read_seq, cm.joined_at, cm.notification_level
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, c.importing, c.imported_at, c.posting_restricted, c.replies_restricted, cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = $1
@@ -820,6 +843,7 @@ type ListConversationsOfMemberRow struct {
 	LastReadSeq       int64
 	JoinedAt          time.Time
 	NotificationLevel *string
+	MayPost           bool
 }
 
 // The conversations the member belongs to, with their read state; after_id is the last entry of the previous
@@ -865,9 +889,12 @@ func (q *Queries) ListConversationsOfMember(ctx context.Context, arg ListConvers
 			&i.Conversation.ExpiredBefore,
 			&i.Conversation.Importing,
 			&i.Conversation.ImportedAt,
+			&i.Conversation.PostingRestricted,
+			&i.Conversation.RepliesRestricted,
 			&i.LastReadSeq,
 			&i.JoinedAt,
 			&i.NotificationLevel,
+			&i.MayPost,
 		); err != nil {
 			return nil, err
 		}
@@ -1096,6 +1123,45 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 	return items, nil
 }
 
+const listPostingRestrictedAmong = `-- name: ListPostingRestrictedAmong :many
+select coalesce(cm.may_post, false)::boolean as may_post
+from conversations c
+left join conversation_members cm
+       on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
+where c.space_id = $2
+  and c.id = any ($3::uuid[])
+  and c.posting_restricted
+  and c.deleted_at is null
+order by c.id
+`
+
+type ListPostingRestrictedAmongParams struct {
+	MemberID uuid.UUID
+	SpaceID  uuid.UUID
+	Ids      []uuid.UUID
+}
+
+// For each of the given channels in which only certain people may post: whether the member is named there.
+func (q *Queries) ListPostingRestrictedAmong(ctx context.Context, arg ListPostingRestrictedAmongParams) ([]bool, error) {
+	rows, err := q.db.Query(ctx, listPostingRestrictedAmong, arg.MemberID, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []bool
+	for rows.Next() {
+		var may_post bool
+		if err := rows.Scan(&may_post); err != nil {
+			return nil, err
+		}
+		items = append(items, may_post)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrivateChannelsOutside = `-- name: ListPrivateChannelsOutside :many
 select c.id, c.name::text as name, c.created_at, c.member_count, c.version,
        c.retention_own, c.retention_days, c.retention_before_days, c.retention_from,
@@ -1203,7 +1269,7 @@ func (q *Queries) ListPrivateChannelsOutside(ctx context.Context, arg ListPrivat
 }
 
 const listPublicChannels = `-- name: ListPublicChannels :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, c.importing, c.imported_at, cm.last_read_seq, cm.joined_at, cm.notification_level
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, c.importing, c.imported_at, c.posting_restricted, c.replies_restricted, cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
@@ -1234,6 +1300,7 @@ type ListPublicChannelsRow struct {
 	LastReadSeq       *int64
 	JoinedAt          *time.Time
 	NotificationLevel *string
+	MayPost           *bool
 }
 
 // All public channels of a Space by name, including archived ones; with the read state where the member
@@ -1284,9 +1351,12 @@ func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannels
 			&i.Conversation.ExpiredBefore,
 			&i.Conversation.Importing,
 			&i.Conversation.ImportedAt,
+			&i.Conversation.PostingRestricted,
+			&i.Conversation.RepliesRestricted,
 			&i.LastReadSeq,
 			&i.JoinedAt,
 			&i.NotificationLevel,
+			&i.MayPost,
 		); err != nil {
 			return nil, err
 		}
@@ -1448,7 +1518,7 @@ func (q *Queries) LockChannelsOfNewcomer(ctx context.Context, arg LockChannelsOf
 }
 
 const lockConversation = `-- name: LockConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 from conversations
 where space_id = $1
   and id = $2
@@ -1491,6 +1561,8 @@ func (q *Queries) LockConversation(ctx context.Context, arg LockConversationPara
 		&i.ExpiredBefore,
 		&i.Importing,
 		&i.ImportedAt,
+		&i.PostingRestricted,
+		&i.RepliesRestricted,
 	)
 	return i, err
 }
@@ -1785,6 +1857,36 @@ func (q *Queries) SetLastReadSeq(ctx context.Context, arg SetLastReadSeqParams) 
 	return err
 }
 
+const setMayPost = `-- name: SetMayPost :execrows
+update conversation_members
+set may_post = $1
+where space_id = $2
+  and conversation_id = $3
+  and member_id = $4
+  and may_post <> $1
+`
+
+type SetMayPostParams struct {
+	MayPost        bool
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// Names a member of a channel among those who may post there, or takes the name back; no row where it stands so already.
+func (q *Queries) SetMayPost(ctx context.Context, arg SetMayPostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMayPost,
+		arg.MayPost,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.MemberID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateConversation = `-- name: UpdateConversation :one
 update conversations
 set name        = $1,
@@ -1794,23 +1896,27 @@ set name        = $1,
     is_default  = $5,
     is_main     = $6,
     archived_at = $7,
+    posting_restricted = $8,
+    replies_restricted = $9,
     version     = version + 1,
     updated_at  = now()
-where space_id = $8
-  and id = $9
-returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+where space_id = $10
+  and id = $11
+returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 `
 
 type UpdateConversationParams struct {
-	Name        *string
-	Topic       string
-	Description string
-	Kind        string
-	IsDefault   bool
-	IsMain      bool
-	ArchivedAt  *time.Time
-	SpaceID     uuid.UUID
-	ID          uuid.UUID
+	Name              *string
+	Topic             string
+	Description       string
+	Kind              string
+	IsDefault         bool
+	IsMain            bool
+	ArchivedAt        *time.Time
+	PostingRestricted bool
+	RepliesRestricted bool
+	SpaceID           uuid.UUID
+	ID                uuid.UUID
 }
 
 func (q *Queries) UpdateConversation(ctx context.Context, arg UpdateConversationParams) (Conversation, error) {
@@ -1822,6 +1928,8 @@ func (q *Queries) UpdateConversation(ctx context.Context, arg UpdateConversation
 		arg.IsDefault,
 		arg.IsMain,
 		arg.ArchivedAt,
+		arg.PostingRestricted,
+		arg.RepliesRestricted,
 		arg.SpaceID,
 		arg.ID,
 	)
@@ -1853,6 +1961,8 @@ func (q *Queries) UpdateConversation(ctx context.Context, arg UpdateConversation
 		&i.ExpiredBefore,
 		&i.Importing,
 		&i.ImportedAt,
+		&i.PostingRestricted,
+		&i.RepliesRestricted,
 	)
 	return i, err
 }

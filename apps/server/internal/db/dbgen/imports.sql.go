@@ -1477,7 +1477,7 @@ func (q *Queries) LockImportedRoots(ctx context.Context, arg LockImportedRootsPa
 }
 
 const lockImportingConversation = `-- name: LockImportingConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 from conversations
 where space_id = $1
   and id = $2
@@ -1520,12 +1520,14 @@ func (q *Queries) LockImportingConversation(ctx context.Context, arg LockImporti
 		&i.ExpiredBefore,
 		&i.Importing,
 		&i.ImportedAt,
+		&i.PostingRestricted,
+		&i.RepliesRestricted,
 	)
 	return i, err
 }
 
 const lockImportingConversations = `-- name: LockImportingConversations :many
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 from conversations
 where space_id = $1
   and id = any ($2::uuid[])
@@ -1575,6 +1577,8 @@ func (q *Queries) LockImportingConversations(ctx context.Context, arg LockImport
 			&i.ExpiredBefore,
 			&i.Importing,
 			&i.ImportedAt,
+			&i.PostingRestricted,
+			&i.RepliesRestricted,
 		); err != nil {
 			return nil, err
 		}
@@ -1869,7 +1873,7 @@ set name          = $1::text,
 where space_id = $4
   and id = $5
   and importing
-returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
+returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at, posting_restricted, replies_restricted
 `
 
 type PublishConversationParams struct {
@@ -1917,6 +1921,8 @@ func (q *Queries) PublishConversation(ctx context.Context, arg PublishConversati
 		&i.ExpiredBefore,
 		&i.Importing,
 		&i.ImportedAt,
+		&i.PostingRestricted,
+		&i.RepliesRestricted,
 	)
 	return i, err
 }

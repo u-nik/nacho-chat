@@ -40,6 +40,7 @@ export const ERROR_CODES = [
   "name_required",
   "not_found",
   "origin_rejected",
+  "posting_restricted",
   "precondition_failed",
   "precondition_required",
   "rate_limited",

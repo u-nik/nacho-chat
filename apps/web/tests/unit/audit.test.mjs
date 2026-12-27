@@ -153,6 +153,15 @@ test("what the data names comes from the related objects", () => {
   assert.equal(auditSentence(added, texts), "Ada added Ben to #general");
   const all = event("channel.member_added", { target: channel, data: { all: true, count: 3 } });
   assert.equal(auditSentence(all, texts), "Ada added 3 members of the space to #general");
+  const named = { target: channel, data: { member: BEN.id }, related: [BEN] };
+  assert.equal(
+    auditSentence(event("channel.poster_added", named), texts),
+    "Ada added Ben to those who may post in #general",
+  );
+  assert.equal(
+    auditSentence(event("channel.poster_removed", named), words(de)),
+    "Ada hat Ben von denen entfernt, die in #general schreiben dürfen",
+  );
 });
 
 test("a user group goes by its handle; what is gone by its ID", () => {
@@ -306,6 +315,11 @@ test("changed fields appear as a list in the reader's language", () => {
     auditSentence(updated, words(de)),
     "Ada hat die Einstellungen geändert: Name und Mitglieder dürfen einladen",
   );
+  const restricted = event("channel.updated", {
+    target: { type: "conversation", id: "0190dddd-0000-7000-8000-000000000002", name: "general" },
+    data: { changed: ["postingRestricted", "repliesRestricted"] },
+  });
+  assert.equal(auditSentence(restricted, words(en)), "Ada changed #general: who may post and who may reply in threads");
 });
 
 test("invitations: by address while it exists, a link as a link", () => {

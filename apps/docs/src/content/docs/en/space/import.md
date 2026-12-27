@@ -31,6 +31,8 @@ Nobody is notified, and nothing counts as unread.
 
 Imported channels are new and public, with you as their only member. Everybody else finds them under **Browse channels** and joins. The search covers only channels one belongs to, so whoever wants to search the history joins first. To add everybody at once, make a channel a [default channel](../channels/manage.md#default-channels-and-the-main-channel).
 
+Everybody who joins may write there. For a channel of announcements, [let only certain people post](../channels/manage.md#let-only-certain-people-post) once it is imported.
+
 A channel that is archived in Slack is archived here too. Nobody can join it until you restore it.
 
 If your space deletes the messages of its channels after a [period](./retention.md), imported channels are left out of it, or most of their history would be gone within an hour. Each of them keeps its messages forever until an owner sets [a period of its own](./retention.md#a-channel-with-a-period-of-its-own) or has it follow the space. The email at the end and the [audit log](./audit-log.md) say so.

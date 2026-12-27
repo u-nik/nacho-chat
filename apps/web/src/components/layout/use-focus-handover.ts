@@ -2,8 +2,8 @@ import { type RefCallback, type RefObject, useCallback, useLayoutEffect, useRef 
 
 // A button that goes away while it has focus ("Jump to latest", "Try again"), because it was used or because what it
 // offered happened by itself, hands focus to `target`, its list, instead of letting it fall to the start of the
-// document. Returns the ref for the button. A keeper around the button would give focus back to it whenever it
-// reappears, also by scrolling.
+// document; so does an element that goes away with focus inside it (the composer). Returns the ref for it. A keeper
+// around the button would give focus back to it whenever it reappears, also by scrolling.
 export function useFocusHandover(shown: boolean, target: RefObject<HTMLElement | null>): RefCallback<HTMLElement> {
   const left = useRef(false);
   useLayoutEffect(() => {
@@ -18,13 +18,13 @@ export function useFocusHandover(shown: boolean, target: RefObject<HTMLElement |
     }
   }, [shown, target]);
   // React lets go of the ref before it takes the button out of the document: only then can it still be asked.
-  return useCallback((button: HTMLElement | null) => {
-    if (button === null) {
+  return useCallback((element: HTMLElement | null) => {
+    if (element === null) {
       return;
     }
     left.current = false;
     return () => {
-      left.current = document.activeElement === button;
+      left.current = element.contains(document.activeElement);
     };
   }, []);
 }

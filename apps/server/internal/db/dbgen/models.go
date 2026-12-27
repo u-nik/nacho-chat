@@ -291,6 +291,8 @@ type Conversation struct {
 	ExpiredBefore       *time.Time
 	Importing           bool
 	ImportedAt          *time.Time
+	PostingRestricted   bool
+	RepliesRestricted   bool
 }
 
 type ConversationLink struct {
@@ -313,6 +315,7 @@ type ConversationMember struct {
 	LastReadSeq       int64
 	JoinedAt          time.Time
 	NotificationLevel *string
+	MayPost           bool
 }
 
 type ConversationPeriod struct {

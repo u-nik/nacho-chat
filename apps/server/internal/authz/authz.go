@@ -258,6 +258,34 @@ func (m Member) CanRenameChannel(createdBy *uuid.UUID) bool {
 	return m.manages() || (m.Role == RoleMember && createdBy != nil && *createdBy == m.ID)
 }
 
+// CanRestrictChannel answers whether m may decide who posts in a channel: that only certain people may, whether that goes
+// for its threads as well, and whom it names. Whoever may rename the channel does, as one of its members: from outside,
+// nobody narrows what the people in it may do.
+func (m Member) CanRestrictChannel(createdBy *uuid.UUID, inChannel bool) bool {
+	return inChannel && m.CanRenameChannel(createdBy)
+}
+
+// Posting is what a conversation says about who may post in it (docs/specification.md 3.5). Its zero value lets everybody.
+type Posting struct {
+	// Restricted lets only certain people post: whoever manages the space, and whom the channel names.
+	Restricted bool
+	// RepliesRestricted closes the threads to everybody else as well; it counts only together with Restricted.
+	RepliesRestricted bool
+	// Named says that the channel names the member who acts.
+	Named bool
+}
+
+// CanPost answers whether m may post in a conversation they belong to: everybody, unless it is restricted.
+func (m Member) CanPost(in Posting) bool {
+	return !in.Restricted || m.manages() || in.Named
+}
+
+// CanReply answers whether m may reply in the threads of a conversation they belong to: whoever may post there, and
+// everybody else unless its threads are restricted as well.
+func (m Member) CanReply(in Posting) bool {
+	return !in.RepliesRestricted || m.CanPost(in)
+}
+
 // BrowsesChannels answers whether m sees the public channels they do not belong to, and may join one on their
 // own. A bot does not: it sees only the conversations it belongs to, and somebody adds it
 // (docs/specification.md 3.22). Neither does a guest, whom only whoever manages the space puts into a
