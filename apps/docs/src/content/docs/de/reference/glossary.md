@@ -10,7 +10,7 @@ Die Begriffe sind nach dem Alphabet sortiert.
 | Account | Du, mit einer Anmeldung für alle Spaces einer Installation. [Account anlegen](../start/account.md) |
 | Admin | Eine Rolle, die Mitglieder, Channels, Einstellungen und Integrationen verwaltet. [Mitglieder und Rollen](../space/members-and-roles.md) |
 | Aktivität | Die Liste dessen, was dich betraf: Erwähnungen, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten. [Aktivität](../messages/activity.md) |
-| Audit-Protokoll | Die Liste, wer was in einem Space geändert hat, sichtbar für Owner. [Audit-Protokoll](../space/audit-log.md) |
+| Audit-Protokoll | Die Liste, wer was in einem Space geändert hat, sichtbar für Owner und für Rollen, die es erlauben. [Audit-Protokoll](../space/audit-log.md) |
 | Bot | Ein Mitglied ohne Account, als das ein Programm oder ein Workflow handelt. [Bots](../integrations/bots.md) |
 | Channel | Eine Unterhaltung zu einem Thema, öffentlich oder privat. [Channels](../channels/channels.md) |
 | Command | Eine Abkürzung, die mit einem Schrägstrich beginnt, etwa `/join`. [Slash-Commands](../messages/slash-commands.md) |

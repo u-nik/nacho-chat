@@ -259,6 +259,18 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   });
 }
 
+// Name, icon and settings of a Space, its roles, or its deletion. What the person may themselves comes with the list of
+// Spaces; what an open form of the Space shows (its settings, what members and guests may) loads once the list says that
+// the Space is still there: a deleted one is delivered to hardly anybody.
+async function spaceChanged(queryClient: QueryClient, spaceId: string): Promise<void> {
+  void queryClient.invalidateQueries({ queryKey: roleQueries.list(spaceId).queryKey, exact: true });
+  await queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
+  const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
+  if (spaces?.items.some((space) => space.id === spaceId && space.deletion == null)) {
+    void queryClient.invalidateQueries({ queryKey: spaceQueries.detail(spaceId).queryKey, exact: true });
+  }
+}
+
 // The person belongs to other Spaces than before, or their role or away state in one has changed. A guest who becomes
 // a member sees everybody now, and a member who becomes a guest only some: once the list of Spaces has reloaded, the
 // members of each Space the person still belongs to reload too. Asking for those of a Space they have just lost would
@@ -496,9 +508,7 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       customEmojiChanged(queryClient, event.spaceId);
       return;
     case "space.changed":
-      // Its name, icon and settings, and its roles: what the person may themselves comes with the list of Spaces.
-      void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
-      void queryClient.invalidateQueries({ queryKey: roleQueries.list(event.spaceId).queryKey, exact: true });
+      void spaceChanged(queryClient, event.spaceId);
       return;
     case "memberships.changed":
       membershipsChanged(queryClient);

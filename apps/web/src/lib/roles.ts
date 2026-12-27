@@ -2,6 +2,7 @@ import { LIMITS } from "../constants/limits.ts";
 import { BUILT_IN_ROLES, GUEST_SWITCHES, MEMBER_SWITCHES, PERMISSIONS } from "../constants/roles.ts";
 import type { CustomRole, Permission, RoleDraft, Schema, SpaceRole, SpaceRoleList } from "../types/index.ts";
 import { can, ownPermissions, permissionsOfBuiltIn, type RoleSettings, type Standing } from "./permissions.ts";
+import { applyChanges, changedFields } from "./record-form.ts";
 import { lengthOf, trimSpace } from "./text.ts";
 
 type Role = Schema<"Role">;
@@ -19,6 +20,13 @@ export interface HeldRole {
 // A role as one value, for lists, selections and the address: the name of a built-in one, or the ID of one of the Space.
 export function roleKey(held: HeldRole): string {
   return held.customRole?.id ?? held.role;
+}
+
+// Whether a list narrowed to a role shows this member, among those the server answers with. To the server, whoever has a
+// role of the Space is a `member` with a name for it (openapi.yaml, listMembers), and so are bots and people of another
+// Space, whom nobody gives a role: they are not among those the role counts.
+export function hasRole(member: HeldRole & Pick<MemberTarget, "kind">, key: string): boolean {
+  return roleKey(member) === key && (member.kind ?? "person") === "person";
 }
 
 export function builtInRole(key: string): Role | null {
@@ -208,6 +216,18 @@ export function sourceRole(list: SpaceRoleList, key: string | undefined): string
 export function listedPermissions(list: SpaceRoleList, key: string): readonly Permission[] {
   const found = list.builtIn.find((entry) => entry.role === key) ?? list.items.find((entry) => entry.id === key);
   return found?.permissions ?? [];
+}
+
+// The draft of a new role that begins with what another one allows, `next` instead of `before`: the switches the person
+// has changed stay as they are.
+export function withPermissionsOf(
+  draft: RoleDraft,
+  before: readonly Permission[],
+  next: readonly Permission[],
+): RoleDraft {
+  const { name, description } = draft;
+  const changes = changedFields({ name, description, ...permissionSwitches(before) }, draft);
+  return applyChanges({ name, description, ...permissionSwitches(next) }, changes);
 }
 
 export function roleCreate(draft: RoleDraft): Schema<"SpaceRoleCreate"> {

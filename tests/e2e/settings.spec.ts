@@ -246,7 +246,9 @@ test("two tabs: the second does not overwrite the first one's change", async ({ 
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "settings");
+  // The second tab hears nothing of the first one's change; otherwise its form would follow at once.
   const secondTab = await context.newPage();
+  await muteEvents(secondTab);
   await secondTab.goto(page.url());
   await expect(secondTab.getByTestId("space-settings-form")).toBeVisible();
 
@@ -284,7 +286,9 @@ test('two tabs: "Load the new version" discards the unsaved input', async ({ con
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "settings");
+  // The second tab hears nothing of the first one's change; otherwise its form would follow at once.
   const secondTab = await context.newPage();
+  await muteEvents(secondTab);
   await secondTab.goto(page.url());
   await expect(secondTab.getByTestId("space-settings-form")).toBeVisible();
 
@@ -303,6 +307,29 @@ test('two tabs: "Load the new version" discards the unsaved input', async ({ con
 
   await page.reload();
   await expect(page.getByTestId("settings-name")).toHaveValue(renamed);
+});
+
+test("the settings follow what somebody else saves, and show a conflict only over unsaved input", async ({
+  context,
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await openView(page, "settings");
+  const secondTab = await context.newPage();
+  await secondTab.goto(page.url());
+  await expect(secondTab.getByTestId("space-settings-form")).toBeVisible();
+
+  await page.getByTestId("settings-name").fill(`${space.name} neu`);
+  await page.getByTestId("settings-save").click();
+  await expect(secondTab.getByTestId("settings-name")).toHaveValue(`${space.name} neu`);
+  await expect(secondTab.getByTestId("conflict-notice")).toHaveCount(0);
+
+  await secondTab.getByTestId("settings-icon").fill("🛰️");
+  await page.getByTestId("settings-name").fill(`${space.name} noch neuer`);
+  await page.getByTestId("settings-save").click();
+  await expect(secondTab.getByTestId("conflict-notice")).toBeVisible();
+  await expect(secondTab.getByTestId("settings-icon")).toHaveValue("🛰️");
 });
 
 test("deleting and restoring a Space", async ({ page, newSession, guard }) => {

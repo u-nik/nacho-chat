@@ -7,15 +7,29 @@ import { $api } from "@/lib/api/client";
 import { ROLES_PATH, roleQueries } from "@/lib/queries/roles";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { changedFields, hasChanges } from "@/lib/record-form";
-import { listedPermissions, permissionSwitches, roleCreate, roleDraft, sourceRole, withRole } from "@/lib/roles";
+import { listedPermissions, roleCreate, roleDraft, sourceRole, withPermissionsOf, withRole } from "@/lib/roles";
 import { useMessages } from "@/messages";
-import type { RoleDraft, Space, SpaceRoleList } from "@/types";
+import type { Permission, RoleDraft, Space, SpaceRoleList } from "@/types";
 import { roleErrors } from "./role-errors";
 import type { RoleFieldErrors } from "./role-fields";
 
+// The role the new one begins as a copy of, as it was when it was chosen: later changes to it do not reach the copy, nor
+// does its end.
+interface Source {
+  // lib/roles.ts, roleKey
+  key: string;
+  // null for one that every Space has.
+  name: string | null;
+  permissions: readonly Permission[];
+}
+
+function sourceOf(roles: SpaceRoleList, key: string): Source {
+  const name = roles.items.find((role) => role.id === key)?.name ?? null;
+  return { key, name, permissions: listedPermissions(roles, key) };
+}
+
 interface CreateRoleForm {
-  // The role the new one begins as a copy of (lib/roles.ts, roleKey).
-  source: string;
+  source: Source;
   setSource: (key: string) => void;
   draft: RoleDraft;
   setField: <K extends keyof RoleDraft>(field: K, value: RoleDraft[K]) => void;
@@ -33,10 +47,8 @@ export function useCreateRoleForm(space: Space, roles: SpaceRoleList, from: stri
   const texts = useMessages().roleEditor.new;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [source, setSource] = useState(() => sourceRole(roles, from));
-  const [initial] = useState(() =>
-    roleDraft({ name: "", description: "", permissions: [...listedPermissions(roles, source)] }),
-  );
+  const [source, setSource] = useState(() => sourceOf(roles, sourceRole(roles, from)));
+  const [initial] = useState(() => roleDraft({ name: "", description: "", permissions: [...source.permissions] }));
   const [draft, setDraft] = useState(initial);
   // Errors at the fields appear only after the first attempt to create.
   const [checked, setChecked] = useState(false);
@@ -79,8 +91,9 @@ export function useCreateRoleForm(space: Space, roles: SpaceRoleList, from: stri
     source,
     setSource: (key) => {
       clearError();
-      setSource(key);
-      setDraft((current) => ({ ...current, ...permissionSwitches(listedPermissions(roles, key)) }));
+      const next = sourceOf(roles, key);
+      setSource(next);
+      setDraft((current) => withPermissionsOf(current, source.permissions, next.permissions));
     },
     draft,
     setField: (field, value) => {

@@ -22,7 +22,7 @@ In der letzten Spalte geht es um [Rollen des Space](../space/members-and-roles.m
 | Rollen des Space anlegen, ändern und löschen | ja | nein | nein | nein | nein |
 | Festlegen, was Mitglieder und Gäste dürfen | ja | ja | nein | nein | **Space verwalten**, soweit die eigene Rolle es erlaubt |
 | Personen deaktivieren oder entfernen | ja | ja, außer Owner | nein | nein | **Mitglieder verwalten**, außer Owner und Personen, deren Rolle mehr erlaubt |
-| Owner ernennen und zurückstufen | ja | nein | nein | nein | nein |
+| Owner ernennen und herabstufen | ja | nein | nein | nein | nein |
 | Festlegen, nach wie vielen Tagen [Nachrichten gelöscht werden](../space/retention.md), im Space oder in einem Channel | ja | nein | nein | nein | nein |
 | Das Audit-Protokoll lesen | ja | nein | nein | nein | **Audit-Protokoll lesen** |
 | [Einen Workspace aus Slack importieren](../space/import.md) | ja | nein | nein | nein | nein |

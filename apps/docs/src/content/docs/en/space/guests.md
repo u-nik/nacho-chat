@@ -13,7 +13,7 @@ Owners, admins and everybody whose [role](./members-and-roles.md#roles-of-your-o
 
 1. Open the menu behind the name of the space and choose **Invitations**.
 2. Enter the email address.
-3. Choose **Guest** under **Invite as**.
+3. Choose **Guest** under **Invite as**. Whoever may only invite guests does not have this field.
 4. Select 1 to 20 **Channels**. The main channel and archived channels are not available.
 5. If you like, set a day under **Guest until**. After that day the guest is deactivated automatically.
 6. Choose **Invite**.

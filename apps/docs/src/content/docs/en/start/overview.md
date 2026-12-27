@@ -41,6 +41,6 @@ Spaces are separate from each other. What is said in one cannot be found in anot
 - **Member** takes part in everything public and in the private channels they were added to.
 - **Guest** sees only the channels they were invited to.
 
-In between, a space can have [roles of its own](../space/members-and-roles.md#roles-of-your-own).
+Besides these, a space can have [roles of its own](../space/members-and-roles.md#roles-of-your-own).
 
 The exact rights are listed under [Permissions](../reference/permissions.md).

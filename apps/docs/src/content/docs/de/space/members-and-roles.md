@@ -24,7 +24,7 @@ Die vollständige Tabelle steht unter [Rechte](../reference/permissions.md).
 
 ## Eigene Rollen
 
-Zwischen Mitglied und Admin ist Platz für Rollen des Space: jemand, der Werbung entfernt, oder jemand, der sich nur um die Einladungen kümmert. Owner legen sie an, bis zu 50 je Space.
+Für alles dazwischen kann ein Space eigene Rollen haben: für jemanden, der Werbung entfernt, oder jemanden, der sich nur um die Einladungen kümmert. Owner legen sie an, bis zu 50 je Space.
 
 Öffne das Menü hinter dem Namen des Space und wähle **Rollen**.
 

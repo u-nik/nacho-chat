@@ -849,6 +849,7 @@ export const en: Messages = {
         added: (count) => `${members(count)} added`,
         failed: "Not everyone was added",
         guestLocked: "Only whoever may manage guests adds guests.",
+        guestsOnly: "You are not in this channel, so you can only add guests.",
         guestMainLocked: "The main channel has no guests.",
         groups: "Groups",
         groupsHint: "Their active members are added once. Later changes to the group do not change the channel.",
@@ -2009,7 +2010,7 @@ export const en: Messages = {
     own: {
       title: "Roles of this space",
       text: (max) =>
-        `Up to ${max} roles between Member and Admin. Everybody has exactly one role, and what it does not allow, they may not do, even if all members may.`,
+        `Up to ${max} roles in addition to the built-in ones. Everybody has exactly one role, and what it does not allow, they may not do, even if all members may.`,
       empty: "This space has no roles of its own yet.",
       readOnly: "Only owners create, change and delete them.",
     },

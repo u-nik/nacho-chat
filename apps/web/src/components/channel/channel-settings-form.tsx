@@ -34,9 +34,9 @@ interface ChannelSettingsFormProps {
 }
 
 // The content of a channel's dialog: its details and properties, who may post where only certain people may (3.5), for
-// how long it keeps its messages (3.35), and for owners and admins sharing it with another Space (3.27). Whoever may not
-// change anything only sees them. The names, retention and sharing stay outside the form: their fields and buttons
-// neither submit it nor take part in saving.
+// how long it keeps its messages (3.35), and for whoever shares channels sharing it with another Space (3.27). Whoever
+// may not change anything only sees them. The names, retention and sharing stay outside the form: their fields and
+// buttons neither submit it nor take part in saving.
 export function ChannelSettingsForm({ space, conversation }: ChannelSettingsFormProps) {
   const messages = useMessages();
   const texts = messages.channel;

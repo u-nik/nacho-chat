@@ -13,7 +13,7 @@ Gäste laden Owner, Admins und alle ein, deren [Rolle](./members-and-roles.md#ei
 
 1. Öffne das Menü hinter dem Namen des Space und wähle **Einladungen**.
 2. Gib die E-Mail-Adresse ein.
-3. Wähle unter **Einladen als** die Rolle **Gast**.
+3. Wähle unter **Einladen als** die Rolle **Gast**. Wer nur Gäste einladen darf, hat dieses Feld nicht.
 4. Wähle 1 bis 20 **Channels**. Der Haupt-Channel und archivierte Channels stehen nicht zur Wahl.
 5. Setze, wenn du magst, unter **Gast bis** einen Tag. Danach wird der Gast von selbst deaktiviert.
 6. Wähle **Einladen**.

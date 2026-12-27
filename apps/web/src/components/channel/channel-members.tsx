@@ -46,8 +46,8 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const rights = channelRights(space, conversation);
   const ownId = space.membership.memberId;
   // Every person belongs to the main channel: none of them is added there or removed. A bot is only where somebody
-  // added it (3.22), so the selection of the main channel offers only bots. In the copy of a shared channel only owners
-  // and admins add, and only people (3.27).
+  // added it (3.22), so the selection of the main channel offers only bots. In the copy of a shared channel only whoever
+  // shares channels adds, and only people (3.27).
   const adding = channelAdding(rights, conversation);
 
   if (selected !== null) {

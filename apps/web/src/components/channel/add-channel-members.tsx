@@ -40,10 +40,11 @@ export function AddChannelMembers({
   const texts = messages.channel.members.adding;
   const inChannel = conversation.membership !== null;
   const isPublic = conversation.kind === "public";
-  // Only owners and admins add a guest: it widens what the guest sees. The main channel takes none, whoever asks.
+  // Only whoever manages guests adds one: it widens what the guest sees. The main channel takes none, whoever asks. From
+  // outside a public channel, managing guests adds nobody else.
   const lockOf = (member: Member) => {
     if (member.role !== "guest") {
-      return null;
+      return canAddToChannel(space, inChannel, isPublic) ? null : texts.guestsOnly;
     }
     if (conversation.isMain) {
       return texts.guestMainLocked;

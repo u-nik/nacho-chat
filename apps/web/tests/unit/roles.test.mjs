@@ -17,6 +17,7 @@ import {
   canManageMember,
   chosenPermissions,
   hasMemberActions,
+  hasRole,
   isDemotion,
   isSwitched,
   listedPermissions,
@@ -37,6 +38,7 @@ import {
   switchesUpdate,
   takenPermissions,
   withoutRole,
+  withPermissionsOf,
   withRole,
 } from "../../src/lib/roles.ts";
 import { de } from "../../src/messages/de.ts";
@@ -96,6 +98,19 @@ test("a role goes by the name of a built-in one or by its ID", () => {
   assert.equal(roleKey({ role: "member", customRole: null }), "member");
   assert.equal(roleKey(held(MODERATOR)), "r-mod");
   assert.deepEqual([...BUILT_IN_ROLES, "r-mod", "Owner"].map(builtInRole), [...BUILT_IN_ROLES, null, null]);
+});
+
+test("a list narrowed to a role shows the people it counts, no bots and nobody of another space", () => {
+  const held = { id: MODERATOR.id, name: MODERATOR.name };
+  assert.equal(hasRole({ role: "member", kind: "person" }, "member"), true);
+  // A pod of an earlier release does not name the kind.
+  assert.equal(hasRole({ role: "member" }, "member"), true);
+  assert.equal(hasRole({ role: "member", customRole: held, kind: "person" }, "member"), false);
+  assert.equal(hasRole({ role: "member", customRole: held, kind: "person" }, MODERATOR.id), true);
+  assert.equal(hasRole({ role: "guest", kind: "person" }, "guest"), true);
+  for (const kind of ["bot", "external", "imported"]) {
+    assert.equal(hasRole({ role: "member", kind }, "member"), false, kind);
+  }
 });
 
 test("what a role of the Space allows, its entry in the list says; one that is not there is unknown", () => {
@@ -264,6 +279,19 @@ test("a new role begins as a copy of the one asked for, otherwise of what member
   assert.equal(sourceRole(LIST, "r-mod"), "r-mod");
   assert.equal(sourceRole(LIST, "gone"), "member");
   assert.equal(sourceRole(LIST, "guest"), "member");
+});
+
+test("another role to begin with keeps the switches that were changed", () => {
+  const draft = roleDraft({ name: "Support", description: "Hilft", permissions: ["channels.create", "emoji.add"] });
+  const changed = { ...draft, "emoji.add": false, "messages.moderate": true };
+  const next = withPermissionsOf(changed, ["channels.create", "emoji.add"], ["emoji.add", "members.invite"]);
+  assert.deepEqual(chosenPermissions(next), ["members.invite", "messages.moderate"]);
+  assert.equal(next.name, "Support");
+  assert.equal(next.description, "Hilft");
+  // Untouched, the draft is what the other role allows.
+  assert.deepEqual(chosenPermissions(withPermissionsOf(draft, ["channels.create", "emoji.add"], ["members.invite"])), [
+    "members.invite",
+  ]);
 });
 
 test("the editor holds name, description and every permission; creating sends those that are on", () => {

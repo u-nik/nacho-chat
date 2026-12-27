@@ -14,6 +14,7 @@ import { FixedPermissions } from "@/components/roles/fixed-permissions";
 import { OwnersOnly } from "@/components/roles/owners-only";
 import { RoleForm } from "@/components/roles/role-form";
 import { RolePeople } from "@/components/roles/role-people";
+import { RoleView } from "@/components/roles/role-view";
 import { useSpace } from "@/components/space/use-active-space";
 import { buttonVariants } from "@/components/ui/button";
 import { can, canEditRoles } from "@/lib/permissions";
@@ -61,7 +62,7 @@ function RolePage() {
   );
   const permissions = (): ReactNode => {
     if (role !== undefined) {
-      return <RoleForm key={role.id} space={space} role={role} />;
+      return editable ? <RoleForm key={role.id} space={space} role={role} /> : <RoleView role={role} />;
     }
     if (builtIn !== null && isSwitched(builtIn)) {
       return (

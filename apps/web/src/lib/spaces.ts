@@ -22,7 +22,7 @@ export function shownSpace(spaces: readonly Space[], slug: string | null): Space
 }
 
 // A Space as an action answered with it, in place of the one loaded before. Only loading the Space names its numbers
-// (`usage`, for owners and admins): the answer of a change keeps the ones known, which it did not change.
+// (`usage`, for whoever manages it): the answer of a change keeps the ones known, which it did not change.
 export function withKnownUsage(previous: Space | undefined, saved: Space): Space {
   return saved.usage === undefined && previous?.usage !== undefined ? { ...saved, usage: previous.usage } : saved;
 }

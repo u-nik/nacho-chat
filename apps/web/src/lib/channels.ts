@@ -140,6 +140,8 @@ export interface ChannelRights {
   manage: boolean;
   // Add others.
   add: boolean;
+  // Add guests: also to a public channel one is not in.
+  addGuests: boolean;
   // Share it with another Space, and with that choose who takes part in the copy of one (3.27).
   share: boolean;
   // Is a member of the channel: only someone who still sees it afterwards makes it private, and only from inside is
@@ -162,6 +164,7 @@ export function channelRights(space: Standing, channel: ChannelFacts): ChannelRi
     describe: canDescribeChannel(space, inChannel),
     manage: can(space, "channels.manage"),
     add: canAddToChannel(space, inChannel, channel.kind === "public"),
+    addGuests: canAddToChannel(space, inChannel, channel.kind === "public", true),
     share: can(space, "channels.share"),
     member: inChannel,
     // A server of the previous release does not count guests: there are none. Nor does it share channels.
@@ -301,17 +304,18 @@ export interface ChannelMenu {
   remove: "offered" | "default" | "main" | "absent";
 }
 
-type MenuFacts = Pick<Conversation, "kind" | "createdBy" | "membership" | "isMain" | "isDefault" | "archivedAt">;
+type MenuFacts = Pick<Conversation, "kind" | "createdBy" | "membership" | "isMain" | "isDefault" | "archivedAt"> &
+  Partial<Pick<Conversation, "shared">>;
 
 // What a conversation's menu offers. null: there is none, for direct messages and for a channel that one neither is a
-// member of nor manages.
+// member of nor manages nor puts guests into.
 export function channelMenu(space: Standing, conversation: MenuFacts): ChannelMenu | null {
   if (conversation.kind !== "public" && conversation.kind !== "private") {
     return null;
   }
   const rights = channelRights(space, conversation);
   const member = conversation.membership !== null;
-  if (!member && !rights.manage) {
+  if (!member && !rights.manage && !channelAdding(rights, conversation).people) {
     return null;
   }
   const archived = conversation.archivedAt !== null;
@@ -322,21 +326,25 @@ export function channelMenu(space: Standing, conversation: MenuFacts): ChannelMe
   };
 }
 
-// Whom "Add" in a channel's members offers: people, and groups whose members join once. In the copy of a shared channel
-// (3.27), only whoever shares channels adds people there, one by one; no group.
+// Whom "Add" in a channel's members offers: people, and groups whose members join once. Whoever only puts guests into the
+// channel adds them one by one, and none into the main channel, which has no guests. In the copy of a shared channel
+// (3.27), only whoever shares channels adds people there; no group.
 export interface ChannelAdding {
   people: boolean;
   groups: boolean;
 }
 
 export function channelAdding(
-  rights: Pick<ChannelRights, "add" | "share">,
-  channel: Pick<Conversation, "archivedAt"> & Partial<Pick<Conversation, "shared">>,
+  rights: Pick<ChannelRights, "add" | "addGuests" | "share">,
+  channel: Pick<Conversation, "archivedAt" | "isMain"> & Partial<Pick<Conversation, "shared">>,
 ): ChannelAdding {
-  if (!rights.add || channel.archivedAt !== null) {
+  const guests = rights.addGuests && !channel.isMain;
+  if ((!rights.add && !guests) || channel.archivedAt !== null) {
     return { people: false, groups: false };
   }
-  return channel.shared?.origin === false ? { people: rights.share, groups: false } : { people: true, groups: true };
+  return channel.shared?.origin === false
+    ? { people: rights.share, groups: false }
+    : { people: true, groups: rights.add };
 }
 
 // Whether a member can be removed from a channel by someone else: whoever manages it, not from the main channel (except a

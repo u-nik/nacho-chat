@@ -924,6 +924,7 @@ export const de = {
         added: (count: number) => `${members(count)} hinzugefügt`,
         failed: "Nicht alle wurden hinzugefügt",
         guestLocked: "Gäste fügt nur hinzu, wer Gäste verwalten darf.",
+        guestsOnly: "Du bist nicht in diesem Channel und kannst daher nur Gäste hinzufügen.",
         guestMainLocked: "Der Haupt-Channel hat keine Gäste.",
         groups: "Gruppen",
         groupsHint:
@@ -2138,7 +2139,7 @@ export const de = {
       },
       "integrations.manage": {
         label: "Integrationen verwalten",
-        hint: "Bots mit ihren Tokens und Webhooks, Slash-Befehle, Ereignis-Abos und Workflows anlegen, ändern und entfernen.",
+        hint: "Bots mit ihren Tokens und Webhooks, Commands, Event-Abonnements und Workflows anlegen, ändern und entfernen.",
         note: "Ein Bot liest und schreibt in jedem Channel, zu dem er hinzugefügt wird, auch in privaten. Wer das darf, kann einem fremden System Zugang zu dem geben, was dort gesagt wird.",
       },
     } satisfies Record<Permission, PermissionText> as Record<Permission, PermissionText>,
@@ -2159,7 +2160,7 @@ export const de = {
     own: {
       title: "Rollen dieses Space",
       text: (max: number) =>
-        `Bis zu ${max} Rollen zwischen Mitglied und Admin. Jede Person hat genau eine Rolle, und was die nicht erlaubt, darf sie nicht, auch wenn alle Mitglieder es dürfen.`,
+        `Bis zu ${max} Rollen zusätzlich zu den festen. Jede Person hat genau eine Rolle, und was die nicht erlaubt, darf sie nicht, auch wenn alle Mitglieder es dürfen.`,
       empty: "Dieser Space hat noch keine eigenen Rollen.",
       readOnly: "Anlegen, ändern und löschen können sie nur Owner.",
     },

@@ -34,6 +34,7 @@ import {
   openConversation,
   ownMemberId,
   sendMessage,
+  spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { createGroup, groupRow } from "./support/groups.ts";
@@ -313,6 +314,49 @@ test("a member who may invite sees an invitation as a guest, but only owners and
   await expect(bensPage.getByTestId("toast-invitation-sent")).toContainText(kim.email);
   await expect(bensPage.getByTestId("invite-guests-lost")).toHaveCount(0);
   await expect(invitationRow(bensPage, kim.email)).not.toHaveAttribute("data-role", "guest");
+});
+
+test("whoever manages guests puts one into a public channel they are not in, and nobody else", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  // Gil loses the main channel when he becomes a guest.
+  guard.allowLosingAccess();
+  test.slow();
+  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const gil = newPerson();
+  const gilsPage = await newSession();
+  await signUp(gilsPage, gil);
+  await addMember(page, gilsPage, space);
+  await openView(gilsPage, "members");
+  const project = await createChannel(page, space, "project");
+  const members = `/api/v1/spaces/${main.spaceId}/members`;
+  await call(page, "PATCH", `${members}/${await ownMemberId(gilsPage, space)}`, { role: "guest" });
+  const cleo = newPerson();
+  const cleosPage = await newSession();
+  await signUp(cleosPage, cleo);
+  await addMember(page, cleosPage, space);
+
+  // As a plain member, Ben has no menu in a channel he is not in.
+  await bensPage.goto(`/s/${space.slug}/c/${project.id}`);
+  await expect(bensPage.getByTestId("conversation-name")).toHaveText("project");
+  await expect(bensPage.getByTestId("conversation-menu")).toHaveCount(0);
+  const host = await call<{ id: string }>(page, "POST", `/api/v1/spaces/${main.spaceId}/roles`, {
+    name: "Empfang",
+    permissions: ["guests.manage"],
+  });
+  await call(page, "PATCH", `${members}/${await ownMemberId(bensPage, space)}`, { roleId: host.id });
+  await openChannelMembers(bensPage);
+  await bensPage.getByTestId("channel-members-add").click();
+  await expect(bensPage.getByTestId("member-picker")).toHaveAttribute("data-settled", "true");
+  await expect(bensPage.getByTestId("add-channel-groups")).toHaveCount(0);
+  await expect(memberOption(bensPage, cleo)).toBeDisabled();
+  await expect(memberOption(bensPage, ben)).toHaveCount(0);
+  await memberOption(bensPage, gil).click();
+  await bensPage.getByTestId("add-channel-members-submit").click();
+  await expect(channelMemberRow(bensPage, gil)).toBeVisible();
+  await expect(conversationLink(gilsPage, "project")).toBeVisible();
 });
 
 test("a member made a guest sees at once only whom they share a channel with, and everybody again as a member", async ({

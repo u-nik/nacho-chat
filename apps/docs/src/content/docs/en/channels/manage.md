@@ -23,7 +23,7 @@ What you may not change is shown as locked, with the reason next to it.
 | Archive, restore, delete | yes | no |
 | Set after how many days messages are deleted | only owners | no |
 
-A [role of the space](../space/members-and-roles.md#roles-of-your-own) with **Manage channels** may do the same here as an admin.
+A [role of the space](../space/members-and-roles.md#roles-of-your-own) with **Manage channels** may do here what admins may. Only for adding guests it needs **Manage guests**.
 
 These rights apply to channels a person can see. A private channel is closed to owners and admins who do not belong to it.
 

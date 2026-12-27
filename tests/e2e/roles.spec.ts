@@ -25,10 +25,12 @@ import { newPerson, type Person } from "./support/sign-in.ts";
 
 const ROLE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/roles$/;
 const ROLE_PATH = /^\/api\/v1\/spaces\/[^/]+\/roles\/[^/]+$/;
+const MEMBER_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 const MESSAGE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+$/;
 
 interface Role {
   id: string;
+  etag: string;
   name: string;
 }
 
@@ -55,6 +57,24 @@ async function offersToDelete(page: Page, seq: number): Promise<boolean> {
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("message-menu-content")).toBeHidden();
   return offered;
+}
+
+/** Holds back requests with this method to these paths until the returned function lets them go. */
+async function holdBack(page: Page, method: string, path: RegExp): Promise<() => void> {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => path.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === method) {
+        await released;
+      }
+      await route.fallback();
+    },
+  );
+  return release;
 }
 
 /** Whether the page fits into the width of the window. */
@@ -163,7 +183,7 @@ test("whoever looks after the Space sees its roles locked and gives only what th
   newSession,
 }) => {
   test.slow();
-  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const { anna, ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
   const cleo = newPerson();
   const cleosPage = await newSession();
   await signUp(cleosPage, cleo);
@@ -204,7 +224,8 @@ test("whoever looks after the Space sees its roles locked and gives only what th
   // He gives roles that allow no more than his own; the others say why not. Anna's row offers him nothing.
   await openView(bensPage, "members");
   await expect(memberRow(bensPage, cleo)).toBeVisible();
-  await expect(memberRow(bensPage, { name: "" })).toHaveCount(0);
+  await expect(memberRow(bensPage, anna)).toBeVisible();
+  await expect(memberRow(bensPage, anna).getByTestId("member-menu")).toHaveCount(0);
   await memberRow(bensPage, cleo).getByTestId("member-menu").click();
   await expect(roleOption(bensPage, support.id)).toBeEnabled();
   await expect(roleOption(bensPage, "owner")).toHaveAttribute("data-lock", "owners");
@@ -224,6 +245,128 @@ test("whoever looks after the Space sees its roles locked and gives only what th
   await expect(bensPage.getByTestId("member-filter")).toHaveValue(support.id);
   await expect(memberRow(bensPage, cleo)).toBeVisible();
   await expect(memberRow(bensPage, ben)).toHaveCount(0);
+});
+
+test("what is changed while the page asks whom it affects is saved as well, and nobody deletes meanwhile", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const role = await createRole(page, main.spaceId, "Moderator", ["messages.moderate", "channels.create"]);
+  await giveRole(page, main.spaceId, await ownMemberId(bensPage, space), role);
+  await openRole(page, "Moderator");
+  const answer = await holdBack(page, "GET", ROLE_LIST_PATH);
+  await page.getByTestId("permission-messages.moderate").click();
+  await page.getByTestId("role-save").click();
+  await page.getByTestId("permission-channels.create").click();
+  await page.getByTestId("role-description-input").fill("Passt auf");
+  await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId("alert-dialog")).toContainText("Channels anlegen und Nachrichten anderer löschen");
+
+  const save = await holdBack(page, "PATCH", ROLE_PATH);
+  await confirmAlert(page);
+  await expect(page.getByTestId("role-delete")).toBeDisabled();
+  save();
+  await expect(page.getByTestId("toast-role-saved")).toBeVisible();
+  await expect(page.getByTestId("role-delete")).toBeEnabled();
+  await page.reload();
+  await expect(page.getByTestId("role-description-input")).toHaveValue("Passt auf");
+  await expect(page.getByTestId("permission-channels.create")).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByTestId("permission-messages.moderate")).toHaveAttribute("aria-checked", "false");
+});
+
+test("whoever is no owner any more while they change a role sees it as it is saved", async ({ page, newSession }) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const members = `/api/v1/spaces/${main.spaceId}/members`;
+  await call(page, "PATCH", `${members}/${await ownMemberId(bensPage, space)}`, { role: "owner" });
+  await createRole(page, main.spaceId, "Support", ["channels.create"]);
+  await openRole(page, "Support");
+  await page.getByTestId("role-name-input").fill("Kundendienst");
+  await page.getByTestId("permission-emoji.add").click();
+  await expect(page.getByTestId("role-unsaved")).toBeVisible();
+
+  await call(bensPage, "PATCH", `${members}/${await ownMemberId(page, space)}`, { role: "admin" });
+  await expect(page.getByTestId("role-read-only")).toBeVisible();
+  await expect(page.getByTestId("role-name-input")).toHaveValue("Support");
+  await expect(page.getByTestId("role-name-input")).toBeDisabled();
+  await expect(page.getByTestId("permission-emoji.add")).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByTestId("role-save")).toHaveCount(0);
+  // Nothing is left to be lost: leaving asks nothing.
+  await openView(page, "members");
+  await expect(page.getByTestId("alert-dialog")).toHaveCount(0);
+});
+
+test("the page of Member follows what somebody else changes, and a switch that locks can still be put back", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const kept = ["space.manage", "channels.create"];
+  const role = await createRole(page, main.spaceId, "Verwaltung", [...kept, "groups.create", "emoji.add"]);
+  await giveRole(page, main.spaceId, await ownMemberId(bensPage, space), role);
+  await openRole(bensPage, "member");
+  await expect(bensPage.getByTestId("permission-members.invite")).toHaveAttribute("aria-checked", "false");
+  await allowRole(page, "member", "members.invite");
+  await expect(bensPage.getByTestId("permission-members.invite")).toHaveAttribute("aria-checked", "true");
+
+  // Ben switches something off that he may not do himself by the time he would save it.
+  await bensPage.getByTestId("permission-emoji.add").click();
+  await expect(bensPage.getByTestId("role-unsaved")).toBeVisible();
+  await call(page, "PATCH", `/api/v1/spaces/${main.spaceId}/roles/${role.id}`, { permissions: kept }, role.etag);
+  await expect(bensPage.getByTestId("permission-groups.create")).toBeDisabled();
+  await expect(bensPage.getByTestId("permission-emoji.add")).toBeEnabled();
+  await bensPage.getByTestId("permission-emoji.add").click();
+  await expect(bensPage.getByTestId("permission-emoji.add")).toHaveAttribute("aria-checked", "true");
+  await expect(bensPage.getByTestId("permission-emoji.add")).toBeDisabled();
+  await expect(bensPage.getByTestId("role-unsaved")).toHaveCount(0);
+});
+
+test("another role to begin with keeps what was changed, and stays chosen when it is deleted", async ({
+  page,
+  newSession,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  const support = await createRole(page, main.spaceId, "Support", ["members.invite"]);
+  await openView(page, "roles");
+  await page.getByTestId("role-new").click();
+  await page.getByTestId("permission-messages.moderate").click();
+  await page.getByTestId("role-from").selectOption({ label: "Support" });
+  await expect(page.getByTestId("permission-members.invite")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("permission-channels.create")).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByTestId("permission-messages.moderate")).toHaveAttribute("aria-checked", "true");
+
+  const reloaded = page.waitForResponse((response) => ROLE_LIST_PATH.test(new URL(response.url()).pathname));
+  await call(page, "DELETE", `/api/v1/spaces/${main.spaceId}/roles/${support.id}`, undefined, support.etag);
+  expect(((await (await reloaded).json()) as { items: Role[] }).items).toEqual([]);
+  await expect(page.getByTestId("role-from")).toHaveValue(support.id);
+  await expect(page.getByTestId("permission-members.invite")).toHaveAttribute("aria-checked", "true");
+});
+
+test("narrowed to Member, the list shows the people the role counts, without bots", async ({ page, newSession }) => {
+  const { ben, main } = await spaceWithTwo(page, newSession);
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/bots`, { name: "Helfer" });
+  // In a large Space the first page can hold nobody to show: here it is empty, and the next one has everybody.
+  await page.route(
+    (url) => MEMBER_LIST_PATH.test(url.pathname) && url.searchParams.get("role") === "member",
+    async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.has("cursor")) {
+        url.searchParams.delete("cursor");
+        await route.fulfill({ response: await route.fetch({ url: url.href }) });
+        return;
+      }
+      await route.fulfill({ json: { items: [], nextCursor: "more" } });
+    },
+  );
+  await openRole(page, "member");
+  await expect(page.getByTestId("role-people")).toHaveAttribute("data-members", "1");
+  await page.getByTestId("role-people-link").click();
+  await expect(page.getByTestId("member-list")).toHaveAttribute("data-filter", "member");
+  await expect(page.getByTestId("member-row")).toHaveCount(1);
+  await expect(memberRow(page, ben)).toBeVisible();
+  await page.getByTestId("member-filter").selectOption("");
+  await expect(memberRow(page, { name: "Helfer" })).toBeVisible();
 });
 
 test("a name that is taken or that of a built-in role shows at the field, and the input stays", async ({
@@ -327,7 +470,7 @@ test("roles work with the keyboard alone", async ({ page, newSession }) => {
 
 test("the pages of the roles are accessible, light and dark, wide and narrow", async ({ page, newSession }) => {
   test.slow();
-  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const role = await createRole(page, main.spaceId, "Moderator", ["messages.moderate", "members.manage"]);
   await giveRole(page, main.spaceId, await ownMemberId(bensPage, space), role);
   await allowRole(page, "member", "members.invite");
@@ -368,5 +511,4 @@ test("the pages of the roles are accessible, light and dark, wide and narrow", a
   await expect.poll(() => accessibilityProblems(page, '[data-testid="alert-dialog"]')).toEqual([]);
   await page.getByTestId("alert-cancel").click();
   await expect(page.getByTestId("role-unsaved")).toBeVisible();
-  await expect(memberRow(page, ben)).toHaveCount(0);
 });

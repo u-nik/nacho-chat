@@ -93,8 +93,8 @@ export const conversationQueries = {
         return data;
       },
     ),
-  // Who may post in a channel in which only certain people may (3.5): its owners and admins, and whom it names. Reloads
-  // with the conversation's members, whose path it shares.
+  // Who may post in a channel in which only certain people may (3.5): whoever manages channels, and whom it names.
+  // Reloads with the conversation's members, whose path it shares.
   posters: (spaceId: string, conversationId: string) =>
     cursorQueryOptions(
       $api.queryOptions("get", MEMBERS_PATH, {

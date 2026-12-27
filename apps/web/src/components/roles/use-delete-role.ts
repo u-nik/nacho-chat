@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
@@ -39,7 +39,9 @@ export function useDeleteRole(space: Space, role: SpaceRole): DeleteRole {
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
     },
   });
-  const busy = mutation.isPending || mutation.isSuccess;
+  // A role that is just being saved has a new version in a moment.
+  const saving = useIsMutating({ mutationKey: ["patch", ROLE_PATH] }) > 0;
+  const busy = mutation.isPending || mutation.isSuccess || saving;
 
   return {
     remove: async () => {

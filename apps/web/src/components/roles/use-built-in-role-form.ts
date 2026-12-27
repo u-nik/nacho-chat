@@ -1,5 +1,5 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import type { FormEvent } from "react";
+import { type FormEvent, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { type RecordForm, useRecordForm } from "@/components/form/use-record-form";
 import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
@@ -30,6 +30,10 @@ interface BuiltInRoleForm {
   error: unknown;
 }
 
+function savable(form: RecordForm<Space, SwitchDraft>): boolean {
+  return form.dirty && !form.outdated;
+}
+
 // What members or guests may, as one form with If-Match. It is stored in the settings of the Space (3.3), so draft and
 // ETag come from the Space.
 export function useBuiltInRoleForm(space: Space, role: SwitchedRole): BuiltInRoleForm {
@@ -39,6 +43,11 @@ export function useBuiltInRoleForm(space: Space, role: SwitchedRole): BuiltInRol
   const detail = spaceQueries.detail(space.id);
   const { data: current } = useSuspenseQuery(detail);
   const form = useRecordForm(current, ({ settings }) => switchDraft(role, settings));
+  // The input goes on until the dialog about what is taken away is open: what is saved then is what stands there.
+  const latest = useRef(form);
+  useEffect(() => {
+    latest.current = form;
+  });
   const confirmTake = useConfirmTake(space.id);
   useUnsavedGuard(form.dirty);
   const name = messages.roles[role];
@@ -88,6 +97,10 @@ export function useBuiltInRoleForm(space: Space, role: SwitchedRole): BuiltInRol
       },
     },
     lockOf: (permission) => {
+      // Whoever loses a permission while they change its switch can still put the switch back.
+      if (form.changes[permission] !== undefined) {
+        return null;
+      }
       // Nobody gives or takes what they do not have themselves.
       if (!can(space, permission)) {
         return { text: texts.switchLock, code: "beyond" };
@@ -99,19 +112,19 @@ export function useBuiltInRoleForm(space: Space, role: SwitchedRole): BuiltInRol
     },
     submit: async (event) => {
       event.preventDefault();
-      if (mutation.isPending || !form.dirty || form.outdated) {
+      if (mutation.isPending || !savable(form)) {
         return;
       }
-      const taken = takenPermissions(form.changes);
       const goOn = await confirmTake({
         name,
-        permissions: taken,
-        affected: (roles) => affectedBySwitches(role, taken, current.settings, roles),
+        permissions: () => (savable(latest.current) ? takenPermissions(latest.current.changes) : []),
+        affected: (roles, taken) => affectedBySwitches(role, taken, current.settings, roles),
       });
-      if (goOn) {
+      const { changes, etag } = latest.current;
+      if (goOn && savable(latest.current)) {
         mutation.mutate({
-          params: { path: { spaceId: space.id }, header: { "If-Match": form.etag } },
-          body: switchesUpdate(role, form.changes),
+          params: { path: { spaceId: space.id }, header: { "If-Match": etag } },
+          body: switchesUpdate(role, changes),
         });
       }
     },

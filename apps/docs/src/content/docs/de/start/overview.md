@@ -41,6 +41,6 @@ Spaces sind voneinander getrennt. Was in einem gesagt wird, lässt sich in einem
 - **Mitglied** macht bei allem Öffentlichen mit und in den privaten Channels, zu denen es hinzugefügt wurde.
 - **Gast** sieht nur die Channels, in die er eingeladen wurde.
 
-Dazwischen kann ein Space [eigene Rollen](../space/members-and-roles.md#eigene-rollen) haben.
+Daneben kann ein Space [eigene Rollen](../space/members-and-roles.md#eigene-rollen) haben.
 
 Die genauen Rechte stehen unter [Rechte](../reference/permissions.md).

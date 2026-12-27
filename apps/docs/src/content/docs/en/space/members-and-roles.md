@@ -24,7 +24,7 @@ The complete table is under [Permissions](../reference/permissions.md).
 
 ## Roles of your own
 
-Between member and admin there is room for roles of the space: somebody who removes advertising, or somebody who only looks after the invitations. Owners make them, up to 50 per space.
+For everything in between, a space can have roles of its own: for somebody who removes advertising, or somebody who only looks after the invitations. Owners make them, up to 50 per space.
 
 Open the menu behind the name of the space and choose **Roles**.
 

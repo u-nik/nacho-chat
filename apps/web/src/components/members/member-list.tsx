@@ -7,7 +7,7 @@ import { ErrorPanel } from "@/components/layout/error-panel";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { Button } from "@/components/ui/button";
 import { memberQueries } from "@/lib/queries/members";
-import { roleKey } from "@/lib/roles";
+import { hasRole } from "@/lib/roles";
 import { useMessages } from "@/messages";
 import type { Member, Space, SpaceRole } from "@/types";
 import { MemberProfile } from "./member-profile";
@@ -53,15 +53,23 @@ export function MemberList({ space, roles, role }: MemberListProps) {
     return () => window.clearTimeout(timer);
   }, [atColors, ownMember, arrived, navigate]);
 
-  if (query.isPending) {
+  const loaded = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const members = role === undefined ? loaded : loaded.filter((member) => hasRole(member, role));
+  // The server's page may hold nobody the filter shows (hasRole): the next one follows by itself.
+  const { hasNextPage, isError, isFetchingNextPage, fetchNextPage } = query;
+  const searching = members.length === 0 && hasNextPage && !isError;
+  useEffect(() => {
+    if (searching && !isFetchingNextPage) {
+      void fetchNextPage();
+    }
+  }, [searching, isFetchingNextPage, fetchNextPage]);
+
+  if (query.isPending || searching) {
     return <LoadingLines label={messages.loading} testId="members-pending" avatar="md" />;
   }
   if (query.data === undefined) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
   }
-  const loaded = query.data.pages.flatMap((page) => page.items);
-  // To the server, whoever has a role of the Space is a `member` with a name for it (openapi.yaml, listMembers).
-  const members = role === "member" ? loaded.filter((member) => roleKey(member) === role) : loaded;
   // The dialog shows the person's row as the list has it now: a new picture appears in it at once.
   const profile = renaming === null ? null : (members.find((member) => member.id === renaming.id) ?? renaming);
   return (

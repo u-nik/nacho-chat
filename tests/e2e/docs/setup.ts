@@ -328,7 +328,7 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   const ordinary = ["channels.create", "channels.mention_all", "emoji.add"];
   const moderator = await call<{ id: string }>(anna, "POST", `/api/v1/spaces/${spaceId}/roles`, {
     ...roles.moderator,
-    permissions: [...ordinary, "channels.manage", "messages.moderate"],
+    permissions: [...ordinary, "messages.moderate"],
   });
   const office = await call<{ id: string }>(anna, "POST", `/api/v1/spaces/${spaceId}/roles`, {
     ...roles.office,

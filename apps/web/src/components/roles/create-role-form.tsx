@@ -6,7 +6,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS } from "@/constants/limits";
 import { BUILT_IN_ROLES } from "@/constants/roles";
 import { useMessages } from "@/messages";
-import type { Space, SpaceRoleList } from "@/types";
+import type { Space, SpaceRole, SpaceRoleList } from "@/types";
 import { PermissionSwitches } from "./permission-switches";
 import { RoleFields } from "./role-fields";
 import { useCreateRoleForm } from "./use-create-role-form";
@@ -23,6 +23,10 @@ export function CreateRoleForm({ space, roles, from }: CreateRoleFormProps) {
   const messages = useMessages();
   const texts = messages.roleEditor;
   const form = useCreateRoleForm(space, roles, from);
+  const { key, name } = form.source;
+  // The chosen one stays to be seen when somebody deletes it meanwhile.
+  const sources: readonly Pick<SpaceRole, "id" | "name">[] =
+    name === null || roles.items.some((role) => role.id === key) ? roles.items : [...roles.items, { id: key, name }];
   return (
     <form
       onSubmit={form.submit}
@@ -41,7 +45,7 @@ export function CreateRoleForm({ space, roles, from }: CreateRoleFormProps) {
               <div className="max-w-sm">
                 <NativeSelect
                   {...control}
-                  value={form.source}
+                  value={form.source.key}
                   onChange={(event) => form.setSource(event.target.value)}
                   data-testid="role-from"
                 >
@@ -53,9 +57,9 @@ export function CreateRoleForm({ space, roles, from }: CreateRoleFormProps) {
                       </option>
                     ))}
                   </optgroup>
-                  {roles.items.length > 0 && (
+                  {sources.length > 0 && (
                     <optgroup label={texts.own.title}>
-                      {roles.items.map((role) => (
+                      {sources.map((role) => (
                         <option key={role.id} value={role.id}>
                           {role.name}
                         </option>

@@ -1,5 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type RecordForm, useRecordForm } from "@/components/form/use-record-form";
 import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
@@ -24,11 +24,21 @@ interface RoleForm {
   error: unknown;
 }
 
+// Whether the input can go to the server as it stands.
+function savable(form: RecordForm<SpaceRole, RoleDraft>): boolean {
+  return form.dirty && !form.outdated && !roleErrors(form.draft, null, false).local;
+}
+
 // A role of the Space as one form with If-Match. Before it takes permissions from people it asks.
 export function useRoleForm(space: Space, role: SpaceRole): RoleForm {
   const texts = useMessages().roleEditor;
   const queryClient = useQueryClient();
   const form = useRecordForm(role, roleDraft);
+  // The input goes on until the dialog about what is taken away is open: what is saved then is what stands there.
+  const latest = useRef(form);
+  useEffect(() => {
+    latest.current = form;
+  });
   const confirmTake = useConfirmTake(space.id);
   // Errors at the fields appear only after the first attempt to save.
   const [checked, setChecked] = useState(false);
@@ -58,7 +68,10 @@ export function useRoleForm(space: Space, role: SpaceRole): RoleForm {
     },
   });
 
-  const { local, errors, error } = roleErrors(form.draft, mutation.error, checked);
+  // The role goes meanwhile: nobody saves it.
+  const deleting = useIsMutating({ mutationKey: ["delete", ROLE_PATH] }) > 0;
+  const busy = mutation.isPending || deleting;
+  const { errors, error } = roleErrors(form.draft, mutation.error, checked);
   // The form itself shows the conflict as soon as the newer state is loaded.
   const conflictShown = hasErrorCode(mutation.error, "precondition_failed") && form.outdated;
 
@@ -88,26 +101,27 @@ export function useRoleForm(space: Space, role: SpaceRole): RoleForm {
     },
     submit: async (event) => {
       event.preventDefault();
-      if (mutation.isPending || !form.dirty || form.outdated) {
+      if (busy) {
         return;
       }
       setChecked(true);
-      if (local) {
+      if (!savable(form)) {
         return;
       }
       const goOn = await confirmTake({
         name: role.name,
-        permissions: takenPermissions(form.changes),
+        permissions: () => (savable(latest.current) ? takenPermissions(latest.current.changes) : []),
         affected: (roles) => memberCountOf(roles, role.id) ?? 0,
       });
-      if (goOn) {
+      const { changes, etag } = latest.current;
+      if (goOn && savable(latest.current)) {
         mutation.mutate({
-          params: { path: { spaceId: space.id, roleId: role.id }, header: { "If-Match": form.etag } },
-          body: roleUpdate(form.changes, role),
+          params: { path: { spaceId: space.id, roleId: role.id }, header: { "If-Match": etag } },
+          body: roleUpdate(changes, role),
         });
       }
     },
-    busy: mutation.isPending,
+    busy,
     errors,
     error: conflictShown ? null : error,
   };

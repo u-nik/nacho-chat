@@ -23,7 +23,7 @@ Was du nicht ändern darfst, ist gesperrt, und der Grund steht daneben.
 | Archivieren, zurückholen, löschen | ja | nein |
 | Festlegen, nach wie vielen Tagen Nachrichten gelöscht werden | nur Owner | nein |
 
-Eine [Rolle des Space](../space/members-and-roles.md#eigene-rollen) mit **Channels verwalten** darf hier dasselbe wie ein Admin.
+Eine [Rolle des Space](../space/members-and-roles.md#eigene-rollen) mit **Channels verwalten** darf hier, was Admins dürfen. Nur um Gäste hinzuzufügen, braucht sie **Gäste verwalten**.
 
 Diese Rechte gelten für Channels, die eine Person sehen kann. Ein privater Channel ist auch für Owner und Admins verschlossen, die ihm nicht angehören.
 
