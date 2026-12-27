@@ -545,6 +545,48 @@ test("what is typed in the search stays as it is when the window changes its wid
   await expect(search).toHaveValue(carla.name);
   await expect(entries(page)).toHaveCount(1);
   await expectFirst(page, withCarla);
+
+  // The same after the person has gone on with the list still there: to its conversation, and into a dialog and back.
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-conversation-id", withBen.id);
+  await entryOf(page, withCarla).click();
+  await expectConversation(page, carla.name);
+  await page.setViewportSize(narrow);
+  await expect(column(page)).toHaveCount(0);
+  await page.setViewportSize(wide);
+  await expect(search).toHaveValue(carla.name);
+  await page.setViewportSize(narrow);
+  await page.goto(`/s/${space.slug}/directs`);
+  await search.fill(carla.name);
+  await page.getByTestId("directs-new").click();
+  await expectLayerEntry(page);
+  await page.goBack();
+  await expectLayersClosed(page);
+  await page.setViewportSize(wide);
+  await expect(column(page)).toBeVisible();
+  await expect(search).toHaveValue(carla.name);
+});
+
+test("what is typed while a conversation loads belongs to the list, which is still on screen", async ({
+  page,
+  newSession,
+}) => {
+  const { space, ben, withBen } = await spaceWithThree(page, newSession);
+  await page.setViewportSize({ width: 400, height: 720 });
+  await page.goto(`/s/${space.slug}/directs`);
+  await expect(entryOf(page, withBen)).toBeVisible();
+  const search = page.getByTestId("directs-search");
+  await search.fill(ben.name);
+  await expect(entries(page)).toHaveCount(1);
+  // One more letter in the same moment as Enter: the address names the conversation by then, the list is still there.
+  await search.evaluate((field: HTMLInputElement) => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    const typed = `${field.value} `;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, typed);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expectConversation(page, ben.name);
+  await page.goBack();
+  await expect(search).toHaveValue(`${ben.name} `);
 });
 
 /** The background of the entry that is open, once its transition is over. */

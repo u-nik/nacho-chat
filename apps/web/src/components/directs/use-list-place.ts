@@ -23,8 +23,8 @@ interface ListPlace {
 
 // In a narrow window a conversation opens over the list, and the way back leads to the same place in it (specification
 // 3.16): what was typed and how far it was scrolled belong to the entry of the history. Kept whenever the person leaves
-// that entry, wherever to: a dialog has one of its own (use-layer-history.ts), and the way back from what it opened
-// leads over it.
+// that entry, wherever to, and once they have arrived at another with the list still there: a dialog has one of its own
+// (use-layer-history.ts), and another width of the window puts a new panel in the place of this one.
 export function useListPlace(
   field: RefObject<HTMLInputElement | null>,
   list: RefObject<HTMLElement | null>,
@@ -33,26 +33,41 @@ export function useListPlace(
   const save = useCallback(
     (entry: string | undefined, query: string) => {
       const scroller = list.current === null ? null : scrollerOf(list.current);
-      left = { entry, query, top: scroller?.scrollTop ?? 0 };
+      // While there is no list (it loads, or nobody matches), its place is the one it had.
+      left = { entry, query, top: scroller?.scrollTop ?? (left?.entry === entry ? (left?.top ?? 0) : 0) };
     },
     [list],
   );
-  useEffect(
-    () =>
+  useEffect(() => {
+    // Without the field the list has gone before the address: what was typed is kept already.
+    const saveAt = (entry: string | undefined) => {
+      if (field.current !== null) {
+        save(entry, field.current.value);
+      }
+    };
+    const stops = [
       router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
         const from = fromLocation?.state;
-        // Without the field the list has gone before the address: what was typed is kept already.
-        if (field.current !== null) {
-          save(from?.__TSR_key, field.current.value);
-        }
+        saveAt(from?.__TSR_key);
         // An address that takes the place of the one before, as in a window that became wide, goes on with its list.
         if (left !== null && left.entry === from?.__TSR_key && toLocation.state.__TSR_index === from?.__TSR_index) {
           left = { ...left, entry: toLocation.state.__TSR_key };
         }
       }),
-    [router, field, save],
+      // What is on screen has changed by now: whoever left the list has no field any more.
+      router.subscribe("onResolved", ({ toLocation }) => saveAt(toLocation.state.__TSR_key)),
+    ];
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  }, [router, field, save]);
+  // The entry on screen: while a conversation loads, the history is at its entry already.
+  const keep = useCallback(
+    (typed: string) => save((router.state.resolvedLocation ?? router.history.location).state.__TSR_key, typed),
+    [router, save],
   );
-  const keep = useCallback((typed: string) => save(router.history.location.state.__TSR_key, typed), [router, save]);
   const here = useCallback(() => {
     const entry = router.history.location.state.__TSR_key;
     return left !== null && entry !== undefined && left.entry === entry ? left : null;
