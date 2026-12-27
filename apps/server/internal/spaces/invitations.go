@@ -514,11 +514,10 @@ func (s *Service) RevokeInvitation(ctx context.Context, actor Actor, spaceID, in
 	})
 }
 
-// openInvitationsOf counts, for whoever may revoke invitations, the open invitations the member created: what
-// RemoveMember withdraws if asked to. For anybody else it is nil. The caller has checked that who asks may remove the
-// member.
-func openInvitationsOf(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (*int, error) {
-	if !scope.Member.Can(authz.InviteMembers) {
+// openInvitationsOf counts, for whoever may revoke invitations and remove the member, who has the role held, the open
+// invitations the member created: what RemoveMember withdraws if asked to. For anybody else it is nil.
+func openInvitationsOf(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID, held authz.Held) (*int, error) {
+	if !scope.Member.Can(authz.InviteMembers) || !scope.Member.CanRemove(memberID, held) {
 		return nil, nil
 	}
 	count, err := scope.Queries.CountOpenInvitationsOf(ctx, dbgen.CountOpenInvitationsOfParams{SpaceID: scope.Space.ID, CreatedBy: memberID})

@@ -326,9 +326,13 @@ func TestNobodyGivesMoreThanTheyHave(t *testing.T) {
 				a.giveRole(t, ada, acme, miaMember, role)
 			}
 			got := a.member(t, max, acme, miaMember)
-			if told := got.PrivateChannelsAsOnlyMember != nil && got.PrivateChannelsAsOnlyActiveMember != nil && got.OpenInvitations != nil; told != reach {
-				t.Errorf("max reads what goes along with mia (%s: %t): %v, %v, %v", name, !reach,
-					got.PrivateChannelsAsOnlyMember, got.PrivateChannelsAsOnlyActiveMember, got.OpenInvitations)
+			for what, number := range map[string]*int{
+				"channels as the only member": got.PrivateChannelsAsOnlyMember, "channels as the only active one": got.PrivateChannelsAsOnlyActiveMember,
+				"invitations": got.OpenInvitations,
+			} {
+				if told := number != nil; told != reach {
+					t.Errorf("max reads the %s that go along with mia (%s: %t): %t", what, name, !reach, told)
+				}
 			}
 		}
 		done("the owner takes it", ada, http.MethodPatch, path, object{"role": "member"})

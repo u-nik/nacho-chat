@@ -274,9 +274,12 @@ func (s *Service) UpdateRole(ctx context.Context, actor Actor, spaceID, roleID u
 			Name: role.Name, Description: role.Description, Permissions: role.Permissions,
 		}
 		var changed []string
+		// The lists of members name the role of each, and the list of who may post in a channel asks what it allows.
+		listed := false
 		if body.Name != nil && name != role.Name {
 			next.Name = name
 			changed = append(changed, "name")
+			listed = true
 		}
 		if body.Description != nil && description != role.Description {
 			next.Description = description
@@ -291,6 +294,7 @@ func (s *Service) UpdateRole(ctx context.Context, actor Actor, spaceID, roleID u
 				next.Permissions = permissions
 				changed = append(changed, "permissions")
 				data["added"], data["removed"] = added, removed
+				listed = listed || slices.Contains(slices.Concat(added, removed), string(authz.ManageChannels))
 			}
 		}
 		if len(changed) > 0 {
@@ -306,8 +310,7 @@ func (s *Service) UpdateRole(ctx context.Context, actor Actor, spaceID, roleID u
 				return err
 			}
 			spaceChanged(scope.Outbox, spaceID)
-			// The lists of members name the role of each.
-			if slices.Contains(changed, "name") {
+			if listed {
 				if err := membersChanged(ctx, scope.Queries, scope.Outbox, spaceID); err != nil {
 					return err
 				}

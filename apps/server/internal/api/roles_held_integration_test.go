@@ -98,14 +98,15 @@ func TestWhatARoleAllowsHoldsAtOnce(t *testing.T) {
 
 	a.allow(t, ada, acme, keeper.Id, openapi.MessagesModerate)
 	for _, b := range []*tab{maxTab, maxPhone, miaTab} {
-		if got := b.hears(t, "space.changed")[0]; got.SpaceID != acme.Id {
+		// Without channels.manage, the lists of who may post in a channel are others as well.
+		if got := b.hears(t, "space.changed", "members.changed")[0]; got.SpaceID != acme.Id {
 			t.Errorf("%s hears of the space %s", b.who.name, got.SpaceID)
 		}
 	}
 	acts("once the role allows less", true, false)
 	a.allow(t, ada, acme, keeper.Id, openapi.ChannelsManage)
 	for _, b := range []*tab{maxTab, maxPhone, miaTab} {
-		b.hears(t, "space.changed")
+		b.hears(t, "space.changed", "members.changed")
 	}
 	acts("once the role allows something else", false, true)
 
@@ -125,8 +126,11 @@ func TestWhatARoleAllowsHoldsAtOnce(t *testing.T) {
 	miaTab.hears(t, "members.changed")
 	acts("with the role again", false, true)
 
-	// The lists of members name it, so they are loaded again when it is called something else, and only then.
-	into[openapi.SpaceRole](t, a.changeRole(t, ada, acme, keeper.Id, object{"description": "Keeps the channels"}), http.StatusOK)
+	// The lists of members name it, so they are loaded again when it is called something else, and not for what they do
+	// not show.
+	into[openapi.SpaceRole](t, a.changeRole(t, ada, acme, keeper.Id, object{
+		"description": "Keeps the channels", "permissions": []string{"channels.manage", "emoji.manage"},
+	}), http.StatusOK)
 	into[openapi.SpaceRole](t, a.changeRole(t, ada, acme, keeper.Id, object{"name": "Warden"}), http.StatusOK)
 	for _, b := range []*tab{maxTab, maxPhone, miaTab} {
 		b.hears(t, "space.changed", "space.changed", "members.changed")
@@ -526,6 +530,32 @@ func TestTheLogAndTheExportNameTheRoles(t *testing.T) {
 		own := exported[openapi.AccountExport](t, a, who, "/api/v1/account/export", "nacho-account").Spaces[0].Membership
 		if (own.CustomRole == nil) != (wanted == "") || (own.CustomRole != nil && own.CustomRole.Name != wanted) {
 			t.Errorf("the export of %s has the role %+v", who.name, own.CustomRole)
+		}
+	}
+
+	// Whoever leaves by themselves, or with their account, leaves the name behind as well.
+	for name, leaves := range map[string]func(who *person, member uuid.UUID){
+		"kim": func(who *person, member uuid.UUID) {
+			if got := a.call(t, who, http.MethodDelete, memberPath(acme, member), nil); got.status != http.StatusNoContent {
+				t.Fatalf("%s leaves: status %d, body %q", who.name, got.status, got.body)
+			}
+		},
+		"zoe": func(who *person, _ uuid.UUID) {
+			if got := a.deleteAccount(t, who, who.email); got.status != http.StatusNoContent {
+				t.Fatalf("%s deletes the account: status %d, body %q", who.name, got.status, got.body)
+			}
+			if err := a.finishDeletion(t, who); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		who := a.person(t, name)
+		member := a.join(t, ada, acme, who, "member").Id
+		a.giveRole(t, ada, acme, member, host.Id)
+		leaves(who, member)
+		left := entry(t, a.allAuditEvents(t, ada, acme, "?action=member.left&actor="+member.String(), 100), audit.MemberLeft)
+		if left.Data["role"] != "member" || left.Data["roleName"] != "Greeter" {
+			t.Errorf("%s left with the role %v", name, left.Data)
 		}
 	}
 

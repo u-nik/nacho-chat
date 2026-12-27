@@ -1529,7 +1529,8 @@ export interface paths {
         /**
          * Change a role
          * @description Only for owners. Changes name, description and permissions, based on the version that was read (`If-Match`).
-         *     `permissions` replaces the whole list. It applies to everybody who has the role from their next request on.
+         *     `permissions` replaces the whole list. It applies to everybody who has the role from their next request on. The
+         *     Space hears `space.changed`, and with a new name or a change to `channels.manage` also `members.changed`.
          */
         patch: operations["updateRole"];
         trace?: never;
@@ -10998,7 +10999,8 @@ export interface components {
         };
         /**
          * @description Something about the Space has changed: name, icon, settings, one of its roles or its deletion (`space.changed`), or its
-         *     members, their roles, their status or their display names in the Space (`members.changed`), or its
+         *     members, their roles, their status or their display names in the Space (`members.changed`; also when one of
+         *     its roles is called something else or deleted, or comes to allow `channels.manage` or no longer does), or its
          *     groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
          *     changed or removed, or the name of the bot they answer as), or its emoji (`emoji.changed`: added or removed). The client reloads what it shows of it; with
          *     `members.changed` also the list of its conversations, because with a member of the Space, members of its

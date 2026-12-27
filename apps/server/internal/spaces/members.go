@@ -286,7 +286,7 @@ func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID 
 		if err != nil {
 			return err
 		}
-		view.OpenInvitations, err = openInvitationsOf(ctx, scope, memberID)
+		view.OpenInvitations, err = openInvitationsOf(ctx, scope, memberID, held)
 		return err
 	})
 	return view, err

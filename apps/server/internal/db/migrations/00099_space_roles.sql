@@ -2,7 +2,7 @@
 
 -- The role of the Space a member has, null without one. memberships.role keeps its four values and is 'member' then, so
 -- that a pod of the previous release takes them for a plain member; role_id counts only together with it. The column
--- comes first: a request reads its membership and then locks the Space, and the migration takes the two in that order as
+-- comes first: a request reads its membership and then changes the Space, and the migration takes the two in that order as
 -- well, since the table below refers to spaces.
 alter table memberships add column role_id uuid;
 

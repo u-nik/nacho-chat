@@ -7615,7 +7615,8 @@ type Space struct {
 }
 
 // SpaceChangedEvent Something about the Space has changed: name, icon, settings, one of its roles or its deletion (`space.changed`), or its
-// members, their roles, their status or their display names in the Space (`members.changed`), or its
+// members, their roles, their status or their display names in the Space (`members.changed`; also when one of
+// its roles is called something else or deleted, or comes to allow `channels.manage` or no longer does), or its
 // groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
 // changed or removed, or the name of the bot they answer as), or its emoji (`emoji.changed`: added or removed). The client reloads what it shows of it; with
 // `members.changed` also the list of its conversations, because with a member of the Space, members of its
