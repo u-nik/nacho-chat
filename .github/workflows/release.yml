@@ -251,6 +251,8 @@ jobs:
       - name: Install the Tauri CLI
         run: |
           (cd apps/desktop && npm ci --ignore-scripts)
+          # When this job is repeated, the signatures of the attempt before come with the packages: they go first.
+          rm -f dist/*.sig
           # One package of each kind that installs its update itself, or the builds did not make what a release needs.
           node .github/scripts/latest-json.mjs packages dist > packages.txt
           cat packages.txt
@@ -273,6 +275,8 @@ jobs:
           name: desktop-signatures
           path: signatures/
           if-no-files-found: error
+          # A repeated job replaces what the attempt before uploaded.
+          overwrite: true
           retention-days: 14
 
   # The only job that writes to the release: parallel uploads would race for the draft that a pre-release tag creates.

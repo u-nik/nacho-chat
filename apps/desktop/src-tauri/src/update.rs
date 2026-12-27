@@ -310,13 +310,7 @@ pub fn in_front(app: &AppHandle) {
 /// check that runs already when the person asks (`finish`).
 async fn look(app: &AppHandle, by_hand: bool) {
     let Some((address, before, failed)) = updates(app).and_then(|mut updates| {
-        if updates.busy {
-            updates.by_hand |= by_hand;
-            return None;
-        }
-        updates.busy = true;
-        updates.by_hand = by_hand;
-        Some((updates.address.clone(), updates.state.clone(), updates.failed.clone()))
+        begin(&mut updates, by_hand).then(|| (updates.address.clone(), updates.state.clone(), updates.failed.clone()))
     }) else {
         return;
     };
@@ -400,17 +394,33 @@ fn after_no_package(updates: &mut Updates, version: Option<String>) -> bool {
     updates.state != State::Current
 }
 
-/// Ends a check: `change` notes what it came to, and the menu follows. True with it if the person waits for the
-/// answer: they asked for this check or, while it ran, for another one, which this one answers. Both in one hold of
-/// the lock, or a question in between would be lost.
+/// A check wants to start: false while one runs already, which then answers the person if they asked for this one.
+fn begin(updates: &mut Updates, by_hand: bool) -> bool {
+    if updates.busy {
+        updates.by_hand |= by_hand;
+        return false;
+    }
+    updates.busy = true;
+    updates.by_hand = by_hand;
+    true
+}
+
+/// A check ends. True if the person waits for its answer: they asked for this check or, while it ran, for another
+/// one.
+fn end(updates: &mut Updates) -> bool {
+    updates.busy = false;
+    std::mem::take(&mut updates.by_hand)
+}
+
+/// Ends a check: `change` notes what it came to, and the menu follows. With it, whether the person waits for the
+/// answer (`end`), in the same hold of the lock, or a question in between would be lost.
 fn finish<T>(app: &AppHandle, change: impl FnOnce(&mut Updates) -> T) -> (T, bool)
 where
     T: Default,
 {
     let result = updates(app)
         .map(|mut updates| {
-            updates.busy = false;
-            let by_hand = std::mem::take(&mut updates.by_hand);
+            let by_hand = end(&mut updates);
             (change(&mut updates), by_hand)
         })
         .unwrap_or_default();
@@ -859,20 +869,49 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_release_that_was_taken_back_is_offered_no_more() {
-        let mut updates = Updates {
+    fn updates_in(state: State) -> Updates {
+        Updates {
             address: url("https://updates.example.com/latest.json"),
-            state: State::Ready("1.5.0".into()),
-            busy: true,
+            state,
+            busy: false,
             by_hand: false,
             package: None,
-            asked: Some("1.5.0".into()),
+            asked: None,
             asking: false,
             failed: None,
             unsaid: None,
             apart: Arc::default(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_check_that_runs_answers_the_person_who_asks_meanwhile() {
+        let mut updates = updates_in(State::Current);
+        // The app's own check: nobody waits for its answer.
+        assert!(begin(&mut updates, false));
+        assert!(updates.busy);
+        assert!(!end(&mut updates));
+        assert!(!updates.busy);
+        // The person asks while it runs: no second check starts, and the one that runs answers.
+        assert!(begin(&mut updates, false));
+        assert!(!begin(&mut updates, true));
+        assert!(!begin(&mut updates, false));
+        assert!(end(&mut updates));
+        // The check after it is the app's own again.
+        assert!(begin(&mut updates, false));
+        assert!(!end(&mut updates));
+        // A check by hand stays one while the app's own check wants to start.
+        assert!(begin(&mut updates, true));
+        assert!(!begin(&mut updates, false));
+        assert!(end(&mut updates));
+        assert!(!updates.busy);
+    }
+
+    #[test]
+    fn a_release_that_was_taken_back_is_offered_no_more() {
+        let mut updates = updates_in(State::Ready("1.5.0".into()));
+        updates.busy = true;
+        updates.asked = Some("1.5.0".into());
         // The releases name nothing newer any more.
         assert!(!after_no_package(&mut updates, None));
         assert_eq!(updates.state, State::Current);
