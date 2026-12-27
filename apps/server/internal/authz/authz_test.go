@@ -1,6 +1,7 @@
 package authz_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -8,67 +9,170 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 )
 
+// member is somebody with the role in a space that allows its members nothing in particular.
 func member(role authz.Role) authz.Member {
-	return authz.Member{ID: uuid.New(), Role: role}
+	return in(role, authz.Settings{})
+}
+
+// in is somebody with the role in a space with these settings.
+func in(role authz.Role, settings authz.Settings) authz.Member {
+	return authz.Member{ID: uuid.New()}.As(role, settings)
+}
+
+// allowed is a space that allows its members and guests everything it can allow.
+var allowed = authz.Settings{
+	MembersMayInvite: true, MembersMayCreateChannels: true, MembersMayMentionChannel: true, GuestsMayMentionChannel: true,
+	MembersMayManageBots: true, MembersMayManageGroups: true, MembersMayAddEmoji: true, MembersMayConnectApps: true,
 }
 
 // The table of docs/specification.md 3.3, row by row.
-func TestActionsOnTheSpace(t *testing.T) {
+func TestPermissionsOfTheBuiltInRoles(t *testing.T) {
 	open := authz.Settings{MembersMayInvite: true, MembersMayCreateChannels: true}
 	closed := authz.Settings{}
-	everything := authz.Settings{
-		MembersMayInvite: true, MembersMayCreateChannels: true, MembersMayMentionChannel: true, GuestsMayMentionChannel: true,
-		MembersMayManageBots: true, MembersMayManageGroups: true, MembersMayAddEmoji: true, MembersMayConnectApps: true,
-	}
 	cases := []struct {
 		name                        string
-		action                      authz.Action
+		permission                  authz.Permission
 		settings                    authz.Settings
 		owner, admin, member, guest bool
 	}{
-		{"change settings", authz.UpdateSpace, everything, true, true, false, false},
-		{"delete the space", authz.DeleteSpace, everything, true, false, false, false},
-		{"export the space", authz.ExportSpace, everything, true, false, false, false},
-		{"read the audit log", authz.ReadAuditLog, everything, true, false, false, false},
-		{"invite, members may", authz.Invite, open, true, true, true, false},
-		{"invite, members may not", authz.Invite, closed, true, true, false, false},
-		{"create a channel, members may", authz.CreateChannel, open, true, true, true, false},
-		{"create a channel, members may not", authz.CreateChannel, closed, true, true, false, false},
-		{"create a channel, members may only invite", authz.CreateChannel, authz.Settings{MembersMayInvite: true}, true, true, false, false},
-		{"invite, members may only create channels", authz.Invite, authz.Settings{MembersMayCreateChannels: true}, true, true, false, false},
-		{"manage channels", authz.ManageChannels, everything, true, true, false, false},
-		{"clean up private channels of others", authz.CleanUpPrivateChannels, everything, true, false, false, false},
-		{"address a whole channel, members may", authz.MentionChannel, authz.Settings{MembersMayMentionChannel: true}, true, true, true, false},
-		{"address a whole channel, members may not", authz.MentionChannel, open, true, true, false, false},
-		{"address a whole channel, members and guests may", authz.MentionChannel, everything, true, true, true, true},
+		{"change settings", authz.ManageSpace, allowed, true, true, false, false},
+		{"manage members", authz.ManageMembers, allowed, true, true, false, false},
+		{"manage guests", authz.ManageGuests, allowed, true, true, false, false},
+		{"read the audit log", authz.ReadAuditLog, allowed, true, false, false, false},
+		{"invite, members may", authz.InviteMembers, open, true, true, true, false},
+		{"invite, members may not", authz.InviteMembers, closed, true, true, false, false},
+		{"create a channel, members may", authz.CreateChannels, open, true, true, true, false},
+		{"create a channel, members may not", authz.CreateChannels, closed, true, true, false, false},
+		{"create a channel, members may only invite", authz.CreateChannels, authz.Settings{MembersMayInvite: true}, true, true, false, false},
+		{"invite, members may only create channels", authz.InviteMembers, authz.Settings{MembersMayCreateChannels: true}, true, true, false, false},
+		{"manage channels", authz.ManageChannels, allowed, true, true, false, false},
+		{"share channels with another space", authz.ShareChannels, allowed, true, true, false, false},
+		{"address a whole channel, members may", authz.MentionAll, authz.Settings{MembersMayMentionChannel: true}, true, true, true, false},
+		{"address a whole channel, members may not", authz.MentionAll, open, true, true, false, false},
+		{"address a whole channel, members and guests may", authz.MentionAll, allowed, true, true, true, true},
 		// The switch for guests widens the one for members and does nothing without it.
-		{"address a whole channel, only guests may", authz.MentionChannel, authz.Settings{GuestsMayMentionChannel: true}, true, true, false, false},
-		{"create a group, members may", authz.CreateGroup, everything, true, true, true, false},
-		{"create a group, members may not", authz.CreateGroup, open, true, true, false, false},
-		{"manage bots, members may", authz.ManageBots, everything, true, true, true, false},
-		{"manage bots, members may not", authz.ManageBots, open, true, true, false, false},
-		{"share channels with another space", authz.ShareChannels, everything, true, true, false, false},
-		{"add an emoji, members may", authz.AddEmoji, everything, true, true, true, false},
+		{"address a whole channel, only guests may", authz.MentionAll, authz.Settings{GuestsMayMentionChannel: true}, true, true, false, false},
+		{"delete messages of others", authz.ModerateMessages, allowed, true, true, false, false},
+		{"create a group, members may", authz.CreateGroups, allowed, true, true, true, false},
+		{"create a group, members may not", authz.CreateGroups, open, true, true, false, false},
+		{"manage the groups of others", authz.ManageGroups, allowed, true, true, false, false},
+		{"add an emoji, members may", authz.AddEmoji, allowed, true, true, true, false},
 		{"add an emoji, members may not", authz.AddEmoji, open, true, true, false, false},
-		{"connect an application, the space is open", authz.ConnectApps, everything, true, true, true, false},
-		// Closed is closed for everybody: the provider of the application would read along.
-		{"connect an application, the space is closed", authz.ConnectApps, open, false, false, false, false},
-		{"open the space to applications", authz.OpenToApps, everything, true, false, false, false},
-		{"import a workspace", authz.ImportWorkspace, everything, true, false, false, false},
-		{"an action nobody defined", authz.Action(999), everything, false, false, false, false},
+		{"remove the emoji of others", authz.ManageEmoji, allowed, true, true, false, false},
+		{"manage bots, members may", authz.ManageIntegrations, allowed, true, true, true, false},
+		{"manage bots, members may not", authz.ManageIntegrations, open, true, true, false, false},
+		{"a permission that does not exist", "space.delete", allowed, false, false, false, false},
 	}
+	asked := map[authz.Permission]bool{}
 	for _, tc := range cases {
+		asked[tc.permission] = true
 		t.Run(tc.name, func(t *testing.T) {
 			for role, want := range map[authz.Role]bool{
 				authz.RoleOwner: tc.owner, authz.RoleAdmin: tc.admin, authz.RoleMember: tc.member, authz.RoleGuest: tc.guest,
 				// A role nobody assigns has no rights at all.
 				"": false, "root": false,
 			} {
-				if got := member(role).Can(tc.action, tc.settings); got != want {
+				who := in(role, tc.settings)
+				if got := who.Can(tc.permission); got != want {
 					t.Errorf("%q: allowed = %t, want %t", role, got, want)
+				}
+				if got := slices.Contains(who.Permissions(), tc.permission); got != want {
+					t.Errorf("%q: listed among their permissions = %t, want %t", role, got, want)
+				}
+				if got := slices.Contains(authz.RolesWith(tc.permission, tc.settings), string(role)); got != want {
+					t.Errorf("%q: among the roles with the permission = %t, want %t", role, got, want)
 				}
 			}
 		})
+	}
+	for _, permission := range authz.Permissions() {
+		if !asked[permission] {
+			t.Errorf("no row for the permission %s", permission)
+		}
+	}
+}
+
+var ownerActions = []authz.OwnerAction{
+	authz.DeleteSpace, authz.ExportSpace, authz.CleanUpPrivateChannels, authz.OpenToApps, authz.ImportWorkspace, authz.SetRetention,
+}
+
+func TestWhatIsLeftToOwners(t *testing.T) {
+	for _, action := range ownerActions {
+		for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember, authz.RoleGuest, "", "root"} {
+			if got, want := in(role, allowed).CanAsOwner(action), role == authz.RoleOwner; got != want {
+				t.Errorf("%q, action %d: allowed = %t, want %t", role, action, got, want)
+			}
+		}
+	}
+	if member(authz.RoleOwner).CanAsOwner(authz.OwnerAction(999)) {
+		t.Error("an owner may do what nobody defined")
+	}
+}
+
+// Closed is closed for everybody: the provider of the application would read along.
+func TestApplicationsAreConnectedWhereTheSpaceIsOpen(t *testing.T) {
+	for role, want := range map[authz.Role]bool{
+		authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: true, authz.RoleGuest: false, "": false, "root": false,
+	} {
+		if got := in(role, authz.Settings{MembersMayConnectApps: true}).CanConnectApps(); got != want {
+			t.Errorf("%q connects an application to an open space: %t, want %t", role, got, want)
+		}
+		if in(role, authz.Settings{MembersMayInvite: true, MembersMayManageBots: true}).CanConnectApps() {
+			t.Errorf("%q connects an application to a closed space", role)
+		}
+	}
+}
+
+// Whoever puts a member together without resolving what the role allows gets one who may nothing beyond what everybody may,
+// an owner included.
+func TestAMemberWithoutPermissionsMayNothingBeyondEverybody(t *testing.T) {
+	other := uuid.New()
+	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember, authz.RoleGuest, ""} {
+		who := authz.Member{ID: uuid.New(), Role: role}
+		if got := who.Permissions(); len(got) != 0 {
+			t.Errorf("%q has %v", role, got)
+		}
+		for _, permission := range authz.Permissions() {
+			if who.Can(permission) {
+				t.Errorf("%q has %s", role, permission)
+			}
+		}
+		for _, action := range ownerActions {
+			if who.CanAsOwner(action) {
+				t.Errorf("%q may do what is left to owners (%d)", role, action)
+			}
+		}
+		for what, allowed := range map[string]bool{
+			"connects an application":             who.CanConnectApps(),
+			"invites guests":                      who.CanInvite(true),
+			"sees the numbers of the space":       who.SeesUsage(),
+			"makes an owner a member":             who.CanSetRole(authz.RoleOwner, authz.RoleMember),
+			"makes a member an admin":             who.CanSetRole(authz.RoleMember, authz.RoleAdmin),
+			"manages an owner":                    who.CanManage(authz.RoleOwner),
+			"manages a member":                    who.CanManage(authz.RoleMember),
+			"sees the end of a guest":             who.SeesGuestUntil(other),
+			"renames a channel of somebody else":  who.CanRenameChannel(&other),
+			"posts where only certain people may": who.CanPost(authz.Posting{Restricted: true}),
+			"adds to a channel from outside":      who.CanAddToChannel(false, true, false),
+			"adds a guest":                        who.CanAddToChannel(true, true, true),
+			"describes a channel from outside":    who.CanDescribeChannel(false),
+			"manages a group of their own":        who.CanManageGroup(who.ID),
+			"removes an emoji of somebody else":   who.CanRemoveEmoji(other),
+			"deletes a message of somebody else":  who.CanDeleteMessage(other),
+		} {
+			if allowed {
+				t.Errorf("%q %s", role, what)
+			}
+		}
+	}
+}
+
+// Another role, or other settings of the space, replace what somebody had: nothing is left of it.
+func TestAnotherRoleLeavesNothingOfTheOneBefore(t *testing.T) {
+	who := in(authz.RoleOwner, allowed)
+	if got := who.As(authz.RoleMember, authz.Settings{MembersMayInvite: true}); got.ID != who.ID || got.Role != authz.RoleMember ||
+		!slices.Equal(got.Permissions(), []authz.Permission{authz.InviteMembers}) || got.CanConnectApps() {
+		t.Errorf("an owner as a member has %v", got.Permissions())
 	}
 }
 
@@ -113,7 +217,7 @@ func TestGuestsBecomeMembersAndBackOnly(t *testing.T) {
 				t.Errorf("%s changes %s to %s: allowed = %t, want %t", actor, tc.current, tc.next, got, tc.want)
 			}
 		}
-		if got := member(actor).CanInviteGuests(); got != manages {
+		if got := member(actor).CanInvite(true); got != manages {
 			t.Errorf("%s invites guests: allowed = %t, want %t", actor, got, manages)
 		}
 		if got := member(actor).SeesUsage(); got != manages {
@@ -222,7 +326,7 @@ func TestEveryPersonInTheSpaceSeesTheAddressesOfTheOthers(t *testing.T) {
 			t.Errorf("%s does not see their own address", role)
 		}
 	}
-	bot := authz.Member{ID: uuid.New(), Role: authz.RoleMember, Bot: true}
+	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)
 	if bot.SeesEmail(other) || bot.SeesEmail(bot.ID) {
 		t.Error("a bot sees an address")
 	}
@@ -240,7 +344,7 @@ func TestTheEndOfAGuestIsForManagersAndTheGuest(t *testing.T) {
 	if !self.SeesGuestUntil(self.ID) {
 		t.Error("a guest does not see their own end")
 	}
-	if bot := (authz.Member{ID: uuid.New(), Role: authz.RoleMember, Bot: true}); bot.SeesGuestUntil(guest) {
+	if bot := (authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)); bot.SeesGuestUntil(guest) {
 		t.Error("a bot sees the end of a guest")
 	}
 }
@@ -380,23 +484,23 @@ func TestMessagesAreEditedByTheirAuthorAndDeletedByManagersToo(t *testing.T) {
 func TestManagingAGroup(t *testing.T) {
 	open := authz.Settings{MembersMayManageGroups: true}
 	closed := authz.Settings{}
-	mia := member(authz.RoleMember)
+	mia := uuid.New()
 	cases := []struct {
 		name      string
-		who       authz.Member
+		role      authz.Role
 		createdBy uuid.UUID
 		settings  authz.Settings
 		want      bool
 	}{
-		{"an owner, a group of somebody else", member(authz.RoleOwner), uuid.New(), closed, true},
-		{"an admin, a group of somebody else", member(authz.RoleAdmin), uuid.New(), closed, true},
-		{"a member, their own group, members may", mia, mia.ID, open, true},
-		{"a member, their own group, members may not", mia, mia.ID, closed, false},
-		{"a member, a group of somebody else", mia, uuid.New(), open, false},
-		{"a role v1 never assigns, their own group", authz.Member{ID: mia.ID, Role: "guest"}, mia.ID, open, false},
+		{"an owner, a group of somebody else", authz.RoleOwner, uuid.New(), closed, true},
+		{"an admin, a group of somebody else", authz.RoleAdmin, uuid.New(), closed, true},
+		{"a member, their own group, members may", authz.RoleMember, mia, open, true},
+		{"a member, their own group, members may not", authz.RoleMember, mia, closed, false},
+		{"a member, a group of somebody else", authz.RoleMember, uuid.New(), open, false},
+		{"a guest who created it as a member", authz.RoleGuest, mia, open, false},
 	}
 	for _, tc := range cases {
-		if got := tc.who.CanManageGroup(tc.createdBy, tc.settings); got != tc.want {
+		if got := (authz.Member{ID: mia}).As(tc.role, tc.settings).CanManageGroup(tc.createdBy); got != tc.want {
 			t.Errorf("%s: allowed = %t, want %t", tc.name, got, tc.want)
 		}
 	}
@@ -410,18 +514,31 @@ func TestABotDoesNotBrowseChannels(t *testing.T) {
 			t.Errorf("%q does not browse channels", role)
 		}
 	}
-	bot := member(authz.RoleMember)
-	bot.Bot = true
+	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)
 	if bot.BrowsesChannels() {
 		t.Error("a bot browses channels")
 	}
 }
 
-// A bot shares no channel, even where it has the role of an admin by mistake: no token lets another company in.
-func TestNoBotSharesAChannel(t *testing.T) {
-	bot := authz.Member{Role: authz.RoleAdmin, Bot: true}
-	if bot.Can(authz.ShareChannels, authz.Settings{}) {
-		t.Fatal("a bot may share a channel")
+// A bot has none of these, whatever its role is allowed and even where it has the role of an admin by mistake: no token
+// creates another, lets another company in or changes the emoji of the space (docs/specification.md 3.22).
+func TestWhatNoBotMay(t *testing.T) {
+	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember} {
+		bot := authz.Member{ID: uuid.New(), Bot: true}.As(role, allowed)
+		for _, permission := range []authz.Permission{authz.ManageIntegrations, authz.ShareChannels, authz.AddEmoji, authz.ManageEmoji} {
+			if bot.Can(permission) {
+				t.Errorf("a bot with the role %s has %s", role, permission)
+			}
+		}
+		if bot.CanConnectApps() || bot.CanAsOwner(authz.ExportSpace) {
+			t.Errorf("a bot with the role %s connects an application or exports the space", role)
+		}
+	}
+	// The rest of what the space allows its members goes for its bots.
+	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)
+	want := []authz.Permission{authz.InviteMembers, authz.CreateChannels, authz.MentionAll, authz.CreateGroups}
+	if got := bot.Permissions(); !slices.Equal(got, want) {
+		t.Errorf("a bot has %v, want %v", got, want)
 	}
 }
 
@@ -429,8 +546,7 @@ func TestNoBotSharesAChannel(t *testing.T) {
 // emoji; a guest and a bot remove none (docs/specification.md 3.28).
 func TestRemovingAnEmoji(t *testing.T) {
 	mia := member(authz.RoleMember)
-	bot := mia
-	bot.Bot = true
+	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.RoleMember, allowed)
 	cases := []struct {
 		name      string
 		who       authz.Member
@@ -441,19 +557,12 @@ func TestRemovingAnEmoji(t *testing.T) {
 		{"an admin, an emoji of somebody else", member(authz.RoleAdmin), uuid.New(), true},
 		{"a member, their own emoji", mia, mia.ID, true},
 		{"a member, an emoji of somebody else", mia, uuid.New(), false},
-		{"a guest who added it as a member", authz.Member{ID: mia.ID, Role: authz.RoleGuest}, mia.ID, false},
+		{"a guest who added it as a member", mia.As(authz.RoleGuest, allowed), mia.ID, false},
 		{"a bot, an emoji it is named for", bot, bot.ID, false},
 	}
 	for _, tc := range cases {
 		if got := tc.who.CanRemoveEmoji(tc.createdBy); got != tc.want {
 			t.Errorf("%s: allowed = %t, want %t", tc.name, got, tc.want)
 		}
-	}
-	// A bot adds none either, whatever the space allows its members.
-	if bot.Can(authz.ConnectApps, authz.Settings{MembersMayConnectApps: true}) {
-		t.Error("a bot connects an application")
-	}
-	if bot.Can(authz.AddEmoji, authz.Settings{MembersMayAddEmoji: true}) {
-		t.Error("a bot may add an emoji")
 	}
 }

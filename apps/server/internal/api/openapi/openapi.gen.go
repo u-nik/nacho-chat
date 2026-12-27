@@ -1441,6 +1441,63 @@ func (e PauseChoice) Valid() bool {
 	}
 }
 
+// Defines values for Permission.
+const (
+	AuditRead          Permission = "audit.read"
+	ChannelsCreate     Permission = "channels.create"
+	ChannelsManage     Permission = "channels.manage"
+	ChannelsMentionAll Permission = "channels.mention_all"
+	ChannelsShare      Permission = "channels.share"
+	EmojiAdd           Permission = "emoji.add"
+	EmojiManage        Permission = "emoji.manage"
+	GroupsCreate       Permission = "groups.create"
+	GroupsManage       Permission = "groups.manage"
+	GuestsManage       Permission = "guests.manage"
+	IntegrationsManage Permission = "integrations.manage"
+	MembersInvite      Permission = "members.invite"
+	MembersManage      Permission = "members.manage"
+	MessagesModerate   Permission = "messages.moderate"
+	SpaceManage        Permission = "space.manage"
+)
+
+// Valid indicates whether the value is a known member of the Permission enum.
+func (e Permission) Valid() bool {
+	switch e {
+	case AuditRead:
+		return true
+	case ChannelsCreate:
+		return true
+	case ChannelsManage:
+		return true
+	case ChannelsMentionAll:
+		return true
+	case ChannelsShare:
+		return true
+	case EmojiAdd:
+		return true
+	case EmojiManage:
+		return true
+	case GroupsCreate:
+		return true
+	case GroupsManage:
+		return true
+	case GuestsManage:
+		return true
+	case IntegrationsManage:
+		return true
+	case MembersInvite:
+		return true
+	case MembersManage:
+		return true
+	case MessagesModerate:
+		return true
+	case SpaceManage:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PresenceEventType.
 const (
 	Presence PresenceEventType = "presence"
@@ -3625,7 +3682,7 @@ type Conversation struct {
 	// Participants The participants of a direct message, at most eight; empty for channels.
 	Participants []MemberRef `json:"participants"`
 
-	// PostingRestricted Only certain people may post in the channel: owners and admins of the Space, and the members named
+	// PostingRestricted Only certain people may post in the channel: whoever has `channels.manage`, and the members named
 	// (`putChannelPoster`). `ConversationMembership.canPost` says whether the requesting member is one of them. Never set
 	// in a direct message. Missing in the answers of a pod of an earlier release.
 	PostingRestricted *bool `json:"postingRestricted,omitempty"`
@@ -3764,7 +3821,7 @@ type ConversationMember struct {
 	Member MemberRef `json:"member"`
 
 	// NamedPoster Whether the channel names the member among those who may post while only certain people may
-	// (`putChannelPoster`). Not whether they may post: owners and admins may without being named. Missing in the
+	// (`putChannelPoster`). Not whether they may post: whoever has `channels.manage` may without being named. Missing in the
 	// answers of a pod of an earlier release.
 	NamedPoster *bool `json:"namedPoster,omitempty"`
 
@@ -4736,7 +4793,7 @@ type ExportedConversation struct {
 	Name *string `json:"name"`
 
 	// NamedPosterIds The members the channel names among those who may post while only certain people may, whether or not that
-	// applies now. Owners and admins may post without being named.
+	// applies now. Whoever has `channels.manage` may post without being named.
 	NamedPosterIds *[]openapi_types.UUID `json:"namedPosterIds,omitempty"`
 
 	// Pins The pinned messages and replies of the conversation, the newest pin first.
@@ -5807,7 +5864,7 @@ type InvitationCreate struct {
 	// MaxUses Only with `kind: link`; unlimited without a value.
 	MaxUses *int `json:"maxUses,omitempty"`
 
-	// Role `member` without a value. `guest` only with `kind: email` and only by owners and admins; inviting
+	// Role `member` without a value. `guest` only with `kind: email` and only with `guests.manage`; inviting
 	// the same address again replaces role, channels and end date.
 	Role *InvitedRole `json:"role,omitempty"`
 }
@@ -5837,8 +5894,7 @@ type InvitationPreview struct {
 
 // InvitationsChangedEvent An invitation has been created, renewed, accepted or revoked. With `spaceId`, the open invitations
 // of this Space have changed (`listInvitations`); the event goes to every active member who may see
-// them (owners, admins, and members where the Space lets them invite), on their own devices, never to
-// the whole Space. Without `spaceId`, the invitations to the address of the account have changed
+// them (`members.invite`), on their own devices, never to the whole Space. Without `spaceId`, the invitations to the address of the account have changed
 // (`listAccountInvitations`); the event goes to the account whose address an invitation by e-mail
 // names, if one exists. An invitation that runs out changes nothing in the database and comes as no
 // event: the lists show until when each one is valid.
@@ -5933,8 +5989,8 @@ type Member struct {
 	// ExternalSpace With `kind: external`, the name of the Space the member belongs to; empty otherwise.
 	ExternalSpace *string `json:"externalSpace"`
 
-	// GuestUntil For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
-	// and admins and in the guest's own entry.
+	// GuestUntil For a guest whose membership has an end date: from then on, it is deactivated. Only set for
+	// whoever has `guests.manage` and in the guest's own entry.
 	GuestUntil *time.Time         `json:"guestUntil"`
 	Id         openapi_types.UUID `json:"id"`
 	JoinedAt   time.Time          `json:"joinedAt"`
@@ -5964,8 +6020,8 @@ type Member struct {
 	PrivateChannelsAsOnlyActiveMember *int `json:"privateChannelsAsOnlyActiveMember,omitempty"`
 
 	// PrivateChannelsAsOnlyMember How many private channels have no member but this one: removing the member, or the member leaving,
-	// deletes them with everything in them. Only in `getMember`, for whoever may remove the member (an
-	// owner, an admin unless the member is an owner) and in the member's own entry, and not for a removed
+	// deletes them with everything in them. Only in `getMember`, for whoever may remove the member
+	// (`members.manage`, an owner only by an owner) and in the member's own entry, and not for a removed
 	// member. A number without names.
 	PrivateChannelsAsOnlyMember *int `json:"privateChannelsAsOnlyMember,omitempty"`
 
@@ -6712,6 +6768,30 @@ type PasswordState struct {
 // the clocks of the time zone of the account (UTC while it has none).
 type PauseChoice string
 
+// Permission One thing a role may do beyond what everybody in a Space may.
+//   - `space.manage`: change name, icon and settings of the Space, and see its numbers.
+//   - `members.manage`: give roles, and deactivate, reactivate and remove members.
+//   - `members.invite`: create, renew and revoke invitations.
+//   - `guests.manage`: invite guests, put them into channels and see when their membership ends; together
+//     with `members.manage` turn a member into a guest and back.
+//   - `channels.create`: create channels.
+//   - `channels.manage`: rename, describe, archive and delete channels, set default and main channels, add
+//     others to public ones from outside, remove people, post where only certain people may, and decide who
+//     may.
+//   - `channels.share`: share a channel with another Space and accept such an invitation.
+//   - `channels.mention_all`: `@channel`, `@here` and large groups.
+//   - `messages.moderate`: delete the messages of others and remove their files.
+//   - `groups.create`: create groups and manage one's own.
+//   - `groups.manage`: change and delete the groups of others.
+//   - `emoji.add`: add an emoji.
+//   - `emoji.manage`: remove emoji others added.
+//   - `integrations.manage`: bots, their tokens and webhooks, slash commands, event subscriptions and
+//     workflows.
+//   - `audit.read`: read the audit log.
+//
+// More can follow; a client ignores one it does not know.
+type Permission string
+
 // PinChange The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
 // Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
 // has now.
@@ -7451,7 +7531,7 @@ type Space struct {
 	// Slug Part of the address of the Space; a DNS name.
 	Slug string `json:"slug"`
 
-	// Usage The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+	// Usage The numbers of the Space, for whoever has `space.manage` and only in the response of `getSpace`. Guests count
 	// separately from members.
 	Usage *SpaceUsage `json:"usage,omitempty"`
 }
@@ -7654,6 +7734,12 @@ type SpaceMembership struct {
 	Colors   *ThemeColors       `json:"colors"`
 	MemberId openapi_types.UUID `json:"memberId"`
 
+	// Permissions What the member may do in this Space beyond what everybody in it may, worked out from their role and
+	// the settings of the Space; for an owner that is every permission. A client goes by this and not by
+	// `role`. What only owners may is in no permission. Missing in the answers of a pod of an earlier
+	// release.
+	Permissions *[]Permission `json:"permissions,omitempty"`
+
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
 	// guest becomes a member and back, and nothing else.
 	Role Role `json:"role"`
@@ -7692,7 +7778,7 @@ type SpaceSettings struct {
 	// has no effect.
 	LinkPreviews bool `json:"linkPreviews"`
 
-	// MembersMayAddEmoji Members without the admin role may also add emoji to the Space (`createCustomEmoji`). On by default.
+	// MembersMayAddEmoji The role `member` has `emoji.add` (`createCustomEmoji`). On by default.
 	// Whoever added an emoji may remove it whatever the setting says. Missing in the answers of a pod of an
 	// earlier release; a client then takes it as on.
 	MembersMayAddEmoji bool `json:"membersMayAddEmoji"`
@@ -7702,19 +7788,21 @@ type SpaceSettings struct {
 	// is off, no application reaches the Space, whatever was allowed before. Missing in the answers of a pod of an
 	// earlier release; a client then takes it as off. Where the installation has no connected applications
 	// (`connectedApplications` in the public configuration), the setting has no effect.
-	MembersMayConnectApps    bool `json:"membersMayConnectApps"`
+	MembersMayConnectApps bool `json:"membersMayConnectApps"`
+
+	// MembersMayCreateChannels The role `member` has `channels.create`.
 	MembersMayCreateChannels bool `json:"membersMayCreateChannels"`
 
-	// MembersMayInvite Members without the admin role may also invite.
+	// MembersMayInvite The role `member` has `members.invite`. An owner and an admin have it anyway, as with the settings below.
 	MembersMayInvite bool `json:"membersMayInvite"`
 
-	// MembersMayManageBots Members without the admin role may also create and remove bots and manage their tokens.
+	// MembersMayManageBots The role `member` has `integrations.manage`.
 	MembersMayManageBots bool `json:"membersMayManageBots"`
 
-	// MembersMayManageGroups Members without the admin role may also create groups, and manage the groups they created.
+	// MembersMayManageGroups The role `member` has `groups.create`: they create groups and manage those they created.
 	MembersMayManageGroups bool `json:"membersMayManageGroups"`
 
-	// MembersMayMentionChannel Members without the admin role may also use `@channel` and `@here`.
+	// MembersMayMentionChannel The role `member` has `channels.mention_all`.
 	MembersMayMentionChannel bool `json:"membersMayMentionChannel"`
 
 	// SearchLanguage The language in which the search reduces words to their stem and skips stop words. A Space has one:
@@ -7784,7 +7872,7 @@ type SpaceUpdate struct {
 	Settings *SpaceSettingsUpdate `json:"settings,omitempty"`
 }
 
-// SpaceUsage The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+// SpaceUsage The numbers of the Space, for whoever has `space.manage` and only in the response of `getSpace`. Guests count
 // separately from members.
 type SpaceUsage struct {
 	// Guests Active guests.

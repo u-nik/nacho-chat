@@ -984,7 +984,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 // asExporter runs fn for a part of the export of a space, as long as the account may export it.
 func (s *Service) asExporter(ctx context.Context, accountID, spaceID uuid.UUID, fn func(scope *tenant.Scope) error) error {
 	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
-		if !scope.Member.Can(authz.ExportSpace, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.ExportSpace) {
 			return apierror.Forbidden()
 		}
 		if scope.Space.PurgeStartedAt != nil {

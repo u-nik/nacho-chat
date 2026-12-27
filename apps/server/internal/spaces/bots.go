@@ -92,7 +92,7 @@ func loadBot(ctx context.Context, queries *dbgen.Queries, spaceID, botID uuid.UU
 // mayManageBots refuses whoever may not manage the bots of the space. It comes before anything is looked up,
 // so that the answer says nothing about which bots there are.
 func mayManageBots(scope *tenant.Scope) error {
-	if !scope.Member.Can(authz.ManageBots, scope.Settings()) {
+	if !scope.Member.Can(authz.ManageIntegrations) {
 		return apierror.Forbidden()
 	}
 	return nil

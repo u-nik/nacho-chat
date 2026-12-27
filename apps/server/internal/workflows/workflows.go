@@ -491,7 +491,7 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, language str
 			return err
 		}
 		// Only whoever may address everybody at once lets a workflow do it.
-		if mentionChannel && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+		if mentionChannel && !scope.Member.Can(authz.MentionAll) {
 			return apierror.Forbidden()
 		}
 		count, err := scope.Queries.CountWorkflows(ctx, spaceID)
@@ -508,7 +508,7 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, language str
 				return err
 			}
 			if inheritMention {
-				mentionChannel = doc.mentionChannel && scope.Member.Can(authz.MentionChannel, scope.Settings())
+				mentionChannel = doc.mentionChannel && scope.Member.Can(authz.MentionAll)
 			}
 			fields := &validate.Fields{}
 			place := func(own *string, field string) (string, string) {
@@ -973,7 +973,7 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 			}
 		}
 		// Only whoever may address everybody at once lets a workflow do it; leaving it as it is needs no right.
-		if read.mentionChannel && !row.MentionChannel && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+		if read.mentionChannel && !row.MentionChannel && !scope.Member.Can(authz.MentionAll) {
 			return apierror.Forbidden()
 		}
 		// Another schedule or time zone of a published workflow replaces the job of its next time.

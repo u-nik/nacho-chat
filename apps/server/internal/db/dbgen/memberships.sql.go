@@ -498,21 +498,21 @@ select id
 from memberships
 where space_id = $1
   and status = 'active'
-  and (role in ('owner', 'admin') or (role = 'member' and $2::boolean))
+  and role = any ($2::text[])
 order by id
 limit $3
 `
 
 type ListInvitingMembersParams struct {
-	SpaceID          uuid.UUID
-	MembersMayInvite bool
-	MaxRows          int32
+	SpaceID uuid.UUID
+	Roles   []string
+	MaxRows int32
 }
 
-// The active members who may see the invitations of a Space and invite: owners and admins, and members where the
-// Space lets them (authz.Invite).
+// The active members who may see the invitations of a Space and invite: those with one of the roles that may
+// (authz.RolesWith).
 func (q *Queries) ListInvitingMembers(ctx context.Context, arg ListInvitingMembersParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listInvitingMembers, arg.SpaceID, arg.MembersMayInvite, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listInvitingMembers, arg.SpaceID, arg.Roles, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}

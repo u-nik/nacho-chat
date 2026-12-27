@@ -738,16 +738,17 @@ left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where cm.space_id = $1
   and cm.conversation_id = $2
-  and (not $3::boolean or cm.may_post or m.role in ('owner', 'admin'))
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($4::text, $5::uuid)
+  and (not $3::boolean or cm.may_post or m.role = any ($4::text[]))
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($5::text, $6::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
-limit $6
+limit $7
 `
 
 type ListConversationMembersParams struct {
 	SpaceID        uuid.UUID
 	ConversationID uuid.UUID
 	PostersOnly    bool
+	PostingRoles   []string
 	AfterName      string
 	AfterID        uuid.UUID
 	MaxRows        int32
@@ -773,13 +774,14 @@ type ListConversationMembersRow struct {
 }
 
 // The members of a conversation by the name they appear under, with their role in the Space. may_post says who is named to
-// post there; posters_only narrows the list to those and to the owners and admins, who may post without being named
-// (authz.Member.CanPost).
+// post there; posters_only narrows the list to those and to whoever may post without being named: everybody with one of
+// these roles (authz.Member.CanPost, authz.RolesWith).
 func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversationMembersParams) ([]ListConversationMembersRow, error) {
 	rows, err := q.db.Query(ctx, listConversationMembers,
 		arg.SpaceID,
 		arg.ConversationID,
 		arg.PostersOnly,
+		arg.PostingRoles,
 		arg.AfterName,
 		arg.AfterID,
 		arg.MaxRows,

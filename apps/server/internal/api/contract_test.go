@@ -17,6 +17,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
@@ -197,6 +198,48 @@ func TestOperationsSayWhatGuestsMayDo(t *testing.T) {
 		if !inSpace && op.Guest != "allowed" {
 			t.Errorf("%s is not bound to a space but has x-guest %q", op.ID, op.Guest)
 		}
+	}
+}
+
+// Every operation bound to a space says what it needs beyond the membership (x-permission), and the matrix
+// (TestEveryOperationAsksForThePermissionItDeclares) holds each to it. One that needs something answers forbidden, which
+// it must then list.
+func TestOperationsSayWhichPermissionTheyNeed(t *testing.T) {
+	for _, op := range LoadDescription(t).Operations {
+		if !strings.HasPrefix(op.Path, spacesRoute) {
+			if len(op.Permission) > 0 {
+				t.Errorf("%s is not bound to a space but has x-permission %q", op.ID, op.Permission)
+			}
+			continue
+		}
+		if len(op.Permission) == 0 {
+			t.Errorf("%s is bound to a space but has no x-permission", op.ID)
+			continue
+		}
+		if op.Permission.Is(permissionNone) {
+			continue
+		}
+		if !op.Permission.Is(permissionOwner) && !op.Permission.Is(permissionConditional) {
+			for _, permission := range op.Permission {
+				if !slices.Contains(authz.Permissions(), authz.Permission(permission)) {
+					t.Errorf("%s has x-permission %q, want permissions, %s, %s or %s", op.ID, op.Permission, permissionOwner, permissionNone, permissionConditional)
+				}
+			}
+		}
+		if !slices.Contains(op.ErrorCodes, string(apierror.CodeForbidden)) {
+			t.Errorf("%s needs %q but does not list %q", op.ID, op.Permission, apierror.CodeForbidden)
+		}
+	}
+}
+
+// The permissions of the description are those the server decides by, in the same order: whoever adds one adds it to both.
+func TestPermissionsMatchTheDescription(t *testing.T) {
+	var decided []string
+	for _, permission := range authz.Permissions() {
+		decided = append(decided, string(permission))
+	}
+	if described := LoadDescription(t).Permissions; !slices.Equal(described, decided) {
+		t.Errorf("the description names the permissions %v, the server decides by %v", described, decided)
 	}
 }
 

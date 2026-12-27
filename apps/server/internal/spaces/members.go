@@ -66,7 +66,7 @@ func memberName(displayName, accountName string) string {
 }
 
 // memberView shows a member to viewer. The address is a person's, for whom authz lets see it, and no longer
-// for anybody once the member has been removed; the end date of a guest is for those who manage the space and
+// for anybody once the member has been removed; the end date of a guest is for those who manage guests and
 // for the guest themselves.
 func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.Member {
 	view := openapi.Member{
@@ -603,7 +603,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if !scope.Member.CanRemove(target.ID, authz.Role(target.Role)) {
 			return apierror.Forbidden()
 		}
-		if revokeInvitations && !scope.Member.Can(authz.Invite, scope.Settings()) {
+		if revokeInvitations && !scope.Member.Can(authz.InviteMembers) {
 			return apierror.Forbidden()
 		}
 		// The guests who share a channel with the member are read before the member leaves it.

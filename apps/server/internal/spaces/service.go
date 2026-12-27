@@ -173,7 +173,7 @@ const maxInvitationAudience = 10000
 // lets members invite is the current one.
 func invitationsChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, space dbgen.Space, emails ...*string) error {
 	members, err := queries.ListInvitingMembers(ctx, dbgen.ListInvitingMembersParams{
-		SpaceID: space.ID, MembersMayInvite: space.MembersMayInvite, MaxRows: maxInvitationAudience,
+		SpaceID: space.ID, Roles: authz.RolesWith(authz.InviteMembers, tenant.SettingsOf(space)), MaxRows: maxInvitationAudience,
 	})
 	if err != nil {
 		return fmt.Errorf("list members who see invitations: %w", err)
@@ -287,6 +287,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 		},
 		Membership: openapi.SpaceMembership{
 			MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away, Colors: colorsView(member.Colors),
+			Permissions: permissionsView(member),
 		},
 		Retention: retentionView(space, time.Now()),
 		CreatedAt: space.CreatedAt,
@@ -299,6 +300,17 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 		view.IconUrl = &address
 	}
 	return view
+}
+
+// permissionsView is what the member may beyond what everybody in the space may: the browser shows by it what is offered
+// to them, and never works it out from the role.
+func permissionsView(member authz.Member) *[]openapi.Permission {
+	permissions := member.Permissions()
+	views := make([]openapi.Permission, 0, len(permissions))
+	for _, permission := range permissions {
+		views = append(views, openapi.Permission(permission))
+	}
+	return &views
 }
 
 func scopeView(scope *tenant.Scope) openapi.Space {

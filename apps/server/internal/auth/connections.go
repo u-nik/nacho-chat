@@ -125,10 +125,10 @@ func connectable(rows []dbgen.ListSpacesForConnectionRow) []ConnectableSpace {
 }
 
 func connectableSpace(space dbgen.Space, role string) ConnectableSpace {
-	member := authz.Member{Role: authz.Role(role)}
+	member := authz.Member{}.As(authz.Role(role), tenant.SettingsOf(space))
 	return ConnectableSpace{
 		Space: space,
-		Open:  member.Can(authz.ConnectApps, authz.Settings{MembersMayConnectApps: space.MembersMayConnectApps}),
+		Open:  member.CanConnectApps(),
 		Guest: member.Role == authz.RoleGuest,
 	}
 }

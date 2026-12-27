@@ -49,6 +49,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 			SpaceID:        spaceID,
 			ConversationID: conversationID,
 			PostersOnly:    posters,
+			PostingRoles:   authz.RolesWith(authz.ManageChannels, tenant.SettingsOf(scope.Space)),
 			AfterName:      position.Name,
 			AfterID:        position.ID,
 			MaxRows:        int32(size + 1),
@@ -82,7 +83,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 
 // AddConversationMember puts a member into a channel: oneself to join a public one, somebody else to add
 // them. It reports whether the member was added; for somebody who belongs to the channel already it
-// returns the membership there is. A guest neither joins nor adds; only whoever manages the space adds a
+// returns the membership there is. A guest neither joins nor adds; only whoever manages the guests adds a
 // guest, and never to the main channel (docs/specification.md 3.3). What it refuses, a workflow that adds somebody
 // tells apart (3.25): a channel the acting member does not belong to and may not add to from outside (Refusal:
 // no_access), an archived one (archived), and somebody who is no active member (ErrMemberGone); for a request,
@@ -103,14 +104,22 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			return apierror.Forbidden()
 		}
 		self := memberID == scope.Member.ID
-		public := conversation.Kind == kindPublic
-		switch {
-		case self && !scope.Member.CanJoinChannels():
+		mayAdd := func(guest bool) error {
+			switch {
+			case scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic, guest):
+				return nil
+			case own == nil:
+				return refusedAs(openapi.ScheduledMessageFailureNoAccess, apierror.Forbidden())
+			default:
+				return apierror.Forbidden()
+			}
+		}
+		if self && !scope.Member.CanJoinChannels() {
 			return apierror.Forbidden()
-		case !self && own == nil && !scope.Member.CanAddToChannel(false, public, false):
-			return refusedAs(openapi.ScheduledMessageFailureNoAccess, apierror.Forbidden())
-		case !self && !scope.Member.CanAddToChannel(own != nil, public, false):
-			return apierror.Forbidden()
+		}
+		// Whoever may add neither a member nor a guest is refused whoever it is about.
+		if refused := mayAdd(false); !self && refused != nil && mayAdd(true) != nil {
+			return refused
 		}
 		target, err := scope.Queries.GetMemberRef(ctx, dbgen.GetMemberRefParams{SpaceID: spaceID, ID: memberID})
 		// Only who is in the space and not locked out of it can be put into a channel.
@@ -120,13 +129,14 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
 		}
-		if guest := target.Role == string(authz.RoleGuest); guest {
-			if !scope.Member.CanAddToChannel(own != nil, public, true) {
-				return apierror.Forbidden()
+		guest := target.Role == string(authz.RoleGuest)
+		if !self {
+			if err := mayAdd(guest); err != nil {
+				return err
 			}
-			if conversation.IsMain {
-				return apierror.MainChannel()
-			}
+		}
+		if guest && conversation.IsMain {
+			return apierror.MainChannel()
 		}
 		result.Member = memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.Role, target.AvatarID, target.ExternalSpace)
 		result.Member = withStatus(result.Member, spaceID, customstatus.Row{
@@ -214,7 +224,7 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 			return apierror.Forbidden()
 		}
 		self := memberID == scope.Member.ID
-		if !self && !scope.Member.Can(authz.ManageChannels, scope.Settings()) {
+		if !self && !scope.Member.Can(authz.ManageChannels) {
 			return apierror.Forbidden()
 		}
 		existing := own
@@ -363,7 +373,7 @@ func (s *Service) AddGroupToChannel(ctx context.Context, who tenant.Principal, s
 		if !isChannel(conversation) || !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic, false) {
 			return apierror.Forbidden()
 		}
-		// In the copy of a channel another space shared, its owners and admins choose the people one by one: each of
+		// In the copy of a channel another space shared, whoever shares channels chooses the people one by one: each of
 		// them may take part through the other space instead (docs/specification.md 3.27).
 		if link, err := activeLink(ctx, scope.Queries, spaceID, conversationID); err != nil {
 			return err
@@ -431,7 +441,7 @@ func isBot(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) (bool, 
 
 // mayJoinShared checks who may come into a shared channel (docs/specification.md 3.27). Nobody puts an external member
 // anywhere: they come and go with the other space's copy. Into the copy a space created by accepting an invitation,
-// only its owners and admins put people, as when they accept it: no guest, and nobody who is an active member of the
+// only whoever shares channels puts people, as when they accept it: no guest, and nobody who is an active member of the
 // other space as well: they take part there.
 func mayJoinShared(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, target dbgen.GetMemberRefRow) error {
 	if target.Kind == memberKindExternal {
@@ -441,7 +451,7 @@ func mayJoinShared(ctx context.Context, scope *tenant.Scope, conversationID uuid
 	if err != nil || link == nil || link.Origin {
 		return err
 	}
-	if !scope.Member.Can(authz.ShareChannels, scope.Settings()) || target.Role == string(authz.RoleGuest) {
+	if !scope.Member.Can(authz.ShareChannels) || target.Role == string(authz.RoleGuest) {
 		return apierror.Forbidden()
 	}
 	member, err := scope.Queries.GetMember(ctx, dbgen.GetMemberParams{SpaceID: scope.Space.ID, ID: target.ID})

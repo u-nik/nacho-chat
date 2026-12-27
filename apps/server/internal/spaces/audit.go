@@ -83,7 +83,7 @@ func (s *Service) ListAuditEvents(ctx context.Context, actor Actor, spaceID uuid
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		list = openapi.AuditEventList{Items: []openapi.AuditEvent{}}
-		if !scope.Member.Can(authz.ReadAuditLog, scope.Settings()) {
+		if !scope.Member.Can(authz.ReadAuditLog) {
 			return apierror.Forbidden()
 		}
 		rows, err := scope.Queries.ListAuditEvents(ctx, dbgen.ListAuditEventsParams{

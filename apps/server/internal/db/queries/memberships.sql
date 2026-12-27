@@ -135,13 +135,13 @@ where m.space_id = @space_id
   and m.id = any(@member_ids::uuid[]);
 
 -- name: ListInvitingMembers :many
--- The active members who may see the invitations of a Space and invite: owners and admins, and members where the
--- Space lets them (authz.Invite).
+-- The active members who may see the invitations of a Space and invite: those with one of the roles that may
+-- (authz.RolesWith).
 select id
 from memberships
 where space_id = @space_id
   and status = 'active'
-  and (role in ('owner', 'admin') or (role = 'member' and @members_may_invite::boolean))
+  and role = any (@roles::text[])
 order by id
 limit @max_rows;
 

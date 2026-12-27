@@ -567,7 +567,7 @@ func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Con
 	if scope.Via != nil && named.everyone {
 		return named, apierror.Forbidden()
 	}
-	allowed := scope.Via == nil && scope.Member.Can(authz.MentionChannel, scope.Settings())
+	allowed := scope.Via == nil && scope.Member.Can(authz.MentionAll)
 	if broadcast != nil {
 		allowed = *broadcast
 	}
@@ -1224,7 +1224,7 @@ func (s *Service) renotify(ctx context.Context, scope *tenant.Scope, message dbg
 	return nil
 }
 
-// DeleteMessage deletes a message: one's own, or anybody's for those who manage the space. The text is
+// DeleteMessage deletes a message: one's own, or anybody's for those who moderate messages. The text is
 // gone at once; the row stays without it, so that the sequence of the conversation keeps no gap.
 func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {

@@ -166,14 +166,14 @@ func (s *Service) CustomEmojiByName(ctx context.Context, actor Actor, spaceID uu
 }
 
 func mayAddEmoji(scope *tenant.Scope) error {
-	if !scope.Member.Can(authz.AddEmoji, scope.Settings()) {
+	if !scope.Member.Can(authz.AddEmoji) {
 		return apierror.Forbidden()
 	}
 	return nil
 }
 
-// CreateCustomEmoji adds an emoji with the uploaded picture, which the server writes anew as a PNG. Owners and admins
-// add emoji, members while the space lets them.
+// CreateCustomEmoji adds an emoji with the uploaded picture, which the server writes anew as a PNG.
+// Members add emoji while the space lets them.
 func (s *Service) CreateCustomEmoji(ctx context.Context, actor Actor, spaceID uuid.UUID, name string, upload []byte) (openapi.CustomEmoji, error) {
 	fields := &validate.Fields{}
 	name = checkEmojiName(fields, name)
@@ -228,7 +228,7 @@ func (s *Service) CreateCustomEmoji(ctx context.Context, actor Actor, spaceID uu
 }
 
 // RemoveCustomEmoji removes an emoji: its name is free again, and what used it keeps showing it. Whoever added it
-// removes it, and so do owners and admins.
+// removes it, and so does whoever manages the emoji.
 func (s *Service) RemoveCustomEmoji(ctx context.Context, actor Actor, spaceID, emojiID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		// What scope knows of who acts is as of the lock: rights are checked after it.
