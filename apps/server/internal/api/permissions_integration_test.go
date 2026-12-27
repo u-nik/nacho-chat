@@ -381,7 +381,7 @@ var dependents = []dependent{
 	{
 		op: "putConversationMember", what: "a guest", needs: []openapi.Permission{openapi.GuestsManage},
 		others: func(t *testing.T, s stage) aim {
-			gil := s.app.guest(t, s.w.owner, s.w.space, s.person(t, "g"+s.n), s.channel(t, s.w.owner, s.w.space, "first-"+s.n, nil).Id)
+			gil := s.guest(t, s.w.owner, s.w.space, s.person(t, "g"+s.n), s.channel(t, s.w.owner, s.w.space, "first-"+s.n, nil).Id)
 			return aim{method: http.MethodPut, path: conversationMemberPath(s.w.space, s.joined(t, false).Id, gil.Id)}
 		},
 		// Oneself into a public channel.
@@ -572,6 +572,7 @@ func changedChannel(s stage, channel openapi.Conversation, body object) aim {
 
 // Every operation that says conditional has its cases, so a new one is decided when it enters the description.
 func TestEveryConditionalOperationHasACase(t *testing.T) {
+	t.Parallel()
 	cases := map[string]bool{}
 	for _, tc := range dependents {
 		cases[tc.op] = true
