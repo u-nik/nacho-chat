@@ -11,7 +11,7 @@ interface CustomStatusEmojiProps {
   className?: string;
 }
 
-// The emoji of a status, 16 px next to a name. Whoever shows it says what it means.
+// The emoji of a status, 16 px next to a name, where it never moves (3.28). Whoever shows it says what it means.
 export function CustomStatusEmoji({ emoji, customEmoji, className }: CustomStatusEmojiProps) {
   return customEmoji === undefined ? (
     <span aria-hidden="true" className={cn("shrink-0", className)}>
@@ -19,6 +19,12 @@ export function CustomStatusEmoji({ emoji, customEmoji, className }: CustomStatu
     </span>
   ) : (
     // Its own tooltip would lie over that of the status.
-    <CustomEmojiImage emoji={customEmoji} size="reaction" decorative className={cn("pointer-events-none", className)} />
+    <CustomEmojiImage
+      emoji={customEmoji}
+      size="reaction"
+      decorative
+      moving={false}
+      className={cn("pointer-events-none", className)}
+    />
   );
 }

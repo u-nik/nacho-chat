@@ -17,6 +17,7 @@ func TestView(t *testing.T) {
 		left   bool
 		emoji  string
 		custom bool
+		moves  bool
 	}{
 		"none":                                   {},
 		"without an end":                         {row: Row{Emoji: "🌴", Text: "On vacation"}, emoji: "🌴"},
@@ -24,6 +25,7 @@ func TestView(t *testing.T) {
 		"at its end":                             {row: Row{Emoji: "🌴", Until: &now}},
 		"of somebody who is not active":          {row: Row{Emoji: "🌴"}, left: true},
 		"with an emoji of the space":             {row: Row{Emoji: DefaultEmoji, EmojiID: &id, EmojiName: &name, EmojiImage: &image}, emoji: "<:" + id.String() + ">", custom: true},
+		"with one that moves":                    {row: Row{Emoji: DefaultEmoji, EmojiID: &id, EmojiName: &name, EmojiImage: &image, EmojiAnimated: true}, emoji: "<:" + id.String() + ">", custom: true, moves: true},
 		"with one that the space has removed":    {row: Row{Emoji: DefaultEmoji, Text: "Celebrating"}, emoji: DefaultEmoji},
 		"with an emoji of the space, at its end": {row: Row{Emoji: DefaultEmoji, EmojiID: &id, EmojiName: &name, EmojiImage: &image, Until: &now}},
 	} {
@@ -46,6 +48,9 @@ func TestView(t *testing.T) {
 		}
 		if given.custom && (view.CustomEmoji.Id != id || view.CustomEmoji.Name != name || !strings.Contains(view.CustomEmoji.ImageUrl, image.String())) {
 			t.Errorf("%s: emoji of the space: %+v", test, *view.CustomEmoji)
+		}
+		if given.custom && (view.CustomEmoji.AnimationUrl != nil) != given.moves {
+			t.Errorf("%s: the address of its animation: %v", test, view.CustomEmoji.AnimationUrl)
 		}
 	}
 }

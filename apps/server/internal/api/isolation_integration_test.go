@@ -109,7 +109,7 @@ func (a *app) world(t *testing.T) world {
 	delivery := into[openapi.EventDelivery](t, a.call(t, ada, http.MethodPost, subscriptionPath(acme, bot.Id, subscription.Subscription.Id, "/deliveries"), nil), http.StatusCreated)
 	workflow := a.running(t, ada, acme, channel.Id, "Standup", object{"botId": bot.Id})
 	run := a.start(t, ada, acme, channel.Id, workflow.Id)
-	emoji := a.customEmoji(t, ada, acme, "party", picture)
+	emoji := a.customEmoji(t, ada, acme, "party", moving())
 	call := a.startCall(t, ada, acme, channel.Id)
 	link := a.addLink(t, ada, acme, channel.Id, object{"title": "Plan", "url": "https://plan.example.com"})
 	imported := a.archive(t, ada, acme, 1000).Import
@@ -360,7 +360,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars
 			union all select 'icon ' || space_id::text || id::text || md5(data) from space_icons
 			union all select 'emoji ' || (t.space_id, t.id, t.name, t.image_id, t.created_by, t.removed_at)::text || md5(t.data)
-				from custom_emoji t
+				|| coalesce(md5(t.animation), '') from custom_emoji t
 			union all select 'emoji use ' || t::text from custom_emoji_uses t
 			union all select 'member avatar ' || space_id::text || member_id::text || id::text || md5(data) from member_avatars
 			union all select 'bot ' || t::text from bots t

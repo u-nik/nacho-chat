@@ -18,7 +18,7 @@ Every release publishes the following, all with the version of the release (spec
 |---|---|
 | Chart | `oci://ghcr.io/u-nik/nacho-chat/nacho`; its package is also attached to the release on GitHub, with `SHA256SUMS` |
 | Image `server`, for `linux/amd64` and `linux/arm64` | `ghcr.io/u-nik/nacho-chat/server`; the chart uses the tag of its own version |
-| Desktop client for macOS, Windows and Linux, unsigned for the systems until #148 | Attached to the release on GitHub: `Nacho_<version>_universal.dmg`, `Nacho_<version>_x64-setup.exe` and `Nacho_<version>_x64_en-US.msi` (not for a pre-release), and for x64 and arm64 an AppImage, a `.deb` and an `.rpm`, each with a signature bundle `.sigstore.json`; `SHA256SUMS` names them all (`apps/desktop/README.md`) |
+| Desktop client for macOS, Windows and Linux, unsigned for the systems until #148 | Attached to the release on GitHub: `Nacho_<version>_universal.dmg`, `Nacho_<version>_x64-setup.exe` and `Nacho_<version>_x64_en-US.msi` (not for a pre-release), and for x64 and arm64 an AppImage, a `.deb` and an `.rpm`, each with a signature bundle `.sigstore.json`; `SHA256SUMS` names them all (`apps/desktop/README.md`). `latest.json` and `Nacho_<version>_universal.app.tar.gz` are what installed apps read to update themselves, nothing to install from |
 
 Everything is signed with cosign without a key of its own: the signature names the release workflow of the repository
 for the tag of the release as its identity, and Sigstore's public transparency log records it. Before installing:
@@ -39,6 +39,22 @@ for file in *.dmg *.exe *.msi *.AppImage *.deb *.rpm; do
     --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
 done
 ```
+
+The desktop client updates itself from the releases of the repository on GitHub, not from your installation
+(specification 3.16): it asks `github.com` for the latest published release, a minute after its start and every six
+hours, and downloads the package from where GitHub sends it, under `githubusercontent.com`. Whoever turns on "Receive
+pre-release versions" in the menu of the app has it ask there for the pre-release on offer as well, and gets a version
+before its release. Nothing about the person or your installation goes along. Which version of the app somebody runs does not matter to the installation: the app shows
+the web client your installation serves.
+
+- An app installed from the `.dmg`, the `-setup.exe` or as an AppImage downloads a new version, checks its signature
+  and installs it once the person agrees to a restart. Nothing turns this off.
+- An app installed from the `.msi`, a `.deb` or an `.rpm` installs nothing by itself: it says that a new version exists
+  and opens the page of the release. Whoever distributes the app to managed computers takes these packages and decides
+  about the version. These apps name releases only and have no entry for pre-release versions.
+- Where computers reach neither host, the app finds no update and says so only when asked. It does not read the
+  system's proxy settings: behind a proxy it reaches neither.
+- An app of a release from before the updates has no "Check for updates …" in its menu and is replaced by hand, once.
 
 The chart installs from the registry directly, with Helm or as the source of an ArgoCD application (repository
 `ghcr.io/u-nik/nacho-chat`, chart `nacho`). Its defaults are a minimal setup for a single node; a production
@@ -1546,6 +1562,12 @@ removed, such a message shows the emoji as text, and the cleanup does not keep t
 finish (`kubectl rollout status deployment/<name>`) before anybody adds emoji. A `worker` of the release before that
 takes the new daily job `emoji_cleanup` fails it as unknown and logs that; the queue tries it again until a new `worker`
 takes it, and nothing waits for it (specification, section 9).
+
+The release that brings animated emoji (its release notes say "animated emoji of a Space"; specification 3.28) needs the
+same precaution. An `api` pod of the release before keeps only the first frame of an animated GIF: that emoji stands
+still for good and has to be removed and added again. Let the rollout of `api` finish before anybody adds one. An
+animated emoji that was added through a new pod stands still where a pod of the release before answers, at the latest
+until the page is loaded again after the rollout (specification, section 9).
 
 The release that backs up the files every hour (its release notes say "back up files every hour"; specification 7.4,
 v0.98) raises `NachoBackupOverdue` once, if it is rolled out more than about two hours after the last nightly sync: the

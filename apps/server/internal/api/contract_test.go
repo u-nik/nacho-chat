@@ -315,6 +315,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"customEmojiBytes":               pictures.EmojiBytes,
 		"customEmojiSourceSide":          pictures.EmojiSourceSide,
 		"customEmojiSide":                pictures.EmojiSide,
+		"customEmojiFrames":              pictures.EmojiAnimationFrames,
+		"customEmojiAnimationBytes":      pictures.EmojiAnimationBytes,
 		"groupsPerSpace":                 spaces.MaxGroupsPerSpace,
 		"membersPerGroup":                spaces.MaxMembersPerGroup,
 		"groupHandleLength":              spaces.MaxGroupHandleLength,

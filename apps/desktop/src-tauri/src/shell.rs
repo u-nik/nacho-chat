@@ -29,6 +29,7 @@ use crate::menu;
 use crate::policy::{Decision, NewWindow, Policy};
 use crate::settings::{Installation, Settings};
 use crate::signin::{self, Exchange, PendingSignIn};
+use crate::update;
 
 pub const START: &str = "start";
 const MAIN_PREFIX: &str = "main-";
@@ -52,6 +53,8 @@ pub struct Shell {
     /// An installation a `nacho://` link led to that the app does not know yet: the first-run screen offers it.
     offered: Option<Url>,
     windows: u32,
+    /// What became of an update the run before started to install (src/update.rs).
+    restarted: Option<update::Restarted>,
 }
 
 #[derive(Clone)]
@@ -126,6 +129,18 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         settings.remember(Installation::new(&preset, None));
     }
     let current = settings.current().and_then(Installation::origin);
+    // The run before started to install an update (src/update.rs, restart), and its note goes with this start. The
+    // person asked for the restart in front of the window, so this start shows it, whether the app is the new version
+    // or the installation failed, also where the system started the app hidden before (`--autostart`, which the
+    // restart repeats).
+    let into = settings.restarts_into.take();
+    if into.is_some()
+        && let Err(error) = settings.save(&settings_path)
+    {
+        eprintln!("nacho: settings not saved: {error}");
+    }
+    let restarted = update::restarted(&app.package_info().version, into.as_deref());
+    let shown = restarted.is_some();
     app.manage(Mutex::new(Shell {
         settings,
         settings_path,
@@ -134,8 +149,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         deferred: None,
         offered: None,
         windows: 0,
+        restarted,
     }));
-    let hidden = std::env::args().any(|arg| arg == AUTOSTART_ARG);
+    let hidden = !shown && std::env::args().any(|arg| arg == AUTOSTART_ARG);
     match current {
         Some(origin) => open_main(app, &origin, None, !hidden),
         None => open_start(app),
@@ -738,13 +754,7 @@ pub fn notify(app: &AppHandle, notice: Notice) -> bool {
     if !ids.iter().all(|id| is_id(id)) {
         return false;
     }
-    let Some(window) = main_window(app) else {
-        return false;
-    };
-    let watching = window.is_visible().unwrap_or(false)
-        && window.is_focused().unwrap_or(false)
-        && !window.is_minimized().unwrap_or(false);
-    if watching {
+    if main_window(app).is_none() || watching(app) {
         return false;
     }
     let Some(origin) = lock(app).main.as_ref().map(|main| main.origin.to_string()) else {
@@ -762,11 +772,48 @@ pub fn notify(app: &AppHandle, notice: Notice) -> bool {
         .is_ok()
 }
 
-/// A click on a notification opens its message in the main window.
+/// Whether the person sits in front of the main window.
+pub fn watching(app: &AppHandle) -> bool {
+    main_window(app).is_some_and(|window| {
+        window.is_visible().unwrap_or(false)
+            && window.is_focused().unwrap_or(false)
+            && !window.is_minimized().unwrap_or(false)
+    })
+}
+
+/// The window of the app that is on the screen, the main window or the first-run screen: the one with the focus, or
+/// else the first that is shown. A dialog of the app goes over it (src/update.rs).
+pub fn shown_window(app: &AppHandle) -> Option<WebviewWindow> {
+    let shown: Vec<WebviewWindow> = [main_window(app), app.get_webview_window(START)]
+        .into_iter()
+        .flatten()
+        .filter(|window| window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false))
+        .collect();
+    let focused = shown.iter().position(|window| window.is_focused().unwrap_or(false)).unwrap_or(0);
+    shown.into_iter().nth(focused)
+}
+
+/// Whether the person sits in front of the app: the main window or the first-run screen has the focus.
+pub fn attended(app: &AppHandle) -> bool {
+    shown_window(app).is_some_and(|window| window.is_focused().unwrap_or(false))
+}
+
+/// What became of an update the run before started to install (setup).
+pub fn restarted(app: &AppHandle) -> Option<update::Restarted> {
+    lock(app).restarted.clone()
+}
+
+/// A click on a notification opens its message in the main window. The one about an update that is ready only brings
+/// the window, and with it the question: a banner is clicked by accident, and a restart ends a call.
 pub fn notification_clicked(app: &AppHandle, extra: &std::collections::HashMap<String, serde_json::Value>) {
     let text = |key: &str| extra.get(key).and_then(serde_json::Value::as_str).map(str::to_owned);
     let origin = text("origin").and_then(|origin| Url::parse(&origin).ok());
     show_main(app);
+    if extra.contains_key(update::NOTIFICATION) {
+        // The window may have been in front already, and then no event says so.
+        update::in_front(app);
+        return;
+    }
     let current = lock(app).main.as_ref().map(|main| main.origin.clone());
     if origin.is_none() || origin != current {
         return;
@@ -813,6 +860,38 @@ pub fn zoom(app: &AppHandle, direction: i8) {
             let _ = window.set_zoom(zoom);
         }
     }
+}
+
+/// The version the app last named as available without installing it itself (src/update.rs).
+pub fn told_of_update(app: &AppHandle) -> Option<String> {
+    lock(app).settings.told_of_update.clone()
+}
+
+pub fn note_told_of_update(app: &AppHandle, version: &str) {
+    let mut shell = lock(app);
+    if shell.settings.told_of_update.as_deref() != Some(version) {
+        shell.settings.told_of_update = Some(version.to_owned());
+        shell.save();
+    }
+}
+
+/// Whether the person receives pre-release versions (src/update.rs).
+pub fn receives_prereleases(app: &AppHandle) -> bool {
+    lock(app).settings.prereleases
+}
+
+pub fn note_receives_prereleases(app: &AppHandle, on: bool) {
+    let mut shell = lock(app);
+    shell.settings.prereleases = on;
+    shell.save();
+}
+
+/// Notes the version an update is about to install, for the start that follows (setup); None takes the note back
+/// after an installation that failed while the app stayed whole.
+pub fn restarts_into(app: &AppHandle, version: Option<&str>) {
+    let mut shell = lock(app);
+    shell.settings.restarts_into = version.map(str::to_owned);
+    shell.save();
 }
 
 /// What the first-run screen shows (src/start.js).
@@ -976,6 +1055,7 @@ mod tests {
             deferred: None,
             offered: None,
             windows: 0,
+            restarted: None,
         }
     }
 

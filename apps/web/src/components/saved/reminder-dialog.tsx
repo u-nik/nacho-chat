@@ -42,7 +42,7 @@ function ReminderDialogForm({ spaceId, messageId }: { spaceId: string; messageId
       onChange={change}
       latest={latestSchedule}
       field={field}
-      errorTexts={{ limit_reached: messages.saved.limit(LIMITS.savedMessagesPerMember) }}
+      errorTexts={{ limit_reached: messages.saved.limit({ max: LIMITS.savedMessagesPerMember }) }}
       busy={busy}
       submitLabel={messages.saved.dialog.submit}
       busyLabel={messages.common.saving}

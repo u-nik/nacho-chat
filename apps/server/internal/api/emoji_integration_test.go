@@ -7,6 +7,8 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"image/gif"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -46,6 +48,26 @@ func (a *app) emojiNames(t *testing.T, who *person, space openapi.Space) []strin
 		names = append(names, emoji.Name)
 	}
 	return names
+}
+
+// moving is an animated GIF within the limits of an emoji: red, then green, 16 by 8 pixels.
+func moving() []byte {
+	return imagingtest.Animation(16, 8,
+		imagingtest.Frame{Width: 16, Height: 8, Delay: 10, Colour: 1}, imagingtest.Frame{Width: 16, Height: 8, Delay: 20, Colour: 2})
+}
+
+// moves fetches the animation of an emoji and returns its answer and its frames.
+func (a *app) moves(t *testing.T, who *person, address string) (answer, *gif.GIF) {
+	t.Helper()
+	got := a.call(t, who, http.MethodGet, address, nil)
+	if got.status != http.StatusOK {
+		t.Fatalf("%s: status %d, body %q", address, got.status, got.body)
+	}
+	animation, err := gif.DecodeAll(strings.NewReader(string(got.body)))
+	if err != nil {
+		t.Fatalf("%s: %v", address, err)
+	}
+	return got, animation
 }
 
 func emojiToken(id uuid.UUID) string {
@@ -248,18 +270,24 @@ func TestASpaceHasAtMost500Emoji(t *testing.T) {
 	}
 }
 
-// The picture is a still image of at most 256 KiB and 1024 pixels a side, in a format a browser shows; anything else
-// is refused at the field image, and nothing is stored.
+// The picture has at most 256 KiB and 1024 pixels a side, an animated GIF at most 100 frames of 128 pixels a side, in a
+// format a browser shows; anything else is refused at the field image, and nothing is stored.
 func TestAPictureThatIsTooLargeOrNoImageIsRefused(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
+	dots := func(count, side int) []byte {
+		return imagingtest.Animation(side, side, slices.Repeat([]imagingtest.Frame{{Width: 1, Height: 1, Delay: 10, Colour: 1}}, count)...)
+	}
 	cases := []struct {
 		name    string
 		picture []byte
 		want    string
 	}{
+		{"an animation of more than 100 frames", dots(101, 8), "image: invalid"},
+		{"an animation of more than 128 pixels a side", dots(2, 129), "image: invalid"},
+		{"an animation that is cut off in its second frame", moving()[:len(moving())-10], "image: invalid"},
 		{"more than 256 KiB", asPNG(t, noise(300, 300)), "image: too_long"},
 		{"no image", []byte("just some text"), "image: invalid"},
 		{"more than 1024 pixels a side", asPNG(t, plain(1025, 10, color.NRGBA{A: 255})), "image: invalid"},
@@ -451,8 +479,114 @@ func TestEverybodyInTheSpaceHearsThatTheEmojiChanged(t *testing.T) {
 	l.quiet(t, append(tabs, outsider)...)
 }
 
-// The export of a space carries its emoji with their pictures, also a removed one that is still kept, which the messages
-// of the file may show (docs/specification.md 3.15, 3.28).
+// A GIF of several frames keeps moving: the emoji, and the message, the reaction and the list that show it, name its
+// animation beside the still picture. Everybody who sees the emoji fetches both, a guest and a script with a token
+// included, and nobody else does; an emoji that stands still has none (docs/specification.md 3.28).
+func TestAnAnimatedEmojiIsKeptWithItsStillPictureAndNamedWhereverItIsShown(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, gil, eve := a.person(t, "ada"), a.person(t, "gil"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	globex := a.space(t, eve, "globex")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	a.guest(t, ada, acme, gil, lobby.Id)
+	// What stands behind the frames goes, as everything does that is no part of the picture.
+	party := a.customEmoji(t, ada, acme, "party", append(moving(), "a secret"...))
+	still := a.customEmoji(t, ada, acme, "still", asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255})))
+	single := a.customEmoji(t, ada, acme, "single", imagingtest.Animation(16, 8, imagingtest.Frame{Width: 16, Height: 8, Colour: 1}))
+
+	if still.AnimationUrl != nil || single.AnimationUrl != nil {
+		t.Errorf("emoji of one picture move: %v, %v", still.AnimationUrl, single.AnimationUrl)
+	}
+	if party.AnimationUrl == nil || !strings.HasPrefix(*party.AnimationUrl, spacePath(acme, "/emoji/", party.Id.String(), "/animation?v=")) {
+		t.Fatalf("the animated emoji is %+v", party)
+	}
+	for who, asks := range map[string]*person{"the owner": ada, "a guest": gil} {
+		got, animation := a.moves(t, asks, *party.AnimationUrl)
+		if kind := got.header.Get("Content-Type"); kind != "image/gif" {
+			t.Errorf("%s gets the animation as %s", who, kind)
+		}
+		if keep := got.header.Get("Cache-Control"); keep != "private, max-age=31536000, immutable" {
+			t.Errorf("asked for by its version, %s gets the animation with Cache-Control %q", who, keep)
+		}
+		if len(animation.Image) != 2 || !slices.Equal(animation.Delay, []int{10, 20}) || animation.LoopCount != 0 || bytes.Contains(got.body, []byte("secret")) {
+			t.Errorf("%s gets %d frames with the delays %v, repeated %d times", who, len(animation.Image), animation.Delay, animation.LoopCount)
+		}
+		picture, size := a.shown(t, asks, party.ImageUrl)
+		if picture.header.Get("Content-Type") != "image/png" || size != image.Pt(16, 8) {
+			t.Errorf("%s gets the still picture as %s of %v", who, picture.header.Get("Content-Type"), size)
+		}
+	}
+	unversioned, _, _ := strings.Cut(*party.AnimationUrl, "?")
+	if got, _ := a.moves(t, ada, unversioned); got.header.Get("Cache-Control") != "private, no-cache" {
+		t.Errorf("asked for without its version, the animation comes with Cache-Control %q", got.header.Get("Cache-Control"))
+	}
+
+	for name, asks := range map[string]struct {
+		who  *person
+		path string
+	}{
+		"an emoji that stands still":           {ada, spacePath(acme, "/emoji/", still.Id.String(), "/animation")},
+		"an emoji nobody added":                {ada, spacePath(acme, "/emoji/", uuid.NewString(), "/animation")},
+		"a member of another space":            {eve, *party.AnimationUrl},
+		"a member of another space, in theirs": {eve, spacePath(globex, "/emoji/", party.Id.String(), "/animation")},
+	} {
+		if got := a.call(t, asks.who, http.MethodGet, asks.path, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+
+	// A script reads the address of the animation and fetches it with its token.
+	bot := a.bot(t, ada, acme, "Deploy")
+	secret := a.token(t, ada, acme, bot.Id, "spaces:read").Secret
+	list := into[openapi.CustomEmojiList](t, a.asBot(t, secret, http.MethodGet, spacePath(acme, "/emoji"), nil), http.StatusOK)
+	listed := map[string]bool{}
+	for _, emoji := range list.Items {
+		listed[emoji.Name] = emoji.AnimationUrl != nil && *emoji.AnimationUrl == *party.AnimationUrl
+	}
+	if want := map[string]bool{"party": true, "still": false, "single": false}; !maps.Equal(listed, want) {
+		t.Errorf("the bot lists whether each emoji moves as %v, want %v", listed, want)
+	}
+	if got := a.asBot(t, secret, http.MethodGet, *party.AnimationUrl, nil); got.status != http.StatusOK || got.header.Get("Content-Type") != "image/gif" {
+		t.Errorf("the bot fetches the animation: status %d, body %q", got.status, got.body)
+	}
+	if got := into[openapi.CustomEmoji](t, a.call(t, gil, http.MethodGet, spacePath(acme, "/emoji/", party.Id.String()), nil), http.StatusOK); got.AnimationUrl == nil || *got.AnimationUrl != *party.AnimationUrl {
+		t.Errorf("the emoji alone is %+v", got)
+	}
+
+	// A message names it for its text as for a reaction, also after the emoji was removed.
+	said := a.say(t, ada, acme, lobby.Id, "look "+emojiToken(party.Id)+" and "+emojiToken(still.Id))
+	reacted := a.say(t, ada, acme, lobby.Id, "no emoji here")
+	if got := a.reactWith(t, gil, acme, lobby.Id, reacted.Id, emojiToken(party.Id)); got.status != http.StatusOK {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+	movingIn := func(message openapi.Message) map[string]bool {
+		found := map[string]bool{}
+		for _, emoji := range *message.CustomEmoji {
+			found[emoji.Name] = emoji.AnimationUrl != nil && *emoji.AnimationUrl == *party.AnimationUrl
+		}
+		return found
+	}
+	check := func(when string) {
+		t.Helper()
+		if got, want := movingIn(a.message(t, gil, acme, lobby.Id, said.Id)), map[string]bool{"party": true, "still": false}; !maps.Equal(got, want) {
+			t.Errorf("%s, the text shows %v, want %v", when, got, want)
+		}
+		if got, want := movingIn(a.message(t, gil, acme, lobby.Id, reacted.Id)), map[string]bool{"party": true}; !maps.Equal(got, want) {
+			t.Errorf("%s, the reaction shows %v, want %v", when, got, want)
+		}
+	}
+	check("with the emoji there")
+	a.removeEmoji(t, ada, acme, party.Id)
+	a.cleanUpEmoji(t)
+	check("after its removal")
+	if _, animation := a.moves(t, gil, *party.AnimationUrl); len(animation.Image) != 2 {
+		t.Errorf("the animation of a removed emoji has %d frames", len(animation.Image))
+	}
+}
+
+// The export of a space carries its emoji with their pictures and animations, also a removed one that is still kept,
+// which the messages of the file may show (docs/specification.md 3.15, 3.28).
 func TestTheExportOfASpaceCarriesItsEmoji(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
@@ -461,7 +595,7 @@ func TestTheExportOfASpaceCarriesItsEmoji(t *testing.T) {
 	general := a.mainChannel(t, ada, acme)
 	picture := asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255}))
 	parrot := a.customEmoji(t, ada, acme, "parrot", picture)
-	taco := a.customEmoji(t, ada, acme, "taco", picture)
+	taco := a.customEmoji(t, ada, acme, "taco", moving())
 	a.say(t, ada, acme, general.Id, "lunch "+emojiToken(taco.Id))
 	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/emoji/", taco.Id.String()), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove: status %d, body %q", got.status, got.body)
@@ -476,12 +610,15 @@ func TestTheExportOfASpaceCarriesItsEmoji(t *testing.T) {
 		}
 		switch emoji.Id {
 		case parrot.Id:
-			if emoji.Name != "parrot" || emoji.RemovedAt != nil {
+			if emoji.Name != "parrot" || emoji.RemovedAt != nil || emoji.Animation != nil {
 				t.Errorf("parrot is exported as %+v", emoji)
 			}
 		case taco.Id:
 			if emoji.Name != "taco" || emoji.RemovedAt == nil {
 				t.Errorf("the removed taco is exported as %+v", emoji)
+			}
+			if emoji.Animation == nil || emoji.Animation.MediaType != openapi.Imagegif || !bytes.HasPrefix(emoji.Animation.Data, []byte("GIF89a")) {
+				t.Errorf("the animation of taco is exported as %+v", emoji.Animation)
 			}
 		default:
 			t.Errorf("the export carries an emoji nobody added: %+v", emoji)

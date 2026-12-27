@@ -51,3 +51,28 @@ Gut zu wissen:
 - „Bei der Anmeldung starten“ im Menü der App lässt sie mit deinem Computer starten, ohne ihr Fenster zu zeigen.
 - Links, die mit `nacho://` beginnen, öffnen sich in der App.
 - [Anrufe](../messages/calls.md) gibt es in der Desktop-App nicht. Tritt ihnen im Browser bei.
+
+### Updates
+
+Die Desktop-App sucht selbst nach einer neuen Version, kurz nach dem Start und einige Male am Tag. „Nach Updates suchen …“ im Menü der App und im Menü ihres Icons in der Menüleiste oder im Infobereich sucht sofort.
+
+- Unter macOS, unter Windows nach der Installation mit dem Setup-Programm und als AppImage unter Linux lädt die App die neue Version im Hintergrund und fragt dann „Nacho jetzt neu starten, um zu aktualisieren?“. „Jetzt neu starten“ installiert sie, und du bleibst angemeldet. Mit „Später“ arbeitest du weiter: Der Eintrag im Menü heißt dann „Neu starten und auf … aktualisieren“, und die App fragt nach ihrem nächsten Start wieder.
+- Solange das Fenster der App geschlossen ist oder hinter anderen Fenstern liegt, sagt dir eine Benachrichtigung, dass die neue Version bereit ist. Die App fragt, sobald du zum Fenster zurückkommst, und startet nie von selbst neu.
+- Aus einem `.msi`-, `.deb`- oder `.rpm`-Paket installiert, aktualisiert sich die App nicht selbst. Sie sagt dir, dass eine neue Version verfügbar ist, und öffnet die Seite mit den Paketen. Auf einem Computer, den deine Organisation verwaltet, installieren die Administratoren die neue Version.
+
+Die App fragt GitHub nach neuen Versionen, nicht deine Installation, und schickt nichts über dich mit.
+
+Fehlt „Nach Updates suchen …“ im Menü, stammt deine App aus der Zeit, bevor sie sich selbst aktualisieren konnte. Installiere einmal das aktuelle Paket darüber.
+
+#### Vorabversionen
+
+Mit „Vorabversionen erhalten“ im Menü der App bekommst du neue Versionen vor allen anderen. Sie können Fehler enthalten und helfen, diese vor dem Release zu finden.
+
+1. Wähle „Vorabversionen erhalten“, unter macOS im Menü „Nacho“, unter Windows und Linux in „Datei“.
+2. Bestätige mit „Einschalten“. Die App sucht sofort nach einer neuen Version.
+
+Von da an nimmt die App die neueste Version, die ihr angeboten wird, ob Vorabversion oder Release, und fragt wie immer, bevor sie neu startet. Eine Vorabversion erkennst du an einem Zusatz wie „-rc“ in ihrer Version.
+
+- Zu einer älteren Version führt kein Weg zurück. Schaltest du den Eintrag aus, wird eine Vorabversion verworfen, die noch nicht installiert ist. Läuft deine App schon mit einer, bleibt sie dabei, bis ein Release mit einer höheren Version erscheint.
+- Die App meldet Fehler nicht von selbst. Geht etwas schief, schreib es in die [Issues auf GitHub](https://github.com/u-nik/nacho-chat/issues).
+- Eine App aus einem `.msi`-, `.deb`- oder `.rpm`-Paket bekommt nur Releases und hat den Eintrag nicht.

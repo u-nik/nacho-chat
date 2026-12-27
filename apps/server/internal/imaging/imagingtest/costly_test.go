@@ -34,6 +34,14 @@ func TestTheCostlyImagesDecode(t *testing.T) {
 			t.Errorf("%s: %v, want %dx%d", c.name, size, c.width, c.height)
 		}
 	}
+	animation, err := gif.DecodeAll(bytes.NewReader(Animation(30, 20,
+		Frame{Width: 30, Height: 20, Colour: 1, Delay: 5}, Frame{Left: 3, Top: 4, Width: 7, Height: 8, Colour: 7, Transparent: 7, Disposal: 2})))
+	if err != nil {
+		t.Fatalf("an animation: %v", err)
+	}
+	if len(animation.Image) != 2 || animation.Image[1].Bounds() != image.Rect(3, 4, 10, 12) || animation.Delay[0] != 5 || animation.Disposal[1] != 2 {
+		t.Errorf("an animation of two frames comes back with %d, the last at %v", len(animation.Image), animation.Image[len(animation.Image)-1].Bounds())
+	}
 	if size := len(EmptyBlocks(300, 200, 10_000)); size < 9_800 || size > 10_100 {
 		t.Errorf("the PNG with empty blocks has %d bytes, want about 10000", size)
 	}

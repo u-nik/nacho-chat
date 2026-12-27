@@ -70,9 +70,9 @@ func (q *Queries) CountCustomEmoji(ctx context.Context, spaceID uuid.UUID) (int3
 }
 
 const createCustomEmoji = `-- name: CreateCustomEmoji :one
-insert into custom_emoji (space_id, id, name, image_id, media_type, data, created_by)
-values ($1, $2, $3, $4, $5, $6, $7)
-returning id, name, image_id, created_by, created_at
+insert into custom_emoji (space_id, id, name, image_id, media_type, data, animation, created_by)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
+returning id, name, image_id, (animation is not null)::boolean as animated, created_by, created_at
 `
 
 type CreateCustomEmojiParams struct {
@@ -82,6 +82,7 @@ type CreateCustomEmojiParams struct {
 	ImageID   uuid.UUID
 	MediaType string
 	Data      []byte
+	Animation []byte
 	CreatedBy uuid.UUID
 }
 
@@ -89,10 +90,12 @@ type CreateCustomEmojiRow struct {
 	ID        uuid.UUID
 	Name      string
 	ImageID   uuid.UUID
+	Animated  bool
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
 }
 
+// animation is null for an emoji that stands still.
 func (q *Queries) CreateCustomEmoji(ctx context.Context, arg CreateCustomEmojiParams) (CreateCustomEmojiRow, error) {
 	row := q.db.QueryRow(ctx, createCustomEmoji,
 		arg.SpaceID,
@@ -101,6 +104,7 @@ func (q *Queries) CreateCustomEmoji(ctx context.Context, arg CreateCustomEmojiPa
 		arg.ImageID,
 		arg.MediaType,
 		arg.Data,
+		arg.Animation,
 		arg.CreatedBy,
 	)
 	var i CreateCustomEmojiRow
@@ -108,6 +112,7 @@ func (q *Queries) CreateCustomEmoji(ctx context.Context, arg CreateCustomEmojiPa
 		&i.ID,
 		&i.Name,
 		&i.ImageID,
+		&i.Animated,
 		&i.CreatedBy,
 		&i.CreatedAt,
 	)
@@ -115,7 +120,7 @@ func (q *Queries) CreateCustomEmoji(ctx context.Context, arg CreateCustomEmojiPa
 }
 
 const getCustomEmoji = `-- name: GetCustomEmoji :one
-select id, name, image_id, created_by, created_at
+select id, name, image_id, (animation is not null)::boolean as animated, created_by, created_at
 from custom_emoji
 where space_id = $1
   and id = $2
@@ -131,6 +136,7 @@ type GetCustomEmojiRow struct {
 	ID        uuid.UUID
 	Name      string
 	ImageID   uuid.UUID
+	Animated  bool
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
 }
@@ -143,9 +149,36 @@ func (q *Queries) GetCustomEmoji(ctx context.Context, arg GetCustomEmojiParams) 
 		&i.ID,
 		&i.Name,
 		&i.ImageID,
+		&i.Animated,
 		&i.CreatedBy,
 		&i.CreatedAt,
 	)
+	return i, err
+}
+
+const getCustomEmojiAnimation = `-- name: GetCustomEmojiAnimation :one
+select image_id, animation
+from custom_emoji
+where space_id = $1
+  and id = $2
+  and animation is not null
+`
+
+type GetCustomEmojiAnimationParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+type GetCustomEmojiAnimationRow struct {
+	ImageID   uuid.UUID
+	Animation []byte
+}
+
+// The animation of an emoji, also of a removed one, like its picture; none for an emoji that stands still.
+func (q *Queries) GetCustomEmojiAnimation(ctx context.Context, arg GetCustomEmojiAnimationParams) (GetCustomEmojiAnimationRow, error) {
+	row := q.db.QueryRow(ctx, getCustomEmojiAnimation, arg.SpaceID, arg.ID)
+	var i GetCustomEmojiAnimationRow
+	err := row.Scan(&i.ImageID, &i.Animation)
 	return i, err
 }
 
@@ -256,7 +289,7 @@ func (q *Queries) ListAuditCustomEmoji(ctx context.Context, arg ListAuditCustomE
 }
 
 const listCustomEmoji = `-- name: ListCustomEmoji :many
-select id, name, image_id, created_by, created_at
+select id, name, image_id, (animation is not null)::boolean as animated, created_by, created_at
 from custom_emoji
 where space_id = $1
   and removed_at is null
@@ -275,6 +308,7 @@ type ListCustomEmojiRow struct {
 	ID        uuid.UUID
 	Name      string
 	ImageID   uuid.UUID
+	Animated  bool
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
 }
@@ -294,6 +328,7 @@ func (q *Queries) ListCustomEmoji(ctx context.Context, arg ListCustomEmojiParams
 			&i.ID,
 			&i.Name,
 			&i.ImageID,
+			&i.Animated,
 			&i.CreatedBy,
 			&i.CreatedAt,
 		); err != nil {
@@ -308,7 +343,7 @@ func (q *Queries) ListCustomEmoji(ctx context.Context, arg ListCustomEmojiParams
 }
 
 const listCustomEmojiForExport = `-- name: ListCustomEmojiForExport :many
-select id, name, media_type, data, created_by, created_at, removed_at
+select id, name, media_type, data, animation, created_by, created_at, removed_at
 from custom_emoji
 where space_id = $1
   and id > $2
@@ -327,6 +362,7 @@ type ListCustomEmojiForExportRow struct {
 	Name      string
 	MediaType string
 	Data      []byte
+	Animation []byte
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
 	RemovedAt *time.Time
@@ -348,6 +384,7 @@ func (q *Queries) ListCustomEmojiForExport(ctx context.Context, arg ListCustomEm
 			&i.Name,
 			&i.MediaType,
 			&i.Data,
+			&i.Animation,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.RemovedAt,
@@ -366,6 +403,7 @@ const listCustomEmojiRefs = `-- name: ListCustomEmojiRefs :many
 select e.id,
        e.name,
        e.image_id,
+       (e.animation is not null)::boolean as animated,
        (e.removed_at is not null)::boolean as removed,
        coalesce(array_agg(u.message_id) filter (where u.message_id is not null), '{}')::uuid[] as used_by
 from custom_emoji e
@@ -383,11 +421,12 @@ type ListCustomEmojiRefsParams struct {
 }
 
 type ListCustomEmojiRefsRow struct {
-	ID      uuid.UUID
-	Name    string
-	ImageID uuid.UUID
-	Removed bool
-	UsedBy  []uuid.UUID
+	ID       uuid.UUID
+	Name     string
+	ImageID  uuid.UUID
+	Animated bool
+	Removed  bool
+	UsedBy   []uuid.UUID
 }
 
 // The emoji behind tokens of some messages, also removed ones, and of these messages the ones that used each while it
@@ -405,6 +444,7 @@ func (q *Queries) ListCustomEmojiRefs(ctx context.Context, arg ListCustomEmojiRe
 			&i.ID,
 			&i.Name,
 			&i.ImageID,
+			&i.Animated,
 			&i.Removed,
 			&i.UsedBy,
 		); err != nil {

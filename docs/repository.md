@@ -61,6 +61,10 @@ run from outside.
   request, so CI runs there and the required checks arrive. After the merge it creates the tag with the app's token:
   without the app in the bypass list, the merge would release nothing.
 - **A pre-release** is tagged by hand (README, "Release"), which is why the administrator may create tags too.
+- **The release with the tag `desktop-prerelease`** says which pre-release the desktop apps get that receive them
+  (README, "Release"). Its one file changes with every pre-release on offer, which GitHub refuses in an immutable
+  release: release immutability (Settings → General) stays off. No ruleset covers its tag, and none has to: the apps
+  read the file, not the tag's commit, and take only packages signed with the key of the updates.
 - **The agents** open and merge pull requests with the same account, which cannot approve its own: hence 0 approvals.
   The merge workflow squash-merges only a pull request that GitHub reports as `CLEAN`. If the checks were strict, every
   merge would put the other open pull requests behind `main` (`BEHIND`), and it would stop at each of them. Required

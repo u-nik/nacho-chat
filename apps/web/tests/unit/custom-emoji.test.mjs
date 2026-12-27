@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ANIMATED_EMOJI_SETTING,
   customEmojiIdOf,
   customEmojiIn,
   customEmojiToken,
@@ -10,6 +11,7 @@ import {
   encodeCustomEmoji,
   matchingCustomEmoji,
   needsSpaceBefore,
+  playsAnimatedEmoji,
   reactionLabel,
   splitEmojiTokens,
   usedCustomEmoji,
@@ -169,4 +171,12 @@ test("behind a long line without spaces, the check for an address still reads th
   const long = `${"x".repeat(9000)}\nDanke :taco:`;
   assert.equal(encodeCustomEmoji(long, EMOJI), `${"x".repeat(9000)}\nDanke <:${TACO}>`);
   assert.equal(encodeCustomEmoji(`${"x".repeat(9000)}/:taco:`, EMOJI), `${"x".repeat(9000)}/:taco:`);
+});
+
+test("animated emoji move unless the account keeps false", () => {
+  assert.equal(ANIMATED_EMOJI_SETTING, "animated-emoji");
+  assert.equal(playsAnimatedEmoji(false), false);
+  for (const value of [undefined, null, true, "false", 0, { plays: false }]) {
+    assert.equal(playsAnimatedEmoji(value), true);
+  }
 });

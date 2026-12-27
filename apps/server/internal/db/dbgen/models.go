@@ -350,6 +350,7 @@ type CustomEmoji struct {
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
 	RemovedAt *time.Time
+	Animation []byte
 }
 
 type CustomEmojiUse struct {
