@@ -6,6 +6,7 @@ import {
   countMessage,
   creationLine,
   directPeer,
+  expired,
   hasUnread,
   inactiveParticipants,
   isChannel,
@@ -35,6 +36,7 @@ import {
   withAllRead,
   withBot,
   withConversation,
+  withExpiry,
   withMessageSeq,
   withNotificationLevel,
   withoutConversation,
@@ -302,6 +304,16 @@ test("a refused marking comes back, except where something else has changed the 
     ["c1", "c2", "c4"],
   );
   assert.deepEqual(counted(back, "c4"), [9, 0, 0]);
+});
+
+test("a refused marking does not bring back what retention has removed since", () => {
+  const before = list(unreadIn("c1"), unreadIn("c2"));
+  const read = withAllRead(before, null);
+  // Meanwhile the messages of c1 up to 7 go, and all of c2.
+  const now = { ...read, items: [expired(read.items[0], 7), expired(read.items[1], 9)] };
+  const back = withReadTakenBack(now, before, read);
+  assert.deepEqual(counted(back, "c1"), [7, 2, 2]);
+  assert.deepEqual(counted(back, "c2"), [9, 0, 0]);
 });
 
 test("the threads of a Space are set without its other counters", () => {
@@ -686,4 +698,21 @@ test("without a creator one sees, the start of a channel names only the day; a d
   assert.equal(creationLine(main, { name: "", status: "active", kind: "person" }, words, "de", now), dayOnly);
   assert.equal(creationLine(direct("d-1", [ADA, BEN], { createdAt }), BEN, words, "de", now), null);
   assert.equal(creationLine(direct("d-2", [ADA, BEN, CY], { createdAt }), BEN, words, "de", now), null);
+});
+
+test("whoever had read less than what expired is past it, and the counter counts what is left", () => {
+  const before = { items: [channel("c1", "general", { lastSeq: 9, membership: { lastReadSeq: 2, unreadCount: 7 } })] };
+  const after = withExpiry(before, "c1", 6);
+  assert.equal(after.items[0].expiredSeq, 6);
+  assert.equal(after.items[0].membership.lastReadSeq, 6);
+  assert.equal(after.items[0].membership.unreadCount, 3);
+  // Whoever had read further stays there, and an older event takes nothing back.
+  const read = withReadState(after, "c1", 8);
+  assert.equal(withExpiry(read, "c1", 7).items[0].membership.lastReadSeq, 8);
+  assert.equal(withExpiry(after, "c1", 4).items[0].expiredSeq, 6);
+  // Everything is gone, also what this client had not heard of.
+  const all = withExpiry(before, "c1", 12).items[0];
+  assert.deepEqual([all.lastSeq, all.membership.lastReadSeq, all.membership.unreadCount], [12, 12, 0]);
+  assert.equal(withExpiry(before, "other", 6), before);
+  assert.equal(withExpiry(undefined, "c1", 6), undefined);
 });

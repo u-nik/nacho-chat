@@ -22,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
+	"github.com/u-nik/nacho-chat/apps/server/internal/retention"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
@@ -243,6 +244,9 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"notificationPauseMaxDays":       quiet.MaxPauseDays,
 		"customStatusLength":             customstatus.MaxLength,
 		"customStatusMaxDays":            customstatus.MaxDays,
+		"retentionMaxDays":               retention.MaxDays,
+		"retentionNoticeDays":            int(retention.Notice / (24 * time.Hour)),
+		"retentionCountMax":              chat.RetentionCountLimit,
 		"pictureBytes":                   pictures.MaxBytes,
 		"pictureSourceSide":              pictures.MaxSourceSide,
 		"pictureSide":                    pictures.Side,

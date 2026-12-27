@@ -101,6 +101,11 @@ func groupable(conversation dbgen.Conversation, own *dbgen.GetConversationMember
 // (heldChannel) keeps that from happening; should a path ever miss it, the member learns that the channel is not
 // theirs instead of an internal error.
 func leftMeanwhile(err error) bool {
+	return refersToNothing(err)
+}
+
+// refersToNothing reports whether err refuses a row because what it refers to is gone.
+func refersToNothing(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }

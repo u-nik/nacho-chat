@@ -80,6 +80,10 @@ Check your internet connection. As soon as it is back, Nacho connects by itself 
 
 The search knows whole words, not parts of words, and only conversations you belong to: [What is searched](../messages/search.md#what-is-searched).
 
+### Old messages are gone
+
+If the conversation begins with “Older messages have been deleted.”, the space deletes its messages after a number of days; the line below says after how many. Nobody can bring them back: [Retention](../space/retention.md).
+
 ### A scheduled message was not sent
 
 It is under **Scheduled** with the reason: [If a message is not sent](../messages/schedule.md#if-a-message-is-not-sent).

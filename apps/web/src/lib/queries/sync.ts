@@ -11,6 +11,7 @@ import { hasErrorCode } from "@/lib/api/errors";
 import { carriedFiles, endMoved, withMessageFiles } from "@/lib/conversation-files";
 import {
   countMessage,
+  expired,
   levelled,
   mentionTotal,
   mutedTotal,
@@ -22,6 +23,7 @@ import {
   unreadTotal,
   withAllRead,
   withConversation,
+  withExpiry,
   withNotificationLevel,
   withoutConversation,
   withPinCount,
@@ -133,9 +135,10 @@ function placeInto(
   message: Message,
   created: boolean,
   knownLastSeq: number | null,
+  expiredSeq?: number,
 ): void {
   const slice = queryClient.getQueryData<History>(sliceKey);
-  const placement = placeMessage(slice, message, knownLastSeq);
+  const placement = placeMessage(slice, message, knownLastSeq, expiredSeq);
   // An edit outside the slice is written too, even though it does not change the slice: whoever is fetching a page
   // right now sees from the cache's state that their response may not know about the edit.
   if (placement.history !== undefined && (placement.history !== slice || !created)) {
@@ -306,8 +309,15 @@ export function pinsChanged(queryClient: QueryClient, spaceId: string, conversat
   void queryClient.invalidateQueries({ queryKey: pinQueries.list(spaceId, conversationId).queryKey, exact: true });
 }
 
-// A pin event (`MessageEvent.pin`): the header takes the conversation's new number, and its list reloads.
-export function applyPinCount(queryClient: QueryClient, spaceId: string, conversationId: string, count: number): void {
+// A pin event (`MessageEvent.pin`): the header takes the conversation's new number, and its list reloads, unless the
+// caller sees to it (`listed`).
+export function applyPinCount(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  count: number,
+  { listed = true }: { listed?: boolean } = {},
+): void {
   const list = shownList(queryClient, spaceId);
   if (list === undefined) {
     forgetList(queryClient, spaceId);
@@ -328,7 +338,9 @@ export function applyPinCount(queryClient: QueryClient, spaceId: string, convers
     );
     reloadAfterFetch(queryClient, detailKey);
   }
-  pinsChanged(queryClient, spaceId, conversationId);
+  if (listed) {
+    pinsChanged(queryClient, spaceId, conversationId);
+  }
 }
 
 // The thread from the response to one of the person's own actions (follow, read). What depends on it reloads: the
@@ -447,9 +459,16 @@ export function applyMessage(
   }
   const listKey = conversationQueries.list(spaceId).queryKey;
   const list = shownList(queryClient, spaceId);
-  const knownLastSeq = list?.items.find((entry) => entry.id === conversationId)?.lastSeq ?? null;
+  const conversation = list?.items.find((entry) => entry.id === conversationId);
 
-  placeInto(queryClient, historyKey, { ...message, seq: placed.seq }, created, knownLastSeq);
+  placeInto(
+    queryClient,
+    historyKey,
+    { ...message, seq: placed.seq },
+    created,
+    conversation?.lastSeq ?? null,
+    conversation?.expiredSeq,
+  );
   if (created && message.threadRootId !== null) {
     // Another pod's change to the message it answers may have arrived before the reply, which then names its old state.
     const root = cachedMessage(queryClient, spaceId, conversationId, message.threadRootId, null);
@@ -520,7 +539,7 @@ let unreadReload: ReturnType<typeof setTimeout> | null = null;
 
 // Asks for the counters again, once for everything that arrives until then: otherwise every message in a busy muted
 // conversation would ask.
-function reloadUnreadSoon(queryClient: QueryClient): void {
+export function reloadUnreadSoon(queryClient: QueryClient): void {
   if (unreadReload !== null) {
     return;
   }
@@ -585,6 +604,37 @@ export function applyReadState(
   if (next !== undefined && next !== list) {
     adoptList(queryClient, spaceId, next);
   }
+}
+
+// Retention has removed the messages of a conversation up to `seq` (specification 3.35): nothing up to there is unread.
+// Whether the person had not read some of them, as far as anybody knows: then only the server has the counters.
+export function applyExpiredSeq(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  seq: number,
+): boolean {
+  const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
+  if (queryClient.getQueryData(detailKey) !== undefined) {
+    writeKeepingStale(queryClient, detailKey, () =>
+      queryClient.setQueryData(detailKey, (conversation) =>
+        conversation === undefined ? conversation : expired(conversation, seq),
+      ),
+    );
+    reloadAfterFetch(queryClient, detailKey);
+  }
+  const list = shownList(queryClient, spaceId);
+  if (list === undefined) {
+    forgetList(queryClient, spaceId);
+    return spaceUnread(queryClient.getQueryData(unreadQueries.counts().queryKey), spaceId) > 0;
+  }
+  const next = withExpiry(list, conversationId, seq);
+  if (next === undefined || next === list) {
+    return false;
+  }
+  adoptList(queryClient, spaceId, next);
+  const membership = list.items.find((entry) => entry.id === conversationId)?.membership;
+  return membership != null && membership.unreadCount > 0 && membership.lastReadSeq < seq;
 }
 
 // Shows these conversations as read, or all of the Space (null) with its threads and its activity, before the server has

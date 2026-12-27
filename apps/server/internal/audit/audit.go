@@ -17,23 +17,27 @@ import (
 // addresses stay where they live. The one exception is the name of a file removed from a message, which
 // lives nowhere once the file is gone.
 const (
-	SpaceCreated      = "space.created"
-	SpaceUpdated      = "space.updated"
-	SpaceDeleted      = "space.deleted"
-	SpaceRestored     = "space.restored"
-	SpaceExported     = "space.exported"
-	MemberJoined      = "member.joined"
-	MemberRoleChanged = "member.role_changed"
-	MemberDeactivated = "member.deactivated"
-	MemberReactivated = "member.reactivated"
-	MemberRemoved     = "member.removed"
-	MemberLeft        = "member.left"
-	InvitationCreated = "invitation.created"
-	InvitationRenewed = "invitation.renewed"
-	InvitationRevoked = "invitation.revoked"
-	ChannelCreated    = "channel.created"
-	ChannelUpdated    = "channel.updated"
-	ChannelDeleted    = "channel.deleted"
+	SpaceCreated  = "space.created"
+	SpaceUpdated  = "space.updated"
+	SpaceDeleted  = "space.deleted"
+	SpaceRestored = "space.restored"
+	SpaceExported = "space.exported"
+	// The periods after which messages are deleted (docs/specification.md 3.35): of the space, for its channels or for
+	// its direct messages, and of one channel. Data says what applied before, what applies next and from when.
+	SpaceRetentionChanged   = "space.retention_changed"
+	ChannelRetentionChanged = "channel.retention_changed"
+	MemberJoined            = "member.joined"
+	MemberRoleChanged       = "member.role_changed"
+	MemberDeactivated       = "member.deactivated"
+	MemberReactivated       = "member.reactivated"
+	MemberRemoved           = "member.removed"
+	MemberLeft              = "member.left"
+	InvitationCreated       = "invitation.created"
+	InvitationRenewed       = "invitation.renewed"
+	InvitationRevoked       = "invitation.revoked"
+	ChannelCreated          = "channel.created"
+	ChannelUpdated          = "channel.updated"
+	ChannelDeleted          = "channel.deleted"
 	// A member was added to a channel or taken out of it by somebody else; joining and leaving on one's own
 	// leaves no entry.
 	ChannelMemberAdded   = "channel.member_added"
@@ -113,10 +117,11 @@ const (
 // Actions are all the actions the application records. The API description names them as well, so that
 // clients have a text for each (docs/specification.md 3.15); a test holds both lists together.
 var Actions = []string{
-	SpaceCreated, SpaceUpdated, SpaceDeleted, SpaceRestored, SpaceExported,
+	SpaceCreated, SpaceUpdated, SpaceDeleted, SpaceRestored, SpaceExported, SpaceRetentionChanged,
 	MemberJoined, MemberRoleChanged, MemberDeactivated, MemberReactivated, MemberRemoved, MemberLeft,
 	InvitationCreated, InvitationRenewed, InvitationRevoked,
 	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
+	ChannelRetentionChanged,
 	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
 	MessageDeleted, MessageFileRemoved,
 	FileBlocked,

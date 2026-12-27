@@ -390,19 +390,19 @@ func TestTokensFindsEveryKindOfToken(t *testing.T) {
 
 func TestAThreadIsReadUpToWhereItsFollowerIs(t *testing.T) {
 	root := openapi.Message{Id: uuid.New()}
-	if got := threadView(root, 5, nil, nil); got.Following || got.LastReadSeq != 0 || got.UnreadCount != 0 || got.Root.Id != root.Id {
+	if got := threadView(root, dbgen.Message{LastReplySeq: 5}, nil, nil); got.Following || got.LastReadSeq != 0 || got.UnreadCount != 0 || got.Root.Id != root.Id {
 		t.Errorf("a thread nobody follows = %+v", got)
 	}
 	read := int64(3)
-	if got := threadView(root, 5, &read, nil); !got.Following || got.LastReadSeq != 3 || got.UnreadCount != 2 || got.NoticeSeq != nil {
+	if got := threadView(root, dbgen.Message{LastReplySeq: 5}, &read, nil); !got.Following || got.LastReadSeq != 3 || got.UnreadCount != 2 || got.NoticeSeq != nil {
 		t.Errorf("a thread read up to 3 of 5 = %+v", got)
 	}
 	// Only who does not follow has notices: a follower's read state says it all.
 	notice := int64(4)
-	if got := threadView(root, 5, nil, &notice); got.Following || got.NoticeSeq == nil || *got.NoticeSeq != 4 {
+	if got := threadView(root, dbgen.Message{LastReplySeq: 5}, nil, &notice); got.Following || got.NoticeSeq == nil || *got.NoticeSeq != 4 {
 		t.Errorf("a thread that notified somebody who does not follow it = %+v", got)
 	}
-	if got := threadView(root, 5, &read, &notice); got.NoticeSeq != nil {
+	if got := threadView(root, dbgen.Message{LastReplySeq: 5}, &read, &notice); got.NoticeSeq != nil {
 		t.Errorf("a follower got a notice: %+v", got)
 	}
 }

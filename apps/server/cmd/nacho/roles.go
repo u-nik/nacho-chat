@@ -465,7 +465,7 @@ func runWorker(ctx context.Context) error {
 	}
 	// What the role scales on: how many jobs wait (docs/specification.md 7.1). And what alerts watch: the jobs the
 	// queue gave up on, and for how long a deleted Space has been due for its final removal (5.9).
-	registry.MustRegister(worker.NewBacklog(pool), worker.NewDiscarded(pool), worker.NewSpacePurgeDelay(pool))
+	registry.MustRegister(worker.NewBacklog(pool), worker.NewDiscarded(pool), worker.NewSpacePurgeDelay(pool), worker.NewRetentionDelay(pool))
 	internal := ops.Server(ctx, cfg.InternalAddr, registry, database, nil)
 	slog.Info("worker started")
 

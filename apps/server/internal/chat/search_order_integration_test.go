@@ -85,7 +85,8 @@ func idsOf(messages []openapi.Message) []uuid.UUID {
 }
 
 // wrote stores the messages number first to last of who with the same text, faster than saying them. A message with a
-// higher number is newer, in whichever conversation, and what somebody says in the test is newer than all of them.
+// higher number is newer, in whichever conversation and however long the test takes in between, and what somebody says in
+// the test is newer than all of them.
 func wrote(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, conversation uuid.UUID, text string, first, last int) {
 	t.Helper()
 	d.SQL(t, `
@@ -93,12 +94,14 @@ func wrote(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.S
 			insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, search_indexed, created_at)
 			select $1, (lpad(to_hex(i), 12, '0') || substr(md5(i::text), 13))::uuid, $2, 1000000 + i,
 			       (select id from memberships where space_id = $1 and account_id = $3), gen_random_uuid(), $4, true,
-			       now() - interval '1 day' + i * interval '1 second'
+			       (select created_at from spaces where id = $1) - interval '1 day' + i * interval '1 second'
 			from generate_series($5::integer, $6::integer) i
 			returning space_id, id, body)
 		insert into message_search (space_id, message_id, search, has_link)
 		select space_id, id, to_tsvector('english', body), false from stored`,
 		space.Id, conversation, who.AccountID, text, first, last)
+	// What PostgreSQL chooses a plan by; autovacuum gathers it in a real installation.
+	d.SQL(t, "analyze messages, message_search")
 }
 
 // encoded is a cursor that holds this position.

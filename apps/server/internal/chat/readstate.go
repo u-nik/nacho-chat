@@ -34,7 +34,8 @@ func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceI
 		if body.LastReadSeq > conversation.LastSeq {
 			return invalidField("lastReadSeq", apierror.FieldInvalid)
 		}
-		result = openapi.ReadState{LastReadSeq: body.LastReadSeq, UnreadCount: unread(conversation.LastSeq, body.LastReadSeq)}
+		readSeq := readUpTo(body.LastReadSeq, conversation.ExpiredSeq)
+		result = openapi.ReadState{LastReadSeq: readSeq, UnreadCount: unread(conversation.LastSeq, readSeq)}
 		changed := own.LastReadSeq != body.LastReadSeq
 		if changed {
 			err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
@@ -53,7 +54,7 @@ func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceI
 		if changed {
 			scope.Emit(events.ToMember(spaceID, scope.Member.ID), openapi.ReadStateEvent{
 				Type: openapi.ReadUpdated, SpaceId: spaceID, ConversationId: conversationID,
-				LastReadSeq: body.LastReadSeq, MentionCount: &result.MentionCount,
+				LastReadSeq: readSeq, MentionCount: &result.MentionCount,
 			})
 		}
 		return nil

@@ -17,6 +17,7 @@ import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
+import { applyExpiry } from "@/lib/queries/retention";
 import { reloadSaved } from "@/lib/queries/saved";
 import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
 import { sharedChannelKeys } from "@/lib/queries/shared-channels";
@@ -434,6 +435,11 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "read.updated":
       applyReadState(queryClient, event.spaceId, event.conversationId, event.lastReadSeq, event.mentionCount);
+      return;
+    case "messages.expired":
+      if (isMemberOf(queryClient, event.spaceId)) {
+        applyExpiry(queryClient, event);
+      }
       return;
     case "threads.changed":
       if (event.conversationId === undefined || event.messageId === undefined) {
