@@ -1,12 +1,6 @@
 import { LIMITS } from "../constants/limits.ts";
 import type { ChannelCreateDraft, ChannelDraft, Conversation, MemberRef, Schema } from "../types/index.ts";
-import {
-  type ChannelActor,
-  canAddToChannel,
-  canDescribeChannel,
-  canManageChannels,
-  canRenameChannel,
-} from "./permissions.ts";
+import { can, canAddToChannel, canDescribeChannel, canRenameChannel, type Standing } from "./permissions.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
 
 const LEADING_SPACE = /^\p{White_Space}+/u;
@@ -146,6 +140,8 @@ export interface ChannelRights {
   manage: boolean;
   // Add others.
   add: boolean;
+  // Share it with another Space, and with that choose who takes part in the copy of one (3.27).
+  share: boolean;
   // Is a member of the channel: only someone who still sees it afterwards makes it private, and only from inside is
   // decided who may post in it.
   member: boolean;
@@ -159,13 +155,14 @@ export interface ChannelRights {
 type ChannelFacts = Pick<Conversation, "kind" | "createdBy" | "membership"> &
   Partial<Pick<Conversation, "guestCount" | "shared">>;
 
-export function channelRights(actor: ChannelActor, channel: ChannelFacts): ChannelRights {
+export function channelRights(space: Standing, channel: ChannelFacts): ChannelRights {
   const inChannel = channel.membership !== null;
   return {
-    rename: canRenameChannel(actor, channel.createdBy),
-    describe: canDescribeChannel(actor.role, inChannel),
-    manage: canManageChannels(actor.role),
-    add: canAddToChannel(actor.role, inChannel, channel.kind === "public"),
+    rename: canRenameChannel(space, channel.createdBy),
+    describe: canDescribeChannel(space, inChannel),
+    manage: can(space, "channels.manage"),
+    add: canAddToChannel(space, inChannel, channel.kind === "public"),
+    share: can(space, "channels.share"),
     member: inChannel,
     // A server of the previous release does not count guests: there are none. Nor does it share channels.
     guests: (channel.guestCount ?? 0) > 0,
@@ -308,11 +305,11 @@ type MenuFacts = Pick<Conversation, "kind" | "createdBy" | "membership" | "isMai
 
 // What a conversation's menu offers. null: there is none, for direct messages and for a channel that one neither is a
 // member of nor manages.
-export function channelMenu(actor: ChannelActor, conversation: MenuFacts): ChannelMenu | null {
+export function channelMenu(space: Standing, conversation: MenuFacts): ChannelMenu | null {
   if (conversation.kind !== "public" && conversation.kind !== "private") {
     return null;
   }
-  const rights = channelRights(actor, conversation);
+  const rights = channelRights(space, conversation);
   const member = conversation.membership !== null;
   if (!member && !rights.manage) {
     return null;
@@ -326,23 +323,23 @@ export function channelMenu(actor: ChannelActor, conversation: MenuFacts): Chann
 }
 
 // Whom "Add" in a channel's members offers: people, and groups whose members join once. In the copy of a shared channel
-// (3.27), only owners and admins add people there, one by one; no group.
+// (3.27), only whoever shares channels adds people there, one by one; no group.
 export interface ChannelAdding {
   people: boolean;
   groups: boolean;
 }
 
 export function channelAdding(
-  rights: Pick<ChannelRights, "add" | "manage">,
+  rights: Pick<ChannelRights, "add" | "share">,
   channel: Pick<Conversation, "archivedAt"> & Partial<Pick<Conversation, "shared">>,
 ): ChannelAdding {
   if (!rights.add || channel.archivedAt !== null) {
     return { people: false, groups: false };
   }
-  return channel.shared?.origin === false ? { people: rights.manage, groups: false } : { people: true, groups: true };
+  return channel.shared?.origin === false ? { people: rights.share, groups: false } : { people: true, groups: true };
 }
 
-// Whether a member can be removed from a channel by someone else: owners and admins, not from the main channel (except a
+// Whether a member can be removed from a channel by someone else: whoever manages it, not from the main channel (except a
 // bot, which is there only because somebody added it), and never somebody of another Space, who comes and goes with that
 // Space's copy (3.27).
 export function canRemoveFromChannel(

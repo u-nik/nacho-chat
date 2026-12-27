@@ -50,7 +50,7 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
   const asked = useSettled(searched);
   // The answer belongs to what is typed now.
   const current = asked !== null && asked === searched;
-  const broadcast = canMentionChannel(role, space.settings, conversation.kind);
+  const broadcast = canMentionChannel(space, conversation.kind);
 
   const members = useQuery({
     ...memberQueries.search(space.id, asked?.query ?? ""),
@@ -79,7 +79,7 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
       case "member": {
         const found = members.data?.items ?? [];
         const mayMention = (group: { memberCount: number }) =>
-          canMentionGroup(role, space.settings, conversation.kind, group.memberCount);
+          canMentionGroup(space, conversation.kind, group.memberCount);
         return mentionSuggestions(
           memberSuggestions(members.isPlaceholderData || !current ? stillMatching(found, query) : found),
           groupSuggestions(wholeSpace ? (groups.data?.items ?? []) : [], query, mayMention),
@@ -112,9 +112,8 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
     kind,
     query,
     command,
-    role,
     wholeSpace,
-    space.settings,
+    space,
     conversation.kind,
     broadcast,
     current,

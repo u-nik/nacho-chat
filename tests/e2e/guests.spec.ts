@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   addMember,
+  allowRole,
   apiError,
   confirmAlert,
   createSpace,
@@ -8,11 +9,13 @@ import {
   invitationRow,
   inviteGuestByEmail,
   memberRow,
+  openRole,
   openSpaceMenu,
   openView,
   roleOption,
   signUp,
   spacePath,
+  takeFromRole,
 } from "./support/app.ts";
 import {
   bodyAt,
@@ -115,13 +118,13 @@ test("a guest sees only the channel they are invited into, and the others see th
   await gilsPage.keyboard.press("Escape");
   await expect(gilsPage.getByTestId("channel-members-dialog")).toBeHidden();
 
-  // The member list of the Space shows him only those he shares a channel with, and no filter for guests.
+  // The member list of the Space shows him only those he shares a channel with, and no filter by role.
   await openView(gilsPage, "members");
   await expect(gilsPage.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
   await expect(memberRow(gilsPage, anna)).toBeVisible();
   await expect(memberRow(gilsPage, ben)).toBeVisible();
   await expect(memberRow(gilsPage, cleo)).toHaveCount(0);
-  await expect(gilsPage.getByTestId("member-filter-guests")).toHaveCount(0);
+  await expect(gilsPage.getByTestId("member-filter")).toHaveCount(0);
   // He reads until when he is a guest.
   await expect(memberRow(gilsPage, gil).getByTestId("member-guest-until")).toBeVisible();
 
@@ -176,9 +179,9 @@ test("a guest sees only the channel they are invited into, and the others see th
   await cleosPage.getByTestId("member-search").fill(gil.name);
   await expect(memberOption(cleosPage, gil)).toHaveAttribute("data-locked", "true");
   await expect(memberOption(cleosPage, gil)).toBeDisabled();
-  await expect(memberOption(cleosPage, gil)).toHaveAccessibleDescription("Gäste fügen nur Owner und Admins hinzu.");
+  await expect(memberOption(cleosPage, gil)).toHaveAccessibleDescription("Gäste fügt nur hinzu, wer Gäste verwalten darf.");
   await expect(
-    cleosPage.getByTestId("member-options").getByText("Gäste fügen nur Owner und Admins hinzu."),
+    cleosPage.getByTestId("member-options").getByText("Gäste fügt nur hinzu, wer Gäste verwalten darf."),
   ).toBeVisible();
   await cleosPage.keyboard.press("Escape");
 
@@ -208,7 +211,7 @@ test("a guest sees only the channel they are invited into, and the others see th
 
   // Anna, who sees the whole Space, filters the member list down to the guests: only Gil remains, with his last day.
   await openView(page, "members");
-  await page.getByTestId("member-filter-guests").click();
+  await page.getByTestId("member-filter").selectOption("guest");
   await expect(page.getByTestId("member-list")).toHaveAttribute("data-filter", "guest");
   await expect(page.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
   await expect(page.getByTestId("member-row")).toHaveCount(1);
@@ -224,24 +227,24 @@ test("a guest sees only the channel they are invited into, and the others see th
   await openView(page, "settings");
   await expect(page.getByTestId("space-usage-members")).toHaveAttribute("data-count", "3");
   await expect(page.getByTestId("space-usage-guests")).toHaveAttribute("data-count", "1");
-  // Guests address a whole channel only where members may: without that, their switch is locked.
-  const membersMay = page.getByTestId("setting-membersMayMentionChannel");
-  const guestsMay = page.getByTestId("setting-guestsMayMentionChannel");
-  if ((await membersMay.getAttribute("aria-checked")) === "true") {
-    await membersMay.click();
-  }
-  await expect(guestsMay).toBeDisabled();
-  await expect(page.getByTestId("setting-guestsMayMentionChannel-lock")).toHaveAttribute(
-    "data-lock",
-    "membersMayMentionChannel",
-  );
-  await membersMay.click();
-  await expect(guestsMay).toBeEnabled();
-  await expect(page.getByTestId("setting-guestsMayMentionChannel-lock")).toHaveCount(0);
-  await guestsMay.click();
+  await page.getByTestId("setting-invitationLinksEnabled").click();
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
   await expect(page.getByTestId("space-usage-guests")).toHaveAttribute("data-count", "1");
+
+  // Guests address a whole channel only where members may: without that, the switch on their role is locked.
+  const mention = page.getByTestId("permission-channels.mention_all");
+  await takeFromRole(page, "member", "channels.mention_all");
+  await openRole(page, "guest");
+  await expect(mention).toBeDisabled();
+  await expect(page.getByTestId("permission-channels.mention_all-lock")).toHaveAttribute(
+    "data-lock",
+    "membersMayMentionChannel",
+  );
+  await allowRole(page, "member", "channels.mention_all");
+  await openRole(page, "guest");
+  await expect(mention).toBeEnabled();
+  await expect(page.getByTestId("permission-channels.mention_all-lock")).toHaveCount(0);
 });
 
 test("a member who may invite sees an invitation as a guest, but only owners and admins send it again", async ({
@@ -256,10 +259,7 @@ test("a member who may invite sees an invitation as a guest, but only owners and
   const bensPage = await newSession();
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
-  await openView(page, "settings");
-  await page.getByTestId("setting-membersMayInvite").click();
-  await page.getByTestId("settings-save").click();
-  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await allowRole(page, "member", "members.invite");
 
   // A search for channels that fails keeps what is selected, and says so next to it.
   const gil = newPerson();

@@ -1,0 +1,372 @@
+import type { Page } from "@playwright/test";
+import { accessibilityProblems } from "./support/accessibility.ts";
+import {
+  addMember,
+  allowRole,
+  confirmAlert,
+  errorToast,
+  memberRow,
+  muteEvents,
+  openRole,
+  openSpaceMenu,
+  openView,
+  roleOption,
+  roleRow,
+  saveRole,
+  signUp,
+  spacePath,
+  takeFromRole,
+} from "./support/app.ts";
+import { call, messageAt, openMessageMenu, ownMemberId, postMessages, spaceWithTwo } from "./support/chat.ts";
+import { expect, test } from "./support/fixtures.ts";
+import { newPerson, type Person } from "./support/sign-in.ts";
+
+// The roles of a Space (docs/specification.md 3.3): owners make them and give them, and what they allow applies at once.
+
+const ROLE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/roles$/;
+const ROLE_PATH = /^\/api\/v1\/spaces\/[^/]+\/roles\/[^/]+$/;
+const MESSAGE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+$/;
+
+interface Role {
+  id: string;
+  name: string;
+}
+
+/** Makes a role of the Space as the person of the page, without its editor. */
+function createRole(page: Page, spaceId: string, name: string, permissions: string[]): Promise<Role> {
+  return call<Role>(page, "POST", `/api/v1/spaces/${spaceId}/roles`, { name, permissions });
+}
+
+/** Gives a role of the Space to a member as the person of the page, without the member list. */
+async function giveRole(page: Page, spaceId: string, memberId: string, role: Role): Promise<void> {
+  await call(page, "PATCH", `/api/v1/spaces/${spaceId}/members/${memberId}`, { roleId: role.id });
+}
+
+/** Chooses a role in the menu of a row of the member list. */
+async function chooseRole(page: Page, person: Person, name: string): Promise<void> {
+  await memberRow(page, person).getByTestId("member-menu").click();
+  await page.getByTestId("member-role-option").filter({ hasText: name }).click();
+}
+
+/** Whether the menu on a message offers to delete it; leaves the menu closed. */
+async function offersToDelete(page: Page, seq: number): Promise<boolean> {
+  await openMessageMenu(page, messageAt(page, seq));
+  const offered = await page.getByTestId("message-delete").isVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("message-menu-content")).toBeHidden();
+  return offered;
+}
+
+/** Whether the page fits into the width of the window. */
+function fitsTheWidth(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+}
+
+test("an owner makes a role and gives it; what it allows comes and goes without a reload", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, bensPage, main } = await spaceWithTwo(page, newSession);
+  await postMessages(page, main, ["Werbung", "Noch mehr Werbung"]);
+  await expect(messageAt(bensPage, 2)).toBeVisible();
+  expect(await offersToDelete(bensPage, 1)).toBe(false);
+
+  // A new role begins as a copy of what members may; Anna adds that it deletes what others wrote.
+  await openView(page, "roles");
+  await expect(page.getByTestId("roles-empty")).toBeVisible();
+  await page.getByTestId("role-new").click();
+  await expect(page.getByTestId("role-from")).toHaveValue("member");
+  await expect(page.getByTestId("permission-channels.create")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("permission-messages.moderate")).toHaveAttribute("aria-checked", "false");
+  await page.getByTestId("role-name-input").fill("Moderator");
+  await page.getByTestId("role-description-input").fill("Hält die Channels frei von Werbung");
+  await page.getByTestId("permission-messages.moderate").click();
+  await page.getByTestId("create-role-submit").click();
+  await expect(page.getByTestId("toast-role-created")).toBeVisible();
+  await expect(page.getByTestId("role-people")).toHaveAttribute("data-members", "0");
+
+  // The page leads to the member list, whose menu offers the role next to the built-in ones; the badge shows its name.
+  await openView(page, "members");
+  await chooseRole(page, ben, "Moderator");
+  await expect(page.getByTestId("toast-role-changed")).toBeVisible();
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveText("Moderator");
+  await openView(page, "roles");
+  await expect(roleRow(page, "Moderator")).toHaveAttribute("data-members", "1");
+
+  // Ben has not reloaded: he deletes Anna's message, and invitations stay closed to him.
+  await expect.poll(() => offersToDelete(bensPage, 1)).toBe(true);
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await bensPage.getByTestId("message-delete").click();
+  await confirmAlert(bensPage);
+  await expect(messageAt(bensPage, 1)).toHaveAttribute("data-deleted", "true");
+  await openSpaceMenu(bensPage);
+  await expect(bensPage.getByTestId("nav-members")).toBeVisible();
+  await expect(bensPage.getByTestId("nav-invitations")).toHaveCount(0);
+  await expect(bensPage.getByTestId("nav-roles")).toHaveCount(0);
+  await bensPage.keyboard.press("Escape");
+
+  // Anna takes the permission away, and the page tells her how many people it affects. Ben's page is still open.
+  await openRole(page, "Moderator");
+  await page.getByTestId("permission-messages.moderate").click();
+  await page.getByTestId("role-save").click();
+  await expect(page.getByTestId("alert-dialog")).toContainText("1 Person");
+  await expect(page.getByTestId("alert-dialog")).toContainText("Nachrichten anderer löschen");
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-role-saved")).toBeVisible();
+  await expect.poll(() => offersToDelete(bensPage, 2)).toBe(false);
+});
+
+test("a right that is gone before the page has heard of it is explained", async ({ page, newSession, guard }) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  await postMessages(page, main, ["Werbung"]);
+  await giveRole(page, main.spaceId, bensId, await createRole(page, main.spaceId, "Moderator", ["messages.moderate"]));
+  // Ben's page hears no events: it learns that the permission is gone only from his own attempt.
+  await muteEvents(bensPage);
+  await bensPage.reload();
+  await expect(messageAt(bensPage, 1)).toBeVisible();
+  await takeFromRole(page, "Moderator", "messages.moderate");
+
+  guard.allowStatus(403, MESSAGE_PATH);
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await bensPage.getByTestId("message-delete").click();
+  await confirmAlert(bensPage);
+  await expect(errorToast(bensPage, "forbidden")).toBeVisible();
+  await expect(messageAt(bensPage, 1)).not.toHaveAttribute("data-deleted", "true");
+  await expect.poll(() => offersToDelete(bensPage, 1)).toBe(false);
+});
+
+test("a deleted role leaves its people as plain members", async ({ page, newSession }) => {
+  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const role = await createRole(page, main.spaceId, "Redaktion", ["members.invite", "channels.create"]);
+  await giveRole(page, main.spaceId, await ownMemberId(bensPage, space), role);
+  await openView(page, "members");
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveText("Redaktion");
+  await openView(bensPage, "invitations");
+  await expect(bensPage.getByTestId("invite-email")).toBeVisible();
+
+  await openRole(page, "Redaktion");
+  await page.getByTestId("role-delete").click();
+  await expect(page.getByTestId("alert-dialog")).toContainText("1 Person");
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-role-deleted")).toBeVisible();
+  await expect(page.getByTestId("roles-empty")).toBeVisible();
+  await expect(roleRow(page, "member")).toHaveAttribute("data-members", "1");
+  await openView(page, "members");
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "member");
+  // The page Ben has open closes for him.
+  await expect(bensPage.getByTestId("invitations").getByTestId("no-access")).toBeVisible();
+});
+
+test("whoever looks after the Space sees its roles locked and gives only what their own allows", async ({
+  page,
+  newSession,
+}) => {
+  test.slow();
+  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const cleo = newPerson();
+  const cleosPage = await newSession();
+  await signUp(cleosPage, cleo);
+  await addMember(page, cleosPage, space);
+  // Beyond what members may, the role manages the Space and its members, but no integrations.
+  const manager = await createRole(page, main.spaceId, "Verwaltung", [
+    "space.manage",
+    "members.manage",
+    "channels.create",
+    "channels.mention_all",
+    "emoji.add",
+  ]);
+  const support = await createRole(page, main.spaceId, "Support", ["channels.create"]);
+  const technology = await createRole(page, main.spaceId, "Technik", ["integrations.manage"]);
+  await giveRole(page, main.spaceId, await ownMemberId(bensPage, space), manager);
+
+  await openView(bensPage, "roles");
+  await expect(bensPage.getByTestId("roles-read-only")).toBeVisible();
+  await expect(bensPage.getByTestId("role-new")).toHaveCount(0);
+  await openRole(bensPage, "Verwaltung");
+  await expect(bensPage.getByTestId("role-read-only")).toBeVisible();
+  await expect(bensPage.getByTestId("role-name-input")).toBeDisabled();
+  await expect(bensPage.getByTestId("permission-space.manage")).toBeDisabled();
+  await expect(bensPage.getByTestId("role-save")).toHaveCount(0);
+  await expect(bensPage.getByTestId("role-delete")).toHaveCount(0);
+  await expect(bensPage.getByTestId("role-duplicate")).toHaveCount(0);
+  await bensPage.goto(`${spacePath(space.slug, "roles")}/new`);
+  await expect(bensPage.getByTestId("no-access")).toBeVisible();
+
+  // Of what members may he switches what he has himself.
+  await openRole(bensPage, "member");
+  await expect(bensPage.getByTestId("permission-emoji.add")).toBeEnabled();
+  await expect(bensPage.getByTestId("permission-integrations.manage")).toBeDisabled();
+  await expect(bensPage.getByTestId("permission-integrations.manage-lock")).toHaveAttribute("data-lock", "beyond");
+  await bensPage.getByTestId("permission-emoji.add").click();
+  await saveRole(bensPage, { takes: true });
+
+  // He gives roles that allow no more than his own; the others say why not. Anna's row offers him nothing.
+  await openView(bensPage, "members");
+  await expect(memberRow(bensPage, cleo)).toBeVisible();
+  await expect(memberRow(bensPage, { name: "" })).toHaveCount(0);
+  await memberRow(bensPage, cleo).getByTestId("member-menu").click();
+  await expect(roleOption(bensPage, support.id)).toBeEnabled();
+  await expect(roleOption(bensPage, "owner")).toHaveAttribute("data-lock", "owners");
+  await expect(roleOption(bensPage, "guest")).toHaveAttribute("data-lock", "guests");
+  await expect(roleOption(bensPage, "admin")).toHaveAttribute("data-lock", "beyond");
+  await expect(roleOption(bensPage, technology.id)).toHaveAttribute("data-lock", "beyond");
+  await expect(roleOption(bensPage, technology.id)).toContainText("Erlaubt mehr als deine eigene Rolle.");
+  await roleOption(bensPage, support.id).click();
+  await expect(memberRow(bensPage, cleo).getByTestId("member-role")).toHaveText("Support");
+
+  // The filter narrows the list to one role and is part of the address.
+  await bensPage.getByTestId("member-filter").selectOption({ label: "Support" });
+  await expect(bensPage.getByTestId("member-list")).toHaveAttribute("data-filter", support.id);
+  await expect(bensPage.getByTestId("member-row")).toHaveCount(1);
+  await expect(memberRow(bensPage, cleo)).toBeVisible();
+  await bensPage.reload();
+  await expect(bensPage.getByTestId("member-filter")).toHaveValue(support.id);
+  await expect(memberRow(bensPage, cleo)).toBeVisible();
+  await expect(memberRow(bensPage, ben)).toHaveCount(0);
+});
+
+test("a name that is taken or that of a built-in role shows at the field, and the input stays", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  await createRole(page, main.spaceId, "Support", []);
+  await openView(page, "roles");
+  await page.getByTestId("role-new").click();
+  await page.getByTestId("role-name-input").fill("admin");
+  // As long as nobody saves, the field shows no warning.
+  await expect(page.getByTestId("role-name-input-error")).toHaveCount(0);
+  guard.allowStatus(400, ROLE_LIST_PATH);
+  await page.getByTestId("create-role-submit").click();
+  await expect(page.getByTestId("role-name-input-error")).toHaveAttribute("data-code", "reserved");
+
+  guard.allowStatus(409, ROLE_LIST_PATH);
+  await page.getByTestId("role-name-input").fill("SUPPORT");
+  await page.getByTestId("permission-groups.create").click();
+  await page.getByTestId("create-role-submit").click();
+  await expect(page.getByTestId("role-name-input-error")).toHaveAttribute("data-code", "taken");
+  await expect(page.getByTestId("permission-groups.create")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("role-name-input").fill("Zweiter Support");
+  await page.getByTestId("create-role-submit").click();
+  await expect(page.getByTestId("role-name-input")).toHaveValue("Zweiter Support");
+  await expect(page.getByTestId("role-form")).toBeVisible();
+
+  // A copy starts with what the other role allows.
+  await page.getByTestId("role-duplicate").click();
+  await expect(page.getByTestId("create-role-form")).toBeVisible();
+  await expect(page.getByTestId("permission-groups.create")).toHaveAttribute("aria-checked", "true");
+});
+
+test("two tabs: a role changed in the first shows as a conflict in the second", async ({
+  context,
+  page,
+  newSession,
+  guard,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  await createRole(page, main.spaceId, "Support", ["channels.create"]);
+  await openRole(page, "Support");
+  const secondTab = await context.newPage();
+  await muteEvents(secondTab);
+  await secondTab.goto(page.url());
+  await expect(secondTab.getByTestId("role-form")).toBeVisible();
+  await page.getByTestId("role-name-input").fill("Kundendienst");
+  await saveRole(page);
+
+  guard.allowStatus(412, ROLE_PATH);
+  await secondTab.getByTestId("permission-emoji.add").click();
+  await secondTab.getByTestId("role-save").click();
+  await expect(secondTab.getByTestId("conflict-notice")).toBeVisible();
+  await expect(secondTab.getByTestId("role-save")).toBeDisabled();
+  // "Apply my changes" puts them on top of the newer version: the name from the first tab stays.
+  await secondTab.getByTestId("conflict-keep").click();
+  await expect(secondTab.getByTestId("role-name-input")).toHaveValue("Kundendienst");
+  await saveRole(secondTab);
+  await expect(page.getByTestId("permission-emoji.add")).toHaveAttribute("aria-checked", "true");
+});
+
+test("roles work with the keyboard alone", async ({ page, newSession }) => {
+  const { ben } = await spaceWithTwo(page, newSession);
+  await openView(page, "roles");
+  await page.getByTestId("role-new").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("create-role-form")).toBeVisible();
+  await page.getByTestId("role-name-input").focus();
+  await page.keyboard.type("Moderator");
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("role-description-input")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("role-from")).toBeFocused();
+  await page.keyboard.press("Tab");
+  // The switches follow in the order in which they are read.
+  await expect(page.getByTestId("permission-space.manage")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("permission-space.manage")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("permission-space.manage")).toHaveAccessibleName("Space verwalten");
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("permission-members.manage")).toBeFocused();
+  // What the permission opens up is read out with it.
+  await expect(page.getByTestId("permission-members.manage")).toHaveAccessibleDescription(
+    /Wer das darf, kann alle übrigen Rechte der eigenen Rolle weitergeben\./,
+  );
+  await page.getByTestId("create-role-submit").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("toast-role-created")).toBeVisible();
+
+  await openView(page, "members");
+  await memberRow(page, ben).getByTestId("member-menu").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("member-menu-content")).toBeVisible();
+  await page.keyboard.type("Mod");
+  await expect(page.getByTestId("member-role-option").filter({ hasText: "Moderator" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveText("Moderator");
+});
+
+test("the pages of the roles are accessible, light and dark, wide and narrow", async ({ page, newSession }) => {
+  test.slow();
+  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const role = await createRole(page, main.spaceId, "Moderator", ["messages.moderate", "members.manage"]);
+  await giveRole(page, main.spaceId, await ownMemberId(bensPage, space), role);
+  await allowRole(page, "member", "members.invite");
+  // Without motion, no color is measured on its way from one scheme to the other.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const roles = spacePath(space.slug, "roles");
+  const pages = [
+    { path: roles, ready: "own-role-list" },
+    { path: `${roles}/new`, ready: "create-role-form" },
+    { path: `${roles}/${role.id}`, ready: "role-form" },
+    { path: `${roles}/member`, ready: "role-form" },
+    { path: `${roles}/admin`, ready: "role-fixed" },
+    { path: `${spacePath(space.slug, "members")}?role=${role.id}`, ready: "member-list" },
+  ];
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 360, height: 740 },
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const { path, ready } of pages) {
+      await page.goto(path);
+      await expect(page.getByTestId(ready)).toBeVisible();
+      expect(await fitsTheWidth(page), `${path} at ${viewport.width}`).toBe(true);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        // Asked until the page is at rest: a button that has just become usable is still gaining its color.
+        await expect
+          .poll(() => accessibilityProblems(page), { message: `${path} at ${viewport.width}, ${colorScheme}` })
+          .toEqual([]);
+      }
+    }
+  }
+  // The dialog before somebody loses a permission.
+  await page.goto(`${roles}/${role.id}`);
+  await page.getByTestId("permission-messages.moderate").click();
+  await page.getByTestId("role-save").click();
+  await expect(page.getByTestId("alert-dialog")).toBeVisible();
+  await expect.poll(() => accessibilityProblems(page, '[data-testid="alert-dialog"]')).toEqual([]);
+  await page.getByTestId("alert-cancel").click();
+  await expect(page.getByTestId("role-unsaved")).toBeVisible();
+  await expect(memberRow(page, ben)).toHaveCount(0);
+});

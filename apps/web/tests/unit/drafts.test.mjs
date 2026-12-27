@@ -24,7 +24,7 @@ test("the settings draft holds name, icon, every switch and the search language"
   const draft = settingsDraft(SPACE);
   assert.deepEqual(Object.keys(draft).sort(), ["icon", "name", "searchLanguage", ...SETTING_SWITCHES].sort());
   assert.equal(draft.name, "Alpha");
-  assert.equal(draft.membersMayInvite, false);
+  assert.equal(draft.invitationLinksEnabled, true);
 });
 
 test("without a change nothing goes to the server", () => {
@@ -34,10 +34,10 @@ test("without a change nothing goes to the server", () => {
 
 test("only changed fields go to the server, switches bundled under settings", () => {
   const base = settingsDraft(SPACE);
-  const draft = { ...base, name: "  Beta ", membersMayInvite: true };
+  const draft = { ...base, name: "  Beta ", invitationLinksEnabled: false };
   assert.deepEqual(settingsUpdate(changedFields(base, draft)), {
     name: "Beta",
-    settings: { membersMayInvite: true },
+    settings: { invitationLinksEnabled: false },
   });
 });
 

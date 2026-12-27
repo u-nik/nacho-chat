@@ -1,0 +1,114 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
+import { toast } from "sonner";
+import { type RecordForm, useRecordForm } from "@/components/form/use-record-form";
+import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
+import { $api } from "@/lib/api/client";
+import { hasErrorCode } from "@/lib/api/errors";
+import { memberKeys } from "@/lib/queries/members";
+import { ROLE_PATH, roleQueries } from "@/lib/queries/roles";
+import { spaceQueries } from "@/lib/queries/spaces";
+import { memberCountOf, roleDraft, roleUpdate, takenPermissions, withRole } from "@/lib/roles";
+import { useMessages } from "@/messages";
+import type { RoleDraft, Space, SpaceRole } from "@/types";
+import { roleErrors } from "./role-errors";
+import type { RoleFieldErrors } from "./role-fields";
+import { useConfirmTake } from "./use-confirm-take";
+
+interface RoleForm {
+  form: RecordForm<SpaceRole, RoleDraft>;
+  submit: (event: FormEvent) => void;
+  busy: boolean;
+  errors: RoleFieldErrors;
+  // An error that is not attached to any of the fields; otherwise null.
+  error: unknown;
+}
+
+// A role of the Space as one form with If-Match. Before it takes permissions from people it asks.
+export function useRoleForm(space: Space, role: SpaceRole): RoleForm {
+  const texts = useMessages().roleEditor;
+  const queryClient = useQueryClient();
+  const form = useRecordForm(role, roleDraft);
+  const confirmTake = useConfirmTake(space.id);
+  // Errors at the fields appear only after the first attempt to save.
+  const [checked, setChecked] = useState(false);
+  useUnsavedGuard(form.dirty);
+  const listKey = roleQueries.list(space.id).queryKey;
+
+  const mutation = $api.useMutation("patch", ROLE_PATH, {
+    onSuccess: (saved) => {
+      form.adopt(saved);
+      setChecked(false);
+      queryClient.setQueryData(listKey, (list) => withRole(list, saved));
+      void queryClient.invalidateQueries({ queryKey: listKey });
+      // The member lists carry its name.
+      void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
+      toast.success(texts.page.saved(saved.name), { testId: "toast-role-saved" });
+    },
+    onError: async (error) => {
+      // The person's own role is in the list of Spaces: if they are no owner any more, the page shows the role without
+      // the means to change it.
+      void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
+      // A role that is gone or has a newer state shows as such once the list is there; the input stays, and the person
+      // decides.
+      const reloaded = queryClient.invalidateQueries({ queryKey: listKey });
+      if (hasErrorCode(error, "precondition_failed")) {
+        await reloaded;
+      }
+    },
+  });
+
+  const { local, errors, error } = roleErrors(form.draft, mutation.error, checked);
+  // The form itself shows the conflict as soon as the newer state is loaded.
+  const conflictShown = hasErrorCode(mutation.error, "precondition_failed") && form.outdated;
+
+  // Whoever keeps working or resolves the conflict has seen the message about the last attempt.
+  const clearError = () => {
+    if (mutation.isError) {
+      mutation.reset();
+    }
+  };
+
+  return {
+    form: {
+      ...form,
+      setField: (field, value) => {
+        clearError();
+        form.setField(field, value);
+      },
+      discard: () => {
+        clearError();
+        setChecked(false);
+        form.discard();
+      },
+      rebase: () => {
+        clearError();
+        form.rebase();
+      },
+    },
+    submit: async (event) => {
+      event.preventDefault();
+      if (mutation.isPending || !form.dirty || form.outdated) {
+        return;
+      }
+      setChecked(true);
+      if (local) {
+        return;
+      }
+      const goOn = await confirmTake({
+        name: role.name,
+        permissions: takenPermissions(form.changes),
+        affected: (roles) => memberCountOf(roles, role.id) ?? 0,
+      });
+      if (goOn) {
+        mutation.mutate({
+          params: { path: { spaceId: space.id, roleId: role.id }, header: { "If-Match": form.etag } },
+          body: roleUpdate(form.changes, role),
+        });
+      }
+    },
+    busy: mutation.isPending,
+    errors,
+    error: conflictShown ? null : error,
+  };
+}

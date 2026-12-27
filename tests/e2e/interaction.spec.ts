@@ -14,6 +14,7 @@ import {
   openView,
   railItem,
   signUp,
+  takeFromRole,
 } from "./support/app.ts";
 import {
   bodyAt,
@@ -1994,10 +1995,7 @@ test("`@channel` reaches everyone as long as the Space allows it for members", a
   await expect(bodyAt(page, 2).getByTestId("mention")).toHaveAttribute("data-mention", "channel");
 
   // Anna takes the right away from members; for Ben this applies without a reload.
-  await openView(page, "settings");
-  await page.getByTestId("setting-membersMayMentionChannel").click();
-  await page.getByTestId("settings-save").click();
-  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await takeFromRole(page, "member", "channels.mention_all");
   await expect(composer).toHaveAttribute("data-broadcast", "false");
 
   // The list no longer offers it to him, and typed out it stays text.

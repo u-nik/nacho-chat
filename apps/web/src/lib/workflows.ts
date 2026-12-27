@@ -20,7 +20,7 @@ import { type FieldErrorCode, hasErrorCode } from "./api/errors.ts";
 import { botNameProblem } from "./bots.ts";
 import { comparedWith, comparisonProblems, newComparison, typeOf } from "./comparisons.ts";
 import { decodeMentions, encodeMentions } from "./mentions.ts";
-import { canAddToChannel, canManageBots, seesWholeSpace } from "./permissions.ts";
+import { can, canAddToChannel, type Standing, seesWholeSpace } from "./permissions.ts";
 import { canPost } from "./posting.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
 import { iconProblem } from "./validation.ts";
@@ -29,7 +29,6 @@ import { FORM_FILLER, formProblems, isFieldKey } from "./workflow-forms.ts";
 
 // Workflows in the web client (specification 3.25). The checks mirror the server's and are never stricter.
 
-type Role = Schema<"Role">;
 type ConversationKind = Schema<"ConversationKind">;
 type Workflow = Schema<"Workflow">;
 type WorkflowStep = Schema<"WorkflowStep">;
@@ -2304,11 +2303,6 @@ export function runOpen(run: { endedAt: string | null }): boolean {
   return run.endedAt === null;
 }
 
-// Whoever may manage bots manages workflows (3.3); there is no setting of its own.
-export function canManageWorkflows(role: Role, settings: { membersMayManageBots?: boolean }): boolean {
-  return canManageBots(role, settings);
-}
-
 interface ChannelLike {
   kind: ConversationKind;
   membership: Schema<"ConversationMembership"> | null;
@@ -2318,21 +2312,19 @@ interface ChannelLike {
 export interface ChannelWorkflowRights {
   // See what is switched on in the channel and start it: everybody who belongs to it, except a guest (3.3).
   see: boolean;
-  // Switch workflows on and off there and open their editor: whoever manages workflows.
+  // Switch workflows on and off there and open their editor: whoever manages bots manages workflows too (3.3).
   manage: boolean;
   // Switch one on: who also may add others to the channel and post in it, as long as it is not archived; the bot joins
   // it.
   activate: boolean;
 }
 
-export function channelWorkflowRights(
-  role: Role,
-  settings: { membersMayManageBots?: boolean },
-  channel: ChannelLike,
-): ChannelWorkflowRights {
+export function channelWorkflowRights(space: Standing, channel: ChannelLike): ChannelWorkflowRights {
   const see =
-    (channel.kind === "public" || channel.kind === "private") && channel.membership !== null && seesWholeSpace(role);
-  const manage = see && canManageWorkflows(role, settings);
+    (channel.kind === "public" || channel.kind === "private") &&
+    channel.membership !== null &&
+    seesWholeSpace(space.membership.role);
+  const manage = see && can(space, "integrations.manage");
   return {
     see,
     manage,
@@ -2340,7 +2332,7 @@ export function channelWorkflowRights(
       manage &&
       channel.archivedAt === null &&
       canPost(channel) &&
-      canAddToChannel(role, channel.membership !== null, channel.kind === "public"),
+      canAddToChannel(space, channel.membership !== null, channel.kind === "public"),
   };
 }
 

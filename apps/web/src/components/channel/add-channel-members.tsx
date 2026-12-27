@@ -48,7 +48,7 @@ export function AddChannelMembers({
     if (conversation.isMain) {
       return texts.guestMainLocked;
     }
-    return canAddToChannel(space.membership.role, inChannel, isPublic, true) ? null : texts.guestLocked;
+    return canAddToChannel(space, inChannel, isPublic, true) ? null : texts.guestLocked;
   };
   const nothing = selected.length === 0 && selectedGroups.length === 0;
   return (

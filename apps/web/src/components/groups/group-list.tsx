@@ -5,7 +5,7 @@ import { FormDialog } from "@/components/form/form-dialog";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Button } from "@/components/ui/button";
-import { canCreateGroup, canManageGroup } from "@/lib/permissions";
+import { can, canManageGroup } from "@/lib/permissions";
 import { groupQueries } from "@/lib/queries/groups";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -27,8 +27,8 @@ export function GroupList({ space }: { space: Space }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [membersId, setMembersId] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
-  const mayCreate = canCreateGroup(space.membership.role, space.settings);
-  const manages = (createdBy: string) => canManageGroup(space.membership, space.settings, createdBy);
+  const mayCreate = can(space, "groups.create");
+  const manages = (createdBy: string) => canManageGroup(space, createdBy);
 
   const groups = query.data?.items ?? [];
   const editing = groups.find((group) => group.id === editingId);

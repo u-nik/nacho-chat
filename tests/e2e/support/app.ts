@@ -22,6 +22,7 @@ export type SpaceView =
   | "invitations"
   | "integrations"
   | "workflows"
+  | "roles"
   | "settings"
   | "channels"
   | "search"
@@ -138,6 +139,7 @@ const MENU_VIEWS: ReadonlySet<SpaceView> = new Set([
   "invitations",
   "integrations",
   "workflows",
+  "roles",
   "settings",
 ]);
 
@@ -171,8 +173,48 @@ export function ownMemberRow(page: Page): Locator {
   return page.locator('[data-testid="member-row"][data-self="true"]');
 }
 
-/** The role in the menu of a row of the member list, which is already open. */
-export function roleOption(page: Page, role: "owner" | "admin" | "member" | "guest"): Locator {
+/** The row of a role in the list of the roles; `role` is a built-in one or the name of one of the Space. */
+export function roleRow(page: Page, role: string): Locator {
+  const own = `[data-testid="role-row"][data-name=${JSON.stringify(role)}]`;
+  return page.locator(`[data-testid="role-row"][data-role=${JSON.stringify(role)}], ${own}`);
+}
+
+/** Opens the page of a role from the list of the roles. */
+export async function openRole(page: Page, role: string): Promise<void> {
+  await openView(page, "roles");
+  await roleRow(page, role).getByTestId("role-link").click();
+  await expect(page.getByTestId("role")).toBeVisible();
+}
+
+/** Saves what is switched on the page of a role; `takes`: somebody loses a permission, which the page asks about. */
+export async function saveRole(page: Page, { takes = false } = {}): Promise<void> {
+  const saved = page.waitForResponse((response) => response.request().method() === "PATCH");
+  await page.getByTestId("role-save").click();
+  if (takes) {
+    await confirmAlert(page);
+  }
+  expect((await saved).status()).toBe(200);
+  await expect(page.getByTestId("role-form")).not.toHaveAttribute("data-unsaved");
+}
+
+/** Allows everybody with the role what it did not allow. */
+export async function allowRole(page: Page, role: string, permission: string): Promise<void> {
+  await openRole(page, role);
+  await expect(page.getByTestId(`permission-${permission}`)).toHaveAttribute("aria-checked", "false");
+  await page.getByTestId(`permission-${permission}`).click();
+  await saveRole(page);
+}
+
+/** Takes a permission away from a role that somebody has. */
+export async function takeFromRole(page: Page, role: string, permission: string): Promise<void> {
+  await openRole(page, role);
+  await expect(page.getByTestId(`permission-${permission}`)).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId(`permission-${permission}`).click();
+  await saveRole(page, { takes: true });
+}
+
+/** The role in the menu of a row of the member list, which is already open: a built-in one or the ID of another. */
+export function roleOption(page: Page, role: string): Locator {
   return page.locator(`[data-testid="member-role-option"][data-role="${role}"]`);
 }
 

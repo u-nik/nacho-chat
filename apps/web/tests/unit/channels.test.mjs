@@ -24,6 +24,7 @@ import {
 } from "../../src/lib/channels.ts";
 import { changedFields } from "../../src/lib/record-form.ts";
 import { trimSpace } from "../../src/lib/text.ts";
+import { allowed, standing } from "./support/standing.mjs";
 
 // The same cases as the server's `TestChannelNames` (apps/server/internal/chat/chat_test.go): the value as it
 // arrives, and the code the server rejects it with.
@@ -271,7 +272,16 @@ test("deselecting the default channel also withdraws adding everyone", () => {
   assert.equal(withChannelField(base, "name", "neu").name, "neu");
 });
 
-const ALL = { rename: true, describe: true, manage: true, add: true, member: true, guests: false, shared: false };
+const ALL = {
+  rename: true,
+  describe: true,
+  manage: true,
+  add: true,
+  share: true,
+  member: true,
+  guests: false,
+  shared: false,
+};
 const locks = (rights, channel, edit = {}) =>
   channelLocks(rights, channelDraft(channel), { ...channelDraft(channel), ...edit });
 
@@ -296,6 +306,7 @@ test("without the right a field is locked, whatever state the channel is in", ()
     describe: false,
     manage: false,
     add: false,
+    share: false,
     member: false,
     guests: false,
     shared: false,
@@ -421,10 +432,13 @@ test("an archived channel accepts only restoring; together with that everything 
   assert.equal(archiving.private, null);
 });
 
-const OWNER = { memberId: "m9", role: "owner" };
-const ADMIN = { memberId: "m8", role: "admin" };
-const CREATOR = { memberId: "m1", role: "member" };
-const MEMBER = { memberId: "m2", role: "member" };
+const OWNER = standing("owner", {}, "m9");
+const ADMIN = standing("admin", {}, "m8");
+const CREATOR = standing("member", {}, "m1");
+const MEMBER = standing("member", {}, "m2");
+// Whoever has a role of the Space that allows one thing.
+const MANAGER = allowed(["channels.manage"], {}, "m7");
+const SHARER = allowed(["channels.share"], {}, "m6");
 const OUTSIDE = { ...CHANNEL, membership: null };
 
 test("the rights on a channel follow role, authorship and membership", () => {
@@ -433,14 +447,17 @@ test("the rights on a channel follow role, authorship and membership", () => {
     describe: false,
     manage: false,
     add: false,
+    share: false,
     member: false,
     guests: false,
     shared: false,
   };
   assert.deepEqual(channelRights(OWNER, CHANNEL), ALL);
   assert.deepEqual(channelRights(ADMIN, OUTSIDE), { ...ALL, member: false });
-  assert.deepEqual(channelRights(CREATOR, CHANNEL), { ...ALL, manage: false });
-  assert.deepEqual(channelRights(MEMBER, CHANNEL), { ...ALL, rename: false, manage: false });
+  assert.deepEqual(channelRights(CREATOR, CHANNEL), { ...ALL, manage: false, share: false });
+  assert.deepEqual(channelRights(MEMBER, CHANNEL), { ...ALL, rename: false, manage: false, share: false });
+  assert.deepEqual(channelRights(MANAGER, OUTSIDE), { ...ALL, share: false, member: false });
+  assert.deepEqual(channelRights(SHARER, OUTSIDE), { ...none, share: true });
   assert.deepEqual(channelRights(MEMBER, OUTSIDE), none);
   // Whoever created and left the channel can still rename it, but no longer describe it.
   assert.deepEqual(channelRights(CREATOR, OUTSIDE), { ...none, rename: true });
@@ -448,12 +465,13 @@ test("the rights on a channel follow role, authorship and membership", () => {
 });
 
 test("a guest in a channel changes nothing on it and adds nobody", () => {
-  const guest = { memberId: "g1", role: "guest" };
+  const guest = standing("guest", {}, "g1");
   assert.deepEqual(channelRights(guest, CHANNEL), {
     rename: false,
     describe: false,
     manage: false,
     add: false,
+    share: false,
     member: true,
     guests: false,
     shared: false,
@@ -586,13 +604,14 @@ test("the confirmation prompt before leaving names what is no longer possible af
   assert.equal(leaveWarning({ ...CHANNEL, memberCount: 1 }), "public");
 });
 
-test("direct messages have no menu, a channel one is not in only for owners and admins", () => {
+test("direct messages have no menu, a channel one is not in only for whoever manages channels", () => {
   for (const kind of ["dm", "group_dm"]) {
     assert.equal(channelMenu(OWNER, { ...CHANNEL, kind }), null, kind);
   }
   assert.equal(channelMenu(MEMBER, OUTSIDE), null);
   assert.equal(channelMenu(CREATOR, OUTSIDE), null);
   assert.deepEqual(channelMenu(ADMIN, OUTSIDE), { editable: true, leave: "absent", remove: "offered" });
+  assert.deepEqual(channelMenu(MANAGER, OUTSIDE), { editable: true, leave: "absent", remove: "offered" });
 });
 
 test("the menu offers only what the person may do and the server accepts", () => {
@@ -623,7 +642,7 @@ test("the menu shows the settings entry exactly when the form has something to o
     { ...CHANNEL, archivedAt: "2026-01-02T00:00:00Z" },
     { ...CHANNEL, createdBy: null },
   ];
-  for (const actor of [OWNER, ADMIN, CREATOR, MEMBER]) {
+  for (const actor of [OWNER, ADMIN, CREATOR, MEMBER, MANAGER, SHARER]) {
     for (const channel of channels) {
       const menu = channelMenu(actor, channel);
       if (menu === null) {
@@ -631,7 +650,7 @@ test("the menu shows the settings entry exactly when the form has something to o
       }
       const draft = channelDraft(channel);
       const editable = isEditable(channelLocks(channelRights(actor, channel), draft, draft));
-      assert.equal(menu.editable, editable, `${actor.role} ${JSON.stringify(channel)}`);
+      assert.equal(menu.editable, editable, `${JSON.stringify(actor.membership)} ${JSON.stringify(channel)}`);
     }
   }
 });
@@ -680,10 +699,12 @@ test("a shared channel is neither archived nor restricted nor made a default or 
   assert.equal(locks(channelRights(MEMBER, shared), shared).archived, "right");
 });
 
-test("in the copy of a shared channel only owners and admins add, and only people", () => {
+test("in the copy of a shared channel only whoever shares channels adds, and only people", () => {
   const copy = { ...CHANNEL, kind: "private", shared: { ...SHARE, origin: false } };
   assert.deepEqual(channelAdding(channelRights(OWNER, copy), copy), { people: true, groups: false });
   assert.deepEqual(channelAdding(channelRights(MEMBER, copy), copy), { people: false, groups: false });
+  assert.deepEqual(channelAdding(channelRights(SHARER, copy), copy), { people: true, groups: false });
+  assert.deepEqual(channelAdding(channelRights(MANAGER, copy), copy), { people: false, groups: false });
   // The channel that was shared keeps its rules, as does every other channel.
   const origin = { ...CHANNEL, shared: SHARE };
   assert.deepEqual(channelAdding(channelRights(MEMBER, origin), origin), { people: true, groups: true });

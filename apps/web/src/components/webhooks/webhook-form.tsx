@@ -35,7 +35,7 @@ export function WebhookForm({ space, conversation, onCreated, onBack }: WebhookF
   const mentionId = useId();
   useFormDialogGuard({ dirty: form.dirty, busy: form.busy });
   // Only who may address everybody at once lets a webhook do it.
-  const mayMention = canMentionChannel(space.membership.role, space.settings, conversation.kind);
+  const mayMention = canMentionChannel(space, conversation.kind);
   const existing = bots.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (

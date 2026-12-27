@@ -110,6 +110,7 @@ export type {
   RetentionCount,
   RetentionPeriod,
 } from "./retention";
+export type { BuiltInRole, CustomRole, Permission, RoleDraft, SpaceRole, SpaceRoleList } from "./role";
 export type { Schema } from "./schema";
 export type { ChannelInvitation, ChannelInvitationPreview, ConversationShare, SharedChannel } from "./shared-channel";
 export type {

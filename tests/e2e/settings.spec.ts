@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import {
   addMember,
+  allowRole,
   apiError,
   cancelAlert,
   chooseView,
@@ -19,6 +20,7 @@ import {
   railItem,
   roleOption,
   signUp,
+  takeFromRole,
 } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/sign-in.ts";
@@ -72,10 +74,7 @@ test("saving a Space's settings", async ({ page }) => {
   await openView(page, "settings");
   const before = await settingsAtServer(page, space.slug);
 
-  await expect(page.getByTestId("setting-membersMayInvite")).toBeVisible();
-  await expect(page.getByTestId("setting-invitationLinksEnabled")).toBeVisible();
-  await expect(page.getByTestId("setting-membersMayCreateChannels")).toBeVisible();
-  await expect(page.getByTestId("setting-membersMayMentionChannel")).toBeVisible();
+  await expect(page.getByTestId("setting-invitationLinksEnabled")).toHaveAttribute("aria-checked", "true");
   // Link previews are on in a new Space, where the installation offers them (dev/values.local.yaml).
   await expect(page.getByTestId("setting-linkPreviews")).toHaveAttribute("aria-checked", "true");
 
@@ -83,17 +82,16 @@ test("saving a Space's settings", async ({ page }) => {
   await expect(page.getByTestId("settings-save")).toBeDisabled();
   await page.getByTestId("settings-name").fill(renamed.name);
   await page.getByTestId("settings-icon").fill("🚀");
-  await page.getByTestId("setting-membersMayInvite").click();
   await page.getByTestId("setting-invitationLinksEnabled").click();
   await expect(page.getByTestId("settings-unsaved")).toBeVisible();
   const sent = page.waitForRequest((request) => request.method() === "PATCH");
   await page.getByTestId("settings-save").click();
 
-  // Only what has changed is sent: the switches for channels and for `@channel` are left out.
+  // Only what has changed is sent: the switch for link previews is left out, and what members may is on another page.
   expect((await sent).postDataJSON()).toEqual({
     name: renamed.name,
     icon: "🚀",
-    settings: { membersMayInvite: true, invitationLinksEnabled: false },
+    settings: { invitationLinksEnabled: false },
   });
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
   await expect(page.getByTestId("settings-unsaved")).toHaveCount(0);
@@ -103,15 +101,14 @@ test("saving a Space's settings", async ({ page }) => {
   await page.reload();
   await expect(page.getByTestId("settings-name")).toHaveValue(renamed.name);
   await expect(page.getByTestId("settings-icon")).toHaveValue("🚀");
-  await expect(page.getByTestId("setting-membersMayInvite")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("setting-invitationLinksEnabled")).toHaveAttribute("aria-checked", "false");
   // The Space's address is fixed.
   await expect(page.getByTestId("settings-slug")).toHaveValue(space.slug);
   // The save did not touch at the server what stayed unchanged.
   const after = await settingsAtServer(page, space.slug);
-  expect(after).toEqual({ ...before, membersMayInvite: true, invitationLinksEnabled: false });
+  expect(after).toEqual({ ...before, invitationLinksEnabled: false });
   expect(Object.keys(after)).toEqual(
-    expect.arrayContaining(["membersMayCreateChannels", "membersMayMentionChannel", "linkPreviews"]),
+    expect.arrayContaining(["membersMayInvite", "membersMayCreateChannels", "linkPreviews"]),
   );
 
   // The disabled invitation links take effect in the "Invitations" view.
@@ -138,13 +135,10 @@ test("once members may no longer create channels, the button disappears for them
   await expect(bensPage.getByTestId("create-channel-dialog")).toBeVisible();
   await bensPage.getByTestId("channel-name-input").fill("zu-spaet");
 
-  await openView(page, "settings");
-  await expect(page.getByTestId("setting-membersMayCreateChannels")).toHaveAttribute("aria-checked", "true");
-  await page.getByTestId("setting-membersMayCreateChannels").click();
+  // What members may is on the page of their role and stored in the settings of the Space.
   const sent = page.waitForRequest((request) => request.method() === "PATCH");
-  await page.getByTestId("settings-save").click();
+  await takeFromRole(page, "member", "channels.create");
   expect((await sent).postDataJSON()).toEqual({ settings: { membersMayCreateChannels: false } });
-  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
 
   // For Ben the button is gone without a reload; he can still browse channels and start direct messages.
   await expect(bensPage.getByTestId("create-channel")).toHaveCount(0);
@@ -165,10 +159,7 @@ test("once members may no longer create channels, the button disappears for them
   await expect(page.getByTestId("create-channel")).toBeVisible();
 
   // With the permission, the button comes back.
-  await page.getByTestId("setting-membersMayCreateChannels").click();
-  await page.getByTestId("settings-save").click();
-  await expect(page.getByTestId("setting-membersMayCreateChannels")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("space-settings-form")).not.toHaveAttribute("data-unsaved");
+  await allowRole(page, "member", "channels.create");
   await expect(bensPage.getByTestId("create-channel")).toBeVisible();
 });
 
@@ -182,7 +173,7 @@ test("the saved name appears in the sidebar and title at once, even if the refet
 
   const renamed = { ...space, name: `${space.name} neu` };
   await page.getByTestId("settings-name").fill(renamed.name);
-  await page.getByTestId("setting-membersMayInvite").click();
+  await page.getByTestId("setting-invitationLinksEnabled").click();
   await page.getByTestId("settings-save").click();
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
   await expectInSpace(page, renamed);
@@ -267,7 +258,7 @@ test("two tabs: the second does not overwrite the first one's change", async ({ 
   // The second tab still knows the old version and changes a different field.
   guard.allowStatus(412, SPACE_PATH);
   await secondTab.getByTestId("settings-icon").fill("🛰️");
-  await secondTab.getByTestId("setting-membersMayInvite").click();
+  await secondTab.getByTestId("setting-invitationLinksEnabled").click();
   await secondTab.getByTestId("settings-save").click();
   await expect(secondTab.getByTestId("conflict-notice")).toBeVisible();
   await expect(secondTab.getByTestId("toast-settings-saved")).toHaveCount(0);
@@ -286,7 +277,7 @@ test("two tabs: the second does not overwrite the first one's change", async ({ 
   await page.reload();
   await expect(page.getByTestId("settings-name")).toHaveValue(renamed.name);
   await expect(page.getByTestId("settings-icon")).toHaveValue("🛰️");
-  await expect(page.getByTestId("setting-membersMayInvite")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("setting-invitationLinksEnabled")).toHaveAttribute("aria-checked", "false");
 });
 
 test('two tabs: "Load the new version" discards the unsaved input', async ({ context, page, guard }) => {
@@ -448,7 +439,7 @@ test("a toast does not cover any button at the end of the page", async ({ page }
   await signUp(page, newPerson());
   await createSpace(page);
   await openView(page, "settings");
-  await page.getByTestId("setting-membersMayInvite").click();
+  await page.getByTestId("setting-invitationLinksEnabled").click();
   await page.getByTestId("settings-save").click();
   const toast = page.getByTestId("toast-settings-saved");
   await expect(toast).toBeVisible();
@@ -665,6 +656,10 @@ test("input fields and switched-off switches stand out with their tokens, in lig
   await signUp(page, newPerson());
   await createSpace(page);
   await openView(page, "settings");
+  const off = page.getByTestId("setting-invitationLinksEnabled");
+  await off.click();
+  await page.getByTestId("settings-save").click();
+  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
   const controls: string[] = [];
 
   for (const colorScheme of ["light", "dark"] as const) {
@@ -678,7 +673,6 @@ test("input fields and switched-off switches stand out with their tokens, in lig
     // Also the read-only field.
     await expect(page.getByTestId("settings-slug")).toHaveCSS("border-top-color", control);
     // The track of the switched-off switch has the color of secondary text, not of the faint line.
-    const off = page.getByTestId("setting-membersMayInvite");
     await expect(off).toHaveAttribute("aria-checked", "false");
     await expect(off).toHaveCSS("background-color", await tokenColor(page, "muted"));
   }

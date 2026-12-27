@@ -118,6 +118,9 @@ export interface AuditParts {
   // when it was deleted.
   spaceRole: string;
   holders: number;
+  // What a changed role of the Space allows from then on and no longer allows, each as a list; empty if nothing.
+  added: string;
+  removed: string;
   // The fields that changed, as a list in the person's language; empty if the entry names none.
   changed: string;
   reason: string;
@@ -173,6 +176,8 @@ export interface AuditTexts {
   directConversation: string;
   roles: Readonly<Record<string, string>>;
   fields: Readonly<Record<string, string>>;
+  // What a role allows, by the name of the permission.
+  permissions: Readonly<Record<string, { label: string }>>;
   list: (items: readonly string[]) => string;
   date: (iso: string) => string;
   actions: Readonly<Record<AuditAction, (parts: AuditParts) => string>>;
@@ -249,6 +254,8 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     kind = target.name === "" ? "link" : "email";
   }
   const from = text(data, "from");
+  const permissions = (key: string) =>
+    words.list(texts(data, key).map((permission) => words.permissions[permission]?.label ?? permission));
   return {
     actor: event.actor === null ? words.system : memberName(event.actor, event.actor.id, words),
     system: event.actor === null,
@@ -263,6 +270,8 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     role: roleName(text(data, "role"), words),
     spaceRole: text(data, event.action.startsWith("role.") ? "name" : "roleName"),
     holders: numberOf(data, "members"),
+    added: event.action === "role.updated" ? permissions("added") : "",
+    removed: event.action === "role.updated" ? permissions("removed") : "",
     changed: words.list(texts(data, "changed").map((field) => words.fields[field] ?? field)),
     reason: text(data, "reason"),
     all: data.all === true,

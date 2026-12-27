@@ -45,7 +45,7 @@ export function ScheduledList({ space }: { space: Space }) {
   const current = dialog === null ? null : (items.find((entry) => entry.id === dialog.opened.id) ?? null);
   const target = dialog === null ? undefined : conversationOf(dialog.opened.conversationId);
   // Whether the person may address everyone there; where the conversation is unknown, the server decides.
-  const broadcast = target === undefined || canMentionChannel(space.membership.role, space.settings, target.kind);
+  const broadcast = target === undefined || canMentionChannel(space, target.kind);
   const close = (open: boolean) => {
     if (!open) {
       setDialog((shown) => (shown === null ? null : { ...shown, open: false }));

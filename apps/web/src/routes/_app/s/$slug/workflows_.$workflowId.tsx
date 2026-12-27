@@ -19,9 +19,10 @@ import { WorkflowPublication } from "@/components/workflows/workflow-publication
 import { WorkflowRuns } from "@/components/workflows/workflow-runs";
 import { WorkflowSecret } from "@/components/workflows/workflow-secret";
 import { LIMITS } from "@/constants/limits";
+import { can } from "@/lib/permissions";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { canManageWorkflows, knowsWorkflow, workflowStatus } from "@/lib/workflows";
+import { knowsWorkflow, workflowStatus } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 
@@ -33,7 +34,7 @@ export const Route = createFileRoute("/_app/s/$slug/workflows_/$workflowId")({
       return;
     }
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && canManageWorkflows(space.membership.role, space.settings)) {
+    if (space !== null && space.deletion == null && can(space, "integrations.manage")) {
       await context.queryClient.prefetchQuery(workflowQueries.detail(space.id, params.workflowId));
     }
   },
@@ -47,7 +48,7 @@ function WorkflowPage() {
   const space = useSpace();
   const { workflowId } = Route.useParams();
   const texts = messages.workflows.editor;
-  const allowed = canManageWorkflows(space.membership.role, space.settings);
+  const allowed = can(space, "integrations.manage");
   const query = useQuery({ ...workflowQueries.detail(space.id, workflowId), enabled: allowed });
   const frame = (content: ReactNode) => (
     <ContentPage title={texts.title} description={texts.description} testId="workflow-editor" context={space.name}>

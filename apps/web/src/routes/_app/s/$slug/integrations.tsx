@@ -7,7 +7,7 @@ import { Notice } from "@/components/layout/notice";
 import { Section } from "@/components/layout/section";
 import { useSpace } from "@/components/space/use-active-space";
 import { LIMITS } from "@/constants/limits";
-import { canManageBots } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { publicConfig } from "@/lib/public-config";
 import { botQueries } from "@/lib/queries/bots";
 import { customCommandQueries } from "@/lib/queries/custom-commands";
@@ -17,7 +17,7 @@ import { useMessages } from "@/messages";
 export const Route = createFileRoute("/_app/s/$slug/integrations")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && canManageBots(space.membership.role, space.settings)) {
+    if (space !== null && space.deletion == null && can(space, "integrations.manage")) {
       await Promise.all([
         context.queryClient.prefetchInfiniteQuery(botQueries.list(space.id)),
         context.queryClient.prefetchQuery(customCommandQueries.list(space.id)),
@@ -34,7 +34,7 @@ function Integrations() {
   const texts = messages.integrations;
   return (
     <ContentPage title={texts.title} description={texts.description} testId="integrations" context={space.name}>
-      {canManageBots(space.membership.role, space.settings) ? (
+      {can(space, "integrations.manage") ? (
         <>
           <Section title={texts.bots.title} description={texts.bots.text(LIMITS.botsPerSpace)}>
             <p className="flex flex-wrap items-baseline gap-x-2 text-caption text-muted">

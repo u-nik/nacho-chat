@@ -20,6 +20,7 @@ import { invitationQueries } from "@/lib/queries/invitations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { applyExpiry } from "@/lib/queries/retention";
+import { roleQueries } from "@/lib/queries/roles";
 import { reloadSaved } from "@/lib/queries/saved";
 import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
 import { sharedChannelKeys } from "@/lib/queries/shared-channels";
@@ -227,6 +228,8 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
 // The list reloads spread out.
 function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: memberQueries.list(spaceId).queryKey });
+  // The roles say how many people have each.
+  void queryClient.invalidateQueries({ queryKey: roleQueries.list(spaceId).queryKey, exact: true });
   // A bot is a member: whoever has the bots of the Space open sees one come, go or change. A workflow whose bot was
   // removed can start nowhere any more: what the channels offer reloads, where it is shown after its own delay.
   void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(spaceId) });
@@ -493,7 +496,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       customEmojiChanged(queryClient, event.spaceId);
       return;
     case "space.changed":
+      // Its name, icon and settings, and its roles: what the person may themselves comes with the list of Spaces.
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
+      void queryClient.invalidateQueries({ queryKey: roleQueries.list(event.spaceId).queryKey, exact: true });
       return;
     case "memberships.changed":
       membershipsChanged(queryClient);

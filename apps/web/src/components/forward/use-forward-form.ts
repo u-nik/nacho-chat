@@ -46,7 +46,7 @@ export function useForwardForm(space: Space, message: Message, target: Conversat
     emoji: [],
   });
   const attempt = useRef<CommandAttempt | null>(null);
-  const broadcast = target !== null && canMentionChannel(space.membership.role, space.settings, target.kind);
+  const broadcast = target !== null && canMentionChannel(space, target.kind);
   const body = useMemo(() => editedBody(comment, broadcast, customEmoji), [comment, broadcast, customEmoji]);
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", {

@@ -2,24 +2,15 @@ import { SETTING_SWITCHES } from "../constants/space.ts";
 import type { Schema, Space, SpaceSettingsDraft } from "../types/index.ts";
 import { trimSpace } from "./text.ts";
 
-// The fields of the "Settings" form: name, icon and the switches side by side.
+// The fields of the "Settings" form: name, icon and the switches side by side. What members and guests may is saved on
+// the page of their role (lib/roles.ts).
 export function settingsDraft(space: Space): SpaceSettingsDraft {
   return {
     name: space.name,
     icon: space.icon,
-    membersMayInvite: space.settings.membersMayInvite,
     invitationLinksEnabled: space.settings.invitationLinksEnabled,
-    membersMayCreateChannels: space.settings.membersMayCreateChannels,
-    membersMayMentionChannel: space.settings.membersMayMentionChannel,
-    // A server of the previous release does not know the switch: guests may not.
-    guestsMayMentionChannel: space.settings.guestsMayMentionChannel === true,
     // A pod of the previous release does not name it; it is on by default.
     linkPreviews: space.settings.linkPreviews !== false,
-    membersMayManageGroups: space.settings.membersMayManageGroups,
-    // A pod of the previous release does not name it; it is on by default.
-    membersMayAddEmoji: space.settings.membersMayAddEmoji !== false,
-    // A pod of the previous release does not name it; bots were nobody's to manage then.
-    membersMayManageBots: space.settings.membersMayManageBots === true,
     // A pod of the previous release does not name it; the Space is closed to applications by default.
     membersMayConnectApps: space.settings.membersMayConnectApps === true,
     searchLanguage: space.settings.searchLanguage,

@@ -7,8 +7,9 @@ import { ErrorPanel } from "@/components/layout/error-panel";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { Button } from "@/components/ui/button";
 import { memberQueries } from "@/lib/queries/members";
+import { roleKey } from "@/lib/roles";
 import { useMessages } from "@/messages";
-import type { Member, Role, Space } from "@/types";
+import type { Member, Space, SpaceRole } from "@/types";
 import { MemberProfile } from "./member-profile";
 import { MemberRow } from "./member-row";
 import { useMemberActions } from "./use-member-actions";
@@ -17,15 +18,17 @@ const route = getRouteApi("/_app/s/$slug/members");
 
 interface MemberListProps {
   space: Space;
-  // Only the members with this role (the guests); otherwise everybody.
-  role?: Extract<Role, "guest"> | undefined;
+  // The roles of the Space, as far as they are loaded.
+  roles: readonly SpaceRole[] | undefined;
+  // Only the members with this role (lib/roles.ts, roleKey); otherwise everybody.
+  role?: string | undefined;
 }
 
 // A Space's members across all pages of the API; the button at the end loads the next page.
-export function MemberList({ space, role }: MemberListProps) {
+export function MemberList({ space, roles, role }: MemberListProps) {
   const messages = useMessages();
   const query = useInfiniteQuery(memberQueries.list(space.id, role));
-  const handlers = useMemberActions(space);
+  const handlers = useMemberActions(space, roles, role);
   const [renaming, setRenaming] = useState<Member | null>(null);
   // From the Space's header in the sidebar: the own profile at its colors. The own row may not be loaded yet.
   const atColors = route.useSearch({ select: (search) => search.profile === "colors" });
@@ -56,19 +59,22 @@ export function MemberList({ space, role }: MemberListProps) {
   if (query.data === undefined) {
     return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
   }
-  const members = query.data.pages.flatMap((page) => page.items);
+  const loaded = query.data.pages.flatMap((page) => page.items);
+  // To the server, whoever has a role of the Space is a `member` with a name for it (openapi.yaml, listMembers).
+  const members = role === "member" ? loaded.filter((member) => roleKey(member) === role) : loaded;
   // The dialog shows the person's row as the list has it now: a new picture appears in it at once.
   const profile = renaming === null ? null : (members.find((member) => member.id === renaming.id) ?? renaming);
   return (
     <div className="flex flex-col gap-4">
       {query.isError && <ErrorNote error={query.error} testId="members-error" />}
       {atColors && own.isError && <ErrorNote error={own.error} testId="own-member-error" />}
-      {members.length === 0 ? (
+      {members.length === 0 && !query.hasNextPage && (
         // Only a filtered list can be empty: everybody else sees at least themselves.
         <p className="rounded-surface border border-border p-6 text-center text-muted" data-testid="members-empty">
-          {messages.members.noGuests}
+          {role === "guest" ? messages.members.noGuests : messages.members.nobody}
         </p>
-      ) : (
+      )}
+      {members.length > 0 && (
         <ul
           className="flex flex-col divide-y divide-border rounded-surface border border-border"
           aria-busy={handlers.busy}
@@ -77,7 +83,14 @@ export function MemberList({ space, role }: MemberListProps) {
           data-complete={!query.hasNextPage}
         >
           {members.map((member) => (
-            <MemberRow key={member.id} space={space} member={member} handlers={handlers} onRename={setRenaming} />
+            <MemberRow
+              key={member.id}
+              space={space}
+              member={member}
+              roles={roles}
+              handlers={handlers}
+              onRename={setRenaming}
+            />
           ))}
         </ul>
       )}

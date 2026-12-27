@@ -43,7 +43,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
     busy: actions.busy,
   });
 
-  const rights = channelRights(space.membership, conversation);
+  const rights = channelRights(space, conversation);
   const ownId = space.membership.memberId;
   // Every person belongs to the main channel: none of them is added there or removed. A bot is only where somebody
   // added it (3.22), so the selection of the main channel offers only bots. In the copy of a shared channel only owners
@@ -107,7 +107,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
         data-testid="channel-member-list"
         data-complete={!query.hasNextPage}
       >
-        {members.map(({ member, role }) => {
+        {members.map(({ member, role, customRole }) => {
           const name = memberLabel(member, messages.members.deletedAccount);
           const self = member.id === ownId;
           return (
@@ -134,7 +134,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
                   {messages.members.status[member.status]}
                 </Badge>
               )}
-              {member.kind !== "external" && <RoleBadge role={role} />}
+              {member.kind !== "external" && <RoleBadge role={role} customRole={customRole} />}
               {canRemoveFromChannel(rights, conversation, member) && !self && (
                 <Button
                   variant="dangerGhost"

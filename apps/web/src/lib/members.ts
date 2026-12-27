@@ -2,6 +2,7 @@ import { NAME_MAX_LENGTH } from "../constants/limits.ts";
 import type { components } from "./api/schema";
 
 type Member = components["schemas"]["Member"];
+type Permission = components["schemas"]["Permission"];
 
 // A member's name as displayed; for a deleted account it is empty, and the fallback text appears instead.
 export function memberLabel(member: Pick<Member, "name">, fallback: string): string {
@@ -102,8 +103,9 @@ export function withConsequence(
   return count === undefined || count <= 0 ? text : `${text} ${consequence(count)}`;
 }
 
-// Whether the offer to revoke the invitations of somebody who is removed starts out checked: whoever managed the Space
-// invited on its behalf, and their links may be anywhere.
-export function revokesInvitationsAtFirst(role: Member["role"]): boolean {
-  return role === "owner" || role === "admin";
+// Whether the offer to revoke the invitations of somebody who is removed starts out checked: whoever managed the Space or
+// its members invited on its behalf, and their links may be anywhere. `allowed`: what their role allows, null where that
+// is not known.
+export function revokesInvitationsAtFirst(allowed: readonly Permission[] | null): boolean {
+  return allowed?.some((permission) => permission === "space.manage" || permission === "members.manage") ?? false;
 }

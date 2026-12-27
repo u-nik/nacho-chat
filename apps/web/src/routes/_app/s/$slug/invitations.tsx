@@ -8,7 +8,7 @@ import { Notice } from "@/components/layout/notice";
 import { Section } from "@/components/layout/section";
 import { useSpace } from "@/components/space/use-active-space";
 import { LIMITS } from "@/constants/limits";
-import { canInvite } from "@/lib/permissions";
+import { can, canInvite } from "@/lib/permissions";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { useMessages } from "@/messages";
@@ -16,7 +16,7 @@ import { useMessages } from "@/messages";
 export const Route = createFileRoute("/_app/s/$slug/invitations")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && canInvite(space.membership.role, space.settings)) {
+    if (space !== null && space.deletion == null && can(space, "members.invite")) {
       await context.queryClient.prefetchInfiniteQuery(invitationQueries.list(space.id));
     }
   },
@@ -29,19 +29,25 @@ function Invitations() {
   const texts = messages.invitations;
   return (
     <ContentPage title={texts.title} description={texts.description} testId="invitations" context={space.name}>
-      {canInvite(space.membership.role, space.settings) ? (
+      {canInvite(space) ? (
         <>
           <Section title={texts.email.title} description={texts.email.text(LIMITS.emailInvitationDays)}>
             <EmailInvitationForm space={space} />
           </Section>
-          <Section title={texts.link.title} description={texts.link.text}>
-            <LinkInvitationForm space={space} />
-          </Section>
-          <Section title={texts.list.title}>
-            <FocusKeeper testId="invitations-region">
-              <InvitationList space={space} />
-            </FocusKeeper>
-          </Section>
+          {/* Whoever may only invite guests sends each of them an email: a link invites members, and the open
+              invitations are for whoever invites those. */}
+          {can(space, "members.invite") && (
+            <>
+              <Section title={texts.link.title} description={texts.link.text}>
+                <LinkInvitationForm space={space} />
+              </Section>
+              <Section title={texts.list.title}>
+                <FocusKeeper testId="invitations-region">
+                  <InvitationList space={space} />
+                </FocusKeeper>
+              </Section>
+            </>
+          )}
         </>
       ) : (
         <Notice tone="warning" title={messages.noAccess.title} testId="no-access">

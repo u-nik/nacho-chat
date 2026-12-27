@@ -10,9 +10,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { MemberActions } from "@/lib/permissions";
+import { type MemberActions, roleKey } from "@/lib/roles";
 import { useMessages } from "@/messages";
-import type { Member, Role } from "@/types";
+import type { Member } from "@/types";
 import type { MemberActionHandlers } from "./use-member-actions";
 
 interface MemberMenuProps {
@@ -45,18 +45,30 @@ export function MemberMenu({ member, name, allowed, handlers, onRename }: Member
           <>
             <DropdownMenuLabel>{texts.role}</DropdownMenuLabel>
             <DropdownMenuRadioGroup
-              value={member.role}
+              value={roleKey(member)}
               // The selection comes back as text; only one of the offered roles is passed on.
               onValueChange={(value) => {
-                const role = allowed.roles.find((candidate) => candidate === value);
-                if (role !== undefined) {
-                  handlers.changeRole(member, role);
+                const choice = allowed.roles.find((candidate) => candidate.key === value);
+                if (choice !== undefined) {
+                  handlers.changeRole(member, choice);
                 }
               }}
             >
-              {allowed.roles.map((role: Role) => (
-                <DropdownMenuRadioItem key={role} value={role} data-testid="member-role-option" data-role={role}>
-                  {messages.roles[role]}
+              {allowed.roles.map((choice) => (
+                <DropdownMenuRadioItem
+                  key={choice.key}
+                  value={choice.key}
+                  disabled={choice.lock !== null}
+                  data-testid="member-role-option"
+                  data-role={choice.key}
+                  data-lock={choice.lock ?? undefined}
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate">{choice.customRole?.name ?? messages.roles[choice.role]}</span>
+                    {choice.lock !== null && (
+                      <span className="text-caption text-muted">{texts.roleLocks[choice.lock]}</span>
+                    )}
+                  </span>
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>

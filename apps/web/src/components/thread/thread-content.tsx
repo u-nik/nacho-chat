@@ -80,7 +80,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     conversationId: conversation.id,
     ownMemberId,
     threadRootId: rootId,
-    broadcast: canMentionChannel(space.membership.role, space.settings, conversation.kind),
+    broadcast: canMentionChannel(space, conversation.kind),
     markUnread: null,
     openThread: null,
     // With the message its menu is gone too: focus stays in the thread instead of falling into nothing.
@@ -107,10 +107,9 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
   // Only up to the end of the thread, and among its replies. The message it hangs on is only led back to: while its edit
   // is open.
   const editLast: EditLast = (returnFocus) => {
-    const actor = { memberId: ownMemberId, role: space.membership.role };
     const openId = actions.edit?.messageId ?? null;
-    const root = openId === rootId && isEditable(actor, thread.root) ? thread.root : null;
-    const message = root ?? messageToEdit(thread.rows, actor, openId === rootId ? null : openId);
+    const root = openId === rootId && isEditable(space, thread.root) ? thread.root : null;
+    const message = root ?? messageToEdit(thread.rows, space, openId === rootId ? null : openId);
     if (message === null || !thread.atEnd) {
       return false;
     }

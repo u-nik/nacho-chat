@@ -3,7 +3,7 @@ import { LIMITS } from "@/constants/limits";
 import { $api, api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
 import { nameQuery } from "@/lib/members";
-import type { Role } from "@/types";
+import { builtInRole } from "@/lib/roles";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
 // A selection list shows this many matches; whoever needs more keeps typing.
@@ -14,25 +14,36 @@ const AUTHOR_CHOICE_SIZE = 20;
 
 type MemberListQuery = NonNullable<paths["/api/v1/spaces/{spaceId}/members"]["get"]["parameters"]["query"]>;
 
+// What the server narrows the list by: the name of a built-in role, or the ID of one of the Space (lib/roles.ts).
+function roleFilter(role: string | undefined): Pick<MemberListQuery, "role" | "roleId"> | null {
+  if (role === undefined) {
+    return null;
+  }
+  const builtIn = builtInRole(role);
+  return builtIn === null ? { roleId: role } : { role: builtIn };
+}
+
 export const memberQueries = {
   // The whole list in the largest pages: every page counts against the server's rate limit. With `role` only the
-  // members with that role, such as the guests.
-  list: (spaceId: string, role?: Role) =>
-    cursorQueryOptions(
+  // members with that role: one every Space has, such as the guests, or the ID of one of the Space.
+  list: (spaceId: string, role?: string) => {
+    const filter = roleFilter(role);
+    return cursorQueryOptions(
       $api.queryOptions("get", "/api/v1/spaces/{spaceId}/members", {
-        params: { path: { spaceId }, ...(role === undefined ? {} : { query: { role } }) },
+        params: { path: { spaceId }, ...(filter === null ? {} : { query: filter }) },
       }).queryKey,
       async (cursor, signal) => {
         const { data } = await api.GET("/api/v1/spaces/{spaceId}/members", {
           params: {
             path: { spaceId },
-            query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax, ...(role === undefined ? {} : { role }) },
+            query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax, ...filter },
           },
           signal,
         });
         return data;
       },
-    ),
+    );
+  },
   // Whom a selection offers: active members whose name contains `query`, with `outside` only those who do not belong to
   // this conversation, with `inside` only those who do. The search runs on the server, further pages on request.
   choices: (spaceId: string, text: string, { outside, inside }: { outside?: string; inside?: string } = {}) => {

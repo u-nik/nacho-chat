@@ -76,6 +76,7 @@ import {
   workflowStatus,
   workflowUpdate,
 } from "../../src/lib/workflows.ts";
+import { standing } from "./support/standing.mjs";
 
 const MANUAL = { kind: "manual" };
 const STEP_A = "00000000-0000-4000-8000-00000000000a";
@@ -435,37 +436,41 @@ test("runs: known states, the reason of a failure, and whether one can be cancel
 
 test("everybody in a channel sees its workflows; whoever manages them switches them on where they may add others", () => {
   const joined = { kind: "public", membership: { lastReadSeq: 0 }, archivedAt: null };
-  assert.deepEqual(channelWorkflowRights("member", {}, joined), { see: true, manage: false, activate: false });
-  assert.deepEqual(channelWorkflowRights("member", { membersMayManageBots: true }, joined), {
+  assert.deepEqual(channelWorkflowRights(standing("member", {}), joined), {
+    see: true,
+    manage: false,
+    activate: false,
+  });
+  assert.deepEqual(channelWorkflowRights(standing("member", { membersMayManageBots: true }), joined), {
     see: true,
     manage: true,
     activate: true,
   });
-  assert.deepEqual(channelWorkflowRights("owner", {}, { ...joined, archivedAt: "2026-12-01T00:00:00Z" }), {
+  assert.deepEqual(channelWorkflowRights(standing("owner", {}), { ...joined, archivedAt: "2026-12-01T00:00:00Z" }), {
     see: true,
     manage: true,
     activate: false,
   });
   // Where only certain people may post, only they switch one on.
   const reads = { ...joined, membership: { lastReadSeq: 0, canPost: false } };
-  assert.deepEqual(channelWorkflowRights("member", { membersMayManageBots: true }, reads), {
+  assert.deepEqual(channelWorkflowRights(standing("member", { membersMayManageBots: true }), reads), {
     see: true,
     manage: true,
     activate: false,
   });
   // Not in the channel, and a direct message, show nothing.
-  assert.deepEqual(channelWorkflowRights("owner", {}, { ...joined, membership: null }), {
+  assert.deepEqual(channelWorkflowRights(standing("owner", {}), { ...joined, membership: null }), {
     see: false,
     manage: false,
     activate: false,
   });
   // A guest in the channel sees none of it: what the Space has built is closed to guests (3.3).
-  assert.deepEqual(channelWorkflowRights("guest", { membersMayManageBots: true }, joined), {
+  assert.deepEqual(channelWorkflowRights(standing("guest", { membersMayManageBots: true }), joined), {
     see: false,
     manage: false,
     activate: false,
   });
-  assert.deepEqual(channelWorkflowRights("owner", {}, { ...joined, kind: "dm" }), {
+  assert.deepEqual(channelWorkflowRights(standing("owner", {}), { ...joined, kind: "dm" }), {
     see: false,
     manage: false,
     activate: false,

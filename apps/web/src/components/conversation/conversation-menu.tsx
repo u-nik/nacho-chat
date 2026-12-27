@@ -72,9 +72,9 @@ export function ConversationMenu({ space, conversation, menu, actions, files }: 
   const DetailsIcon = menu.editable ? Settings : Info;
   const ending = menu.leave !== "absent" || menu.remove !== "absent";
   // Webhooks post as bots: whoever may manage bots sees them (3.23).
-  const webhooks = webhookRights(space.membership.role, space.settings, conversation).manage;
+  const webhooks = webhookRights(space, conversation).manage;
   // What is switched on in the channel: everybody in it sees it (3.25).
-  const workflows = channelWorkflowRights(space.membership.role, space.settings, conversation).see;
+  const workflows = channelWorkflowRights(space, conversation).see;
   const close = (open: boolean) => {
     if (!open) {
       setDialog(null);

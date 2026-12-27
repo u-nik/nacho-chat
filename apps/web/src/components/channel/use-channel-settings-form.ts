@@ -111,7 +111,7 @@ export function useChannelSettingsForm(
   });
 
   const base = channelDraft(conversation);
-  const rights = channelRights(space.membership, conversation);
+  const rights = channelRights(space, conversation);
   // The draft contains only what can be operated on the server's state: whatever is now locked there (an event, a state
   // reloaded after a conflict, a lost permission) is dropped instead of being sent. As long as the person has not
   // decided on a newer state, their draft stays as they wrote it.

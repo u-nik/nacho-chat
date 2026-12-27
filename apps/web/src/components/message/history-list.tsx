@@ -85,7 +85,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     conversationId: conversation.id,
     ownMemberId,
     threadRootId: null,
-    broadcast: canMentionChannel(space.membership.role, space.settings, conversation.kind),
+    broadcast: canMentionChannel(space, conversation.kind),
     markUnread,
     openThread: onOpenThread,
     // With the message its menu is gone too: focus stays in the history instead of falling into nothing.
@@ -93,8 +93,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
   });
   // Only among what is loaded up to the end of the conversation: the key loads nothing.
   useImperativeHandle(editLast, () => (returnFocus) => {
-    const actor = { memberId: ownMemberId, role: space.membership.role };
-    const message = history.atEnd ? messageToEdit(history.rows, actor, actions.edit?.messageId ?? null) : null;
+    const message = history.atEnd ? messageToEdit(history.rows, space, actions.edit?.messageId ?? null) : null;
     if (message === null) {
       return false;
     }

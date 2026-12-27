@@ -130,7 +130,7 @@ export function useComposer(
   const { setLocked } = drafts;
   const { text, mentions } = drafts.draft;
   const typing = useTypingSignal({ spaceId, conversationId, threadRootId });
-  const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
+  const broadcast = canMentionChannel(space, conversation.kind);
   const sendsOnEnter = useEnterSends();
   const customEmoji = useQuery(customEmojiQueries.list(spaceId)).data?.items ?? NO_EMOJI;
   useAutosize(inputRef);

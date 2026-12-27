@@ -1,20 +1,84 @@
 import { LIMITS } from "../constants/limits.ts";
+import { PERMISSIONS } from "../constants/roles.ts";
 import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
 
 type Role = components["schemas"]["Role"];
-type MemberStatus = components["schemas"]["MemberStatus"];
+type Permission = components["schemas"]["Permission"];
+type ConversationKind = components["schemas"]["ConversationKind"];
 
-// The permissions table from the specification (3.3). The UI shows what it allows; the server enforces it.
+// The permissions table from the specification (3.3). The UI shows what it allows; the server enforces it. What a role
+// may allow is asked of the person's permissions, never of the name of their role: `can`. Only what no role allows,
+// because it is the owners' alone, and what makes a guest a guest go by the role.
+
+// The settings that say what members and guests may.
+export type RoleSettings = Partial<
+  Pick<
+    components["schemas"]["SpaceSettings"],
+    | "membersMayInvite"
+    | "membersMayCreateChannels"
+    | "membersMayMentionChannel"
+    | "guestsMayMentionChannel"
+    | "membersMayManageGroups"
+    | "membersMayAddEmoji"
+    | "membersMayManageBots"
+  >
+>;
+
+// Who somebody is in a Space: a `Space` of the account's list is one.
+export interface Standing {
+  membership: Pick<components["schemas"]["SpaceMembership"], "memberId" | "role" | "permissions">;
+  settings: RoleSettings;
+}
+
+// What the settings leave to the role `member`. A pod of an earlier release may not name a switch: adding emoji is on
+// by default, everything else off.
+function ofMembers(settings: RoleSettings): Permission[] {
+  const allowed: Partial<Record<Permission, boolean>> = {
+    "members.invite": settings.membersMayInvite === true,
+    "channels.create": settings.membersMayCreateChannels === true,
+    "channels.mention_all": settings.membersMayMentionChannel === true,
+    "groups.create": settings.membersMayManageGroups === true,
+    "emoji.add": settings.membersMayAddEmoji !== false,
+    "integrations.manage": settings.membersMayManageBots === true,
+  };
+  return PERMISSIONS.filter((permission) => allowed[permission] === true);
+}
+
+// What a role every Space has allows in one with these settings, as the server works it out
+// (apps/server/internal/authz/permissions.go).
+export function permissionsOfBuiltIn(role: Role, settings: RoleSettings): Permission[] {
+  switch (role) {
+    case "owner":
+      return [...PERMISSIONS];
+    case "admin":
+      return PERMISSIONS.filter((permission) => permission !== "audit.read");
+    case "member":
+      return ofMembers(settings);
+    case "guest":
+      // The switch for guests widens the one for members and does nothing without it.
+      return settings.guestsMayMentionChannel === true
+        ? ofMembers(settings).filter((permission) => permission === "channels.mention_all")
+        : [];
+    default:
+      return [];
+  }
+}
+
+// What the person may in the Space beyond what everybody in it may. A pod of an earlier release does not say; it knows
+// only the four roles every Space has, and those say it as well.
+export function ownPermissions({ membership, settings }: Standing): Permission[] {
+  return membership.permissions ?? permissionsOfBuiltIn(membership.role, settings);
+}
+
+export function can(space: Standing, permission: Permission): boolean {
+  return ownPermissions(space).includes(permission);
+}
 
 // Creating Spaces (3.17): the installation may leave it to its platform admins, and the account says whether its session
 // may. An api pod of the previous release does not say; then it may, as before.
 export function canCreateSpaces(account: { canCreateSpaces?: boolean }): boolean {
   return account.canCreateSpaces !== false;
-}
-
-export function canEditSpaceSettings(role: Role): boolean {
-  return role === "owner" || role === "admin";
 }
 
 export function canDeleteSpace(role: Role): boolean {
@@ -42,18 +106,15 @@ export function canSetRetention(role: Role): boolean {
   return role === "owner";
 }
 
-// The audit log is the owners', like the export that contains it as well.
-export function canReadAuditLog(role: Role): boolean {
+// Making, changing and deleting the roles of the Space (3.3): whoever could would give themselves everything.
+export function canEditRoles(role: Role): boolean {
   return role === "owner";
 }
 
-export function canInvite(role: Role, settings: { membersMayInvite: boolean }): boolean {
-  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayInvite);
-}
-
-// Inviting someone as a guest also names the channels the guest gets to see: only whoever manages the Space.
-export function canInviteGuests(role: Role): boolean {
-  return role === "owner" || role === "admin";
+// Inviting at all: people as members, or guests into channels. Inviting a guest also names the channels the guest gets
+// to see, which is why it is a permission of its own.
+export function canInvite(space: Standing): boolean {
+  return can(space, "members.invite") || can(space, "guests.manage");
 }
 
 // A guest sees only the conversations they belong to and whoever shares one of them: no channel directory (and so no
@@ -63,215 +124,66 @@ export function seesWholeSpace(role: Role): boolean {
   return role !== "guest";
 }
 
-// Bots and their tokens (3.22): owners and admins, members only with the Space's setting. A pod of the previous release
-// does not name the setting; then only owners and admins.
-export function canManageBots(role: Role, settings: { membersMayManageBots?: boolean }): boolean {
-  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayManageBots === true);
-}
-
-// `@channel` and `@here`: owners and admins always, members only with the Space's setting, guests only if members may
-// as well; in a direct message, including one with several people, every person in it.
-export function canMentionChannel(
-  role: Role,
-  settings: { membersMayMentionChannel: boolean; guestsMayMentionChannel?: boolean },
-  kind: components["schemas"]["ConversationKind"],
-): boolean {
-  if (!isChannel({ kind })) {
-    return true;
-  }
-  switch (role) {
-    case "owner":
-    case "admin":
-      return true;
-    case "member":
-      return settings.membersMayMentionChannel;
-    case "guest":
-      return settings.membersMayMentionChannel && settings.guestsMayMentionChannel === true;
-  }
-}
-
-// Assign a role, deactivate, remove: owners for everyone, admins never for an owner.
-export function canManageMember(actor: Role, target: Role): boolean {
-  return actor === "owner" || (actor === "admin" && target !== "owner");
-}
-
-// Only owners may appoint or demote owners. A guest becomes a member and a member a guest, and nothing else: nobody is
-// owner or admin while a guest.
-export function assignableRoles(actor: Role, target: Role): Role[] {
-  let roles: Role[];
-  if (actor === "owner") {
-    roles = ["owner", "admin", "member", "guest"];
-  } else if (actor === "admin" && target !== "owner") {
-    roles = ["admin", "member", "guest"];
-  } else {
-    return [];
-  }
-  if (target === "guest") {
-    return roles.filter((role) => role === "member" || role === "guest");
-  }
-  return target === "member" ? roles : roles.filter((role) => role !== "guest");
-}
-
-const RANK: Record<Role, number> = { guest: -1, member: 0, admin: 1, owner: 2 };
-
-// Whoever demotes their own role cannot give it back to themselves; the UI therefore asks for confirmation first.
-export function isDemotion(from: Role, to: Role): boolean {
-  return RANK[to] < RANK[from];
-}
-
-export interface MemberActor {
-  memberId: string;
-  role: Role;
-}
-
-export interface MemberTarget {
-  id: string;
-  role: Role;
-  status: MemberStatus;
-  // A pod of the previous release does not name it: a person.
-  kind?: components["schemas"]["MemberKind"];
-}
-
-export interface MemberActions {
-  // Empty: the role cannot be changed.
-  roles: Role[];
-  setStatus: boolean;
-  remove: boolean;
-  // Only on one's own entry: display name for this Space, and leaving.
-  rename: boolean;
-  leave: boolean;
-}
-
-// Only the server knows whether the last owner is affected (`last_owner`): the list arrives page by page.
-export function memberActions(actor: MemberActor, target: MemberTarget): MemberActions {
-  const self = actor.memberId === target.id;
-  // A bot is managed under "Integrations", by whoever may manage bots; the member list only shows it. Somebody of
-  // another Space (3.27) comes and goes with that Space's copy of a shared channel: nobody here changes them.
-  if (target.status === "removed" || target.kind === "bot" || target.kind === "external") {
-    return { roles: [], setStatus: false, remove: false, rename: false, leave: false };
-  }
-  const manages = canManageMember(actor.role, target.role);
-  return {
-    roles: assignableRoles(actor.role, target.role),
-    setStatus: manages && !self,
-    remove: manages && !self,
-    rename: self,
-    leave: self,
-  };
-}
-
-export function hasMemberActions(actions: MemberActions): boolean {
-  return actions.roles.length > 0 || actions.setStatus || actions.remove || actions.rename || actions.leave;
-}
-
-// Messages (apps/server/internal/authz): only the author edits them; owners and admins may also delete them. The member
-// belongs to the conversation.
-export interface MessageActor {
-  memberId: string;
-  role: Role;
-}
-
-export function canEditMessage(actor: MessageActor, authorId: string): boolean {
-  return actor.memberId === authorId;
-}
-
-export function canDeleteMessage(actor: MessageActor, authorId: string): boolean {
-  return actor.memberId === authorId || actor.role === "owner" || actor.role === "admin";
-}
-
-// A file goes from a sent message the way the message itself goes: whoever may delete it removes the file.
-export function canRemoveFile(actor: MessageActor, authorId: string): boolean {
-  return canDeleteMessage(actor, authorId);
-}
-
-// Channels (apps/server/internal/authz): owners and admins may always create them, members only if the Space allows it.
-export function canCreateChannel(role: Role, settings: { membersMayCreateChannels: boolean }): boolean {
-  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayCreateChannels);
-}
-
-// Archive, delete, make the default or main channel, and remove members.
-export function canManageChannels(role: Role): boolean {
-  return role === "owner" || role === "admin";
-}
-
-// Whoever may share a channel with another Space, accept such an invitation, choose who takes part in a copy and end a
-// connection (docs/specification.md 3.27): owners and admins, as the server's ShareChannels says.
-export function canShareChannels(role: Role): boolean {
-  return role === "owner" || role === "admin";
-}
-
-export interface ChannelActor {
-  memberId: string;
-  role: Role;
-}
-
-// Rename and make private: whoever manages the Space, and the member who created the channel. A channel without a
-// creator belongs only to those who manage the Space.
-export function canRenameChannel(actor: ChannelActor, createdBy: string | null): boolean {
-  return (
-    canManageChannels(actor.role) || (actor.role === "member" && createdBy !== null && createdBy === actor.memberId)
-  );
-}
-
-// Topic and description: whoever belongs to the channel except guests, and whoever manages the Space.
-export function canDescribeChannel(role: Role, inChannel: boolean): boolean {
-  return (inChannel && role !== "guest") || canManageChannels(role);
-}
-
-// Add someone else: the channel's members, and for a public channel also whoever manages the Space. Managing the Space
-// does not open a private channel. A guest adds nobody, and only whoever manages the Space adds a guest (`guest`): it
-// widens what the guest sees.
-export function canAddToChannel(role: Role, inChannel: boolean, isPublic: boolean, guest = false): boolean {
-  if (role === "guest") {
-    return false;
-  }
-  if (guest) {
-    return canManageChannels(role) && (inChannel || isPublic);
-  }
-  return inChannel || (isPublic && canManageChannels(role));
-}
-
-// Groups (3.21): owners and admins create and manage every group; members create groups, and manage the ones they
-// created, only while the Space allows it.
-export function canCreateGroup(role: Role, settings: { membersMayManageGroups: boolean }): boolean {
-  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayManageGroups);
-}
-
-export interface GroupActor {
-  memberId: string;
-  role: Role;
-}
-
-export function canManageGroup(
-  actor: GroupActor,
-  settings: { membersMayManageGroups: boolean },
-  createdBy: string,
-): boolean {
-  return (
-    actor.role === "owner" ||
-    actor.role === "admin" ||
-    (actor.role === "member" && settings.membersMayManageGroups && createdBy === actor.memberId)
-  );
-}
-
-// The emoji of the Space (3.28): owners and admins add them, members too while the Space allows it (on by default, and
-// a pod of the previous release does not say). Whoever added one removes it, whatever the setting, and so do owners and
-// admins; a guest adds and removes none.
-export function canAddEmoji(role: Role, settings: { membersMayAddEmoji?: boolean }): boolean {
-  return role === "owner" || role === "admin" || (role === "member" && settings.membersMayAddEmoji !== false);
-}
-
-export function canRemoveEmoji(actor: GroupActor, createdBy: string): boolean {
-  return actor.role === "owner" || actor.role === "admin" || (actor.role === "member" && createdBy === actor.memberId);
+// `@channel` and `@here`: in a channel a permission; in a direct message, including one with several people, every
+// person in it.
+export function canMentionChannel(space: Standing, kind: ConversationKind): boolean {
+  return !isChannel({ kind }) || can(space, "channels.mention_all");
 }
 
 // Mentioning a group: in a channel, one with more active members than `groupMentionFreeMembers` is a broadcast and needs
-// the right for `@channel`; below that and in a direct message, anybody may.
-export function canMentionGroup(
-  role: Role,
-  settings: { membersMayMentionChannel: boolean },
-  kind: components["schemas"]["ConversationKind"],
-  memberCount: number,
-): boolean {
-  return memberCount <= LIMITS.groupMentionFreeMembers || canMentionChannel(role, settings, kind);
+// the permission for `@channel`; below that and in a direct message, anybody may.
+export function canMentionGroup(space: Standing, kind: ConversationKind, memberCount: number): boolean {
+  return memberCount <= LIMITS.groupMentionFreeMembers || canMentionChannel(space, kind);
+}
+
+// Messages (apps/server/internal/authz): only the author edits them; whoever moderates may also delete them. The member
+// belongs to the conversation.
+export function canEditMessage(space: Standing, authorId: string): boolean {
+  return space.membership.memberId === authorId;
+}
+
+export function canDeleteMessage(space: Standing, authorId: string): boolean {
+  return space.membership.memberId === authorId || can(space, "messages.moderate");
+}
+
+// A file goes from a sent message the way the message itself goes: whoever may delete it removes the file.
+export function canRemoveFile(space: Standing, authorId: string): boolean {
+  return canDeleteMessage(space, authorId);
+}
+
+// Channels (apps/server/internal/authz). Rename and make private: whoever manages channels, and the member who created
+// the channel. A channel without a creator belongs only to those who manage channels.
+export function canRenameChannel(space: Standing, createdBy: string | null): boolean {
+  const { memberId, role } = space.membership;
+  return can(space, "channels.manage") || (role === "member" && createdBy !== null && createdBy === memberId);
+}
+
+// Topic and description: whoever belongs to the channel except guests, and whoever manages channels.
+export function canDescribeChannel(space: Standing, inChannel: boolean): boolean {
+  return (inChannel && space.membership.role !== "guest") || can(space, "channels.manage");
+}
+
+// Add someone else: the channel's members, and for a public channel also whoever manages channels. Managing channels
+// does not open a private one. A guest adds nobody, and only whoever manages guests adds a guest (`guest`): it widens
+// what the guest sees.
+export function canAddToChannel(space: Standing, inChannel: boolean, isPublic: boolean, guest = false): boolean {
+  if (space.membership.role === "guest") {
+    return false;
+  }
+  if (guest) {
+    return can(space, "guests.manage") && (inChannel || isPublic);
+  }
+  return inChannel || (isPublic && can(space, "channels.manage"));
+}
+
+// Groups (3.21): whoever manages groups changes every one; whoever may only create them, those they created.
+export function canManageGroup(space: Standing, createdBy: string): boolean {
+  return can(space, "groups.manage") || (can(space, "groups.create") && createdBy === space.membership.memberId);
+}
+
+// The emoji of the Space (3.28): whoever added one removes it, also without being allowed to add another, and so does
+// whoever manages the emoji; a guest removes none.
+export function canRemoveEmoji(space: Standing, createdBy: string): boolean {
+  const { memberId, role } = space.membership;
+  return can(space, "emoji.manage") || (role === "member" && createdBy === memberId);
 }

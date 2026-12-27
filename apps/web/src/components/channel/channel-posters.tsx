@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Ban, Plus, UserRoundMinus } from "lucide-react";
 import { useId } from "react";
 import { Avatar } from "@/components/account/avatar";
@@ -11,8 +11,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { memberLabel } from "@/lib/members";
 import { toggleSelected } from "@/lib/participants";
-import { canManageChannels } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
+import { roleQueries } from "@/lib/queries/roles";
+import { permissionsOf } from "@/lib/roles";
 import { useMessages } from "@/messages";
 import type { Conversation, Member, Space } from "@/types";
 import type { ChannelPosters as Posters } from "./use-channel-posters";
@@ -25,8 +26,8 @@ interface ChannelPostersProps {
   posters: Posters;
 }
 
-// "Who may post" in a channel's settings (3.5): its owners and admins, who always may, and whom the channel names. Whoever
-// may restrict the channel adds and removes names; both hold at once.
+// "Who may post" in a channel's settings (3.5): who of it may manage channels, who always may, and whom the channel names.
+// Whoever may restrict the channel adds and removes names; both hold at once.
 export function ChannelPosters({ space, conversation, editable, posters }: ChannelPostersProps) {
   const messages = useMessages();
   const texts = messages.channel.posters;
@@ -35,9 +36,12 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
   const entries = query.data?.pages.flatMap((page) => page.items) ?? [];
   const { chosen } = posters;
   const known = new Set(entries.map((entry) => entry.member.id));
-  // Whoever is on a page that is not loaded can be named again: it changes nothing.
-  const lockOf = (member: Member) =>
-    canManageChannels(member.role) || known.has(member.id) ? texts.adding.already : null;
+  // What a role of the Space allows, its list says. Without it, and for whoever is on a page that is not loaded, naming
+  // them again changes nothing.
+  const { data: roles } = useQuery({ ...roleQueries.list(space.id), enabled: editable && chosen !== null });
+  const managesChannels = (member: Member) =>
+    permissionsOf(member, space.settings, roles?.items)?.includes("channels.manage") === true;
+  const lockOf = (member: Member) => (managesChannels(member) || known.has(member.id) ? texts.adding.already : null);
 
   return (
     <section
@@ -67,7 +71,7 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
             data-testid="channel-poster-list"
             data-complete={!query.hasNextPage}
           >
-            {entries.map(({ member, role, namedPoster }) => {
+            {entries.map(({ member, role, customRole, namedPoster }) => {
               const name = memberLabel(member, messages.members.deletedAccount);
               return (
                 <li
@@ -91,7 +95,7 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
                       {messages.members.status[member.status]}
                     </Badge>
                   )}
-                  <RoleBadge role={role} />
+                  <RoleBadge role={role} customRole={customRole} />
                   {editable && namedPoster === true && (
                     <Button
                       variant="dangerGhost"

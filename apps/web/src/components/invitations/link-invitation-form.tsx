@@ -6,7 +6,7 @@ import { Notice } from "@/components/layout/notice";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { INVITATION_LINK_DAYS, INVITATION_LINK_USES, LIMITS } from "@/constants/limits";
-import { canEditSpaceSettings } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { CreatedLink } from "./created-link";
@@ -32,7 +32,7 @@ export function LinkInvitationForm({ space }: { space: Space }) {
         <Notice
           testId="invitation-links-disabled"
           actions={
-            canEditSpaceSettings(space.membership.role) ? (
+            can(space, "space.manage") ? (
               <RouterLink
                 to="/s/$slug/settings"
                 params={{ slug: space.slug }}

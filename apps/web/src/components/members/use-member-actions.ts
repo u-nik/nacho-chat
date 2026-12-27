@@ -6,17 +6,18 @@ import { alert, alertWithChoice } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { removeListItem, replaceListItem } from "@/lib/lists";
 import { memberLabel, revokesInvitationsAtFirst, withConsequence } from "@/lib/members";
-import { isDemotion } from "@/lib/permissions";
 import { reportMutationError } from "@/lib/queries/client";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { memberQueries } from "@/lib/queries/members";
+import { roleQueries } from "@/lib/queries/roles";
 import { spaceQueries } from "@/lib/queries/spaces";
+import { isDemotion, permissionsOf, type RoleChoice, roleChange, roleKey } from "@/lib/roles";
 import { withoutSpace, withSpaceChange } from "@/lib/spaces";
 import { useMessages } from "@/messages";
-import type { Member, Role, Space } from "@/types";
+import type { Member, Space, SpaceRole } from "@/types";
 
 export interface MemberActionHandlers {
-  changeRole: (member: Member, role: Role) => void;
+  changeRole: (member: Member, role: RoleChoice) => void;
   setStatus: (member: Member, status: "active" | "deactivated") => void;
   remove: (member: Member) => void;
   leave: (member: Member) => void;
@@ -26,14 +27,20 @@ export interface MemberActionHandlers {
 
 const MEMBER_PATH = "/api/v1/spaces/{spaceId}/members/{memberId}";
 
-// The actions on the rows of the member list. The server decides what is allowed; errors appear as a toast.
-export function useMemberActions(space: Space): MemberActionHandlers {
+// The actions on the rows of the member list, which shows only one role with `filter` (lib/roles.ts, roleKey). `roles`:
+// those of the Space, as far as they are loaded. The server decides what is allowed; errors appear as a toast.
+export function useMemberActions(
+  space: Space,
+  roles: readonly SpaceRole[] | undefined,
+  filter?: string,
+): MemberActionHandlers {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const texts = messages.members;
   const target = (member: Member) => ({ params: { path: { spaceId: space.id, memberId: member.id } } });
   const nameOf = (member: Member) => memberLabel(member, texts.deletedAccount);
+  const roleNameOf = (held: Pick<Member, "role" | "customRole">) => held.customRole?.name ?? messages.roles[held.role];
 
   // The lookup before a confirmation (current) runs once at a time: another click meanwhile does nothing. It does not
   // disable the rows, because the menu hands focus back to its button as it closes, and the confirmation returns it
@@ -48,30 +55,37 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   }, [space.id]);
 
   const membersKey = memberQueries.list(space.id).queryKey;
-  const guestsKey = memberQueries.list(space.id, "guest").queryKey;
+  const shownKey = memberQueries.list(space.id, filter).queryKey;
   const spacesKey = spaceQueries.list().queryKey;
 
-  // Reconciles what a response does not carry (such as the end date of a guest, which only admins see), and after an
-  // error shows the server's state.
+  // Reconciles what a response does not carry (such as the end date of a guest, which only some see), and after an error
+  // shows the server's state. The key covers the lists by role as well: one of them gains whoever got its role, while a
+  // response can only replace or remove a row it already has. The roles count who has them.
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: membersKey });
-    // The list of guests gains whoever became one: a response can only replace or remove a row it already has.
-    void queryClient.invalidateQueries({ queryKey: guestsKey });
+    void queryClient.invalidateQueries({ queryKey: roleQueries.list(space.id).queryKey });
     void queryClient.invalidateQueries({ queryKey: spacesKey });
   };
 
-  // The response is the new state of the row; on the person's own entry it also changes the role in the list of Spaces.
-  // Whoever is no longer a guest leaves the list of guests.
+  // The response is the new state of the row; on the person's own entry it also changes the role in the list of Spaces and
+  // what it allows. Whoever has another role now leaves the list of those with the one before.
   const adopt = (member: Member) => {
     queryClient.setQueryData(membersKey, (list) => replaceListItem(list, member));
-    queryClient.setQueryData(guestsKey, (list) =>
-      member.role === "guest" ? replaceListItem(list, member) : removeListItem(list, member.id),
-    );
+    if (filter !== undefined) {
+      queryClient.setQueryData(shownKey, (list) =>
+        roleKey(member) === filter ? replaceListItem(list, member) : removeListItem(list, member.id),
+      );
+    }
     if (member.id === space.membership.memberId) {
+      const allowed = permissionsOf(member, space.settings, roles);
       queryClient.setQueryData(spacesKey, (list) =>
         withSpaceChange(list, space.id, (entry) => ({
           ...entry,
-          membership: { ...entry.membership, role: member.role },
+          membership: {
+            ...entry.membership,
+            role: member.role,
+            ...(allowed === null ? {} : { permissions: [...allowed] }),
+          },
         })),
       );
     }
@@ -82,7 +96,7 @@ export function useMemberActions(space: Space): MemberActionHandlers {
     meta: { errorToast: texts.roleFailed },
     onSuccess: (member) => {
       adopt(member);
-      toast.success(texts.roleChanged(nameOf(member), messages.roles[member.role]), { testId: "toast-role-changed" });
+      toast.success(texts.roleChanged(nameOf(member), roleNameOf(member)), { testId: "toast-role-changed" });
     },
     onError: reload,
   });
@@ -101,7 +115,7 @@ export function useMemberActions(space: Space): MemberActionHandlers {
     meta: { errorToast: texts.removeFailed },
     onSuccess: (_nothing, variables) => {
       queryClient.setQueryData(membersKey, (list) => removeListItem(list, variables.params.path.memberId));
-      queryClient.setQueryData(guestsKey, (list) => removeListItem(list, variables.params.path.memberId));
+      queryClient.setQueryData(shownKey, (list) => removeListItem(list, variables.params.path.memberId));
       reload();
       if (variables.params.query?.revokeInvitations === true) {
         void queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey });
@@ -156,11 +170,11 @@ export function useMemberActions(space: Space): MemberActionHandlers {
 
   return {
     changeRole: async (member, next) => {
-      if (busy || next === member.role) {
+      if (busy || next.lock !== null || next.key === roleKey(member)) {
         return;
       }
       // Whoever becomes a guest leaves the main channel and from then on sees only their own conversations.
-      if (next === "guest") {
+      if (next.role === "guest") {
         const confirmed = await alert({
           title: texts.confirmGuest.title(nameOf(member)),
           description: texts.confirmGuest.text,
@@ -170,10 +184,10 @@ export function useMemberActions(space: Space): MemberActionHandlers {
         if (!confirmed) {
           return;
         }
-      } else if (member.id === space.membership.memberId && isDemotion(member.role, next)) {
+      } else if (member.id === space.membership.memberId && isDemotion(space, next, roles)) {
         // Whoever demotes themselves cannot undo that themselves.
         const confirmed = await alert({
-          title: texts.confirmDemote.title(messages.roles[next]),
+          title: texts.confirmDemote.title(roleNameOf(next)),
           description: texts.confirmDemote.text,
           confirm: texts.confirmDemote.confirm,
           tone: "danger",
@@ -182,7 +196,7 @@ export function useMemberActions(space: Space): MemberActionHandlers {
           return;
         }
       }
-      role.mutate({ ...target(member), body: { role: next } });
+      role.mutate({ ...target(member), body: roleChange(next) });
     },
     setStatus: async (member, next) => {
       if (busy) {
@@ -235,7 +249,7 @@ export function useMemberActions(space: Space): MemberActionHandlers {
       }
       const revokeInvitations = await alertWithChoice(question, {
         label: texts.confirmRemove.invitations(invitations),
-        checked: revokesInvitationsAtFirst(fresh.role),
+        checked: revokesInvitationsAtFirst(permissionsOf(fresh, space.settings, roles)),
       });
       if (revokeInvitations !== null) {
         removal.mutate({ params: { ...target(member).params, query: { revokeInvitations } } });

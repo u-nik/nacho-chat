@@ -29,6 +29,7 @@ export function AuditLog({ space }: { space: Space }) {
     directConversation: texts.directConversation,
     roles: messages.roles,
     fields: texts.fields,
+    permissions: messages.permissions.texts,
     list: texts.list,
     date: (iso) => formatDate(locale, iso),
     actions: texts.actions,

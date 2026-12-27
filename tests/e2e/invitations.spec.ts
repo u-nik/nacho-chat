@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import {
   acceptInvitation,
   addMember,
+  allowRole,
   answerName,
   apiError,
   cancelAlert,
@@ -27,12 +28,12 @@ import {
   signUp,
   spacePath,
   submitInvitationLink,
+  takeFromRole,
 } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { completeRegistration, newPerson } from "./support/sign-in.ts";
 
 // The invitations of a Space, resending them, the preview behind a link, and accepting them.
-const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;
 const INVITATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations$/;
 const INVITATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations\/[^/]+$/;
 const DELIVERY_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations\/[^/]+\/deliveries$/;
@@ -892,10 +893,7 @@ test('"No access": a member can invite only once the Space allows it', async ({ 
   await expect(bensPage.getByTestId("danger-zone")).toHaveCount(0);
 
   // Anna allows members to invite.
-  await openView(page, "settings");
-  await page.getByTestId("setting-membersMayInvite").click();
-  await page.getByTestId("settings-save").click();
-  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await allowRole(page, "member", "members.invite");
 
   // After reloading, Ben sees the view and invites Carla; the settings stay closed to him.
   await bensPage.reload();
@@ -925,10 +923,7 @@ test("if the right to invite is gone by the time of resending, the page shows it
   const bensPage = await newSession();
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
-  await openView(page, "settings");
-  await page.getByTestId("setting-membersMayInvite").click();
-  await page.getByTestId("settings-save").click();
-  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await allowRole(page, "member", "members.invite");
   // Ben's page hears no events: he learns that he may no longer invite only from his own attempt.
   await muteEvents(bensPage);
   await bensPage.reload();
@@ -936,12 +931,7 @@ test("if the right to invite is gone by the time of resending, the page shows it
   await inviteByEmail(bensPage, carla.email);
 
   // The invitation is in Ben's list when the Space takes the right to invite away from members again.
-  const saved = page.waitForResponse(
-    (response) => response.request().method() === "PATCH" && SPACE_PATH.test(new URL(response.url()).pathname),
-  );
-  await page.getByTestId("setting-membersMayInvite").click();
-  await page.getByTestId("settings-save").click();
-  expect((await saved).status()).toBe(200);
+  await takeFromRole(page, "member", "members.invite");
 
   guard.allowStatus(403, DELIVERY_PATH);
   guard.allowStatus(403, INVITATION_LIST_PATH);

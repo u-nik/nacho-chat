@@ -8,6 +8,7 @@ import {
   sharingOffer,
   skippedNames,
 } from "../../src/lib/shared-channels.ts";
+import { allowed, standing } from "./support/standing.mjs";
 
 const SHARE = { spaceName: "Acme", origin: true, since: "2026-12-01T10:00:00Z" };
 const CHANNEL = { kind: "public", isMain: false, archivedAt: null, shared: null };
@@ -19,39 +20,44 @@ test("the copy of a shared channel is the one a space got by accepting", () => {
   assert.equal(isSharedCopy({}), false);
 });
 
-test("owners and admins invite into an ordinary channel and end a shared one", () => {
+test("whoever may share channels invites into an ordinary one and ends a shared one", () => {
   for (const role of ["owner", "admin"]) {
-    assert.equal(sharingOffer(role, CHANNEL), "invite", role);
-    assert.equal(sharingOffer(role, { ...CHANNEL, kind: "private" }), "invite", role);
-    assert.equal(sharingOffer(role, { ...CHANNEL, shared: SHARE }), "shared", role);
-    assert.equal(sharingOffer(role, { ...CHANNEL, kind: "private", shared: { ...SHARE, origin: false } }), "shared");
+    assert.equal(sharingOffer(standing(role), CHANNEL), "invite", role);
+    assert.equal(sharingOffer(standing(role), { ...CHANNEL, kind: "private" }), "invite", role);
+    assert.equal(sharingOffer(standing(role), { ...CHANNEL, shared: SHARE }), "shared", role);
+    assert.equal(
+      sharingOffer(standing(role), { ...CHANNEL, kind: "private", shared: { ...SHARE, origin: false } }),
+      "shared",
+    );
   }
   for (const role of ["member", "guest"]) {
-    assert.equal(sharingOffer(role, CHANNEL), "absent", role);
-    assert.equal(sharingOffer(role, { ...CHANNEL, shared: SHARE }), "absent", role);
+    assert.equal(sharingOffer(standing(role), CHANNEL), "absent", role);
+    assert.equal(sharingOffer(standing(role), { ...CHANNEL, shared: SHARE }), "absent", role);
   }
+  assert.equal(sharingOffer(allowed(["channels.share"]), CHANNEL), "invite");
+  assert.equal(sharingOffer(allowed(["channels.manage"]), CHANNEL), "absent");
 });
 
 test("the main channel, an archived or restricted channel and a direct message are not shared", () => {
-  assert.equal(sharingOffer("owner", { ...CHANNEL, isMain: true }), "absent");
-  assert.equal(sharingOffer("owner", { ...CHANNEL, archivedAt: "2026-12-02T00:00:00Z" }), "absent");
-  assert.equal(sharingOffer("owner", { ...CHANNEL, postingRestricted: true }), "absent");
-  assert.equal(sharingOffer("owner", { ...CHANNEL, postingRestricted: false }), "invite");
-  assert.equal(sharingOffer("owner", { ...CHANNEL, kind: "dm" }), "absent");
+  assert.equal(sharingOffer(standing("owner"), { ...CHANNEL, isMain: true }), "absent");
+  assert.equal(sharingOffer(standing("owner"), { ...CHANNEL, archivedAt: "2026-12-02T00:00:00Z" }), "absent");
+  assert.equal(sharingOffer(standing("owner"), { ...CHANNEL, postingRestricted: true }), "absent");
+  assert.equal(sharingOffer(standing("owner"), { ...CHANNEL, postingRestricted: false }), "invite");
+  assert.equal(sharingOffer(standing("owner"), { ...CHANNEL, kind: "dm" }), "absent");
   // A direct message with somebody of another space is shared, but not managed in a channel's settings.
-  assert.equal(sharingOffer("owner", { ...CHANNEL, kind: "dm", shared: SHARE }), "absent");
+  assert.equal(sharingOffer(standing("owner"), { ...CHANNEL, kind: "dm", shared: SHARE }), "absent");
 });
 
 test("a server of the previous release does not share channels: nothing is offered", () => {
   const { shared, ...older } = CHANNEL;
-  assert.equal(sharingOffer("owner", older), "absent");
+  assert.equal(sharingOffer(standing("owner"), older), "absent");
 });
 
 function space(id, name, role, deletion = null) {
-  return { id, name, slug: id, membership: { memberId: `m-${id}`, role }, deletion };
+  return { id, name, slug: id, ...standing(role, {}, `m-${id}`), deletion };
 }
 
-test("an invitation is accepted in a space one owns or administers and that is not being deleted, by name", () => {
+test("an invitation is accepted in a space where one may share channels and that is not being deleted, by name", () => {
   const spaces = [
     space("s1", "Zeta", "owner"),
     space("s2", "alpha", "admin"),
@@ -60,10 +66,11 @@ test("an invitation is accepted in a space one owns or administers and that is n
     space("s5", "Delta", "owner", { deletedAt: "2026-12-01T00:00:00Z", purgeAt: "2027-01-01T00:00:00Z" }),
     space("s6", "Space 10", "owner"),
     space("s7", "Space 9", "admin"),
+    { ...space("s8", "Eta", "member"), ...allowed(["channels.share"]) },
   ];
   assert.deepEqual(
     acceptingSpaces(spaces, "en").map((entry) => entry.name),
-    ["alpha", "Space 9", "Space 10", "Zeta"],
+    ["alpha", "Eta", "Space 9", "Space 10", "Zeta"],
   );
   assert.deepEqual(acceptingSpaces([space("s3", "Beta", "member")], "de"), []);
 });

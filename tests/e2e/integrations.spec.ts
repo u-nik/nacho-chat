@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page, request as playwrightRequest } from "@playwright/test";
-import { confirmAlert, createSpace, memberRow, muteEvents, openSpaceMenu, openView, signUp } from "./support/app.ts";
+import {
+  allowRole,
+  confirmAlert,
+  createSpace,
+  memberRow,
+  muteEvents,
+  openSpaceMenu,
+  openView,
+  signUp,
+} from "./support/app.ts";
 import {
   addToChannel,
   channelMemberRow,
@@ -139,12 +148,7 @@ test("a bot posts into its channel with a token, marked as a bot, until its toke
 
 test("members manage bots only where the space allows it", async ({ page, newSession }) => {
   const { bensPage } = await spaceWithTwo(page, newSession);
-  await openView(page, "settings");
-  const managing = page.getByTestId("setting-membersMayManageBots");
-  await expect(managing).toHaveAttribute("aria-checked", "false");
-  await managing.click();
-  await page.getByTestId("settings-save").click();
-  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await allowRole(page, "member", "integrations.manage");
 
   // The member learns of it through the event and gets the page.
   await openSpaceMenu(bensPage);

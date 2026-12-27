@@ -41,7 +41,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
   const messages = useMessages();
   const texts = messages.channel;
   const settings = texts.settings;
-  const offer = sharingOffer(space.membership.role, conversation);
+  const offer = sharingOffer(space, conversation);
   const sharing = useChannelSharing(space, conversation, offer);
   const posters = useChannelPosters(space, conversation);
   const ticked = posters.chosen !== null && posters.chosen.length > 0;
@@ -60,7 +60,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
     );
   const formId = useId();
   const { draft } = form;
-  const editable = canNamePosters(channelRights(space.membership, conversation), conversation);
+  const editable = canNamePosters(channelRights(space, conversation), conversation);
   // Whoever is ticked goes with the choice: neither "Save" nor closing the dialog is about people nobody sees any more.
   if (posters.chosen !== null && !(editable && draft.postingRestricted)) {
     posters.choose(null);

@@ -1,13 +1,12 @@
 import type { components } from "./api/schema";
-import { canManageChannels } from "./permissions.ts";
+import { can, type Standing } from "./permissions.ts";
 
 type Schemas = components["schemas"];
 type MemberRef = Schemas["MemberRef"];
-type Role = Schemas["Role"];
 
 // Who may post in a channel in which only certain people may (docs/specification.md 3.5). The server decides it for each
 // reader; a server of the previous release restricts nothing and says nothing. For whoever does not belong to the
-// conversation it says nothing either: their role decides what they may do there.
+// conversation it says nothing either: their permissions decide what they may do there.
 interface Read {
   membership: { canPost?: boolean; canReply?: boolean } | null;
 }
@@ -17,10 +16,10 @@ export function canPost(conversation: Read): boolean {
   return conversation.membership?.canPost !== false;
 }
 
-// The same for a channel the person may also look at from outside: there their role decides.
-export function canPostAs(role: Role, conversation: Read & { postingRestricted?: boolean }): boolean {
+// The same for a channel the person may also look at from outside: there their permissions decide.
+export function canPostAs(space: Standing, conversation: Read & { postingRestricted?: boolean }): boolean {
   return conversation.membership === null
-    ? conversation.postingRestricted !== true || canManageChannels(role)
+    ? conversation.postingRestricted !== true || can(space, "channels.manage")
     : canPost(conversation);
 }
 
