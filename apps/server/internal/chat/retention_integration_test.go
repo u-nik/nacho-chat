@@ -1005,10 +1005,11 @@ func draftsGone(t *testing.T, d *apptest.Domain, space openapi.Space, member uui
 			if err := json.Unmarshal(message.Data, &event); err != nil {
 				t.Fatal(err)
 			}
-			if event.Type != openapi.DraftsChanged {
+			// One that was saved has a version.
+			if event.Type != openapi.DraftsChanged || event.Version != nil {
 				continue
 			}
-			if event.Version != nil || event.ThreadRootId == nil {
+			if event.ThreadRootId == nil {
 				t.Errorf("the member hears %s, want that the draft of a thread is gone", message.Data)
 				continue
 			}
