@@ -40,6 +40,7 @@ export type {
   ConversationList,
   ConversationMember,
   ConversationMembership,
+  CustomStatus,
   MemberRef,
   ReadState,
   UnreadCounts,
@@ -88,10 +89,19 @@ export type {
   ScheduledMessageList,
   SearchResult,
   SearchResultList,
+  SearchSort,
   Thread,
   ThreadList,
 } from "./message";
 export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
+export type {
+  ConversationRetention,
+  ConversationRetentionState,
+  PrivateChannel,
+  PrivateChannelList,
+  RetentionCount,
+  RetentionPeriod,
+} from "./retention";
 export type { Schema } from "./schema";
 export type { ChannelInvitation, ChannelInvitationPreview, ConversationShare, SharedChannel } from "./shared-channel";
 export type {

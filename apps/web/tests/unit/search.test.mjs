@@ -8,6 +8,7 @@ import {
   matchPattern,
   queryProblem,
   searchAddress,
+  searchHits,
   searchRequest,
   splitMatches,
 } from "../../src/lib/search.ts";
@@ -66,6 +67,19 @@ test("the request names what the URL narrows down, and only that", () => {
     authorId: ADA,
     hasFile: true,
   });
+  assert.deepEqual(searchRequest({ q: "Plan", links: true }), { query: "Plan", hasLink: true });
+  assert.deepEqual(searchRequest({ q: "Plan", threads: true }), { query: "Plan", inThreads: true });
+});
+
+test("the order is in the URL and in the request only if it is not the usual one", () => {
+  assert.deepEqual(searchAddress({ q: "Plan", sort: "newest" }), { q: "Plan" });
+  assert.deepEqual(searchAddress({ q: "Plan", sort: "relevance" }), { q: "Plan", sort: "relevance" });
+  assert.deepEqual(searchRequest({ q: "Plan" }), { query: "Plan" });
+  assert.deepEqual(searchRequest({ q: "Plan", files: true, sort: "relevance" }), {
+    query: "Plan",
+    hasFile: true,
+    sort: "relevance",
+  });
 });
 
 test("both the from and the until day are included", () => {
@@ -88,6 +102,8 @@ test("a day that does not exist does not narrow down", () => {
 
 test("the URL contains only what means something", () => {
   assert.deepEqual(searchAddress({ q: "  Plan ", in: "", by: "", since: "", until: "", files: false }), { q: "Plan" });
+  assert.deepEqual(searchAddress({ q: "Plan", links: false, threads: false }), { q: "Plan" });
+  assert.deepEqual(searchAddress({ q: "Plan", links: true, threads: true }), { q: "Plan", links: true, threads: true });
   assert.deepEqual(searchAddress({ q: "", in: GENERAL }), { in: GENERAL });
   assert.deepEqual(searchAddress({ q: "Plan", since: "2026-02-31", until: "2026-12-05", files: true }), {
     q: "Plan",
@@ -103,6 +119,12 @@ test("the filters are counted, not the search text", () => {
   assert.equal(filterCount({ q: "Plan", in: GENERAL, files: true }), 2);
   assert.equal(filterCount({ in: GENERAL, by: ADA, since: "2026-12-01", until: "2026-12-05", files: true }), 5);
   assert.equal(filterCount({ q: "Plan", since: "kein Tag" }), 0);
+  assert.equal(filterCount({ q: "Plan", files: true, links: true, threads: true }), 3);
+});
+
+test("the order is not a filter: it leaves nothing out", () => {
+  assert.equal(filterCount({ q: "Plan", sort: "relevance" }), 0);
+  assert.equal(filterCount({ q: "Plan", links: true, sort: "relevance" }), 1);
 });
 
 const marked = (text, words) => {
@@ -160,4 +182,17 @@ test("the pattern can be reused for every text", () => {
   const pattern = matchPattern(["Plan"]);
   assert.equal(splitMatches("Plan A", pattern).filter((part) => part.match).length, 1);
   assert.equal(splitMatches("Plan B", pattern).filter((part) => part.match).length, 1);
+});
+
+test("a match that comes again on a later page stays where it was", () => {
+  const page = (...hits) => ({
+    items: hits.map(([id, body]) => ({ matches: [], message: { id, body } })),
+    nextCursor: null,
+  });
+  const pages = [page(["1", "as loaded"], ["2", "b"]), page(["3", "c"], ["1", "edited since"])];
+  assert.deepEqual(
+    searchHits(pages).map(({ message }) => message.body),
+    ["as loaded", "b", "c"],
+  );
+  assert.deepEqual(searchHits([]), []);
 });

@@ -30,7 +30,8 @@ To send a text that begins with a slash, type two: `//etc/hosts` sends `/etc/hos
 | `/archive` | Archive the channel |
 | `/dm @member [text]` | Open a direct message with one or more people, and send the text right away if there is one |
 | `/mute`, `/unmute` | Switch notifications of this conversation off or back to their default |
-| `/away`, `/active` | Set your status |
+| `/away`, `/active` | Show yourself as [away or as active](../account/status.md#show-yourself-as-away) |
+| `/status [emoji] [text]` | [Set a status](../account/status.md#set-a-status) without an end, such as `/status 🌴 On vacation`; `/status clear` takes it away |
 | `/pause time` | [Pause your notifications](../account/notifications.md#pause-notifications) for `30m`, `1h` or `2h`, until `tomorrow` or `monday` at 9:00, or until a time such as `17:30` |
 | `/resume` | End the pause; outside your working hours, notify you anyway |
 | `/who` | Show who belongs to this conversation |

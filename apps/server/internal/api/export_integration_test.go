@@ -426,6 +426,8 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 		}
 	}
 
+	a.sql(t, "update spaces set channel_retention_days = 90, direct_retention_days = 30, direct_retention_before_days = 365, direct_retention_from = now() + interval '1 day' where id = $1", acme.Id)
+	a.sql(t, "update conversations set retention_own = true where id = $1", general.Id)
 	export, raw := exportedWithBody[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme")
 	if strings.Contains(strings.ToLower(string(raw)), "#3b1a3e") {
 		t.Error("the export of the space holds the colors of a member")
@@ -464,6 +466,13 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	}
 	if _, ok := kinds[general.Id]; !ok || len(kinds) != 3 {
 		t.Errorf("conversations %+v, want the main channel, the direct conversation with Ada and Ada's own", export.Conversations)
+	}
+	// How long messages are kept, of the space and of a channel with a period of its own.
+	if got := export.Space.Retention; got.Channels.Days == nil || *got.Channels.Days != 90 || *got.DirectMessages.Days != 365 || *got.DirectMessages.Next.Days != 30 {
+		t.Errorf("the periods of the space are %+v", got)
+	}
+	if got := kinds[general.Id].Retention; got == nil || !got.Own || got.Days != nil || kinds[direct.Id].Retention != nil {
+		t.Errorf("the period of the channel is %+v, of the direct conversation %+v", got, kinds[direct.Id].Retention)
 	}
 	if got := kinds[direct.Id].MemberIds; len(got) != 2 || !slices.Contains(got, bobMember.Id) {
 		t.Errorf("members of the direct conversation %v", got)

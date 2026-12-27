@@ -27,4 +27,4 @@ Klick auf die Nadel in der Kopfzeile der Unterhaltung oder drück <kbd>Mod</kbd>
 
 - Bis zu 100 angeheftete Nachrichten je Unterhaltung, in Channels und Direktnachrichten.
 - In einem archivierten Channel bleiben sie, wie sie sind.
-- Eine gelöschte Nachricht verschwindet auch hier.
+- Eine gelöschte Nachricht verschwindet auch hier. Hat der Space eine [Frist für seine Nachrichten](../space/retention.md), werden auch angeheftete danach gelöscht.

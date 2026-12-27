@@ -27,4 +27,4 @@ Open the menu of the message and choose **Unpin**. Everybody in the conversation
 
 - Up to 100 pins per conversation, in channels and direct messages.
 - In an archived channel the pins stay as they are.
-- A deleted message disappears from the pins.
+- A deleted message disappears from the pins. If the space has a [period for its messages](../space/retention.md), pinned ones are deleted after it as well.

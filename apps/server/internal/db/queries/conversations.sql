@@ -211,10 +211,13 @@ returning id, kind, member_count, deleted_at;
 -- The members of a conversation by the name they appear under, with their role in the Space.
 select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where cm.space_id = @space_id
   and cm.conversation_id = @conversation_id
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)
@@ -224,19 +227,25 @@ limit @max_rows;
 -- name: ListParticipants :many
 -- The participants of direct messages: at most eight per conversation.
 select cm.conversation_id, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where cm.space_id = @space_id
   and cm.conversation_id = any (@conversation_ids::uuid[])
 order by cm.conversation_id, m.id;
 
 -- name: GetMemberRef :one
 select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = @space_id
   and m.id = @id;
 
@@ -255,14 +264,43 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id;
 
+-- name: ListReadPositions :many
+-- How far the member has read the conversations they belong to, and how far these reach: all of the Space, or with
+-- conversation_ids those of them that are among these. Everybody is past what stood up to expired_seq.
+select c.id, c.last_seq, greatest(cm.last_read_seq, c.expired_seq)::bigint as last_read_seq
+from conversation_members cm
+join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id and c.deleted_at is null
+where cm.space_id = @space_id
+  and cm.member_id = @member_id
+  and (@everything::boolean or cm.conversation_id = any (@conversation_ids::uuid[]))
+order by c.id;
+
+-- name: ReadConversations :exec
+-- The member has read each of these conversations up to the number at the same place of last_seqs; whoever has read
+-- further by now keeps that.
+update conversation_members d
+set last_read_seq = target.last_seq
+from (select l.conversation_id, t.last_seq
+      from conversation_members l
+      join (select unnest(@conversation_ids::uuid[]) as id, unnest(@last_seqs::bigint[]) as last_seq) t
+           on t.id = l.conversation_id
+      where l.space_id = @space_id
+        and l.member_id = @member_id
+        and l.last_read_seq < t.last_seq
+      order by l.conversation_id
+      for no key update of l) target
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.conversation_id = target.conversation_id;
+
 -- name: PassOwnMessage :exec
--- As PassOwnReply, for a message in the conversation itself.
+-- As PassOwnReply, for a message in the conversation itself; what stood up to expired_seq is gone.
 update conversation_members
 set last_read_seq = @seq
 where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id
-  and last_read_seq + 1 = @seq;
+  and greatest(last_read_seq, @expired_seq::bigint) + 1 = @seq;
 
 -- name: ListOwnConversations :many
 -- Across all Spaces of the account of the transaction: memberships and conversations (5.5). realtime reads
@@ -359,7 +397,8 @@ where space_id = @space_id
 -- last_message_at is when the newest message of its history was written. This query, LockPrivateChannelOutside
 -- and CountPrivateChannelsLeftBehind make up the owners' cleanup of private channels; a test in
 -- internal/tenant pins who calls them.
-select c.id, c.name::text as name, c.created_at, c.member_count,
+select c.id, c.name::text as name, c.created_at, c.member_count, c.version,
+       c.retention_own, c.retention_days, c.retention_before_days, c.retention_from,
        (select count(*)
         from conversation_members cm
         join memberships m on m.space_id = cm.space_id and m.id = cm.member_id

@@ -37,13 +37,23 @@ function restoreFocus(origin: HTMLElement): void {
 }
 
 // For `onCloseAutoFocus`: Radix only knows its own trigger button; a dialog opened by a state would otherwise leave
-// focus at the start of the document.
-export function returnFocus(event: Event, origin: HTMLElement | null): void {
-  if (event.defaultPrevented || origin === null || !origin.isConnected) {
+// focus at the start of the document. If the element from before has disappeared meanwhile, focus goes to the first
+// usable element in `fallbackFocus`, or to that element itself if nothing in it accepts focus (with tabIndex -1).
+export function returnFocus(event: Event, origin: HTMLElement | null, fallbackFocus?: () => HTMLElement | null): void {
+  if (event.defaultPrevented || origin === null) {
     return;
   }
-  event.preventDefault();
-  restoreFocus(origin);
+  if (origin.isConnected) {
+    event.preventDefault();
+    restoreFocus(origin);
+  } else if (fallbackFocus !== undefined) {
+    event.preventDefault();
+    const fallback = fallbackFocus();
+    focusFirstIn(fallback);
+    if (fallback !== null && !fallback.contains(document.activeElement)) {
+      fallback.focus();
+    }
+  }
 }
 
 // A step after an action whose button can disappear (`shown`): whether focus now goes to the element that stays, and

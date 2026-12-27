@@ -47,7 +47,7 @@ const IDLE: FormDialogGuard = { dirty: false, busy: false };
 
 // A channel's details and properties as one form with If-Match: draft and ETag come from the same response. Only what
 // the person may change and what the server accepts in this combination can be operated. `alongside` is what else the
-// dialog holds (sharing the channel): closing it asks or waits for that too.
+// dialog holds (its retention, sharing the channel): closing it asks or waits for that too, and saving leaves it open.
 export function useChannelSettingsForm(
   space: Space,
   conversation: Conversation,
@@ -67,7 +67,13 @@ export function useChannelSettingsForm(
     onSuccess: (saved) => {
       adoptConversation(queryClient, spaceId, saved);
       toast.success(texts.saved, { testId: "toast-channel-saved" });
-      closeDialog();
+      if (alongside.dirty || alongside.busy) {
+        form.adopt(saved);
+        setChecked(false);
+        mutation.reset();
+      } else {
+        closeDialog();
+      }
     },
     onError: async (error) => {
       // The server's state is fetched and the inputs stay: on a conflict the form lets the person choose, otherwise it

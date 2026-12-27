@@ -25,8 +25,9 @@ type sourceForward struct {
 	label    Label
 	via      *string
 	withheld []byte
-	// cleared: the original is gone.
-	cleared bool
+	// cleared: the original is gone. expired: retention took it, which is a matter of the space it stood in: the copy
+	// in the other space keeps what it says (docs/specification.md 3.35).
+	cleared, expired bool
 }
 
 // readSourceForward reads what a message written here forwards, nil if nothing.
@@ -52,6 +53,9 @@ func readSourceForward(ctx context.Context, scope *tenant.Scope, link dbgen.Shar
 	}
 	if gone {
 		source.cleared, source.withheld = true, []byte("[]")
+		if source.expired, err = scope.Queries.ForwardExpired(ctx, dbgen.ForwardExpiredParams{SpaceID: scope.Space.ID, MessageID: message.ID}); err != nil {
+			return nil, fmt.Errorf("look for why the original is gone: %w", err)
+		}
 		return source, nil
 	}
 	texts, err := readTokenTexts(ctx, scope, link, dbgen.Message{ID: message.ID, ConversationID: message.ConversationID, Body: carried.Body})
@@ -120,7 +124,7 @@ func (s *Service) matchForward(ctx context.Context, scope *tenant.Scope, message
 		if _, err := storeForwardCopy(ctx, scope, message, source); err != nil {
 			return false, err
 		}
-	case carried.ClearedAt != nil:
+	case carried.ClearedAt != nil || source.expired:
 		return false, nil
 	case source.cleared:
 		if err := s.clearCopies(ctx, scope, []uuid.UUID{message.ID}); err != nil {

@@ -14,15 +14,17 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/retention"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
 // A private channel stays invisible to everybody who does not belong to it, owners included
 // (docs/specification.md 3.3). Without a way past that, a channel whose only member is deactivated would
 // stay for good, with its name taken. Owners therefore see these channels as a list with what it takes to
-// judge them, and nothing of what was said there, and they delete those that have no active member left
-// (3.5). The queries of this cleanup read a conversation for somebody who does not belong to it; a test in
+// judge them, and nothing of what was said there, delete those that have no active member left (3.5), and
+// set how long they keep their messages (3.35, retention.go). The queries of this cleanup read a conversation for somebody who does not belong to it; a test in
 // internal/tenant pins who calls them.
 
 // ListPrivateChannels returns a page of the private channels of the space that the owner does not belong
@@ -58,6 +60,8 @@ func (s *Service) ListPrivateChannels(ctx context.Context, accountID, spaceID uu
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
+			version := etag.Of(row.Version)
+			kept := retention.Exception{Own: row.RetentionOwn, Days: row.RetentionDays, Before: row.RetentionBeforeDays, From: row.RetentionFrom}
 			list.Items = append(list.Items, openapi.PrivateChannel{
 				Id:                row.ID,
 				Name:              row.Name,
@@ -65,6 +69,8 @@ func (s *Service) ListPrivateChannels(ctx context.Context, accountID, spaceID uu
 				MemberCount:       int(row.MemberCount),
 				ActiveMemberCount: int(row.ActiveMemberCount),
 				LastMessageAt:     row.LastMessageAt,
+				Etag:              &version,
+				Retention:         RetentionView(kept, s.now()),
 			})
 		}
 		if more {

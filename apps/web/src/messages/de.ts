@@ -1,4 +1,5 @@
 import type { AuditGroup } from "@/constants/audit";
+import type { StatusSuggestionKind } from "@/constants/custom-status";
 import type { HotkeyGroup, HotkeyId } from "@/constants/hotkeys";
 import type { ThemePresetId } from "@/constants/themes";
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
@@ -10,13 +11,14 @@ import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { ConnectEnding, ConnectProblem } from "@/lib/connect-application";
 import type { Waiting } from "@/lib/conversations";
 import type { CommandPause } from "@/lib/custom-commands";
+import type { StatusEnd } from "@/lib/custom-status";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
-import type { PauseChoice, PauseProblem } from "@/lib/quiet";
-import type { ScheduleProblem } from "@/lib/scheduling";
+import type { PauseChoice } from "@/lib/quiet";
+import type { EndProblem, ScheduleProblem } from "@/lib/scheduling";
 import type {
   AuditAction,
   ColorScheme,
@@ -76,6 +78,13 @@ const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} fällige Erinnerung` : `${count} fällige Erinnerungen`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} geplante Nachricht` : `${count} geplante Nachrichten`;
+// Wie lange Nachrichten bleiben, und ab wann das gilt; leer, wenn sofort.
+const kept = (count: number | null) => (count === null ? "unbegrenzt" : days(count));
+const fromDay = (date: string) => (date === "" ? "" : `, gültig ab ${date}`);
+const messagesOf = (count: number) => {
+  const amount = new Intl.NumberFormat("de").format(count);
+  return plural.select(count) === "one" ? `${amount} Nachricht` : `${amount} Nachrichten`;
+};
 // Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
 const toSpace = (space: string) => (space === "" ? "einem anderen Space" : `dem Space ${space}`);
 const theSpace = (space: string) => (space === "" ? "Der andere Space" : `Der Space ${space}`);
@@ -654,6 +663,7 @@ export const de = {
     resize: "Breite der Seitenleiste",
     newGroup: "Neue Channel-Gruppe",
     sectionFailed: "Der Bereich ließ sich nicht ändern",
+    sectionActions: (name: string) => `Aktionen für ${name}`,
     groups: {
       name: "Name der Gruppe",
       emoji: "Emoji für den Namen wählen",
@@ -679,6 +689,19 @@ export const de = {
       tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
       loadFailed: "Deine Channel-Gruppen konnten nicht geladen werden.",
     },
+  },
+  markRead: {
+    item: "Als gelesen markieren",
+    allItem: "Alles als gelesen markieren",
+    section: {
+      title: (name: string) => `Alles in „${name}“ als gelesen markieren?`,
+      text: "Alle Unterhaltungen darin gelten dann als gelesen, auch stumme, samt den Threads, denen du dort folgst. Rückgängig machen lässt sich das nicht.",
+    },
+    space: {
+      title: (name: string) => `Alles in ${name} als gelesen markieren?`,
+      text: "Alle Unterhaltungen gelten dann als gelesen, auch stumme, samt allen Threads, denen du folgst, und allen Erwähnungen. Rückgängig machen lässt sich das nicht.",
+    },
+    failed: "Das Markieren als gelesen hat nicht geklappt",
   },
   conversation: {
     channelTitle: (name: string) => `#${name}`,
@@ -918,14 +941,75 @@ export const de = {
     submit: "Unterhaltung öffnen",
     submitting: "Wird geöffnet …",
   },
+  // After how many days messages are deleted (specification 3.35).
+  retention: {
+    title: "Aufbewahrung",
+    text: "Nach wie vielen Tagen dieser Space seine Nachrichten löscht, für alle und endgültig. Es zählt, wann eine Nachricht gesendet wurde. Ein Channel kann in seinen Einstellungen eine eigene Frist bekommen.",
+    // What applies to a conversation, for everybody in it; `next`: what follows, and the day it does. null is forever.
+    line: (count: number | null, next: { count: number | null; date: string } | null) => {
+      const now =
+        count === null
+          ? "Nachrichten bleiben unbegrenzt erhalten"
+          : `Nachrichten werden nach ${afterDays(count)} gelöscht`;
+      if (next === null) {
+        return `${now}.`;
+      }
+      const then =
+        next.count === null ? "bleiben sie unbegrenzt erhalten" : `werden sie nach ${afterDays(next.count)} gelöscht`;
+      return `${now}. Ab dem ${next.date} ${then}.`;
+    },
+    channels: "Nachrichten in Channels",
+    directMessages: "Direktnachrichten",
+    ofChannel: "Nachrichten in diesem Channel",
+    channelText: "Statt dessen, was der Space festlegt, kann dieser Channel eine eigene Frist haben.",
+    forever: "Unbegrenzt aufbewahren",
+    after: (count: number) => `Nach ${afterDays(count)} löschen`,
+    asSpace: (count: number | null) =>
+      count === null ? "Wie der Space: unbegrenzt" : `Wie der Space: nach ${afterDays(count)} löschen`,
+    other: "Andere Frist …",
+    days: (label: string) => `${label}: Zahl der Tage`,
+    invalid: (max: string) => `Gib eine Zahl von Tagen zwischen 1 und ${max} ein.`,
+    set: "Frist setzen",
+    saved: "Die Aufbewahrung ist gesetzt",
+    takeBack: "Zurücknehmen",
+    takenBack: "Die Änderung ist zurückgenommen",
+    // What is left of a deleted message for a while: a company has to state it.
+    traces: (fileDays: number, backupDays: number) =>
+      `Die Dateien einer gelöschten Nachricht bleiben noch ${days(fileDays)} im Speicher. Das Backup von Nacho kann eine gelöschte Nachricht noch bis zu ${days(backupDays)} enthalten, und eine Datei ebenso lange, nachdem sie aus dem Speicher entfernt ist. Die genaue Frist kennt, wer diese Installation betreibt.`,
+    confirm: {
+      title: (date: string) => `Ältere Nachrichten ab dem ${date} löschen?`,
+      // `scope` is one of the labels above; `more`: there are more than `amount`.
+      due: (scope: string, count: number, amount: number, more: boolean) => {
+        const goes = `${scope}: alles, was älter ist als ${days(count)}`;
+        if (amount === 0) {
+          return `${goes}, Stand heute keine Nachricht.`;
+        }
+        return `${goes}, Stand heute ${more ? "mehr als " : ""}${messagesOf(amount)}.`;
+      },
+      text: (date: string) =>
+        `Sie verschwinden für alle, mit ihren Dateien und Reaktionen, und niemand kann sie zurückholen. Alle Owner erfahren es per E-Mail. Bis zum ${date} kann jeder von ihnen die Änderung zurücknehmen.`,
+      confirm: "Frist setzen",
+    },
+    privateChannels: {
+      title: "Private Channels, zu denen du nicht gehörst",
+      text: "Du siehst ihren Namen und ihre Frist und nichts von dem, was dort steht.",
+      change: "Ändern …",
+      changeOf: (name: string) => `Aufbewahrung in #${name} ändern`,
+      dialog: (name: string) => `Aufbewahrung in #${name}`,
+    },
+  },
   history: {
     label: (name: string) => `Verlauf: ${name}`,
     empty: {
       title: "Noch keine Nachrichten",
       channel: (name: string) => `Schreib die erste Nachricht in #${name}.`,
       direct: (name: string) => `Schreib die erste Nachricht an ${name}.`,
+      // Instead of the title, once retention has removed everything.
+      expired: "Keine Nachrichten mehr",
     },
     start: "Hier beginnt die Unterhaltung.",
+    // Instead of it, once retention has removed what stood there.
+    expired: "Ältere Nachrichten wurden gelöscht.",
     // Below it, for a channel: when it was created and, while they are a member one sees, by whom.
     created: {
       by: (channel: string, date: string, name: string) => `#${channel} wurde am ${date} von ${name} angelegt.`,
@@ -1647,7 +1731,14 @@ export const de = {
       since: "Von",
       until: "Bis",
       hasFile: "Nur Nachrichten mit Datei",
+      hasLink: "Nur Nachrichten mit Link",
+      inThreads: "Nur Antworten in Threads",
       reset: "Filter zurücksetzen",
+    },
+    sort: {
+      label: "Reihenfolge",
+      newest: "Neueste",
+      relevance: "Relevanteste",
     },
     start: {
       title: "Noch keine Suche",
@@ -1661,6 +1752,7 @@ export const de = {
     },
     results: "Treffer",
     count: (count: number, more: boolean) => (more ? `${hits(count)}, weitere folgen` : hits(count)),
+    mostRelevantOf: (count: number) => `Die relevantesten der neuesten ${count} Treffer`,
     open: "Zur Nachricht",
     inThread: "Antwort in einem Thread",
   },
@@ -1747,13 +1839,67 @@ export const de = {
     } satisfies Record<PresenceStatus, string>,
     paused: "Benachrichtigungen pausiert",
     own: {
-      toggle: (status: string, next: string) => `Dein Status in diesem Space: ${status}. Umschalten auf ${next}`,
+      menu: (status: string) => `Dein Status in diesem Space: ${status}`,
+      setAway: "Als abwesend anzeigen",
+      setActive: "Als anwesend anzeigen",
       active: "Anwesend",
       activeHint: "Online, solange du hier etwas tust",
       away: "Abwesend",
       awayHint: "Bis du es zurücknimmst",
       failed: "Der Status wurde nicht geändert",
     },
+  },
+  // Der eigene Status aus Emoji, Text und Ende (3.13).
+  customStatus: {
+    label: (status: string, until: string | null) => `Status: ${status}${until === null ? "" : `. ${until}`}`,
+    until: (at: string) => `Bis ${at}`,
+    untilMidnight: "Bis Mitternacht",
+    untilDay: (day: string) => `Bis einschließlich ${day}`,
+    set: "Status setzen …",
+    change: "Status ändern …",
+    clear: "Status entfernen",
+    clearFailed: "Der Status wurde nicht entfernt",
+    title: "Status setzen",
+    description: (space: string) => `Alle, die dich in ${space} sehen, sehen ihn neben deinem Namen.`,
+    text: "Status",
+    placeholder: "Was ist gerade los?",
+    pickEmoji: "Emoji für den Status wählen",
+    offers: "Zuletzt verwendet und vorgeschlagen",
+    suggestions: {
+      meeting: "In einer Besprechung",
+      commuting: "Unterwegs",
+      sick: "Krank",
+      vacation: "Im Urlaub",
+      remote: "Im Homeoffice",
+    } satisfies Record<StatusSuggestionKind, string>,
+    end: "Dauer",
+    ends: {
+      never: "Ohne Ende",
+      halfHour: "30 Minuten",
+      hour: "1 Stunde",
+      fourHours: "4 Stunden",
+      today: "Heute",
+      week: "Diese Woche",
+      custom: "Bis …",
+    } satisfies Record<StatusEnd, string>,
+    pause: "Benachrichtigungen pausieren, bis der Status endet",
+    pauseHint: (days: number) =>
+      `In allen deinen Spaces, höchstens ${days} Tage. Entfernst du den Status, endet die Pause.`,
+    pauseNeedsEnd: "Geht nur mit einem Ende.",
+    textProblems: (max: number) =>
+      ({
+        required: "Gib einen Text ein oder wähle ein Emoji.",
+        too_long: `Der Text fasst höchstens ${max} Zeichen.`,
+        invalid: "Der Text darf niemanden erwähnen und keine unsichtbaren Zeichen enthalten.",
+        emoji: "Dieses Emoji gibt es hier nicht mehr. Wähle ein anderes.",
+      }) satisfies Record<"required" | "too_long" | "invalid" | "emoji", string>,
+    endProblems: (days: number) =>
+      ({
+        invalid: "Bitte gib Datum und Uhrzeit an.",
+        past: "Wähle eine Zeit, die noch kommt.",
+        too_late: `Wähle eine Zeit höchstens ${days} Tage ab jetzt.`,
+        server: `Wähle eine Zeit in den nächsten ${days} Tagen.`,
+      }) satisfies Record<EndProblem | "server", string>,
   },
   hotkeys: {
     title: "Tastenkürzel",
@@ -1773,6 +1919,7 @@ export const de = {
       "conversation.next": "Nächste Konversation",
       "conversation.previousUnread": "Vorige ungelesene Konversation",
       "conversation.nextUnread": "Nächste ungelesene Konversation",
+      "space.markRead": "Alles im Space als gelesen markieren",
       "threads.open": "Threads öffnen",
       "search.open": "Suche öffnen",
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
@@ -2376,6 +2523,7 @@ export const de = {
       actions: {
         "space.created": "Space angelegt",
         "space.updated": "Einstellungen geändert",
+        "space.retention_changed": "Aufbewahrung geändert",
         "space.deleted": "Space gelöscht",
         "space.restored": "Space wiederhergestellt",
         "space.exported": "Space exportiert",
@@ -2390,6 +2538,7 @@ export const de = {
         "invitation.revoked": "Einladung zurückgezogen",
         "channel.created": "Channel angelegt",
         "channel.updated": "Channel geändert",
+        "channel.retention_changed": "Aufbewahrung eines Channels geändert",
         "channel.deleted": "Channel gelöscht",
         "channel.member_added": "Zu einem Channel hinzugefügt",
         "channel.member_removed": "Aus einem Channel entfernt",
@@ -2499,6 +2648,8 @@ export const de = {
         changed === ""
           ? `${actor} hat die Einstellungen geändert`
           : `${actor} hat die Einstellungen geändert: ${changed}`,
+      "space.retention_changed": ({ actor, of, period, periodBefore, appliesFrom }) =>
+        `${actor} hat die Aufbewahrung ${of === "channels" ? "in Channels" : "von Direktnachrichten"} von ${kept(periodBefore)} auf ${kept(period)} geändert${fromDay(appliesFrom)}`,
       "space.deleted": ({ actor }) => `${actor} hat den Space gelöscht`,
       "space.restored": ({ actor }) => `${actor} hat den Space wiederhergestellt`,
       "space.exported": ({ actor }) => `${actor} hat den Space exportiert`,
@@ -2542,6 +2693,10 @@ export const de = {
           : `${actor} hat den Channel ${target} angelegt`,
       "channel.updated": ({ actor, target, changed }) =>
         changed === "" ? `${actor} hat ${target} geändert` : `${actor} hat ${target} geändert: ${changed}`,
+      "channel.retention_changed": ({ actor, target, own, period, periodBefore, appliesFrom }) =>
+        own
+          ? `${actor} hat die Aufbewahrung in ${target} von ${kept(periodBefore)} auf ${kept(period)} geändert${fromDay(appliesFrom)}`
+          : `${actor} hat die Aufbewahrung in ${target} von ${kept(periodBefore)} auf die des Space geändert${fromDay(appliesFrom)}`,
       "channel.deleted": ({ actor, target, reason }) =>
         reason === "empty"
           ? `Der Channel ${target} wurde gelöscht, weil ihm kein Mitglied mehr angehörte`
@@ -4240,7 +4395,7 @@ export const de = {
             past: "Wähle eine Zeit, die noch kommt.",
             too_late: `Wähle eine Zeit höchstens ${days} Tage ab jetzt.`,
             server: `Wähle eine Zeit in den nächsten ${days} Tagen.`,
-          }) satisfies Record<PauseProblem | "server", string>,
+          }) satisfies Record<EndProblem | "server", string>,
       },
     },
     // Die Arbeitszeit im Profil (3.14).

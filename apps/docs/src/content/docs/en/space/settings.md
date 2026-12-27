@@ -57,6 +57,7 @@ The section is missing if the installation has switched off connected applicatio
 
 ## For owners only
 
+- **Retention**: [after how many days messages are deleted](./retention.md).
 - **Audit log**: [who changed what](./audit-log.md).
 - **Export**: [download the space](./export-and-deletion.md#export-a-space).
 - **Danger zone**: [delete the space](./export-and-deletion.md#delete-a-space).

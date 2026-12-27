@@ -20,6 +20,7 @@ What you may not change is shown as locked, with the reason next to it.
 | Remove people | yes | no |
 | Set default and main channel | yes | no |
 | Archive, restore, delete | yes | no |
+| Set after how many days messages are deleted | only owners | no |
 
 These rights apply to channels a person can see. A private channel is closed to owners and admins who do not belong to it.
 
@@ -51,11 +52,15 @@ Switch on **Private** in the settings. Only the current members see the channel 
 
 A default channel can be neither archived nor deleted nor made private. Take that property away first.
 
+## Let old messages be deleted
+
+A space can delete its messages after a number of days, and owners can give a channel a period of its own, under **Retention** in its settings: [Retention](../space/retention.md#a-channel-with-a-period-of-its-own). If there is a period, the beginning of the channel says so.
+
 ## Archive a channel
 
 Switch on **Archived** in the settings, or type `/archive`. The channel stays readable and can be found by the search, but takes no more messages, reactions or files. Nothing in it can be edited, deleted or pinned either. Switch it off again to continue.
 
-Archive a channel when a project is over: nothing is lost, and the sidebar shows it in pale letters.
+Archive a channel when a project is over: everything stays, except messages whose [period](../space/retention.md) is over, and the sidebar shows it in pale letters.
 
 ## Delete a channel
 

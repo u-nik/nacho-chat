@@ -11,7 +11,7 @@ Open your profile, go to **Your data** and choose **Download data**. You get a J
 - your current sessions, when you signed in with your password in a browser in the last 90 days (not which browser it was), and the browsers that receive web push,
 - the names of your passkeys and the providers you linked,
 - the applications you connected,
-- for every space you belong to: your membership, your conversations, what you wrote, details of your files, your reactions and pins, the links you added, your scheduled messages, your drafts, and which messages you saved.
+- for every space you belong to: your membership, the [status](./status.md) you set there, your conversations, what you wrote, details of your files, your reactions and pins, the links you added, your scheduled messages, your drafts, and which messages you saved.
 
 Not included are messages of other people, also when you [forwarded](../messages/forward.md) them, passwords and spaces you have left. The files themselves are not in it either, only their details.
 
@@ -27,13 +27,13 @@ If you are the only owner of a space, Nacho names it first. Make somebody else a
 
 ## What stays
 
-Your messages and files stay in the spaces, so that conversations remain readable. Instead of your name they show **Deleted user**. If you want to remove single messages, delete them before you delete your account. A private channel in which nobody is left without you is deleted with everything in it, and so is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself) in every space.
+Your messages and files stay in the spaces, so that conversations remain readable; if a space has a [period for its messages](../space/retention.md), until that is over. Instead of your name they show **Deleted user**. If you want to remove single messages, delete them before you delete your account. A private channel in which nobody is left without you is deleted with everything in it, and so is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself) in every space.
 
 You can register again with the same address later, as a new account without spaces.
 
 ## What others see about you
 
-- Members of a space see your name, your picture, your role, your email address and whether you are online. Guests do not see your email address.
+- Members of a space see your name, your picture, your role, your email address, whether you are online and the [status](./status.md) you set. Guests do not see your email address.
 - Nobody sees which other spaces you belong to, except in [shared channels](../channels/shared-channels.md).
 - Owners and admins cannot read direct messages or private channels they do not belong to. The exception is a conversation with a bot in it: whoever [manages bots](../integrations/overview.md#who-may-set-them-up) can read what the bot reads.
 - An [application somebody connected](../integrations/ai-assistants.md) reads what that person can read, and its provider receives it.

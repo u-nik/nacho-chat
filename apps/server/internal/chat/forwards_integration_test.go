@@ -5,7 +5,6 @@ package chat_test
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -65,44 +64,46 @@ func shown(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.S
 	return got
 }
 
-// marked is a word a search marks, as the test asks for it.
-var marked = regexp.MustCompile("<([^>]*)>")
-
-// hits are the messages of a conversation a search of who finds, each as its ID with the words marked in its text. The
-// service asks for the candidates of the index of the words first and goes on behind them without (docs/specification.md
-// 5.11): the query for that has to find the same on its own.
-func hits(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, conversation uuid.UUID, query string, withFile bool) []string {
+// hits are the messages of a conversation a search of who finds, the newest first, each as its ID with the words marked in
+// its text. The other order finds the same. The service asks for the candidates of the index of the words first and goes on
+// behind them without (docs/specification.md 5.11): the query for that has to find the same on its own.
+func hits(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, conversation uuid.UUID, query string, filter chat.SearchFilter) []string {
 	t.Helper()
-	list, err := d.Chat.SearchMessages(t.Context(), who.Principal(), space.Id, query, chat.SearchFilter{ConversationID: &conversation, HasFile: withFile}, nil, nil)
-	if err != nil {
-		t.Fatalf("search for %q: %v", query, err)
+	filter.ConversationID = &conversation
+	inOrder := func(sort openapi.SearchSort) []string {
+		t.Helper()
+		list, err := d.Chat.SearchMessages(t.Context(), who.Principal(), space.Id, query, filter, &sort, nil, nil)
+		if err != nil {
+			t.Fatalf("search for %q: %v", query, err)
+		}
+		found := []string{}
+		for _, hit := range list.Items {
+			found = append(found, strings.Join(append([]string{hit.Message.Id.String()}, hit.Matches...), " "))
+		}
+		return found
 	}
-	found := []string{}
-	for _, hit := range list.Items {
-		found = append(found, strings.Join(append([]string{hit.Message.Id.String()}, hit.Matches...), " "))
+	newest := inOrder(openapi.Newest)
+	if ranked := inOrder(openapi.Relevance); !slices.Equal(slices.Sorted(slices.Values(ranked)), slices.Sorted(slices.Values(newest))) {
+		t.Errorf("the search for %q finds %q by time, and %q by relevance", query, newest, ranked)
 	}
 	alone := []string{}
-	err = d.Tenants.InSpace(t.Context(), who.Principal(), space.Id, tenant.Live, func(scope *tenant.Scope) error {
-		rows, err := scope.Queries.SearchMessages(t.Context(), dbgen.SearchMessagesParams{
-			SearchLanguage: scope.Space.SearchLanguage, Query: query, MarkStart: "<", MarkEnd: ">", MemberID: scope.Member.ID,
-			SpaceID: space.Id, BeforeID: uuid.Max, ConversationID: &conversation, HasFile: withFile, MaxRows: 50,
+	err := d.Tenants.InSpace(t.Context(), who.Principal(), space.Id, tenant.Live, func(scope *tenant.Scope) error {
+		ids, err := scope.Queries.SearchMessages(t.Context(), dbgen.SearchMessagesParams{
+			SearchLanguage: scope.Space.SearchLanguage, Query: query, MemberID: scope.Member.ID, SpaceID: space.Id, BeforeID: uuid.Max,
+			ConversationID: &conversation, HasFile: filter.HasFile, HasLink: filter.HasLink, InThreads: filter.InThreads, MaxRows: 50,
 		})
-		for _, row := range rows {
-			words := []string{row.Message.ID.String()}
-			for _, mark := range marked.FindAllStringSubmatch(row.Marked, -1) {
-				words = append(words, mark[1])
-			}
-			alone = append(alone, strings.Join(words, " "))
+		for _, id := range ids {
+			alone = append(alone, id.String())
 		}
 		return err
 	})
 	if err != nil {
 		t.Fatalf("search for %q without candidates: %v", query, err)
 	}
-	if !slices.Equal(found, alone) {
-		t.Errorf("the search for %q finds %q, and %q without candidates", query, found, alone)
+	if !slices.EqualFunc(newest, alone, strings.HasPrefix) {
+		t.Errorf("the search for %q finds %q, and %q without candidates", query, newest, alone)
 	}
-	return found
+	return newest
 }
 
 func fileNames(files []openapi.File) []string {
@@ -134,7 +135,7 @@ func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 
 	finds := func(when, query string, withFile bool, want ...string) {
 		t.Helper()
-		if got := hits(t, d, ada, acme, general.Id, query, withFile); !slices.Equal(got, want) {
+		if got := hits(t, d, ada, acme, general.Id, query, chat.SearchFilter{HasFile: withFile}); !slices.Equal(got, want) {
 			t.Errorf("%s the search for %q (with a file: %v) finds %q, want %q", when, query, withFile, got, want)
 		}
 	}
@@ -204,7 +205,7 @@ func TestTheIndexIsWrittenAnewWithoutWhatGoesMeanwhile(t *testing.T) {
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
 	barn := d.Channel(t, ada, acme, "barn")
-	original := d.Say(t, ada, acme, barn.Id, "the harvest is in")
+	original := d.Say(t, ada, acme, barn.Id, "the harvest is in, see https://example.com/barn")
 	attach(t, d, acme, original, "cellar.txt", "text/plain")
 	copied := forward(t, d, ada, acme, general.Id, original.Id, "remember")
 	filed := d.Say(t, ada, acme, general.Id, "two lists")
@@ -219,7 +220,7 @@ func TestTheIndexIsWrittenAnewWithoutWhatGoesMeanwhile(t *testing.T) {
 	finds := func(when string, message openapi.Message, words ...string) {
 		t.Helper()
 		for _, word := range words {
-			if got := hits(t, d, ada, acme, general.Id, word, false); len(got) != 1 || !strings.HasPrefix(got[0], message.Id.String()) {
+			if got := hits(t, d, ada, acme, general.Id, word, chat.SearchFilter{}); len(got) != 1 || !strings.HasPrefix(got[0], message.Id.String()) {
 				t.Errorf("%s the search for %q finds %q, want only %s", when, word, got, message.Id)
 			}
 		}
@@ -228,6 +229,9 @@ func TestTheIndexIsWrittenAnewWithoutWhatGoesMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 	finds("at first", copied, "harvest", "cellar", "remember")
+	if got := hits(t, d, ada, acme, general.Id, "remember", chat.SearchFilter{HasLink: true}); len(got) != 1 {
+		t.Errorf("at first the search for messages with a link finds %q, want the copy", got)
+	}
 	finds("at first", filed, "budget", "guests", "lists")
 
 	waiting := func(what string, n int) {
@@ -274,6 +278,9 @@ func TestTheIndexIsWrittenAnewWithoutWhatGoesMeanwhile(t *testing.T) {
 	})
 	gone("harvest", "cellar")
 	finds("without the original", copied, "remember")
+	if n := d.Count(t, "select count(*) from message_search where has_link"); n != 0 {
+		t.Errorf("the index has a link in %d messages, want none", n)
+	}
 	meanwhile(filed, func() error { return d.Chat.DeleteFile(t.Context(), ada.Principal(), acme.Id, budget) })
 	gone("budget")
 	finds("without one of its files", filed, "guests", "lists")
@@ -303,7 +310,7 @@ func TestWhatWasPassedOnGoesWithTheCopyItCameFrom(t *testing.T) {
 	comment := forward(t, d, ada, acme, general.Id, commented.Id, "")
 	finds := func(query string, want ...string) {
 		t.Helper()
-		if got := hits(t, d, ada, acme, general.Id, query, false); !slices.Equal(got, want) {
+		if got := hits(t, d, ada, acme, general.Id, query, chat.SearchFilter{}); !slices.Equal(got, want) {
 			t.Errorf("the search for %q finds %q, want %q", query, got, want)
 		}
 	}

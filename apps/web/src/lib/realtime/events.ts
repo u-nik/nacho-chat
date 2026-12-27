@@ -11,6 +11,7 @@ export type RealtimeEvent =
   | Schemas["ConversationsChangedEvent"]
   | Schemas["ConversationLinksChangedEvent"]
   | Schemas["ReadStateEvent"]
+  | Schemas["MessagesExpiredEvent"]
   | Schemas["ThreadsChangedEvent"]
   | Schemas["SpaceChangedEvent"]
   | Schemas["MemberUpdatedEvent"]
@@ -50,6 +51,20 @@ const MEMBER_STATUSES: readonly Schemas["MemberStatus"][] = ["active", "deactiva
 
 const MEMBER_KINDS: readonly Schemas["MemberKind"][] = ["person", "bot", "external"];
 
+// The status a member gave themselves (3.13); null without one, and from a pod of the previous release.
+function parseCustomStatus(value: unknown): Schemas["CustomStatus"] | null {
+  if (!isRecord(value) || !isId(value.emoji) || typeof value.text !== "string") {
+    return null;
+  }
+  const customEmoji = parseCustomEmoji([value.customEmoji])[0];
+  return {
+    emoji: value.emoji,
+    ...(customEmoji === undefined ? {} : { customEmoji }),
+    text: value.text,
+    expiresAt: typeof value.expiresAt === "string" ? value.expiresAt : null,
+  };
+}
+
 function parseMember(value: unknown): Schemas["MemberRef"] | null {
   if (!isRecord(value) || !isId(value.id) || typeof value.name !== "string") {
     return null;
@@ -61,7 +76,16 @@ function parseMember(value: unknown): Schemas["MemberRef"] | null {
   if (status === undefined) {
     return null;
   }
-  const member = { id: value.id, kind, name: value.name, avatarUrl, status, guest: value.guest === true };
+  const customStatus = parseCustomStatus(value.customStatus);
+  const member = {
+    id: value.id,
+    kind,
+    name: value.name,
+    avatarUrl,
+    status,
+    guest: value.guest === true,
+    ...(customStatus === null ? {} : { customStatus }),
+  };
   // Somebody of another Space (3.27) carries the name of their Space wherever they appear.
   return kind === "external"
     ? { ...member, externalSpace: typeof value.externalSpace === "string" ? value.externalSpace : null }
@@ -521,6 +545,9 @@ function parseFields(record: Fields): RealtimeEvent | null {
         ? { type, spaceId, conversationId, callId: record.callId }
         : null;
     case "threads.changed":
+      if (conversationId === undefined && record.messageId === undefined) {
+        return isId(spaceId) ? { type, spaceId } : null;
+      }
       return isId(spaceId) && isId(conversationId) && isId(record.messageId)
         ? { type, spaceId, conversationId, messageId: record.messageId }
         : null;
@@ -545,6 +572,17 @@ function parseFields(record: Fields): RealtimeEvent | null {
             version: isId(record.version) ? record.version : null,
           }
         : null;
+    case "messages.expired": {
+      const { seq, saidUntil, pinCount } = record;
+      return isId(spaceId) &&
+        isId(conversationId) &&
+        isSeq(seq, 0) &&
+        isSeq(pinCount, 0) &&
+        typeof saidUntil === "string" &&
+        !Number.isNaN(Date.parse(saidUntil))
+        ? { type, spaceId, conversationId, seq, saidUntil, pinCount }
+        : null;
+    }
     case "conversations.changed":
     case "space.changed":
     case "members.changed":

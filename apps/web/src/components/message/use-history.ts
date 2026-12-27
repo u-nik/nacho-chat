@@ -2,9 +2,11 @@ import { useQuery, useQueryClient, useSuspenseInfiniteQuery } from "@tanstack/re
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import {
   type HistoryRow,
+  hasOlder,
   historyMessages,
   historyRows,
   latestPage,
+  reachesEnd,
   type History as Slice,
   startParam,
 } from "@/lib/messages";
@@ -63,6 +65,7 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
   const queryClient = useQueryClient();
   const conversationId = conversation.id;
   const conversationLastSeq = conversation.lastSeq;
+  const expiredSeq = conversation.expiredSeq ?? 0;
   // Both count only on opening: the start of the range and the divider do not move with the read state.
   const [start] = useState(() => startParam(conversation, null));
   const [mark, setMark] = useState<ReadingMark>(() => ({
@@ -78,21 +81,17 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
 
   const query = useSuspenseInfiniteQuery(messageQueries.history(spaceId, conversationId, start));
   const { data: outbox } = useQuery(messageQueries.outbox(spaceId, conversationId));
-  const { pages } = query.data;
 
   const messages = useMemo(() => historyMessages(query.data), [query.data]);
-  const firstSeq = messages[0]?.seq ?? 0;
   const lastSeq = messages.at(-1)?.seq ?? 0;
-  // An empty page at the edge is the server's statement that nothing more comes there; it takes precedence over what
-  // the list thinks.
-  const hasOlder = firstSeq > 1 && !(pages.length > 1 && pages[0]?.items.length === 0);
-  const atEnd = lastSeq >= conversationLastSeq || (pages.length > 1 && pages.at(-1)?.items.length === 0);
+  const atEnd = reachesEnd(query.data, conversationLastSeq, expiredSeq);
 
   const outgoing = useMemo(
     () => (atEnd ? pendingOutgoing(outbox, messages, ownMemberId) : NOTHING_OUTGOING),
     [atEnd, outbox, messages, ownMemberId],
   );
-  const { unreadAfterSeq } = mark;
+  // Retention moves everybody past what it removes, also while the history is open.
+  const unreadAfterSeq = mark.unreadAfterSeq === null ? null : Math.max(mark.unreadAfterSeq, expiredSeq);
   const rows = useMemo(
     () => historyRows(messages, outgoing, { unreadAfterSeq, ownMemberId }),
     [messages, outgoing, unreadAfterSeq, ownMemberId],
@@ -137,7 +136,7 @@ export function useHistory(spaceId: string, ownMemberId: string, conversation: C
   return {
     messages,
     rows,
-    hasOlder,
+    hasOlder: hasOlder(query.data),
     atEnd,
     lastSeq,
     lastQueuedAt: outbox.at(-1)?.createdAt ?? null,

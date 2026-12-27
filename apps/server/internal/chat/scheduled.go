@@ -314,6 +314,10 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 			Via:                scope.Via,
 			AlsoInConversation: ready.AlsoInConversation,
 		})
+		if ready.ThreadRootID != nil && refersToNothing(err) {
+			// Retention has just removed the message it answers.
+			return apierror.NotFound()
+		}
 		if err != nil {
 			return fmt.Errorf("store scheduled message: %w", err)
 		}

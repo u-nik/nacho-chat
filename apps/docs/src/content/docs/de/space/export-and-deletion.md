@@ -38,6 +38,6 @@ Wenn du nur selbst gehen willst, musst du den Space nicht löschen: [Einen Space
 30 Tage lang sehen alle Owner den Space noch in der Space-Leiste, als gelöscht markiert.
 
 1. Öffne den Space.
-2. Wähle **Wiederherstellen**. Alles ist wieder da wie zuvor, außer den Verbindungen zu anderen Spaces: [Teile diese Channels](../channels/shared-channels.md) neu.
+2. Wähle **Wiederherstellen**. Alles ist wieder da wie zuvor, außer den Verbindungen zu anderen Spaces: [Teile diese Channels](../channels/shared-channels.md) neu. Hat der Space eine [Frist für seine Nachrichten](./retention.md), läuft sie in diesen Tagen weiter.
 
 Bis dahin kannst du auch **Vorher exportieren** wählen. Dieser Export enthält keine Links zu Dateien. Nach 30 Tagen wird der Space mit allen Nachrichten und Dateien endgültig entfernt. Hat das begonnen, kann ihn niemand mehr wiederherstellen oder exportieren.

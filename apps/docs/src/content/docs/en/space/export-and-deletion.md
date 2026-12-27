@@ -38,6 +38,6 @@ If you only want to leave the space yourself, you do not need to delete it: [Lea
 For 30 days, every owner still sees the space in the space rail, marked as deleted.
 
 1. Open the space.
-2. Choose **Restore**. Everything is back as before, except connections to other spaces: [share those channels](../channels/shared-channels.md) anew.
+2. Choose **Restore**. Everything is back as before, except connections to other spaces: [share those channels](../channels/shared-channels.md) anew. If the space has a [period for its messages](./retention.md), it goes on during these days.
 
 Until then you can also choose **Export first**. That export contains no links to files. After 30 days the space is removed for good, with all messages and files. Once that has begun, nobody can restore or export it any more.
