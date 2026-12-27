@@ -37,6 +37,7 @@ import {
   newTrigger,
   newTriggerVariable,
   offeredStepTypes,
+  offersNewAddress,
   ownChannels,
   placeholderFor,
   placeholders,
@@ -498,6 +499,14 @@ test("the editor offers the person's own channels that take a workflow, by name"
   assert.deepEqual(
     offered.map((entry) => entry.id),
     ["2", "6", "1"],
+  );
+});
+
+test("a new address is offered where the person may post, and where only the server knows", () => {
+  const own = [listed("1", "general"), listed("2", "news", { membership: { lastReadSeq: 0, canPost: false } })];
+  assert.deepEqual(
+    ["1", "2", "3"].map((id) => offersNewAddress(own, id)),
+    [true, false, true],
   );
 });
 

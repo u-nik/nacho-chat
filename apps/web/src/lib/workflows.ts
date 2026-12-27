@@ -2362,6 +2362,16 @@ export function activatableChannels<C extends ChannelLike & { id: string; name: 
     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
 }
 
+// Whether the editor offers a new address for a channel the workflow is switched on in: only where the person may post
+// (3.5). A channel they do not belong to is not in their list; there the server decides.
+export function offersNewAddress(
+  conversations: readonly (ChannelLike & { id: string })[],
+  conversationId: string,
+): boolean {
+  const channel = conversations.find((entry) => entry.id === conversationId);
+  return channel === undefined || canPost(channel);
+}
+
 export interface OwnChannel {
   id: string;
   name: string;

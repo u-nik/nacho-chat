@@ -217,4 +217,30 @@ test("Save names whoever is ticked but not added yet, and focus stays with the n
   await memberOption(page, ben).click();
   await saveChannelSettings(page);
   await expect(mainInput(bensPage)).toBeVisible();
+
+  // While a name is being taken back, "Save" waits for it instead of doing nothing.
+  await openChannelSettings(page);
+  await page.getByTestId("channel-setting-replies").click();
+  await expect(page.getByTestId("channel-settings-save")).toBeEnabled();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/posting", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await posterRow(page, ben).getByTestId("channel-poster-remove").click();
+  await expect(page.getByTestId("channel-settings-save")).toBeDisabled();
+  release();
+  await expect(posterRow(page, ben)).toHaveCount(0);
+
+  // Whoever is ticked goes with the choice: archived meanwhile, the channel names nobody, and there is nothing to save.
+  await page.getByTestId("channel-setting-replies").click();
+  await page.getByTestId("channel-posters-add").click();
+  await memberOption(page, ben).click();
+  await expect(page.getByTestId("channel-settings-save")).toBeEnabled();
+  await changeChannel(page, channel, { archived: true });
+  await expect(page.getByTestId("channel-posters-choosing")).toHaveCount(0);
+  await expect(page.getByTestId("channel-settings-save")).toBeDisabled();
 });

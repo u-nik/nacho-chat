@@ -45,8 +45,11 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
     });
   const formId = useId();
   const { draft } = form;
-  // Whoever is ticked under "Who may post" but not added yet is named with "Save" as well.
-  const naming = ticked && draft.postingRestricted;
+  const editable = canNamePosters(channelRights(space.membership, conversation), conversation);
+  // Whoever was being chosen goes with the choice: nobody is named, or asked about on closing, whom nobody sees any more.
+  if (posters.chosen !== null && !(editable && draft.postingRestricted)) {
+    posters.choose(null);
+  }
   const onNameChange = useChannelNameInput((name) => setField("name", name));
   // If only the permission for everything is missing, one sentence at the top says so instead of one per field.
   const lockOf = (field: ChannelField) => {
@@ -65,7 +68,8 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           if (posters.busy) {
             event.preventDefault();
           } else {
-            submit(event, naming ? posters.add : undefined);
+            // Whoever is ticked under "Who may post" but not added yet is named as well.
+            submit(event, ticked ? posters.add : undefined);
           }
         }}
         noValidate
@@ -204,11 +208,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
               lock={lockOf("postingRestricted")}
               lockCode={locks.postingRestricted}
               checked={draft.postingRestricted}
-              onCheckedChange={(next) => {
-                setField("postingRestricted", next);
-                // Whoever was being chosen goes with the list.
-                posters.choose(null);
-              }}
+              onCheckedChange={(next) => setField("postingRestricted", next)}
               testId="channel-setting-postingRestricted"
             />
             {draft.postingRestricted && (
@@ -242,8 +242,9 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           <ChannelPosters
             space={space}
             conversation={conversation}
-            editable={canNamePosters(channelRights(space.membership, conversation), conversation)}
-            posters={posters}
+            editable={editable}
+            // While the form is being saved, nobody is chosen any more: the dialog closes behind it.
+            posters={{ ...posters, busy: posters.busy || busy }}
           />
         )}
       </FocusKeeper>
@@ -263,7 +264,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
             <SubmitButton
               form={formId}
               busy={busy}
-              disabled={(!form.dirty && !naming) || form.outdated || (posters.busy && !busy)}
+              disabled={(!form.dirty && !ticked) || form.outdated || (posters.busy && !busy)}
               label={messages.common.save}
               busyLabel={messages.common.saving}
               data-testid="channel-settings-save"

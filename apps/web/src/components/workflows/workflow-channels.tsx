@@ -9,10 +9,16 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS } from "@/constants/limits";
 import { formatDate } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
-import { canPost } from "@/lib/posting";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { activatableChannels, channelEntry, hostsCalled, reasonOf, sendsMessageText } from "@/lib/workflows";
+import {
+  activatableChannels,
+  channelEntry,
+  hostsCalled,
+  offersNewAddress,
+  reasonOf,
+  sendsMessageText,
+} from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
@@ -75,12 +81,6 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
   const offered = activatableChannels(own?.items ?? [], new Set(items.map((item) => item.conversationId)));
   const full = items.length + hidden >= LIMITS.channelsPerWorkflow;
   const nameOf = (conversationId: string) => names(conversationId) ?? texts.unknownChannel;
-  // Whoever may not post in a channel gets no new address for it (3.5). One the person does not belong to is not in their
-  // list: there the server decides.
-  const reissues = (conversationId: string) => {
-    const channel = own?.items.find((entry) => entry.id === conversationId);
-    return channel === undefined || canPost(channel);
-  };
   const selected = offered.find((channel) => channel.id === choice);
 
   return (
@@ -147,7 +147,7 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                   )}
                 </div>
                 <div className="flex gap-2">
-                  {fromWebhook && reissues(item.conversationId) && (
+                  {fromWebhook && offersNewAddress(own?.items ?? [], item.conversationId) && (
                     <Button
                       variant="secondary"
                       size="sm"
