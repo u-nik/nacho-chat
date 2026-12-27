@@ -1508,7 +1508,14 @@ export const en: Messages = {
       since: "From",
       until: "To",
       hasFile: "Only messages with a file",
+      hasLink: "Only messages with a link",
+      inThreads: "Only replies in threads",
       reset: "Reset filters",
+    },
+    sort: {
+      label: "Order",
+      newest: "Newest",
+      relevance: "Most relevant",
     },
     start: {
       title: "No search yet",
@@ -1522,6 +1529,7 @@ export const en: Messages = {
     },
     results: "Hits",
     count: (count, more) => (more ? `${hits(count)}, more to come` : hits(count)),
+    mostRelevantOf: (count) => `The most relevant of the latest ${count} results`,
     open: "Go to message",
     inThread: "Reply in a thread",
   },

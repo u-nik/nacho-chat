@@ -1384,7 +1384,7 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	if err := s.notePreviews(ctx, scope, message, forwarded, true); err != nil {
 		return message, false, err
 	}
-	if err := index(ctx, scope, message.ID); err != nil {
+	if err := s.index(ctx, scope, message); err != nil {
 		return message, false, err
 	}
 	// Whom the copy concerns here is worked out by the same job as for every message (docs/specification.md 3.14).
@@ -1772,7 +1772,7 @@ func (s *Service) recordFiles(ctx context.Context, scope *tenant.Scope, source s
 		return fmt.Errorf("count change of message: %w", err)
 	}
 	// The names of its files are searched with its text.
-	if err := index(ctx, scope, message.ID); err != nil {
+	if err := s.index(ctx, scope, touched); err != nil {
 		return err
 	}
 	shown, err := s.show(ctx, scope, touched)
