@@ -465,7 +465,6 @@ func TestAWebhookPostsInARestrictedChannelAndOnlyWhoeverMayPostSetsOneUp(t *test
 func TestAWorkflowPostsInARestrictedChannelOnceSomebodyWhoMayPostLetsIt(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
-	a.startWorker(t)
 	ada, mia, nora := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "nora")
 	acme := a.space(t, ada, "acme")
 	miaMember := a.join(t, ada, acme, mia, "member")
@@ -479,14 +478,6 @@ func TestAWorkflowPostsInARestrictedChannelOnceSomebodyWhoMayPostLetsIt(t *testi
 	before := a.running(t, mia, acme, news.Id, "Standup", nil)
 	a.restrict(t, ada, acme, news.Id, true, true)
 	a.name(t, ada, acme, news.Id, named.Id)
-
-	// Switched on before the channel was restricted, it goes on; only whoever may post there starts it by hand.
-	if run := a.ended(t, ada, acme, a.start(t, nora, acme, news.Id, before.Id)); run.State != "succeeded" {
-		t.Errorf("a run in the channel: %+v", run)
-	}
-	if got := a.last(t, mia, acme, news.Id); got.Body != "Hello from Standup" {
-		t.Errorf("the last message: %q", got.Body)
-	}
 
 	aimedAtNews := object{"steps": []object{sendStep("from the lounge", object{"kind": "channel", "conversationId": news.Id})}}
 	draft := a.workflow(t, mia, acme, "Aim", aimedAtNews)
@@ -506,6 +497,16 @@ func TestAWorkflowPostsInARestrictedChannelOnceSomebodyWhoMayPostLetsIt(t *testi
 	if a.fingerprint(t) != unchanged {
 		t.Error("a refused workflow left something behind")
 	}
+	// From here on runs run: a worker adds jobs of its own, which would look like something a refusal left behind.
+	a.startWorker(t)
+	// Switched on before the channel was restricted, it goes on; only whoever may post there starts it by hand.
+	if run := a.ended(t, ada, acme, a.start(t, nora, acme, news.Id, before.Id)); run.State != "succeeded" {
+		t.Errorf("a run in the channel: %+v", run)
+	}
+	if got := a.last(t, mia, acme, news.Id); got.Body != "Hello from Standup" {
+		t.Errorf("the last message: %q", got.Body)
+	}
+
 	// Taking it out of use needs no right to post, bringing it back does.
 	if got := a.call(t, mia, http.MethodDelete, workflowPath(acme, before.Id, "/publication"), nil); got.status != http.StatusNoContent {
 		t.Errorf("unpublish by a member: status %d, body %q", got.status, got.body)
