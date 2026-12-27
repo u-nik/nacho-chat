@@ -71,6 +71,8 @@ var doors = map[string][]string{
 		"internal/chat/purge.go: MessagePurge.step",
 		"internal/chat/purge.go: PurgeWorker.remove",
 		"internal/chat/reaction_keys.go: keyReactions",
+		"internal/chat/retention_jobs.go: SpaceRetentionWorker.Work",
+		"internal/chat/retention_jobs.go: expireBatch",
 		"internal/chat/saved_jobs.go: SavedReminderWorker.due",
 		"internal/chat/saved_jobs.go: SavedReminderWorker.remind",
 		"internal/chat/scheduled.go: failScheduled",
@@ -94,7 +96,29 @@ var doors = map[string][]string{
 		"internal/chat/shared_sync.go: endFromPeer",
 		"internal/chat/shared_sync.go: peerEnded",
 		"internal/chat/shared_sync.go: readSourceMessage",
+		// The import of a workspace (docs/specification.md 5.16): an owner starts it, through InSpace, and its jobs go on
+		// for hours, also once that owner has gone. They write channels nobody sees until the last job.
+		"internal/imports/check.go: StepWorker.channels",
+		"internal/imports/check.go: StepWorker.count",
+		"internal/imports/check.go: StepWorker.list",
+		"internal/imports/check.go: StepWorker.ready",
+		"internal/imports/jobs.go: CleanupWorker.tidy",
+		"internal/imports/jobs.go: StepWorker.begin",
+		"internal/imports/jobs.go: StepWorker.clear",
+		"internal/imports/jobs.go: StepWorker.end",
+		"internal/imports/jobs.go: StepWorker.fail",
+		"internal/imports/jobs.go: StepWorker.goOn",
+		"internal/imports/jobs.go: StepWorker.load",
+		"internal/imports/jobs.go: StepWorker.removeSome",
+		"internal/imports/jobs.go: deleteArchive",
+		"internal/imports/people.go: StepWorker.directory",
+		"internal/imports/people.go: StepWorker.meet",
+		"internal/imports/report.go: ReportWorker.write",
+		"internal/imports/write.go: StepWorker.finish",
+		"internal/imports/write.go: writer.pins",
+		"internal/imports/write.go: writer.store",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
+		"internal/spaces/custom_status.go: CustomStatusEndWorker.Work",
 		"internal/spaces/deliveries.go: EventSubscriptionNoticeWorker.Work",
 		"internal/spaces/deliveries.go: expireCall",
 		"internal/spaces/deliveries.go: noteCall",
@@ -151,7 +175,9 @@ var doors = map[string][]string{
 		"internal/chat/left_channels.go: LeftChannelCleanupWorker.Work",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
 		"internal/chat/reaction_keys.go: ReactionKeysWorker.Work",
+		"internal/chat/retention_jobs.go: RetentionWorker.Work",
 		"internal/chat/search.go: SearchSweepWorker.Work",
+		"internal/imports/jobs.go: CleanupWorker.stale",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/cleanup.go: CommandResponseCleanupWorker.Work",
 		"internal/spaces/cleanup.go: EmojiCleanupWorker.Work",
@@ -204,6 +230,20 @@ var glimpses = map[string][]string{
 	"ListInvitationChannels": {
 		"internal/spaces/invitations.go: invitationViews",
 	},
+	// Any channel, for an owner who sets how long it keeps its messages (docs/specification.md 3.35): whether it is there
+	// and what is set for it, and how many messages a period would delete, in it or in all that follow the space.
+	"LockChannelForRetention": {
+		"internal/chat/retention.go: SetRetention",
+	},
+	"ChannelExists": {
+		"internal/chat/retention.go: CountRetention",
+	},
+	"CountMessagesOfConversationBefore": {
+		"internal/chat/retention.go: CountRetention",
+	},
+	"CountMessagesOfSpaceBefore": {
+		"internal/chat/retention.go: CountRetention",
+	},
 	// How many private channels go with a member who is removed or deactivated, for the member detail; only
 	// for whoever may remove that member.
 	"CountPrivateChannelsLeftBehind": {
@@ -212,7 +252,7 @@ var glimpses = map[string][]string{
 	// The messages of the space with the words of a search, from every conversation, as IDs (docs/specification.md
 	// 5.11). The caller asks under row-level security which of them the member finds and hands on only those.
 	"SearchCandidates": {
-		"internal/chat/search.go: searchPage",
+		"internal/chat/search.go: findMessages",
 	},
 }
 

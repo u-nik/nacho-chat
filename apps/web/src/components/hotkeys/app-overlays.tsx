@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useStore } from "zustand";
 import { PauseDialog } from "@/components/account/pause-dialog";
 import { CreateSpaceDialog } from "@/components/space/create-space-dialog";
+import { CustomStatusDialog } from "@/components/space/custom-status-dialog";
 import { QuickSwitcher } from "@/components/switcher/quick-switcher";
 import { HOTKEYS } from "@/constants/hotkeys";
 import { onDesktopRequest } from "@/lib/desktop";
@@ -47,6 +48,7 @@ export function AppOverlays() {
         onOpenChange={toggle("create-space")}
         fallbackFocus={nearRail}
       />
+      <CustomStatusDialog open={open === "status"} onOpenChange={toggle("status")} fallbackFocus={nearRail} />
       <PauseDialog open={open === "pause"} onOpenChange={toggle("pause")} fallbackFocus={nearRail} />
     </>
   );

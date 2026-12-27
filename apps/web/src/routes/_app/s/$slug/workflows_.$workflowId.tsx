@@ -136,7 +136,13 @@ function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
               {texts.editor.publishInvalid}
             </Notice>
           )}
-          {editor.publishError !== null && <ErrorNote error={editor.publishError} testId="workflow-publish-error" />}
+          {editor.publishError !== null && (
+            <ErrorNote
+              error={editor.publishError}
+              testId="workflow-publish-error"
+              overrides={{ posting_restricted: texts.editor.postingRestricted }}
+            />
+          )}
         </div>
       )}
       {editable ? (

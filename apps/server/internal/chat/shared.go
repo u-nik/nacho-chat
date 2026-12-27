@@ -138,7 +138,8 @@ func (s *Service) CreateChannelInvitation(ctx context.Context, who tenant.Princi
 		if err != nil {
 			return err
 		}
-		if link != nil {
+		// Nor one in which only certain people may post: the other space decides who of it writes there (3.5).
+		if link != nil || conversation.PostingRestricted {
 			return apierror.ChannelShared()
 		}
 		if _, err := scope.Queries.RevokeOpenChannelInvitations(ctx, dbgen.RevokeOpenChannelInvitationsParams{SpaceID: spaceID, ConversationID: conversation.ID}); err != nil {

@@ -17,7 +17,7 @@ Der Zeitpunkt liegt zwischen einer Minute und 120 Tagen in der Zukunft und gilt 
 
 ## Ändern oder zurückziehen
 
-Wähle **Geplant** in der Seitenleiste.
+Wähle **Entwürfe und Geplantes** in der Seitenleiste und dann **Geplant**.
 
 ![Die Liste der geplanten Nachrichten mit den Aktionen zum Bearbeiten, Verschieben, Senden und Löschen](../../../../assets/screenshots/de/messages/scheduled.webp)
 
@@ -34,6 +34,7 @@ Häufige Gründe:
 
 - Du gehörst nicht mehr zur Unterhaltung.
 - Der Channel wurde archiviert.
+- Im Channel dürfen jetzt nur bestimmte Personen schreiben, und du gehörst nicht dazu.
 - Du darfst dort `@channel` nicht mehr verwenden.
 - Die Nachricht, auf die du antwortest, wurde gelöscht.
 - Die Prüfung auf Viren hat eine Datei blockiert.

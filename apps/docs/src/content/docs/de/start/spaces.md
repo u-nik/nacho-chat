@@ -17,7 +17,7 @@ Wer eine bestätigte E-Mail-Adresse hat, kann Spaces anlegen, solange die Instal
 4. Wähle, wenn du magst, ein Emoji als **Icon**. Ein Bild kann in den [Einstellungen](../space/settings.md) folgen.
 5. Wähle **Space anlegen**.
 
-Der neue Space hat einen Channel, den Haupt-Channel, dem alle angehören.
+Der neue Space hat einen Channel, den Haupt-Channel, dem alle angehören. Kommt dein Team von Slack, kannst du die [öffentlichen Channels mit ihrem Verlauf](../space/import.md) mitnehmen.
 
 ## Einem Space beitreten
 

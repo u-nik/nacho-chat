@@ -22,7 +22,7 @@ func TestWithoutReportsTheirRoutesDoNotExist(t *testing.T) {
 	} {
 		for wanted, log := range map[int]*clienterrors.Log{http.StatusNoContent: clienterrors.NewLog(), http.StatusNotFound: nil} {
 			mux := http.NewServeMux()
-			register(mux, nil, nil, nil, nil, nil, public, nil, 0, nil, nil, nil, nil, nil, log)
+			register(mux, nil, nil, nil, nil, nil, public, nil, 0, nil, nil, nil, nil, nil, nil, log)
 			r := httptest.NewRequest(http.MethodPost, page+request.path, strings.NewReader(request.body))
 			r.Header.Set("Content-Type", request.contentType)
 			r.Header.Set("Origin", page)

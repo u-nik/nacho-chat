@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -123,6 +124,11 @@ const (
 	NoticeOwnerReactivated = "owner_reactivated"
 	NoticeSpaceDeleted     = "space_deleted"
 	NoticeSpaceRestored    = "space_restored"
+	// A period that deletes messages sooner is set and waits (docs/specification.md 3.35): for the channels of the
+	// space, for its direct messages, or for one channel.
+	NoticeChannelRetention   = "channel_retention"
+	NoticeDirectRetention    = "direct_retention"
+	NoticeRetentionOfChannel = "retention_of_channel"
 	// NoticeDomainLapsed comes from no member: the record of a domain has been missing for too long (3.36).
 	NoticeDomainLapsed = "domain_lapsed"
 )
@@ -143,6 +149,10 @@ type OwnerNoticeArgs struct {
 	// Domain is the domain of the space it is about; uuid.Nil for every other notice.
 	Domain   uuid.UUID `json:"domain,omitzero"`
 	Language string    `json:"language"`
+	// Channel is the channel a new period is for, and From when that applies: the notice tells of nothing that was taken
+	// back or changed again before it goes out.
+	Channel uuid.UUID  `json:"channel,omitzero"`
+	From    *time.Time `json:"from,omitempty"`
 }
 
 func (OwnerNoticeArgs) Kind() string { return "owner_notice" }
@@ -150,11 +160,18 @@ func (OwnerNoticeArgs) Kind() string { return "owner_notice" }
 // notifyOwners queues a notice for every owner of the space, as of this transaction, and for also if given:
 // somebody who just stopped being an owner is told as well.
 func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice string, subject uuid.UUID, also *uuid.UUID, actor Actor) error {
+	return s.queueNotices(ctx, scope, OwnerNoticeArgs{Notice: notice, Subject: subject}, also, actor)
+}
+
+// queueNotices queues what notice says for every owner of the space and for also, as notifyOwners does: the member of
+// scope did it, and actor says in which language.
+func (s *Service) queueNotices(ctx context.Context, scope *tenant.Scope, notice OwnerNoticeArgs, also *uuid.UUID, actor Actor) error {
 	language, err := languageOf(ctx, scope.Queries, actor)
 	if err != nil {
 		return err
 	}
-	return s.queueOwnerNotices(ctx, scope, OwnerNoticeArgs{Notice: notice, Actor: scope.Member.ID, Subject: subject, Language: language}, also)
+	notice.Actor, notice.Language = scope.Member.ID, language
+	return s.queueOwnerNotices(ctx, scope, notice, also)
 }
 
 // queueOwnerNotices queues notice for every owner of the space, as of this transaction, and for also if given. Without
@@ -177,10 +194,10 @@ func (s *Service) queueOwnerNotices(ctx context.Context, scope *tenant.Scope, no
 	if also != nil && !seen[*also] {
 		recipients = append(recipients, *also)
 	}
+	notice.SpaceID = scope.Space.ID
 	for _, recipient := range recipients {
-		notice.SpaceID, notice.Recipient = scope.Space.ID, recipient
-		_, err := s.jobs.InsertTx(ctx, scope.Tx, notice, nil)
-		if err != nil {
+		notice.Recipient = recipient
+		if _, err := s.jobs.InsertTx(ctx, scope.Tx, notice, nil); err != nil {
 			return fmt.Errorf("queue notice to owner: %w", err)
 		}
 	}
@@ -247,6 +264,12 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 			Self:    args.Actor == args.Subject,
 			Link:    w.public.Space(scope.Space.Slug),
 			PurgeAt: scope.Space.PurgeAt,
+		}
+		if args.From != nil {
+			waits, err := noticedRetention(ctx, scope, args, &data)
+			if err != nil || !waits {
+				return err
+			}
 		}
 		if args.Notice == NoticeDomainLapsed {
 			domain, err := scope.Queries.GetSpaceDomain(ctx, dbgen.GetSpaceDomainParams{SpaceID: args.SpaceID, ID: args.Domain})

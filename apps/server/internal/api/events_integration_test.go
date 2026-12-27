@@ -84,6 +84,9 @@ type event struct {
 	Name   string    `json:"name"`
 	// CallID belongs to call.changed.
 	CallID uuid.UUID `json:"callId"`
+	// Version belongs to drafts.changed; Text catches a text it must not carry.
+	Version *uuid.UUID `json:"version"`
+	Text    *string    `json:"text"`
 }
 
 // tab is one browser tab of a person with its connection.

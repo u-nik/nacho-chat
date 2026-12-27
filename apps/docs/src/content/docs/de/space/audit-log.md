@@ -21,19 +21,21 @@ Das Audit-Protokoll hält Änderungen am Space fest: wer was getan hat und wann.
 
 | Thema | Beispiele |
 | --- | --- |
-| Space | Einstellungen geändert, exportiert, gelöscht, wiederhergestellt |
+| Space | Einstellungen und [Aufbewahrung](./retention.md) geändert, exportiert, gelöscht, wiederhergestellt |
 | Mitglieder | beigetreten (mit einer Einladung per E-Mail, einem Link oder über eine Domain), Rolle geändert, deaktiviert, entfernt, gegangen |
 | Einladungen | gesendet, erneut gesendet, zurückgezogen |
 | [Domains](./domains.md) | hinzugefügt, nachgewiesen, abgelaufen, entfernt |
-| Channels | angelegt, archiviert, gelöscht, geteilt; Personen hinzugefügt und entfernt |
+| Channels | angelegt, archiviert, gelöscht, geteilt; Aufbewahrung geändert; Personen hinzugefügt und entfernt; wer schreiben darf |
 | Nachrichten und Dateien | Nachrichten anderer gelöscht, Dateien blockiert |
 | Gruppen und Emoji | angelegt, geändert, entfernt |
+| [Importe](./import.md) | begonnen, beendet, abgebrochen, fehlgeschlagen |
 | Integrationen | Bots, Tokens, Webhooks, Commands, Abonnements und Workflows angelegt, geändert und entfernt |
 | [Verbundene Anwendungen](../integrations/ai-assistants.md) | verbunden, mit dem Recht zu lesen oder auch zu schreiben; beendet, mit dem Grund |
 
 ## Was nicht festgehalten wird
 
 - Der Text von Nachrichten, auch der von gelöschten.
+- Welche Nachrichten gelöscht wurden, weil ihre Frist vorbei war.
 - Anmeldungen.
 - Was eine verbundene Anwendung getan hat. Ihre Nachrichten zeigen es selbst, mit „via“ und ihrem Namen.
 - Wer was gelesen hat. Auch das Lesen des Protokolls steht nicht darin.

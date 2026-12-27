@@ -21,10 +21,11 @@ Klick auf die Nadel in der Kopfzeile der Unterhaltung oder drück <kbd>Mod</kbd>
 
 ## Eine Nachricht wieder lösen
 
-Öffne das Menü der Nachricht und wähle **Nicht mehr anheften**. Das können alle in der Unterhaltung, egal, wer sie angeheftet hat.
+Öffne das Menü der Nachricht und wähle **Nicht mehr anheften**. Das können alle, die in der Unterhaltung schreiben dürfen, egal, wer sie angeheftet hat.
 
 ## Grenzen
 
 - Bis zu 100 angeheftete Nachrichten je Unterhaltung, in Channels und Direktnachrichten.
 - In einem archivierten Channel bleiben sie, wie sie sind.
-- Eine gelöschte Nachricht verschwindet auch hier.
+- Wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), heften auch nur sie an und lösen wieder.
+- Eine gelöschte Nachricht verschwindet auch hier. Hat der Space eine [Frist für seine Nachrichten](../space/retention.md), werden auch angeheftete danach gelöscht.

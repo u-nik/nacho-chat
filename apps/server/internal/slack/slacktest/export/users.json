@@ -1,0 +1,10 @@
+[
+  {"id": "U0ANNA", "name": "anna", "real_name": "Anna Alt", "profile": {"display_name": "anna", "real_name": "Anna Alt", "email": "Anna@example.com"}},
+  {"id": "U0BEN", "name": "ben", "real_name": "Ben Bold", "profile": {"display_name": "", "real_name": "Ben Bold", "email": "ben@example.com"}},
+  {"id": "U0CARLA", "name": "carla", "deleted": true, "profile": {"display_name": "Carla", "real_name": "Carla Cole", "email": "carla@example.com"}},
+  {"id": "U0DORA", "name": "dora", "profile": {"display_name": "Dora", "real_name": "Dora Dean"}},
+  {"id": "U0QUIET", "name": "quiet", "profile": {"display_name": "Never Said Anything", "email": "quiet@example.com"}},
+  {"id": "U0DEPLOY", "name": "deploy", "is_bot": true, "profile": {"display_name": "", "real_name": "Deploy", "api_app_id": "A0DEPLOY", "bot_id": "B0DEPLOY"}},
+  {"id": "no id at all", "name": "x"},
+  "not a person"
+]

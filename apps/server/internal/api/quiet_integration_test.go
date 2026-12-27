@@ -683,7 +683,7 @@ func TestPauseAndResumeAsCommands(t *testing.T) {
 		}
 	}
 	for _, command := range into[openapi.CommandList](t, a.call(t, bob, http.MethodGet, spacePath(acme, "/commands"), nil), http.StatusOK).Items {
-		if (command.Choices != nil) != (command.Name == "pause") {
+		if (command.Choices != nil) != (command.Name == "pause" || command.Name == "status") {
 			t.Errorf("/%s offers %v", command.Name, command.Choices)
 		}
 	}

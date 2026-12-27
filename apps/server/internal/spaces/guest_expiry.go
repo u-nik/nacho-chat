@@ -131,7 +131,14 @@ func (w *GuestExpiryWorker) expire(ctx context.Context, spaceID, memberID uuid.U
 			return err
 		}
 		done = true
-		return membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, memberID)
+		if err := membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, memberID); err != nil {
+			return err
+		}
+		if !target.HasCustomStatus {
+			return nil
+		}
+		// Nobody is shown the status of a member who is locked out (docs/specification.md 3.13).
+		return showMember(ctx, scope, memberID, false)
 	})
 	return done, err
 }

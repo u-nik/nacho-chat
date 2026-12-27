@@ -62,3 +62,18 @@ export function threadReadDue(facts: ThreadReadingFacts): boolean {
     : facts.noticeSeq !== null && facts.lastSeq >= facts.noticeSeq;
   return unread && facts.watching && !facts.reporting && !facts.sending && facts.lastSeq !== facts.failedSeq;
 }
+
+// What to send to mark these conversations as read, at most `limit` per call; null: everything in the Space, in one.
+export function readAllCalls(
+  conversationIds: readonly string[] | null,
+  limit: number,
+): { conversationIds?: string[] }[] {
+  if (conversationIds === null) {
+    return [{}];
+  }
+  const calls: { conversationIds: string[] }[] = [];
+  for (let start = 0; start < conversationIds.length; start += limit) {
+    calls.push({ conversationIds: conversationIds.slice(start, start + limit) });
+  }
+  return calls;
+}

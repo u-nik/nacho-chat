@@ -45,7 +45,8 @@ interface MessageMenuProps {
   author: string;
   canEdit: boolean;
   canDelete: boolean;
-  // In an archived channel a thread can be read but not continued, and pins stay as they are.
+  // In an archived channel a thread can be read but not continued, and pins stay as they are; so it is for whoever may
+  // not reply or post where only certain people may.
   canReply: boolean;
   canPin: boolean;
   // The person's entry for the message among what they saved; null if they have not saved it.

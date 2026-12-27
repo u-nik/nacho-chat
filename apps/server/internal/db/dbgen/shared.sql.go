@@ -271,7 +271,7 @@ insert into messages (space_id, id, conversation_id, seq, author_id, client_id, 
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true,
         $10, $11, $12, $13, $14::integer,
         $15::uuid, $16)
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
 `
 
 type CreateCopiedMessageParams struct {
@@ -340,6 +340,8 @@ func (q *Queries) CreateCopiedMessage(ctx context.Context, arg CreateCopiedMessa
 		&i.PeerMessageID,
 		&i.Via,
 		&i.ConversationSeq,
+		&i.ExpiredAt,
+		&i.ExpiredReplySeq,
 	)
 	return i, err
 }
@@ -708,7 +710,7 @@ func (q *Queries) GetExternalMember(ctx context.Context, arg GetExternalMemberPa
 }
 
 const getMessageAnywhere = `-- name: GetMessageAnywhere :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
 from messages
 where space_id = $1
   and id = $2
@@ -748,6 +750,8 @@ func (q *Queries) GetMessageAnywhere(ctx context.Context, arg GetMessageAnywhere
 		&i.PeerMessageID,
 		&i.Via,
 		&i.ConversationSeq,
+		&i.ExpiredAt,
+		&i.ExpiredReplySeq,
 	)
 	return i, err
 }
@@ -1690,7 +1694,7 @@ func (q *Queries) ListStandInsOfAccount(ctx context.Context, arg ListStandInsOfA
 }
 
 const lockMessageAnywhere = `-- name: LockMessageAnywhere :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
 from messages
 where space_id = $1
   and id = $2
@@ -1730,6 +1734,8 @@ func (q *Queries) LockMessageAnywhere(ctx context.Context, arg LockMessageAnywhe
 		&i.PeerMessageID,
 		&i.Via,
 		&i.ConversationSeq,
+		&i.ExpiredAt,
+		&i.ExpiredReplySeq,
 	)
 	return i, err
 }

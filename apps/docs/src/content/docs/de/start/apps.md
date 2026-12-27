@@ -51,3 +51,15 @@ Gut zu wissen:
 - „Bei der Anmeldung starten“ im Menü der App lässt sie mit deinem Computer starten, ohne ihr Fenster zu zeigen.
 - Links, die mit `nacho://` beginnen, öffnen sich in der App.
 - [Anrufe](../messages/calls.md) gibt es in der Desktop-App nicht. Tritt ihnen im Browser bei.
+
+### Updates
+
+Die Desktop-App sucht selbst nach einer neuen Version, kurz nach dem Start und einige Male am Tag. „Nach Updates suchen …“ im Menü der App und im Menü ihres Icons in der Menüleiste oder im Infobereich sucht sofort.
+
+- Unter macOS, unter Windows nach der Installation mit dem Setup-Programm und als AppImage unter Linux lädt die App die neue Version im Hintergrund und fragt dann „Nacho jetzt neu starten, um zu aktualisieren?“. „Jetzt neu starten“ installiert sie, und du bleibst angemeldet. Mit „Später“ arbeitest du weiter: Der Eintrag im Menü heißt dann „Neu starten und auf … aktualisieren“, und die App fragt nach ihrem nächsten Start wieder.
+- Solange das Fenster der App geschlossen ist oder hinter anderen Fenstern liegt, sagt dir eine Benachrichtigung, dass die neue Version bereit ist. Die App fragt, sobald du zum Fenster zurückkommst, und startet nie von selbst neu.
+- Aus einem `.msi`-, `.deb`- oder `.rpm`-Paket installiert, aktualisiert sich die App nicht selbst. Sie sagt dir, dass eine neue Version verfügbar ist, und öffnet die Seite mit den Paketen. Auf einem Computer, den deine Organisation verwaltet, installieren die Administratoren die neue Version.
+
+Die App fragt GitHub nach neuen Versionen, nicht deine Installation, und schickt nichts über dich mit.
+
+Fehlt „Nach Updates suchen …“ im Menü, stammt deine App aus der Zeit, bevor sie sich selbst aktualisieren konnte. Installiere einmal das aktuelle Paket darüber.

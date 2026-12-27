@@ -43,6 +43,7 @@ import {
   threadInput,
 } from "./support/interaction.ts";
 import { newPerson, type Person, register } from "./support/sign-in.ts";
+import { statusIn, statusOffer } from "./support/status.ts";
 
 // Runs only in the phone projects of playwright.config.ts: a phone in portrait, touched with a finger, the on-screen
 // keyboard in place of a hardware one (docs/specification.md 3.16).
@@ -231,6 +232,21 @@ async function expectTouchTargets(scope: Locator): Promise<void> {
     TOUCH_PX,
   );
   expect(small).toEqual([]);
+}
+
+/** How high the area is in which a finger reaches the control and not another one whose area covers it. */
+async function reachableHeight(control: Locator): Promise<number> {
+  return await control.evaluate((element) => {
+    // To the middle: beyond the edge of the window nothing is reached.
+    element.scrollIntoView({ block: "center", behavior: "instant" });
+    const box = element.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    let height = 0;
+    for (let y = box.top - 44; y < box.bottom + 44; y += 0.5) {
+      height += element.contains(document.elementFromPoint(x, y)) ? 0.5 : 0;
+    }
+    return height;
+  });
 }
 
 test("on a phone, writing, a thread, a reaction and an edit work by touch", async ({
@@ -571,6 +587,10 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   await (await openDrawer(page)).getByTestId("nav-search").tap();
   await expect(page.getByTestId("search")).toBeVisible();
   await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  // The filters stand in rows of their own: each takes a finger over the whole 44 px.
+  for (const filter of ["search-has-file", "search-has-link", "search-in-threads"]) {
+    expect(await reachableHeight(page.getByTestId(filter))).toBeGreaterThanOrEqual(43.5);
+  }
   await page.getByTestId("search-input").fill("bericht");
   await page.getByTestId("search-input").press("Enter");
   const hit = page.getByTestId("search-hit");
@@ -592,6 +612,46 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("navigation-drawer")).toBeHidden();
   await expect(notFound).toHaveAttribute("data-probe", "stayed");
+});
+
+test("on a phone, a menu within a menu unfolds inside it and takes a finger", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  await createSpaceOnPhone(page);
+  const phone = page.viewportSize() ?? { width: 390, height: 664 };
+
+  // The account menu stands at the left edge, the conversation's at the right one: neither has room beside it. In the
+  // smallest window the menu scrolls to what unfolds.
+  for (const size of [phone, { width: 320, height: 440 }]) {
+    await page.setViewportSize(size);
+    await (await openDrawer(page)).getByTestId("account-menu").tap();
+    await page.getByTestId("quiet-pause").tap();
+    const choices = page.getByTestId("quiet-choices");
+    await expect(choices).toBeInViewport({ ratio: 1 });
+    await expectTouchTargets(choices);
+    // Another tap folds it up; the menu stays.
+    await page.getByTestId("quiet-pause").tap();
+    await expect(choices).toHaveCount(0);
+    await expect(page.getByTestId("account-menu-content")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("account-menu-content")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+    await expectLayersClosed(page);
+
+    await page.getByTestId("conversation-menu").tap();
+    await page.getByTestId("conversation-menu-group").tap();
+    await expect(page.getByTestId("conversation-menu-group-content")).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("conversation-menu-content")).toHaveCount(0);
+  }
+
+  await page.setViewportSize(phone);
+  await (await openDrawer(page)).getByTestId("account-menu").tap();
+  await page.getByTestId("quiet-pause").tap();
+  await page.locator('[data-testid="quiet-choice"][data-choice="one_hour"]').tap();
+  await expect(page.getByTestId("account-menu-content")).toHaveCount(0);
+  await page.getByTestId("account-menu").tap();
+  await expect(page.getByTestId("quiet-notice")).toHaveAttribute("data-kind", "paused");
 });
 
 test("a thread over a conversation with unread messages reads none of them", async ({ page, newSession }) => {
@@ -763,7 +823,7 @@ test("on a phone, a step branch with another inside fits the window and opens by
     type: "branch",
     branches: [
       {
-        name: "Eilig",
+        name: "Eilig mit einem ebenso langen Namen",
         conditions: [{ variable: "trigger.member", operator: "is", memberId: ownId }],
         steps: [send("Sofort ansehen")],
       },
@@ -816,6 +876,11 @@ test("on a phone, a step branch with another inside fits the window and opens by
   expect(await options.evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0);
   await expectNoSidewaysScroll(page);
   await expectTouchTargets(editor.getByTestId("workflow-steps"));
+  // What "Move to …" unfolds in the menu of a step names the branches next to it: a long name wraps.
+  await outerCard.getByTestId("branch").first().getByTestId("workflow-step-menu").first().tap();
+  await page.getByTestId("workflow-step-move-to").tap();
+  await expect(page.locator('[data-testid="workflow-step-move-target"][data-kind="branch"]').first()).toBeVisible();
+  await expect(page.getByTestId("workflow-step-move-targets")).toBeInViewport({ ratio: 1 });
 });
 
 test("on a phone, a code block has its colors, also with an emoji before it or a dash in it", async ({ page }) => {
@@ -1070,6 +1135,44 @@ test("on a phone, the activity is a page of its own, and its entries lead to the
   await expect(inActivity).toHaveAttribute("data-waiting", "true");
 });
 
+test("on a phone, a status is set from the drawer and read with a tap", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  await createSpaceOnPhone(page);
+  const message = await sendByButton(page, "Bin gleich da");
+  await expect(statusIn(message)).toHaveCount(0);
+
+  const drawer = await openDrawer(page);
+  await drawer.getByTestId("own-status").tap();
+  await expectTouchTargets(page.getByTestId("own-status-menu"));
+  await page.getByTestId("own-status-set").tap();
+  const dialog = page.getByTestId("custom-status-dialog");
+  await expect(dialog).toBeVisible();
+  await statusOffer(dialog, "Krank").tap();
+  await expect(dialog.getByTestId("custom-status-end")).toHaveValue("today");
+  // With a time of one's own it is at its longest.
+  await dialog.getByTestId("custom-status-end").selectOption("custom");
+  await expect(dialog.getByTestId("schedule-date")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  // The dialog lies outside the app shell and scrolls by itself: nothing in it is wider than it.
+  expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expectTouchTargets(dialog);
+  await dialog.getByTestId("custom-status-end").selectOption("today");
+  await dialog.getByTestId("custom-status-submit").tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(drawer).toHaveCount(0);
+  await expectLayersClosed(page);
+
+  // A finger knows no hover: the tap opens what the emoji stands for, and no thread. A tap elsewhere closes it.
+  await expect(statusIn(message)).toHaveAttribute("data-text", "Krank");
+  await statusIn(message).tap();
+  const details = page.getByTestId("custom-status-details");
+  await expect(details).toContainText("Krank");
+  await expect(details).toContainText("Bis ");
+  await expect(thread(page)).toHaveCount(0);
+  await page.getByTestId("conversation-name").tap();
+  await expect(details).toHaveCount(0);
+});
+
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {
   guard.allowSignedOut();
   for (const step of ["passkey", "code"]) {
@@ -1080,16 +1183,7 @@ test("on a phone, the second step of the sign-in takes a finger", async ({ page,
     await expectNoSidewaysScroll(page);
     // The links lie close together: each takes a finger over the whole 44 px, not covered by the next one's area.
     for (const link of await form.getByRole("link").all()) {
-      const reachable = await link.evaluate((element) => {
-        const box = element.getBoundingClientRect();
-        const x = box.left + box.width / 2;
-        let hits = 0;
-        for (let y = box.top - 44; y < box.bottom + 44; y += 0.5) {
-          hits += document.elementFromPoint(x, y)?.closest("a") === element ? 0.5 : 0;
-        }
-        return hits;
-      });
-      expect(reachable).toBeGreaterThanOrEqual(43.5);
+      expect(await reachableHeight(link)).toBeGreaterThanOrEqual(43.5);
     }
   }
 });
@@ -1152,6 +1246,8 @@ test("on a phone, a message is forwarded with a finger: the dialog and the copy 
   await signUpOnPhone(page, newPerson());
   const { space } = await createSpaceOnPhone(page);
   const main = await mainChannel(page, space);
+  // An open page would load its lists again for the new channel, and WebKit reports as errors what goto cuts off.
+  await page.goto("about:blank");
   const secret = await createChannel(page, space, "vertragsverhandlungen", { private: true });
   const long = `Der Entwurf liegt unter https://example.com/${"entwurf-".repeat(12)}1`;
   const [original] = await postMessages(page, secret, [long]);

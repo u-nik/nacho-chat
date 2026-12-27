@@ -374,9 +374,9 @@ tasks:
       - node dev/scripts/workflow-pins.mjs .github
 
   workflows:test:
-    desc: Test the script with which the workflows look up the runs of CI (part of check)
+    desc: Test the scripts of the workflows, for the runs of CI and for the desktop app's latest.json (part of check)
     cmds:
-      - node --test .github/scripts/ci-run.test.mjs
+      - node --test .github/scripts/ci-run.test.mjs .github/scripts/latest-json.test.mjs
 
   images:check:
     desc: Check that the base images of the server and the chart's own images are named by digest (part of check)

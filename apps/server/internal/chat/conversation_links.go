@@ -113,7 +113,7 @@ func orderLinks(ctx context.Context, scope *tenant.Scope, conversationID uuid.UU
 	return nil
 }
 
-// changeLinks runs change on the links of a conversation the acting member may write in, which it holds until the
+// changeLinks runs change on the links of a conversation the acting member may post in, which it holds until the
 // transaction ends, and tells the conversation if change changed something.
 func (s *Service) changeLinks(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, change func(scope *tenant.Scope) (changed bool, err error)) error {
 	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -123,6 +123,9 @@ func (s *Service) changeLinks(ctx context.Context, who tenant.Principal, spaceID
 		}
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
+		}
+		if err := checkPosting(ctx, scope, conversation, false); err != nil {
+			return err
 		}
 		changed, err := change(scope)
 		if err != nil {

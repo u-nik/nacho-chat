@@ -26,7 +26,7 @@ Geht eine Antwort alle an, klick in das Feld und setz vor dem Senden darüber de
 - Im Channel zählt sie wie jede andere Nachricht: Sie ist dort ungelesen, und `@channel` und `@here` richten sich an den Channel, nicht nur an alle, die dem Thread folgen.
 - Sie bleibt eine einzige Nachricht. Bearbeitest oder löschst du sie, ändert sie sich an beiden Stellen.
 
-Das entscheidest du beim Senden: Nachträglich lässt sich eine Antwort nicht an den Channel senden. Slash-Commands wie `/me` gehen nur in den Thread.
+Das entscheidest du beim Senden: Nachträglich lässt sich eine Antwort nicht an den Channel senden. Der Haken fehlt, wo du antworten, aber [nicht schreiben](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) darfst. Slash-Commands wie `/me` gehen nur in den Thread.
 
 ## Einem Thread folgen
 
@@ -44,7 +44,7 @@ Wähle **Threads** in der Seitenleiste oder drück <kbd>Mod</kbd>+<kbd>Umschalt<
 
 ![Die Ansicht aller Threads, denen du folgst, der mit der neuesten Antwort zuerst](../../../../assets/screenshots/de/messages/threads.webp)
 
-Die Liste zeigt die Threads, denen du in diesem Space folgst, den mit der neuesten Antwort zuerst. Der Eintrag in der Seitenleiste ist fett, solange es in einem davon etwas Neues gibt.
+Die Liste zeigt die Threads, denen du in diesem Space folgst, den mit der neuesten Antwort zuerst. Der Eintrag in der Seitenleiste ist fett, solange es in einem davon etwas Neues gibt. **Alles als gelesen markieren** im Menü des Space [schließt sie ein](../channels/sidebar.md#alles-als-gelesen-markieren).
 
 ## Gut zu wissen
 

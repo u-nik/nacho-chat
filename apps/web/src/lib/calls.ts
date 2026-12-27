@@ -1,4 +1,5 @@
 import type { components } from "./api/schema";
+import { canPost } from "./posting.ts";
 
 type Schemas = components["schemas"];
 type Call = Schemas["Call"];
@@ -9,16 +10,24 @@ export function callsOnPage(installation: boolean, desktopApp: boolean): boolean
   return installation && !desktopApp;
 }
 
-// What decides whether a conversation offers a call (3.29): its members start one, not in an archived channel and not
-// in one shared with another Space; the page must offer calls (callsOnPage).
+// What decides whether a conversation offers a call (3.29): its members start one, in a channel in which only certain
+// people may post only those, and every member joins one that runs; not in an archived channel and not in one shared with
+// another Space. The page must offer calls (callsOnPage).
 interface CallPlace {
-  membership: unknown;
+  membership: Pick<Schemas["ConversationMembership"], "canPost"> | null;
   archivedAt: string | null;
   shared?: unknown;
+  call?: Call | null;
 }
 
 export function offersCall(conversation: CallPlace, calls: boolean): boolean {
-  return calls && conversation.membership !== null && conversation.archivedAt === null && conversation.shared == null;
+  return (
+    calls &&
+    conversation.membership !== null &&
+    conversation.archivedAt === null &&
+    conversation.shared == null &&
+    (canPost(conversation) || runningCall(conversation) !== null)
+  );
 }
 
 // The call that runs in the conversation; a pod of the previous release names none.

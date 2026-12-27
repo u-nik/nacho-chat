@@ -100,6 +100,12 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   `/auth/app/session` with its form and its answer, the link back into the app, the `build` of `GET /api/version`, the
   file host in the `img-src` of the page's content security policy, and the paths that are no page. A change adds the
   new way next to the old one (specification 5.12); a comment at each names the app's side.
+- The app updates itself from the releases of this repository, and an installed app keeps asking where its release
+  taught it to: the address of `latest.json`, the names and the shape of its entries
+  (`.github/scripts/latest-json.mjs`) and the key of the updates (`plugins.updater.pubkey` in
+  `apps/desktop/src-tauri/tauri.conf.json`) stay as they are. A release signed with another key reaches no installed
+  app, and one that needs a newer system than the release before it is installed by apps that cannot start it: an entry
+  names no version of the system. Both take a release in between (specification 5.12, 7.6).
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
 - A rule of a domain package (who may, what counts, what goes with what) is tested in that package, without HTTP:
@@ -188,6 +194,9 @@ findings:
   asks `queue.LastAttempt`, so that the stop of its pod does not count; one that notes what it has sent outside uses
   `queue.Lasting`. A job that cleans up goes into `queue.Maintenance`. One that may take longer than two minutes works
   in batches, or is named in `longJobs` in `internal/worker/jobset_test.go`.
+- Messages go by their period (specification 3.35), so sequence numbers have gaps: nothing counts messages by the
+  difference of two numbers without `expired_seq`, or takes a missing number for a message that is still to come. Whatever
+  a new table or column holds of a message goes with it, also when only its placeholder stays (specification 5.9).
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
   belongs to a conversation or what kind of channel it is, to a job that changes members (`guest_expiry`), and to
@@ -202,12 +211,12 @@ findings:
   | 2 | the account, then what it signs in with |
   | 3 | the Space, with its domains and groups |
   | 4 | slash commands and their answer addresses |
-  | 5 | conversations, with the links below their header and those to other Spaces; then calls and invitations |
+  | 5 | imports from Slack; conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |
   | 7 | messages, with what belongs to one: reactions, mentions, pins, what it forwards, buttons, previews |
   | 8 | workflows, then their runs |
   | 9 | members, then bots and what belongs to them |
-  | 10 | scheduled messages, files, followed threads, saved messages, notifications, who belongs to a conversation |
+  | 10 | scheduled messages, files, followed threads, saved messages, notifications, drafts, who belongs to a conversation |
   | 11 | event subscriptions, then the budget of their calls; then jobs |
 
   The integration tests hold every transaction to it (`testenv.Database`): they fail when one locks against the order,
@@ -250,9 +259,9 @@ findings:
   (`internal/apptest`). What a role cannot do without is missing with an error (`check`); what an installation may leave
   out says at its field what the zero value means. A new option has a test that fails without the line that switches it
   on, and `everythingOn` in the tests of `internal/api` and `cmd/nacho` switches it on.
-- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
-  and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
-  and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
+- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`, `internal/imports`)
+  check permissions and input and return the types of the API description; the handlers in `internal/api` only translate
+  between HTTP and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
   the other way around. `internal/workflows` calls `internal/chat` to send, react and add people to channels as the bot
   of a workflow and to let the bot into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
   (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
@@ -263,12 +272,22 @@ findings:
   (`chat.SharedMemberShownArgs`, specification 5.14), and the two for what waited for the end of a quiet time that a
   person ends early, the e-mail and the reminders of saved messages (`chat.DigestArgs`, `chat.SavedReminderArgs`, 3.14).
   So does `internal/auth`: the end of a session takes the person out
-  of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29).
+  of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29). `internal/imports` brings a Slack
+  workspace into a Space (specification 3.34, 5.16): `internal/slack` reads the export for it and touches nothing of
+  Nacho, and `internal/chat` writes the channels and messages (`chat.StoreImported`), which is the only way past the
+  entry point of sending. `internal/spaces` turns the stand-in of an import into the membership of whoever joins with its
+  address, without calling `internal/imports`.
+  `internal/spaces` calls `internal/accounts` for one thing: the pause of the notifications that a status of one's own
+  begins and ends (`accounts.PauseWithStatus`, specification 3.13).
 - Whether the notifications of an account are paused at a moment, and until when, only `internal/quiet` answers
   (specification 3.14): the rules and the time zone go in with the moment as a parameter, and nothing else compares a
   pause or working hours with a clock. Whatever tells somebody something on their device asks it right before it does so;
   a new way to notify asks it too. What a person writes as a day and a time on the clocks of a zone becomes a moment in
   `internal/wallclock` alone, which knows what happens when the clocks change.
+- Whether a member has a status of their own at a moment, and what it says, only `internal/customstatus` answers
+  (specification 3.13), with the moment as a parameter. Whatever returns a status reads its columns and goes through
+  `Row.View`: a status whose end has come is never returned, whether or not its job has run. A `MemberRef` goes without
+  one unless `chat.withStatus` adds it, for the places that show it; what goes to an address outside carries none.
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
@@ -297,8 +316,10 @@ findings:
   the pod (queries to the store, a signal to others), it needs its own limit, tighter than the connection's. A failure
   of the store holds up only what needs the store, and a canceled call is not a failure of the store.
 - An event carries no data, only the hint of what the client reloads; the data comes via REST with its permission
-  check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, and one's own read
-  state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
+  check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, one's own read
+  state, and up to where retention has removed messages, with the pins that are left (`messages.expired`): they go only
+  to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load
+  (`typing`, `presence`): it names only
   member, name, status, and whether the notifications of the member are paused. That last one is stored data, which no
   route gives for somebody else; the rules it follows from pass between the pods of `realtime` only and reach no
   browser. Anything that goes to an entire Space makes every one of its browsers reload: only what concerns the
@@ -319,7 +340,8 @@ findings:
 - Exactly one function in the server determines a request's Space, exactly one function builds URLs for emails and
   notifications, exactly one function returns the allowed origins. No code assembles hostnames or `/s/<slug>` by
   hand. The session cookie applies to exactly one hostname, never to a domain (specification 5.13).
-- Objects in object storage are never overwritten and never permanently deleted right away. Only `api` issues
+- Objects in object storage are never overwritten and never permanently deleted right away, except the exports of Slack
+  workspaces under `imports/`: they go for good once their import has ended, and no backup has them. Only `api` issues
   download URLs, only for cleared files, and only after a permission check (specification 5.10, 7.4). The prefix
   `web/` in the bucket belongs to `internal/web` alone: what lies there, `api` serves as scripts of the application
   (specification 4.2, 5.12). No upload URL and no other key is built under it.

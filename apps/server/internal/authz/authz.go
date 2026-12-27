@@ -93,6 +93,13 @@ const (
 	// OpenToApps opens the space to connected applications or closes it (docs/specification.md 3.30). What everybody
 	// writes then goes to providers that members choose, and the space answers for it: owners only.
 	OpenToApps
+	// ImportWorkspace brings the channels of a Slack workspace into the space (docs/specification.md 3.34). It writes in
+	// the name of others and shows addresses of people outside: owners only.
+	ImportWorkspace
+	// SetRetention sets after how many days messages are deleted, for the space and for every one of its channels, those
+	// the member does not belong to included (docs/specification.md 3.35). What it deletes does not come back: owners
+	// only.
+	SetRetention
 	// ManageDomains names the domains whose addresses may join the space, and proves them (docs/specification.md 3.36).
 	// Whoever does lets in people nobody has invited: owners only.
 	ManageDomains
@@ -107,7 +114,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps, ManageDomains:
+	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, ManageDomains:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)
@@ -252,6 +259,34 @@ func (m Member) SeesGuestUntil(target uuid.UUID) bool {
 // and the member who created the channel. createdBy is nil for a channel nobody created.
 func (m Member) CanRenameChannel(createdBy *uuid.UUID) bool {
 	return m.manages() || (m.Role == RoleMember && createdBy != nil && *createdBy == m.ID)
+}
+
+// CanRestrictChannel answers whether m may decide who posts in a channel: that only certain people may, whether that goes
+// for its threads as well, and whom it names. Whoever may rename the channel does, as one of its members: from outside,
+// nobody narrows what the people in it may do.
+func (m Member) CanRestrictChannel(createdBy *uuid.UUID, inChannel bool) bool {
+	return inChannel && m.CanRenameChannel(createdBy)
+}
+
+// Posting is what a conversation says about who may post in it (docs/specification.md 3.5). Its zero value lets everybody.
+type Posting struct {
+	// Restricted lets only certain people post: whoever manages the space, and whom the channel names.
+	Restricted bool
+	// RepliesRestricted closes the threads to everybody else as well; it counts only together with Restricted.
+	RepliesRestricted bool
+	// Named says that the channel names the member who acts.
+	Named bool
+}
+
+// CanPost answers whether m may post in a conversation they belong to: everybody, unless it is restricted.
+func (m Member) CanPost(in Posting) bool {
+	return !in.Restricted || m.manages() || in.Named
+}
+
+// CanReply answers whether m may reply in the threads of a conversation they belong to: whoever may post there, and
+// everybody else unless its threads are restricted as well.
+func (m Member) CanReply(in Posting) bool {
+	return !in.RepliesRestricted || m.CanPost(in)
 }
 
 // BrowsesChannels answers whether m sees the public channels they do not belong to, and may join one on their

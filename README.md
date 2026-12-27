@@ -160,8 +160,8 @@ minor version; commits of other types alone open no release pull request, and ne
 the user documentation (`apps/docs/`, `tests/e2e/docs/`), which is published on its own. Merging that pull request cuts
 the release: release-please creates the tag `vX.Y.Z` and a draft release with the changelog, and the tag starts
 `release.yml`, which publishes the image and the chart, builds the packages of the desktop client for macOS, Windows and
-Linux (`apps/desktop/README.md`) and attaches them, with their cosign signature bundles, the chart's package and one
-`SHA256SUMS`, to the draft. Its last job alone writes to the draft, and adds to its notes that the desktop packages are
+Linux (`apps/desktop/README.md`) and attaches them, with their cosign signature bundles, `latest.json` for the apps'
+updates, the chart's package and one `SHA256SUMS`, to the draft. Its last job alone writes to the draft, and adds to its notes that the desktop packages are
 not signed for the systems yet (#148). The release notes are then written by hand (contract steps and the jobs they rely
 on; specification 7.6) before the draft is published.
 
@@ -182,6 +182,21 @@ on; specification 7.6) before the draft is published.
   installed on this repository with read and write access to contents, issues and pull requests, whose client ID and
   private key are the repository secrets `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`. Without them, the
   workflow "Release pull request" fails on every push to `main`.
+- Publishing the draft offers the release to the installed desktop apps, which ask GitHub for the latest published
+  release (specification 3.16, 5.12); a draft and a pre-release reach none. So a pre-release goes first: its packages
+  update an installed app of the release before on each system (`apps/desktop/README.md`, "Rehearsing a release"), and
+  only then is the release pull request merged. If a published release turns out wrong all the same, `gh release edit
+  <tag> --latest` with the last published release that carries a `latest.json` makes that one the latest again until a
+  fixed one follows: the apps find the wrong release no more, and one that has it ready drops it with its next check
+  that gets an answer.
+- The desktop apps' updates have a key of their own, apart from cosign's: `release.yml` signs the update packages with
+  the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and fails without them,
+  and an installed app takes only what the key signed whose public half its release carried (`plugins.updater.pubkey` in
+  `apps/desktop/src-tauri/tauri.conf.json`). `apps/desktop/README.md` ("Updates") says how the key is made. If the
+  secret is another key's, the run fails at its last job, before anything is attached: correct the secret and re-run the
+  job "Sign the desktop updates", which the last job follows. Keep the key and its password in a second place outside
+  GitHub, which shows no secret again: without the key, no installed app ever updates itself again, and everybody
+  installs anew.
 - Only a pre-release such as `v1.2.0-rc.1` is tagged by hand; `release.yml` then creates its draft release itself. A
   version `vX.Y.Z` comes only from release-please, which would otherwise propose the same version again later:
   `release.yml` publishes it only from the commit on `main` that raises `.github/release-please-manifest.json` to it.

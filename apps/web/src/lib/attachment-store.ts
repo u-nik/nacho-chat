@@ -1,8 +1,6 @@
 import { create } from "zustand";
 import {
-  type AttachmentConversation,
   type AttachmentPlace,
-  conversationsWithAttachments,
   type PendingAttachment,
   type PlacedAttachments,
   placesWithBlocked,
@@ -43,9 +41,9 @@ export function hasPendingAttachments(): boolean {
   return Object.keys(useAttachmentStore.getState().places).length > 0;
 }
 
-// The conversations that currently have files attached.
-export function attachmentConversations(): AttachmentConversation[] {
-  return conversationsWithAttachments(useAttachmentStore.getState().places);
+// The composers that currently have files attached.
+export function attachmentPlaces(): AttachmentPlace[] {
+  return Object.values(useAttachmentStore.getState().places);
 }
 
 // The file on a composer of this tab that the server knows under this ID.
@@ -73,10 +71,10 @@ export function pendingReadyFiles(): { spaceId: string; fileId: string }[] {
   return readyFiles(useAttachmentStore.getState().places);
 }
 
-// Discards the files of a conversation and its threads and aborts their uploads: the composer they were attached to no
-// longer exists there.
-export function discardAttachments(conversationId: string): void {
-  const { places, dropped } = placesWithout(useAttachmentStore.getState().places, conversationId);
+// Discards the files at these composers (`AttachmentPlace.key`) and aborts their uploads: the composers no longer exist,
+// or their draft was deleted.
+export function discardAttachments(keys: ReadonlySet<string>): void {
+  const { places, dropped } = placesWithout(useAttachmentStore.getState().places, keys);
   for (const entry of dropped) {
     runningUploads.get(entry.localId)?.abort.abort();
     runningUploads.delete(entry.localId);

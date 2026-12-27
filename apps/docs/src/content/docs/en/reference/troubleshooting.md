@@ -59,6 +59,10 @@ Set busy channels to **Mentions only** or mute them with the bell: [Change a con
 - Guests see only the channels they were added to.
 - Are you in the right space? Channels belong to exactly one.
 
+### There is no composer in a channel
+
+The channel is archived, or [only certain people may post](../channels/manage.md#let-only-certain-people-post) in it. The line in its place says which, and who they are. Ask one of them, or reply in a thread if the channel allows it.
+
 ### An entry in a menu is locked
 
 You do not have the right to do it. The reason stands next to the entry; who may do what is in [Permissions](./permissions.md).
@@ -88,9 +92,13 @@ Check your internet connection. As soon as it is back, Nacho connects by itself 
 
 The search knows whole words, not parts of words, and only conversations you belong to: [What is searched](../messages/search.md#what-is-searched).
 
+### Old messages are gone
+
+If the conversation begins with “Older messages have been deleted.”, the space deletes its messages after a number of days; the line below says after how many. Nobody can bring them back: [Retention](../space/retention.md).
+
 ### A scheduled message was not sent
 
-It is under **Scheduled** with the reason: [If a message is not sent](../messages/schedule.md#if-a-message-is-not-sent).
+It is under **Drafts and scheduled** with the reason: [If a message is not sent](../messages/schedule.md#if-a-message-is-not-sent).
 
 ## Calls
 
@@ -103,7 +111,7 @@ It is under **Scheduled** with the reason: [If a message is not sent](../message
 
 ### There is no phone button
 
-Your installation does not offer calls, you use the desktop app, or the channel is archived or shared with another space.
+Your installation does not offer calls, you use the desktop app, the channel is archived or shared with another space, or only certain people may start one there.
 
 ## Integrations
 

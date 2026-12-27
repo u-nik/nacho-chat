@@ -302,6 +302,10 @@ func (s *Service) CreateFile(ctx context.Context, who tenant.Principal, spaceID,
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
+		// Whether the file goes into a thread, the upload does not know yet; sending decides that.
+		if err := checkPosting(ctx, scope, conversation, true); err != nil {
+			return err
+		}
 		// One announcement after the other: two at once would each see room for themselves.
 		if err := scope.Queries.LockFileQuota(ctx, spaceID.String()); err != nil {
 			return fmt.Errorf("line up for the quota: %w", err)
@@ -571,7 +575,7 @@ func (s *Service) removeAttached(ctx context.Context, scope *tenant.Scope, file 
 	if err != nil {
 		return fmt.Errorf("count revision: %w", err)
 	}
-	if err := index(ctx, scope, messageID); err != nil {
+	if err := s.index(ctx, scope, touched); err != nil {
 		return err
 	}
 	if message.AuthorID != scope.Member.ID {

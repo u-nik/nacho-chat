@@ -11,7 +11,14 @@ import { formatDate } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { activatableChannels, channelEntry, hostsCalled, reasonOf, sendsMessageText } from "@/lib/workflows";
+import {
+  activatableChannels,
+  channelEntry,
+  hostsCalled,
+  offersNewAddress,
+  reasonOf,
+  sendsMessageText,
+} from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
@@ -140,7 +147,7 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                   )}
                 </div>
                 <div className="flex gap-2">
-                  {fromWebhook && (
+                  {fromWebhook && offersNewAddress(own?.items ?? [], item.conversationId) && (
                     <Button
                       variant="secondary"
                       size="sm"

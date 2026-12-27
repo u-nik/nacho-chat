@@ -19,10 +19,12 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clienterrors"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imports"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
+	"github.com/u-nik/nacho-chat/apps/server/internal/slack"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
@@ -34,8 +36,8 @@ const csrfHeader = "X-Nacho-Csrf"
 
 // maxBodyBytes bounds the body of a request. The generated code reads a body before the session is
 // checked, so this bound is what keeps a stranger from making the server read without end. Only the answers
-// to a form and the file of a workflow may be larger (largerBodies); a longer body cannot be read and is answered
-// as invalid_request, also a workflow whose steps together are larger.
+// to a form, the file of a workflow and the channels of an import may be larger (largerBodies); a longer body cannot be
+// read and is answered as invalid_request, also a workflow whose steps together are larger.
 const maxBodyBytes = 64 << 10
 
 // maxAnswersBytes bounds a body that carries the answers to a form: chat.MaxFormFields answers of up to
@@ -48,10 +50,16 @@ const maxAnswersBytes = chat.MaxFormFields*chat.MaxFormLongTextLength*4 + 16<<10
 // with room for the rest of the request.
 const maxWorkflowFileBytes = workflows.MaxFileBytes*2 + 16<<10
 
+// maxSelectionBytes bounds a body that carries the channels an import shall write (SpaceImportSelection): as many as a
+// Space may have, each with its ID in Slack and a name of chat.MaxChannelNameLength characters. JSON takes up to twelve
+// bytes for a character, as two escapes. With room for the keys and the JSON around them.
+const maxSelectionBytes = chat.MaxChannelsPerSpace*(slack.MaxID+chat.MaxChannelNameLength*12+64) + 1<<10
+
 // largerBodies lists the routes whose body may be larger than maxBodyBytes, by the pattern they are mounted
 // under. A picture instead of JSON is read by the operation itself, after the session is checked; one byte
 // more than a picture may have lets it tell a picture that is too large from one that just fits. The answers
-// to a form and the file a workflow is made from are JSON that, within their limits, can be larger.
+// to a form, the file a workflow is made from and the channels of an import are JSON that, within their limits, can be
+// larger.
 var largerBodies = map[string]int64{
 	"PUT /api/v1/account/avatar":                                                                    pictures.MaxBytes + 1,
 	"PUT /api/v1/spaces/{spaceId}/icon":                                                             pictures.MaxBytes + 1,
@@ -61,6 +69,7 @@ var largerBodies = map[string]int64{
 	"POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/workflow-runs":                    maxAnswersBytes,
 	"POST /api/v1/spaces/{spaceId}/workflows":                                                       maxWorkflowFileBytes,
 	"POST /api/v1/spaces/{spaceId}/emoji":                                                           pictures.EmojiBytes + 1,
+	"PUT /api/v1/spaces/{spaceId}/imports/{importId}/selection":                                     maxSelectionBytes,
 }
 
 func limitBody(next http.Handler) http.Handler {
@@ -139,10 +148,17 @@ var limitedOperations = map[string]ratelimit.Class{
 	"CreateScheduledMessage": ratelimit.Messages,
 	"UpdateScheduledMessage": ratelimit.Messages,
 	"DeleteScheduledMessage": ratelimit.Messages,
+	"PutDraft":               ratelimit.Drafts,
+	"DeleteDraft":            ratelimit.Drafts,
+	"PutThreadDraft":         ratelimit.Drafts,
+	"DeleteThreadDraft":      ratelimit.Drafts,
 	"DeleteLinkPreview":      ratelimit.Messages,
 	"GetMessageForm":         ratelimit.Messages,
 	"CreateFormSubmission":   ratelimit.Messages,
 	"RunCommand":             ratelimit.Commands,
+	// What /status does, in the same bucket.
+	"PutCustomStatus":    ratelimit.Commands,
+	"DeleteCustomStatus": ratelimit.Commands,
 	// Each of these calls the address of an event subscription from api, as a command calls its system.
 	"CreateEventSubscription":        ratelimit.Commands,
 	"UpdateEventSubscription":        ratelimit.Commands,
@@ -229,6 +245,7 @@ type Server struct {
 	chat          *chat.Service
 	commands      *commands.Service
 	workflows     *workflows.Service
+	imports       *imports.Service
 	// clientErrors takes the reports of the web client; nil where the installation wants none, and then the operation
 	// answers not_found.
 	clientErrors *clienterrors.Log
@@ -241,10 +258,10 @@ var _ openapi.StrictServerInterface = (*Server)(nil)
 // falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
 // leaves them free; trustedProxies is how many proxies the installation names in front of api (sign_in_brake.go); caller calls the systems of custom commands, nil where the installation runs none; clientErrors
 // takes the errors of the web client, nil where the installation wants no reports.
-func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, trustedProxies int, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service, clientErrors *clienterrors.Log) *Connected {
+func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, trustedProxies int, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service, importService *imports.Service, clientErrors *clienterrors.Log) *Connected {
 	server := &Server{
 		sessions: sessions, builtIn: builtIn, authorization: authorization, box: box, accounts: accountService, spaces: spaceService, chat: chatService,
-		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService,
+		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService, imports: importService,
 		clientErrors: clientErrors,
 	}
 	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits, trustedProxies: trustedProxies, brakedSignIn: builtIn.CountBraked}

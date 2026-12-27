@@ -12,12 +12,15 @@ import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queri
 import { customCommandQueries } from "@/lib/queries/custom-commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { domainQueries } from "@/lib/queries/domains";
+import { draftsChanged } from "@/lib/queries/draft-store";
+import { reloadDrafts } from "@/lib/queries/drafts";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
+import { applyExpiry } from "@/lib/queries/retention";
 import { reloadSaved } from "@/lib/queries/saved";
 import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
 import { sharedChannelKeys } from "@/lib/queries/shared-channels";
@@ -164,6 +167,8 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   const list = { queryKey: listKey, exact: true };
   // Leaving a channel takes it out of its group, without an event of its own (specification 3.24).
   void queryClient.invalidateQueries({ queryKey: channelGroupKeys.list(spaceId), exact: true });
+  // Likewise the drafts there go with the membership (3.7).
+  reloadDrafts(queryClient, spaceId);
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
   // The activity shows what the person can read: with a channel its entries go, or its reactions come back.
   reloadActivitySoon(queryClient, spaceId, { mentions: true });
@@ -277,8 +282,8 @@ function membershipsChanged(queryClient: QueryClient): void {
   })();
 }
 
-// A member has a new name or picture. Every browser of the Space hears this at the same moment; one that shows the member
-// anywhere loads them after its own delay and replaces name and picture wherever it shows them. No list reloads for it.
+// A member has a new name, picture or status. Every browser of the Space hears this at the same moment; one that shows the
+// member anywhere loads them after its own delay and replaces what is new wherever it shows them. No list reloads for it.
 function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: string): void {
   spreadIn(queryClient, spaceId, () => {
     if (cachesMember(queryClient, spaceId, memberId)) {
@@ -369,6 +374,15 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
   }
 }
 
+// The person marked everything as read in the Space, or in some of its conversations. The activity, and what lists
+// threads and counts them, reload with `conversations.changed`, which comes along with this event (specification 5.8);
+// here the threads loaded individually.
+function allThreadsChanged(queryClient: QueryClient, spaceId: string): void {
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: threadKeys.detailsOf(spaceId) })) {
+    reloadThread(queryClient, query.queryKey);
+  }
+}
+
 // A thread as the person sees it reloads if it is shown; otherwise its state is dropped.
 function reloadThread(queryClient: QueryClient, queryKey: QueryKey): void {
   const detail = { queryKey, exact: true };
@@ -435,8 +449,17 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "read.updated":
       applyReadState(queryClient, event.spaceId, event.conversationId, event.lastReadSeq, event.mentionCount);
       return;
+    case "messages.expired":
+      if (isMemberOf(queryClient, event.spaceId)) {
+        applyExpiry(queryClient, event);
+      }
+      return;
     case "threads.changed":
-      threadsChanged(queryClient, event.spaceId, event.conversationId, event.messageId);
+      if (event.conversationId === undefined || event.messageId === undefined) {
+        allThreadsChanged(queryClient, event.spaceId);
+      } else {
+        threadsChanged(queryClient, event.spaceId, event.conversationId, event.messageId);
+      }
       return;
     case "notification.created":
       if (event.kind === "mention") {
@@ -492,6 +515,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "scheduled.changed":
       scheduledChanged(queryClient, event.spaceId);
+      return;
+    case "drafts.changed":
+      draftsChanged(queryClient, event, event.version);
       return;
     case "saved.changed":
       if (isMemberOf(queryClient, event.spaceId)) {

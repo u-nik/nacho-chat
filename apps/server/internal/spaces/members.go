@@ -16,6 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -35,6 +36,7 @@ const (
 	kindPerson   = "person"
 	kindBot      = "bot"
 	kindExternal = "external"
+	kindImported = "imported"
 )
 
 // memberRow is what the queries for one member and for a page of them have in common.
@@ -52,6 +54,7 @@ type memberRow struct {
 	SpaceAvatar  bool
 	// ExternalSpace is the name of the other space an external member belongs to (docs/specification.md 3.27).
 	ExternalSpace *string
+	CustomStatus  customstatus.Row
 }
 
 // memberName is the name a member goes by in the space.
@@ -91,6 +94,7 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 	if row.Kind == kindExternal {
 		view.ExternalSpace = row.ExternalSpace
 	}
+	view.CustomStatus = row.CustomStatus.View(spaceID, row.Status == statusActive, time.Now())
 	return view
 }
 
@@ -102,13 +106,26 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 	if err != nil {
 		return openapi.Member{}, fmt.Errorf("load member: %w", err)
 	}
-	return memberView(viewer, spaceID, memberRow{
+	view := memberView(viewer, spaceID, memberRow{
 		ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 		GuestUntil:    row.GuestUntil,
 		SpaceAvatar:   row.SpaceAvatar,
 		ExternalSpace: row.ExternalSpace,
-	}), nil
+		CustomStatus: customstatus.Row{
+			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
+			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+		},
+	})
+	// Whom a stand-in of an imported workspace stands for is for owners: they see whom they could still invite
+	// (docs/specification.md 3.34).
+	if row.Kind == kindImported && viewer.Role == authz.RoleOwner {
+		view.Email, err = queries.GetImportedMemberEmail(ctx, dbgen.GetImportedMemberEmailParams{SpaceID: spaceID, MemberID: memberID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return openapi.Member{}, fmt.Errorf("load address of stand-in: %w", err)
+		}
+	}
+	return view, nil
 }
 
 type memberCursor struct {
@@ -119,12 +136,13 @@ type memberCursor struct {
 // MemberFilter narrows the member list. Query keeps names that contain the text, whatever the case: whoever
 // picks or mentions somebody searches this way instead of loading the whole list. Status keeps the members
 // with that status, Role those with that role, Outside those who do not belong to that conversation: whom
-// one may still add.
+// one may still add. Inside keeps those who do: whom a channel may name among whoever may post.
 type MemberFilter struct {
 	Query   *string
 	Status  *openapi.ListMembersParamsStatus
 	Role    *openapi.Role
 	Outside *uuid.UUID
+	Inside  *uuid.UUID
 }
 
 // ListMembers returns a page of the active and deactivated members of a space, by name, as filter narrows
@@ -168,8 +186,11 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		list = openapi.MemberList{Items: []openapi.Member{}}
-		if filter.Outside != nil {
-			if err := chat.CheckVisible(ctx, scope, *filter.Outside); err != nil {
+		for _, conversation := range []*uuid.UUID{filter.Outside, filter.Inside} {
+			if conversation == nil {
+				continue
+			}
+			if err := chat.CheckVisible(ctx, scope, *conversation); err != nil {
 				return err
 			}
 		}
@@ -184,6 +205,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 			Guest:     guest,
 			ViewerID:  scope.Member.ID,
 			Outside:   filter.Outside,
+			Inside:    filter.Inside,
 			Search:    search,
 			AfterName: position.Name,
 			AfterID:   position.ID,
@@ -200,6 +222,10 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 				GuestUntil:    row.GuestUntil,
 				SpaceAvatar:   row.SpaceAvatar,
 				ExternalSpace: row.ExternalSpace,
+				CustomStatus: customstatus.Row{
+					Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
+					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+				},
 			}))
 		}
 		if more {
@@ -415,6 +441,12 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if err := scope.Queries.UpdateMembership(ctx, next); err != nil {
 			return fmt.Errorf("update member: %w", err)
 		}
+		if next.Status == statusActive && target.Status != statusActive && target.AccountID != nil {
+			err := scope.Queries.ForgetImportedAddress(ctx, dbgen.ForgetImportedAddressParams{SpaceID: spaceID, AccountID: *target.AccountID})
+			if err != nil {
+				return fmt.Errorf("forget whom a stand-in stood for: %w", err)
+			}
+		}
 
 		if next.Role != target.Role {
 			err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{
@@ -493,8 +525,10 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			return err
 		}
 		// The mark "Guest" goes with the name wherever a member is shown: a browser that shows the member loads
-		// them once, as for a new name, instead of reloading every history.
-		if next.DisplayName != target.DisplayName || becomesGuest || stopsBeingGuest {
+		// them once, as for a new name, instead of reloading every history. So does the status of their own, which
+		// nobody is shown while they are deactivated.
+		statusMoved := target.HasCustomStatus && next.Status != target.Status
+		if next.DisplayName != target.DisplayName || becomesGuest || stopsBeingGuest || statusMoved {
 			if err := s.memberUpdated(ctx, scope, memberID, next.Role == string(authz.RoleGuest)); err != nil {
 				return err
 			}
@@ -633,8 +667,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 			}
 		}
 		noted.tell()
-		// Their picture in the space went with the membership: whoever shows them shows that of the account.
-		if target.AvatarID != nil {
+		// Their picture in the space went with the membership, and so did the status of their own: whoever shows them
+		// shows the picture of the account and no status.
+		if target.AvatarID != nil || target.HasCustomStatus {
 			noted.show(memberID)
 		}
 		// Also for an owner who was deactivated: the role was still theirs.

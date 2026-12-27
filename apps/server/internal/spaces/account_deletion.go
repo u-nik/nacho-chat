@@ -325,7 +325,7 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 		return err
 	}
 	noted.tell()
-	if target.AvatarID != nil {
+	if target.AvatarID != nil || target.HasCustomStatus {
 		noted.show(memberID)
 	}
 	if !leaving || !holdsOwnerRole(target.Role) {

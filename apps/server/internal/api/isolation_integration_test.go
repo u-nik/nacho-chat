@@ -31,7 +31,8 @@ type world struct {
 	message uuid.UUID
 	// file was sent in the channel.
 	file uuid.UUID
-	// scheduled is a message the owner scheduled in the channel.
+	// scheduled is a message the owner scheduled in the channel. They have begun another one there, and one in the
+	// thread of message.
 	scheduled uuid.UUID
 	// pushEndpoint is an address at a push service the server calls.
 	pushEndpoint string
@@ -69,6 +70,8 @@ type world struct {
 	domain uuid.UUID
 	// link is a link of the channel that the owner added.
 	link openapi.ConversationLink
+	// imported is an import of the space whose archive has not arrived yet.
+	imported uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -83,11 +86,14 @@ func (a *app) world(t *testing.T) world {
 	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("for everybody here"))
 	a.sayWith(t, ada, acme, channel.Id, "see the notes", file.Id)
 	scheduled := a.schedule(t, ada, acme, channel.Id, object{"body": "later"})
+	a.begin(t, ada, acme, channel.Id, "begun")
+	a.beginReply(t, ada, acme, channel.Id, message.Id, "begun below")
 	savedMessage := a.saves(t, ada, acme, message.Id, object{})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
 	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
 	into[openapi.Member](t, a.setPicture(t, mia, memberPath(acme, member.Id)+"/avatar", picture), http.StatusOK)
+	into[openapi.Member](t, a.call(t, mia, http.MethodPut, spacePath(acme, "/members/me/status"), object{"text": "Mia is on vacation"}), http.StatusOK)
 	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
 	group := a.group(t, ada, acme, "crew", nil)
 	a.addToGroup(t, ada, acme, group.Id, member.Id)
@@ -107,6 +113,7 @@ func (a *app) world(t *testing.T) world {
 	call := a.startCall(t, ada, acme, channel.Id)
 	domain := a.provenDomain(t, ada, acme, "acme.example")
 	link := a.addLink(t, ada, acme, channel.Id, object{"title": "Plan", "url": "https://plan.example.com"})
+	imported := a.archive(t, ada, acme, 1000).Import
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
@@ -115,6 +122,7 @@ func (a *app) world(t *testing.T) world {
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
 		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, link: link, domain: domain.Id,
+		imported: imported.Id,
 	}
 }
 
@@ -163,32 +171,38 @@ func (w world) bodies() map[string]struct {
 		"createSpace":         {body: object{"name": "Another", "slug": "another"}},
 		"updateSpace":         {body: object{"name": "Taken over"}, header: ifMatch(w.space.Etag)},
 		"putSpaceDeletion":    {body: object{"slug": w.space.Slug}},
+		"putSpaceRetention":   {body: object{"channels": 90, "directMessages": nil}, header: ifMatch(w.space.Etag)},
 		"updateMember":        {body: object{"role": "admin"}},
 		"createInvitation":    {body: object{"kind": "link"}},
 		"createSpaceDomain":   {body: object{"domain": "planted.example"}},
 		"putSpaceIcon":        {picture: w.picture},
 		"createCustomEmoji":   {picture: w.picture},
 		"putMemberAvatar":     {picture: w.picture},
+		"putCustomStatus":     {body: object{"emoji": "🌴", "text": "planted", "expiresAt": time.Now().Add(time.Hour)}},
 		"createGroup":         {body: object{"handle": "planted", "name": "Planted"}},
 		"updateGroup":         {body: object{"name": "Taken over"}, header: ifMatch(w.group.Etag)},
 
-		"createChannel":          {body: object{"name": "planted"}},
-		"openDirectConversation": {body: object{"memberIds": []string{w.member.String()}}},
-		"updateConversation":     {body: object{"topic": "Taken over"}, header: ifMatch(w.channel.Etag)},
-		"putReadState":           {body: object{"lastReadSeq": 0}},
-		"createMessage":          {body: object{"clientId": uuid.NewString(), "body": "planted"}},
-		"updateMessage":          {body: object{"body": "rewritten"}},
-		"createReply":            {body: object{"clientId": uuid.NewString(), "body": "planted"}},
-		"putThreadReadState":     {body: object{"lastReadSeq": 0}},
-		"runCommand":             {body: object{"clientId": uuid.NewString(), "text": "/me planted"}},
-		"createFile":             {body: object{"name": "planted.txt", "size": 7}},
-		"createScheduledMessage": {body: object{"clientId": uuid.NewString(), "body": "planted", "sendAt": time.Now().Add(time.Hour)}},
-		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
-		"putSavedMessage":        {body: object{"remindAt": time.Now().Add(time.Hour)}, header: ifMatch(w.saved.Etag)},
-		"putActivityVisit":       {body: object{"visitedAt": time.Now()}},
-		"putNotificationLevel":   {body: object{"level": "muted"}},
-		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
-		"addConversationMembers": {body: object{"groupId": w.group.Id}},
+		"createChannel":            {body: object{"name": "planted"}},
+		"openDirectConversation":   {body: object{"memberIds": []string{w.member.String()}}},
+		"updateConversation":       {body: object{"topic": "Taken over"}, header: ifMatch(w.channel.Etag)},
+		"putConversationRetention": {body: object{"own": true, "days": 30}, header: ifMatch(w.channel.Etag)},
+		"putReadState":             {body: object{"lastReadSeq": 0}},
+		"markAllRead":              {body: object{}},
+		"createMessage":            {body: object{"clientId": uuid.NewString(), "body": "planted"}},
+		"updateMessage":            {body: object{"body": "rewritten"}},
+		"createReply":              {body: object{"clientId": uuid.NewString(), "body": "planted"}},
+		"putThreadReadState":       {body: object{"lastReadSeq": 0}},
+		"runCommand":               {body: object{"clientId": uuid.NewString(), "text": "/me planted"}},
+		"createFile":               {body: object{"name": "planted.txt", "size": 7}},
+		"createScheduledMessage":   {body: object{"clientId": uuid.NewString(), "body": "planted", "sendAt": time.Now().Add(time.Hour)}},
+		"updateScheduledMessage":   {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
+		"putDraft":                 {body: object{"text": "planted", "mentions": []object{}, "fileCount": 0}},
+		"putThreadDraft":           {body: object{"text": "planted", "mentions": []object{}, "fileCount": 0}},
+		"putSavedMessage":          {body: object{"remindAt": time.Now().Add(time.Hour)}, header: ifMatch(w.saved.Etag)},
+		"putActivityVisit":         {body: object{"visitedAt": time.Now()}},
+		"putNotificationLevel":     {body: object{"level": "muted"}},
+		"putPushSubscription":      {body: object{"endpoint": w.pushEndpoint}},
+		"addConversationMembers":   {body: object{"groupId": w.group.Id}},
 
 		"createBot":      {body: object{"name": "Planted"}},
 		"updateBot":      {body: object{"name": "Taken over"}, header: ifMatch(w.bot.Etag)},
@@ -222,12 +236,16 @@ func (w world) bodies() map[string]struct {
 		"updateConversationLink":      {body: object{"url": "https://taken.example.com"}, header: ifMatch(w.link.Etag)},
 		"putConversationLinkPosition": {body: object{"position": 0}},
 
+		"createSpaceImport":       {body: object{"name": "planted.zip", "size": 1000}},
+		"putSpaceImportSelection": {body: object{"channels": []object{{"id": "C1", "name": "planted"}}}},
+
 		"createSharedChannel": {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
 	}
 }
 
 // queries are what an operation needs behind its path to succeed for the owner.
 var queries = map[string]string{
+	"countSpaceRetention": "?of=channels&days=30", "countConversationRetention": "?days=30",
 	"searchMessages": "?query=hello", "createCustomEmoji": "?name=planted", "getApplicationRequest": "?request=unknown",
 }
 
@@ -260,6 +278,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{position}", "0",
 		"{key}", "hotkeys-other",
 		"{emojiId}", w.emoji.String(),
+		"{importId}", w.imported.String(),
 		"{domainId}", w.domain.String(),
 		// The world has no connected application: what these tests look at is decided before anybody looks for it.
 		"{connectionId}", uuid.NewString(),
@@ -325,6 +344,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
 			union all select 'scheduled ' || t::text from scheduled_messages t
+			union all select 'draft ' || t::text from drafts t
 			union all select 'saved ' || t::text from saved_messages t
 			union all select 'link preview ' || t::text from link_previews t
 			union all select 'forwarded message ' || t::text from message_forwards t
@@ -361,6 +381,10 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'shared conversation ' || t::text from shared_conversations t
 			union all select 'external member ' || t::text from external_members t
 			union all select 'channel invitation ' || t::text from channel_invitations t
+			union all select 'import ' || t::text from space_imports t
+			union all select 'import channel ' || t::text from import_channels t
+			union all select 'import person ' || t::text from import_people t
+			union all select 'imported member ' || t::text from imported_members t
 			union all select 'message copy ' || t::text from message_copies t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)
@@ -464,10 +488,12 @@ func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
 }
 
 // pastTheMembership are the operations on a conversation that are meant for somebody who does not belong to
-// it: owners clean up private channels nobody active is left in (docs/specification.md 3.5). Everybody
-// else is refused before the conversation is looked for, so that the refusal is the same whether it exists
-// or not. private_channels_integration_test.go checks what owners get.
-var pastTheMembership = map[string]bool{"deletePrivateChannel": true}
+// it: owners clean up private channels nobody active is left in (docs/specification.md 3.5), and set how long every
+// channel keeps its messages (3.35). Everybody else is refused before the conversation is looked for, so that the refusal
+// is the same whether it exists or not. private_channels_integration_test.go and internal/spaces check what owners get.
+var pastTheMembership = map[string]bool{
+	"deletePrivateChannel": true, "putConversationRetention": true, "countConversationRetention": true,
+}
 
 // Inside a space the same holds for what is not everybody's: a private channel and a direct conversation
 // are there for who is in them, and for nobody else they do not exist, whatever role they hold in the

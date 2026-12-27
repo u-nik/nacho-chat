@@ -13,6 +13,7 @@ import {
   canEditMessage,
   canEditSpaceSettings,
   canExportSpace,
+  canImportWorkspace,
   canInvite,
   canInviteGuests,
   canManageBots,
@@ -27,6 +28,7 @@ import {
   canRemoveEmoji,
   canRemoveFile,
   canRenameChannel,
+  canSetRetention,
   canShareChannels,
   hasMemberActions,
   isDemotion,
@@ -42,11 +44,13 @@ test("whoever the account does not deny creates Spaces, also with an api of the 
   assert.equal(canCreateSpaces({}), true);
 });
 
-test("owners and admins change the settings, only owners delete and export", () => {
+test("owners and admins change the settings, only owners delete, export and set the retention", () => {
   assert.deepEqual(ROLES.map(canEditSpaceSettings), [true, true, false]);
   assert.deepEqual(ROLES.map(canDeleteSpace), [true, false, false]);
   assert.deepEqual(ROLES.map(canExportSpace), [true, false, false]);
+  assert.deepEqual(ROLES.map(canImportWorkspace), [true, false, false]);
   assert.deepEqual(ROLES.map(canReadAuditLog), [true, false, false]);
+  assert.deepEqual(ROLES.map(canSetRetention), [true, false, false]);
   assert.deepEqual([...ROLES, "guest"].map(canManageDomains), [true, false, false, false]);
 });
 

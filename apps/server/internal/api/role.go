@@ -22,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imports"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
@@ -199,6 +200,7 @@ type Services struct {
 	Chat      *chat.Service
 	Spaces    *spaces.Service
 	Workflows *workflows.Service
+	Imports   *imports.Service
 }
 
 // NewServices puts the domain packages together, for New and for the integration tests of these packages, which run them
@@ -244,6 +246,7 @@ func NewServices(deps Dependencies) (*Services, error) {
 	return &Services{
 		Jobs: jobs, Tenants: tenants, Chat: chatService, Spaces: spaceService, Workflows: workflowService,
 		Accounts: accounts.NewService(deps.Pool, tenants, deps.Push, deps.Installation.SpaceCreation, jobs),
+		Imports:  imports.NewService(tenants, jobs, deps.Store, chatService),
 	}, nil
 }
 
@@ -318,7 +321,7 @@ func New(deps Dependencies) (*Role, error) {
 		clientErrors = clienterrors.NewLog()
 		deps.Metrics.MustRegister(clientErrors)
 	}
-	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(services.Tenants), deps.Public, deps.Limits, deps.TrustedProxies, services.Accounts, services.Spaces, services.Chat, caller, services.Workflows, clientErrors)
+	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(services.Tenants), deps.Public, deps.Limits, deps.TrustedProxies, services.Accounts, services.Spaces, services.Chat, caller, services.Workflows, services.Imports, clientErrors)
 	if deps.ConnectedApplications {
 		// Its tools call the operations of the API in this process, through the guard of the API.
 		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, deps.Public, site.AppName(), deps.Metrics))

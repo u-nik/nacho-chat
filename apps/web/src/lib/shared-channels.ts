@@ -19,13 +19,14 @@ export function isSharedCopy(conversation: Partial<Pick<Conversation, "shared">>
 
 // What a channel's settings offer about sharing. `invite`: the channel is not shared, an invitation link connects it;
 // `shared`: the connection, which either Space can end; `absent`: nothing, for whoever is no owner or admin, a direct
-// message, the main channel or an archived one, and with a server of the previous release, which does not share
-// (`shared` missing).
+// message, the main channel, an archived one or one in which only certain people may post, and with a server of the
+// previous release, which does not share (`shared` missing).
 export type SharingOffer = "invite" | "shared" | "absent";
 
 export function sharingOffer(
   role: Role,
-  conversation: Pick<Conversation, "kind" | "isMain" | "archivedAt"> & Partial<Pick<Conversation, "shared">>,
+  conversation: Pick<Conversation, "kind" | "isMain" | "archivedAt"> &
+    Partial<Pick<Conversation, "shared" | "postingRestricted">>,
 ): SharingOffer {
   if (!canShareChannels(role) || !isChannel(conversation) || conversation.shared === undefined) {
     return "absent";
@@ -33,7 +34,8 @@ export function sharingOffer(
   if (conversation.shared !== null) {
     return "shared";
   }
-  return conversation.isMain || conversation.archivedAt !== null ? "absent" : "invite";
+  const closed = conversation.isMain || conversation.archivedAt !== null || conversation.postingRestricted === true;
+  return closed ? "absent" : "invite";
 }
 
 // The Spaces in which the person may accept an invitation into a channel: those they own or administer and that are not

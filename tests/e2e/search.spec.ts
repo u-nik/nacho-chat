@@ -8,6 +8,7 @@ import {
   openConversation,
   ownMemberId,
   postMessages,
+  postReplies,
   searchBodies,
   sendMessage,
   spaceWithTwo,
@@ -195,6 +196,91 @@ test("filters narrow the search, and nobody finds what they may not read", async
   await expect(bensHits).toHaveCount(0);
   await bensPage.getByTestId("search-reset").click();
   await expect(bensHits).toHaveCount(3);
+});
+
+test("the most relevant hits come first on request, and links and replies can be searched alone", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  const thorough = "Umzug: Vor dem Umzug packen wir, nach dem Umzug essen wir";
+  const [root] = await postMessages(page, main, [
+    thorough,
+    "Wer kommt zum Umzug?",
+    "Karte zum Umzug: https://example.com/karte",
+  ]);
+  if (root === undefined) {
+    throw new Error("the first message was not sent");
+  }
+  await postReplies(page, main, root, ["Zum Umzug komme ich", "Weg zum Umzug: https://example.com/weg"]);
+
+  await openView(page, "search");
+  await page.getByTestId("search-input").fill("Umzug");
+  await page.getByTestId("search-input").press("Enter");
+  const hits = page.getByTestId("search-hit");
+  const bodies = hits.getByTestId("message-body");
+  const sort = page.getByTestId("search-sort");
+  const filters = page.getByTestId("search-filters");
+  await expect(sort).toHaveValue("newest");
+  await expect(hits).toHaveCount(5);
+  await expect(bodies.last()).toHaveText(thorough);
+
+  // The oldest message says the word three times. The order is in the address; it is not a filter.
+  await sort.selectOption("relevance");
+  await expect(bodies.first()).toHaveText(thorough);
+  await expect(hits).toHaveCount(5);
+  await expect(page).toHaveURL(/[?&]sort=relevance(&|$)/);
+  await expect(filters).toHaveAttribute("data-count", "0");
+  await expect(page.getByTestId("search-truncated")).toHaveCount(0);
+
+  // It survives a reload, and somebody who looks at a hit finds it again on the way back.
+  await page.reload();
+  await expect(sort).toHaveValue("relevance");
+  await expect(bodies.first()).toHaveText(thorough);
+  await hits.first().getByTestId("search-hit-link").click();
+  await expectConversation(page, main.name);
+  await page.goBack();
+  await expect(sort).toHaveValue("relevance");
+  await expect(hits).toHaveCount(5);
+  await expect(bodies.first()).toHaveText(thorough);
+
+  // Both filters with the keyboard, one after the other and together, in this order as well.
+  const links = page.getByTestId("search-has-link");
+  const threads = page.getByTestId("search-in-threads");
+  await links.focus();
+  await page.keyboard.press("Space");
+  await expect(hits).toHaveCount(2);
+  await expect(page).toHaveURL(/[?&]links=true(&|$)/);
+  await page.keyboard.press("Tab");
+  await expect(threads).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(hits).toHaveCount(1);
+  await expect(bodies).toContainText("Weg zum Umzug");
+  await expect(filters).toHaveAttribute("data-count", "2");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Space");
+  await expect(links).not.toBeChecked();
+  await expect(hits).toHaveCount(2);
+  await expect(hits.getByTestId("search-hit-reply")).toHaveCount(2);
+
+  // Resetting the filters leaves the order; the usual one is not in the address.
+  await page.getByTestId("search-reset").click();
+  await expect(hits).toHaveCount(5);
+  await expect(sort).toHaveValue("relevance");
+  await sort.selectOption("newest");
+  await expect(bodies.last()).toHaveText(thorough);
+  await expect(page).toHaveURL(/\/search\?q=Umzug$/);
+
+  // If there are more hits than the server ranks, the view says so.
+  await page.route(
+    (url) => SEARCH_PATH.test(url.pathname),
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), truncated: true } });
+    },
+  );
+  await page.reload();
+  await expect(page.getByTestId("search-truncated")).toContainText("500");
+  await expect(page.getByTestId("search-count")).toContainText("5");
 });
 
 test("/search and a keyboard shortcut lead into the search", async ({ page }) => {

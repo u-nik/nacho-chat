@@ -151,6 +151,11 @@ func (p *Public) Integrations(slug string) string {
 	return p.Space(slug) + "/integrations"
 }
 
+// Imports is the address of the page where a space imports a Slack workspace, with the reports of its imports.
+func (p *Public) Imports(slug string) string {
+	return p.Space(slug) + "/imports"
+}
+
 // Conversation is the address of a conversation of a space.
 func (p *Public) Conversation(slug, conversationID string) string {
 	return p.Space(slug) + conversationSegment + url.PathEscape(conversationID)

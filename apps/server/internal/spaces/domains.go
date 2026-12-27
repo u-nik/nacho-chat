@@ -504,7 +504,7 @@ func (s *Service) Join(ctx context.Context, actor Actor, spaceID uuid.UUID) (ope
 			return err
 		}
 		viewer := authz.Member{SpaceID: spaceID, AccountID: account.ID, Role: authz.RoleMember}
-		if viewer.ID, err = s.newMembership(ctx, change, account.ID, viewer.Role, nil); err != nil {
+		if viewer.ID, err = s.newMembership(ctx, change, account, viewer.Role, nil); err != nil {
 			return err
 		}
 		err = audit.Record(ctx, queries, spaceID, audit.Event{

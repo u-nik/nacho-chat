@@ -203,7 +203,8 @@ func (s *Server) ListConversationMembers(ctx context.Context, request openapi.Li
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListConversationMembers(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Params.Cursor, request.Params.Limit)
+	posters := request.Params.Posters != nil && *request.Params.Posters
+	list, err := s.chat.ListConversationMembers(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Params.Cursor, request.Params.Limit, posters)
 	if err != nil {
 		return nil, err
 	}
@@ -236,6 +237,29 @@ func (s *Server) DeleteConversationMember(ctx context.Context, request openapi.D
 	return openapi.DeleteConversationMember204Response{}, nil
 }
 
+func (s *Server) PutChannelPoster(ctx context.Context, request openapi.PutChannelPosterRequestObject) (openapi.PutChannelPosterResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	member, err := s.chat.AddChannelPoster(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MemberId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutChannelPoster200JSONResponse(member), nil
+}
+
+func (s *Server) DeleteChannelPoster(ctx context.Context, request openapi.DeleteChannelPosterRequestObject) (openapi.DeleteChannelPosterResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.RemoveChannelPoster(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MemberId); err != nil {
+		return nil, err
+	}
+	return openapi.DeleteChannelPoster204Response{}, nil
+}
+
 func (s *Server) PutReadState(ctx context.Context, request openapi.PutReadStateRequestObject) (openapi.PutReadStateResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {
@@ -249,6 +273,20 @@ func (s *Server) PutReadState(ctx context.Context, request openapi.PutReadStateR
 		return nil, err
 	}
 	return openapi.PutReadState200JSONResponse(state), nil
+}
+
+func (s *Server) MarkAllRead(ctx context.Context, request openapi.MarkAllReadRequestObject) (openapi.MarkAllReadResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	if err := s.chat.MarkAllRead(ctx, who.Principal(), request.SpaceId, *request.Body); err != nil {
+		return nil, err
+	}
+	return openapi.MarkAllRead204Response{}, nil
 }
 
 func (s *Server) ListMessages(ctx context.Context, request openapi.ListMessagesRequestObject) (openapi.ListMessagesResponseObject, error) {

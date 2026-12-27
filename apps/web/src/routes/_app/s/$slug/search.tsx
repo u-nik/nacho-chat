@@ -18,6 +18,9 @@ const searchSchema = z.object({
   since: z.iso.date().optional().catch(undefined),
   until: z.iso.date().optional().catch(undefined),
   files: z.literal(true).optional().catch(undefined),
+  links: z.literal(true).optional().catch(undefined),
+  threads: z.literal(true).optional().catch(undefined),
+  sort: z.literal("relevance").optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_app/s/$slug/search")({

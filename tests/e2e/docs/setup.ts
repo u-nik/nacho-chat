@@ -15,6 +15,7 @@ import {
   archiveChannel,
   type Conversation,
   call,
+  changeChannel,
   conversationLink,
   createChannel,
   history,
@@ -27,9 +28,11 @@ import {
   postMessages,
   postReplies,
 } from "../support/chat.ts";
-import { attach } from "../support/files.ts";
+import { attach, type Upload } from "../support/files.ts";
 import { addToGroup, createGroup } from "../support/groups.ts";
 import type { Person } from "../support/person.ts";
+import { openStatusForm, saveStatus, statusOffer } from "../support/status.ts";
+import { type WorkspaceMessage, workspaceExport } from "../support/workspace.ts";
 import { connect, sendThrough } from "./application.ts";
 import { CONTENT, type Content, type Language, PEOPLE, type PersonKey } from "./content.ts";
 import { sessionFile, writeDemo } from "./state.ts";
@@ -94,6 +97,33 @@ async function logoPicture(browser: Browser): Promise<Buffer> {
   const picture = await page.screenshot({ omitBackground: true });
   await context.close();
   return picture;
+}
+
+/** The export of the workspace the team comes from: two of its people are in the Space, two have left long ago. */
+function workspaceOf(content: Content, persons: Record<PersonKey, Person>): Upload {
+  const authors = ["anna", "ben", "farid", "anna", "greta", "ben", "anna"];
+  return workspaceExport(
+    "Aurora Slack export.zip",
+    [
+      { key: "anna", name: PEOPLE.anna, email: persons.anna.email },
+      { key: "ben", name: PEOPLE.ben, email: persons.ben.email },
+      { key: "farid", name: "Farid Haddad", email: "farid@aurora.example" },
+      { key: "greta", name: "Greta Holm", email: "greta@aurora.example" },
+    ],
+    content.workspace.map(({ name, messages, from, to, files = 0, archived = false }) => {
+      const start = Date.parse(`${from}T09:00:00Z`);
+      const step = (Date.parse(`${to}T09:00:00Z`) - start) / (messages - 1);
+      return {
+        name,
+        archived,
+        messages: Array.from({ length: messages }, (_, index): WorkspaceMessage => {
+          const at = new Date(Math.round((start + index * step) / 1000) * 1000).toISOString();
+          const file = index < files ? { files: [{ name: `${index}.pdf`, size: 48_000 }] } : {};
+          return { by: authors[index % authors.length] as string, at, text: content.main[1] as string, ...file };
+        }),
+      };
+    }),
+  );
 }
 
 async function createLeaveWorkflow(
@@ -275,6 +305,17 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     emma: "",
   };
   await addToChannel(anna, leads, members.ben);
+  // Without Anna, whose sidebar is in most pictures: Clara lets only herself and the admins post.
+  const announced = content.channels.news;
+  const news = await createChannel(clara, space, announced.name, {
+    topic: announced.topic,
+    description: announced.description,
+    private: true,
+  });
+  await addToChannel(clara, news, members.ben);
+  await addToChannel(clara, news, members.deniz);
+  await call(clara, "PUT", `/api/v1/spaces/${spaceId}/conversations/${news.id}/members/${members.clara}/posting`);
+  await changeChannel(clara, news, { postingRestricted: true });
 
   // Emma is a guest from the customer in one channel.
   await openView(anna, "invitations");
@@ -364,6 +405,11 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   const [question] = await postMessages(ben, support, [content.support[0] as string]);
   await postReplies(clara, support, question as Message, [content.support[1] as string]);
 
+  const [chairs, hours] = await postMessages(clara, news, content.news);
+  await react(deniz, news, chairs as Message, "🪑");
+  await react(ben, news, hours as Message, "👍");
+  await postReplies(deniz, news, hours as Message, [content.newsReply]);
+
   // What Anna keeps for later: one message with a reminder that has come by the time the picture is taken, one with a
   // reminder of tomorrow and one without.
   const save = (message: Message | undefined, remindAt?: Date) =>
@@ -382,6 +428,20 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await postMessages(ben, benDirect, ["👍"]);
   await openDirect(anna, space, [members.ben, members.deniz]);
   await archiveChannel(anna, archived);
+
+  // In places no picture opens: their composers would show them.
+  const begun = [
+    { place: `${benDirect.id}/draft`, text: content.drafts.direct, ageMs: 0.7 * HOURS },
+    { place: `${design.id}/messages/${(colors as Message).id}/draft`, text: content.drafts.thread, ageMs: 3 * HOURS },
+  ];
+  for (const { place, text, ageMs } of begun) {
+    await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${place}`, {
+      text,
+      mentions: [],
+      fileCount: 0,
+      ageMs,
+    });
+  }
 
   for (const [index, body] of content.scheduled.entries()) {
     // The browser lives where it is ten o'clock (time.ts): nine o'clock tomorrow, and again some days later.
@@ -419,6 +479,11 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   );
   await sendThrough(await connect(anna), social, content.assistant.text);
 
+  // Deniz has a status until the end of the day.
+  const status = await openStatusForm(deniz);
+  await statusOffer(status, content.status.deniz).click();
+  await saveStatus(deniz, status, content.status.deniz);
+
   // An emoji of the Space, drawn from Nacho's own picture.
   await openView(anna, "emoji");
   await anna.getByTestId("emoji-add").click();
@@ -430,6 +495,12 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await expect(anna.getByTestId("add-emoji-preview")).toBeVisible();
   await anna.getByTestId("add-emoji-submit").click();
   await expect(anna.locator(`[data-testid="emoji-row"][data-name="${content.emojiName}"]`)).toBeVisible();
+
+  // The export of a workspace, read and waiting for Anna to choose.
+  await openView(anna, "settings");
+  await anna.getByTestId("space-import-link").click();
+  await anna.getByTestId("import-file-input").setInputFiles(workspaceOf(content, persons));
+  await expect(anna.getByTestId("import-preview")).toBeVisible({ timeout: 60_000 });
 
   // A group of Anna's own in the sidebar for the two project channels.
   await anna.reload();
@@ -461,7 +532,7 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     spaceId,
     partner,
     members,
-    channels: { main, website, design, support, social, leads },
+    channels: { main, website, design, support, social, leads, news },
     direct,
     review: review as Message,
     leaveWorkflow,

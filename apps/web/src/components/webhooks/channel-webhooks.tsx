@@ -112,7 +112,7 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
       ) : (
         !rights.create && (
           <p className="text-caption text-muted" data-testid="webhooks-no-create">
-            {texts.noCreate}
+            {rights.reissue ? texts.noCreate : texts.noPost}
           </p>
         )
       )}
@@ -172,7 +172,7 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
                 {state !== "revoked" && (
                   <div className="flex gap-2">
                     {/* A webhook whose bot was removed never posts again: a new address would be of no use. */}
-                    {pause !== "botRemoved" && (
+                    {rights.reissue && pause !== "botRemoved" && (
                       <Button
                         variant="secondary"
                         size="sm"
