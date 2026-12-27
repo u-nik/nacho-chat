@@ -145,13 +145,6 @@ func (s *Scope) Lock(ctx context.Context) error {
 	return nil
 }
 
-// SetSpace takes in the space as a change of it left it, and with it what who acts may do from then on: the settings of
-// a space widen or narrow that.
-func (s *Scope) SetSpace(space dbgen.Space) {
-	s.Space = space
-	s.Member = s.Member.As(s.Member.Role, SettingsOf(space))
-}
-
 // open reports whether the space lets in the way the principal comes: everybody but an application, and an
 // application while the space allows it to the person who connected it.
 func (s *Scope) open() bool {

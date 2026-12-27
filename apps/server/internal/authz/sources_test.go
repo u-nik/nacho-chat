@@ -45,15 +45,6 @@ func TestNothingElseComparesRolesWithAdmin(t *testing.T) {
 				if n.Kind == token.STRING && strings.Trim(n.Value, "`\"") == "admin" {
 					t.Errorf("%s: names the role Admin; internal/authz answers what somebody may do", set.Position(n.Pos()))
 				}
-			case *ast.CompositeLit:
-				// Only As says what a role may: a literal with a role but without it is somebody who may nothing.
-				if of, ok := n.Type.(*ast.SelectorExpr); ok && of.Sel.Name == "Member" && isAuthz(of.X) {
-					for _, element := range n.Elts {
-						if pair, ok := element.(*ast.KeyValueExpr); ok && pair.Key.(*ast.Ident).Name == "Role" {
-							t.Errorf("%s: gives a member a role without what it allows; use Member.As", set.Position(n.Pos()))
-						}
-					}
-				}
 			}
 			return true
 		})
@@ -78,9 +69,4 @@ func TestNothingElseComparesRolesWithAdmin(t *testing.T) {
 	if files < 100 || len(queries) < 10 {
 		t.Fatalf("found %d files and %d queries; the test does not see the server any more", files, len(queries))
 	}
-}
-
-func isAuthz(expr ast.Expr) bool {
-	name, ok := expr.(*ast.Ident)
-	return ok && name.Name == "authz"
 }

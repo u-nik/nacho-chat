@@ -888,7 +888,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	// what the invitation says, not what they had.
 	viewer = viewer.As(authz.Role(invitation.Role), tenant.SettingsOf(space))
 	var guestUntil *time.Time
-	if viewer.Role == authz.RoleGuest {
+	if viewer.Role() == authz.RoleGuest {
 		guestUntil = invitation.GuestUntil
 	}
 	// Somebody who took part in a shared channel from another space as a stand-in here takes part as a member of this
@@ -906,7 +906,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		}
 		err = queries.UpdateMembership(ctx, dbgen.UpdateMembershipParams{
 			SpaceID: spaceID, ID: membership.ID,
-			Role: string(viewer.Role), Status: statusActive, DisplayName: previous.DisplayName, GuestUntil: guestUntil,
+			Role: string(viewer.Role()), Status: statusActive, DisplayName: previous.DisplayName, GuestUntil: guestUntil,
 		})
 		if err != nil {
 			return none, false, fmt.Errorf("restore membership: %w", err)
@@ -922,7 +922,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	} else {
 		// Whoever wrote in an imported workspace under this address finds their messages here: their stand-in becomes
 		// their membership (docs/specification.md 3.34). Any other makes way for it.
-		imported, found, err := convertImported(ctx, queries, spaceID, account, viewer.Role, guestUntil)
+		imported, found, err := convertImported(ctx, queries, spaceID, account, viewer.Role(), guestUntil)
 		if err != nil {
 			return none, false, err
 		}
@@ -937,7 +937,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 			// The oldest stand-in becomes the membership: what they wrote here keeps its author. Any other makes way for it.
 			viewer.ID = standIns[0].MemberID
 			err = queries.ConvertStandIn(ctx, dbgen.ConvertStandInParams{
-				SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role), GuestUntil: guestUntil,
+				SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role()), GuestUntil: guestUntil,
 			})
 			if err != nil {
 				return none, false, fmt.Errorf("turn stand-in into membership: %w", err)
@@ -955,7 +955,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 				return none, false, err
 			}
 			err = queries.CreateMembership(ctx, dbgen.CreateMembershipParams{
-				SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role), GuestUntil: guestUntil,
+				SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role()), GuestUntil: guestUntil,
 			})
 			if err != nil {
 				return none, false, fmt.Errorf("create membership: %w", err)
@@ -970,13 +970,13 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		Actor:      viewer.ID,
 		TargetType: audit.TargetMember,
 		Target:     viewer.ID,
-		Data:       map[string]any{"invitation": invitationID.String(), "role": string(viewer.Role)},
+		Data:       map[string]any{"invitation": invitationID.String(), "role": string(viewer.Role())},
 	})
 	if err != nil {
 		return none, false, err
 	}
 	change.Actor = viewer.ID
-	if viewer.Role == authz.RoleGuest {
+	if viewer.Role() == authz.RoleGuest {
 		err = s.channels.GuestJoined(ctx, change, viewer.ID, guestChannels)
 		// Which channels the invitation put the guest into is on record with each of them, as when somebody adds
 		// a guest by hand: the invitation and its channels are gone once it is removed.

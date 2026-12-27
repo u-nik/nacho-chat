@@ -332,8 +332,8 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 			}
 		}
 		spaceChanged(scope.Outbox, spaceID)
-		scope.SetSpace(space)
-		view = scopeView(scope)
+		// Whoever manages the space has what they may from their role, not from the settings that just changed.
+		view = spaceView(space, scope.Member)
 		return nil
 	})
 	return view, err

@@ -286,7 +286,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 			LinkPreviews:             space.LinkPreviews,
 		},
 		Membership: openapi.SpaceMembership{
-			MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away, Colors: colorsView(member.Colors),
+			MemberId: member.ID, Role: openapi.Role(member.Role()), Away: member.Away, Colors: colorsView(member.Colors),
 			Permissions: permissionsView(member),
 		},
 		Retention: retentionView(space, time.Now()),

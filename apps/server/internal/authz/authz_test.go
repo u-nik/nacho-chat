@@ -123,46 +123,45 @@ func TestApplicationsAreConnectedWhereTheSpaceIsOpen(t *testing.T) {
 	}
 }
 
-// Whoever puts a member together without resolving what the role allows gets one who may nothing beyond what everybody may,
-// an owner included.
+// Whoever puts a member together without a role gets one who may nothing beyond what everybody may.
 func TestAMemberWithoutPermissionsMayNothingBeyondEverybody(t *testing.T) {
 	other := uuid.New()
-	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember, authz.RoleGuest, ""} {
-		who := authz.Member{ID: uuid.New(), Role: role}
-		if got := who.Permissions(); len(got) != 0 {
-			t.Errorf("%q has %v", role, got)
+	who := authz.Member{ID: uuid.New()}
+	if got := who.Permissions(); len(got) != 0 {
+		t.Errorf("a member without a role has %v", got)
+	}
+	for _, permission := range authz.Permissions() {
+		if who.Can(permission) {
+			t.Errorf("a member without a role has %s", permission)
 		}
-		for _, permission := range authz.Permissions() {
-			if who.Can(permission) {
-				t.Errorf("%q has %s", role, permission)
-			}
+	}
+	for _, action := range ownerActions {
+		if who.CanAsOwner(action) {
+			t.Errorf("a member without a role may do what is left to owners (%d)", action)
 		}
-		for _, action := range ownerActions {
-			if who.CanAsOwner(action) {
-				t.Errorf("%q may do what is left to owners (%d)", role, action)
-			}
-		}
-		for what, allowed := range map[string]bool{
-			"connects an application":             who.CanConnectApps(),
-			"invites guests":                      who.CanInvite(true),
-			"sees the numbers of the space":       who.SeesUsage(),
-			"makes an owner a member":             who.CanSetRole(authz.RoleOwner, authz.RoleMember),
-			"makes a member an admin":             who.CanSetRole(authz.RoleMember, authz.RoleAdmin),
-			"manages an owner":                    who.CanManage(authz.RoleOwner),
-			"manages a member":                    who.CanManage(authz.RoleMember),
-			"sees the end of a guest":             who.SeesGuestUntil(other),
-			"renames a channel of somebody else":  who.CanRenameChannel(&other),
-			"posts where only certain people may": who.CanPost(authz.Posting{Restricted: true}),
-			"adds to a channel from outside":      who.CanAddToChannel(false, true, false),
-			"adds a guest":                        who.CanAddToChannel(true, true, true),
-			"describes a channel from outside":    who.CanDescribeChannel(false),
-			"manages a group of their own":        who.CanManageGroup(who.ID),
-			"removes an emoji of somebody else":   who.CanRemoveEmoji(other),
-			"deletes a message of somebody else":  who.CanDeleteMessage(other),
-		} {
-			if allowed {
-				t.Errorf("%q %s", role, what)
-			}
+	}
+	for what, allowed := range map[string]bool{
+		"gets into a deleted space":           who.SeesDeletedSpace(),
+		"sees whom a stand-in stands for":     who.SeesImportedAddress(),
+		"connects an application":             who.CanConnectApps(),
+		"invites guests":                      who.CanInvite(true),
+		"sees the numbers of the space":       who.SeesUsage(),
+		"makes an owner a member":             who.CanSetRole(authz.RoleOwner, authz.RoleMember),
+		"makes a member an admin":             who.CanSetRole(authz.RoleMember, authz.RoleAdmin),
+		"manages an owner":                    who.CanManage(authz.RoleOwner),
+		"manages a member":                    who.CanManage(authz.RoleMember),
+		"sees the end of a guest":             who.SeesGuestUntil(other),
+		"renames a channel of somebody else":  who.CanRenameChannel(&other),
+		"posts where only certain people may": who.CanPost(authz.Posting{Restricted: true}),
+		"adds to a channel from outside":      who.CanAddToChannel(false, true, false),
+		"adds a guest":                        who.CanAddToChannel(true, true, true),
+		"describes a channel from outside":    who.CanDescribeChannel(false),
+		"manages a group of their own":        who.CanManageGroup(who.ID),
+		"removes an emoji of somebody else":   who.CanRemoveEmoji(other),
+		"deletes a message of somebody else":  who.CanDeleteMessage(other),
+	} {
+		if allowed {
+			t.Errorf("a member without a role %s", what)
 		}
 	}
 }
@@ -170,7 +169,7 @@ func TestAMemberWithoutPermissionsMayNothingBeyondEverybody(t *testing.T) {
 // Another role, or other settings of the space, replace what somebody had: nothing is left of it.
 func TestAnotherRoleLeavesNothingOfTheOneBefore(t *testing.T) {
 	who := in(authz.RoleOwner, allowed)
-	if got := who.As(authz.RoleMember, authz.Settings{MembersMayInvite: true}); got.ID != who.ID || got.Role != authz.RoleMember ||
+	if got := who.As(authz.RoleMember, authz.Settings{MembersMayInvite: true}); got.ID != who.ID || got.Role() != authz.RoleMember ||
 		!slices.Equal(got.Permissions(), []authz.Permission{authz.InviteMembers}) || got.CanConnectApps() {
 		t.Errorf("an owner as a member has %v", got.Permissions())
 	}

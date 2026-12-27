@@ -29,7 +29,6 @@ type Member struct {
 	ID        uuid.UUID
 	SpaceID   uuid.UUID
 	AccountID uuid.UUID
-	Role      Role
 	// Away says that the member has set themselves away by hand (docs/specification.md 3.13). No right
 	// depends on it; it is here because it is part of how members see their own membership.
 	Away bool
@@ -39,8 +38,9 @@ type Member struct {
 	// Colors are the member's colors of their own in the space as stored, nil without (3.16). Like Away, no
 	// right depends on them.
 	Colors *string
-	// may is what the role allows and connectsApps whether the space lets the member connect an application. Only As
-	// sets them: a member put together without it may nothing beyond what everybody may.
+	// role is the one the member has, may what it allows and connectsApps whether the space lets the member connect an
+	// application. Only As sets them, together: a member put together without it may nothing beyond what everybody may.
+	role         Role
 	may          set
 	connectsApps bool
 }
@@ -48,12 +48,17 @@ type Member struct {
 // As returns m with the role role and with what it allows in a space with these settings. It is the only way to a
 // member with permissions, for whoever puts one together and for whoever changes the role of one or the settings.
 func (m Member) As(role Role, settings Settings) Member {
-	m.Role, m.may = role, resolve(role, settings)
+	m.role, m.may = role, resolve(role, settings)
 	m.connectsApps = !m.Bot && role.Valid() && role != RoleGuest && settings.MembersMayConnectApps
 	if m.Bot {
 		m.may &^= notForBots
 	}
 	return m
+}
+
+// Role returns the role As gave m. Whoever wants to know what m may do asks that instead.
+func (m Member) Role() Role {
+	return m.role
 }
 
 // Permissions returns what m may do beyond what everybody in the space may, in the order of Permissions.
@@ -101,7 +106,7 @@ func (m Member) CanAsOwner(action OwnerAction) bool {
 
 // owns reports whether m is an owner whose role was resolved (As).
 func (m Member) owns() bool {
-	return m.Role == RoleOwner && m.may == everything
+	return m.role == RoleOwner && m.may == everything
 }
 
 // CanConnectApps answers whether m may let an application act in the space as themselves (docs/specification.md 3.30).
@@ -116,14 +121,14 @@ func (m Member) CanConnectApps() bool {
 // space. A guest sees only the conversations they belong to and whoever belongs to one of them as well, and
 // uses none of the rest (docs/specification.md 3.3). Which channels m sees is BrowsesChannels.
 func (m Member) SeesWholeSpace() bool {
-	return m.Role != RoleGuest
+	return m.role != RoleGuest
 }
 
 // CanJoinChannels answers whether m may put themselves into a public channel: everybody except a guest, whom
 // only whoever manages guests puts into one. A channel a guest or a bot is not in does not exist for them
 // (BrowsesChannels); this answers for the one they are in already.
 func (m Member) CanJoinChannels() bool {
-	return m.Role != RoleGuest
+	return m.role != RoleGuest
 }
 
 // JoinsGroups answers whether somebody with the role role can belong to a user group: everybody except
@@ -156,7 +161,7 @@ func (m Member) SeesUsage() bool {
 // SeesDeletedSpace answers whether m still gets into a space that is deleted and can be restored. The list
 // of spaces of an account applies the same rule in SQL (ListSpacesOfAccount).
 func (m Member) SeesDeletedSpace() bool {
-	return m.Role == RoleOwner
+	return m.owns()
 }
 
 // CanSetRole answers whether m may change a member with the role current to the role next. Only owners
@@ -213,11 +218,17 @@ func (m Member) SeesEmail(target uuid.UUID) bool {
 	switch {
 	case m.Bot:
 		return false
-	case m.Role == RoleGuest:
+	case m.role == RoleGuest:
 		return m.ID == target
 	default:
 		return true
 	}
+}
+
+// SeesImportedAddress answers whether m may see the address behind a stand-in of an imported workspace: only owners, who see
+// by it whom they could still invite (docs/specification.md 3.34).
+func (m Member) SeesImportedAddress() bool {
+	return m.owns()
 }
 
 // SeesGuestUntil answers whether m may see when the membership of the guest target ends: whoever manages the
@@ -229,7 +240,7 @@ func (m Member) SeesGuestUntil(target uuid.UUID) bool {
 // CanRenameChannel answers whether m may rename a channel or make it private: whoever manages the channels,
 // and the member who created the channel. createdBy is nil for a channel nobody created.
 func (m Member) CanRenameChannel(createdBy *uuid.UUID) bool {
-	return m.Can(ManageChannels) || (m.Role == RoleMember && createdBy != nil && *createdBy == m.ID)
+	return m.Can(ManageChannels) || (m.role == RoleMember && createdBy != nil && *createdBy == m.ID)
 }
 
 // CanRestrictChannel answers whether m may decide who posts in a channel: that only certain people may, whether that goes
@@ -265,14 +276,14 @@ func (m Member) CanReply(in Posting) bool {
 // (docs/specification.md 3.22). Neither does a guest, whom only whoever manages the guests puts into a
 // channel (3.3).
 func (m Member) BrowsesChannels() bool {
-	return !m.Bot && m.Role != RoleGuest
+	return !m.Bot && m.role != RoleGuest
 }
 
 // CanAddToChannel answers whether m may add somebody else to a channel: its members, and for a public
 // channel also whoever manages the channels. A guest adds nobody, and only whoever manages the guests adds a
 // guest, to a channel they are in or a public one: it widens what the guest sees. Joining a public channel oneself needs no right but BrowsesChannels.
 func (m Member) CanAddToChannel(inChannel, public, guest bool) bool {
-	if m.Role == RoleGuest {
+	if m.role == RoleGuest {
 		return false
 	}
 	if guest {
@@ -284,7 +295,7 @@ func (m Member) CanAddToChannel(inChannel, public, guest bool) bool {
 // CanDescribeChannel answers whether m may set the topic and description of a channel: whoever manages the
 // channels, and its members except guests.
 func (m Member) CanDescribeChannel(inChannel bool) bool {
-	return m.Can(ManageChannels) || (inChannel && m.Role != RoleGuest)
+	return m.Can(ManageChannels) || (inChannel && m.role != RoleGuest)
 }
 
 // CanManageGroup answers whether m may change a group, delete it and add or take out its members: whoever
@@ -296,7 +307,7 @@ func (m Member) CanManageGroup(createdBy uuid.UUID) bool {
 // CanRemoveEmoji answers whether m may remove an emoji of the space: whoever manages the emoji, and whoever added it,
 // whether or not they may still add one, as long as they are no guest.
 func (m Member) CanRemoveEmoji(createdBy uuid.UUID) bool {
-	return m.Can(ManageEmoji) || (!m.Bot && m.Role == RoleMember && createdBy == m.ID)
+	return m.Can(ManageEmoji) || (!m.Bot && m.role == RoleMember && createdBy == m.ID)
 }
 
 // CanEditMessage answers whether m may change the text of a message: only its author.

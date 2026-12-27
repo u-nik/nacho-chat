@@ -28,7 +28,7 @@ import (
 )
 
 // Bots are members of a space without an account, and their tokens let a script or a service act as them
-// through the API (docs/specification.md 3.22). Whoever may manage bots (authz.ManageBots) creates, changes
+// through the API (docs/specification.md 3.22). Whoever may manage bots (authz.ManageIntegrations) creates, changes
 // and removes them and their tokens; every other member sees a bot in the member list, marked as one.
 
 // Limits of bots and tokens. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in

@@ -117,9 +117,7 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
 		},
 	})
-	// Whom a stand-in of an imported workspace stands for is for owners: they see whom they could still invite
-	// (docs/specification.md 3.34).
-	if row.Kind == kindImported && viewer.Role == authz.RoleOwner {
+	if row.Kind == kindImported && viewer.SeesImportedAddress() {
 		view.Email, err = queries.GetImportedMemberEmail(ctx, dbgen.GetImportedMemberEmailParams{SpaceID: spaceID, MemberID: memberID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return openapi.Member{}, fmt.Errorf("load address of stand-in: %w", err)

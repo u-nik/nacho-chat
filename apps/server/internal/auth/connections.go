@@ -129,7 +129,7 @@ func connectableSpace(space dbgen.Space, role string) ConnectableSpace {
 	return ConnectableSpace{
 		Space: space,
 		Open:  member.CanConnectApps(),
-		Guest: member.Role == authz.RoleGuest,
+		Guest: member.Role() == authz.RoleGuest,
 	}
 }
 

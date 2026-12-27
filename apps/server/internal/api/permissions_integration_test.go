@@ -99,12 +99,15 @@ func (a *app) checkDeclared(t *testing.T, w world, who *person, member uuid.UUID
 	if after := a.fingerprint(t); after != before {
 		t.Errorf("what %s was refused changed something in the database", who.name)
 	}
-	// From what only reads to what removes, so that what one removes the others still find.
-	slices.SortStableFunc(allowed, func(x, y api.Operation) int { return weight(x.Method) - weight(y.Method) })
+	inOrder(allowed)
 	for _, op := range allowed {
 		got := a.send(t, who.client, w, op, w.space.Id, member, header(op))
 		if got.status == http.StatusUnauthorized || (got.status == http.StatusForbidden && got.errorCode(t) == "forbidden") {
 			t.Errorf("%s needs %v, but refuses %s, who has %v: status %d, body %q", op.ID, op.Permission, who.name, permissions, got.status, got.body)
+		}
+		// Not found is no answer to who asks: what the operation is aimed at has to be there, or the check says nothing.
+		if _, expected := nothingThere[op.ID]; got.status == http.StatusNotFound && !expected {
+			t.Errorf("%s found nothing it could be refused for: body %q", op.ID, got.body)
 		}
 	}
 	return refused, let
@@ -159,7 +162,7 @@ func TestWhatDeclaresNoPermissionIsForEverybody(t *testing.T) {
 		t.Fatalf("lou has %v", got)
 	}
 	operations := api.LoadDescription(t).Operations
-	slices.SortStableFunc(operations, func(x, y api.Operation) int { return weight(x.Method) - weight(y.Method) })
+	inOrder(operations)
 	covered := 0
 	for _, op := range operations {
 		if !strings.Contains(op.Path, "{spaceId}") || !op.Permission.Is(forAll) {

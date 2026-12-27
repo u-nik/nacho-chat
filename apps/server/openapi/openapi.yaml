@@ -129,8 +129,9 @@ info:
     Tenant-scoped paths start with `/api/v1/spaces/{spaceId}`. Whoever is not an active member there gets
     `not_found`, as if the Space did not exist; `forbidden` means that the member lacks the permission.
 
-    Every operation of a Space states in `x-permission` what it needs beyond the membership: one or more values of
-    `Permission`, all of which the member has to have; `owner` for what only owners may, whatever permission
+    Every operation of a Space states in `x-permission` what it needs beyond the membership, whatever is sent with it:
+    one or more values of `Permission`, all of which the member has to have, and its description names what a part of
+    it needs in addition, such as `channels.mention_all` for a webhook that may use `@channel`; `owner` for what only owners may, whatever permission
     somebody has; `none` for what everybody in the Space may, where a permission can still widen what the
     answer carries; or `conditional` where it depends on what the operation is aimed at, such as one's own
     message or somebody else's, and then the description of the operation says so. Without it, the answer is
