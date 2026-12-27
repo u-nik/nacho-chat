@@ -42,15 +42,16 @@ done
 
 The desktop client updates itself from the releases of the repository on GitHub, not from your installation
 (specification 3.16): it asks `github.com` for the latest published release, a minute after its start and every six
-hours, and downloads the package from where GitHub sends it, under `githubusercontent.com`. Nothing about the person or
-your installation goes along. Which version of the app somebody runs does not matter to the installation: the app shows
+hours, and downloads the package from where GitHub sends it, under `githubusercontent.com`. Whoever turns on "Receive
+pre-release versions" in the menu of the app has it ask there for the pre-release on offer as well, and gets a version
+before its release. Nothing about the person or your installation goes along. Which version of the app somebody runs does not matter to the installation: the app shows
 the web client your installation serves.
 
 - An app installed from the `.dmg`, the `-setup.exe` or as an AppImage downloads a new version, checks its signature
   and installs it once the person agrees to a restart. Nothing turns this off.
 - An app installed from the `.msi`, a `.deb` or an `.rpm` installs nothing by itself: it says that a new version exists
   and opens the page of the release. Whoever distributes the app to managed computers takes these packages and decides
-  about the version.
+  about the version. These apps name releases only and have no entry for pre-release versions.
 - Where computers reach neither host, the app finds no update and says so only when asked. It does not read the
   system's proxy settings: behind a proxy it reaches neither.
 - An app of a release from before the updates has no "Check for updates …" in its menu and is replaced by hand, once.

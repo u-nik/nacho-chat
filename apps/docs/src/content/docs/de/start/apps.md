@@ -63,3 +63,16 @@ Die Desktop-App sucht selbst nach einer neuen Version, kurz nach dem Start und e
 Die App fragt GitHub nach neuen Versionen, nicht deine Installation, und schickt nichts über dich mit.
 
 Fehlt „Nach Updates suchen …“ im Menü, stammt deine App aus der Zeit, bevor sie sich selbst aktualisieren konnte. Installiere einmal das aktuelle Paket darüber.
+
+#### Vorabversionen
+
+Mit „Vorabversionen erhalten“ im Menü der App bekommst du neue Versionen vor allen anderen. Sie können Fehler enthalten und helfen, diese vor dem Release zu finden.
+
+1. Wähle „Vorabversionen erhalten“, unter macOS im Menü „Nacho“, unter Windows und Linux in „Datei“.
+2. Bestätige mit „Einschalten“. Die App sucht sofort nach einer neuen Version.
+
+Von da an nimmt die App die neueste Version, die ihr angeboten wird, ob Vorabversion oder Release, und fragt wie immer, bevor sie neu startet. Eine Vorabversion erkennst du an einem Zusatz wie „-rc“ in ihrer Version.
+
+- Zu einer älteren Version führt kein Weg zurück. Schaltest du den Eintrag aus, wird eine Vorabversion verworfen, die noch nicht installiert ist. Läuft deine App schon mit einer, bleibt sie dabei, bis ein Release mit einer höheren Version erscheint.
+- Die App meldet Fehler nicht von selbst. Geht etwas schief, schreib es in die [Issues auf GitHub](https://github.com/u-nik/nacho-chat/issues).
+- Eine App aus einem `.msi`-, `.deb`- oder `.rpm`-Paket bekommt nur Releases und hat den Eintrag nicht.

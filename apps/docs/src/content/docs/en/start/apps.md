@@ -63,3 +63,16 @@ The desktop app looks for a new version by itself, shortly after it starts and a
 The app asks GitHub for new versions, not your installation, and sends nothing about you along.
 
 If the menu has no “Check for Updates…”, your app is from before it could update itself. Install the current package over it once.
+
+#### Pre-release versions
+
+“Receive Pre-release Versions” in the menu of the app gets you new versions before everybody else. They may have errors, and they help to find those before the release.
+
+1. Choose “Receive Pre-release Versions” in the menu “Nacho” on macOS, in “File” on Windows and Linux.
+2. Confirm with “Turn On”. The app looks for a new version right away.
+
+From then on the app takes the newest version it is offered, whether it is a pre-release or a release, and asks before it restarts as usual. You recognize a pre-release by an addition such as “-rc” in its version.
+
+- There is no way back to an older version. If you turn the entry off, a pre-release that is not installed yet is dropped. If your app already runs one, it stays on it until a release with a higher version is out.
+- The app reports no errors by itself. If something goes wrong, tell us in the [issues on GitHub](https://github.com/u-nik/nacho-chat/issues).
+- An app from an `.msi`, a `.deb` or an `.rpm` package gets releases only and does not have the entry.

@@ -330,6 +330,13 @@ tasks:
     cmds:
       - npm run build -- {{.CLI_ARGS}}
 
+  # Rolls a pre-release out to people: the maintainer's, after the rehearsal (apps/desktop/README.md), and never an
+  # unattended agent's (AGENTS.md). It needs gh, signed in with write access to the repository.
+  desktop:prerelease:
+    desc: "Offer a published pre-release to the desktop apps that receive pre-release versions: task desktop:prerelease -- v1.5.0-rc.1"
+    cmds:
+      - node .github/scripts/desktop-prerelease.mjs {{.CLI_ARGS}}
+
   # The desktop client carries the version in release-please's manifest, which raises it with the chart's in its release
   # pull request (.github/release-please-config.json, docs/specification.md 7.5). A release's build takes the tag's.
   desktop:version:
@@ -371,9 +378,9 @@ tasks:
       - node dev/scripts/workflow-pins.mjs .github
 
   workflows:test:
-    desc: Test the scripts of the workflows, for the runs of CI and for the desktop app's latest.json (part of check)
+    desc: Test the scripts of the workflows and of the releases, for the runs of CI, the desktop app's latest.json and its pre-releases (part of check)
     cmds:
-      - node --test .github/scripts/ci-run.test.mjs .github/scripts/latest-json.test.mjs
+      - node --test .github/scripts/ci-run.test.mjs .github/scripts/latest-json.test.mjs .github/scripts/desktop-prerelease.test.mjs
 
   images:check:
     desc: Check that the base images of the server and the chart's own images are named by digest (part of check)
