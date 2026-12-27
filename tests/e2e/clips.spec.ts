@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { devices, type Locator, type Page } from "@playwright/test";
-import { cancelAlert, confirmAlert, createSpace, expectShell, openView, signOut, signUp } from "./support/app.ts";
+import {
+  apiError,
+  cancelAlert,
+  confirmAlert,
+  createSpace,
+  expectShell,
+  openView,
+  signOut,
+  signUp,
+} from "./support/app.ts";
 import {
   archiveChannel,
   call,
@@ -39,6 +48,7 @@ test.use({
   },
 });
 
+const THREAD_URL = /\/messages\/[^/]+\/thread$/;
 const CONTENT_PATH = /^\/api\/v1\/spaces\/[^/]+\/files\/[^/]+\/content$/;
 
 /** The person refuses the page the devices, from its next load on, until `allow` is called. */
@@ -756,6 +766,7 @@ test("where somebody may no longer post, their clip waits there until a new buil
   await joinChannel(bensPage, space, channel);
   await openConversation(page, channel.name);
   await sendMessage(page, "Wer kommt am Montag?");
+  await watchDevices(bensPage);
   await bensPage.clock.install();
   await bensPage.reload();
   await expectShell(bensPage, ben);
@@ -765,19 +776,23 @@ test("where somebody may no longer post, their clip waits there until a new buil
   const channelsClip = clipPanel(conversation);
   const threadsClip = clipPanel(thread(bensPage));
   await recordClip(thread(bensPage), "audio");
-  await recordClip(conversation, "audio");
+  await conversation.getByTestId("composer-record-audio").click();
+  await expect(channelsClip).toHaveAttribute("data-phase", "recording");
+  await expect(channelsClip.getByTestId("clip-elapsed")).toHaveText("0:01");
   let loads = 0;
   bensPage.on("load", () => {
     loads += 1;
   });
 
-  // The channel's composer goes, that of the thread stays.
+  // The channel's composer goes in the middle of the recording, that of the thread stays.
   await changeChannel(page, channel, { postingRestricted: true });
   await expect(conversation.getByTestId("posting-notice")).toBeVisible();
   await expect(channelsClip).toHaveCount(0);
+  expect(await usedDevices(bensPage)).toEqual([]);
   await expect(threadsClip).toHaveAttribute("data-phase", "review");
   await changeChannel(page, channel, { postingRestricted: false });
   await expect(channelsClip).toHaveAttribute("data-phase", "review");
+  await expect(channelsClip.getByTestId("clip-ended")).toHaveAttribute("data-reason", "left");
   await changeChannel(page, channel, { postingRestricted: true });
   await expect(channelsClip).toHaveCount(0);
 
@@ -786,7 +801,9 @@ test("where somebody may no longer post, their clip waits there until a new buil
   const answered = bensPage.waitForResponse("**/api/version");
   await bensPage.clock.fastForward("05:00");
   await answered;
+  const asked = bensPage.waitForResponse(THREAD_URL);
   await bensPage.clock.fastForward("01:00");
+  await asked;
   await expect(threadsClip).toHaveAttribute("data-phase", "review");
   expect(loads).toBe(0);
   await changeChannel(page, channel, { postingRestricted: false });
@@ -801,6 +818,33 @@ test("where somebody may no longer post, their clip waits there until a new buil
   await bensPage.clock.fastForward("01:00");
   await reloaded;
   await expectShell(bensPage, ben);
+});
+
+test("a clip in a thread that is gone does not hold back the reload to a new build", async ({ page, guard }) => {
+  const person = newPerson();
+  await signUp(page, person);
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await page.clock.install();
+  await page.reload();
+  await expectShell(page, person);
+  await openConversation(page, main.name);
+  await openThread(page, await sendMessage(page, "Wer kommt mit?"));
+  await recordClip(thread(page), "audio");
+  await page.getByTestId("thread-close").click();
+  await expect(thread(page)).toHaveCount(0);
+
+  // The server removes the message by the clock, days after it was sent: the test answers in its place.
+  guard.allowStatus(404, THREAD_URL);
+  await page.route(THREAD_URL, (route) => route.fulfill(apiError(404, "not_found")));
+  await page.route("**/api/version", (route) => route.fulfill({ json: { build: "e2e-neuer-build" } }));
+  const answered = page.waitForResponse("**/api/version");
+  const reloaded = page.waitForEvent("load");
+  await page.clock.fastForward("05:00");
+  await answered;
+  await page.clock.fastForward("01:00");
+  await reloaded;
+  await expectShell(page, person);
 });
 
 test("the desktop app plays clips and offers no recording", async ({ page, newSession }) => {

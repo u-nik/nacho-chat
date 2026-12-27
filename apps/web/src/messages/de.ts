@@ -1286,7 +1286,7 @@ export const de = {
       limit: (minutes: number) => `Die Aufnahme ist beendet: Sie dauert höchstens ${minutes} Minuten.`,
       size: () => "Die Aufnahme ist beendet: Sie hat die größte Dateigröße erreicht.",
       hidden: () => "Die Aufnahme ist beendet, weil die Seite nicht mehr zu sehen war.",
-      left: () => "Die Aufnahme ist beendet, weil du die Unterhaltung verlassen hast.",
+      left: () => "Die Aufnahme ist beendet, weil das Eingabefeld nicht mehr zu sehen war.",
       call: () => "Die Aufnahme ist beendet, weil ein Anruf begonnen hat.",
       device: () => "Die Aufnahme ist beendet: Mikrofon oder Kamera sind nicht mehr da.",
     },

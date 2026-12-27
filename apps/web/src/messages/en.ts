@@ -1193,7 +1193,7 @@ export const en: Messages = {
       limit: (minutes) => `The recording has ended: it is at most ${minutes} minutes long.`,
       size: () => "The recording has ended: it has reached the largest size of a file.",
       hidden: () => "The recording has ended because the page was no longer visible.",
-      left: () => "The recording has ended because you left the conversation.",
+      left: () => "The recording has ended because the composer was no longer visible.",
       call: () => "The recording has ended because a call began.",
       device: () => "The recording has ended: the microphone or the camera is gone.",
     },
