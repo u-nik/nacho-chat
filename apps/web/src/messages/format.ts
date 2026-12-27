@@ -18,5 +18,5 @@ export function formatOf(language: string) {
 }
 
 export function choose(value: string, cases: Cases): string {
-  return cases[value] ?? cases.other;
+  return (Object.hasOwn(cases, value) ? cases[value] : undefined) ?? cases.other;
 }

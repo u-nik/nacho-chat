@@ -67,11 +67,14 @@ function read(text: string): MessageFormatElement[] {
     if (!/^[a-z]\w*$/i.test(element.value)) {
       throw new Error(`needs a name for its placeholder {${element.value}}`);
     }
+    if (element.type === TYPE.select && Object.keys(element.options).some((name) => !/^[a-z]\w*$/i.test(name))) {
+      throw new Error(`has a case of {${element.value}} whose name is no word`);
+    }
   });
   return elements;
 }
 
-// The arguments a message takes. `{name}` alone says nothing about a number or cases that stand elsewhere in it.
+// The arguments a message takes. `{name}` alone says nothing about a number that stands elsewhere in it.
 function kindsOf(elements: MessageFormatElement[]): Kinds {
   const kinds: Kinds = new Map();
   eachPlaceholder(elements, (element) => {
@@ -87,6 +90,11 @@ function kindsOf(elements: MessageFormatElement[]): Kinds {
       throw new Error(`uses {${name}} as a number and as a case`);
     }
     kinds.set(name, kind);
+  });
+  eachPlaceholder(elements, ({ type, value }) => {
+    if (type === TYPE.argument && kinds.get(value) instanceof Set) {
+      throw new Error(`shows {${value}} itself, which only selects between cases`);
+    }
   });
   return kinds;
 }

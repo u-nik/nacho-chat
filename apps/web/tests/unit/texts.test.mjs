@@ -55,6 +55,12 @@ test("cases, ordinals and placeholders inside of them", () => {
   assert.equal(said("en", "you", 2), "You, Ada came 2nd");
   assert.equal(said("en", "other", 11), "Ada came 11th");
   assert.equal(said("de", "you", 2), "Du, Ada kam als 2.");
+  // A case the translation leaves out is `other`, also where every object has something of that name.
+  const source = { a: "{k, select, constructor {C} other {O}}" };
+  assert.equal(
+    load(withSource(source, { fr: { a: "{k, select, other {Autre}}" } }), "fr").a({ k: "constructor" }),
+    "Autre",
+  );
 });
 
 test("the types come from the English text", () => {
@@ -93,6 +99,7 @@ test("a translation takes the placeholders of the source, all of them and in the
   assert.equal(problem("{name} {n} {kind, select, other {o}}"), undefined);
   assert.match(problem("{name} {n, number}"), /^fr\.json: a lacks the placeholder \{kind\}$/);
   assert.match(problem("{name} {n} {kind}"), /shows \{kind\} itself, which only selects between cases/);
+  assert.match(problem("{name} {n} {kind, select, bot {{kind}} other {o}}"), /shows \{kind\} itself/);
   assert.match(problem("{name} {n} {nom} {kind}"), /has the placeholder \{nom\}, which the English text does not have/);
   assert.match(problem("{name, number} {n} {kind}"), /uses \{name\} as a number/);
   assert.match(problem("{name} {n} {kind, select, robot {r} other {o}}"), /selects \{kind\} by "robot"/);
@@ -121,6 +128,8 @@ test("what cannot be read is refused, with language and key", () => {
   assert.match(problem("{n, plural, offset:1 one {#} other {#}}"), /which the generator does not know/);
   assert.match(problem("{0}"), /needs a name/);
   assert.match(problem("{n, number} {n, select, other {o}}"), /as a number and as a case/);
+  assert.match(problem("{n} {n, select, a {A} other {o}}"), /shows \{n\} itself/);
+  assert.match(problem("{n, select, __proto__ {A} other {o}}"), /has a case of \{n\} whose name is no word/);
   assert.match(problem(""), /is empty/);
   assert.match(problem(["a"]), /x\.a is neither a text nor a group/);
   assert.match(problem(null), /^en\.json: x\.a is neither a text nor a group/);

@@ -49,7 +49,8 @@ function messages(): Plugin {
     name: "nacho-messages",
     apply: "serve",
     configureServer: writeMessages,
-    handleHotUpdate: ({ file }) => {
+    // Also for a language that is new or gone.
+    hotUpdate: ({ file }) => {
       if (file.endsWith(".json") && `${dirname(file)}/` === MESSAGES) {
         writeMessages();
       }
