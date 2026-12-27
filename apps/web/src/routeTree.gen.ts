@@ -35,6 +35,7 @@ import { Route as AppSSlugAuditLogRouteImport } from './routes/_app/s/$slug/audi
 import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
 import { Route as AppSSlugEmojiRouteImport } from './routes/_app/s/$slug/emoji'
 import { Route as AppSSlugGroupsRouteImport } from './routes/_app/s/$slug/groups'
+import { Route as AppSSlugImportsRouteImport } from './routes/_app/s/$slug/imports'
 import { Route as AppSSlugIntegrationsRouteImport } from './routes/_app/s/$slug/integrations'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
@@ -180,6 +181,11 @@ const AppSSlugGroupsRoute = AppSSlugGroupsRouteImport.update({
   path: '/groups',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugImportsRoute = AppSSlugImportsRouteImport.update({
+  id: '/imports',
+  path: '/imports',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugIntegrationsRoute = AppSSlugIntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
@@ -280,6 +286,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/emoji': typeof AppSSlugEmojiRoute
   '/s/$slug/groups': typeof AppSSlugGroupsRoute
+  '/s/$slug/imports': typeof AppSSlugImportsRoute
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
@@ -320,6 +327,7 @@ export interface FileRoutesByTo {
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/emoji': typeof AppSSlugEmojiRoute
   '/s/$slug/groups': typeof AppSSlugGroupsRoute
+  '/s/$slug/imports': typeof AppSSlugImportsRoute
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
@@ -362,6 +370,7 @@ export interface FileRoutesById {
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/_app/s/$slug/emoji': typeof AppSSlugEmojiRoute
   '/_app/s/$slug/groups': typeof AppSSlugGroupsRoute
+  '/_app/s/$slug/imports': typeof AppSSlugImportsRoute
   '/_app/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
@@ -405,6 +414,7 @@ export interface FileRouteTypes {
     | '/s/$slug/channels'
     | '/s/$slug/emoji'
     | '/s/$slug/groups'
+    | '/s/$slug/imports'
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
@@ -445,6 +455,7 @@ export interface FileRouteTypes {
     | '/s/$slug/channels'
     | '/s/$slug/emoji'
     | '/s/$slug/groups'
+    | '/s/$slug/imports'
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
@@ -486,6 +497,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/channels'
     | '/_app/s/$slug/emoji'
     | '/_app/s/$slug/groups'
+    | '/_app/s/$slug/imports'
     | '/_app/s/$slug/integrations'
     | '/_app/s/$slug/invitations'
     | '/_app/s/$slug/members'
@@ -705,6 +717,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugGroupsRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/imports': {
+      id: '/_app/s/$slug/imports'
+      path: '/imports'
+      fullPath: '/s/$slug/imports'
+      preLoaderRoute: typeof AppSSlugImportsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/integrations': {
       id: '/_app/s/$slug/integrations'
       path: '/integrations'
@@ -829,6 +848,7 @@ interface AppSSlugRouteRouteChildren {
   AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
   AppSSlugEmojiRoute: typeof AppSSlugEmojiRoute
   AppSSlugGroupsRoute: typeof AppSSlugGroupsRoute
+  AppSSlugImportsRoute: typeof AppSSlugImportsRoute
   AppSSlugIntegrationsRoute: typeof AppSSlugIntegrationsRoute
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
@@ -850,6 +870,7 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugChannelsRoute: AppSSlugChannelsRoute,
   AppSSlugEmojiRoute: AppSSlugEmojiRoute,
   AppSSlugGroupsRoute: AppSSlugGroupsRoute,
+  AppSSlugImportsRoute: AppSSlugImportsRoute,
   AppSSlugIntegrationsRoute: AppSSlugIntegrationsRoute,
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
   AppSSlugMembersRoute: AppSSlugMembersRoute,

@@ -19,6 +19,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clienterrors"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imports"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
@@ -229,6 +230,7 @@ type Server struct {
 	chat          *chat.Service
 	commands      *commands.Service
 	workflows     *workflows.Service
+	imports       *imports.Service
 	// clientErrors takes the reports of the web client; nil where the installation wants none, and then the operation
 	// answers not_found.
 	clientErrors *clienterrors.Log
@@ -241,10 +243,10 @@ var _ openapi.StrictServerInterface = (*Server)(nil)
 // falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
 // leaves them free; trustedProxies is how many proxies the installation names in front of api (sign_in_brake.go); caller calls the systems of custom commands, nil where the installation runs none; clientErrors
 // takes the errors of the web client, nil where the installation wants no reports.
-func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, trustedProxies int, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service, clientErrors *clienterrors.Log) *Connected {
+func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, trustedProxies int, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service, importService *imports.Service, clientErrors *clienterrors.Log) *Connected {
 	server := &Server{
 		sessions: sessions, builtIn: builtIn, authorization: authorization, box: box, accounts: accountService, spaces: spaceService, chat: chatService,
-		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService,
+		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService, imports: importService,
 		clientErrors: clientErrors,
 	}
 	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits, trustedProxies: trustedProxies, brakedSignIn: builtIn.CountBraked}

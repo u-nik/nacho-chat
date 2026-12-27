@@ -112,3 +112,9 @@ test("a step branch: its branches, the name of a branch and the comparisons of a
   assert.equal(steps.maxItems, LIMITS.stepsPerWorkflow);
   assert.equal(otherwise.maxItems, LIMITS.stepsPerWorkflow);
 });
+
+test("an import takes an archive of at most the size in the contract, and as many channels as a Space has", () => {
+  assert.equal(schemas.SpaceImportCreate.properties.size.maximum, LIMITS.importSize);
+  assert.equal(schemas.SpaceImportSelection.properties.channels.maxItems, LIMITS.channelsPerSpace);
+  assert.equal(schemas.ImportChannelChoice.properties.name.maxLength, LIMITS.channelNameLength);
+});

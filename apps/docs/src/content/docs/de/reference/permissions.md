@@ -20,6 +20,7 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | Personen deaktivieren oder entfernen | ja | ja, außer Owner | nein | nein |
 | Owner ernennen und zurückstufen | ja | nein | nein | nein |
 | Das Audit-Protokoll lesen | ja | nein | nein | nein |
+| [Einen Workspace aus Slack importieren](../space/import.md) | ja | nein | nein | nein |
 | Den Space exportieren | ja | nein | nein | nein |
 | Den Space löschen und wiederherstellen | ja | nein | nein | nein |
 | Den Space verlassen | ja, außer als letzter Owner | ja | ja | ja |

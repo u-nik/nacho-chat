@@ -15,6 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imports"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
@@ -49,7 +50,7 @@ func TestPublicOperationsMatchTheDescription(t *testing.T) {
 
 // countedExactly are operations that answer rate_limited from an exact count where they store, not from a
 // bucket of the middleware (docs/specification.md 5.7).
-var countedExactly = map[string]bool{"CreateFile": true}
+var countedExactly = map[string]bool{"CreateFile": true, "CreateSpaceImport": true}
 
 // An operation is braked exactly when the description lists rate_limited for it: the client needs the
 // text, and a brake the description does not name would surprise it.
@@ -233,6 +234,9 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
 		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
+		"importSize":                     imports.MaxArchiveSize,
+		"importsPerSpaceAndDay":          imports.MaxPerSpaceAndDay,
+		"importArchiveDays":              imports.ArchiveDays,
 		"scheduledMessagesPerMember":     chat.MaxScheduledMessagesPerMember,
 		"savedMessagesPerMember":         chat.MaxSavedMessagesPerMember,
 		"scheduleMinSeconds":             chat.ScheduleMinSeconds,

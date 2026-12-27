@@ -12,6 +12,7 @@ import type { Waiting } from "@/lib/conversations";
 import type { CommandPause } from "@/lib/custom-commands";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
+import type { ArchiveProblem, ImportNameProblem, LeftOut } from "@/lib/imports";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
@@ -29,11 +30,15 @@ import type {
   Role,
   ScheduledFailure,
   SearchLanguage,
+  SpaceImportFailure,
+  SpaceImportStatus,
   ThemeColors,
   WorkflowTriggerVariableType,
 } from "@/types";
 
 const plural = new Intl.PluralRules("de");
+// Zahlen, die groß werden können, mit Tausenderpunkt.
+const number = new Intl.NumberFormat("de");
 const days = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tage`);
 // Nach „nach“ steht der Dativ.
 const afterDays = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tagen`);
@@ -49,6 +54,9 @@ const chosen = (memberCount: number, groupCount: number) =>
   [memberCount > 0 ? members(memberCount) : null, groupCount > 0 ? groups(groupCount) : null]
     .filter((part) => part !== null)
     .join(" und ");
+// Nachrichten in Mengen, wie ein Import sie bringt.
+const manyMessages = (count: number) =>
+  plural.select(count) === "one" ? `${number.format(count)} Nachricht` : `${number.format(count)} Nachrichten`;
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
@@ -435,6 +443,8 @@ export const de = {
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
+    import_moved_on: "Dieser Import ist inzwischen weiter. Die Seite zeigt, wo er steht.",
+    import_running: "In diesem Space läuft schon ein Import. Erst wenn er zu Ende ist, beginnt ein weiterer.",
     insufficient_scope: "Dem Token fehlt dafür die Berechtigung.",
     integrations_off: "Diese Installation ruft gerade keine Systeme von euch auf.",
     internal: "Auf dem Server ist ein Fehler aufgetreten.",
@@ -512,6 +522,7 @@ export const de = {
     auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
     sharedChannels: "Die geteilten Channels eines Space verwalten nur Owner und Admins.",
     emoji: "Gäste verwenden die Emoji eines Space, verwalten sie aber nicht.",
+    imports: "Einen Workspace aus Slack importieren nur Owner.",
   },
   loading: "Wird geladen …",
   discard: {
@@ -1816,6 +1827,8 @@ export const de = {
       of: (space: string) => `Mitglied des Space ${space}`,
       unnamed: "Anderer Space",
     },
+    // An einer Person aus einem importierten Workspace, die kein Mitglied des Space ist.
+    imported: "Importiert",
     deletedAccount: "Gelöschter Nutzer",
     status: {
       active: "Aktiv",
@@ -2257,6 +2270,11 @@ export const de = {
       text: "Wer Mitglieder, Rollen, Einladungen, Channels und Einstellungen geändert hat und wann. Das Protokoll zu lesen, steht nicht darin.",
       open: "Audit-Protokoll öffnen",
     },
+    import: {
+      title: "Import aus Slack",
+      text: "Holt den Verlauf der öffentlichen Channels eines Workspace aus Slack in diesen Space, mit Personen, Zeiten und Threads. Danach findet ihn die Suche.",
+      open: "Import öffnen",
+    },
     export: {
       title: "Export",
       text: "Eine JSON-Datei mit Einstellungen, Mitgliedern und Audit-Protokoll, mit den öffentlichen Channels und den Konversationen, denen du angehörst, samt Nachrichten. Dateien stehen darin als Verweise. Jeder Export steht im Audit-Protokoll.",
@@ -2308,6 +2326,7 @@ export const de = {
         workflows: "Workflows",
         emoji: "Emoji",
         applications: "Verbundene Anwendungen",
+        imports: "Importe",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -2320,6 +2339,7 @@ export const de = {
         workflows: "Alles zu Workflows",
         emoji: "Alles zu Emoji",
         applications: "Alles zu verbundenen Anwendungen",
+        imports: "Alles zu Importen",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -2378,6 +2398,10 @@ export const de = {
         "emoji.removed": "Emoji entfernt",
         "connection.created": "Anwendung verbunden",
         "connection.ended": "Verbindung einer Anwendung beendet",
+        "import.started": "Import begonnen",
+        "import.finished": "Import beendet",
+        "import.cancelled": "Import abgebrochen",
+        "import.failed": "Import fehlgeschlagen",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -2598,6 +2622,15 @@ export const de = {
         const why = connectionEnd(reason);
         return why === null ? ended : `${ended}: ${why}`;
       },
+      "import.started": ({ actor, channels: count }) =>
+        `${actor} hat den Import von ${channels(count)} aus Slack begonnen`,
+      "import.finished": ({ channels: count, messages }) =>
+        `Der Import aus Slack ist fertig: ${channels(count)} mit ${manyMessages(messages)}`,
+      "import.cancelled": ({ actor }) => `${actor} hat den Import aus Slack abgebrochen`,
+      "import.failed": ({ reason }): string =>
+        reason === "expired"
+          ? "Der Import aus Slack ist fehlgeschlagen: Er war nicht rechtzeitig fertig"
+          : "Der Import aus Slack ist fehlgeschlagen",
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
@@ -4004,6 +4037,187 @@ export const de = {
       validUntil: (date: string) => `Gültig bis ${date}`,
       revoke: "Zurückziehen",
     },
+  },
+  imports: {
+    title: "Import aus Slack",
+    description: "Den Verlauf eurer öffentlichen Channels aus Slack in diesen Space holen.",
+    start: {
+      title: "Import beginnen",
+      text: "Nacho liest den Export, den Slack selbst erstellt; eine Verbindung zu Slack gibt es nicht. Bevor etwas in diesem Space entsteht, siehst du, was im Export steht, und wählst aus.",
+      steps: "So kommst du an den Export",
+      slack:
+        "Klicke in Slack in der Seitenleiste auf „Administrator:in“, dann auf „Workspace-Einstellungen“, „Sicherheit“ und „Daten importieren und exportieren“. Das kann nur, wer den Workspace verwaltet.",
+      range:
+        "Wähle auf dem Tab „Export“ den Datumsbereich und klicke auf „Export starten“. Slack schreibt dir eine E-Mail, sobald der Export fertig ist.",
+      download:
+        "Lade die ZIP-Datei über den Link in dieser E-Mail herunter und wähle sie hier aus, so wie sie ist: Du musst sie nicht entpacken.",
+      scope:
+        "Importiert werden öffentliche Channels mit Nachrichten, Threads, Reaktionen und angehefteten Nachrichten. Private Channels und Direktnachrichten bleiben in Slack, und von Dateien bleibt nur der Name. Niemand wird benachrichtigt.",
+      file: "Export",
+      choose: "ZIP-Datei auswählen",
+      hint: (size: string, perDay: number, keptDays: number) =>
+        `Höchstens ${size}. Nacho löscht die Datei, sobald der Import zu Ende ist, spätestens nach ${afterDays(keptDays)}. Ein Space beginnt höchstens ${perDay} Importe am Tag.`,
+      problem: (problem: ArchiveProblem, size: string) =>
+        ({
+          not_zip: "Das ist keine ZIP-Datei.",
+          empty: "Diese Datei ist leer.",
+          too_large: `Diese Datei ist größer als ${size}.`,
+        })[problem],
+    },
+    upload: {
+      title: "Der Export wird hochgeladen",
+      text: "Lass diesen Tab offen, bis die Datei angekommen ist. Du kannst inzwischen woanders in Nacho weitermachen.",
+      progress: (percent: number) => `${percent} % hochgeladen`,
+      confirming: "Die Datei ist angekommen und wird übergeben …",
+      failed: (reason: string) => `Der Upload ist abgebrochen: ${reason}`,
+      retry: "Noch einmal hochladen",
+      elsewhere: {
+        title: "Dieser Import wartet auf seine Datei",
+        text: (name: string) =>
+          `${name} hat ihn begonnen. Die Datei wird in einem anderen Tab hochgeladen, oder der Upload ist abgebrochen. Brich den Import dann ab und beginne neu.`,
+      },
+    },
+    working: {
+      checking: {
+        title: "Nacho sieht sich den Export an",
+        text: "In diesem Space ändert sich dabei nichts. Du kannst die Seite verlassen; danach wählst du hier die Channels aus.",
+      },
+      importing: {
+        title: "Der Import läuft",
+        text: "Die Channels erscheinen zusammen, sobald alle fertig sind; bis dahin sieht sie niemand. Du kannst die Seite verlassen und bekommst eine E-Mail, wenn der Import zu Ende ist.",
+      },
+      cancelling: {
+        title: "Der Import wird zurückgenommen",
+        text: "Nacho entfernt, was schon geschrieben war. Danach ist der Space wie zuvor.",
+      },
+      progress: (percent: number) => `${percent} %`,
+    },
+    preview: {
+      title: "Das steht im Export",
+      text: "Noch ist nichts importiert. Wähle die Channels aus und ändere Namen, wenn du möchtest.",
+      channels: {
+        title: "Channels",
+        text: "Jeder ausgewählte Channel entsteht neu und öffentlich, zuerst nur mit dir als Mitglied. Gibt es seinen Namen hier schon, bekommt er die Endung „-slack“.",
+        filter: "Channels filtern",
+        all: "Alle auswählen",
+        none: "Keinen auswählen",
+        chosen: (count: number, total: number) => `${number.format(count)} von ${number.format(total)} ausgewählt`,
+        choose: (name: string) => `#${name} importieren`,
+        name: (name: string) => `Name von #${name} in diesem Space`,
+        messages: manyMessages,
+        empty: "ohne Nachrichten",
+        archived: "archiviert",
+        noMatch: "Kein Channel passt zum Filter.",
+        problems: (count: number) =>
+          plural.select(count) === "one"
+            ? `Der Name von ${count} Channel geht so nicht.`
+            : `Die Namen von ${count} Channels gehen so nicht.`,
+        showAll: "Alle Channels zeigen",
+        problem: {
+          required: "Bitte gib einen Namen an.",
+          too_long: "Dieser Name ist zu lang.",
+          invalid: "Erlaubt sind Kleinbuchstaben, Ziffern und Bindestriche.",
+          taken: "Einen Channel mit diesem Namen gibt es schon.",
+        } satisfies Record<ImportNameProblem, string>,
+      },
+      people: {
+        title: "Personen",
+        text: "Wer die Adresse eines aktiven Mitglieds hat, ist dieses Mitglied. Alle anderen stehen mit ihrem Namen und dem Zusatz „Importiert“ an ihren Nachrichten, ohne Konto und ohne Rechte. Tritt später jemand mit dieser bestätigten Adresse bei, gehören die Nachrichten dieser Person.",
+        messages: manyMessages,
+        noEmail: "ohne Adresse",
+        bot: "Bot oder App",
+        is: (name: string) => `ist ${name}`,
+        empty: "Im Export hat niemand etwas geschrieben.",
+      },
+      start: (count: number) =>
+        plural.select(count) === "one"
+          ? `${number.format(count)} Channel importieren`
+          : `${number.format(count)} Channels importieren`,
+      starting: "Der Import beginnt …",
+      none: "Wähle mindestens einen Channel aus.",
+      tooMany: (max: number) => `Ein Space hat höchstens ${number.format(max)} Channels. Wähle weniger aus.`,
+      limitReached: (max: number) =>
+        `So viele Channels passen nicht mehr in diesen Space: Er hat höchstens ${number.format(max)}. Wähle weniger aus.`,
+      leave: {
+        title: "Seite verlassen?",
+        text: "Deine Auswahl geht dabei verloren. Der Import wartet hier auf dich.",
+        confirm: "Verlassen",
+        cancel: "Bleiben",
+      },
+    },
+    contents: {
+      channels: "Channels",
+      messages: "Nachrichten",
+      members: "Mitglieder",
+      standIns: "Importierte Personen",
+      leftOut: "Was nicht mitkommt",
+      kinds: {
+        files: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} Datei; ihre Nachricht nennt sie mit Name und Größe`
+            : `${number.format(count)} Dateien; ihre Nachrichten nennen sie mit Name und Größe`,
+        workspaceEmoji: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} Reaktion mit einem eigenen Emoji des Workspace`
+            : `${number.format(count)} Reaktionen mit eigenen Emoji des Workspace`,
+        privateConversations: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} privater Channel oder Direktnachricht`
+            : `${number.format(count)} private Channels und Direktnachrichten`,
+        leftOut: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} Meldung von Slack selbst, etwa über einen Beitritt`
+            : `${number.format(count)} Meldungen von Slack selbst, etwa über Beitritte`,
+        unreadable: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} Eintrag, den Nacho nicht lesen konnte`
+            : `${number.format(count)} Einträge, die Nacho nicht lesen konnte`,
+      } satisfies Record<LeftOut, (count: number) => string>,
+    },
+    cancel: {
+      button: "Import abbrechen",
+      failed: "Der Import wurde nicht abgebrochen",
+      confirm: "Import abbrechen",
+      keep: "Weiter importieren",
+      title: "Import abbrechen?",
+      waiting: "Die hochgeladene Datei wird gelöscht. In diesem Space hat sich noch nichts geändert.",
+      importing: "Alles, was schon geschrieben ist, wird wieder entfernt, und die hochgeladene Datei wird gelöscht.",
+    },
+    report: {
+      title: "Letzter Import",
+      done: "Der Import ist fertig",
+      doneText: (date: string) =>
+        `Beendet am ${date}. Die Channels sind öffentlich: Wer mitlesen und darin suchen möchte, tritt ihnen bei.`,
+      cancelled: "Der Import wurde abgebrochen",
+      cancelledText: (date: string) => `Abgebrochen am ${date}. In diesem Space ist nichts davon geblieben.`,
+      failed: "Der Import ist fehlgeschlagen",
+      failure: {
+        no_export: "Diese Datei ist kein Export eines Workspace aus Slack.",
+        too_large: "In dieser Datei steckt mehr, als Nacho liest.",
+        infected: "In dieser Datei steckt bekannte Schadsoftware.",
+        expired: "Der Import war nicht rechtzeitig fertig, und die Datei ist gelöscht.",
+        error: "Der Server konnte den Import nicht zu Ende bringen.",
+      } satisfies Record<SpaceImportFailure, string>,
+      nothingLeft: "In diesem Space ist nichts davon geblieben. Du kannst neu beginnen.",
+      channels: "Importierte Channels",
+    },
+    history: {
+      title: "Frühere Importe",
+      startedBy: (name: string, date: string) => `Begonnen von ${name} am ${date}`,
+      summary: (channelCount: number, messageCount: number) =>
+        `${channels(channelCount)}, ${manyMessages(messageCount)}`,
+      status: {
+        uploading: "Wartet auf die Datei",
+        checking: "Wird gelesen",
+        ready: "Wartet auf die Auswahl",
+        importing: "Läuft",
+        cancelling: "Wird zurückgenommen",
+        done: "Fertig",
+        cancelled: "Abgebrochen",
+        failed: "Fehlgeschlagen",
+      } satisfies Record<SpaceImportStatus, string>,
+    },
+    showMore: "Mehr zeigen",
   },
   channelInvitation: {
     title: (space: string) => `${space} teilt einen Channel`,

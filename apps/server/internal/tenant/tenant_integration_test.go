@@ -69,6 +69,8 @@ type world struct {
 	responseInAcme uuid.UUID
 	// workflowInAcme acts as botInAcme and is switched on in the general channel of acme.
 	workflowInAcme uuid.UUID
+	// importInGlobex is an import whose owner is choosing, and carlaInGlobex the stand-in an earlier one made.
+	importInGlobex, carlaInGlobex uuid.UUID
 }
 
 func id(t *testing.T) uuid.UUID {
@@ -300,6 +302,19 @@ func newWorld(t *testing.T) *world {
 	exec(`insert into event_subscriptions (space_id, id, member_id, url, event_types, secret, created_by)
 	      values ($1, $2, $3, 'https://hooks.example.com/events', '{bot.mentioned}', '\x00'::bytea, $4)`, w.acme, subscription, w.botInAcme, w.adaInAcme)
 	exec(`insert into event_deliveries (space_id, id, subscription_id, event_type) values ($1, $2, $3, 'bot.mentioned')`, w.acme, id(t), subscription)
+	// An import of a Slack workspace per space (3.34), with a channel and somebody of the workspace, and a stand-in.
+	imported := func(spaceID, owner uuid.UUID) (importID, standIn uuid.UUID) {
+		importID, standIn = id(t), id(t)
+		exec(`insert into space_imports (space_id, id, status, created_by, language, file_name, file_size, object_key)
+		      values ($1, $2, 'ready', $3, 'en', 'export.zip', 1000, 'imports/' || $1::uuid || '/archive')`, spaceID, importID, owner)
+		exec("insert into import_channels (space_id, import_id, position, source_id, source_name, name) values ($1, $2, 1, 'C1', 'ideas', 'ideas')", spaceID, importID)
+		exec("insert into import_people (space_id, import_id, source_id, name, email) values ($1, $2, 'U1', 'Carla', 'carla@example.com')", spaceID, importID)
+		exec("insert into memberships (space_id, id, role, status, display_name, kind) values ($1, $2, 'member', 'removed', 'Carla', 'imported')", spaceID, standIn)
+		exec("insert into imported_members (space_id, member_id, import_id, source_id, email) values ($1, $2, $3, 'U1', 'carla@example.com')", spaceID, standIn, importID)
+		return importID, standIn
+	}
+	imported(w.acme, w.adaInAcme)
+	w.importInGlobex, w.carlaInGlobex = imported(w.globex, w.eveInGlobex)
 	return w
 }
 
@@ -448,7 +463,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 
 	err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
 		for table, want := range map[string]int{
-			"spaces": 1, "memberships": 4, "invitations": 1, "audit_events": 1,
+			"spaces": 1, "memberships": 5, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 5, "messages": 3,
 			"reactions": 2, "message_actions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"conversation_links": 2,
@@ -460,6 +475,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1, "workflow_capped_starts": 1,
 			"workflow_request_budgets": 1, "event_delivery_budgets": 1,
 			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
+			"space_imports": 1, "import_channels": 1, "import_people": 1, "imported_members": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -522,6 +538,12 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update external_members set forgotten = true, peer_account_id = null where space_id = $1",
 			"delete from external_members where space_id = $1",
 			"update message_copies set message_id = null where space_id = $1",
+			"update space_imports set object_key = null where space_id = $1",
+			"update import_channels set chosen = true where space_id = $1",
+			"delete from import_channels where space_id = $1",
+			"update import_people set email = '' where space_id = $1",
+			"delete from import_people where space_id = $1",
+			"delete from imported_members where space_id = $1",
 			"delete from conversation_members where space_id = $1",
 			"update member_avatars set data = '\\x00'::bytea where space_id = $1",
 			"delete from member_avatars where space_id = $1",
@@ -735,6 +757,28 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 				SpaceID: w.globex, MemberID: w.eveInGlobex, PeerSpaceID: w.acme, PeerMemberID: w.adaInAcme,
 			})
 		},
+		"import": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.CreateSpaceImport(ctx, dbgen.CreateSpaceImportParams{
+				SpaceID: w.globex, ID: id(t), CreatedBy: w.eveInGlobex, Language: "en", FileName: "planted.zip", FileSize: 1,
+			})
+			return err
+		},
+		"channel of an import": func(scope *tenant.Scope) error {
+			return scope.Queries.AddImportChannels(ctx, dbgen.AddImportChannelsParams{
+				SpaceID: w.globex, ImportID: w.importInGlobex, Positions: []int32{2}, SourceIds: []string{"C2"}, SourceNames: []string{"planted"},
+				Topics: []string{""}, Descriptions: []string{""}, Archived: []bool{false}, CreatedAts: []time.Time{time.Now()}, Pins: [][]byte{[]byte("[]")},
+			})
+		},
+		"person of an import": func(scope *tenant.Scope) error {
+			return scope.Queries.CountImportPeopleMessages(ctx, dbgen.CountImportPeopleMessagesParams{
+				SpaceID: w.globex, ImportID: w.importInGlobex, SourceIds: []string{"U2"}, Names: []string{"Planted"}, Bots: []bool{false}, Counts: []int32{1},
+			})
+		},
+		"stand-in of an import": func(scope *tenant.Scope) error {
+			return scope.Queries.CreateImportedMembers(ctx, dbgen.CreateImportedMembersParams{
+				SpaceID: w.globex, ImportID: w.importInGlobex, MemberIds: []uuid.UUID{w.eveInGlobex}, SourceIds: []string{"U2"}, Emails: []string{"eve@example.com"},
+			})
+		},
 		"tombstone of a copy": func(scope *tenant.Scope) error {
 			return scope.Queries.CreateMessageTombstone(ctx, dbgen.CreateMessageTombstoneParams{
 				SpaceID: w.globex, ConversationID: w.globexGeneral, OriginalID: id(t), PeerSpaceID: w.acme,
@@ -746,8 +790,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			t.Errorf("bound to acme, writing a %s into another space: error = %v, want the refusal of the schema", name, err)
 		}
 	}
-	if got := count(t, w.owner, "select count(*) from memberships where space_id = $1", w.globex); got != 4 {
-		t.Errorf("globex has %d memberships after the attempts, want the 4 it had: two people, its bot and bob's stand-in", got)
+	if got := count(t, w.owner, "select count(*) from memberships where space_id = $1", w.globex); got != 5 {
+		t.Errorf("globex has %d memberships after the attempts, want the 5 it had: two people, its bot and the stand-ins of bob and carla", got)
 	}
 	if got := count(t, w.owner, "select count(*) from workflows where space_id = $1 and name = 'Standup' and removed_at is null", w.globex); got != 1 {
 		t.Errorf("globex has %d untouched workflows after the attempts, want the 1 it had", got)
@@ -778,6 +822,36 @@ func TestAuditEntriesCannotBeChanged(t *testing.T) {
 		if !rejectedByPolicy(err) {
 			t.Errorf("%q: error = %v, want it refused", statement, err)
 		}
+	}
+}
+
+// The one way a member goes for good without their space: a stand-in of an import, in its own space.
+func TestOnlyStandInsOfAnImportAreRemoved(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.database.AnyOrder()
+	ctx := context.Background()
+	everybody := []uuid.UUID{w.adaInAcme, w.bobInAcme, w.cyInAcme, w.botInAcme, w.eveInGlobex, w.adaInGlobex, w.carlaInGlobex}
+	for _, attempt := range []struct {
+		space uuid.UUID
+		want  int32
+	}{{w.acme, 0}, {w.globex, 1}, {w.globex, 0}} {
+		err := w.tenants.InSpaceAsSystem(ctx, attempt.space, func(scope *tenant.Scope) error {
+			removed, err := scope.Queries.RemoveStandIns(ctx, everybody)
+			if err == nil && removed != attempt.want {
+				t.Errorf("%d members were removed, want %d", removed, attempt.want)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := count(t, w.owner, "select count(*) from memberships where id = any ($1)", everybody); got != len(everybody)-1 {
+		t.Errorf("%d members are left, want all but the stand-in", got)
+	}
+	if got := count(t, w.owner, "select count(*) from imported_members where member_id = $1", w.carlaInGlobex); got != 0 {
+		t.Error("whom the stand-in stood for is still noted")
 	}
 }
 

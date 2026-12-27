@@ -20,6 +20,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Deactivate or remove people | yes | yes, except owners | no | no |
 | Appoint and demote owners | yes | no | no | no |
 | Read the audit log | yes | no | no | no |
+| [Import a Slack workspace](../space/import.md) | yes | no | no | no |
 | Export the space | yes | no | no | no |
 | Delete and restore the space | yes | no | no | no |
 | Leave the space | yes, except the last owner | yes | yes | yes |

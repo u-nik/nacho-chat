@@ -637,6 +637,13 @@ test("somebody of another space keeps their kind and the name of their space, wh
   assert.equal(ada !== undefined && "externalSpace" in ada, false);
 });
 
+test("somebody of an imported workspace stays marked as such", () => {
+  const imported = { id: "m6", kind: "imported", name: "Finn", avatarUrl: null, status: "removed", guest: false };
+  const named = message({ author: imported });
+  const parsed = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: named })?.message;
+  assert.deepEqual(parsed?.author, imported);
+});
+
 test("a message carries its buttons with who may choose and the outcome; what cannot be read leaves it without", () => {
   const ben = { id: "m2", kind: "person", name: "Ben", avatarUrl: null, status: "active", guest: false };
   const open = {

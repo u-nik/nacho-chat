@@ -47,7 +47,7 @@ function isTime(value: unknown): value is string | null {
 
 const MEMBER_STATUSES: readonly Schemas["MemberStatus"][] = ["active", "deactivated", "removed"];
 
-const MEMBER_KINDS: readonly Schemas["MemberKind"][] = ["person", "bot", "external"];
+const MEMBER_KINDS: readonly Schemas["MemberKind"][] = ["person", "bot", "external", "imported"];
 
 function parseMember(value: unknown): Schemas["MemberRef"] | null {
   if (!isRecord(value) || !isId(value.id) || typeof value.name !== "string") {

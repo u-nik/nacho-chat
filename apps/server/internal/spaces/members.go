@@ -35,6 +35,7 @@ const (
 	kindPerson   = "person"
 	kindBot      = "bot"
 	kindExternal = "external"
+	kindImported = "imported"
 )
 
 // memberRow is what the queries for one member and for a page of them have in common.
@@ -102,13 +103,22 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 	if err != nil {
 		return openapi.Member{}, fmt.Errorf("load member: %w", err)
 	}
-	return memberView(viewer, spaceID, memberRow{
+	view := memberView(viewer, spaceID, memberRow{
 		ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 		GuestUntil:    row.GuestUntil,
 		SpaceAvatar:   row.SpaceAvatar,
 		ExternalSpace: row.ExternalSpace,
-	}), nil
+	})
+	// Whom a stand-in of an imported workspace stands for is for owners: they see whom they could still invite
+	// (docs/specification.md 3.34).
+	if row.Kind == kindImported && viewer.Role == authz.RoleOwner {
+		view.Email, err = queries.GetImportedMemberEmail(ctx, dbgen.GetImportedMemberEmailParams{SpaceID: spaceID, MemberID: memberID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return openapi.Member{}, fmt.Errorf("load address of stand-in: %w", err)
+		}
+	}
+	return view, nil
 }
 
 type memberCursor struct {

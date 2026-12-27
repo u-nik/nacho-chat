@@ -1,0 +1,187 @@
+package slack
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+// resolved shows what a mention would become: a token for U1 and C1, and the name for everybody else.
+func resolved(mention Mention) (token, name string) {
+	switch mention.ID {
+	case "U1":
+		return "<@anna>", "Anna"
+	case "C1":
+		return "<#general>", "general"
+	case "U2":
+		return "", "Ben *Star*"
+	}
+	return "", mention.Name
+}
+
+func rendered(blocks []block) string {
+	return write(blocks).Render(resolved)
+}
+
+func TestTheMarkupOfSlackBecomesMarkdown(t *testing.T) {
+	for _, test := range []struct{ name, slack, want string }{
+		{"plain", "Good morning", "Good morning"},
+		{"lines", "one\ntwo\n\nthree", "one\ntwo\n\nthree"},
+		{"bold", "a *bold* word", "a **bold** word"},
+		{"italic", "an _italic_ word", "an *italic* word"},
+		{"struck", "a ~struck~ word", "a ~~struck~~ word"},
+		{"bold and italic", "*both _of them_*", "**both** ***of them***"},
+		{"marks inside a word", "snake_case_name and 2*3*4", `snake_case_name and 2\*3\*4`},
+		{"one mark alone", "5 * 3 = 15 and ~5 min", "5 * 3 = 15 and ~5 min"},
+		{"marks across lines", "*not\nbold*", `\*not` + "\n" + `bold\*`},
+		{"space in a mark", "* not bold *", `\* not bold \*`},
+		{"code", "run `make *all*` now", "run `make *all*` now"},
+		{"entities", "a &lt; b &amp;&amp; c &gt; d", "a < b && c > d"},
+		{"an entity somebody typed", "&amp;copy; is a sign", `\&copy; is a sign`},
+		{"block of code", "see:\n```func main() {\n\treturn &lt;-c\n}```\ndone", "see:\n```\nfunc main() {\n\treturn <-c\n}\n```\ndone"},
+		{"backticks in code", "```a ` b```", "```\na ` b\n```"},
+		{"quote", "&gt; said\n&gt; twice\nanswer", "> said\n> twice\n\nanswer"},
+		{"quote to the end", "look\n&gt;&gt;&gt; one\ntwo", "look\n> one\n> two"},
+		{"bullets", "todo:\n• one\n• two\ndone", "todo:\n- one\n- two\n\ndone"},
+		{"no list", "- one\n1. two\n+ three", `\- one` + "\n" + `1\. two` + "\n" + `\+ three`},
+		{"link", "see <https://example.com/a|the page>", "see [the page](https://example.com/a)"},
+		{"link with its address", "see <https://example.com/a_b>", "see https://example.com/a_b"},
+		{"link in front of a word", "<https://example.com>x", "[https://example.com](https://example.com)x"},
+		{"link with brackets", "<https://example.com/a_(b)|x [y]>", `[x \[y\]](https://example.com/a_%28b%29)`},
+		{"address", "<mailto:anna@example.com|anna@example.com>", "[anna@example.com](mailto:anna@example.com)"},
+		{"no address of the web", "<javascript:alert(1)|click>", `\<javascript:alert(1)|click>`},
+		{"person", "<@U1> and <@U2>", `<@anna> and @Ben \*Star\*`},
+		{"person with a name", "<@U9|carla>", "@carla"},
+		{"channel", "in <#C1|general> and <#C9|secret>", "in <#general> and #secret"},
+		{"everybody", "<!channel> <!here> <!everyone>", "<@channel> <@here> <@channel>"},
+		{"group", "<!subteam^S1|@devs> and <!subteam^S2>", "@devs and @S2"},
+		{"date", "due <!date^1700000000^{date}|Nov 14>", "due Nov 14"},
+		{"mention in code", "```<@U1> and <@U2>```", "```\n@Anna and @Ben *Star*\n```"},
+		{"emoji", "nice :+1: :thumbsup::skin-tone-4: :party_parrot:", "nice 👍 👍🏽 :party_parrot:"},
+		{"no emoji", "at 12:30:45", "at 12:30:45"},
+		{"emoji in code", "`:+1:`", "`:+1:`"},
+		{"a token of ours", "&lt;@018f0000-0000-7000-8000-000000000000&gt; &lt;:x&gt;", `<\@018f0000-0000-7000-8000-000000000000> <\:x>`},
+		{"a link of ours", "[click](https://example.com)", `[click]\(https://example.com)`},
+		{"HTML", "&lt;b&gt;no&lt;/b&gt;", `\<b>no</b>`},
+		{"backslashes", `C:\temp\*x*`, `C:\temp\\**x**`},
+		{"control characters", "a\x00b\u2028c", "ab\nc"},
+		{"nothing", " \n ", ""},
+		{"brackets of nothing", "<> <|x> <@> <", `<> <|x> <\@> <`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := rendered(mrkdwn(test.slack)); got != test.want {
+				t.Fatalf("%q\n got %q\nwant %q", test.slack, got, test.want)
+			}
+		})
+	}
+}
+
+// textOf returns what the entry of an export says.
+func textOf(t *testing.T, entry string) string {
+	t.Helper()
+	var raw rawMessage
+	if err := json.Unmarshal([]byte(entry), &raw); err != nil {
+		t.Fatal(err)
+	}
+	return rendered(raw.blocks())
+}
+
+func rich(elements string) string {
+	return `{"text": "ignored", "blocks": [{"type": "rich_text", "elements": [` + elements + `]}]}`
+}
+
+func TestWhatTheEditorOfSlackMadeBecomesMarkdown(t *testing.T) {
+	list := func(style string, indent, offset int, items ...string) string {
+		var sections []string
+		for _, item := range items {
+			sections = append(sections, fmt.Sprintf(`{"type": "rich_text_section", "elements": [{"type": "text", "text": %q}]}`, item))
+		}
+		return fmt.Sprintf(`{"type": "rich_text_list", "style": %q, "indent": %d, "offset": %d, "elements": [%s]}`, style, indent, offset, strings.Join(sections, ","))
+	}
+	section := func(elements string) string { return `{"type": "rich_text_section", "elements": [` + elements + `]}` }
+	for _, test := range []struct{ name, entry, want string }{
+		{"styles", rich(section(`{"type": "text", "text": "a "}, {"type": "text", "text": "bold ", "style": {"bold": true}}, {"type": "text", "text": "and"}, {"type": "text", "text": " both", "style": {"bold": true, "italic": true}}`)), "a **bold** and ***both***"},
+		{"a style that ends in a word", rich(section(`{"type": "text", "text": "(!)", "style": {"bold": true}}, {"type": "text", "text": "word"}`)), "(!)word"},
+		{"code", rich(section(`{"type": "text", "text": "x := ` + "`a`" + `", "style": {"code": true}}`)), "`` x := `a` ``"},
+		{"link", rich(section(`{"type": "link", "url": "https://example.com", "text": "here"}, {"type": "text", "text": " "}, {"type": "link", "url": "https://example.com/b"}`)), "[here](https://example.com) https://example.com/b"},
+		{"mentions", rich(section(`{"type": "user", "user_id": "U1"}, {"type": "text", "text": " "}, {"type": "channel", "channel_id": "C1"}, {"type": "text", "text": " "}, {"type": "broadcast", "range": "here"}`)), "<@anna> <#general> <@here>"},
+		{"emoji", rich(section(`{"type": "emoji", "name": "wave", "skin_tone": 2}, {"type": "emoji", "name": "new_one", "unicode": "1f600"}, {"type": "emoji", "name": "party_parrot"}`)), "👋🏻😀:party_parrot:"},
+		{"nested lists", rich(section(`{"type": "text", "text": "plan"}`) + "," + list("ordered", 0, 0, "one", "two") + "," + list("bullet", 1, 0, "a", "b") + "," + list("ordered", 0, 2, "three")), "plan\n1. one\n2. two\n   - a\n   - b\n3. three"},
+		{"list with lines", rich(list("bullet", 0, 0, "one\nmore")), "- one\n  more"},
+		{"quote and code", rich(`{"type": "rich_text_quote", "elements": [{"type": "text", "text": "a\nb"}]}, {"type": "rich_text_preformatted", "elements": [{"type": "text", "text": "  x\n    y\n"}]}`), "> a\n> b\n```\n  x\n    y\n```"},
+		{"names only the plain text knows", `{"text": "<@U9|carla> <!subteam^S1|@devs>", "blocks": [{"type": "rich_text", "elements": [` + section(`{"type": "user", "user_id": "U9"}, {"type": "text", "text": " "}, {"type": "usergroup", "usergroup_id": "S1"}`) + `]}]}`, "@carla @devs"},
+		{"an unknown part", rich(section(`{"type": "date", "timestamp": 1700000000, "fallback": "Nov 14"}`)), "Nov 14"},
+		{"blocks of an application", `{"text": "fallback", "blocks": [{"type": "header", "text": {"type": "plain_text", "text": "Build :tada:"}}, {"type": "section", "text": {"type": "mrkdwn", "text": "*ok* <https://example.com|log>"}, "fields": [{"type": "mrkdwn", "text": "_fast_"}]}, {"type": "divider"}, {"type": "context", "elements": [{"type": "image", "image_url": "https://example.com/i.png", "alt_text": "i"}, {"type": "plain_text", "text": "main"}]}]}`, "**Build 🎉**\n**ok** [log](https://example.com)\n*fast*\nmain"},
+		{"blocks without text", `{"text": "fallback", "blocks": [{"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Go"}}]}]}`, "fallback"},
+		{"blocks that are broken", `{"text": "still here", "blocks": {"type": "rich_text"}}`, "still here"},
+		{"attachment", `{"text": "", "attachments": [{"pretext": "Alert", "title": "Disk full", "title_link": "https://example.com/1", "text": "on *db-1*", "fields": [{"title": "Level", "value": "high"}], "fallback": "no"}]}`, "Alert\n> **[Disk full](https://example.com/1)**\n> on **db-1**\n> **Level**\n> high"},
+		{"attachment with a fallback only", `{"text": "", "attachments": [{"fallback": "Build failed"}]}`, "> Build failed"},
+		{"preview of a link", `{"text": "see <https://example.com>", "attachments": [{"from_url": "https://example.com", "title": "Example"}]}`, "see https://example.com"},
+		{"shared message", `{"text": "look", "attachments": [{"from_url": "https://x.slack.com/archives/C1/p1", "is_share": true, "author_name": "Carla", "text": "hello"}]}`, "look\n> **Carla**\n> hello"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := textOf(t, test.entry); got != test.want {
+				t.Fatalf("got %q\nwant %q", got, test.want)
+			}
+		})
+	}
+}
+
+// What a stranger writes must not take longer the longer a line gets: each of these is a megabyte.
+func TestHostileTextIsReadInTime(t *testing.T) {
+	const size = 1 << 20
+	for _, unit := range []string{"*a ", "*a* ", "_*~a", "<", "<a", "`", "`a", "``` ", "<@U1>", ":a", "&gt;", "\n", "*`<", "[](", "<|>", "• \n"} {
+		text := strings.Repeat(unit, size/len(unit))
+		started := time.Now()
+		_ = rendered(mrkdwn(text))
+		if taken := time.Since(started); taken > 3*time.Second {
+			t.Errorf("%q takes %s", unit, taken)
+		}
+	}
+}
+
+func TestALongTextIsSplit(t *testing.T) {
+	limit := 200
+	code := strings.Repeat("some line of code\n", 40)
+	for name, text := range map[string]string{
+		"lines":           strings.Repeat("a line of text\n", 50),
+		"words":           strings.Repeat("word ", 200),
+		"no space at all": strings.Repeat("x", 700),
+		"characters":      strings.Repeat("ä", 700),
+		"code":            "before\n```\n" + code + "```\nafter",
+		"quote":           "> " + strings.Repeat("quoted ", 100),
+		"mentions":        strings.Repeat("<@018f0000-0000-7000-8000-000000000000>", 30),
+	} {
+		t.Run(name, func(t *testing.T) {
+			parts := Split(strings.TrimSpace(text), limit)
+			if len(parts) < 2 {
+				t.Fatalf("%d parts", len(parts))
+			}
+			for _, part := range parts {
+				if length := utf8.RuneCountInString(part); length > limit || length == 0 {
+					t.Errorf("a part has %d characters", length)
+				}
+				if openFence(part) != "" {
+					t.Errorf("a part ends inside of code: %q", part)
+				}
+				if name == "quote" && !strings.HasPrefix(part, "> ") {
+					t.Errorf("a part is no quote: %q", part)
+				}
+				if name == "mentions" && strings.Count(part, "<@") != strings.Count(part, ">") {
+					t.Errorf("a mention is torn: %q", part)
+				}
+			}
+			kept := strings.NewReplacer("```", "", "\n", "", " ", "", ">", "")
+			if got, want := kept.Replace(strings.Join(parts, "")), kept.Replace(text); got != want {
+				t.Errorf("text is lost: %d of %d bytes", len(got), len(want))
+			}
+		})
+	}
+	if parts := Split("short", limit); !slices.Equal(parts, []string{"short"}) {
+		t.Errorf("a short text becomes %q", parts)
+	}
+}

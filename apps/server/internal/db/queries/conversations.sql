@@ -285,12 +285,13 @@ group by o.space_id
 order by o.space_id;
 
 -- name: CountChannels :one
--- The channels of the Space that are not deleted, including archived ones: for the limit per Space.
+-- The channels of the Space that are not deleted, including archived ones and those an import is writing: for the limit
+-- per Space.
 select count(*)
 from conversations
 where space_id = @space_id
   and kind in ('public', 'private')
-  and deleted_at is null;
+  and (deleted_at is null or importing);
 
 -- name: CountGuestsIn :many
 -- How many guests belong to each of the given conversations; a conversation without any is missing. The

@@ -194,6 +194,11 @@ x-limits:
   # occupy (`SpaceStorage`).
   deletedFileDays: 30
   channelsPerSpace: 1000
+  # The export of a Slack workspace: its size, how many imports a Space starts within 24 hours, and how long the archive
+  # stays at most.
+  importSize: 1073741824
+  importsPerSpaceAndDay: 10
+  importArchiveDays: 7
   scheduledMessagesPerMember: 100
   scheduleMinSeconds: 60
   scheduleMaxDays: 120
@@ -358,6 +363,7 @@ tags:
   - name: workflows
   - name: subscriptions
   - name: shared-channels
+  - name: imports
 paths:
   /api/version:
     get:
@@ -2028,6 +2034,242 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SpaceExport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listSpaceImports
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [imports]
+      summary: Imports of a Space
+      description: |
+        Owners only: the imports of Slack workspaces into the Space, the latest first, with what became of each of them
+        (specification 3.34). At most one of them has not ended (`uploading`, `checking`, `ready`, `importing`,
+        `cancelling`), and that is always the first.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the imports
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImportList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSpaceImport
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [imports]
+      summary: Start an import
+      description: |
+        Owners only. Registers the export of a Slack workspace: the ZIP file as Slack wrote it, at most `importSize`
+        bytes. The response contains the signed address to which the browser uploads it with `PUT`, directly into the
+        object storage; then follows `putSpaceImportCompletion`. The archive does not count toward the quota of the
+        Space. It is deleted as soon as the import has ended, at the latest after `importArchiveDays`.
+
+        A Space has at most one import that has not ended (`import_running`) and starts at most `importsPerSpaceAndDay`
+        within 24 hours (`rate_limited` with `Retry-After`).
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, import_running, rate_limited, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceImportCreate"
+      responses:
+        "201":
+          description: The import and where its archive goes
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImportUpload"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    get:
+      operationId: getSpaceImport
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [imports]
+      summary: An import
+      description: |
+        Owners only. How far the import is, and what it holds. No event tells that it went on: whoever watches it asks
+        again every few seconds.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The import
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/completion:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    put:
+      operationId: putSpaceImportCompletion
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [imports]
+      summary: Confirm the upload of the archive
+      description: |
+        Owners only. The archive is in the object storage, as large as registered (otherwise `upload_incomplete`). The
+        server now scans what it reads of it and counts what is in it (`checking`); nothing in the Space changes. Then
+        the import is `ready` for the owner to choose, or `failed`. Repeating the confirmation changes nothing and
+        answers with the current state.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, upload_incomplete, internal]
+      responses:
+        "200":
+          description: The import in its current state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/channels:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    get:
+      operationId: listImportChannels
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [imports]
+      summary: Channels of an import
+      description: |
+        Owners only. The public channels of the workspace in the order of the export, from `ready` on; once the import
+        has been started, only the ones that were chosen. `name` is what the channel will be called: its name in the
+        workspace, or with the ending `-slack` where the Space has a channel of that name.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the channels
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportChannelList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/people:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    get:
+      operationId: listImportPeople
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [imports]
+      summary: People of an import
+      description: |
+        Owners only. Who wrote something in the public channels of the workspace, whoever wrote most first, and which
+        member each of them is: the active one whose account has the same email address. Everybody else gets a member of
+        the kind `imported`. The list is there from `ready` until the import has ended.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the people
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportPersonList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/selection:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    put:
+      operationId: putSpaceImportSelection
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [imports]
+      summary: Choose the channels and import them
+      description: |
+        Owners only, once the import is `ready` (otherwise `import_moved_on`). Names the channels to import and what
+        each will be called, and starts to write them (`importing`). A name follows the rules of `createChannel`; one the
+        Space already has, or two channels of the selection share, is `invalid_request` with `taken` at
+        `channels.<index>.name`. A name that is taken until the import has finished gets the ending `-slack`. The Space
+        needs room for all of them (`limit_reached`).
+
+        The channels are new, public and appear together at the end, with the owner who started the import as their only
+        member. Nobody is notified, nothing counts as unread, and no workflow, event subscription or link preview
+        begins.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, import_moved_on, limit_reached, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceImportSelection"
+      responses:
+        "200":
+          description: The import, which now writes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/cancellation:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    put:
+      operationId: putSpaceImportCancellation
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [imports]
+      summary: Cancel an import
+      description: |
+        Owners only, as long as the import has not ended (otherwise `import_moved_on`). Everything it has written so far
+        is removed (`cancelling`, then `cancelled`), and so is the archive. Repeating the request changes nothing.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, import_moved_on, internal]
+      responses:
+        "200":
+          description: The import in its current state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImport"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/audit-events:
@@ -7685,6 +7927,13 @@ components:
       schema:
         type: string
         format: uuid
+    ImportId:
+      name: importId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     CustomEmojiId:
       name: emojiId
       in: path
@@ -10269,6 +10518,10 @@ components:
         - emoji.removed
         - connection.created
         - connection.ended
+        - import.started
+        - import.finished
+        - import.cancelled
+        - import.failed
     AuditObjectType:
       type: string
       enum: [space, member, invitation, conversation, message, file, group, token, workflow, emoji, connection]
@@ -10372,6 +10625,11 @@ components:
               entry holds an address, a path, a query or the secret.
             - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
             - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
+            - `import.started`, `import.finished`, `import.cancelled`, `import.failed`: the target is the Space;
+              `import`, the ID of the import (`getSpaceImport`). `import.started`: `channels`, how many;
+              `import.finished`: `channels`, `messages`, `members` and `standIns`, how many of each, and nobody acted;
+              `import.failed`: `reason` (`SpaceImportFailure`). What ends before its channels were chosen leaves no
+              entry.
         related:
           type: array
           description: The members and objects that `data` names by ID, like the target.
@@ -10549,12 +10807,15 @@ components:
       enum: [active, deactivated, removed]
     MemberKind:
       type: string
-      enum: [person, bot, external]
+      enum: [person, bot, external, imported]
       description: |
         `person` is somebody with an account, `bot` a member without one that a script or a service acts as
         through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
         person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
         author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
+        `imported` stands for somebody of an imported Slack workspace who is no member of the Space (specification
+        3.34): the author of what they wrote there. It has no account and always the status `removed`; clients mark it
+        next to the name. Once the person joins with the same email address, this member becomes a `person`.
     Member:
       type: object
       required: [id, kind, role, status, name, displayName, avatarUrl, spaceAvatar, joinedAt]
@@ -10594,7 +10855,8 @@ components:
           nullable: true
           description: |
             The address of the member's account. Every member of the Space sees it, a guest only in their own
-            entry, a bot's token never. Not set for a bot, a removed member or a deleted account.
+            entry, a bot's token never. Not set for a bot, a removed member or a deleted account. With `kind: imported`,
+            the address the imported workspace had for the person: only owners see it, and only in `getMember`.
         guestUntil:
           type: string
           format: date-time
@@ -12774,7 +13036,8 @@ components:
           type: string
           description: |
             What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
-            values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), and for a new password
+            values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), `taken` (something else
+            has this name), and for a new password
             `too_common` (on the list of common passwords) or `too_simple` (follows a simple pattern). Clients
             treat an unknown value like `invalid`.
     MemberRef:
@@ -14693,6 +14956,267 @@ components:
           $ref: "#/components/schemas/File"
         upload:
           $ref: "#/components/schemas/UploadTarget"
+    SpaceImportCreate:
+      type: object
+      required: [name, size]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Name of the ZIP file.
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1073741824
+          description: Exact size of the archive in bytes; the upload address takes nothing else.
+    SpaceImportUpload:
+      type: object
+      required: [import, upload]
+      properties:
+        import:
+          $ref: "#/components/schemas/SpaceImport"
+        upload:
+          $ref: "#/components/schemas/UploadTarget"
+    SpaceImportStatus:
+      type: string
+      enum: [uploading, checking, ready, importing, cancelling, done, cancelled, failed]
+      x-enum-varnames:
+        - SpaceImportUploading
+        - SpaceImportChecking
+        - SpaceImportReady
+        - SpaceImportImporting
+        - SpaceImportCancelling
+        - SpaceImportDone
+        - SpaceImportCancelled
+        - SpaceImportFailed
+      description: |
+        `uploading`: the archive is awaited. `checking`: the server scans it and counts what is in it. `ready`: the owner
+        chooses. `importing`: the channels are written, hidden from everybody. `cancelling`: what was written is being
+        removed. Ended are `done`, `cancelled` and `failed`; after the last two nothing of the import is left.
+    SpaceImportFailure:
+      type: string
+      enum: [no_export, too_large, infected, expired, error]
+      x-enum-varnames: [SpaceImportNoExport, SpaceImportTooLarge, SpaceImportInfected, SpaceImportExpired, SpaceImportError]
+      description: |
+        Why an import failed: the file is no export of a Slack workspace (`no_export`), is larger inside than the server
+        reads (`too_large`), contains known malware (`infected`), was not finished before its archive was deleted
+        (`expired`), or the server could not go on (`error`). Clients treat an unknown value like `error`.
+    SpaceImport:
+      type: object
+      required: [id, status, failure, fileName, fileSize, startedBy, createdAt, finishedAt, progress, contents]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/SpaceImportStatus"
+        failure:
+          allOf:
+            - $ref: "#/components/schemas/SpaceImportFailure"
+          nullable: true
+          description: Only of a failed import; while it is still `cancelling`, why it will be one.
+        fileName:
+          type: string
+        fileSize:
+          type: integer
+          format: int64
+        startedBy:
+          $ref: "#/components/schemas/MemberRef"
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When it ended.
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: How far `checking` or `importing` is, in percent; 0 before and 100 after.
+        contents:
+          $ref: "#/components/schemas/SpaceImportContents"
+    SpaceImportContents:
+      type: object
+      description: |
+        What the import holds: until the owner has chosen, everything in the export, from then on the channels that were
+        chosen. All zero as long as nothing was counted, and for an import that did not get through.
+      required:
+        - channels
+        - messages
+        - members
+        - standIns
+        - files
+        - leftOut
+        - unreadable
+        - workspaceEmoji
+        - privateConversations
+      properties:
+        channels:
+          type: integer
+        messages:
+          type: integer
+          format: int64
+          description: Messages and replies, as the workspace had them; a long one becomes several.
+        members:
+          type: integer
+          description: How many of those who wrote something are members of the Space.
+        standIns:
+          type: integer
+          description: How many of them get, or got, a member of the kind `imported`.
+        files:
+          type: integer
+          format: int64
+          description: Files that are not imported; their messages name them.
+        leftOut:
+          type: integer
+          format: int64
+          description: Messages of Slack itself, such as who joined, and empty ones. They are left out.
+        unreadable:
+          type: integer
+          format: int64
+          description: Entries of the export that the server could not read.
+        workspaceEmoji:
+          type: integer
+          format: int64
+          description: Reactions with an emoji of the workspace, which are left out.
+        privateConversations:
+          type: integer
+          description: Private channels and direct conversations in the export, which are never imported.
+    SpaceImportList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpaceImport"
+        nextCursor:
+          type: string
+          nullable: true
+    ImportChannel:
+      type: object
+      required:
+        - id
+        - sourceName
+        - name
+        - archived
+        - messages
+        - firstAt
+        - lastAt
+        - files
+        - leftOut
+        - unreadable
+        - workspaceEmoji
+        - conversationId
+      properties:
+        id:
+          type: string
+          description: The ID of the channel in Slack.
+        sourceName:
+          type: string
+          description: Its name in the workspace.
+        name:
+          type: string
+          description: Its name in the Space.
+        archived:
+          type: boolean
+          description: The channel is archived in the workspace, and will be here.
+        messages:
+          type: integer
+        firstAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Time of the first message, null without one.
+        lastAt:
+          type: string
+          format: date-time
+          nullable: true
+        files:
+          type: integer
+        leftOut:
+          type: integer
+        unreadable:
+          type: integer
+        workspaceEmoji:
+          type: integer
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The channel in the Space, once the import is `done`.
+    ImportChannelList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportChannel"
+        nextCursor:
+          type: string
+          nullable: true
+    ImportPerson:
+      type: object
+      required: [id, name, email, bot, messages, member]
+      properties:
+        id:
+          type: string
+          description: The ID of the person or the bot in Slack.
+        name:
+          type: string
+        email:
+          type: string
+          nullable: true
+          description: The address the export has for them, null without one.
+        bot:
+          type: boolean
+        messages:
+          type: integer
+          description: How many messages of the export are theirs.
+        member:
+          allOf:
+            - $ref: "#/components/schemas/MemberRef"
+          nullable: true
+          description: The member who has this address; null for whoever gets a member of the kind `imported`.
+    ImportPersonList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportPerson"
+        nextCursor:
+          type: string
+          nullable: true
+    SpaceImportSelection:
+      type: object
+      required: [channels]
+      properties:
+        channels:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/ImportChannelChoice"
+    ImportChannelChoice:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          maxLength: 64
+          description: The channel in Slack (`ImportChannel.id`).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: What it will be called here.
     Command:
       type: object
       required: [name, usage, description, mentions, source]

@@ -25,7 +25,8 @@ export type SpaceView =
   | "settings"
   | "channels"
   | "search"
-  | "audit-log";
+  | "audit-log"
+  | "imports";
 
 /** A space that does not exist yet. */
 export function newSpace(): SpaceSeed {

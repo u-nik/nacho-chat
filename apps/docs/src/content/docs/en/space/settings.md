@@ -58,6 +58,7 @@ The section is missing if the installation has switched off connected applicatio
 ## For owners only
 
 - **Audit log**: [who changed what](./audit-log.md).
+- **Import from Slack**: [bring in the channels of a workspace](./import.md).
 - **Export**: [download the space](./export-and-deletion.md#export-a-space).
 - **Danger zone**: [delete the space](./export-and-deletion.md#delete-a-space).
 

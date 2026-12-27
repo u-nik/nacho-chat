@@ -27,6 +27,7 @@ Das Audit-Protokoll hält Änderungen am Space fest: wer was getan hat und wann.
 | Channels | angelegt, archiviert, gelöscht, geteilt; Personen hinzugefügt und entfernt |
 | Nachrichten und Dateien | Nachrichten anderer gelöscht, Dateien blockiert |
 | Gruppen und Emoji | angelegt, geändert, entfernt |
+| [Importe](./import.md) | begonnen, beendet, abgebrochen, fehlgeschlagen |
 | Integrationen | Bots, Tokens, Webhooks, Commands, Abonnements und Workflows angelegt, geändert und entfernt |
 | [Verbundene Anwendungen](../integrations/ai-assistants.md) | verbunden, mit dem Recht zu lesen oder auch zu schreiben; beendet, mit dem Grund |
 

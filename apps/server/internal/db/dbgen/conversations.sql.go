@@ -110,10 +110,11 @@ select count(*)
 from conversations
 where space_id = $1
   and kind in ('public', 'private')
-  and deleted_at is null
+  and (deleted_at is null or importing)
 `
 
-// The channels of the Space that are not deleted, including archived ones: for the limit per Space.
+// The channels of the Space that are not deleted, including archived ones and those an import is writing: for the limit
+// per Space.
 func (q *Queries) CountChannels(ctx context.Context, spaceID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countChannels, spaceID)
 	var count int64
@@ -212,7 +213,7 @@ func (q *Queries) CountPrivateChannelsLeftBehind(ctx context.Context, arg CountP
 const createConversation = `-- name: CreateConversation :one
 insert into conversations (space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, importing, imported_at
 `
 
 type CreateConversationParams struct {
@@ -260,6 +261,8 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Importing,
+		&i.ImportedAt,
 	)
 	return i, err
 }
@@ -310,7 +313,7 @@ func (q *Queries) DecrementConversationMemberCounts(ctx context.Context, arg Dec
 }
 
 const getChannelByName = `-- name: GetChannelByName :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, importing, imported_at
 from conversations
 where space_id = $1
   and name = $2::text
@@ -344,12 +347,14 @@ func (q *Queries) GetChannelByName(ctx context.Context, arg GetChannelByNamePara
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Importing,
+		&i.ImportedAt,
 	)
 	return i, err
 }
 
 const getConversation = `-- name: GetConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, importing, imported_at
 from conversations
 where space_id = $1
   and id = $2
@@ -382,12 +387,14 @@ func (q *Queries) GetConversation(ctx context.Context, arg GetConversationParams
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Importing,
+		&i.ImportedAt,
 	)
 	return i, err
 }
 
 const getConversationByDMKey = `-- name: GetConversationByDMKey :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, importing, imported_at
 from conversations
 where space_id = $1
   and dm_key = $2
@@ -419,6 +426,8 @@ func (q *Queries) GetConversationByDMKey(ctx context.Context, arg GetConversatio
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Importing,
+		&i.ImportedAt,
 	)
 	return i, err
 }
@@ -451,7 +460,7 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 }
 
 const getMainConversation = `-- name: GetMainConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, importing, imported_at
 from conversations
 where space_id = $1
   and is_main
@@ -479,6 +488,8 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Importing,
+		&i.ImportedAt,
 	)
 	return i, err
 }
@@ -721,7 +732,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 }
 
 const listConversationsOfMember = `-- name: ListConversationsOfMember :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, cm.last_read_seq, cm.joined_at, cm.notification_level
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.importing, c.imported_at, cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = $1
@@ -780,6 +791,8 @@ func (q *Queries) ListConversationsOfMember(ctx context.Context, arg ListConvers
 			&i.Conversation.DeletedAt,
 			&i.Conversation.CreatedAt,
 			&i.Conversation.UpdatedAt,
+			&i.Conversation.Importing,
+			&i.Conversation.ImportedAt,
 			&i.LastReadSeq,
 			&i.JoinedAt,
 			&i.NotificationLevel,
@@ -1092,7 +1105,7 @@ func (q *Queries) ListPrivateChannelsOutside(ctx context.Context, arg ListPrivat
 }
 
 const listPublicChannels = `-- name: ListPublicChannels :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, cm.last_read_seq, cm.joined_at, cm.notification_level
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.importing, c.imported_at, cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
@@ -1164,6 +1177,8 @@ func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannels
 			&i.Conversation.DeletedAt,
 			&i.Conversation.CreatedAt,
 			&i.Conversation.UpdatedAt,
+			&i.Conversation.Importing,
+			&i.Conversation.ImportedAt,
 			&i.LastReadSeq,
 			&i.JoinedAt,
 			&i.NotificationLevel,
@@ -1278,7 +1293,7 @@ func (q *Queries) LockChannelsOfNewcomer(ctx context.Context, arg LockChannelsOf
 }
 
 const lockConversation = `-- name: LockConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, importing, imported_at
 from conversations
 where space_id = $1
   and id = $2
@@ -1312,6 +1327,8 @@ func (q *Queries) LockConversation(ctx context.Context, arg LockConversationPara
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Importing,
+		&i.ImportedAt,
 	)
 	return i, err
 }
@@ -1581,7 +1598,7 @@ set name        = $1,
     updated_at  = now()
 where space_id = $8
   and id = $9
-returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, importing, imported_at
 `
 
 type UpdateConversationParams struct {
@@ -1627,6 +1644,8 @@ func (q *Queries) UpdateConversation(ctx context.Context, arg UpdateConversation
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Importing,
+		&i.ImportedAt,
 	)
 	return i, err
 }

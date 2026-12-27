@@ -219,6 +219,38 @@ func TestTheServerStoresReadsListsAndRemovesObjects(t *testing.T) {
 	}
 }
 
+// Range is for reading an archive in pieces: exactly the bytes it names, as many as one answer takes.
+func TestAnObjectIsReadInPieces(t *testing.T) {
+	t.Parallel()
+	store := testenv.ObjectStore(t, origin)
+	ctx := testContext(t)
+	key := randomKey(t, "imports/")
+	content := make([]byte, storage.MaxRange+10)
+	for i := range content {
+		content[i] = byte(i % 251)
+	}
+	if err := store.Put(ctx, key, "application/zip", content); err != nil {
+		t.Fatal(err)
+	}
+	for _, piece := range []struct{ offset, asked, want int }{
+		{0, 1, 1}, {5, 700, 700}, {0, storage.MaxRange, storage.MaxRange}, {3, storage.MaxRange + 5, storage.MaxRange}, {storage.MaxRange, 100, 10},
+	} {
+		got, err := store.Range(ctx, key, int64(piece.offset), piece.asked)
+		if err != nil || !bytes.Equal(got, content[piece.offset:piece.offset+piece.want]) {
+			t.Errorf("Range(%d, %d) = %d bytes, %v", piece.offset, piece.asked, len(got), err)
+		}
+	}
+	if got, err := store.Range(ctx, key, int64(len(content)), 1); err == nil {
+		t.Errorf("Range behind the end = %d bytes without an error", len(got))
+	}
+	if err := store.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Range(ctx, key, 0, 1); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("Range of nothing: %v, want ErrNotFound", err)
+	}
+}
+
 // Create never replaces an object, and a listing goes on after any key without removing what it has seen.
 func TestCreateKeepsWhatIsThereAndAListingGoesOnAfterAKey(t *testing.T) {
 	t.Parallel()

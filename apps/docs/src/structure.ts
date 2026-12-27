@@ -55,6 +55,7 @@ export const SECTIONS: Section[] = [
       "space/settings",
       "space/emoji",
       "space/audit-log",
+      "space/import",
       "space/export-and-deletion",
     ],
   },

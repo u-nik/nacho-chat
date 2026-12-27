@@ -282,6 +282,8 @@ type Conversation struct {
 	DeletedAt   *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	Importing   bool
+	ImportedAt  *time.Time
 }
 
 type ConversationLink struct {
@@ -443,6 +445,50 @@ type File struct {
 	OriginalID         *uuid.UUID
 	Arrived            *bool
 	ThumbnailSize      *int64
+}
+
+type ImportChannel struct {
+	SpaceID        uuid.UUID
+	ImportID       uuid.UUID
+	Position       int32
+	SourceID       string
+	SourceName     string
+	Name           string
+	Topic          string
+	Description    string
+	Archived       bool
+	CreatedAt      *time.Time
+	Pins           []byte
+	Messages       int32
+	FirstAt        *time.Time
+	LastAt         *time.Time
+	Files          int32
+	LeftOut        int32
+	Unreadable     int32
+	WorkspaceEmoji int32
+	Chosen         bool
+	ConversationID *uuid.UUID
+	Imported       int32
+}
+
+type ImportPerson struct {
+	SpaceID  uuid.UUID
+	ImportID uuid.UUID
+	SourceID string
+	Name     string
+	Email    string
+	Bot      bool
+	Aliases  []string
+	Messages int32
+	MemberID *uuid.UUID
+}
+
+type ImportedMember struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	ImportID uuid.UUID
+	SourceID string
+	Email    *string
 }
 
 type IncomingWebhook struct {
@@ -789,6 +835,29 @@ type SpaceIcon struct {
 	MediaType string
 	Data      []byte
 	CreatedAt time.Time
+}
+
+type SpaceImport struct {
+	SpaceID              uuid.UUID
+	ID                   uuid.UUID
+	Status               string
+	CreatedBy            uuid.UUID
+	Language             string
+	FileName             string
+	FileSize             int64
+	ObjectKey            *string
+	Failure              *string
+	Listed               bool
+	AtChannel            int32
+	AtDay                int32
+	AtMessage            int32
+	Unreadable           int32
+	PrivateConversations int32
+	Members              int32
+	StandIns             int32
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	FinishedAt           *time.Time
 }
 
 type ThreadSubscription struct {

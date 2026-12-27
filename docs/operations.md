@@ -91,7 +91,7 @@ marked "production profile" apply with it, the others where the environment's va
 | At least four nodes, with the production profile | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
 | Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1, production profile); without it they have no effect | kindnet |
-| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters). Whether it sees the addresses of the browsers decides `api.trustedProxies` (The brake per IP address). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10), and so do the exports of a Slack workspace of up to 1 GiB (3.34): over a line that sends less than 10 Mbit/s, the largest of them need more. Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters). Whether it sees the addresses of the browsers decides `api.trustedProxies` (The brake per IP address). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
 | A load balancer that passes UDP and TCP on one address, with `calls.enabled` | The media of calls: UDP 7882 and TCP 7881 from the internet to the media server, on the same port numbers (Calls). Without one, the media goes only through TURN over TLS on 443 (`calls.media.service.type: ClusterIP`) | nothing: only TURN |
 | cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the hostnames, where the environment takes them from it | v1.21.3 |
 | CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
@@ -392,8 +392,8 @@ max_connections >=   (api pods + 1)      × (api.database.poolSize + 1)
   the formula. If the pools are often full, leave room for at least one more pod of each role; otherwise requests can fail during
   a rollout because PostgreSQL accepts no more connections.
 
-The production profile needs 3 × 16 + 3 × 9 + 3 × 38 + 20 = 209, and with autoscaling up to six pods each
-7 × 16 + 7 × 9 + 7 × 38 + 20 = 461; the minimal defaults need 130.
+The production profile needs 3 × 16 + 3 × 9 + 3 × 39 + 20 = 212, and with autoscaling up to six pods each
+7 × 16 + 7 × 9 + 7 × 39 + 20 = 468; the minimal defaults need 132.
 
 - **Bundled PostgreSQL:** the chart does this calculation itself and refuses values that do not fit in
   `postgres.maxConnections` (150; 500 in the production profile). Changing it restarts PostgreSQL, instance by instance.
@@ -1141,7 +1141,8 @@ Volumes: 20 GiB per PostgreSQL instance, 20 GiB per pod of the object storage an
 to 5 GiB of ephemeral storage per pod. The files of a Space occupy at most twice its quota, deleted ones and thumbnails
 included: 10 GiB with the quota of 5 GiB (specification 3.11). Two Spaces that use all of it fill the 20 GiB of the object
 storage, so size it by the number of Spaces you expect to do so. The pictures of link previews, the copies of files in
-shared channels and the files of the web client come on top.
+shared channels and the files of the web client come on top, and while a Space imports from Slack, its export of up to
+1 GiB (specification 3.34).
 
 A Space at the second bound takes no more uploads until files deleted 30 days ago are removed; its owners see that in
 the settings and cannot speed it up. If it needs room before that, give it a higher quota, which holds from the next
@@ -1652,6 +1653,18 @@ a conversation's header"; specification 3.33) needs no change of the values. Its
 reads the table of files once for it, which waits and gives way as that of `00069` does. Until the rollout of `api` has
 finished, a conversation can show no links and the list of files an error, because a pod of the release before knows
 neither (specification, section 9).
+
+The release that brings the import from Slack (its release notes say "import the public channels of a Slack workspace";
+specification 3.34) runs it in a queue of its own, `imports`, which a `worker` of the release before does not work: an
+import started during the rollout waits for the first new `worker`. The hourly job `import_cleanup` runs in
+`maintenance`, where a `worker` of the release before can take it: it fails the job as unknown and logs that ("Unhandled
+job kind"), and the queue tries it again later. Its migration `00092` adds tables and columns and reads no existing row.
+The default pool of `worker` grows from 36 to 37 connections: with an external PostgreSQL whose `max_connections` was set
+to exactly what the formula gives, raise it by one per `worker` pod, the one a rollout adds included (Database
+connections). An installation that sets `worker.database.poolSize` itself adds one to it. Exports of up to 1 GiB go
+through the Ingress to the object storage: a controller that limits the size of a request, or the time it may take, needs
+room for them (Requirements). If you go back to the release before while an import runs, it stands still, with its
+channels hidden, and goes on after the next upgrade, or fails once its export is seven days old.
 
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers

@@ -108,6 +108,13 @@ const (
 	// the entry of an end (nacho_end_connections), in the statement that ends the connection. No entry holds a token.
 	ConnectionCreated = "connection.created"
 	ConnectionEnded   = "connection.ended"
+	// The import of a Slack workspace (docs/specification.md 3.34): its channels were chosen, all of them are there, or
+	// what was written of them is gone again, because an owner cancelled it or the system could not go on. The target is
+	// the space; data names the import by its ID and holds numbers, never a name out of the workspace.
+	ImportStarted   = "import.started"
+	ImportFinished  = "import.finished"
+	ImportCancelled = "import.cancelled"
+	ImportFailed    = "import.failed"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -129,6 +136,7 @@ var Actions = []string{
 	ChannelShareInvited, ChannelShareRevoked, ChannelShared, ChannelUnshared,
 	EmojiCreated, EmojiRemoved,
 	ConnectionCreated, ConnectionEnded,
+	ImportStarted, ImportFinished, ImportCancelled, ImportFailed,
 }
 
 // Why a connected application lost its access, as an entry of ConnectionEnded tells it under reason. The schema adds

@@ -9,6 +9,7 @@ import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ImportedMark } from "@/components/members/imported-mark";
 import { Button } from "@/components/ui/button";
 import { isChannel } from "@/lib/conversations";
 import { customEmojiToken } from "@/lib/custom-emoji";
@@ -265,6 +266,7 @@ export const MessageRow = memo(function MessageRow({
             <BotBadge kind={message.author.kind} />
             <GuestMark guest={message.author.guest} />
             <ExternalMark space={externalSpaceOf(message.author)} />
+            <ImportedMark kind={message.author.kind} />
             <MessageLabel label={message.label} />
             <ViaMark via={message.via} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
