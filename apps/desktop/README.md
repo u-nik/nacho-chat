@@ -94,7 +94,8 @@ The app takes a package only with a signature of the key whose public half is `p
 npx tauri signer generate -w <a file outside the repository>   # asks for a password
 ```
 
-- The content of `<file>.pub` goes into `plugins.updater.pubkey`. A unit test fails as long as it is empty.
+- The content of `<file>.pub` goes into `plugins.updater.pubkey`. A unit test fails as long as it is empty and holds
+  the configuration to this key from then on: an app takes nothing that another key signed.
 - The private half and its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the content of the file)
   and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: `gh secret set TAURI_SIGNING_PRIVATE_KEY < <file>` and
   `gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, which asks for the value. Neither belongs in the repository, a

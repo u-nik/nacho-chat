@@ -726,9 +726,12 @@ mod tests {
             "plugins.updater.pubkey is no public key of `tauri signer generate`"
         );
         // An Ed25519 key of minisign: two bytes for the algorithm, eight for the key's ID, 32 for the key.
-        let blob =
-            base64::engine::general_purpose::STANDARD.decode(lines.next().unwrap_or_default()).unwrap_or_default();
+        let line = lines.next().unwrap_or_default();
+        let blob = base64::engine::general_purpose::STANDARD.decode(line).unwrap_or_default();
         assert_eq!((blob.len(), blob.get(..2)), (42, Some(&b"Ed"[..])));
+        // This key and no other. Installed apps take nothing that another key signed: a new key takes a release in
+        // between that this one signed and that knows the new one already (docs/specification.md 5.12).
+        assert_eq!(line, "RWS5JCDXJJqn8nXelPtNZGBIm/JqenX+qK7/BUTFVGCMFgImuAEWRYIk", "the key of the updates changed");
         // The signature names the version it was made for: `latest.json` cannot pass an old package off as a new one.
         assert_eq!(updater["requireSignedVersion"], true);
         assert!(updater.get("endpoints").is_none(), "the build names the address (NACHO_DESKTOP_UPDATES)");
