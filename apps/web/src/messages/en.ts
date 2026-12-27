@@ -2062,8 +2062,21 @@ export const en: Messages = {
       change: "Choose another",
       preparing: "Reading …",
       previewAlt: "Preview of the emoji",
-      pictureHint: (side) =>
-        `PNG, JPEG, GIF or WebP. Nacho scales it down to at most ${side} × ${side} pixels; of an animation the first frame stays.`,
+      pictureHint: ({ kilobytes, side, frames }) =>
+        `PNG, JPEG, GIF or WebP. Nacho scales it down to at most ${side} × ${side} pixels. An animated GIF keeps moving if it has at most ${side} × ${side} pixels, ${frames} frames and ${kilobytes} KB.`,
+      animationExceeds: (limits, { kilobytes, side, frames }) =>
+        `This GIF cannot move as an emoji. It has ${list.format(
+          limits.map(
+            (limit) =>
+              ({
+                bytes: `more than ${kilobytes} KB`,
+                side: `a side of more than ${side} pixels`,
+                frames: `more than ${frames} frames`,
+              })[limit],
+          ),
+        )}. You can add its first frame as a still emoji.`,
+      useStill: "Use first frame",
+      stillNote: "This emoji will stand still: only the first frame of the GIF is added.",
       imageErrors: {
         required: "Please choose a picture.",
         unreadable: "This file cannot be read as an image.",
@@ -4555,6 +4568,12 @@ export const en: Messages = {
         dark: "Dark",
       },
       failed: "The appearance was not saved.",
+      animatedEmoji: {
+        label: "Play animated emoji",
+        hint: "Animated emoji of your spaces move, on all your devices. If a device asks for reduced motion, they stand still there either way.",
+        unknown: "This setting cannot be read right now. Until then emoji stand still.",
+        failed: "Whether animated emoji play was not saved.",
+      },
     },
     security: {
       title: "Sign-in and security",

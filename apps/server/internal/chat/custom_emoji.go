@@ -100,6 +100,7 @@ func customEmojiRefs(ctx context.Context, scope *tenant.Scope, messages []dbgen.
 			}
 			refs[messageID] = append(refs[messageID], openapi.CustomEmojiRef{
 				Id: row.ID, Name: row.Name, ImageUrl: urls.CustomEmojiImage(scope.Space.ID.String(), row.ID.String(), row.ImageID.String()),
+				AnimationUrl: urls.CustomEmojiAnimation(scope.Space.ID.String(), row.ID.String(), row.ImageID.String(), row.Animated),
 			})
 		}
 	}

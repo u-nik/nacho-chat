@@ -20,16 +20,20 @@ Click your picture at the bottom left and choose **Profile**.
 | **Language** | English or German. **Same as browser** follows your browser. |
 | **Notifications** | See [Notifications](./notifications.md). |
 | **Working hours**, **Time zone** | When Nacho may notify you: [Set your working hours](./notifications.md#set-your-working-hours). |
-| **Appearance** | Light, dark or like your system. |
+| **Appearance** | Light, dark or like your system, and whether animated emoji move. |
 | **Sign-in and security** | See [Sign-in and security](./security.md). |
 
 Name, language, notifications and working hours apply after **Save**. Pictures and the appearance apply at once.
 
 ## Light or dark
 
-![The choice between system, light and dark](../../../../assets/screenshots/en/account/appearance.webp)
+![The choice between system, light and dark, with the switch for animated emoji below it](../../../../assets/screenshots/en/account/appearance.webp)
 
 **System** follows the setting of your device. The choice applies on all your devices.
+
+## Emoji that move
+
+A space can have [emoji that move](../space/emoji.md#add-an-emoji-that-moves). Under **Appearance**, switch **Play animated emoji** off to see them as still pictures, on all your devices. If your device is set to reduce motion, they stand still there either way.
 
 ## Another name or picture in one space
 

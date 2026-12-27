@@ -42,12 +42,16 @@ func (a *app) clearsStatus(t *testing.T, who *person, space openapi.Space) {
 	}
 }
 
-// shownStatus is a status as a test compares it: the emoji and the text, empty for none.
+// shownStatus is a status as a test compares it: the emoji, whether it moves, and the text, empty for none.
 func shownStatus(status *openapi.CustomStatus) string {
 	if status == nil {
 		return ""
 	}
-	return strings.TrimSpace(status.Emoji + " " + status.Text)
+	emoji := status.Emoji
+	if status.CustomEmoji != nil && status.CustomEmoji.AnimationUrl != nil {
+		emoji += " moving"
+	}
+	return strings.TrimSpace(emoji + " " + status.Text)
 }
 
 // statusEnds runs the job that ends the status of a member, the way worker does when its time has come; then nothing
@@ -192,6 +196,14 @@ func TestAStatusIsShownWhereverTheMemberIsUntilItEnds(t *testing.T) {
 	if due := a.jobsDue(t, "custom_status_end", member); len(due) != 0 || a.statusJob(t, member) != 0 {
 		t.Errorf("a status without an end has jobs at %v", due)
 	}
+	// An emoji of the space brings the address of its animation along to all of these places.
+	party := a.customEmoji(t, ada, acme, "party", moving())
+	for _, b := range []*tab{adaTab, bobTab} {
+		b.hears(t, "emoji.changed")
+	}
+	a.setsStatus(t, bob, acme, object{"emoji": emojiToken(party.Id)})
+	heard()
+	everywhere("with an emoji that moves", emojiToken(party.Id)+" moving")
 	a.clearsStatus(t, bob, acme)
 	heard()
 	everywhere("after clearing", "")
@@ -657,5 +669,11 @@ func TestTheAccountExportNamesTheStatus(t *testing.T) {
 	}
 	if _, raw := exportedWithBody[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme"); strings.Contains(string(raw), "On vacation, really") {
 		t.Error("the export of the space carries the status")
+	}
+	party := a.customEmoji(t, ada, acme, "party", moving())
+	a.setsStatus(t, bob, acme, object{"emoji": emojiToken(party.Id)})
+	own = exported[openapi.AccountExport](t, a, bob, "/api/v1/account/export", "nacho-account")
+	if shown := shownStatus(own.Spaces[0].Membership.CustomStatus); shown != emojiToken(party.Id)+" moving" {
+		t.Errorf("the account export names an emoji that moves as %q", shown)
 	}
 }

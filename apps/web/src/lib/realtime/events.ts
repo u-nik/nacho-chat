@@ -345,7 +345,9 @@ function parseCustomEmoji(value: unknown): Schemas["CustomEmojiRef"][] {
   const emoji: Schemas["CustomEmojiRef"][] = [];
   for (const entry of value) {
     if (isRecord(entry) && isId(entry.id) && isId(entry.name) && isId(entry.imageUrl)) {
-      emoji.push({ id: entry.id, name: entry.name, imageUrl: entry.imageUrl });
+      // An event from an older server names no animation.
+      const animationUrl = isId(entry.animationUrl) ? entry.animationUrl : null;
+      emoji.push({ id: entry.id, name: entry.name, imageUrl: entry.imageUrl, animationUrl });
     }
   }
   return emoji;

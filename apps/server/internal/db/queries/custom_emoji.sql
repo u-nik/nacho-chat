@@ -6,14 +6,15 @@ where space_id = @space_id
   and removed_at is null;
 
 -- name: CreateCustomEmoji :one
-insert into custom_emoji (space_id, id, name, image_id, media_type, data, created_by)
-values (@space_id, @id, @name, @image_id, @media_type, @data, @created_by)
-returning id, name, image_id, created_by, created_at;
+-- animation is null for an emoji that stands still.
+insert into custom_emoji (space_id, id, name, image_id, media_type, data, animation, created_by)
+values (@space_id, @id, @name, @image_id, @media_type, @data, @animation, @created_by)
+returning id, name, image_id, (animation is not null)::boolean as animated, created_by, created_at;
 
 -- name: ListCustomEmoji :many
 -- One page of the emoji the Space has not removed, by name; after_name is the last one of the previous page. Names are
 -- unique among them and need no collation: they are lowercase letters, digits, - and _.
-select id, name, image_id, created_by, created_at
+select id, name, image_id, (animation is not null)::boolean as animated, created_by, created_at
 from custom_emoji
 where space_id = @space_id
   and removed_at is null
@@ -23,7 +24,7 @@ limit @max_rows;
 
 -- name: GetCustomEmoji :one
 -- An emoji the Space has not removed.
-select id, name, image_id, created_by, created_at
+select id, name, image_id, (animation is not null)::boolean as animated, created_by, created_at
 from custom_emoji
 where space_id = @space_id
   and id = @id
@@ -60,6 +61,14 @@ from custom_emoji
 where space_id = @space_id
   and id = @id;
 
+-- name: GetCustomEmojiAnimation :one
+-- The animation of an emoji, also of a removed one, like its picture; none for an emoji that stands still.
+select image_id, animation
+from custom_emoji
+where space_id = @space_id
+  and id = @id
+  and animation is not null;
+
 -- name: IsLiveCustomEmoji :one
 -- Whether the Space has this emoji and has not removed it: only such an emoji is a new reaction.
 select exists (select 1
@@ -92,6 +101,7 @@ on conflict do nothing;
 select e.id,
        e.name,
        e.image_id,
+       (e.animation is not null)::boolean as animated,
        (e.removed_at is not null)::boolean as removed,
        coalesce(array_agg(u.message_id) filter (where u.message_id is not null), '{}')::uuid[] as used_by
 from custom_emoji e
@@ -108,7 +118,7 @@ select nacho_remove_unused_emoji(@removed_before, @max_rows);
 -- name: ListCustomEmojiForExport :many
 -- Every emoji of the Space that is still stored, removed ones included, by ID; after is the last one of the previous
 -- page.
-select id, name, media_type, data, created_by, created_at, removed_at
+select id, name, media_type, data, animation, created_by, created_at, removed_at
 from custom_emoji
 where space_id = @space_id
   and id > @after

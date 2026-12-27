@@ -18,6 +18,7 @@ import type { ArchiveProblem, ImportNameProblem, LeftOut } from "@/lib/imports";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
+import type { AnimationLimit } from "@/lib/picture";
 import type { PauseChoice } from "@/lib/quiet";
 import type { EndProblem, ScheduleProblem } from "@/lib/scheduling";
 import type {
@@ -76,6 +77,13 @@ const revokesInvitations = (count: number) =>
     : `Auch ${count} offene Einladungen und Links dieser Person zurückziehen`;
 const hits = (count: number) => `${count} Treffer`;
 const entries = (count: number) => (plural.select(count) === "one" ? `${count} Eintrag` : `${count} Einträge`);
+// What a GIF may have at most to move as an emoji; the side is in pixels.
+interface EmojiAnimationLimits {
+  kilobytes: number;
+  side: number;
+  frames: number;
+}
+
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
@@ -2206,8 +2214,21 @@ export const de = {
       change: "Anderes Bild",
       preparing: "Wird gelesen …",
       previewAlt: "Vorschau des Emoji",
-      pictureHint: (side: number) =>
-        `PNG, JPEG, GIF oder WebP. Nacho verkleinert es auf höchstens ${side} × ${side} Pixel; von einer Animation bleibt das erste Bild.`,
+      pictureHint: ({ kilobytes, side, frames }: EmojiAnimationLimits) =>
+        `PNG, JPEG, GIF oder WebP. Nacho verkleinert es auf höchstens ${side} × ${side} Pixel. Ein animiertes GIF bewegt sich weiter, wenn es höchstens ${side} × ${side} Pixel, ${frames} Einzelbilder und ${kilobytes} KB hat.`,
+      animationExceeds: (limits: readonly AnimationLimit[], { kilobytes, side, frames }: EmojiAnimationLimits) =>
+        `Dieses GIF kann sich als Emoji nicht bewegen. Es hat ${list.format(
+          limits.map(
+            (limit) =>
+              ({
+                bytes: `mehr als ${kilobytes} KB`,
+                side: `eine Seite mit mehr als ${side} Pixeln`,
+                frames: `mehr als ${frames} Einzelbilder`,
+              })[limit],
+          ),
+        )}. Du kannst sein erstes Bild als stehendes Emoji hinzufügen.`,
+      useStill: "Erstes Bild verwenden",
+      stillNote: "Dieses Emoji steht still: Nur das erste Bild des GIF wird hinzugefügt.",
       imageErrors: {
         required: "Bitte wähle ein Bild aus.",
         unreadable: "Diese Datei lässt sich nicht als Bild lesen.",
@@ -4764,6 +4785,12 @@ export const de = {
         dark: "Dunkel",
       } satisfies Record<ColorScheme, string>,
       failed: "Die Darstellung wurde nicht gespeichert.",
+      animatedEmoji: {
+        label: "Animierte Emoji abspielen",
+        hint: "Animierte Emoji deiner Spaces bewegen sich, auf allen deinen Geräten. Wünscht ein Gerät weniger Bewegung, stehen sie dort in jedem Fall still.",
+        unknown: "Diese Einstellung lässt sich gerade nicht lesen. Bis dahin stehen Emoji still.",
+        failed: "Ob animierte Emoji abgespielt werden, wurde nicht gespeichert.",
+      },
     },
     security: {
       title: "Anmeldung und Sicherheit",

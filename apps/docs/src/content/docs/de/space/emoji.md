@@ -14,9 +14,17 @@ Ein Space kann eigene Emoji haben: das Logo, ein Maskottchen, den Running Gag. A
 3. Prüfe unter **Name**, was Nacho vorschlägt: 2 bis 32 Kleinbuchstaben, Ziffern, `-` und `_`.
 4. Wähle **Hinzufügen**.
 
-Am besten wirken quadratische Bilder mit durchsichtigem Hintergrund. Nacho verkleinert sie auf 128 × 128 Pixel; von einer Animation bleibt nur das erste Bild.
+Am besten wirken quadratische Bilder mit durchsichtigem Hintergrund. Nacho verkleinert sie auf 128 × 128 Pixel.
 
 Hinzufügen können alle Mitglieder, solange die [Einstellungen](./settings.md) es nicht einschränken.
+
+## Ein Emoji hinzufügen, das sich bewegt
+
+Wähle ein animiertes GIF: Es bewegt sich in Nachrichten, in Reaktionen und auf der Seite **Emoji**. In der Emoji-Auswahl und in der Liste nach `:` bewegt sich nur das Emoji, auf das du zeigst.
+
+Ein animiertes GIF verkleinert Nacho nicht. Ist es zu groß oder zu lang, sagt es das Formular, und **Erstes Bild verwenden** fügt es als stehendes Emoji hinzu. Animierte Dateien in WebP und PNG werden immer zu stehenden Emoji.
+
+Du möchtest nicht, dass sich Emoji bewegen? Schalte es [in deinem Profil](../account/profile.md#emoji-die-sich-bewegen) aus.
 
 ## Ein Emoji verwenden
 
@@ -30,6 +38,7 @@ Klick auf den Papierkorb neben dem Emoji und wähle **Emoji entfernen**. Owner u
 ## Grenzen
 
 - 500 Emoji je Space.
-- PNG, JPEG, GIF und WebP.
+- PNG, JPEG, GIF und WebP, höchstens 256 KiB.
+- Ein animiertes GIF hat höchstens 128 × 128 Pixel und 100 Einzelbilder.
 - Gäste verwenden die Emoji, fügen aber keine hinzu.
 - In [geteilten Channels](../channels/shared-channels.md) sieht der andere Space nur den Namen des Emoji.

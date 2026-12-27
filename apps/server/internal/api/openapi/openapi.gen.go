@@ -862,6 +862,21 @@ func (e EventType) Valid() bool {
 	}
 }
 
+// Defines values for ExportedAnimationMediaType.
+const (
+	Imagegif ExportedAnimationMediaType = "image/gif"
+)
+
+// Valid indicates whether the value is a known member of the ExportedAnimationMediaType enum.
+func (e ExportedAnimationMediaType) Valid() bool {
+	switch e {
+	case Imagegif:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportedPictureMediaType.
 const (
 	Imagejpeg ExportedPictureMediaType = "image/jpeg"
@@ -4237,13 +4252,17 @@ type CustomCommandUpdate struct {
 
 // CustomEmoji An emoji of the Space (specification 3.28).
 type CustomEmoji struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// AnimationUrl Where the emoji is as it moves (`getCustomEmojiAnimation`), with the same `v`; `null` for one that stands
+	// still. Missing in the answers of a pod of an earlier release; a client then takes it as `null`.
+	AnimationUrl *string   `json:"animationUrl"`
+	CreatedAt    time.Time `json:"createdAt"`
 
 	// CreatedBy The member who added it; they may remove it.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// ImageUrl Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`.
+	// ImageUrl Where its still picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`; of an animated
+	// emoji its first frame.
 	ImageUrl string `json:"imageUrl"`
 
 	// Name Unique among the emoji the Space has not removed; a message shows it as `:name:`.
@@ -4258,9 +4277,11 @@ type CustomEmojiList struct {
 
 // CustomEmojiRef An emoji of the Space as a message shows it.
 type CustomEmojiRef struct {
-	Id       openapi_types.UUID `json:"id"`
-	ImageUrl string             `json:"imageUrl"`
-	Name     string             `json:"name"`
+	// AnimationUrl As in `CustomEmoji`.
+	AnimationUrl *string            `json:"animationUrl"`
+	Id           openapi_types.UUID `json:"id"`
+	ImageUrl     string             `json:"imageUrl"`
+	Name         string             `json:"name"`
 }
 
 // CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
@@ -4661,6 +4682,16 @@ type ExportedActions struct {
 	State MessageActionsState `json:"state"`
 }
 
+// ExportedAnimation The animation of an emoji as the server stored it.
+type ExportedAnimation struct {
+	// Data The bytes of the animation, Base64-encoded.
+	Data      []byte                     `json:"data"`
+	MediaType ExportedAnimationMediaType `json:"mediaType"`
+}
+
+// ExportedAnimationMediaType defines model for ExportedAnimation.MediaType.
+type ExportedAnimationMediaType string
+
 // ExportedAuditEvent An entry of the audit log; it names members and objects only by their ID.
 type ExportedAuditEvent struct {
 	// Action For example `member.role_changed` or `space.exported`.
@@ -4777,7 +4808,10 @@ type ExportedConversationMembership struct {
 
 // ExportedCustomEmoji defines model for ExportedCustomEmoji.
 type ExportedCustomEmoji struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// Animation The emoji as it moves; `null` for one that stands still. Missing in a file of a server that did not know
+	// animated emoji yet.
+	Animation *ExportedAnimation `json:"animation"`
+	CreatedAt time.Time          `json:"createdAt"`
 
 	// CreatedBy The member who added it.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
@@ -9496,6 +9530,13 @@ type CreateCustomEmojiParams struct {
 	Name CustomEmojiName `form:"name" json:"name"`
 }
 
+// GetCustomEmojiAnimationParams defines parameters for GetCustomEmojiAnimation.
+type GetCustomEmojiAnimationParams struct {
+	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+	// `iconUrl`). It changes with every new picture.
+	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
+}
+
 // GetCustomEmojiImageParams defines parameters for GetCustomEmojiImage.
 type GetCustomEmojiImageParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -11096,6 +11137,9 @@ type ServerInterface interface {
 	// GetCustomEmoji An emoji of a Space
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId})
 	GetCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId)
+	// GetCustomEmojiAnimation An emoji as it moves
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/animation)
+	GetCustomEmojiAnimation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiAnimationParams)
 	// GetCustomEmojiImage The picture of an emoji
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/image)
 	GetCustomEmojiImage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiImageParams)
@@ -17234,6 +17278,57 @@ func (siw *ServerInterfaceWrapper) GetCustomEmoji(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetCustomEmojiAnimation operation middleware
+func (siw *ServerInterfaceWrapper) GetCustomEmojiAnimation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "emojiId" -------------
+	var emojiId CustomEmojiId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "emojiId", r.PathValue("emojiId"), &emojiId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "emojiId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCustomEmojiAnimationParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCustomEmojiAnimation(w, r, spaceId, emojiId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCustomEmojiImage operation middleware
 func (siw *ServerInterfaceWrapper) GetCustomEmojiImage(w http.ResponseWriter, r *http.Request) {
 
@@ -21590,6 +21685,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}", wrapper.DeleteCustomEmoji)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}", wrapper.GetCustomEmoji)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}/image", wrapper.GetCustomEmojiImage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}/animation", wrapper.GetCustomEmojiAnimation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations", wrapper.ListInvitations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations", wrapper.CreateInvitation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations/{invitationId}", wrapper.DeleteInvitation)
@@ -28509,6 +28605,65 @@ func (response GetCustomEmojidefaultJSONResponse) VisitGetCustomEmojiResponse(w 
 	return err
 }
 
+type GetCustomEmojiAnimationRequestObject struct {
+	SpaceId SpaceId       `json:"spaceId"`
+	EmojiId CustomEmojiId `json:"emojiId"`
+	Params  GetCustomEmojiAnimationParams
+}
+
+type GetCustomEmojiAnimationResponseObject interface {
+	VisitGetCustomEmojiAnimationResponse(w http.ResponseWriter) error
+}
+
+type GetCustomEmojiAnimation200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetCustomEmojiAnimation200ImagegifResponse struct {
+	Body          io.Reader
+	Headers       GetCustomEmojiAnimation200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCustomEmojiAnimation200ImagegifResponse) VisitGetCustomEmojiAnimationResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/gif")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCustomEmojiAnimationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetCustomEmojiAnimationdefaultJSONResponse) VisitGetCustomEmojiAnimationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetCustomEmojiImageRequestObject struct {
 	SpaceId SpaceId       `json:"spaceId"`
 	EmojiId CustomEmojiId `json:"emojiId"`
@@ -33221,6 +33376,9 @@ type StrictServerInterface interface {
 	// GetCustomEmoji An emoji of a Space
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId})
 	GetCustomEmoji(ctx context.Context, request GetCustomEmojiRequestObject) (GetCustomEmojiResponseObject, error)
+	// GetCustomEmojiAnimation An emoji as it moves
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/animation)
+	GetCustomEmojiAnimation(ctx context.Context, request GetCustomEmojiAnimationRequestObject) (GetCustomEmojiAnimationResponseObject, error)
 	// GetCustomEmojiImage The picture of an emoji
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/image)
 	GetCustomEmojiImage(ctx context.Context, request GetCustomEmojiImageRequestObject) (GetCustomEmojiImageResponseObject, error)
@@ -37920,6 +38078,34 @@ func (sh *strictHandler) GetCustomEmoji(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCustomEmojiResponseObject); ok {
 		if err := validResponse.VisitGetCustomEmojiResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCustomEmojiAnimation operation middleware
+func (sh *strictHandler) GetCustomEmojiAnimation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiAnimationParams) {
+	var request GetCustomEmojiAnimationRequestObject
+
+	request.SpaceId = spaceId
+	request.EmojiId = emojiId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCustomEmojiAnimation(ctx, request.(GetCustomEmojiAnimationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCustomEmojiAnimation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCustomEmojiAnimationResponseObject); ok {
+		if err := validResponse.VisitGetCustomEmojiAnimationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
