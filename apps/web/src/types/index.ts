@@ -87,6 +87,7 @@ export type {
   ScheduledMessageList,
   SearchResult,
   SearchResultList,
+  SearchSort,
   Thread,
   ThreadList,
 } from "./message";

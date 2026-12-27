@@ -21,6 +21,7 @@ These limits are the same for every space. Only the number of people in a call c
 | How far ahead a reminder can be set | 1 minute to 120 days |
 | How far back the [activity](../messages/activity.md) goes | 30 days |
 | Length of a search term | 200 characters |
+| Search results sorted by relevance | the latest 500 |
 
 ## Files and pictures
 
