@@ -3045,6 +3045,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark everything as read
+         * @description Everything the member has not read in the Space counts as read, up to the last message at the moment of
+         *     the request: every conversation they belong to, muted and archived ones too, every thread they follow
+         *     and what notified them in a thread they do not follow. What arrives afterwards is unread. With
+         *     `conversationIds`, only these conversations and the threads in them. A read state that is already
+         *     further stays, and there is no way back.
+         *
+         *     A conversation the member does not belong to is `not_found`, and then nothing changes. The devices of the
+         *     member hear one `conversations.changed` and one `threads.changed` without a thread, not one
+         *     `read.updated` per conversation; if nothing was unread, they hear nothing.
+         */
+        post: operations["markAllRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state": {
         parameters: {
             query?: never;
@@ -3939,6 +3969,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/members/me/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a status of one's own in the Space
+         * @description Gives the member an emoji, a text or both next to their name in this Space (specification 3.13), in place of
+         *     the status they had: a field that is missing is empty. Whoever sees the member sees it, until `expiresAt` or
+         *     until the member clears it. An emoji that is neither one of Unicode nor one the Space has is
+         *     `invalid_request`, and so are a text with the token of a mention or an emoji, a status without both, and an
+         *     end that has passed or lies more than `customStatusMaxDays` ahead. The members of the Space learn of it
+         *     through `member.updated`.
+         *
+         *     With `pauseNotifications`, the notifications of the account are paused until the status ends, at most as long
+         *     as a pause may last (`notificationPauseMaxDays`); that needs an end. The pause belongs to the status: whoever
+         *     replaces it without the field, or clears it, ends this pause and no other one. The devices of the account
+         *     learn of a change through `quiet.changed`.
+         */
+        put: operations["putCustomStatus"];
+        post?: never;
+        /**
+         * Clear the status of one's own in the Space
+         * @description Afterwards the member has no status, and a pause of the notifications that it began has ended. Without a
+         *     status the call changes nothing and tells nobody.
+         */
+        delete: operations["deleteCustomStatus"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups": {
         parameters: {
             query?: never;
@@ -4220,8 +4287,8 @@ export interface paths {
         };
         /**
          * Search the messages of the Space
-         * @description Full-text search over the text of the messages and the names of their files, the newest message first.
-         *     Hits come only from conversations the member belongs to, including archived channels and threads;
+         * @description Full-text search over the text of the messages and the names of their files, by default the newest message
+         *     first. Hits come only from conversations the member belongs to, including archived channels and threads;
          *     nobody finds deleted messages.
          *
          *     The words of the query must all occur, in any order and in any form of their stem in the search
@@ -4231,7 +4298,16 @@ export interface paths {
          *     nothing.
          *
          *     The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
-         *     member as author, to a time span and to messages with a file.
+         *     member as author, to a time span, to messages with a file or a link and to replies in threads. All of them
+         *     combine, with either order.
+         *
+         *     With `sort=relevance` the best matches come first: a message counts for more the more often and the closer
+         *     together the words occur in it, and for less the older it is. What is ranked are the latest
+         *     `rankedSearchResults` hits (`x-limits`) after the filters; `truncated` says that there are more. The pages end
+         *     with them. Later pages go on behind the last hit of the one before and rank nothing that was written since the
+         *     first: a message written or deleted in between moves no other. One edited in between takes its new place alone,
+         *     so it can be missing or come a second time. A cursor belongs to the order it came with; with the other one it is
+         *     `invalid_request` with the field `cursor`.
          */
         get: operations["searchMessages"];
         put?: never;
@@ -5018,6 +5094,12 @@ export interface components {
              * @description When the pause of the notifications that is running ends; `null` without one.
              */
             pausedUntil?: string | null;
+            /**
+             * @description The memberships of the account (`SpaceMembership.memberId`) whose status keeps the notifications paused
+             *     (`CustomStatusUpdate.pauseNotifications`); empty without one. Clearing or replacing such a status ends its
+             *     pause. Missing in the answers of a pod of an earlier release; a client then takes it as empty.
+             */
+            pausedByStatusOf?: string[];
             quietTime?: components["schemas"]["QuietTime"];
         };
         /**
@@ -5777,6 +5859,7 @@ export interface components {
             away: boolean;
             /** @description The colors of one's own in the Space; empty without. */
             colors: components["schemas"]["ThemeColors"] | null;
+            customStatus?: components["schemas"]["CustomStatus"];
             /** @description The groups the account sorts its channels into in the Space, in its order. */
             channelGroups: components["schemas"]["ChannelGroup"][];
             /** @description Both sections of the sidebar below the groups, each with whether the account has collapsed it. */
@@ -6461,6 +6544,7 @@ export interface components {
             guestUntil?: string | null;
             /** @description With `kind: external`, the name of the Space the member belongs to; empty otherwise. */
             externalSpace?: string | null;
+            customStatus?: components["schemas"]["CustomStatus"];
             /** Format: date-time */
             joinedAt: string;
             /**
@@ -6500,6 +6584,50 @@ export interface components {
              *     color that is not `#rrggbb` is `invalid_request`.
              */
             colors?: components["schemas"]["ThemeColors"] | null;
+        };
+        /**
+         * @description The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
+         *     reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
+         *     requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
+         *     that a status is about to end: a client stops showing it at `expiresAt` by its own clock.
+         *
+         *     A `MemberRef` carries it as the author of a message, as a participant of a direct message and as a member of a
+         *     conversation; everywhere else it is missing, whether or not the member has one. It is missing as well in the
+         *     event of a message whose author no longer belongs to the conversation, and in the calls of event subscriptions:
+         *     that it is missing there does not say that the member has none.
+         */
+        CustomStatus: {
+            /**
+             * @description An emoji of Unicode, or the token of one of the Space (`<:id>`), and then `customEmoji` describes it.
+             *     A member who chose none shows 💬, and so does one whose emoji the Space has removed.
+             */
+            emoji: string;
+            customEmoji?: components["schemas"]["CustomEmojiRef"];
+            /**
+             * @description Plain text on one line, empty without one. It comes from the member: clients show it as it is, without
+             *     Markdown, links or mentions.
+             */
+            text: string;
+            /**
+             * Format: date-time
+             * @description When the status ends by itself; `null` without an end.
+             */
+            expiresAt: string | null;
+        };
+        /** @description A status needs an emoji or a text. */
+        CustomStatusUpdate: {
+            /** @description One emoji of Unicode, or the token of one of the Space (`<:id>`); without one, 💬 is shown. */
+            emoji?: string;
+            /** @description Up to `customStatusLength` characters on one line, by the rules of a display name. */
+            text?: string;
+            /**
+             * Format: date-time
+             * @description When the status ends by itself, at most `customStatusMaxDays` ahead; `null` or missing without an end. The
+             *     client works it out on the clocks of the person ("today", "this week").
+             */
+            expiresAt?: string | null;
+            /** @description Whether the notifications are paused until the status ends; needs `expiresAt`. */
+            pauseNotifications?: boolean;
         };
         Bot: {
             /**
@@ -7940,6 +8068,7 @@ export interface components {
             guest: boolean;
             /** @description As on `Member`. */
             externalSpace?: string | null;
+            customStatus?: components["schemas"]["CustomStatus"];
         };
         /**
          * @description A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
@@ -8438,6 +8567,14 @@ export interface components {
         GroupMemberList: {
             items: components["schemas"]["GroupMember"][];
             nextCursor: string | null;
+        };
+        ReadAll: {
+            /**
+             * @description Only these conversations and the threads in them; without the field, everything in the Space, and
+             *     so with `null`, which counts as missing. An empty list is `invalid_request`, more than
+             *     `readAllConversations` (`x-limits`) are `too_long`.
+             */
+            conversationIds?: string[];
         };
         ReadStateUpdate: {
             /**
@@ -9613,7 +9750,7 @@ export interface components {
              * Format: int64
              * @description For a member who does not follow the thread: the latest reply that notified them through a group
              *     and that they have not read yet, `null` if there is none. Reporting a read state up to it
-             *     (`putThreadReadState`) marks it read; the member still does not follow.
+             *     (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
              */
             noticeSeq: number | null;
         };
@@ -9626,9 +9763,20 @@ export interface components {
              */
             matches: string[];
         };
+        /**
+         * @description The order of the hits of a search: the newest first, or the most relevant first.
+         * @default newest
+         * @enum {string}
+         */
+        SearchSort: "newest" | "relevance";
         SearchResultList: {
             items: components["schemas"]["SearchResult"][];
             nextCursor: string | null;
+            /**
+             * @description With `sort=relevance`: more messages match than the latest `rankedSearchResults` (`x-limits`), and only those
+             *     are ranked and listed. Always `false` with `sort=newest`, whose pages lead to every hit.
+             */
+            truncated: boolean;
         };
         ThreadList: {
             items: components["schemas"]["Thread"][];
@@ -9778,6 +9926,9 @@ export interface components {
          *     state there is different, or there is a new reply in a thread they follow. The client reloads the
          *     thread, the list of its threads, the threads it follows in the conversation (from which the history
          *     marks unread replies) and the counters. Goes only to this member, on all devices.
+         *
+         *     Without `conversationId` and `messageId`, which are there or missing together, it is about every thread of
+         *     the Space: the member has marked everything as read there, or in some of its conversations (`markAllRead`).
          */
         ThreadsChangedEvent: {
             /** @enum {string} */
@@ -9785,12 +9936,12 @@ export interface components {
             /** Format: uuid */
             spaceId: string;
             /** Format: uuid */
-            conversationId: string;
+            conversationId?: string;
             /**
              * Format: uuid
              * @description The root message of the thread.
              */
-            messageId: string;
+            messageId?: string;
         };
         /**
          * @description A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
@@ -9832,7 +9983,8 @@ export interface components {
          *     client learns of it. If one is dropped, it is the first, and the member no longer hears what the
          *     departure triggers there. Also when an edit changes in how many unread messages a member is
          *     mentioned: to each such member on their own subject, or, beyond 500 of them, once to the members of
-         *     the conversation; the client then reloads the counters as well.
+         *     the conversation; the client then reloads the counters as well. And when the member has marked
+         *     conversations as read (`markAllRead`): to them, once, together with `threads.changed`.
          */
         ConversationsChangedEvent: {
             /** @enum {string} */
@@ -9943,7 +10095,8 @@ export interface components {
         /**
          * @description The read state of the member has changed, on this or another device. Goes only to this member. Whoever
          *     sends has read up to that point and gets none for it, nor for a message with `via`, which says so only
-         *     where nothing before it was unread. `mentionCount` counts the mentions that are
+         *     where nothing before it was unread. `markAllRead` sends none either, also for a single conversation:
+         *     there, `conversations.changed` tells the devices. `mentionCount` counts the mentions that are
          *     unread after the new state; it is missing in events from an older server.
          */
         ReadStateEvent: {
@@ -9982,12 +10135,12 @@ export interface components {
             spaceId: string;
         };
         /**
-         * @description The name or the picture of a member has changed: their display name or their picture in the Space,
-         *     or the name or the avatar of their account, which applies in every Space where they are an active
-         *     member and have none of their own. Goes to all members of the Space, once per Space of the account; to
-         *     a guest only about somebody who shares a conversation with them, on the guest's own devices. A client
-         *     that holds the member anywhere loads it once (`getMember`), after a random delay of up to one second,
-         *     and replaces name and picture wherever it shows them; it reloads no list for it.
+         * @description The name, the picture or the status of a member has changed: their display name, their picture or their
+         *     status (`CustomStatus`) in the Space, or the name or the avatar of their account, which applies in every
+         *     Space where they are an active member and have none of their own. Goes to all members of the Space, once per
+         *     Space of the account; to a guest only about somebody who shares a conversation with them, on the guest's own
+         *     devices. A client that holds the member anywhere loads it once (`getMember`), after a random delay of up to
+         *     one second, and replaces name, picture and status wherever it shows them; it reloads no list for it.
          */
         MemberUpdatedEvent: {
             /** @enum {string} */
@@ -14351,6 +14504,31 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    markAllRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadAll"];
+            };
+        };
+        responses: {
+            /** @description Everything is read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     putReadState: {
         parameters: {
             query?: never;
@@ -15591,6 +15769,56 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    putCustomStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomStatusUpdate"];
+            };
+        };
+        responses: {
+            /** @description The member with the new status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteCustomStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member without a status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listChannelGroups: {
         parameters: {
             query?: never;
@@ -16007,6 +16235,16 @@ export interface operations {
                 until?: string;
                 /** @description `true`: only messages with a file. */
                 hasFile?: boolean;
+                /**
+                 * @description `true`: only messages whose text, or the text they forward, has a link to a page outside this installation,
+                 *     whether or not it has a preview. After an update from a release without this filter, older messages are
+                 *     missing under it until a job has looked at them.
+                 */
+                hasLink?: boolean;
+                /** @description `true`: only replies in threads, those also sent to the conversation included. */
+                inThreads?: boolean;
+                /** @description The order of the hits. */
+                sort?: components["schemas"]["SearchSort"];
             };
             header?: never;
             path: {

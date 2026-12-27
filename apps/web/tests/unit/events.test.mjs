@@ -356,6 +356,15 @@ test("threads.changed names Space, conversation and root message", () => {
   assert.equal(parse({ ...event, spaceId: 5 }), null);
 });
 
+test("threads.changed without a thread is about all of the Space; half a thread is none", () => {
+  const event = { type: "threads.changed", spaceId: "s1" };
+  assert.deepEqual(parse({ ...event, more: 1 }), event);
+  assert.equal(parse({ type: "threads.changed" }), null);
+  assert.equal(parse({ ...event, messageId: "n1" }), null);
+  assert.equal(parse({ ...event, conversationId: "c1" }), null);
+  assert.equal(parse({ ...event, conversationId: null, messageId: null }), null);
+});
+
 test("a message must not lack any required field", () => {
   const broken = [
     message({ id: "" }),
@@ -635,6 +644,26 @@ test("somebody of another space keeps their kind and the name of their space, wh
     }),
   })?.message.author;
   assert.equal(ada !== undefined && "externalSpace" in ada, false);
+});
+
+test("the status of a member comes with them wherever a message names them; what cannot be read leaves them without", () => {
+  const ada = { id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", guest: false };
+  const authorWith = (customStatus) =>
+    parse({
+      type: "message.created",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ author: { ...ada, customStatus }, mentions: [{ ...ada, customStatus }] }),
+    })?.message;
+  const plain = { emoji: "🌴", text: "On vacation", expiresAt: "2030-03-06T00:00:00Z" };
+  assert.deepEqual(authorWith({ ...plain, later: true })?.author, { ...ada, customStatus: plain });
+  assert.deepEqual(authorWith(plain)?.mentions, [{ ...ada, customStatus: plain }]);
+  const party = { id: "e1", name: "party", imageUrl: "/party" };
+  const own = { emoji: "<:e1>", customEmoji: party, text: "", expiresAt: null };
+  assert.deepEqual(authorWith(own)?.author, { ...ada, customStatus: own });
+  for (const broken of [undefined, null, "🌴", { text: "On vacation" }, { emoji: "", text: "" }, { emoji: "🌴" }]) {
+    assert.deepEqual(authorWith(broken)?.author, ada, JSON.stringify(broken));
+  }
 });
 
 test("a message carries its buttons with who may choose and the outcome; what cannot be read leaves it without", () => {

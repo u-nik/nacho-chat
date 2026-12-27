@@ -40,6 +40,7 @@ export type {
   ConversationList,
   ConversationMember,
   ConversationMembership,
+  CustomStatus,
   MemberRef,
   ReadState,
   UnreadCounts,
@@ -86,6 +87,7 @@ export type {
   ScheduledMessageList,
   SearchResult,
   SearchResultList,
+  SearchSort,
   Thread,
   ThreadList,
 } from "./message";

@@ -49,6 +49,8 @@ const (
 type Jobs interface {
 	InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
 	InsertManyTx(ctx context.Context, tx pgx.Tx, params []river.InsertManyParams) ([]*rivertype.JobInsertResult, error)
+	// JobDeleteTx takes back the job that would have ended a status that is gone.
+	JobDeleteTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
 }
 
 type Service struct {
@@ -139,19 +141,23 @@ func membershipsChanged(outbox *tenant.Outbox, accountID *uuid.UUID) {
 	outbox.Emit(events.ToAccount(*accountID), openapi.MembershipsChangedEvent{Type: openapi.MembershipsChanged})
 }
 
-// memberUpdated tells the members of a space that a member goes by another name or picture there. Their browsers
-// load the member once and show the new ones wherever they show the member; no list reloads for it. The
-// guests who share a conversation with the member hear it on their own subject, and so does the member if
-// they are a guest themselves (guest).
+// memberUpdated tells the members of a space that a member goes by another name or picture there (showMember).
 // The copies of the conversations the member shares with other spaces show the new name or picture as well
 // (docs/specification.md 3.27).
 func (s *Service) memberUpdated(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID, guest bool) error {
-	spaceID := scope.Space.ID
-	scope.Emit(events.ToSpace(spaceID), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: memberID})
-	if err := chat.ShowGuestsMember(ctx, scope.Queries, scope.Outbox, spaceID, memberID, guest); err != nil {
+	if err := showMember(ctx, scope, memberID, guest); err != nil {
 		return err
 	}
-	return s.channels.SharedMemberShown(ctx, scope.Tx, scope.Queries, spaceID, memberID)
+	return s.channels.SharedMemberShown(ctx, scope.Tx, scope.Queries, scope.Space.ID, memberID)
+}
+
+// showMember has the browsers of the space show a member anew: they load the member once and show name, picture and
+// status wherever they show the member; no list reloads for it. The guests who share a conversation with the member
+// hear it on their own subject, and so does the member if they are a guest themselves (guest).
+func showMember(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID, guest bool) error {
+	spaceID := scope.Space.ID
+	scope.Emit(events.ToSpace(spaceID), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: memberID})
+	return chat.ShowGuestsMember(ctx, scope.Queries, scope.Outbox, spaceID, memberID, guest)
 }
 
 // maxInvitationAudience bounds how many members hear that the invitations of a space have changed: as many

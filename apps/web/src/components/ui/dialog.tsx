@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
-import { focusFirstIn, returnFocus } from "@/lib/focus";
+import { returnFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
 import { HotkeyScope } from "./hotkey-scope";
@@ -66,16 +66,7 @@ export function DialogContent({
         )}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
-          if (!event.defaultPrevented && fallbackFocus !== undefined && origin !== null && !origin.isConnected) {
-            event.preventDefault();
-            const fallback = fallbackFocus();
-            focusFirstIn(fallback);
-            if (fallback !== null && !fallback.contains(document.activeElement)) {
-              fallback.focus();
-            }
-            return;
-          }
-          returnFocus(event, origin);
+          returnFocus(event, origin, fallbackFocus);
         }}
         {...props}
       >

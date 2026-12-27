@@ -29,6 +29,14 @@ where space_id = @space_id
   and id = @id
   and removed_at is null;
 
+-- name: GetCustomEmojiByName :one
+-- The emoji the Space has not removed under a name, as somebody types it between colons.
+select id
+from custom_emoji
+where space_id = @space_id
+  and name = @name
+  and removed_at is null;
+
 -- name: LockCustomEmoji :one
 -- An emoji the Space has not removed, held for its removal.
 select id, name, image_id, created_by, created_at

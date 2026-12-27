@@ -163,9 +163,12 @@ limit @max_rows;
 -- name: ListMemberRefs :many
 -- Names for member IDs, for example for the authors of a page of the message history.
 select m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = @space_id
   and m.id = any (@ids::uuid[]);
 
@@ -433,6 +436,39 @@ set last_read_seq = @last_read_seq
 where space_id = @space_id
   and root_id = @root_id
   and member_id = @member_id;
+
+-- name: ListUnreadThreadPositions :many
+-- The threads the member follows and has not read to the end, and how far they reach: those of the Space, or with
+-- conversation_ids those in these conversations. Only from conversations they still belong to. Everybody is past the
+-- replies up to expired_reply_seq.
+select ts.root_id, r.last_reply_seq
+from thread_subscriptions ts
+join messages r on r.space_id = ts.space_id and r.id = ts.root_id
+join conversation_members cm
+  on cm.space_id = ts.space_id and cm.conversation_id = ts.conversation_id and cm.member_id = ts.member_id
+join conversations c on c.space_id = ts.space_id and c.id = ts.conversation_id and c.deleted_at is null
+where ts.space_id = @space_id
+  and ts.member_id = @member_id
+  and r.last_reply_seq > greatest(ts.last_read_seq, r.expired_reply_seq)
+  and (@everything::boolean or ts.conversation_id = any (@conversation_ids::uuid[]))
+order by ts.root_id;
+
+-- name: ReadThreads :exec
+-- As ReadConversations, for threads the member follows.
+update thread_subscriptions d
+set last_read_seq = target.last_reply_seq
+from (select l.root_id, t.last_reply_seq
+      from thread_subscriptions l
+      join (select unnest(@root_ids::uuid[]) as id, unnest(@last_reply_seqs::bigint[]) as last_reply_seq) t
+           on t.id = l.root_id
+      where l.space_id = @space_id
+        and l.member_id = @member_id
+        and l.last_read_seq < t.last_reply_seq
+      order by l.root_id
+      for no key update of l) target
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.root_id = target.root_id;
 
 -- name: ListThreadFollowers :many
 -- Who follows the thread and still belongs to its conversation. Whoever leaves a channel loses the row

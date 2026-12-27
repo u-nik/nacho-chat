@@ -520,9 +520,12 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 
 const getMemberRef = `-- name: GetMemberRef :one
 select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = $1
   and m.id = $2
 `
@@ -533,13 +536,19 @@ type GetMemberRefParams struct {
 }
 
 type GetMemberRefRow struct {
-	ID            uuid.UUID
-	Status        string
-	Role          string
-	Kind          string
-	AvatarID      *uuid.UUID
-	Name          string
-	ExternalSpace *string
+	ID                uuid.UUID
+	Status            string
+	Role              string
+	Kind              string
+	AvatarID          *uuid.UUID
+	Name              string
+	ExternalSpace     *string
+	CustomStatusEmoji string
+	CustomStatusText  string
+	CustomStatusUntil *time.Time
+	StatusEmojiID     *uuid.UUID
+	StatusEmojiName   *string
+	StatusEmojiImage  *uuid.UUID
 }
 
 func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (GetMemberRefRow, error) {
@@ -553,6 +562,12 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 		&i.AvatarID,
 		&i.Name,
 		&i.ExternalSpace,
+		&i.CustomStatusEmoji,
+		&i.CustomStatusText,
+		&i.CustomStatusUntil,
+		&i.StatusEmojiID,
+		&i.StatusEmojiName,
+		&i.StatusEmojiImage,
 	)
 	return i, err
 }
@@ -687,10 +702,13 @@ func (q *Queries) ListConversationIDsOfMember(ctx context.Context, arg ListConve
 const listConversationMembers = `-- name: ListConversationMembers :many
 select m.id, m.status, m.role, cm.joined_at, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where cm.space_id = $1
   and cm.conversation_id = $2
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($3::text, $4::uuid)
@@ -707,15 +725,21 @@ type ListConversationMembersParams struct {
 }
 
 type ListConversationMembersRow struct {
-	ID            uuid.UUID
-	Status        string
-	Role          string
-	JoinedAt      time.Time
-	Kind          string
-	AvatarID      *uuid.UUID
-	Name          string
-	ExternalSpace *string
-	SortName      string
+	ID                uuid.UUID
+	Status            string
+	Role              string
+	JoinedAt          time.Time
+	Kind              string
+	AvatarID          *uuid.UUID
+	Name              string
+	ExternalSpace     *string
+	CustomStatusEmoji string
+	CustomStatusText  string
+	CustomStatusUntil *time.Time
+	StatusEmojiID     *uuid.UUID
+	StatusEmojiName   *string
+	StatusEmojiImage  *uuid.UUID
+	SortName          string
 }
 
 // The members of a conversation by the name they appear under, with their role in the Space.
@@ -743,6 +767,12 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.AvatarID,
 			&i.Name,
 			&i.ExternalSpace,
+			&i.CustomStatusEmoji,
+			&i.CustomStatusText,
+			&i.CustomStatusUntil,
+			&i.StatusEmojiID,
+			&i.StatusEmojiName,
+			&i.StatusEmojiImage,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -983,10 +1013,13 @@ func (q *Queries) ListOwnConversations(ctx context.Context, maxRows int32) ([]Li
 
 const listParticipants = `-- name: ListParticipants :many
 select cm.conversation_id, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where cm.space_id = $1
   and cm.conversation_id = any ($2::uuid[])
 order by cm.conversation_id, m.id
@@ -998,14 +1031,20 @@ type ListParticipantsParams struct {
 }
 
 type ListParticipantsRow struct {
-	ConversationID uuid.UUID
-	ID             uuid.UUID
-	Status         string
-	Kind           string
-	Role           string
-	AvatarID       *uuid.UUID
-	Name           string
-	ExternalSpace  *string
+	ConversationID    uuid.UUID
+	ID                uuid.UUID
+	Status            string
+	Kind              string
+	Role              string
+	AvatarID          *uuid.UUID
+	Name              string
+	ExternalSpace     *string
+	CustomStatusEmoji string
+	CustomStatusText  string
+	CustomStatusUntil *time.Time
+	StatusEmojiID     *uuid.UUID
+	StatusEmojiName   *string
+	StatusEmojiImage  *uuid.UUID
 }
 
 // The participants of direct messages: at most eight per conversation.
@@ -1027,6 +1066,12 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 			&i.AvatarID,
 			&i.Name,
 			&i.ExternalSpace,
+			&i.CustomStatusEmoji,
+			&i.CustomStatusText,
+			&i.CustomStatusUntil,
+			&i.StatusEmojiID,
+			&i.StatusEmojiName,
+			&i.StatusEmojiImage,
 		); err != nil {
 			return nil, err
 		}
@@ -1228,6 +1273,56 @@ func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannels
 			&i.JoinedAt,
 			&i.NotificationLevel,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReadPositions = `-- name: ListReadPositions :many
+select c.id, c.last_seq, greatest(cm.last_read_seq, c.expired_seq)::bigint as last_read_seq
+from conversation_members cm
+join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id and c.deleted_at is null
+where cm.space_id = $1
+  and cm.member_id = $2
+  and ($3::boolean or cm.conversation_id = any ($4::uuid[]))
+order by c.id
+`
+
+type ListReadPositionsParams struct {
+	SpaceID         uuid.UUID
+	MemberID        uuid.UUID
+	Everything      bool
+	ConversationIds []uuid.UUID
+}
+
+type ListReadPositionsRow struct {
+	ID          uuid.UUID
+	LastSeq     int64
+	LastReadSeq int64
+}
+
+// How far the member has read the conversations they belong to, and how far these reach: all of the Space, or with
+// conversation_ids those of them that are among these. Everybody is past what stood up to expired_seq.
+func (q *Queries) ListReadPositions(ctx context.Context, arg ListReadPositionsParams) ([]ListReadPositionsRow, error) {
+	rows, err := q.db.Query(ctx, listReadPositions,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.Everything,
+		arg.ConversationIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReadPositionsRow
+	for rows.Next() {
+		var i ListReadPositionsRow
+		if err := rows.Scan(&i.ID, &i.LastSeq, &i.LastReadSeq); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1548,6 +1643,42 @@ func (q *Queries) PurgeConversation(ctx context.Context, arg PurgeConversationPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const readConversations = `-- name: ReadConversations :exec
+update conversation_members d
+set last_read_seq = target.last_seq
+from (select l.conversation_id, t.last_seq
+      from conversation_members l
+      join (select unnest($3::uuid[]) as id, unnest($4::bigint[]) as last_seq) t
+           on t.id = l.conversation_id
+      where l.space_id = $1
+        and l.member_id = $2
+        and l.last_read_seq < t.last_seq
+      order by l.conversation_id
+      for no key update of l) target
+where d.space_id = $1
+  and d.member_id = $2
+  and d.conversation_id = target.conversation_id
+`
+
+type ReadConversationsParams struct {
+	SpaceID         uuid.UUID
+	MemberID        uuid.UUID
+	ConversationIds []uuid.UUID
+	LastSeqs        []int64
+}
+
+// The member has read each of these conversations up to the number at the same place of last_seqs; whoever has read
+// further by now keeps that.
+func (q *Queries) ReadConversations(ctx context.Context, arg ReadConversationsParams) error {
+	_, err := q.db.Exec(ctx, readConversations,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.ConversationIds,
+		arg.LastSeqs,
+	)
+	return err
 }
 
 const removeConversationMember = `-- name: RemoveConversationMember :execrows

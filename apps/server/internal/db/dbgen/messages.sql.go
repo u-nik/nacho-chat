@@ -696,9 +696,12 @@ func (q *Queries) KeyReactions(ctx context.Context, arg KeyReactionsParams) (int
 
 const listMemberRefs = `-- name: ListMemberRefs :many
 select m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = $1
   and m.id = any ($2::uuid[])
 `
@@ -709,13 +712,19 @@ type ListMemberRefsParams struct {
 }
 
 type ListMemberRefsRow struct {
-	ID            uuid.UUID
-	Status        string
-	Kind          string
-	Role          string
-	AvatarID      *uuid.UUID
-	Name          string
-	ExternalSpace *string
+	ID                uuid.UUID
+	Status            string
+	Kind              string
+	Role              string
+	AvatarID          *uuid.UUID
+	Name              string
+	ExternalSpace     *string
+	CustomStatusEmoji string
+	CustomStatusText  string
+	CustomStatusUntil *time.Time
+	StatusEmojiID     *uuid.UUID
+	StatusEmojiName   *string
+	StatusEmojiImage  *uuid.UUID
 }
 
 // Names for member IDs, for example for the authors of a page of the message history.
@@ -736,6 +745,12 @@ func (q *Queries) ListMemberRefs(ctx context.Context, arg ListMemberRefsParams) 
 			&i.AvatarID,
 			&i.Name,
 			&i.ExternalSpace,
+			&i.CustomStatusEmoji,
+			&i.CustomStatusText,
+			&i.CustomStatusUntil,
+			&i.StatusEmojiID,
+			&i.StatusEmojiName,
+			&i.StatusEmojiImage,
 		); err != nil {
 			return nil, err
 		}
@@ -1530,6 +1545,60 @@ func (q *Queries) ListThreadsOfMember(ctx context.Context, arg ListThreadsOfMemb
 	return items, nil
 }
 
+const listUnreadThreadPositions = `-- name: ListUnreadThreadPositions :many
+select ts.root_id, r.last_reply_seq
+from thread_subscriptions ts
+join messages r on r.space_id = ts.space_id and r.id = ts.root_id
+join conversation_members cm
+  on cm.space_id = ts.space_id and cm.conversation_id = ts.conversation_id and cm.member_id = ts.member_id
+join conversations c on c.space_id = ts.space_id and c.id = ts.conversation_id and c.deleted_at is null
+where ts.space_id = $1
+  and ts.member_id = $2
+  and r.last_reply_seq > greatest(ts.last_read_seq, r.expired_reply_seq)
+  and ($3::boolean or ts.conversation_id = any ($4::uuid[]))
+order by ts.root_id
+`
+
+type ListUnreadThreadPositionsParams struct {
+	SpaceID         uuid.UUID
+	MemberID        uuid.UUID
+	Everything      bool
+	ConversationIds []uuid.UUID
+}
+
+type ListUnreadThreadPositionsRow struct {
+	RootID       uuid.UUID
+	LastReplySeq int64
+}
+
+// The threads the member follows and has not read to the end, and how far they reach: those of the Space, or with
+// conversation_ids those in these conversations. Only from conversations they still belong to. Everybody is past the
+// replies up to expired_reply_seq.
+func (q *Queries) ListUnreadThreadPositions(ctx context.Context, arg ListUnreadThreadPositionsParams) ([]ListUnreadThreadPositionsRow, error) {
+	rows, err := q.db.Query(ctx, listUnreadThreadPositions,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.Everything,
+		arg.ConversationIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnreadThreadPositionsRow
+	for rows.Next() {
+		var i ListUnreadThreadPositionsRow
+		if err := rows.Scan(&i.RootID, &i.LastReplySeq); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockMessage = `-- name: LockMessage :one
 select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
 from messages
@@ -1813,6 +1882,41 @@ func (q *Queries) PurgeMessages(ctx context.Context, arg PurgeMessagesParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const readThreads = `-- name: ReadThreads :exec
+update thread_subscriptions d
+set last_read_seq = target.last_reply_seq
+from (select l.root_id, t.last_reply_seq
+      from thread_subscriptions l
+      join (select unnest($3::uuid[]) as id, unnest($4::bigint[]) as last_reply_seq) t
+           on t.id = l.root_id
+      where l.space_id = $1
+        and l.member_id = $2
+        and l.last_read_seq < t.last_reply_seq
+      order by l.root_id
+      for no key update of l) target
+where d.space_id = $1
+  and d.member_id = $2
+  and d.root_id = target.root_id
+`
+
+type ReadThreadsParams struct {
+	SpaceID       uuid.UUID
+	MemberID      uuid.UUID
+	RootIds       []uuid.UUID
+	LastReplySeqs []int64
+}
+
+// As ReadConversations, for threads the member follows.
+func (q *Queries) ReadThreads(ctx context.Context, arg ReadThreadsParams) error {
+	_, err := q.db.Exec(ctx, readThreads,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.RootIds,
+		arg.LastReplySeqs,
+	)
+	return err
 }
 
 const removeReaction = `-- name: RemoveReaction :execrows

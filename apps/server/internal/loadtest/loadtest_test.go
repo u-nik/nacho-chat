@@ -23,6 +23,18 @@ func TestEveryReaderGoesThroughAllCalls(t *testing.T) {
 	}
 }
 
+// Of the calls that read, one in four is a search, whichever order it asks for: a reader that searches more often runs
+// into the limit of the search. Both orders come equally often.
+func TestOneReadInFourIsASearchInEitherOrder(t *testing.T) {
+	made := map[string]int{}
+	for _, call := range readCalls {
+		made[call.name]++
+	}
+	if made["search"] == 0 || made["search"] != made["ranked search"] || (made["search"]+made["ranked search"])*4 != len(readCalls) {
+		t.Errorf("the calls that read are %v", made)
+	}
+}
+
 // A run switches on a workflow that matches no message or every one, or none at all.
 func TestAWorkflowOfTheLoadIsQuietOrAnswers(t *testing.T) {
 	base := Config{Members: 10, Senders: 2, Readers: 2, Rate: 1, Duration: 1, Concurrency: 1}

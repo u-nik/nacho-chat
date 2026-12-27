@@ -175,7 +175,7 @@ func TestNothingIsLeftOfAMessageWhosePeriodIsOver(t *testing.T) {
 	if got := shown(t, d, ada, acme, passedOn); got.Body != "remember" || !got.Forwarded.OriginalDeleted || got.Forwarded.Body != "" {
 		t.Errorf("the message that passed it on is %+v with %+v", got, got.Forwarded)
 	}
-	if got := hits(t, d, bob, acme, general.Id, "harvest", false); len(got) != 0 {
+	if got := hits(t, d, bob, acme, general.Id, "harvest", chat.SearchFilter{}); len(got) != 0 {
 		t.Errorf("the search finds %q", got)
 	}
 	if got := savedBy(t, d, bob, acme, nil); len(got) != 0 || reminders(t, d) != 0 {
@@ -578,6 +578,153 @@ func TestAThreadCountsOnlyTheRepliesThatAreLeft(t *testing.T) {
 	}
 	if got := unread(t, d, bob)[acme.Id].ThreadCount; got != 0 {
 		t.Errorf("%d threads are unread although no reply is left", got)
+	}
+}
+
+// Marking everything as read reads what is left. Where all that was unread is gone, nothing was unread (5.7): the devices
+// of the member hear nothing.
+func TestMarkingAllAsReadGoesByWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob)
+	general := d.MainChannel(t, ada, acme)
+	keeps(t, d, acme, 30, 0)
+	// marks has bob mark everything as read, and returns what his devices hear of it.
+	marks := func() []string {
+		t.Helper()
+		listening, err := d.Deps.Bus.SubscribeSync(events.ToMember(acme.Id, bobMember.Id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = listening.Unsubscribe() }()
+		if err := d.Deps.Bus.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		readAll(t, d, bob, acme)
+		if err := d.Deps.Bus.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		heard := []string{}
+		for {
+			message, err := listening.NextMsg(100 * time.Millisecond)
+			if errors.Is(err, nats.ErrTimeout) {
+				return heard
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var event struct{ Type string }
+			if err := json.Unmarshal(message.Data, &event); err != nil {
+				t.Fatal(err)
+			}
+			heard = append(heard, event.Type)
+		}
+	}
+	const behind = `select (select count(*) from conversation_members cm join conversations c on c.id = cm.conversation_id
+			where cm.member_id = $1 and cm.last_read_seq < c.last_seq)
+		+ (select count(*) from thread_subscriptions ts join messages r on r.id = ts.root_id
+			where ts.member_id = $1 and ts.last_read_seq < r.last_reply_seq)`
+
+	// The parent message stays as a placeholder because of a reply that is scheduled.
+	root := d.Say(t, bob, acme, general.Id, "ideas?")
+	reply := answers(t, d, ada, acme, root, "one")
+	if _, _, err := d.Chat.CreateScheduledMessage(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.ScheduledMessageCreate{
+		ClientId: uuid.New(), Body: "later", SendAt: time.Now().Add(time.Hour), ThreadRootId: &root.Id,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	asked := d.Say(t, ada, acme, general.Id, "hi "+at(bobMember))
+	if got, want := unread(t, d, bob)[acme.Id], counts(acme, 1, 1, 1); got != want {
+		t.Fatalf("before, bob has %+v, want %+v", got, want)
+	}
+	saidBefore(t, d, 40*day, root, reply, asked)
+	expires(t, d, acme)
+	if n := d.Count(t, behind, bobMember.Id); n != 2 {
+		t.Fatalf("%d stored read states are behind, want that of the channel and that of the thread: the test shows nothing otherwise", n)
+	}
+	if heard := marks(); len(heard) != 0 {
+		t.Errorf("with nothing left to read, bob's devices hear %q", heard)
+	}
+	if got, want := unread(t, d, bob)[acme.Id], counts(acme, 0, 0, 0); got != want {
+		t.Errorf("with nothing left to read, bob has %+v, want %+v", got, want)
+	}
+
+	// With something left, it reaches the end, over the gap before it.
+	root = d.Say(t, bob, acme, general.Id, "and now?")
+	reply = answers(t, d, ada, acme, root, "one")
+	answers(t, d, ada, acme, root, "two")
+	asked = d.Say(t, ada, acme, general.Id, "hi "+at(bobMember))
+	left := d.Say(t, ada, acme, general.Id, "still here")
+	saidBefore(t, d, 40*day, root, reply, asked)
+	expires(t, d, acme)
+	if got, want := unread(t, d, bob)[acme.Id], counts(acme, 1, 0, 1); got != want {
+		t.Fatalf("with one message and one reply left, bob has %+v, want %+v", got, want)
+	}
+	if heard, want := marks(), []string{string(openapi.ConversationsChanged), string(openapi.ThreadsChanged)}; !slices.Equal(heard, want) {
+		t.Errorf("with something left to read, bob's devices hear %q, want %q", heard, want)
+	}
+	if got, want := unread(t, d, bob)[acme.Id], counts(acme, 0, 0, 0); got != want {
+		t.Errorf("after marking all as read, bob has %+v, want %+v", got, want)
+	}
+	if got := membership(t, d, bob, acme, general.Id); got.LastReadSeq != left.Seq {
+		t.Errorf("bob has read up to %d, want %d", got.LastReadSeq, left.Seq)
+	}
+}
+
+// The link of a message that is gone is no longer one of the messages that passed it on (3.12, 3.32): the search does not
+// find them by it, whether the original is gone or stands as the placeholder of a thread, and not only once the job that
+// clears the copies has come by. The links they have themselves stay.
+func TestTheLinkOfAnExpiredMessageGoesFromItsCopies(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general, town := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "town")
+	keeps(t, d, acme, 30, 0)
+	gone := d.Say(t, ada, acme, general.Id, "the harvest, see https://example.com/barn")
+	stands := d.Say(t, ada, acme, general.Id, "the harvest, see https://example.com/field")
+	answers(t, d, ada, acme, stands, "thanks")
+	ofGone := forward(t, d, ada, acme, town.Id, gone.Id, "remember")
+	ofStands := forward(t, d, ada, acme, town.Id, stands.Id, "remember")
+	own := forward(t, d, ada, acme, town.Id, gone.Id, "remember https://example.com/market")
+
+	finds := func(when, query string, withLink bool, want ...openapi.Message) {
+		t.Helper()
+		expected := []string{}
+		for _, message := range want {
+			expected = append(expected, message.Id.String()+" "+query)
+		}
+		if got := hits(t, d, ada, acme, town.Id, query, chat.SearchFilter{HasLink: withLink}); !slices.Equal(got, expected) {
+			t.Errorf("%s the search for %q (with a link: %t) finds %q, want %q", when, query, withLink, got, expected)
+		}
+	}
+	indexed := func() int {
+		t.Helper()
+		return d.Count(t, "select count(*) from message_search where has_link and message_id = any ($1)", []uuid.UUID{ofGone.Id, ofStands.Id, own.Id})
+	}
+	finds("before", "remember", true, own, ofStands, ofGone)
+	finds("before", "harvest", true, own, ofStands, ofGone)
+
+	saidBefore(t, d, 40*day, gone, stands)
+	expires(t, d, acme)
+	if n := indexed(); n != 3 {
+		t.Fatalf("the index knows %d links before the job, want 3: the test shows nothing otherwise", n)
+	}
+	for _, when := range []string{"before the job", "after the job"} {
+		finds(when, "harvest", false)
+		finds(when, "harvest", true)
+		finds(when, "remember", true, own)
+		finds(when, "remember", false, own, ofStands, ofGone)
+		for _, job := range clearings(t, d) {
+			if err := chat.NewForwardsClearWorker(d.Chat).Work(t.Context(), &river.Job[chat.ForwardsClearArgs]{JobRow: &rivertype.JobRow{}, Args: job}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if n := indexed(); n != 1 {
+		t.Errorf("the index knows %d links after the job, want the one of the comment", n)
 	}
 }
 

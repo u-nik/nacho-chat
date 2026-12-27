@@ -94,6 +94,7 @@ var doors = map[string][]string{
 		"internal/chat/shared_sync.go: peerEnded",
 		"internal/chat/shared_sync.go: readSourceMessage",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
+		"internal/spaces/custom_status.go: CustomStatusEndWorker.Work",
 		"internal/spaces/deliveries.go: EventSubscriptionNoticeWorker.Work",
 		"internal/spaces/deliveries.go: expireCall",
 		"internal/spaces/deliveries.go: noteCall",
@@ -223,7 +224,7 @@ var glimpses = map[string][]string{
 	// The messages of the space with the words of a search, from every conversation, as IDs (docs/specification.md
 	// 5.11). The caller asks under row-level security which of them the member finds and hands on only those.
 	"SearchCandidates": {
-		"internal/chat/search.go: searchPage",
+		"internal/chat/search.go: findMessages",
 	},
 }
 

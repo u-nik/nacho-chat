@@ -275,8 +275,8 @@ function membershipsChanged(queryClient: QueryClient): void {
   })();
 }
 
-// A member has a new name or picture. Every browser of the Space hears this at the same moment; one that shows the member
-// anywhere loads them after its own delay and replaces name and picture wherever it shows them. No list reloads for it.
+// A member has a new name, picture or status. Every browser of the Space hears this at the same moment; one that shows the
+// member anywhere loads them after its own delay and replaces what is new wherever it shows them. No list reloads for it.
 function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: string): void {
   spreadIn(queryClient, spaceId, () => {
     if (cachesMember(queryClient, spaceId, memberId)) {
@@ -361,6 +361,15 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
   }
 }
 
+// The person marked everything as read in the Space, or in some of its conversations. The activity, and what lists
+// threads and counts them, reload with `conversations.changed`, which comes along with this event (specification 5.8);
+// here the threads loaded individually.
+function allThreadsChanged(queryClient: QueryClient, spaceId: string): void {
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: threadKeys.detailsOf(spaceId) })) {
+    reloadThread(queryClient, query.queryKey);
+  }
+}
+
 // A thread as the person sees it reloads if it is shown; otherwise its state is dropped.
 function reloadThread(queryClient: QueryClient, queryKey: QueryKey): void {
   const detail = { queryKey, exact: true };
@@ -433,7 +442,11 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       }
       return;
     case "threads.changed":
-      threadsChanged(queryClient, event.spaceId, event.conversationId, event.messageId);
+      if (event.conversationId === undefined || event.messageId === undefined) {
+        allThreadsChanged(queryClient, event.spaceId);
+      } else {
+        threadsChanged(queryClient, event.spaceId, event.conversationId, event.messageId);
+      }
       return;
     case "notification.created":
       if (event.kind === "mention") {

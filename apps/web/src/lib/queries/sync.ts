@@ -18,14 +18,18 @@ import {
   pinned,
   spaceMentions,
   spaceMuted,
+  spaceThreads,
   spaceUnread,
   unreadTotal,
+  withAllRead,
   withConversation,
   withExpiry,
   withNotificationLevel,
   withoutConversation,
   withPinCount,
   withReadState,
+  withReadTakenBack,
+  withSpaceThreads,
   withSpaceUnread,
 } from "@/lib/conversations";
 import { groupsToldBy, mentionedThroughGroups } from "@/lib/groups";
@@ -54,7 +58,7 @@ import type {
   SavedMessageList,
   Thread,
 } from "@/types";
-import { applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
+import { activityQueries, applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationFileKeys } from "./conversation-files";
 import { conversationKeys, conversationQueries } from "./conversations";
@@ -64,7 +68,7 @@ import { isHistoryKey, messageQueries } from "./messages";
 import { pinQueries } from "./pins";
 import { savedKeys } from "./saved";
 import { ownMemberIdIn, ownRoleIn } from "./spaces";
-import { threadQueries } from "./threads";
+import { threadKeys, threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
 
 // The single place that writes messages, read states and conversations into the cache: for the responses to the
@@ -633,6 +637,66 @@ export function applyExpiredSeq(
   return membership != null && membership.unreadCount > 0 && membership.lastReadSeq < seq;
 }
 
+// Shows these conversations as read, or all of the Space (null) with its threads and its activity, before the server has
+// confirmed it. Returns how to take it back. Only the server knows how many unread threads some of the conversations
+// have, and how many of the mentions the activity counts are in them: these counters follow with the reload.
+export async function showAllRead(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationIds: readonly string[] | null,
+): Promise<() => void> {
+  const unreadKey = unreadQueries.counts().queryKey;
+  const setThreads = (count: number) =>
+    queryClient.setQueryData(unreadKey, (counts) => withSpaceThreads(counts, spaceId, count));
+  const activityKey = activityQueries.unread(spaceId).queryKey;
+  const inActivity = () => queryClient.getQueryData(activityKey)?.mentionCount ?? 0;
+  const setInActivity = (mentionCount: number) => queryClient.setQueryData(activityKey, { mentionCount });
+  // A fetch in flight would bring back the counters from before.
+  await Promise.all(
+    [conversationQueries.list(spaceId).queryKey, unreadKey, activityKey].map((queryKey) =>
+      queryClient.cancelQueries({ queryKey, exact: true }),
+    ),
+  );
+  const before = shownList(queryClient, spaceId);
+  const threads = conversationIds === null ? spaceThreads(queryClient.getQueryData(unreadKey), spaceId) : 0;
+  const mentions = conversationIds === null ? inActivity() : 0;
+  const read = before === undefined ? undefined : withAllRead(before, conversationIds);
+  if (read !== undefined) {
+    adoptList(queryClient, spaceId, read);
+  }
+  if (threads > 0) {
+    setThreads(0);
+  }
+  if (mentions > 0) {
+    setInActivity(0);
+  }
+  return () => {
+    const list = shownList(queryClient, spaceId);
+    if (list !== undefined && before !== undefined && read !== undefined) {
+      adoptList(queryClient, spaceId, withReadTakenBack(list, before, read));
+    }
+    if (threads > 0 && spaceThreads(queryClient.getQueryData(unreadKey), spaceId) === 0) {
+      setThreads(threads);
+    }
+    if (mentions > 0 && inActivity() === 0) {
+      setInActivity(mentions);
+    }
+  };
+}
+
+// The counters, the lists and the marks in the histories after everything was marked as read, or was not: as the server
+// has them. The event reloads them too, but only where there is a connection.
+export function reloadAllRead(queryClient: QueryClient, spaceId: string): void {
+  void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
+  // The counter as well, although it shows nothing by now: what came since counts.
+  reloadActivitySoon(queryClient, spaceId, { mentions: true });
+  void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  reloadUnread(queryClient);
+  for (const { queryKey } of queryClient.getQueryCache().findAll({ queryKey: threadKeys.inConversations(spaceId) })) {
+    reloadShownOrDrop(queryClient, queryKey);
+  }
+}
+
 // Who belongs to a conversation has changed: from the response to one of the person's own actions or to a single fetch.
 function changeList(
   queryClient: QueryClient,
@@ -796,7 +860,7 @@ export function cachesMember(queryClient: QueryClient, spaceId: string, memberId
   return queriesOf(queryClient, spaceId).some((query) => showsMember(query.state.data, memberId));
 }
 
-// A member of the Space has a new name or picture. A fetch in flight may bring the old ones, also one that shows the
+// A member of the Space has a new name, picture or status. A fetch in flight may bring the old ones, also one that shows the
 // member for the first time (a history loading for the first time, an older page): its query counts as stale
 // afterwards, and a page of a history fetched by hand sees from the cache's state that it may be older.
 export function markFetchesStale(queryClient: QueryClient, spaceId: string): void {
@@ -808,7 +872,7 @@ export function markFetchesStale(queryClient: QueryClient, spaceId: string): voi
   }
 }
 
-// The member's name and picture as they are now, wherever the cache shows them in the Space. No list reloads for it: a
+// The member's name, picture and status as they are now, wherever the cache shows them in the Space. No list reloads for it: a
 // list loaded later brings them anyway. Only what is being fetched right now reloads afterwards.
 export function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
   for (const query of queriesOf(queryClient, spaceId)) {
@@ -821,7 +885,7 @@ export function applyMember(queryClient: QueryClient, spaceId: string, member: M
   markFetchesStale(queryClient, spaceId);
 }
 
-// Loads a member the cache shows anew and replaces their name and picture there.
+// Loads a member the cache shows anew and replaces their name, picture and status there.
 export async function reloadMember(queryClient: QueryClient, spaceId: string, memberId: string): Promise<void> {
   const member = memberQueries.one(spaceId, memberId);
   // A fetch that started before the change may not know about it.

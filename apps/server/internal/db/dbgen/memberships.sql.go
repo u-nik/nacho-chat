@@ -22,6 +22,11 @@ set account_id   = null,
     away         = false,
     guest_until  = null,
     colors       = null,
+    custom_status_emoji    = '',
+    custom_status_emoji_id = null,
+    custom_status_text     = '',
+    custom_status_until    = null,
+    custom_status_job      = null,
     ended_at     = case when status = 'removed' then coalesce(ended_at, updated_at) else clock_timestamp() end,
     updated_at   = now()
 where space_id = $1
@@ -196,9 +201,12 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        coalesce(a.name, '') as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
-       m.external_space
+       m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = $1
   and m.id = $2
 `
@@ -209,19 +217,25 @@ type GetMemberParams struct {
 }
 
 type GetMemberRow struct {
-	ID            uuid.UUID
-	AccountID     *uuid.UUID
-	Role          string
-	Status        string
-	DisplayName   string
-	CreatedAt     time.Time
-	GuestUntil    *time.Time
-	AccountName   string
-	AccountEmail  string
-	Kind          string
-	AvatarID      *uuid.UUID
-	SpaceAvatar   bool
-	ExternalSpace *string
+	ID                uuid.UUID
+	AccountID         *uuid.UUID
+	Role              string
+	Status            string
+	DisplayName       string
+	CreatedAt         time.Time
+	GuestUntil        *time.Time
+	AccountName       string
+	AccountEmail      string
+	Kind              string
+	AvatarID          *uuid.UUID
+	SpaceAvatar       bool
+	ExternalSpace     *string
+	CustomStatusEmoji string
+	CustomStatusText  string
+	CustomStatusUntil *time.Time
+	StatusEmojiID     *uuid.UUID
+	StatusEmojiName   *string
+	StatusEmojiImage  *uuid.UUID
 }
 
 // An account whose deletion has begun shows no address any more, also while the job has yet to take it out
@@ -243,6 +257,12 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.AvatarID,
 		&i.SpaceAvatar,
 		&i.ExternalSpace,
+		&i.CustomStatusEmoji,
+		&i.CustomStatusText,
+		&i.CustomStatusUntil,
+		&i.StatusEmojiID,
+		&i.StatusEmojiName,
+		&i.StatusEmojiImage,
 	)
 	return i, err
 }
@@ -517,9 +537,12 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = $1
   and m.status in ('active', 'deactivated')
   and (m.kind <> 'external'
@@ -566,20 +589,26 @@ type ListMembersParams struct {
 }
 
 type ListMembersRow struct {
-	ID            uuid.UUID
-	AccountID     *uuid.UUID
-	Role          string
-	Status        string
-	DisplayName   string
-	CreatedAt     time.Time
-	GuestUntil    *time.Time
-	AccountName   string
-	AccountEmail  string
-	Kind          string
-	AvatarID      *uuid.UUID
-	SpaceAvatar   bool
-	ExternalSpace *string
-	SortName      string
+	ID                uuid.UUID
+	AccountID         *uuid.UUID
+	Role              string
+	Status            string
+	DisplayName       string
+	CreatedAt         time.Time
+	GuestUntil        *time.Time
+	AccountName       string
+	AccountEmail      string
+	Kind              string
+	AvatarID          *uuid.UUID
+	SpaceAvatar       bool
+	ExternalSpace     *string
+	CustomStatusEmoji string
+	CustomStatusText  string
+	CustomStatusUntil *time.Time
+	StatusEmojiID     *uuid.UUID
+	StatusEmojiName   *string
+	StatusEmojiImage  *uuid.UUID
+	SortName          string
 }
 
 // By the name the member appears under; after_name and after_id are the last entry of the previous page.
@@ -627,6 +656,12 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.AvatarID,
 			&i.SpaceAvatar,
 			&i.ExternalSpace,
+			&i.CustomStatusEmoji,
+			&i.CustomStatusText,
+			&i.CustomStatusUntil,
+			&i.StatusEmojiID,
+			&i.StatusEmojiName,
+			&i.StatusEmojiImage,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -866,8 +901,48 @@ func (q *Queries) ListVisibleMemberIDs(ctx context.Context, arg ListVisibleMembe
 	return items, nil
 }
 
+const lockCustomStatus = `-- name: LockCustomStatus :one
+select role, status, custom_status_emoji, custom_status_emoji_id, custom_status_text, custom_status_until, custom_status_job
+from memberships
+where space_id = $1
+  and id = $2
+for no key update
+`
+
+type LockCustomStatusParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+type LockCustomStatusRow struct {
+	Role                string
+	Status              string
+	CustomStatusEmoji   string
+	CustomStatusEmojiID *uuid.UUID
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	CustomStatusJob     *int64
+}
+
+// The status of a member's own, locked like LockMember.
+func (q *Queries) LockCustomStatus(ctx context.Context, arg LockCustomStatusParams) (LockCustomStatusRow, error) {
+	row := q.db.QueryRow(ctx, lockCustomStatus, arg.SpaceID, arg.ID)
+	var i LockCustomStatusRow
+	err := row.Scan(
+		&i.Role,
+		&i.Status,
+		&i.CustomStatusEmoji,
+		&i.CustomStatusEmojiID,
+		&i.CustomStatusText,
+		&i.CustomStatusUntil,
+		&i.CustomStatusJob,
+	)
+	return i, err
+}
+
 const lockMember = `-- name: LockMember :one
-select id, account_id, role, status, display_name, guest_until, avatar_id, kind
+select id, account_id, role, status, display_name, guest_until, avatar_id, kind,
+       (custom_status_emoji <> '')::boolean as has_custom_status
 from memberships
 where space_id = $1
   and id = $2
@@ -880,14 +955,15 @@ type LockMemberParams struct {
 }
 
 type LockMemberRow struct {
-	ID          uuid.UUID
-	AccountID   *uuid.UUID
-	Role        string
-	Status      string
-	DisplayName string
-	GuestUntil  *time.Time
-	AvatarID    *uuid.UUID
-	Kind        string
+	ID              uuid.UUID
+	AccountID       *uuid.UUID
+	Role            string
+	Status          string
+	DisplayName     string
+	GuestUntil      *time.Time
+	AvatarID        *uuid.UUID
+	Kind            string
+	HasCustomStatus bool
 }
 
 // The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
@@ -904,8 +980,44 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 		&i.GuestUntil,
 		&i.AvatarID,
 		&i.Kind,
+		&i.HasCustomStatus,
 	)
 	return i, err
+}
+
+const setCustomStatus = `-- name: SetCustomStatus :exec
+update memberships
+set custom_status_emoji    = $1,
+    custom_status_emoji_id = $2,
+    custom_status_text     = $3,
+    custom_status_until    = $4,
+    custom_status_job      = $5
+where space_id = $6
+  and id = $7
+`
+
+type SetCustomStatusParams struct {
+	Emoji   string
+	EmojiID *uuid.UUID
+	Text    string
+	Until   *time.Time
+	Job     *int64
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// Without an emoji the member has no status; job is the one that ends it.
+func (q *Queries) SetCustomStatus(ctx context.Context, arg SetCustomStatusParams) error {
+	_, err := q.db.Exec(ctx, setCustomStatus,
+		arg.Emoji,
+		arg.EmojiID,
+		arg.Text,
+		arg.Until,
+		arg.Job,
+		arg.SpaceID,
+		arg.ID,
+	)
+	return err
 }
 
 const setMemberAway = `-- name: SetMemberAway :execrows
@@ -990,6 +1102,11 @@ set role         = $1,
                        when status = 'removed' then ended_at
                        else clock_timestamp()
                    end,
+    custom_status_emoji    = case when $2::text = 'removed' then '' else custom_status_emoji end,
+    custom_status_emoji_id = case when $2::text = 'removed' then null else custom_status_emoji_id end,
+    custom_status_text     = case when $2::text = 'removed' then '' else custom_status_text end,
+    custom_status_until    = case when $2::text = 'removed' then null else custom_status_until end,
+    custom_status_job      = case when $2::text = 'removed' then null else custom_status_job end,
     updated_at   = now()
 where space_id = $5
   and id = $6
@@ -1008,6 +1125,7 @@ type UpdateMembershipParams struct {
 // clock, not of the transaction (now()): that one may have waited for the lock of the Space while somebody else created
 // an invitation, which has to count as older than the end (EndedSinceInvitation). Under that lock the clock gives the
 // order in which members and invitations change.
+// The status of a member's own goes with the membership (specification 3.13).
 func (q *Queries) UpdateMembership(ctx context.Context, arg UpdateMembershipParams) error {
 	_, err := q.db.Exec(ctx, updateMembership,
 		arg.Role,

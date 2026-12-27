@@ -252,6 +252,29 @@ func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) (LockAccountRow
 	return i, err
 }
 
+const lockAccountQuiet = `-- name: LockAccountQuiet :one
+select id, time_zone, quiet
+from accounts
+where id = $1
+  and deleted_at is null
+for no key update
+`
+
+type LockAccountQuietRow struct {
+	ID       uuid.UUID
+	TimeZone string
+	Quiet    quiet.Rules
+}
+
+// By which rules the account is quiet (internal/quiet), held for a change that follows from what they say: the pause of
+// a status (specification 3.13).
+func (q *Queries) LockAccountQuiet(ctx context.Context, id uuid.UUID) (LockAccountQuietRow, error) {
+	row := q.db.QueryRow(ctx, lockAccountQuiet, id)
+	var i LockAccountQuietRow
+	err := row.Scan(&i.ID, &i.TimeZone, &i.Quiet)
+	return i, err
+}
+
 const markAccountDeleted = `-- name: MarkAccountDeleted :one
 update accounts
 set deleted_at = now(),
@@ -269,6 +292,25 @@ func (q *Queries) MarkAccountDeleted(ctx context.Context, id uuid.UUID) (uuid.UU
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const setAccountQuiet = `-- name: SetAccountQuiet :exec
+update accounts
+set quiet      = $1::jsonb,
+    version    = version + 1,
+    updated_at = now()
+where id = $2
+`
+
+type SetAccountQuietParams struct {
+	Quiet []byte
+	ID    uuid.UUID
+}
+
+// The version goes along: whoever has read the account before does not write the old rules back.
+func (q *Queries) SetAccountQuiet(ctx context.Context, arg SetAccountQuietParams) error {
+	_, err := q.db.Exec(ctx, setAccountQuiet, arg.Quiet, arg.ID)
+	return err
 }
 
 const updateAccountProfile = `-- name: UpdateAccountProfile :one

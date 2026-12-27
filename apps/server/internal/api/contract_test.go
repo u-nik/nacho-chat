@@ -15,6 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
@@ -230,15 +231,19 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"fileSize":                       chat.MaxFileSize,
 		"fileNameLength":                 chat.MaxFileNameLength,
 		"searchQueryLength":              chat.MaxSearchQueryLength,
+		"rankedSearchResults":            chat.MaxRankedSearchResults,
 		"attachmentsPerMessage":          chat.MaxAttachmentsPerMessage,
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
 		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
+		"readAllConversations":           chat.MaxReadAllConversations,
 		"scheduledMessagesPerMember":     chat.MaxScheduledMessagesPerMember,
 		"savedMessagesPerMember":         chat.MaxSavedMessagesPerMember,
 		"scheduleMinSeconds":             chat.ScheduleMinSeconds,
 		"scheduleMaxDays":                chat.ScheduleMaxDays,
 		"notificationPauseMaxDays":       quiet.MaxPauseDays,
+		"customStatusLength":             customstatus.MaxLength,
+		"customStatusMaxDays":            customstatus.MaxDays,
 		"retentionMaxDays":               retention.MaxDays,
 		"retentionNoticeDays":            int(retention.Notice / (24 * time.Hour)),
 		"retentionCountMax":              chat.RetentionCountLimit,

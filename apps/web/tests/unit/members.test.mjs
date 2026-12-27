@@ -112,6 +112,20 @@ test("a Member also learns whether the picture is one of their own in the Space,
   assert.deepEqual(withMember(shown, BOB), { items: [{ ...member, avatarUrl: BOB.avatarUrl, spaceAvatar: false }] });
 });
 
+test("the status of the member comes, changes and goes wherever the member appears", () => {
+  const look = { ...BOB, name: "Bob", avatarUrl: null };
+  const cached = history(message("n1", ref("m2", "Bob"), { mentions: [ref("m1", "Ada")] }));
+  const vacation = { emoji: "🌴", text: "On vacation", expiresAt: null };
+  const shown = withMember(cached, { ...look, customStatus: vacation });
+  assert.deepEqual(shown.pages[0].items[0].author, { ...ref("m2", "Bob"), customStatus: vacation });
+  assert.equal("customStatus" in shown.pages[0].items[0].mentions[0], false);
+  // The same status from another answer changes nothing.
+  assert.equal(withMember(shown, { ...look, customStatus: { ...vacation } }), shown);
+  const longer = { ...vacation, expiresAt: "2030-03-06T00:00:00Z" };
+  assert.deepEqual(withMember(shown, { ...look, customStatus: longer }).pages[0].items[0].author.customStatus, longer);
+  assert.equal(withMember(shown, look).pages[0].items[0].author.customStatus, undefined);
+});
+
 test("without a change, the data stays the same object, so that nothing renders anew", () => {
   const cached = history(message("n1", ref("m2", "Robert", BOB.avatarUrl)), message("n2", ref("m1", "Ada")));
   assert.equal(withMember(cached, BOB), cached);

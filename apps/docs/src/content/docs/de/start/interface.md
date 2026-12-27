@@ -22,9 +22,9 @@ Die Seitenleiste und die Spalte eines Threads werden breiter oder schmaler, wenn
 
 Klick oben in der Seitenleiste auf den Namen des Space.
 
-![Das geöffnete Menü eines Space mit Mitgliedern, Gruppen, Emoji, Einladungen, Integrationen, Workflows, geteilten Channels, Einstellungen und Farben](../../../../assets/screenshots/de/space/menu.webp)
+![Das geöffnete Menü eines Space mit Mitgliedern, Gruppen, Emoji, Einladungen, Integrationen, Workflows, geteilten Channels, Einstellungen, dem Markieren als gelesen und Farben](../../../../assets/screenshots/de/space/menu.webp)
 
-Was darin steht, hängt von deiner Rolle ab. **Mitglieder** und **Deine Farben in diesem Space** finden alle; **Einladungen**, **Integrationen** und **Einstellungen** erscheinen nur, wenn du sie nutzen darfst.
+Was darin steht, hängt von deiner Rolle ab. **Mitglieder** und **Deine Farben in diesem Space** finden alle; **Einladungen**, **Integrationen** und **Einstellungen** erscheinen nur, wenn du sie nutzen darfst. **Alles als gelesen markieren** ([wie weit es reicht](../channels/sidebar.md#alles-als-gelesen-markieren)) steht darin, solange im Space etwas ungelesen ist.
 
 ## Mit dem Schnellwechsler überallhin
 
@@ -45,15 +45,12 @@ Er findet deine Unterhaltungen, andere öffentliche Channels, Personen im Space 
 | Kiste | Der Channel ist archiviert: lesbar, aber ohne neue Nachrichten. |
 | Grüner Punkt am Bild | Die Person ist online. |
 | Pausezeichen neben Name oder Status | Die Person hat ihre [Benachrichtigungen pausiert](../account/notifications.md#benachrichtigungen-pausieren) oder ist außerhalb ihrer Arbeitszeit. |
+| Emoji neben einem Namen | Die Person hat einen [Status](../account/status.md) gesetzt. Zeig darauf oder tipp es an, um ihn zu lesen. |
 | Linie mit **Neu** im Verlauf | Alles darunter kam seit deinem letzten Besuch dazu. |
 
 ## Dein Status
 
-Unter dem Namen des Space, neben deiner Rolle, ist ein Knopf mit deinem Status. Ein Klick wechselt zwischen **Anwesend** und **Abwesend**.
-
-- Anwesend heißt online, solange du etwas in Nacho tust. Nach 10 Minuten ohne Aktivität sehen dich andere als abwesend.
-- Abwesend bleibt, bis du es zurücknimmst, auch nach dem Abmelden.
-- Der Status gilt für einen Space. Nacho zeigt niemandem, wann du zuletzt da warst.
+Unter dem Namen des Space, neben deiner Rolle, ist ein Knopf mit deinem Status. Er öffnet ein Menü, in dem du den anderen mit Emoji, Text und Ende sagst, warum du nicht antwortest, oder dich als abwesend zeigst: [Dein Status](../account/status.md).
 
 ## Auf dem Telefon oder in einem schmalen Fenster
 
