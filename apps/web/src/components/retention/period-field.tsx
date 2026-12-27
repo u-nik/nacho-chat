@@ -5,7 +5,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS } from "@/constants/limits";
 import { RETENTION_SUGGESTIONS } from "@/constants/retention";
 import { FOREVER_INPUT, inputOf, type PeriodInput, SPACE_INPUT } from "@/lib/retention";
-import { useLocale, useMessages } from "@/messages";
+import { useMessages } from "@/messages";
 
 const OTHER = "other";
 
@@ -27,7 +27,6 @@ interface PeriodFieldProps {
 // next to the list.
 export function PeriodField({ label, value, onChange, space, invalid, testId }: PeriodFieldProps) {
   const texts = useMessages().retention;
-  const locale = useLocale();
   const listed =
     value === FOREVER_INPUT ||
     (value === SPACE_INPUT && space !== undefined) ||
@@ -42,7 +41,7 @@ export function PeriodField({ label, value, onChange, space, invalid, testId }: 
   return (
     <FormField
       label={label}
-      error={invalid ? texts.invalid(new Intl.NumberFormat(locale).format(LIMITS.retentionMaxDays)) : null}
+      error={invalid ? texts.invalid({ max: LIMITS.retentionMaxDays }) : null}
       errorCode={invalid ? "invalid" : null}
       testId={testId}
     >
@@ -64,11 +63,15 @@ export function PeriodField({ label, value, onChange, space, invalid, testId }: 
               }}
               data-testid={testId}
             >
-              {space !== undefined && <option value={SPACE_INPUT}>{texts.asSpace(space)}</option>}
+              {space !== undefined && (
+                <option value={SPACE_INPUT}>
+                  {space === null ? texts.asSpace.forever : texts.asSpace.days({ count: space })}
+                </option>
+              )}
               <option value={FOREVER_INPUT}>{texts.forever}</option>
               {RETENTION_SUGGESTIONS.map((days) => (
                 <option key={days} value={inputOf(days)}>
-                  {texts.after(days)}
+                  {texts.after({ count: days })}
                 </option>
               ))}
               <option value={OTHER}>{texts.other}</option>
@@ -85,7 +88,7 @@ export function PeriodField({ label, value, onChange, space, invalid, testId }: 
                   type(event.target.value);
                 }
               }}
-              aria-label={texts.days(label)}
+              aria-label={texts.days({ label })}
               aria-describedby={control["aria-describedby"]}
               aria-invalid={control["aria-invalid"]}
               maxLength={8}

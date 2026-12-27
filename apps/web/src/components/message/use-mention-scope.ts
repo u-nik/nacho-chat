@@ -1,4 +1,5 @@
 import { createContext, use } from "react";
+import type { CustomEmojiRef } from "@/types";
 
 // What a mention in a message's text needs to show names instead of IDs.
 export interface MentionScope {
@@ -16,7 +17,7 @@ export interface MentionScope {
   // The groups the server recognized in the message, with their current handle.
   groupMentions: readonly { id: string; handle: string }[];
   // The emoji of the Space the message shows (Message.customEmoji), with name and picture.
-  customEmoji: readonly { id: string; name: string; imageUrl: string }[];
+  customEmoji: readonly CustomEmojiRef[];
   // The message is nothing but a few emoji and shows them large (src/lib/large-emoji.ts).
   largeEmoji: boolean;
 }

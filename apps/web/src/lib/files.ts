@@ -41,6 +41,12 @@ export function fileExtension(name: string): string | null {
   return /^[\p{L}\p{N}]{1,8}$/u.test(extension) ? extension.toUpperCase() : null;
 }
 
+// The address of a file (`FileAttachment.url`) for saving it. The address itself shows or plays what a browser can
+// (specification 5.10), also where the client does not know that yet: a server of the previous release leaves `media` out.
+export function downloadUrl(url: string): string {
+  return `${url}?download=true`;
+}
+
 // Whether pasting from the clipboard means files. A spreadsheet puts an image of its cells next to their text: then the
 // text is meant. A screenshot or a copied file comes without text or without HTML.
 export function pasteCarriesFiles(fileCount: number, plainText: string, hasHtml: boolean): boolean {

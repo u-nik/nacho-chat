@@ -1,7 +1,8 @@
 import { type ComponentProps, memo, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
+import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { isFewEmoji } from "@/lib/large-emoji";
-import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
+import { breakLines, keywordMarker, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
 import { SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
 import { mentionToken, referencedChannels, splitMentions } from "@/lib/mentions";
 import { seesWholeSpace } from "@/lib/permissions";
@@ -30,18 +31,23 @@ function MessageLink({ href, children }: ComponentProps<"a">) {
 const PLUGINS = [...SYNTAX_PLUGINS, markMentions, breakLines];
 const ELEMENTS = [...MARKDOWN_ELEMENTS];
 
-const COMPONENTS: Components = {
-  a: MessageLink,
-  span: Mention,
-  // A search match: underlined and bolder, so that color is not the only thing marking it.
-  mark: ({ children }) => (
+// A search match or one of the person's keywords (`keywordMarker`): underlined and bolder, so that color is not the only
+// thing marking it.
+function Marked({ children, "data-keyword": keyword }: ComponentProps<"mark"> & { "data-keyword"?: string }) {
+  return (
     <mark
       className="rounded-control bg-warning/10 px-0.5 font-semibold text-foreground underline decoration-warning underline-offset-2"
-      data-testid="search-match"
+      data-testid={keyword === undefined ? "search-match" : "keyword-match"}
     >
       {children}
     </mark>
-  ),
+  );
+}
+
+const COMPONENTS: Components = {
+  a: MessageLink,
+  span: Mention,
+  mark: Marked,
   code: ({ children }) => (
     <code className="rounded-control border border-border bg-surface-raised px-1 font-mono text-code">{children}</code>
   ),
@@ -99,6 +105,8 @@ interface MessageBodyProps {
   customEmoji?: MentionScope["customEmoji"] | undefined;
   // Words that the rendering highlights: the matches of a search (SearchResult.matches).
   matches?: readonly string[];
+  // The person's keywords, which the rendering highlights in the messages of others.
+  keywords?: KeywordSet;
   // The text continues a line (`/me`): its emoji keep the size of the text, even if there is nothing else.
   inSentence?: boolean;
   className?: string;
@@ -114,6 +122,7 @@ export const MessageBody = memo(function MessageBody({
   groupMentions = NO_GROUPS,
   customEmoji = NO_EMOJI,
   matches = NO_MATCHES,
+  keywords = NO_KEYWORDS,
   inSentence = false,
   className,
 }: MessageBodyProps) {
@@ -139,8 +148,11 @@ export const MessageBody = memo(function MessageBody({
     [spaceId, slug, ownMemberId, mentions, mentionsAll, wholeSpace, channels, groupMentions, customEmoji, largeEmoji],
   );
   const plugins = useMemo(
-    () => (matches.length === 0 ? PLUGINS : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), breakLines]),
-    [matches],
+    () =>
+      matches.length === 0 && keywords.size === 0
+        ? PLUGINS
+        : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), keywordMarker(keywords), breakLines],
+    [matches, keywords],
   );
   // Read first, then render: rendering works recursively and would fail on a text nested too deeply; a long one is read
   // by a worker with a time limit. Until then it appears as text.

@@ -2,12 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { type Locale, resolveLocale } from "@/lib/locale";
 import { accountQueries } from "@/lib/queries/account";
 import type { Account } from "@/types";
-import { de, type Messages } from "./de";
-import { en } from "./en";
+import { type Messages as Remaining, de as remainingDe } from "./de";
+import { en as remainingEn } from "./en";
+import { messages as de } from "./generated/de";
+import { messages as en, type Messages as Generated } from "./generated/en";
 
-const CATALOGS: Record<Locale, Messages> = { de, en };
+export type Messages = Remaining & Generated;
 
-export type { Messages };
+// The sections in de.json and en.json, and those that still wait in de.ts and en.ts to move there (issue 316).
+const CATALOGS: Record<Locale, Messages> = { de: { ...remainingDe, ...de }, en: { ...remainingEn, ...en } };
 
 const selectLocale = (account: Account) => account.locale;
 

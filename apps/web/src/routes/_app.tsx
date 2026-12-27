@@ -5,6 +5,7 @@ import { useAccountClock } from "@/components/account/use-account-clock";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { CallHost } from "@/components/call/call-host";
 import { useWatchDrafts } from "@/components/drafts/use-draft-sync";
+import { AnimatedEmojiSettingProvider } from "@/components/emoji/animated-emoji-setting-provider";
 import { useFileDropGuard } from "@/components/files/use-file-drop-guard";
 import { AccountHotkeys } from "@/components/hotkeys/account-hotkeys";
 import { AppOverlays } from "@/components/hotkeys/app-overlays";
@@ -26,6 +27,7 @@ import { hasErrorCode } from "@/lib/api/errors";
 import { loginSucceeded, redirectToLogin } from "@/lib/auth";
 import { showAppBadge } from "@/lib/browser-notifications";
 import { COMPOSER_SETTING } from "@/lib/composer";
+import { ANIMATED_EMOJI_SETTING } from "@/lib/custom-emoji";
 import { closeOverlay } from "@/lib/overlays";
 import { accountQueries } from "@/lib/queries/account";
 import { loadStart } from "@/lib/queries/bootstrap";
@@ -79,8 +81,11 @@ export const Route = createFileRoute("/_app")({
     // What the app shell shows first; the startup has already brought Spaces and counters. An error appears in the area
     // that needs the data, not in place of the whole application.
     void context.queryClient.prefetchInfiniteQuery(accountQueries.invitations());
+    void context.queryClient.prefetchInfiniteQuery(accountQueries.joinableSpaces());
     // Which field the composer shows: until the account has answered, it is the text field.
     void context.queryClient.prefetchQuery(clientSettingQueries.one(COMPOSER_SETTING));
+    // Whether animated emoji move: until the account has answered, they stand still.
+    void context.queryClient.prefetchQuery(clientSettingQueries.one(ANIMATED_EMOJI_SETTING));
     await context.queryClient.prefetchQuery(spaceQueries.list());
   },
   component: App,
@@ -121,36 +126,38 @@ function AppLayout() {
   }
   return (
     <AccountHotkeys>
-      <NavigationContext value={!wide}>
-        {/* The shell fills the visible part of the window inside the device's frame: on a phone the on-screen keyboard
-            takes the rest. Its glow lies behind the Space rail and the sidebar; the panels float on it. In a narrow
-            window the Space rail is in the navigation drawer; the content keeps its place in the tree either way. */}
-        <div
-          className="shell fixed inset-x-0 top-(--app-top) flex h-(--app-height) min-w-0 pt-safe pr-safe pb-safe pl-safe"
-          data-testid="app-shell"
-          data-layout={wide ? "wide" : "narrow"}
-        >
-          {wide && <SpaceRail />}
-          <div className="flex min-w-0 flex-1 flex-col">
-            <ConnectionBanner />
-            <NotificationPrompt next={content} />
-            <Area fallback={() => null}>
-              <CallHost />
-            </Area>
-            <div ref={content} className={cn("flex min-h-0 flex-1", wide && PANEL_FRAME)}>
-              <Outlet />
+      <AnimatedEmojiSettingProvider>
+        <NavigationContext value={!wide}>
+          {/* The shell fills the visible part of the window inside the device's frame: on a phone the on-screen keyboard
+              takes the rest. Its glow lies behind the Space rail and the sidebar; the panels float on it. In a narrow
+              window the Space rail is in the navigation drawer; the content keeps its place in the tree either way. */}
+          <div
+            className="shell fixed inset-x-0 top-(--app-top) flex h-(--app-height) min-w-0 pt-safe pr-safe pb-safe pl-safe"
+            data-testid="app-shell"
+            data-layout={wide ? "wide" : "narrow"}
+          >
+            {wide && <SpaceRail />}
+            <div className="flex min-w-0 flex-1 flex-col">
+              <ConnectionBanner />
+              <NotificationPrompt next={content} />
+              <Area fallback={() => null}>
+                <CallHost />
+              </Area>
+              <div ref={content} className={cn("flex min-h-0 flex-1", wide && PANEL_FRAME)}>
+                <Outlet />
+              </div>
             </div>
           </div>
-        </div>
-        {!wide && (
-          <Area fallback={() => null}>
-            <NavigationDrawer />
-          </Area>
-        )}
-      </NavigationContext>
-      <Area fallback={() => null}>
-        <AppOverlays />
-      </Area>
+          {!wide && (
+            <Area fallback={() => null}>
+              <NavigationDrawer />
+            </Area>
+          )}
+        </NavigationContext>
+        <Area fallback={() => null}>
+          <AppOverlays />
+        </Area>
+      </AnimatedEmojiSettingProvider>
     </AccountHotkeys>
   );
 }

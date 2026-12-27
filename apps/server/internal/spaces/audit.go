@@ -350,6 +350,18 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetEmoji), Id: row.ID, Name: named(row.Name)})
 		}
 	}
+	if len(wanted[audit.TargetDomain]) > 0 {
+		// A space has few of them. A removed one is named by its entries alone, in data.
+		rows, err := queries.ListSpaceDomains(ctx, spaceID)
+		if err != nil {
+			return nil, fmt.Errorf("list domains of the audit log: %w", err)
+		}
+		for _, row := range rows {
+			if wanted[audit.TargetDomain][row.ID] {
+				found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetDomain), Id: row.ID, Name: named(row.Display)})
+			}
+		}
+	}
 	if len(wanted[audit.TargetInvitation]) > 0 {
 		rows, err := queries.ListAuditInvitations(ctx, dbgen.ListAuditInvitationsParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetInvitation])})
 		if err != nil {

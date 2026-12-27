@@ -114,7 +114,7 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 		ExternalSpace: row.ExternalSpace,
 		CustomStatus: customstatus.Row{
 			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 		},
 	})
 	if row.Kind == kindImported && viewer.SeesImportedAddress() {
@@ -222,7 +222,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 				ExternalSpace: row.ExternalSpace,
 				CustomStatus: customstatus.Row{
 					Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 				},
 			}))
 		}

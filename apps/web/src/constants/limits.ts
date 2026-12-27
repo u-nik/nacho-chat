@@ -22,6 +22,8 @@ export const LIMITS = {
   fileNameLength: 255,
   attachmentsPerMessage: 10,
   uploadsPerMemberAndHour: 200,
+  mediaDurationMs: 86400000,
+  mediaSide: 16384,
   deletedFileDays: 30,
   channelsPerSpace: 1000,
   importSize: 1073741824,
@@ -43,6 +45,10 @@ export const LIMITS = {
   retentionNoticeDays: 7,
   retentionCountMax: 100000,
   savedMessagesPerMember: 500,
+  keywordsPerMember: 20,
+  keywordMinLength: 2,
+  keywordLength: 50,
+  keywordWords: 3,
   pictureBytes: 524288,
   pictureSourceSide: 1024,
   pictureSide: 256,
@@ -51,6 +57,7 @@ export const LIMITS = {
   customEmojiBytes: 262144,
   customEmojiSourceSide: 1024,
   customEmojiSide: 128,
+  customEmojiFrames: 100,
   searchQueryLength: 200,
   rankedSearchResults: 500,
   groupsPerSpace: 200,
@@ -133,6 +140,8 @@ export const LIMITS = {
   branchesPerStep: 5,
   branchNameLength: 40,
   branchLevels: 2,
+  domainsPerSpace: 10,
+  domainGraceDays: 7,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -143,6 +152,8 @@ export const SLUG_MAX_LENGTH = 63;
 export const ICON_MAX_LENGTH = 16;
 export const ICON_INPUT_MAX_LENGTH = ICON_MAX_LENGTH * 2;
 export const EMAIL_MAX_LENGTH = 255;
+export const DOMAIN_MAX_LENGTH = 253;
+export const DOMAIN_INPUT_MAX_LENGTH = DOMAIN_MAX_LENGTH * 2;
 export const INVITATION_TOKEN_LENGTH = 43;
 export const CHANNEL_NAME_INPUT_MAX_LENGTH = LIMITS.channelNameLength * 2;
 export const CHANNEL_TOPIC_INPUT_MAX_LENGTH = LIMITS.channelTopicLength * 2;

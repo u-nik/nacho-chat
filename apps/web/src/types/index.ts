@@ -7,6 +7,7 @@ export type {
   ClientSettingKey,
   ColorScheme,
   EmojiSkinTone,
+  JoinableSpace,
   LocaleSetting,
   OneTimeCodeSetup,
   Passkey,
@@ -101,7 +102,13 @@ export type {
   Thread,
   ThreadList,
 } from "./message";
-export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
+export type {
+  KeywordList,
+  NotificationChannels,
+  NotificationKind,
+  NotificationLevel,
+  NotificationRef,
+} from "./notification";
 export type {
   ConversationRetention,
   ConversationRetentionState,
@@ -117,6 +124,8 @@ export type {
   Role,
   SearchLanguage,
   Space,
+  SpaceDomain,
+  SpaceDomainCheck,
   SpaceList,
   SpaceSettings,
   SpaceSettingsDraft,

@@ -14,6 +14,7 @@ Wähle **Aktivität** in der Seitenleiste.
 Die Liste umfasst die letzten 30 Tage in diesem Space:
 
 - Nachrichten, die dich, eine deiner Gruppen, `@channel` oder `@here` erwähnen,
+- Nachrichten mit einem [deiner Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden),
 - Antworten in [Threads](./threads.md), denen du folgst,
 - Direktnachrichten,
 - jede Nachricht in einem Channel, für den du Benachrichtigungen bei [**Allen Nachrichten**](../account/notifications.md#eine-unterhaltung-ändern) gewählt hast, und
@@ -27,7 +28,7 @@ Klick auf einen Eintrag, um die Nachricht in ihrer Unterhaltung zu öffnen. Eine
 
 ## Die Liste eingrenzen
 
-Die Reiter über der Liste zeigen **Alle**, nur **Erwähnungen**, nur **Threads** oder nur **Reaktionen**. Mit **Nur Ungelesenes** siehst du, was du noch nicht gelesen hast; Reaktionen fehlen dann.
+Die Reiter über der Liste zeigen **Alle**, nur **Erwähnungen**, nur **Threads** oder nur **Reaktionen**. Direktnachrichten und Nachrichten mit einem Schlüsselwort stehen unter **Alle**. Mit **Nur Ungelesenes** siehst du, was du noch nicht gelesen hast; Reaktionen fehlen dann.
 
 ## Was die Markierungen bedeuten
 

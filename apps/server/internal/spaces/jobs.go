@@ -129,6 +129,8 @@ const (
 	NoticeChannelRetention   = "channel_retention"
 	NoticeDirectRetention    = "direct_retention"
 	NoticeRetentionOfChannel = "retention_of_channel"
+	// NoticeDomainLapsed comes from no member: the record of a domain has been missing for too long (3.36).
+	NoticeDomainLapsed = "domain_lapsed"
 )
 
 // maxNoticeRecipients bounds how many owners one change writes to (ListOwnerAccounts).
@@ -142,8 +144,10 @@ type OwnerNoticeArgs struct {
 	Recipient uuid.UUID `json:"recipient"`
 	Notice    string    `json:"notice"`
 	// Actor is the member who made the change, Subject the member it is about (uuid.Nil if the space itself).
-	Actor    uuid.UUID `json:"actor"`
-	Subject  uuid.UUID `json:"subject"`
+	Actor   uuid.UUID `json:"actor"`
+	Subject uuid.UUID `json:"subject"`
+	// Domain is the domain of the space it is about; uuid.Nil for every other notice.
+	Domain   uuid.UUID `json:"domain,omitzero"`
 	Language string    `json:"language"`
 	// Channel is the channel a new period is for, and From when that applies: the notice tells of nothing that was taken
 	// back or changed again before it goes out.
@@ -159,12 +163,21 @@ func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice 
 	return s.queueNotices(ctx, scope, OwnerNoticeArgs{Notice: notice, Subject: subject}, also, actor)
 }
 
-// queueNotices queues what notice says for every owner of the space and for also, as notifyOwners does.
+// queueNotices queues what notice says for every owner of the space and for also, as notifyOwners does: the member of
+// scope did it, and actor says in which language.
 func (s *Service) queueNotices(ctx context.Context, scope *tenant.Scope, notice OwnerNoticeArgs, also *uuid.UUID, actor Actor) error {
 	language, err := languageOf(ctx, scope.Queries, actor)
 	if err != nil {
 		return err
 	}
+	notice.Actor, notice.Language = scope.Member.ID, language
+	return s.queueOwnerNotices(ctx, scope, notice, also)
+}
+
+// queueOwnerNotices queues notice for every owner of the space, as of this transaction, and for also if given. Without
+// a language in it, whoever has not chosen one gets the notice in the one of last resort: worker acted, and no browser
+// could say.
+func (s *Service) queueOwnerNotices(ctx context.Context, scope *tenant.Scope, notice OwnerNoticeArgs, also *uuid.UUID) error {
 	owners, err := scope.Queries.ListOwnerAccounts(ctx, scope.Space.ID)
 	if err != nil {
 		return fmt.Errorf("list owners: %w", err)
@@ -181,7 +194,7 @@ func (s *Service) queueNotices(ctx context.Context, scope *tenant.Scope, notice 
 	if also != nil && !seen[*also] {
 		recipients = append(recipients, *also)
 	}
-	notice.SpaceID, notice.Actor, notice.Language = scope.Space.ID, scope.Member.ID, language
+	notice.SpaceID = scope.Space.ID
 	for _, recipient := range recipients {
 		notice.Recipient = recipient
 		if _, err := s.jobs.InsertTx(ctx, scope.Tx, notice, nil); err != nil {
@@ -257,6 +270,17 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 			if err != nil || !waits {
 				return err
 			}
+		}
+		if args.Notice == NoticeDomainLapsed {
+			domain, err := scope.Queries.GetSpaceDomain(ctx, dbgen.GetSpaceDomainParams{SpaceID: args.SpaceID, ID: args.Domain})
+			if errors.Is(err, pgx.ErrNoRows) || err == nil && domain.State != domainLapsed || scope.Space.DeletedAt != nil {
+				// An owner removed the domain or proved it again before the notice went out, or the space is deleted.
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("load domain: %w", err)
+			}
+			data.Domain, data.Link = domain.Display, w.public.SpaceSettings(scope.Space.Slug)
 		}
 		built, known := ownerNoticeMail(locale.Resolve(recipient.Locale, args.Language), recipient.Email, args.Notice, data)
 		if !known {

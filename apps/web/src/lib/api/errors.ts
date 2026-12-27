@@ -38,6 +38,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   command_name_taken: { tone: "warning", retryable: false },
   conversation_archived: { tone: "warning", retryable: false },
   default_channel: { tone: "warning", retryable: false },
+  domain_taken: { tone: "warning", retryable: false },
   file_not_released: { tone: "warning", retryable: false },
   forbidden: { tone: "warning", retryable: false },
   group_handle_taken: { tone: "warning", retryable: false },

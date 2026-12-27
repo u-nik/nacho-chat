@@ -875,6 +875,17 @@ pub fn note_told_of_update(app: &AppHandle, version: &str) {
     }
 }
 
+/// Whether the person receives pre-release versions (src/update.rs).
+pub fn receives_prereleases(app: &AppHandle) -> bool {
+    lock(app).settings.prereleases
+}
+
+pub fn note_receives_prereleases(app: &AppHandle, on: bool) {
+    let mut shell = lock(app);
+    shell.settings.prereleases = on;
+    shell.save();
+}
+
 /// Notes the version an update is about to install, for the start that follows (setup); None takes the note back
 /// after an installation that failed while the app stayed whole.
 pub fn restarts_into(app: &AppHandle, version: Option<&str>) {

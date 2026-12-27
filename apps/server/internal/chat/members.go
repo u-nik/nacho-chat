@@ -63,7 +63,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 			list.Items = append(list.Items, openapi.ConversationMember{
 				Member: withStatus(ref, spaceID, customstatus.Row{
 					Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 				}),
 				Role:        openapi.Role(row.Role),
 				JoinedAt:    row.JoinedAt,
@@ -141,7 +141,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		result.Member = memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.Role, target.AvatarID, target.ExternalSpace)
 		result.Member = withStatus(result.Member, spaceID, customstatus.Row{
 			Emoji: target.CustomStatusEmoji, Text: target.CustomStatusText, Until: target.CustomStatusUntil,
-			EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage,
+			EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage, EmojiAnimated: target.StatusEmojiAnimated,
 		})
 		result.Role = openapi.Role(target.Role)
 

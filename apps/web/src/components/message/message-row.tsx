@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { isChannel } from "@/lib/conversations";
 import { customEmojiToken } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
+import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { type FieldMentions, NO_MENTIONS } from "@/lib/mentions";
 import { isEditable, type MessageRow as MessageRowData } from "@/lib/messages";
@@ -58,6 +59,8 @@ interface MessageRowProps {
   unreadReplies: number;
   // The person's entry for the message among what they saved for later; null if they have not saved it.
   saved: SavedMessageMark | null;
+  // The person's keywords; in their own messages they are not highlighted, because those notify nobody of them.
+  keywords: KeywordSet;
   // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
   // The names in it that stand for someone, and whom it has named so far.
@@ -112,6 +115,7 @@ export const MessageRow = memo(function MessageRow({
   highlighted,
   unreadReplies,
   saved,
+  keywords,
   editText,
   editMentions,
   editBody,
@@ -215,6 +219,7 @@ export const MessageRow = memo(function MessageRow({
           mentionsAll={message.mentionsAll}
           groupMentions={message.groupMentions}
           customEmoji={message.customEmoji}
+          keywords={message.author.id === ownMemberId ? NO_KEYWORDS : keywords}
           inSentence={message.kind === "action"}
           {...(edited ? { className: FLOWING } : {})}
         />

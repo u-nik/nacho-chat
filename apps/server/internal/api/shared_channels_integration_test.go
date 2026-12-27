@@ -493,6 +493,32 @@ func TestAStandInBecomesTheMemberOfWhoJoins(t *testing.T) {
 	a.copied(t, s.tim, s.acme, s.launch.Id, "bob's message for tim in acme", saying("welcome to acme, tim"))
 }
 
+// The same where the domain of the address lets the person in: no second member stands beside the stand-in.
+func TestAStandInBecomesTheMemberOfWhoJoinsThroughADomain(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	s := a.sharing(t)
+	var timThere openapi.MemberRef
+	eventually(t, "tim in acme's channel", func() bool {
+		var ok bool
+		timThere, ok = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		return ok
+	})
+	a.provenDomain(t, s.ada, s.acme, "example.com")
+	if offers := a.joinable(t, s.tim); len(offers) != 1 || offers[0].Id != s.acme.Id {
+		t.Fatalf("tim, who is there as an external member, is offered %+v", offers)
+	}
+	joined := into[openapi.InvitationAcceptance](t, a.call(t, s.tim, http.MethodPost, spacePath(s.acme, "/join"), nil), http.StatusCreated).Member
+	if joined.Id != timThere.Id || joined.Kind != openapi.MemberKindPerson || joined.ExternalSpace != nil || joined.Role != openapi.RoleMember {
+		t.Fatalf("tim joins acme as %+v, want the member of his stand-in %s", joined, timThere.Id)
+	}
+	eventually(t, "tim leaves globex's copy", func() bool {
+		return !slices.ContainsFunc(a.channelMembers(t, s.bob, s.globex, s.copy.Id), func(member openapi.ConversationMember) bool {
+			return member.Member.Id == s.timMember
+		})
+	})
+}
+
 // A person who deletes their account is forgotten on the other side as well: their stand-in keeps what they wrote, as
 // "Deleted user", without name, picture or the ID of their account.
 func TestTheStandInOfADeletedAccountIsForgotten(t *testing.T) {

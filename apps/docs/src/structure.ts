@@ -21,6 +21,7 @@ export const SECTIONS: Section[] = [
       "messages/reactions",
       "messages/activity",
       "messages/files",
+      "messages/clips",
       "messages/search",
       "messages/pins",
       "messages/links",
@@ -50,6 +51,7 @@ export const SECTIONS: Section[] = [
     pages: [
       "space/members-and-roles",
       "space/invitations",
+      "space/domains",
       "space/guests",
       "space/groups",
       "space/settings",

@@ -39,6 +39,10 @@ const exportPage = 500
 // their own, up to a few hundred kilobytes, and a page is held in memory until it is written.
 const exportMemberPage = 50
 
+// exportEmojiPage is how many emoji a page of the export of a space reads: an animated one brings more than half a
+// megabyte.
+const exportEmojiPage = 20
+
 // exportPartTimeout is what one statement of an export may take, longer than the others of api: a page has to look
 // through what a person wrote in years, and a file that breaks off is of no use.
 const exportPartTimeout = time.Minute
@@ -262,8 +266,8 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		if err != nil {
 			return fmt.Errorf("load membership: %w", err)
 		}
-		// The channel groups and the sections of the sidebar belong to the membership like the colors: here, and not
-		// in the export of the space.
+		// The channel groups, the sections of the sidebar and the keywords belong to the membership like the colors:
+		// here, and not in the export of the space.
 		groups, err := chat.OwnChannelGroups(ctx, scope)
 		if err != nil {
 			return err
@@ -272,13 +276,17 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		if err != nil {
 			return err
 		}
+		keywords, err := chat.OwnKeywords(ctx, scope)
+		if err != nil {
+			return err
+		}
 		membership = openapi.ExportedMembership{
 			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
 			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData), Colors: colorsView(row.Colors), ChannelGroups: groups,
-			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt,
+			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt, Keywords: &keywords,
 			CustomStatus: customstatus.Row{
 				Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 			}.View(space.ID, row.Status == statusActive, s.now()),
 		}
 		rows, err := scope.Queries.ListConversationsForExport(ctx, dbgen.ListConversationsForExportParams{SpaceID: space.ID, MemberID: scope.Member.ID})
@@ -1169,26 +1177,30 @@ func (s *Service) exportAuditEvents(ctx context.Context, accountID, spaceID uuid
 		func(event openapi.ExportedAuditEvent) any { return event })
 }
 
-// exportCustomEmoji writes the emoji of the space with their pictures, also the removed ones that are still kept: the
-// messages of the file may show them (docs/specification.md 3.28).
+// exportCustomEmoji writes the emoji of the space with their pictures and animations, also the removed ones that are
+// still kept: the messages of the file may show them (docs/specification.md 3.28).
 func (s *Service) exportCustomEmoji(ctx context.Context, accountID, spaceID uuid.UUID, _ []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
-	return exportPages(ctx, s, accountID, spaceID, w, "customEmoji", exportMemberPage,
+	return exportPages(ctx, s, accountID, spaceID, w, "customEmoji", exportEmojiPage,
 		func(scope *tenant.Scope, last *dbgen.ListCustomEmojiForExportRow) ([]dbgen.ListCustomEmojiForExportRow, error) {
 			after := uuid.Nil
 			if last != nil {
 				after = last.ID
 			}
-			rows, err := scope.Queries.ListCustomEmojiForExport(ctx, dbgen.ListCustomEmojiForExportParams{SpaceID: spaceID, After: after, MaxRows: exportMemberPage})
+			rows, err := scope.Queries.ListCustomEmojiForExport(ctx, dbgen.ListCustomEmojiForExportParams{SpaceID: spaceID, After: after, MaxRows: exportEmojiPage})
 			if err != nil {
 				return nil, fmt.Errorf("list emoji: %w", err)
 			}
 			return rows, nil
 		},
 		func(row dbgen.ListCustomEmojiForExportRow) any {
-			return openapi.ExportedCustomEmoji{
+			emoji := openapi.ExportedCustomEmoji{
 				Id: row.ID, Name: row.Name, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, RemovedAt: row.RemovedAt,
 				Image: openapi.ExportedPicture{MediaType: openapi.ExportedPictureMediaType(row.MediaType), Data: row.Data},
 			}
+			if row.Animation != nil {
+				emoji.Animation = &openapi.ExportedAnimation{MediaType: openapi.Imagegif, Data: row.Animation}
+			}
+			return emoji
 		})
 }
 

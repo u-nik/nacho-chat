@@ -93,12 +93,15 @@ const (
 	// SetRetention sets after how many days messages are deleted, for the space and for every one of its channels, those
 	// the member does not belong to included (docs/specification.md 3.35). What it deletes does not come back.
 	SetRetention
+	// ManageDomains names the domains whose addresses may join the space, and proves them (docs/specification.md 3.36).
+	// Whoever does lets in people nobody has invited.
+	ManageDomains
 )
 
 // CanAsOwner answers for what is left to the owners.
 func (m Member) CanAsOwner(action OwnerAction) bool {
 	switch action {
-	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention:
+	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, ManageDomains:
 		return m.owns()
 	default:
 		return false
