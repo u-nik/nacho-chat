@@ -43,11 +43,11 @@ Nach dem Urlaub leert ein Schritt die Zähler. Du bestimmst, wie weit er reicht:
 
 - Bei einem Bereich und beim Space fragt Nacho vorher nach, denn rückgängig machen lässt es sich nicht.
 - Stumme Unterhaltungen gehören dazu, mit den Nachrichten, in denen du erwähnt wirst, ebenso die [Threads](../messages/threads.md), denen du dort folgst.
-- Die Erwähnungen in deiner [Aktivität](../messages/activity.md) zählen nicht mehr als ungelesen. In der Liste bleiben sie.
+- Die Erwähnungen und die Nachrichten mit deinen [Schlüsselwörtern](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) in deiner [Aktivität](../messages/activity.md) zählen nicht mehr als ungelesen. In der Liste bleiben sie.
 - Was danach ankommt, ist wie gewohnt ungelesen.
 - Deine [Erinnerungen](../messages/saved.md#dich-erinnern-lassen) bleiben.
 - Es gilt nur für dich, auf allen deinen Geräten, und nur für den Space, den du offen hast. Sonst erfährt niemand davon.
-- Ist nichts ungelesen, bieten die Menüs es nicht an. Bei einem Bereich zählen nur Nachrichten, nicht neue Antworten in einem Thread, dem du folgst: Dann bietet es das Menü der Unterhaltung an.
+- Ist nichts ungelesen, bieten die Menüs es nicht an. Bei einem Bereich zählen nur Nachrichten, nicht neue Antworten in einem Thread, dem du folgst: Dann bietet es das Menü der Unterhaltung an. Eine Antwort mit einem deiner Schlüsselwörter in einem Thread, dem du nicht folgst, zählt gar nicht: Öffne sie aus deiner Aktivität.
 
 ## Mit der Tastatur wechseln
 
