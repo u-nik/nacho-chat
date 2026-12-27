@@ -279,6 +279,21 @@ test("of two revisions of a message the higher one applies, in whatever order th
   assert.equal(newerMessage(deleted, reacted), deleted);
 });
 
+test("a changed message leaves the status of its author as it is shown", () => {
+  const status = { emoji: "🌴", text: "On vacation", expiresAt: null };
+  const by = (customStatus) => ({ ...message(2).author, ...(customStatus === undefined ? {} : { customStatus }) });
+  const known = message(2, { revision: 2, author: by(status) });
+  // The event leaves it out once the author has left the conversation.
+  const heard = newerMessage(known, message(2, { revision: 3, body: "neu", author: by(undefined) }));
+  assert.equal(heard.body, "neu");
+  assert.deepEqual(heard.author, known.author);
+  // Written before the status was cleared, it arrives afterwards.
+  const cleared = newerMessage(message(2, { revision: 2 }), message(2, { revision: 3, author: by(status) }));
+  assert.equal("customStatus" in cleared.author, false);
+  const same = message(2, { revision: 3, author: by({ ...status }) });
+  assert.equal(newerMessage(known, same), same);
+});
+
 test("whether one reacted oneself stays when an event leaves it open", () => {
   const known = message(2, {
     revision: 2,

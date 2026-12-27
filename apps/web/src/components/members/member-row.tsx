@@ -8,6 +8,7 @@ import { hasMemberActions, memberActions } from "@/lib/permissions";
 import { useLocale, useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 import { BotBadge } from "./bot-badge";
+import { CustomStatusMark } from "./custom-status-mark";
 import { ExternalMark } from "./external-mark";
 import { MemberMenu } from "./member-menu";
 import { MemberPresence } from "./member-presence";
@@ -50,6 +51,7 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
           {member.status === "active" && member.kind !== "external" && (
             <MemberPresence spaceId={space.id} memberId={member.id} />
           )}
+          <CustomStatusMark status={member.customStatus} />
         </p>
         {/* Bots, removed members and deleted accounts have no address, and a guest sees only their own: then
             nothing appears here, not even "unknown". */}
