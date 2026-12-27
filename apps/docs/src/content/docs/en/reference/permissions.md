@@ -19,10 +19,12 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Assign the roles admin and member | yes | yes, except to owners | no | no |
 | Deactivate or remove people | yes | yes, except owners | no | no |
 | Appoint and demote owners | yes | no | no | no |
+| Set after how many days [messages are deleted](../space/retention.md), in the space or in one channel | yes | no | no | no |
 | Read the audit log | yes | no | no | no |
 | [Import a Slack workspace](../space/import.md) | yes | no | no | no |
 | Export the space | yes | no | no | no |
 | Delete and restore the space | yes | no | no | no |
+| Set a [status](../account/status.md) of their own | yes | yes | yes | yes |
 | Leave the space | yes, except the last owner | yes | yes | yes |
 
 ## Channels
@@ -40,7 +42,8 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Set the default channels and the main channel | yes | yes | no | no |
 | Archive and delete | yes | yes | no | no |
 | Share with another space | yes | yes | no | no |
-| See the names of all private channels, and delete those without an active member | yes, only through the API | no | no | no |
+| See the names of all private channels and set their [retention](../space/retention.md#a-channel-with-a-period-of-its-own) | yes | no | no | no |
+| Delete private channels without an active member | yes, only through the API | no | no | no |
 
 Owners and admins have these rights in public channels and in the private channels they belong to. Nobody can read a private channel from outside, whatever their role.
 

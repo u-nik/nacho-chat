@@ -7,6 +7,7 @@ import { MessageAttachments } from "@/components/files/message-attachments";
 import { useCoarsePointer } from "@/components/layout/use-coarse-pointer";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { BotBadge } from "@/components/members/bot-badge";
+import { CustomStatusMark } from "@/components/members/custom-status-mark";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { ImportedMark } from "@/components/members/imported-mark";
@@ -263,6 +264,7 @@ export const MessageRow = memo(function MessageRow({
             <span className="truncate text-label font-semibold" data-testid="message-author">
               {author}
             </span>
+            <CustomStatusMark status={message.author.customStatus} />
             <BotBadge kind={message.author.kind} />
             <GuestMark guest={message.author.guest} />
             <ExternalMark space={externalSpaceOf(message.author)} />

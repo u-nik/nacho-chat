@@ -14,6 +14,15 @@ from message_forwards
 where space_id = @space_id
   and message_id = @message_id;
 
+-- name: ListForwardedTexts :many
+-- The text each of these messages forwards, for the search index. The caller holds the messages, so nobody clears a
+-- copy before the transaction ends.
+select message_id, body
+from message_forwards
+where space_id = @space_id
+  and message_id = any (@message_ids::uuid[])
+  and body <> '';
+
 -- name: ListForwards :many
 -- What these messages carry of others, for a reader. gone: the original was deleted, or its channel was, whether or
 -- not the job that clears the copy has come by. Where somebody passed on what came from another Space (no author_id),
@@ -46,6 +55,21 @@ select (f.cleared_at is not null
             left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
             where o.space_id = f.space_id and o.id = f.original_id and o.deleted_at is null
               and (f.author_id is not null or b.cleared_at is null))))::boolean as gone
+from message_forwards f
+where f.space_id = @space_id
+  and f.message_id = @message_id;
+
+-- name: ForwardExpired :one
+-- For a message whose copy of another one is gone (ForwardGone): whether retention took the original (3.35). Its
+-- conversation is still there then, and the original is not, or is a placeholder retention has left.
+select (f.expired
+        or (f.cleared_at is null
+            and exists (select 1
+                        from conversations c
+                        where c.space_id = f.space_id and c.id = f.original_conversation_id and c.deleted_at is null)
+            and not exists (select 1
+                            from messages o
+                            where o.space_id = f.space_id and o.id = f.original_id and o.expired_at is null)))::boolean as expired
 from message_forwards f
 where f.space_id = @space_id
   and f.message_id = @message_id;
@@ -108,16 +132,23 @@ for no key update;
 
 -- name: ClearForward :execrows
 -- The original is gone, and with it what the copy says. Who wrote it and when stays. The caller holds the message.
-update message_forwards
+-- expired notes that retention took the original (ForwardExpired).
+update message_forwards f
 set body        = '',
     label_name  = null,
     label_emoji = null,
     via         = null,
     withheld    = '[]',
-    cleared_at  = now()
-where space_id = @space_id
-  and message_id = @message_id
-  and cleared_at is null;
+    cleared_at  = now(),
+    expired     = exists (select 1
+                          from conversations c
+                          where c.space_id = f.space_id and c.id = f.original_conversation_id and c.deleted_at is null)
+                  and not exists (select 1
+                                  from messages o
+                                  where o.space_id = f.space_id and o.id = f.original_id and o.expired_at is null)
+where f.space_id = @space_id
+  and f.message_id = @message_id
+  and f.cleared_at is null;
 
 -- name: ListForwardsNaming :many
 -- The messages whose copy names this account of another Space, for its deletion.

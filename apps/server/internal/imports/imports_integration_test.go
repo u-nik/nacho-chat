@@ -393,7 +393,7 @@ func TestAnOwnerImportsAWorkspace(t *testing.T) {
 	}
 
 	// Found through the search, with who said it and when.
-	results, err := w.Chat.SearchMessages(t.Context(), w.anna.Principal(), w.space.Id, "quince", chat.SearchFilter{}, nil, nil)
+	results, err := w.Chat.SearchMessages(t.Context(), w.anna.Principal(), w.space.Id, "quince", chat.SearchFilter{}, nil, nil, nil)
 	if err != nil || len(results.Items) != 1 || results.Items[0].Message.Author.Name != "Anna" || results.Items[0].Message.CreatedAt.Year() != 2022 {
 		t.Errorf("search = %+v, %v", results.Items, err)
 	}
@@ -417,7 +417,7 @@ func TestAnOwnerImportsAWorkspace(t *testing.T) {
 			t.Errorf("activity of %s = %+v, %v", who.Name, activity.Items, err)
 		}
 	}
-	if n := w.Count(t, "select count(*) from river.river_job where kind not in ('import_step', 'import_report') and kind not like '%cleanup' and kind not like '%sweep' and kind not in ('space_purge', 'account_deletions_redo', 'reaction_keys', 'guest_expiry', 'conversation_purge')"); n != 0 {
+	if n := w.Count(t, "select count(*) from river.river_job where kind not in ('import_step', 'import_report') and kind not like '%cleanup' and kind not like '%sweep' and kind not in ('space_purge', 'account_deletions_redo', 'reaction_keys', 'guest_expiry', 'conversation_purge', 'retention')"); n != 0 {
 		var kinds string
 		_ = w.Owner(t).QueryRow(t.Context(), "select string_agg(distinct kind, ', ') from river.river_job").Scan(&kinds)
 		t.Errorf("the import has set %d jobs in motion, among %s", n, kinds)
@@ -648,7 +648,7 @@ func TestAStandInBecomesWhoeverConfirmedItsAddress(t *testing.T) {
 	if _, _, err := w.Chat.AddConversationMember(t.Context(), person.Principal(), w.space.Id, general.Id, carla); err != nil {
 		t.Fatal(err)
 	}
-	results, err := w.Chat.SearchMessages(t.Context(), person.Principal(), w.space.Id, "cake", chat.SearchFilter{}, nil, nil)
+	results, err := w.Chat.SearchMessages(t.Context(), person.Principal(), w.space.Id, "cake", chat.SearchFilter{}, nil, nil, nil)
 	if err != nil || len(results.Items) != 1 {
 		t.Fatalf("search = %+v, %v", results.Items, err)
 	}

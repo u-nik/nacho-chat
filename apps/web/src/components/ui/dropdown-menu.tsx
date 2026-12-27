@@ -1,6 +1,7 @@
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
-import type { ComponentProps } from "react";
+import { type ComponentProps, createContext, type ReactNode, useContext, useId, useState } from "react";
+import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { cn } from "@/lib/utils";
 import { HotkeyScope } from "./hotkey-scope";
 
@@ -106,10 +107,28 @@ export function DropdownMenuSeparator({ className, ...props }: ComponentProps<ty
   );
 }
 
+// Whether the inner menu is unfolded in the narrow layout; null in the wide one, where Radix keeps that.
+interface UnfoldingState {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  // The entry names what it unfolds.
+  triggerId: string;
+  contentId: string;
+}
+const Unfolding = createContext<UnfoldingState | null>(null);
+
 // A menu within the menu, for a choice among several targets ("Move to group"): it opens beside its entry, by pointer,
-// by tap and with the arrow key, and like the menu without animation when it closes.
-export function DropdownMenuSub(props: ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
-  return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />;
+// by tap and with the arrow key, and like the menu without animation when it closes. In the narrow layout there is no
+// room beside it: a tap unfolds it below its entry, in the same menu, and another one folds it up.
+export function DropdownMenuSub({ children }: { children: ReactNode }) {
+  const wide = useWideLayout();
+  const [open, onOpenChange] = useState(false);
+  const triggerId = useId();
+  const contentId = useId();
+  if (!wide) {
+    return <Unfolding value={{ open, onOpenChange, triggerId, contentId }}>{children}</Unfolding>;
+  }
+  return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub">{children}</DropdownMenuPrimitive.Sub>;
 }
 
 export function DropdownMenuSubTrigger({
@@ -117,6 +136,27 @@ export function DropdownMenuSubTrigger({
   children,
   ...props
 }: ComponentProps<typeof DropdownMenuPrimitive.SubTrigger>) {
+  const unfolding = useContext(Unfolding);
+  if (unfolding !== null) {
+    const Chevron = unfolding.open ? ChevronDown : ChevronRight;
+    return (
+      <DropdownMenuItem
+        className={className}
+        {...props}
+        id={unfolding.triggerId}
+        aria-expanded={unfolding.open}
+        aria-controls={unfolding.open ? unfolding.contentId : undefined}
+        onSelect={(event) => {
+          // The menu stays open.
+          event.preventDefault();
+          unfolding.onOpenChange(!unfolding.open);
+        }}
+      >
+        {children}
+        <Chevron aria-hidden="true" className="ml-auto" />
+      </DropdownMenuItem>
+    );
+  }
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
@@ -129,11 +169,31 @@ export function DropdownMenuSubTrigger({
   );
 }
 
+// In a low window the menu scrolls: what unfolds comes into view.
+function scrollToUnfolded(element: HTMLDivElement | null) {
+  element?.scrollIntoView({ block: "nearest" });
+}
+
 export function DropdownMenuSubContent({
   className,
   children,
   ...props
 }: ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  const unfolding = useContext(Unfolding);
+  if (unfolding !== null) {
+    return unfolding.open ? (
+      // Its entries begin where the text of the entry above does.
+      <DropdownMenuGroup
+        ref={scrollToUnfolded}
+        className={cn("pl-6", className)}
+        {...props}
+        id={unfolding.contentId}
+        aria-labelledby={unfolding.triggerId}
+      >
+        {children}
+      </DropdownMenuGroup>
+    ) : null;
+  }
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.SubContent

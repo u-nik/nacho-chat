@@ -12,6 +12,7 @@ description: All shortcuts with their default keys, and how to assign other keys
 | <kbd>Mod</kbd>+<kbd>K</kbd> | Open the quick switcher |
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Previous or next conversation |
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Previous or next unread conversation |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | [Mark everything in the space as read](../channels/sidebar.md#mark-everything-as-read); Nacho asks first |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> | Open threads |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Open search |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Show or close pinned messages |
@@ -55,6 +56,7 @@ description: All shortcuts with their default keys, and how to assign other keys
 - **Reset** brings back the default.
 - A shortcut of one key needs <kbd>Ctrl</kbd> or <kbd>⌘ Command</kbd>, so that it does not fire while you type.
 - A combination that is already in use is refused; Nacho names the shortcut that has it.
+- If your system uses a combination itself, it does not reach Nacho. The GNOME desktop on Linux, for example, records the screen with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>. Assign other keys then.
 
 <kbd>Enter</kbd>, <kbd>Shift</kbd>+<kbd>Enter</kbd> and <kbd>↑</kbd> in the empty field cannot be changed.
 

@@ -35,7 +35,7 @@ export interface ReminderTime {
 
 // From now on, to the minute. Counted in time that passes, not by the clock: when daylight saving time ends, an hour
 // comes twice, and setting the fields of a date would pick the first of the two.
-function after(now: Date, ms: number): Date {
+export function after(now: Date, ms: number): Date {
   return new Date(Math.floor((now.getTime() + ms) / MINUTE_MS) * MINUTE_MS);
 }
 
@@ -88,6 +88,21 @@ export function scheduleProblem(at: Date | null, now: Date): ScheduleProblem | n
     return "too_soon";
   }
   return ahead > SCHEDULE_MAX_MS ? "too_late" : null;
+}
+
+export type EndProblem = "invalid" | "past" | "too_late";
+
+// Whether something that begins now and lasts at most `maxMs`, a pause or a status, can end at this instant. As with a
+// scheduled message, the server checks again.
+export function endProblem(at: Date | null, now: Date, maxMs: number): EndProblem | null {
+  if (at === null || Number.isNaN(at.getTime())) {
+    return "invalid";
+  }
+  const ahead = at.getTime() - now.getTime();
+  if (ahead <= 0) {
+    return "past";
+  }
+  return ahead > maxMs ? "too_late" : null;
 }
 
 // The latest instant that can be scheduled from now on.

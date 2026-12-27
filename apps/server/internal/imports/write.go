@@ -236,7 +236,7 @@ func (r *writer) put(ctx context.Context, scope *tenant.Scope, channel channelRo
 		if err != nil {
 			return err
 		}
-		if _, err := chat.StoreImported(ctx, scope, *channel.ConversationID, messages); err != nil {
+		if _, err := r.chat.StoreImported(ctx, scope, *channel.ConversationID, messages); err != nil {
 			return err
 		}
 	}

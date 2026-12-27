@@ -265,25 +265,32 @@ type CommandResponse struct {
 }
 
 type Conversation struct {
-	SpaceID     uuid.UUID
-	ID          uuid.UUID
-	Kind        string
-	Name        *string
-	Topic       string
-	Description string
-	IsDefault   bool
-	IsMain      bool
-	DmKey       *string
-	CreatedBy   *uuid.UUID
-	Version     int32
-	LastSeq     int64
-	MemberCount int32
-	ArchivedAt  *time.Time
-	DeletedAt   *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Importing   bool
-	ImportedAt  *time.Time
+	SpaceID             uuid.UUID
+	ID                  uuid.UUID
+	Kind                string
+	Name                *string
+	Topic               string
+	Description         string
+	IsDefault           bool
+	IsMain              bool
+	DmKey               *string
+	CreatedBy           *uuid.UUID
+	Version             int32
+	LastSeq             int64
+	MemberCount         int32
+	ArchivedAt          *time.Time
+	DeletedAt           *time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	RetentionOwn        bool
+	RetentionDays       *int32
+	RetentionBeforeOwn  bool
+	RetentionBeforeDays *int32
+	RetentionFrom       *time.Time
+	ExpiredSeq          int64
+	ExpiredBefore       *time.Time
+	Importing           bool
+	ImportedAt          *time.Time
 }
 
 type ConversationLink struct {
@@ -306,6 +313,13 @@ type ConversationMember struct {
 	LastReadSeq       int64
 	JoinedAt          time.Time
 	NotificationLevel *string
+}
+
+type ConversationPeriod struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	Days           interface{}
+	Since          interface{}
 }
 
 type CustomCommand struct {
@@ -339,6 +353,19 @@ type CustomEmojiUse struct {
 	SpaceID   uuid.UUID
 	EmojiID   uuid.UUID
 	MessageID uuid.UUID
+}
+
+type Draft struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID uuid.UUID
+	ThreadRootID   *uuid.UUID
+	Text           string
+	Mentions       []byte
+	FileCount      int32
+	Version        uuid.UUID
+	ChangedAt      time.Time
 }
 
 type EmailLink struct {
@@ -569,22 +596,27 @@ type MemberAvatar struct {
 }
 
 type Membership struct {
-	SpaceID           uuid.UUID
-	ID                uuid.UUID
-	AccountID         *uuid.UUID
-	Role              string
-	Status            string
-	DisplayName       string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	Away              bool
-	AvatarID          *uuid.UUID
-	Kind              string
-	Colors            *string
-	GuestUntil        *time.Time
-	ExternalSpace     *string
-	EndedAt           *time.Time
-	ActivityVisitedAt *time.Time
+	SpaceID             uuid.UUID
+	ID                  uuid.UUID
+	AccountID           *uuid.UUID
+	Role                string
+	Status              string
+	DisplayName         string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	Away                bool
+	AvatarID            *uuid.UUID
+	Kind                string
+	Colors              *string
+	GuestUntil          *time.Time
+	ExternalSpace       *string
+	EndedAt             *time.Time
+	ActivityVisitedAt   *time.Time
+	CustomStatusEmoji   string
+	CustomStatusEmojiID *uuid.UUID
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	CustomStatusJob     *int64
 }
 
 type Mention struct {
@@ -624,6 +656,8 @@ type Message struct {
 	PeerMessageID   *uuid.UUID
 	Via             *string
 	ConversationSeq *int64
+	ExpiredAt       *time.Time
+	ExpiredReplySeq int64
 }
 
 type MessageAction struct {
@@ -666,12 +700,14 @@ type MessageForward struct {
 	Via                    *string
 	Withheld               []byte
 	ClearedAt              *time.Time
+	Expired                bool
 }
 
 type MessageSearch struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
 	Search    interface{}
+	HasLink   *bool
 }
 
 type Notification struct {
@@ -802,32 +838,38 @@ type SidebarSection struct {
 }
 
 type Space struct {
-	ID                       uuid.UUID
-	Slug                     string
-	Name                     string
-	Icon                     string
-	Plan                     string
-	SsoOrganization          *string
-	MembersMayInvite         bool
-	MembersMayCreateChannels bool
-	MembersMayMentionChannel bool
-	InvitationLinksEnabled   bool
-	Version                  int32
-	CreatedBy                *uuid.UUID
-	CreatedAt                time.Time
-	UpdatedAt                time.Time
-	DeletedAt                *time.Time
-	PurgeAt                  *time.Time
-	FileQuota                int64
-	SearchLanguage           string
-	IconImageID              *uuid.UUID
-	LinkPreviews             bool
-	MembersMayManageGroups   bool
-	MembersMayManageBots     bool
-	GuestsMayMentionChannel  bool
-	MembersMayAddEmoji       bool
-	MembersMayConnectApps    bool
-	PurgeStartedAt           *time.Time
+	ID                         uuid.UUID
+	Slug                       string
+	Name                       string
+	Icon                       string
+	Plan                       string
+	SsoOrganization            *string
+	MembersMayInvite           bool
+	MembersMayCreateChannels   bool
+	MembersMayMentionChannel   bool
+	InvitationLinksEnabled     bool
+	Version                    int32
+	CreatedBy                  *uuid.UUID
+	CreatedAt                  time.Time
+	UpdatedAt                  time.Time
+	DeletedAt                  *time.Time
+	PurgeAt                    *time.Time
+	FileQuota                  int64
+	SearchLanguage             string
+	IconImageID                *uuid.UUID
+	LinkPreviews               bool
+	MembersMayManageGroups     bool
+	MembersMayManageBots       bool
+	GuestsMayMentionChannel    bool
+	MembersMayAddEmoji         bool
+	MembersMayConnectApps      bool
+	PurgeStartedAt             *time.Time
+	ChannelRetentionDays       *int32
+	ChannelRetentionBeforeDays *int32
+	ChannelRetentionFrom       *time.Time
+	DirectRetentionDays        *int32
+	DirectRetentionBeforeDays  *int32
+	DirectRetentionFrom        *time.Time
 }
 
 type SpaceIcon struct {

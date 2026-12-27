@@ -44,6 +44,18 @@ export const LARGE_EMOJI_MAX = 3;
 // click, which would otherwise hit something else in the history above it.
 export const COMPOSER_REST_MS = 300;
 
+// A draft goes to the server this long after the last key.
+export const DRAFT_SAVE_DELAY_MS = 2_000;
+
+// For this long after the last key, a composer that has focus is not overwritten by a later change of another device.
+export const DRAFT_GUARD_MS = 30_000;
+
+// A draft whose saving failed is tried again after this pause.
+export const DRAFT_RETRY_MS = 20_000;
+
+// Signing out waits this long at the most for the drafts that are only on this device.
+export const DRAFT_SIGN_OUT_MS = 5_000;
+
 // The counter at the composer appears only when the limit comes into sight.
 export const COMPOSER_COUNTER_FROM = 0.9;
 
@@ -85,6 +97,10 @@ export const CHANNEL_SEARCH_DELAY_MS = 300;
 // This is how long the input of a picker that asks the server (members, channels, the quick switcher, "Written by")
 // rests before it becomes the query: a burst of typing is one call (specification 5.12).
 export const SEARCH_SETTLE_MS = 150;
+
+// This is how long something in a section of the sidebar is unread before its menu to mark it as read appears: while the
+// person reads along, every message is unread for a moment (READ_STATE_DELAY_MS and the call).
+export const SECTION_UNREAD_SETTLE_MS = 1500;
 
 // At most this often the composer says that someone is typing; for this long the others show it if nothing follows
 // (specification 5.8).
@@ -140,6 +156,11 @@ export const SWITCHER_GROUP_MAX = 6;
 // Spread over this period, a Space's browsers reload what all of them hear at the same moment: that its members or one
 // of its public channels have changed.
 export const SPACE_RELOAD_SPREAD_MS = 1000;
+
+// What retention removed from a conversation reloads the lists that showed some of it after half of this at the earliest
+// and all of it at the latest, once for everything that arrives until then: a first run over years of messages reports
+// itself several times per second, to every member.
+export const EXPIRY_RELOAD_PACE_MS = 5000;
 
 // This is how long the browser collects messages from a Space with muted conversations before it asks for that Space's
 // counter once again.

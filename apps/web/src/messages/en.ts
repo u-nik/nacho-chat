@@ -38,12 +38,20 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} e
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
+const drafts = (count: number) => (plural.select(count) === "one" ? `${count} draft` : `${count} drafts`);
 const unreadMentions = (count: number) =>
   plural.select(count) === "one" ? `${count} unread mention` : `${count} unread mentions`;
 const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} reminder due` : `${count} reminders due`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} scheduled message` : `${count} scheduled messages`;
+// For how long messages are kept, and from when on that applies; empty if at once.
+const kept = (count: number | null) => (count === null ? "forever" : days(count));
+const fromDay = (date: string) => (date === "" ? "" : `, from ${date} on`);
+const messagesOf = (count: number) => {
+  const amount = new Intl.NumberFormat("en").format(count);
+  return plural.select(count) === "one" ? `${amount} message` : `${amount} messages`;
+};
 // The other space of a shared channel in the audit log; an entry without its name names none.
 const withSpace = (space: string) => (space === "" ? "another space" : `the space ${space}`);
 const theSpace = (space: string) => (space === "" ? "The other space" : `The space ${space}`);
@@ -607,6 +615,7 @@ export const en: Messages = {
     resize: "Width of the sidebar",
     newGroup: "New channel group",
     sectionFailed: "The section could not be changed",
+    sectionActions: (name) => `Actions for ${name}`,
     groups: {
       name: "Name of the group",
       emoji: "Choose an emoji for the name",
@@ -631,6 +640,19 @@ export const en: Messages = {
       tooLong: (max) => `At most ${max} characters.`,
       loadFailed: "Your channel groups could not be loaded.",
     },
+  },
+  markRead: {
+    item: "Mark as read",
+    allItem: "Mark all as read",
+    section: {
+      title: (name) => `Mark everything in “${name}” as read?`,
+      text: "Every conversation in it counts as read, muted ones too, with the threads you follow there. There is no way back.",
+    },
+    space: {
+      title: (name) => `Mark everything in ${name} as read?`,
+      text: "Every conversation counts as read, muted ones too, with every thread you follow and every mention. There is no way back.",
+    },
+    failed: "Marking as read did not work",
   },
   conversation: {
     channelTitle: (name) => `#${name}`,
@@ -864,14 +886,64 @@ export const en: Messages = {
     submit: "Open conversation",
     submitting: "Opening …",
   },
+  retention: {
+    title: "Retention",
+    text: "After how many days this space deletes its messages, for everybody and for good. What counts is when a message was sent. In its settings, a channel can get a period of its own.",
+    line: (count, next) => {
+      const now = count === null ? "Messages are kept forever" : `Messages are deleted after ${days(count)}`;
+      if (next === null) {
+        return `${now}.`;
+      }
+      const then = next.count === null ? "they are kept forever" : `they are deleted after ${days(next.count)}`;
+      return `${now}. From ${next.date} on, ${then}.`;
+    },
+    channels: "Messages in channels",
+    directMessages: "Direct messages",
+    ofChannel: "Messages in this channel",
+    channelText: "Instead of what the space sets, this channel can have a period of its own.",
+    forever: "Keep forever",
+    after: (count) => `Delete after ${days(count)}`,
+    asSpace: (count) => (count === null ? "As the space: keep forever" : `As the space: delete after ${days(count)}`),
+    other: "Another period …",
+    days: (label) => `${label}: number of days`,
+    invalid: (max) => `Enter a number of days between 1 and ${max}.`,
+    set: "Set period",
+    saved: "The retention is set",
+    takeBack: "Take back",
+    takenBack: "The change is taken back",
+    traces: (fileDays, backupDays) =>
+      `The files of a deleted message stay in storage for another ${days(fileDays)}. The backup of Nacho can hold a deleted message for up to ${days(backupDays)}, and a file for as long once it has left the storage. Whoever runs this installation knows the exact period.`,
+    confirm: {
+      title: (date) => `Delete older messages from ${date} on?`,
+      due: (scope, count, amount, more) => {
+        const goes = `${scope}: everything older than ${days(count)}`;
+        if (amount === 0) {
+          return `${goes}, no message as of today.`;
+        }
+        return `${goes}, ${more ? "more than " : ""}${messagesOf(amount)} as of today.`;
+      },
+      text: (date) =>
+        `They go for everybody, with their files and reactions, and nobody can bring them back. All owners are told by email. Until ${date}, any of them can take the change back.`,
+      confirm: "Set period",
+    },
+    privateChannels: {
+      title: "Private channels you do not belong to",
+      text: "You see their name and their period, and nothing of what is written there.",
+      change: "Change …",
+      changeOf: (name) => `Change the retention of #${name}`,
+      dialog: (name) => `Retention of #${name}`,
+    },
+  },
   history: {
     label: (name) => `History: ${name}`,
     empty: {
       title: "No messages yet",
       channel: (name) => `Write the first message in #${name}.`,
       direct: (name) => `Write the first message to ${name}.`,
+      expired: "No messages left",
     },
     start: "This is where the conversation begins.",
+    expired: "Older messages have been deleted.",
     created: {
       by: (channel, date, name) => `#${channel} was created by ${name} on ${date}.`,
       on: (channel, date) => `#${channel} was created on ${date}.`,
@@ -1284,6 +1356,57 @@ export const en: Messages = {
     unpinFailed: "The message is still pinned",
     limit: (max) => `A conversation has at most ${max} pinned messages. Unpin one of them first.`,
   },
+  drafts: {
+    title: "Drafts and scheduled",
+    description: "What you have begun to write in this space, and your messages that go out later.",
+    tabs: "What has not been sent",
+    tab: "Drafts",
+    count: (draftCount, scheduled) =>
+      [draftCount > 0 ? drafts(draftCount) : null, scheduled].filter(Boolean).join(", "),
+    empty: {
+      title: "No drafts",
+      text: "What you begin to write and do not send waits here, on all your devices.",
+    },
+    waiting: "Draft",
+    reply: "In a thread",
+    unknownConversation: "A conversation you no longer see",
+    archived: "The channel is archived. You can copy the text or delete the draft.",
+    onlyHere: "Only on this device",
+    full: (max) =>
+      `You have ${max} drafts in this space, as many as are saved. Further ones stay on this device until you send or delete some.`,
+    filesElsewhere: (count) => `${files(count)} on another device`,
+    open: "Go on writing",
+    copy: "Copy text",
+    delete: "Delete",
+    confirmDelete: {
+      title: "Delete draft?",
+      text: "Its text will be gone on all your devices. This cannot be undone.",
+      textWithFiles: (count) =>
+        plural.select(count) === "one"
+          ? "Its text will be gone on all your devices, and so will the file attached here. This cannot be undone."
+          : `Its text will be gone on all your devices, and so will the ${count} files attached here. This cannot be undone.`,
+      confirm: "Delete",
+    },
+    signOut: {
+      title: "Sign out before your drafts are saved?",
+      text: (texts, deletions) =>
+        [
+          texts === 0
+            ? null
+            : plural.select(texts) === "one"
+              ? `${texts} draft is only on this device and could not be saved. Signing out deletes it.`
+              : `${texts} drafts are only on this device and could not be saved. Signing out deletes them.`,
+          deletions === 0
+            ? null
+            : plural.select(deletions) === "one"
+              ? `You deleted ${deletions} draft here, and that could not be saved. It may be back when you sign in again.`
+              : `You deleted ${deletions} drafts here, and that could not be saved. They may be back when you sign in again.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      confirm: "Sign out",
+    },
+  },
   conversationLinks: {
     label: "Links",
     add: "Add link",
@@ -1395,7 +1518,6 @@ export const en: Messages = {
   },
   scheduled: {
     title: "Scheduled",
-    description: "Your messages in this space that go out later; the next one comes first.",
     count: (total, failed) =>
       failed > 0 ? `${scheduledMessages(total)}, ${failed} of them not sent` : scheduledMessages(total),
     empty: {
@@ -1500,7 +1622,14 @@ export const en: Messages = {
       since: "From",
       until: "To",
       hasFile: "Only messages with a file",
+      hasLink: "Only messages with a link",
+      inThreads: "Only replies in threads",
       reset: "Reset filters",
+    },
+    sort: {
+      label: "Order",
+      newest: "Newest",
+      relevance: "Most relevant",
     },
     start: {
       title: "No search yet",
@@ -1514,6 +1643,7 @@ export const en: Messages = {
     },
     results: "Hits",
     count: (count, more) => (more ? `${hits(count)}, more to come` : hits(count)),
+    mostRelevantOf: (count) => `The most relevant of the latest ${count} results`,
     open: "Go to message",
     inThread: "Reply in a thread",
   },
@@ -1590,13 +1720,63 @@ export const en: Messages = {
     },
     paused: "Notifications paused",
     own: {
-      toggle: (status, next) => `Your status in this space: ${status}. Switch to ${next}`,
+      menu: (status) => `Your status in this space: ${status}`,
+      setAway: "Show as away",
+      setActive: "Show as active",
       active: "Active",
       activeHint: "Online for as long as you are doing something here",
       away: "Away",
       awayHint: "Until you take it back",
       failed: "The status was not changed",
     },
+  },
+  customStatus: {
+    label: (status, until) => `Status: ${status}${until === null ? "" : `. ${until}`}`,
+    until: (at) => `Until ${at}`,
+    untilMidnight: "Until midnight",
+    untilDay: (day) => `Until the end of ${day}`,
+    set: "Set a status …",
+    change: "Change status …",
+    clear: "Clear status",
+    clearFailed: "The status was not cleared",
+    title: "Set a status",
+    description: (space) => `Everybody who sees you in ${space} sees it next to your name.`,
+    text: "Status",
+    placeholder: "What is going on?",
+    pickEmoji: "Choose an emoji for the status",
+    offers: "Used recently and suggested",
+    suggestions: {
+      meeting: "In a meeting",
+      commuting: "Commuting",
+      sick: "Out sick",
+      vacation: "On vacation",
+      remote: "Working remotely",
+    },
+    end: "Duration",
+    ends: {
+      never: "No end",
+      halfHour: "30 minutes",
+      hour: "1 hour",
+      fourHours: "4 hours",
+      today: "Today",
+      week: "This week",
+      custom: "Until …",
+    },
+    pause: "Pause notifications until the status ends",
+    pauseHint: (days) => `In all of your spaces, for at most ${days} days. Clearing the status ends the pause.`,
+    pauseNeedsEnd: "Only with an end.",
+    textProblems: (max) => ({
+      required: "Enter a text or choose an emoji.",
+      too_long: `The text holds at most ${max} characters.`,
+      invalid: "The text may not mention anybody or contain invisible characters.",
+      emoji: "This emoji no longer exists here. Choose another one.",
+    }),
+    endProblems: (days) => ({
+      invalid: "Enter a date and a time.",
+      past: "Choose a time that is still to come.",
+      too_late: `Choose a time at most ${days} days from now.`,
+      server: `Choose a time in the next ${days} days.`,
+    }),
   },
   hotkeys: {
     title: "Keyboard shortcuts",
@@ -1616,6 +1796,7 @@ export const en: Messages = {
       "conversation.next": "Next conversation",
       "conversation.previousUnread": "Previous unread conversation",
       "conversation.nextUnread": "Next unread conversation",
+      "space.markRead": "Mark everything in the space as read",
       "threads.open": "Open threads",
       "search.open": "Open search",
       "emoji.skinTones": "Show the skin tones of an emoji",
@@ -2217,6 +2398,7 @@ export const en: Messages = {
       actions: {
         "space.created": "Space created",
         "space.updated": "Settings changed",
+        "space.retention_changed": "Retention changed",
         "space.deleted": "Space deleted",
         "space.restored": "Space restored",
         "space.exported": "Space exported",
@@ -2231,6 +2413,7 @@ export const en: Messages = {
         "invitation.revoked": "Invitation revoked",
         "channel.created": "Channel created",
         "channel.updated": "Channel changed",
+        "channel.retention_changed": "Retention of a channel changed",
         "channel.deleted": "Channel deleted",
         "channel.member_added": "Added to a channel",
         "channel.member_removed": "Removed from a channel",
@@ -2339,6 +2522,8 @@ export const en: Messages = {
       "space.created": ({ actor }) => `${actor} created the space`,
       "space.updated": ({ actor, changed }) =>
         changed === "" ? `${actor} changed the settings` : `${actor} changed the settings: ${changed}`,
+      "space.retention_changed": ({ actor, of, period, periodBefore, appliesFrom }) =>
+        `${actor} changed the retention of ${of === "channels" ? "channels" : "direct messages"} from ${kept(periodBefore)} to ${kept(period)}${fromDay(appliesFrom)}`,
       "space.deleted": ({ actor }) => `${actor} deleted the space`,
       "space.restored": ({ actor }) => `${actor} restored the space`,
       "space.exported": ({ actor }) => `${actor} exported the space`,
@@ -2377,6 +2562,10 @@ export const en: Messages = {
           : `${actor} created the channel ${target}`,
       "channel.updated": ({ actor, target, changed }) =>
         changed === "" ? `${actor} changed ${target}` : `${actor} changed ${target}: ${changed}`,
+      "channel.retention_changed": ({ actor, target, own, period, periodBefore, appliesFrom }) =>
+        own
+          ? `${actor} changed the retention of ${target} from ${kept(periodBefore)} to ${kept(period)}${fromDay(appliesFrom)}`
+          : `${actor} changed the retention of ${target} from ${kept(periodBefore)} to that of the space${fromDay(appliesFrom)}`,
       "channel.deleted": ({ actor, target, reason }) =>
         reason === "empty"
           ? `The channel ${target} was deleted because no member was left`

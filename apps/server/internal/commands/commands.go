@@ -123,6 +123,7 @@ func init() {
 		{"who", both("/who"), texts("Zeigen, wer dieser Konversation angehört", "Show who belongs to this conversation"), noArgs, runWho},
 		{"away", both("/away"), texts("Sich abwesend melden", "Set yourself away"), noArgs, runAway},
 		{"active", both("/active"), texts("Wieder da: abwesend zurücknehmen", "Back again: stop being away"), noArgs, runActive},
+		{"status", texts("/status [:emoji:] Text | clear", "/status [:emoji:] text | clear"), texts("Einen eigenen Status setzen oder löschen", "Set or clear a status of your own"), plainArgs, runStatus},
 		{"pause", texts("/pause 30m | 1h | 2h | morgen | montag | 18:00", "/pause 30m | 1h | 2h | tomorrow | monday | 18:00"), texts("Benachrichtigungen pausieren", "Pause your notifications"), plainArgs, runPause},
 		{"resume", both("/resume"), texts("Wieder benachrichtigen lassen", "Be notified again"), noArgs, runResume},
 		{"help", both("/help"), texts("Alle Commands zeigen", "Show all commands"), noArgs, runHelp},
@@ -131,12 +132,16 @@ func init() {
 
 // offers returns the arguments the input offers behind the name, nil for a command that has none to offer.
 func (c command) offers(language string) *[]openapi.CommandChoice {
-	if c.name != "pause" {
-		return nil
-	}
 	choices := make([]openapi.CommandChoice, 0, len(pauses))
-	for _, pause := range pauses {
-		choices = append(choices, openapi.CommandChoice{Value: pause.value[language], Label: pause.label[language]})
+	switch c.name {
+	case "pause":
+		for _, pause := range pauses {
+			choices = append(choices, openapi.CommandChoice{Value: pause.value[language], Label: pause.label[language]})
+		}
+	case "status":
+		choices = append(choices, openapi.CommandChoice{Value: clearStatus, Label: clearStatusLabel[language]})
+	default:
+		return nil
 	}
 	return &choices
 }
@@ -336,9 +341,17 @@ func oneNamed(args string) (uuid.UUID, error) {
 	return members[0], nil
 }
 
+// ranAt reports whether the command was run in this conversation, and in this thread or outside of any.
+func (c call) ranAt(conversationID uuid.UUID, root *uuid.UUID) bool {
+	inThread := root != nil && c.threadRootID != nil && *root == *c.threadRootID
+	return conversationID == c.conversation.Id && (inThread || root == nil && c.threadRootID == nil)
+}
+
 func (c call) send(ctx context.Context, s *Service, conversationID uuid.UUID, kind openapi.MessageKind, body string, root *uuid.UUID) (openapi.CommandResult, error) {
 	message, _, err := s.chat.Send(ctx, c.actor.Principal(), c.spaceID, conversationID, chat.Post{
 		ClientID: c.clientID, Body: body, Kind: kind, ThreadRootID: root,
+		// What is said elsewhere (/dm) leaves alone what the person had begun to write there.
+		FromComposer: c.ranAt(conversationID, root),
 	})
 	if err != nil {
 		return openapi.CommandResult{}, asText(err)

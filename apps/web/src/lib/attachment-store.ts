@@ -84,6 +84,19 @@ export function discardAttachments(conversationId: string): void {
   useAttachmentStore.setState({ places });
 }
 
+// The same for one composer: its draft was deleted.
+export function discardAttachmentsAt(key: string): void {
+  const { [key]: dropped, ...places } = useAttachmentStore.getState().places;
+  if (dropped === undefined) {
+    return;
+  }
+  for (const entry of dropped.items) {
+    runningUploads.get(entry.localId)?.abort.abort();
+    runningUploads.delete(entry.localId);
+  }
+  useAttachmentStore.setState({ places });
+}
+
 interface Running {
   content: File;
   abort: AbortController;

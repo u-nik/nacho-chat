@@ -1,8 +1,10 @@
 import { LIMITS } from "../constants/limits.ts";
+import type { SearchResult, SearchResultList, SearchSort } from "../types/index.ts";
 import { lengthOf, trimSpace } from "./text.ts";
 
 // The search as it appears in the address: what for, and what it is narrowed to. `in` is a conversation, `by` a member
-// as author; `since` and `until` are days (YYYY-MM-DD) in the person's calendar, both inclusive.
+// as author; `since` and `until` are days (YYYY-MM-DD) in the person's calendar, both inclusive. `sort` is there only
+// for an order other than the newest first.
 export interface SearchAddress {
   q?: string | undefined;
   in?: string | undefined;
@@ -10,10 +12,18 @@ export interface SearchAddress {
   since?: string | undefined;
   until?: string | undefined;
   files?: true | undefined;
+  links?: true | undefined;
+  threads?: true | undefined;
+  sort?: Exclude<SearchSort, "newest"> | undefined;
 }
 
 // An address as a form gives it: an empty value and an unchecked box mean "not narrowed".
-export type SearchAddressDraft = Omit<SearchAddress, "files"> & { files?: boolean | undefined };
+export type SearchAddressDraft = Omit<SearchAddress, "files" | "links" | "threads" | "sort"> & {
+  files?: boolean | undefined;
+  links?: boolean | undefined;
+  threads?: boolean | undefined;
+  sort?: SearchSort | undefined;
+};
 
 // What the server is asked for it (GET …/messages).
 export interface SearchRequest {
@@ -23,6 +33,9 @@ export interface SearchRequest {
   since?: string;
   until?: string;
   hasFile?: true;
+  hasLink?: true;
+  inThreads?: true;
+  sort?: SearchSort;
 }
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -75,10 +88,13 @@ export function searchRequest(address: SearchAddress): SearchRequest | null {
     ...(since === null ? {} : { since: since.toISOString() }),
     ...(until === null ? {} : { until: until.toISOString() }),
     ...(address.files === true ? { hasFile: true as const } : {}),
+    ...(address.links === true ? { hasLink: true as const } : {}),
+    ...(address.threads === true ? { inThreads: true as const } : {}),
+    ...(address.sort === undefined ? {} : { sort: address.sort }),
   };
 }
 
-// The address without what says nothing: this way it holds only what narrows the search.
+// The address without what says nothing: this way it holds only what narrows the search or changes its order.
 export function searchAddress(address: SearchAddressDraft): SearchAddress {
   const q = trimSpace(address.q ?? "");
   return {
@@ -88,13 +104,23 @@ export function searchAddress(address: SearchAddressDraft): SearchAddress {
     ...(address.since === undefined || dayStart(address.since) === null ? {} : { since: address.since }),
     ...(address.until === undefined || dayStart(address.until) === null ? {} : { until: address.until }),
     ...(address.files === true ? { files: true as const } : {}),
+    ...(address.links === true ? { links: true as const } : {}),
+    ...(address.threads === true ? { threads: true as const } : {}),
+    ...(address.sort === undefined || address.sort === "newest" ? {} : { sort: address.sort }),
   };
 }
 
-// How many filters an address sets.
+// How many filters an address sets. The order is none: it leaves nothing out.
 export function filterCount(address: SearchAddress): number {
-  const { q: _q, ...filters } = searchAddress(address);
+  const { q: _q, sort: _sort, ...filters } = searchAddress(address);
   return Object.keys(filters).length;
+}
+
+// The matches across the loaded pages, each once, where it came first. By relevance, a message that somebody edited after
+// its page was loaded can come again on a later one.
+export function searchHits(pages: readonly SearchResultList[]): SearchResult[] {
+  const seen = new Set<string>();
+  return pages.flatMap((page) => page.items).filter(({ message }) => !seen.has(message.id) && seen.add(message.id));
 }
 
 const SPECIAL = /[.*+?^${}()|[\]\\]/g;

@@ -208,7 +208,7 @@ func (t *thread) authorList() string {
 
 // StoreImported writes a batch of messages behind those the channel has, in the order they are given, and returns how
 // many of them were not there yet. The caller holds the import, so that no other job writes to the channel.
-func StoreImported(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, batch []ImportedMessage) (int, error) {
+func (s *Service) StoreImported(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, batch []ImportedMessage) (int, error) {
 	spaceID := scope.Space.ID
 	conversation, err := scope.Queries.LockImportingConversation(ctx, dbgen.LockImportingConversationParams{SpaceID: spaceID, ID: conversationID})
 	if err != nil {
@@ -265,7 +265,7 @@ func StoreImported(ctx context.Context, scope *tenant.Scope, conversationID uuid
 	reactions := dbgen.AddImportedReactionsParams{SpaceID: spaceID}
 	epoch := time.Unix(0, 0)
 	last := conversation.LastSeq
-	var searchable []uuid.UUID
+	var searchable []dbgen.Message
 	for _, message := range fresh {
 		seq, place, root := int64(0), int64(0), uuid.Nil
 		if message.RootID == nil {
@@ -290,7 +290,7 @@ func StoreImported(ctx context.Context, scope *tenant.Scope, conversationID uuid
 		if message.Gone {
 			deleted = message.At
 		} else {
-			searchable = append(searchable, message.ID)
+			searchable = append(searchable, dbgen.Message{ID: message.ID, Body: message.Body})
 		}
 		rows.Ids = append(rows.Ids, message.ID)
 		rows.Seqs = append(rows.Seqs, seq)
@@ -333,7 +333,7 @@ func StoreImported(ctx context.Context, scope *tenant.Scope, conversationID uuid
 			return 0, fmt.Errorf("store reactions: %w", err)
 		}
 	}
-	if err := index(ctx, scope, searchable...); err != nil {
+	if err := s.index(ctx, scope, searchable...); err != nil {
 		return 0, err
 	}
 	if err := scope.Queries.SetConversationSeq(ctx, dbgen.SetConversationSeqParams{SpaceID: spaceID, ID: conversationID, LastSeq: last}); err != nil {

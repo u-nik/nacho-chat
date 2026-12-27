@@ -214,6 +214,9 @@ func newWorld(t *testing.T) *world {
 		exec(`insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, status, scheduled_message_id, position)
 		      values ($1, $2, $3, $4, 'later.txt', 5, $5, 'released', $6, 1)`,
 			spaceID, id(t), conversationID, members[0], "spaces/"+spaceID.String()+"/"+id(t).String(), scheduledID)
+		// And has begun something else.
+		exec(`insert into drafts (space_id, id, member_id, conversation_id, text, version, changed_at)
+		      values ($1, $2, $3, $4, 'begun', $5, now())`, spaceID, id(t), members[0], conversationID, id(t))
 		return conversationID
 	}
 	w.acmeGeneral = conversation(w.acme, "public", "general", 2, w.adaInAcme, w.bobInAcme, w.cyInAcme)
@@ -476,6 +479,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"workflow_request_budgets": 1, "event_delivery_budgets": 1,
 			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
 			"space_imports": 1, "import_channels": 1, "import_people": 1, "imported_members": 1,
+			"scheduled_messages": 2, "drafts": 2,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -519,6 +523,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from mentions where space_id = $1",
 			"update message_actions set state = 'closed' where space_id = $1",
 			"delete from message_actions where space_id = $1",
+			"update drafts set text = 'rewritten' where space_id = $1",
+			"delete from drafts where space_id = $1",
 			"update channel_groups set name = 'taken over' where space_id = $1",
 			"update channel_group_entries set position = 99 where space_id = $1",
 			"delete from channel_group_entries where space_id = $1",

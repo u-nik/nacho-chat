@@ -5,7 +5,14 @@ type AuditAction = components["schemas"]["AuditAction"];
 // The actions of the audit log by what they concern, in the order of the filter. Every action of the API description
 // is in exactly one group (tests/unit/audit.test.mjs).
 export const AUDIT_GROUPS = {
-  space: ["space.created", "space.updated", "space.deleted", "space.restored", "space.exported"],
+  space: [
+    "space.created",
+    "space.updated",
+    "space.retention_changed",
+    "space.deleted",
+    "space.restored",
+    "space.exported",
+  ],
   members: [
     "member.joined",
     "member.role_changed",
@@ -18,6 +25,7 @@ export const AUDIT_GROUPS = {
   channels: [
     "channel.created",
     "channel.updated",
+    "channel.retention_changed",
     "channel.deleted",
     "channel.member_added",
     "channel.member_removed",

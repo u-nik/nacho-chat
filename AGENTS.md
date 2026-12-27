@@ -188,6 +188,9 @@ findings:
   asks `queue.LastAttempt`, so that the stop of its pod does not count; one that notes what it has sent outside uses
   `queue.Lasting`. A job that cleans up goes into `queue.Maintenance`. One that may take longer than two minutes works
   in batches, or is named in `longJobs` in `internal/worker/jobset_test.go`.
+- Messages go by their period (specification 3.35), so sequence numbers have gaps: nothing counts messages by the
+  difference of two numbers without `expired_seq`, or takes a missing number for a message that is still to come. Whatever
+  a new table or column holds of a message goes with it, also when only its placeholder stays (specification 5.9).
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
   belongs to a conversation or what kind of channel it is, to a job that changes members (`guest_expiry`), and to
@@ -207,7 +210,7 @@ findings:
   | 7 | messages, with what belongs to one: reactions, mentions, pins, what it forwards, buttons, previews |
   | 8 | workflows, then their runs |
   | 9 | members, then bots and what belongs to them |
-  | 10 | scheduled messages, files, followed threads, saved messages, notifications, who belongs to a conversation |
+  | 10 | scheduled messages, files, followed threads, saved messages, notifications, drafts, who belongs to a conversation |
   | 11 | event subscriptions, then the budget of their calls; then jobs |
 
   The integration tests hold every transaction to it (`testenv.Database`): they fail when one locks against the order,
@@ -268,11 +271,17 @@ findings:
   Nacho, and `internal/chat` writes the channels and messages (`chat.StoreImported`), which is the only way past the
   entry point of sending. `internal/spaces` turns the stand-in of an import into the membership of whoever joins with its
   address, without calling `internal/imports`.
+  `internal/spaces` calls `internal/accounts` for one thing: the pause of the notifications that a status of one's own
+  begins and ends (`accounts.PauseWithStatus`, specification 3.13).
 - Whether the notifications of an account are paused at a moment, and until when, only `internal/quiet` answers
   (specification 3.14): the rules and the time zone go in with the moment as a parameter, and nothing else compares a
   pause or working hours with a clock. Whatever tells somebody something on their device asks it right before it does so;
   a new way to notify asks it too. What a person writes as a day and a time on the clocks of a zone becomes a moment in
   `internal/wallclock` alone, which knows what happens when the clocks change.
+- Whether a member has a status of their own at a moment, and what it says, only `internal/customstatus` answers
+  (specification 3.13), with the moment as a parameter. Whatever returns a status reads its columns and goes through
+  `Row.View`: a status whose end has come is never returned, whether or not its job has run. A `MemberRef` goes without
+  one unless `chat.withStatus` adds it, for the places that show it; what goes to an address outside carries none.
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
@@ -301,8 +310,10 @@ findings:
   the pod (queries to the store, a signal to others), it needs its own limit, tighter than the connection's. A failure
   of the store holds up only what needs the store, and a canceled call is not a failure of the store.
 - An event carries no data, only the hint of what the client reloads; the data comes via REST with its permission
-  check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, and one's own read
-  state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
+  check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, one's own read
+  state, and up to where retention has removed messages, with the pins that are left (`messages.expired`): they go only
+  to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load
+  (`typing`, `presence`): it names only
   member, name, status, and whether the notifications of the member are paused. That last one is stored data, which no
   route gives for somebody else; the rules it follows from pass between the pods of `realtime` only and reach no
   browser. Anything that goes to an entire Space makes every one of its browsers reload: only what concerns the

@@ -149,7 +149,10 @@ export function playedBy(page: Page): Promise<number> {
 // What the service worker of the application carries on its global object (apps/web/public/sw.js) and what the test
 // stores there.
 interface WorkerScope {
-  registration: { showNotification: (title: string, options?: object) => Promise<void> };
+  registration: {
+    showNotification: (title: string, options?: object) => Promise<void>;
+    getNotifications: () => Promise<object[]>;
+  };
   clients: { matchAll: (options?: object) => Promise<object[]> };
   announce: () => Promise<void>;
   open: (data: unknown) => Promise<void>;
@@ -157,6 +160,7 @@ interface WorkerScope {
   inTurn: (run: () => Promise<void>) => Promise<void>;
   readState: () => Promise<{ account: string | null; known: { id: string }[] }>;
   nachoE2eShown?: ShownNotification[];
+  nachoE2eClosed?: string[];
   nachoE2eLooking?: boolean;
 }
 
@@ -180,11 +184,26 @@ export async function recordIn(worker: Worker): Promise<void> {
   await worker.evaluate(() => {
     const scope = globalThis as unknown as WorkerScope;
     const shown: ShownNotification[] = [];
+    const closed: string[] = [];
     scope.nachoE2eShown = shown;
+    scope.nachoE2eClosed = closed;
     scope.registration.showNotification = async (title, options) => {
       shown.push({ title, ...options } as ShownNotification);
     };
+    scope.registration.getNotifications = async () =>
+      shown
+        .filter(({ tag }) => !closed.includes(tag))
+        .map((notification) => ({ ...notification, close: () => closed.push(notification.tag) }));
   });
+}
+
+/** For which messages the service worker still shows a notification since `recordIn`, each once. */
+export async function stillShownIn(worker: Worker): Promise<string[]> {
+  const open = await worker.evaluate(() => {
+    const scope = globalThis as unknown as WorkerScope;
+    return (scope.nachoE2eShown ?? []).map(({ tag }) => tag).filter((tag) => !scope.nachoE2eClosed?.includes(tag));
+  });
+  return [...new Set(open)];
 }
 
 /**

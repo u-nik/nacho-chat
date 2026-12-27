@@ -500,7 +500,29 @@ func readMessages(ctx context.Context, who *caller, in messagesIn) (messagesOut,
 		return messagesOut{}, err
 	}
 	out.HasOlder, out.HasNewer = beyond(out.Messages, in.OlderThan, params.After, conversation.LastSeq)
+	if len(out.Messages) == 0 || conversation.ExpiredSeq == nil {
+		return out, nil
+	}
+	// Up to there retention has left at most placeholders: whether there are any, only the server says.
+	expired := *conversation.ExpiredSeq
+	first, last, one := out.Messages[0].Position, out.Messages[len(out.Messages)-1].Position, 1
+	if out.HasOlder && first <= expired+1 {
+		if out.HasOlder, err = who.anyMessage(ctx, at, openapi.ListMessagesParams{Before: &first, Limit: &one}); err != nil {
+			return messagesOut{}, err
+		}
+	}
+	if out.HasNewer && conversation.LastSeq <= expired {
+		if out.HasNewer, err = who.anyMessage(ctx, at, openapi.ListMessagesParams{After: &last, Limit: &one}); err != nil {
+			return messagesOut{}, err
+		}
+	}
 	return out, nil
+}
+
+// anyMessage reports whether the conversation of a place has a message there.
+func (c *caller) anyMessage(ctx context.Context, at place, params openapi.ListMessagesParams) (bool, error) {
+	list, err := c.operations.ListMessages(ctx, openapi.ListMessagesRequestObject{SpaceId: at.space.Id, ConversationId: at.conversation, Params: params})
+	return len(list.Items) > 0, err
 }
 
 // positionOf returns where the message of a place stands in the history of its conversation; for a reply that is only in
@@ -558,7 +580,9 @@ func (c *caller) history(ctx context.Context, space uuid.UUID, page []openapi.Me
 	return shown[first : last+1], nil
 }
 
-// beyond reports whether there is something before and after a page, whose positions have no gaps up to newest.
+// beyond reports whether there is something before and after a page, as far as the positions up to newest tell. Where
+// retention has removed messages (docs/specification.md 3.35), the first ones are gone: there the caller asks for one
+// more before it says that there is something older.
 func beyond(page []message, before, after *int64, newest int64) (older, newer bool) {
 	if len(page) > 0 {
 		return page[0].Position > 1, page[len(page)-1].Position < newest
@@ -636,10 +660,22 @@ func readThread(ctx context.Context, who *caller, in threadIn) (threadOut, error
 		return threadOut{}, err
 	}
 	var newest int64
-	if thread.Root.Thread != nil {
-		newest = thread.Root.Thread.LastReplySeq
+	var gaps bool
+	if info := thread.Root.Thread; info != nil {
+		newest, gaps = info.LastReplySeq, int64(info.ReplyCount) < info.LastReplySeq
 	}
 	out.HasOlder, out.HasNewer = beyond(out.Replies, in.OlderThan, params.After, newest)
+	if out.HasOlder && gaps && len(out.Replies) > 0 {
+		one := 1
+		older, err := who.operations.ListReplies(ctx, openapi.ListRepliesRequestObject{
+			SpaceId: at.space.Id, ConversationId: at.conversation, MessageId: thread.Root.Id,
+			Params: openapi.ListRepliesParams{Before: &out.Replies[0].Position, Limit: &one},
+		})
+		if err != nil {
+			return threadOut{}, err
+		}
+		out.HasOlder = len(older.Items) > 0
+	}
 	return out, nil
 }
 

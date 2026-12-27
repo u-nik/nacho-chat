@@ -118,3 +118,10 @@ test("an import takes an archive of at most the size in the contract, and as man
   assert.equal(schemas.SpaceImportSelection.properties.channels.maxItems, LIMITS.channelsPerSpace);
   assert.equal(schemas.ImportChannelChoice.properties.name.maxLength, LIMITS.channelNameLength);
 });
+
+test("a period of retention has the same limits for a Space and for a channel", () => {
+  const { channels, directMessages } = schemas.SpaceRetentionUpdate.properties;
+  for (const days of [channels, directMessages, schemas.ConversationRetentionUpdate.properties.days]) {
+    assert.deepEqual([days.minimum, days.maximum], [1, LIMITS.retentionMaxDays]);
+  }
+});

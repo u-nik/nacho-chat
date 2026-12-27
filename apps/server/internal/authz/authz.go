@@ -96,6 +96,10 @@ const (
 	// ImportWorkspace brings the channels of a Slack workspace into the space (docs/specification.md 3.34). It writes in
 	// the name of others and shows addresses of people outside: owners only.
 	ImportWorkspace
+	// SetRetention sets after how many days messages are deleted, for the space and for every one of its channels, those
+	// the member does not belong to included (docs/specification.md 3.35). What it deletes does not come back: owners
+	// only.
+	SetRetention
 )
 
 func (m Member) manages() bool {
@@ -107,7 +111,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps, ImportWorkspace:
+	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)

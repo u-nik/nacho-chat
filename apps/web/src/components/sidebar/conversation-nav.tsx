@@ -1,18 +1,27 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { FolderPlus, Plus, TextAlignJustifyStart } from "lucide-react";
+import { CheckCheck, Ellipsis, FolderPlus, Plus, TextAlignJustifyStart } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { CreateChannelDialog } from "@/components/channel/create-channel-dialog";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { useMarkRead } from "@/components/conversation/use-mark-read";
 import { NewDirectDialog } from "@/components/direct/new-direct-dialog";
 import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { LoadingLines } from "@/components/layout/loading-lines";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { SECTION_UNREAD_SETTLE_MS } from "@/constants/chat";
 import { LIMITS } from "@/constants/limits";
 import { groupChannels, groupOf } from "@/lib/channel-groups";
-import { conversationSections, mentionTotal, unreadTotal } from "@/lib/conversations";
+import { conversationSections, hasUnread, mentionTotal, unreadTotal } from "@/lib/conversations";
 import { canCreateChannel, seesWholeSpace } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
+import { useLasting } from "@/lib/use-lasting";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
@@ -45,7 +54,8 @@ interface SectionProps {
 }
 
 // "Channels" or "Direct messages": a heading like a channel group's, which collapses the section like a group and
-// then sums up what waits in it (specification 3.24), and the list right below it.
+// then sums up what waits in it (specification 3.24), and the list right below it. A menu to mark it as read stands there
+// while something in it stays unread.
 function Section({
   space,
   title,
@@ -59,6 +69,11 @@ function Section({
   children,
   drop,
 }: SectionProps) {
+  const messages = useMessages();
+  const markRead = useMarkRead(space);
+  // Not with every message the person reads as it comes.
+  const unread = useLasting(hasUnread(conversations), SECTION_UNREAD_SETTLE_MS);
+  const area = useRef<HTMLElement>(null);
   const titleId = useId();
   const listId = useId();
   // As with a group: the list fades in only once the person has opened it here (ChannelGroupSection).
@@ -71,6 +86,7 @@ function Section({
   });
   return (
     <section
+      ref={area}
       aria-labelledby={titleId}
       className="flex min-w-0 flex-col rounded-surface transition-colors data-[dropping=true]:bg-surface-glass"
       data-testid={`${testId}-section`}
@@ -102,7 +118,31 @@ function Section({
             className="gap-1"
           />
         )}
-        {action}
+        <div className="flex items-center">
+          {/* First, so that the buttons to create something stay where they are as it comes and goes. */}
+          {unread && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={messages.sidebar.sectionActions(title)}
+                className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "text-muted hover:text-foreground")}
+                data-testid={`${testId}-menu`}
+              >
+                <Ellipsis aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" data-testid={`${testId}-menu-content`}>
+                <DropdownMenuItem
+                  // The button of the menu goes if the section is read elsewhere while the question is open.
+                  onSelect={() => void markRead.section(title, conversations, () => area.current)}
+                  data-testid={`${testId}-mark-read`}
+                >
+                  <CheckCheck aria-hidden="true" />
+                  {messages.markRead.item}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {action}
+        </div>
       </SidebarHeading>
       {/* Collapsing, as a group's (DESIGN.md, Focus and motion). */}
       <div
@@ -203,6 +243,7 @@ export function ConversationNav({ space }: { space: Space }) {
             actions={groupActions}
             nameOf={nameOf}
             channels={sections.channels}
+            fallbackFocus={() => nav.current}
           />
         ))}
         {creating && (
@@ -247,7 +288,7 @@ export function ConversationNav({ space }: { space: Space }) {
           onToggle={() => groupActions.toggleSection("channels")}
           drop={ungroup}
           action={
-            <div className="flex items-center">
+            <>
               {/* Groups belong to the person: everybody can make them, up to the limit. */}
               {groupActions.groups !== null && (
                 <Button
@@ -278,7 +319,7 @@ export function ConversationNav({ space }: { space: Space }) {
                   <Plus aria-hidden="true" />
                 </Button>
               )}
-            </div>
+            </>
           }
         >
           {/* A guest has no channels to browse: they belong to what somebody put them into (3.3). */}
