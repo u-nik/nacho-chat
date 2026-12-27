@@ -400,6 +400,17 @@ picture("channels/sidebar", async (stage) => {
   return { parts: [page.getByTestId("space-sidebar")], padding: 0 };
 });
 
+picture("channels/mark-read", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.main);
+  await page.getByTestId("space-menu").click();
+  // Only asked: marking would empty the counters of the other pictures.
+  await page.getByTestId("space-mark-read").click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  return { parts: [dialog] };
+});
+
 // The account
 
 picture("account/profile", async ({ page }) => {

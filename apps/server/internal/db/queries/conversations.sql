@@ -255,6 +255,35 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id;
 
+-- name: ListReadPositions :many
+-- How far the member has read the conversations they belong to, and how far these reach: all of the Space, or with
+-- conversation_ids those of them that are among these.
+select c.id, c.last_seq, cm.last_read_seq
+from conversation_members cm
+join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id and c.deleted_at is null
+where cm.space_id = @space_id
+  and cm.member_id = @member_id
+  and (@everything::boolean or cm.conversation_id = any (@conversation_ids::uuid[]))
+order by c.id;
+
+-- name: ReadConversations :exec
+-- The member has read each of these conversations up to the number at the same place of last_seqs; whoever has read
+-- further by now keeps that.
+update conversation_members d
+set last_read_seq = target.last_seq
+from (select l.conversation_id, t.last_seq
+      from conversation_members l
+      join (select unnest(@conversation_ids::uuid[]) as id, unnest(@last_seqs::bigint[]) as last_seq) t
+           on t.id = l.conversation_id
+      where l.space_id = @space_id
+        and l.member_id = @member_id
+        and l.last_read_seq < t.last_seq
+      order by l.conversation_id
+      for no key update of l) target
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.conversation_id = target.conversation_id;
+
 -- name: PassOwnMessage :exec
 -- As PassOwnReply, for a message in the conversation itself.
 update conversation_members

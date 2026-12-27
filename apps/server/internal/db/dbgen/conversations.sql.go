@@ -1178,6 +1178,56 @@ func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannels
 	return items, nil
 }
 
+const listReadPositions = `-- name: ListReadPositions :many
+select c.id, c.last_seq, cm.last_read_seq
+from conversation_members cm
+join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id and c.deleted_at is null
+where cm.space_id = $1
+  and cm.member_id = $2
+  and ($3::boolean or cm.conversation_id = any ($4::uuid[]))
+order by c.id
+`
+
+type ListReadPositionsParams struct {
+	SpaceID         uuid.UUID
+	MemberID        uuid.UUID
+	Everything      bool
+	ConversationIds []uuid.UUID
+}
+
+type ListReadPositionsRow struct {
+	ID          uuid.UUID
+	LastSeq     int64
+	LastReadSeq int64
+}
+
+// How far the member has read the conversations they belong to, and how far these reach: all of the Space, or with
+// conversation_ids those of them that are among these.
+func (q *Queries) ListReadPositions(ctx context.Context, arg ListReadPositionsParams) ([]ListReadPositionsRow, error) {
+	rows, err := q.db.Query(ctx, listReadPositions,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.Everything,
+		arg.ConversationIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReadPositionsRow
+	for rows.Next() {
+		var i ListReadPositionsRow
+		if err := rows.Scan(&i.ID, &i.LastSeq, &i.LastReadSeq); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnreadBySpace = `-- name: ListUnreadBySpace :many
 select o.space_id, sum(o.unread)::bigint as unread, sum(o.mentions)::bigint as mentions,
        coalesce((select t.unread from own_threads t where t.space_id = o.space_id), 0)::bigint as threads,
@@ -1479,6 +1529,42 @@ func (q *Queries) PurgeConversation(ctx context.Context, arg PurgeConversationPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const readConversations = `-- name: ReadConversations :exec
+update conversation_members d
+set last_read_seq = target.last_seq
+from (select l.conversation_id, t.last_seq
+      from conversation_members l
+      join (select unnest($3::uuid[]) as id, unnest($4::bigint[]) as last_seq) t
+           on t.id = l.conversation_id
+      where l.space_id = $1
+        and l.member_id = $2
+        and l.last_read_seq < t.last_seq
+      order by l.conversation_id
+      for no key update of l) target
+where d.space_id = $1
+  and d.member_id = $2
+  and d.conversation_id = target.conversation_id
+`
+
+type ReadConversationsParams struct {
+	SpaceID         uuid.UUID
+	MemberID        uuid.UUID
+	ConversationIds []uuid.UUID
+	LastSeqs        []int64
+}
+
+// The member has read each of these conversations up to the number at the same place of last_seqs; whoever has read
+// further by now keeps that.
+func (q *Queries) ReadConversations(ctx context.Context, arg ReadConversationsParams) error {
+	_, err := q.db.Exec(ctx, readConversations,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.ConversationIds,
+		arg.LastSeqs,
+	)
+	return err
 }
 
 const removeConversationMember = `-- name: RemoveConversationMember :execrows

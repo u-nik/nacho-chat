@@ -43,6 +43,7 @@ import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { type ColumnControl, useColumnButton } from "./column-control";
+import { MarkReadItem } from "./mark-read-item";
 import { MemberMenuItems } from "./member-menu-items";
 
 interface ConversationMenuProps {
@@ -92,6 +93,7 @@ export function ConversationMenu({ space, conversation, menu, actions, files }: 
           <Ellipsis aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="max-w-xs" data-testid="conversation-menu-content">
+          <MarkReadItem space={space} conversation={conversation} />
           <DropdownMenuItem
             onSelect={() => setDialog("settings")}
             data-testid="conversation-menu-details"

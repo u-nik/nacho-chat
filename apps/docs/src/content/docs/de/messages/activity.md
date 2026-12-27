@@ -31,7 +31,7 @@ Die Reiter über der Liste zeigen **Alle**, nur **Erwähnungen**, nur **Threads*
 
 ## Was die Markierungen bedeuten
 
-- **Ungelesen**: Du hast die Nachricht noch nicht gelesen. Die Markierung verschwindet, sobald du die Nachricht liest, egal wo. Die Aktivität zu öffnen genügt nicht.
+- **Ungelesen**: Du hast die Nachricht noch nicht gelesen. Die Markierung verschwindet, sobald du die Nachricht liest, egal wo, oder [als gelesen markierst](../channels/sidebar.md#alles-als-gelesen-markieren). Die Aktivität zu öffnen genügt nicht.
 - **Neu**: Jemand hat reagiert, seit du die Reaktionen hier zuletzt angesehen hast, egal auf welchem Gerät.
 - Die Zahl neben **Aktivität** in der Seitenleiste sagt, wie viele Erwähnungen du noch nicht gelesen hast. Reaktionen zählen nie und benachrichtigen dich nicht.
 

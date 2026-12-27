@@ -7,7 +7,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { type ColumnControl, useColumnButton } from "./column-control";
+import { MarkReadItem } from "./mark-read-item";
 import { MemberMenuItems } from "./member-menu-items";
+import { useConversationUnread } from "./use-conversation-unread";
 
 interface DirectMenuProps {
   space: Space;
@@ -22,8 +24,10 @@ export function DirectMenu({ space, conversation, name, files }: DirectMenuProps
   const [adding, setAdding] = useState(false);
   const trigger = useColumnButton(files);
   const { writable } = useConversationLinks(space, conversation);
-  // At a pod of the previous release there is no link to add, and beside the header's button for the files no entry.
-  if (files === null && !writable) {
+  const unread = useConversationUnread(space, conversation);
+  // Without the links, which a pod of the previous release does not know, there is none to add: beside the header's
+  // button for the files, only what is unread gives the menu an entry then.
+  if (files === null && !writable && !unread) {
     return null;
   }
   return (
@@ -38,6 +42,7 @@ export function DirectMenu({ space, conversation, name, files }: DirectMenuProps
           <Ellipsis aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="max-w-xs" data-testid="conversation-menu-content">
+          <MarkReadItem space={space} conversation={conversation} />
           <MemberMenuItems space={space} conversation={conversation} files={files} onAddLink={() => setAdding(true)} />
         </DropdownMenuContent>
       </DropdownMenu>
