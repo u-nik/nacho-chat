@@ -15,7 +15,7 @@ Both spaces must be on the same Nacho installation. Owners and admins share, acc
 2. Choose **Create invitation link** and copy the link. It is shown only once.
 3. Send it to an owner or admin of the other space.
 
-The link works once and for 7 days. The main channel, archived channels and channels that are already shared cannot be shared.
+The link works once and for 7 days. The main channel, archived channels, channels that are already shared and those where [only certain people may post](./manage.md#let-only-certain-people-post) cannot be shared.
 
 ## Accept an invitation
 
@@ -29,16 +29,17 @@ Your space gets a new private channel. It begins empty: earlier messages are not
 ## How it works
 
 - Copied are messages, replies, edits, deletions, files and reactions, in both directions.
-- Not copied are pins, the [links](../messages/links.md) below the header, link previews, who follows a thread, scheduled messages, reactions with an emoji of the space and the buttons of workflows.
+- Not copied are pins, the [links](../messages/links.md) below the header, link previews, who follows a thread, scheduled messages, the [status](../account/status.md) of a person, reactions with an emoji of the space and the buttons of workflows.
 - A [forwarded message](../messages/forward.md) arrives with what it forwards. Instead of the place it comes from, it says **from another space** there.
 - If owners or admins delete a message of the other space, it is gone only on their own side.
+- Each space deletes old messages after [its own period](../space/retention.md). What one deletes that way stays in the other.
 - People of the other space appear with the name of their space next to theirs. You can mention them and write to them one to one.
 - `@channel` and `@here` reach the people in both spaces. Groups reach only their own space.
 - Search, notifications and counters work in your own space as usual.
 - An emoji of one space appears in the other as its name, such as `:nacho:`.
 - [Calls](../messages/calls.md) are not possible in shared channels.
 - In the space that accepted, only owners and admins add more people.
-- As long as it is shared, a channel cannot be archived or become a default or main channel.
+- As long as it is shared, a channel cannot be archived or become a default or main channel, and everybody in it may post.
 - What you write is also stored in the other space. Bots, exports and [connected applications](../integrations/ai-assistants.md) of its members can read it there, even if your own space is closed to applications.
 
 ## See all shared channels

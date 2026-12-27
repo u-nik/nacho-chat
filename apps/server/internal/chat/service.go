@@ -24,9 +24,11 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/retention"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -46,6 +48,8 @@ const (
 	MaxLinkURLLength             = 2000
 	// MaxChannelsPerSpace counts every channel that is not deleted, archived ones too.
 	MaxChannelsPerSpace = 1000
+	// MaxReadAllConversations bounds the list of MarkAllRead; without a list, it is the whole space.
+	MaxReadAllConversations = 1000
 	// MaxGroupMentionsPerMessage is how many groups a text may mention; they do not count toward
 	// MaxMentionsPerMessage. A group with more active members than GroupMentionFreeMembers is a broadcast:
 	// mentioning it in a channel needs the right of @channel (docs/specification.md 3.21).
@@ -120,6 +124,12 @@ func unread(lastSeq, lastReadSeq int64) int64 {
 	return max(lastSeq-lastReadSeq, 0)
 }
 
+// readUpTo is up to where a member has read a conversation or a thread: what retention has removed, up to expiredSeq, is
+// behind everybody (docs/specification.md 3.35).
+func readUpTo(lastReadSeq, expiredSeq int64) int64 {
+	return max(lastReadSeq, expiredSeq)
+}
+
 // How the database marks the kinds of members of a space: a person with an account, a bot (docs/specification.md
 // 3.22), and the stand-in of somebody of another space in what the two share (3.27).
 const (
@@ -130,7 +140,8 @@ const (
 
 // memberRef shows a member next to a message or in a list. kind says whether it is a person or a bot, role
 // what they are in the space: everybody sees who is a guest. avatar is the picture they show in the space,
-// their own there or that of their account, nil without one.
+// their own there or that of their account, nil without one. The status they gave themselves is missing: withStatus
+// adds it.
 func memberRef(spaceID, id uuid.UUID, kind, name, status, role string, avatar *uuid.UUID, externalSpace *string) openapi.MemberRef {
 	ref := openapi.MemberRef{
 		Id: id, Kind: openapi.MemberKind(kind), Name: name, Status: openapi.MemberStatus(status),
@@ -143,6 +154,14 @@ func memberRef(spaceID, id uuid.UUID, kind, name, status, role string, avatar *u
 		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
 		ref.AvatarUrl = &address
 	}
+	return ref
+}
+
+// withStatus adds the status the member gave themselves (docs/specification.md 3.13), only where it is shown: at the
+// author of a message, the people of a direct message and the members of a conversation. Everywhere else a member goes
+// without it, so that it reaches nobody by the way: a guest who does not see the member, or an address outside.
+func withStatus(ref openapi.MemberRef, spaceID uuid.UUID, own customstatus.Row) openapi.MemberRef {
+	ref.CustomStatus = own.View(spaceID, ref.Status == openapi.MemberStatus(statusActive), time.Now())
 	return ref
 }
 
@@ -181,25 +200,29 @@ func guestCounts(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID,
 	return counts, nil
 }
 
-// conversationView shows a conversation to one member: own is their membership in it, nil without one,
+// conversationView shows a conversation to one member, viewer: own is their membership in it, nil without one,
 // mentions in how many of the messages they have not read they are mentioned, pins how many of its messages
 // are pinned. Only members see the last two. guests is how many guests belong to it.
-func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions, pins int64, guests int) openapi.Conversation {
+func conversationView(viewer authz.Member, conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions, pins int64, guests int) openapi.Conversation {
 	view := openapi.Conversation{
-		Id:           conversation.ID,
-		Etag:         etag.Of(conversation.Version),
-		Kind:         openapi.ConversationKind(conversation.Kind),
-		Topic:        conversation.Topic,
-		Description:  conversation.Description,
-		IsDefault:    conversation.IsDefault,
-		IsMain:       conversation.IsMain,
-		ArchivedAt:   conversation.ArchivedAt,
-		CreatedBy:    conversation.CreatedBy,
-		MemberCount:  int(conversation.MemberCount),
-		GuestCount:   guests,
-		Participants: []openapi.MemberRef{},
-		LastSeq:      conversation.LastSeq,
-		CreatedAt:    conversation.CreatedAt,
+		Id:                conversation.ID,
+		Etag:              etag.Of(conversation.Version),
+		Kind:              openapi.ConversationKind(conversation.Kind),
+		Topic:             conversation.Topic,
+		Description:       conversation.Description,
+		IsDefault:         conversation.IsDefault,
+		IsMain:            conversation.IsMain,
+		ArchivedAt:        conversation.ArchivedAt,
+		PostingRestricted: &conversation.PostingRestricted,
+		RepliesRestricted: &conversation.RepliesRestricted,
+		CreatedBy:         conversation.CreatedBy,
+		MemberCount:       int(conversation.MemberCount),
+		GuestCount:        guests,
+		Participants:      []openapi.MemberRef{},
+		LastSeq:           conversation.LastSeq,
+		ExpiredSeq:        &conversation.ExpiredSeq,
+		Retention:         RetentionView(retention.ExceptionOf(conversation), time.Now()),
+		CreatedAt:         conversation.CreatedAt,
 	}
 	if conversation.Name != nil {
 		view.Name = *conversation.Name
@@ -209,11 +232,16 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 	}
 	if own != nil {
 		pinCount := int(pins)
+		posting := postingOf(conversation, own.MayPost)
+		canPost, canReply := viewer.CanPost(posting), viewer.CanReply(posting)
+		readSeq := readUpTo(own.LastReadSeq, conversation.ExpiredSeq)
 		view.Membership = &openapi.ConversationMembership{
 			PinCount:          &pinCount,
+			CanPost:           &canPost,
+			CanReply:          &canReply,
 			JoinedAt:          own.JoinedAt,
-			LastReadSeq:       own.LastReadSeq,
-			UnreadCount:       unread(conversation.LastSeq, own.LastReadSeq),
+			LastReadSeq:       readSeq,
+			UnreadCount:       unread(conversation.LastSeq, readSeq),
 			MentionCount:      mentions,
 			NotificationLevel: notificationLevel(conversation, own.NotificationLevel),
 		}
@@ -301,7 +329,11 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
 	for _, row := range rows {
-		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace))
+		ref := memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace)
+		found[row.ConversationID] = append(found[row.ConversationID], withStatus(ref, spaceID, customstatus.Row{
+			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
+			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+		}))
 	}
 	return found, nil
 }
@@ -326,7 +358,7 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 	if err != nil {
 		return openapi.Conversation{}, err
 	}
-	views := []openapi.Conversation{conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID], guests[conversation.ID])}
+	views := []openapi.Conversation{conversationView(scope.Member, conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID], guests[conversation.ID])}
 	if err := annotateShared(ctx, scope.Queries, scope.Space.ID, views); err != nil {
 		return openapi.Conversation{}, err
 	}
@@ -488,10 +520,15 @@ func ShowGuestsMember(ctx context.Context, queries *dbgen.Queries, outbox *tenan
 	if guest {
 		guests = append(guests, member)
 	}
+	showGuests(outbox, spaceID, guests, member)
+	return nil
+}
+
+// showGuests tells each of the guests to load the member anew.
+func showGuests(outbox *tenant.Outbox, spaceID uuid.UUID, guests []uuid.UUID, member uuid.UUID) {
 	for _, guest := range guests {
 		outbox.Emit(events.ToMember(spaceID, guest), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: member})
 	}
-	return nil
 }
 
 // guestsOf returns the active guests of a conversation, whom an event for it reaches on their own subject.

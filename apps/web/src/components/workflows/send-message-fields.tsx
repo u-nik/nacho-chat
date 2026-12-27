@@ -13,6 +13,7 @@ import {
   hasMessage,
   type MessageStep,
   problemAt,
+  sendableChannels,
   stepTextField,
   storedStepText,
   variableLabel,
@@ -68,7 +69,7 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
   const destinationVariables = variables.filter(
     (variable) => variable.type === "member" || variable.type === "channel",
   );
-  const channels = useOwnChannels(space);
+  const own = useOwnChannels(space);
   const memberId = to?.kind === "member" ? to.memberId : undefined;
   const chosen = useQuery({ ...memberQueries.one(space.id, memberId ?? ""), enabled: memberId !== undefined });
 
@@ -95,6 +96,7 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
   const variableError = problemAt(problems, `${path}.to.variable`);
   const textError = problemAt(problems, `${path}.text`);
   const conversationId = to?.kind === "channel" ? to.conversationId : undefined;
+  const channels = own === undefined ? undefined : sendableChannels(own, conversationId);
   const listed = channels?.some((channel) => channel.id === conversationId) ?? false;
 
   return (

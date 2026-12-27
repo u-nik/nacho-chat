@@ -6,11 +6,20 @@ import { DangerZone } from "@/components/settings/danger-zone";
 import { SpaceAuditLog } from "@/components/settings/space-audit-log";
 import { SpaceEmoji } from "@/components/settings/space-emoji";
 import { SpaceExport } from "@/components/settings/space-export";
+import { SpaceImport } from "@/components/settings/space-import";
+import { SpaceRetention } from "@/components/settings/space-retention";
 import { SpaceSettingsForm } from "@/components/settings/space-settings-form";
 import { SpaceStorage } from "@/components/settings/space-storage";
 import { SpaceUsage } from "@/components/settings/space-usage";
 import { useSpace } from "@/components/space/use-active-space";
-import { canDeleteSpace, canEditSpaceSettings, canExportSpace, canReadAuditLog } from "@/lib/permissions";
+import {
+  canDeleteSpace,
+  canEditSpaceSettings,
+  canExportSpace,
+  canImportWorkspace,
+  canReadAuditLog,
+  canSetRetention,
+} from "@/lib/permissions";
 import { loadSpaceBySlug, spaceQueries } from "@/lib/queries/spaces";
 import { useMessages } from "@/messages";
 
@@ -49,10 +58,12 @@ function Settings() {
               <SpaceUsage spaceId={space.id} />
               <SpaceStorage spaceId={space.id} />
               <SpaceSettingsForm spaceId={space.id} slug={space.slug} />
+              {canSetRetention(role) && <SpaceRetention spaceId={space.id} />}
             </div>
           </Area>
           <SpaceEmoji slug={space.slug} />
           {canReadAuditLog(role) && <SpaceAuditLog slug={space.slug} />}
+          {canImportWorkspace(role) && <SpaceImport slug={space.slug} />}
           {canExportSpace(role) && <SpaceExport spaceId={space.id} />}
           {canDeleteSpace(role) && <DangerZone space={space} />}
         </>

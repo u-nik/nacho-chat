@@ -48,6 +48,9 @@ func (s *Service) pin(ctx context.Context, who tenant.Principal, spaceID, conver
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
+		if err := checkPosting(ctx, scope, conversation, false); err != nil {
+			return err
+		}
 		changed, err := change(scope)
 		if err != nil {
 			return err

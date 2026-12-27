@@ -3,6 +3,7 @@ import {
   AtSign,
   Bell,
   Bot,
+  CheckCheck,
   ChevronDown,
   Link2,
   Mail,
@@ -12,6 +13,7 @@ import {
   Users,
   Workflow,
 } from "lucide-react";
+import { useMarkRead } from "@/components/conversation/use-mark-read";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,14 +25,17 @@ import { canEditSpaceSettings, canInvite, canManageBots, canShareChannels, seesW
 import { canManageWorkflows } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
+import { useSpaceUnread } from "./use-space-unread";
 
-// The Space's name opens its menu: the administration, as far as the person's role allows it, and what is
-// theirs alone: what they hear of, and their colors.
+// The Space's name opens its menu: the administration, as far as the person's role allows it, marking everything
+// as read, and what is theirs alone: what they hear of, and their colors.
 export function SpaceMenu({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.space.nav;
   const params = { slug: space.slug };
   const role = space.membership.role;
+  const unread = useSpaceUnread(space);
+  const markRead = useMarkRead(space);
   // On the member list already, the way to the colors adds no step to the history.
   const onMembers = useMatchRoute()({ to: "/s/$slug/members", params }) !== false;
   return (
@@ -114,6 +119,12 @@ export function SpaceMenu({ space }: { space: Space }) {
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
+        {unread && (
+          <DropdownMenuItem onSelect={() => void markRead.everything()} data-testid="space-mark-read">
+            <CheckCheck aria-hidden="true" />
+            {messages.markRead.allItem}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem asChild>
           <Link to="/s/$slug/notifications" params={params} data-testid="nav-notifications">
             <Bell aria-hidden="true" />

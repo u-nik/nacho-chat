@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { FormDialog } from "@/components/form/form-dialog";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -33,15 +33,22 @@ export function MemberList({ space, role }: MemberListProps) {
   const own = useQuery({ ...memberQueries.one(space.id, space.membership.memberId), enabled: atColors });
   const [fromLink, setFromLink] = useState(false);
   const ownMember = own.data;
+  const arrived = useRouterState({ select: (state) => state.resolvedLocation?.href === state.location.href });
   // The address does not keep the dialog: closing it, and going back after that, lead where the person came from.
   useEffect(() => {
-    if (atColors && ownMember !== undefined) {
+    if (!atColors || ownMember === undefined || !arrived) {
+      return;
+    }
+    // The member is here at once when the sidebar has loaded it. The menu with the link, and in a narrow window its
+    // drawer, first hand on the focus: the dialog opens in the task after that and returns focus to where it went.
+    const timer = window.setTimeout(() => {
       void navigate({ search: {}, replace: true }).then(() => {
         setFromLink(true);
         setRenaming(ownMember);
       });
-    }
-  }, [atColors, ownMember, navigate]);
+    });
+    return () => window.clearTimeout(timer);
+  }, [atColors, ownMember, arrived, navigate]);
 
   if (query.isPending) {
     return <LoadingLines label={messages.loading} testId="members-pending" avatar="md" />;

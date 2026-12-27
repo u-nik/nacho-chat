@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type FormDialogGuard, useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { type RecordForm, useRecordForm } from "@/components/form/use-record-form";
@@ -16,6 +16,7 @@ import {
   channelUpdate,
   descriptionProblem,
   isEditable,
+  storedPosting,
   topicProblem,
   withChannelField,
 } from "@/lib/channels";
@@ -43,15 +44,21 @@ interface ChannelSettingsForm {
   error: unknown;
 }
 
-const IDLE: FormDialogGuard = { dirty: false, busy: false };
+// What has to work before the form is saved. As long as there is something to do (`dirty`) it is enough on its own,
+// without a change in the form.
+interface FirstStep extends FormDialogGuard {
+  run: () => Promise<boolean>;
+}
 
 // A channel's details and properties as one form with If-Match: draft and ETag come from the same response. Only what
 // the person may change and what the server accepts in this combination can be operated. `alongside` is what else the
-// dialog holds (sharing the channel): closing it asks or waits for that too.
+// dialog holds (its retention, sharing the channel): closing it asks or waits for that too, and saving leaves it open.
+// Closing asks and waits for `first` as well, but once that is done nothing of it keeps the dialog open.
 export function useChannelSettingsForm(
   space: Space,
   conversation: Conversation,
-  alongside: FormDialogGuard = IDLE,
+  alongside: FormDialogGuard,
+  first: FirstStep,
 ): ChannelSettingsForm {
   const texts = useMessages().channel.settings;
   const queryClient = useQueryClient();
@@ -63,11 +70,35 @@ export function useChannelSettingsForm(
   const spaceId = space.id;
   const conversationId = conversation.id;
 
+  // As it is once `first` or saving is done: meanwhile the person can go on beside the form, and what they save there
+  // gives the channel a new ETag.
+  const latest = useRef({ alongside, etag: form.etag });
+  useLayoutEffect(() => {
+    latest.current = { alongside, etag: form.etag };
+  });
+  // Everything here is saved. true: the dialog stays open for what else it holds.
+  const stays = (): boolean => {
+    if (latest.current.alongside.dirty || latest.current.alongside.busy) {
+      setChecked(false);
+      return true;
+    }
+    closeDialog();
+    return false;
+  };
+
   const mutation = $api.useMutation("patch", "/api/v1/spaces/{spaceId}/conversations/{conversationId}", {
-    onSuccess: (saved) => {
+    onSuccess: (saved, { body }) => {
       adoptConversation(queryClient, spaceId, saved);
+      if (stays()) {
+        form.adopt(saved);
+        mutation.reset();
+      }
+      if (!storedPosting(body, saved)) {
+        // A pod of the previous release, during an update: it saves only what it knows.
+        toast.error(texts.postingNotSaved, { testId: "toast-channel-posting-not-saved" });
+        return;
+      }
       toast.success(texts.saved, { testId: "toast-channel-saved" });
-      closeDialog();
     },
     onError: async (error) => {
       // The server's state is fetched and the inputs stay: on a conflict the form lets the person choose, otherwise it
@@ -90,7 +121,10 @@ export function useChannelSettingsForm(
   }
   const locks = channelLocks(rights, base, form.draft);
   const busy = mutation.isPending || mutation.isSuccess || confirming;
-  useFormDialogGuard({ dirty: form.dirty || alongside.dirty, busy: busy || alongside.busy });
+  useFormDialogGuard({
+    dirty: form.dirty || alongside.dirty || first.dirty,
+    busy: busy || alongside.busy || first.busy,
+  });
 
   // Only what the person changed is validated: a value that is already saved does not hold up saving.
   const { changes } = form;
@@ -153,7 +187,7 @@ export function useChannelSettingsForm(
     readOnly: !isEditable(locks),
     submit: async (event) => {
       event.preventDefault();
-      if (busy || !form.dirty || form.outdated) {
+      if (busy || first.busy || form.outdated || (!form.dirty && !first.dirty)) {
         return;
       }
       setChecked(true);
@@ -162,11 +196,14 @@ export function useChannelSettingsForm(
       }
       const update = channelUpdate(changes);
       setConfirming(true);
-      const go = await confirmed(update);
+      const go = (await confirmed(update)) && (!first.dirty || (await first.run()));
       setConfirming(false);
-      if (go) {
+      if (go && !form.dirty) {
+        stays();
+        toast.success(texts.saved, { testId: "toast-channel-saved" });
+      } else if (go) {
         mutation.mutate({
-          params: { path: { spaceId, conversationId }, header: { "If-Match": form.etag } },
+          params: { path: { spaceId, conversationId }, header: { "If-Match": latest.current.etag } },
           body: update,
         });
       }

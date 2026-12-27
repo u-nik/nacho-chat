@@ -15,6 +15,7 @@ description: Nacho ist ein Team-Chat mit Channels, Threads, Direktnachrichten, D
 | Nachrichten schreiben, formatieren und ändern | [Nachrichten schreiben](./messages/write.md) |
 | weniger oder mehr Benachrichtigungen | [Benachrichtigungen](./account/notifications.md) |
 | einen Space für dein Team einrichten | [Spaces](./start/spaces.md), danach [Mitglieder und Rollen](./space/members-and-roles.md) |
+| von Slack zu Nacho umziehen | [Import aus Slack](./space/import.md) |
 | etwas ohne Code automatisieren | [Workflows](./integrations/workflows.md) |
 | Nacho über deinen KI-Assistenten nutzen | [Einen KI-Assistenten verbinden](./integrations/ai-assistants.md) |
 | ein anderes System anbinden | [Integrationen: welche passt](./integrations/overview.md) |

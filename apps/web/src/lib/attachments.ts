@@ -1,5 +1,6 @@
 import { LIMITS } from "../constants/limits.ts";
 import { type FileProblem, fileProblem } from "./files.ts";
+import { placeKey } from "./message-drafts.ts";
 
 // A file attached to the composer that does not belong to a message yet.
 export interface PendingAttachment {
@@ -40,10 +41,12 @@ export interface AttachmentPlace {
   key: string;
   spaceId: string;
   conversationId: string;
+  inThread: boolean;
 }
 
 export function attachmentPlace(spaceId: string, conversationId: string, threadRootId: string | null): AttachmentPlace {
-  return { key: threadRootId === null ? conversationId : `${conversationId}:${threadRootId}`, spaceId, conversationId };
+  const inThread = threadRootId !== null;
+  return { key: placeKey({ conversationId, threadRootId }), spaceId, conversationId, inThread };
 }
 
 // The files on a composer.
@@ -51,44 +54,21 @@ export interface PlacedAttachments extends AttachmentPlace {
   items: PendingAttachment[];
 }
 
-export type AttachmentConversation = Pick<AttachmentPlace, "spaceId" | "conversationId">;
-
-// The conversations whose composers (including those of their threads) have files attached, each once.
-export function conversationsWithAttachments(
-  places: Readonly<Record<string, PlacedAttachments>>,
-): AttachmentConversation[] {
-  const found = new Map<string, AttachmentConversation>();
-  for (const { spaceId, conversationId } of Object.values(places)) {
-    if (!found.has(conversationId)) {
-      found.set(conversationId, { spaceId, conversationId });
-    }
-  }
-  return [...found.values()];
-}
-
-// The composers without those of a conversation and its threads, plus the files that drop out with them.
+// The composers without those that `gone` names, plus the files that drop out with them.
 export function placesWithout(
   places: Readonly<Record<string, PlacedAttachments>>,
-  conversationId: string,
+  gone: ReadonlySet<string>,
 ): { places: Record<string, PlacedAttachments>; dropped: PendingAttachment[] } {
   const kept: Record<string, PlacedAttachments> = {};
   const dropped: PendingAttachment[] = [];
   for (const [key, place] of Object.entries(places)) {
-    if (place.conversationId === conversationId) {
+    if (gone.has(key)) {
       dropped.push(...place.items);
     } else {
       kept[key] = place;
     }
   }
   return { places: kept, dropped };
-}
-
-// Whether a conversation, as the person knows it, has a composer: the person is a member, and it is not archived.
-// Without an entry (deleted, left, removed) it has none.
-export function takesAttachments(
-  conversation: { membership: object | null; archivedAt: string | null } | undefined,
-): boolean {
-  return conversation !== undefined && conversation.membership !== null && conversation.archivedAt === null;
 }
 
 // Which of the offered files the composer accepts when it already holds `count`. Only what the server would also reject

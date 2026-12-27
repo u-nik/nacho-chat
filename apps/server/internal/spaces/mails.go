@@ -2,6 +2,7 @@ package spaces
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -86,6 +87,51 @@ type ownerNoticeData struct {
 	Link string
 	// PurgeAt is set while the space is deleted.
 	PurgeAt *time.Time
+	// Days is the period that waits, nil for forever, and From when it applies; Channel is the channel it is for.
+	// SpaceDays says instead that the channel follows the space from then on.
+	Days      *int32
+	From      time.Time
+	Channel   string
+	SpaceDays bool
+}
+
+// retentionText says what becomes of the messages where, as a sentence about a period that waits.
+func retentionText(german bool, notice string, data ownerNoticeData) string {
+	where := "in the channels of the space “" + data.Space + "”"
+	switch {
+	case german && notice == NoticeChannelRetention:
+		where = "in den Channels des Space „" + data.Space + "“"
+	case german && notice == NoticeDirectRetention:
+		where = "in den Direktnachrichten des Space „" + data.Space + "“"
+	case german:
+		where = "im Channel „#" + data.Channel + "“ des Space „" + data.Space + "“"
+	case notice == NoticeDirectRetention:
+		where = "in the direct messages of the space “" + data.Space + "”"
+	case notice == NoticeRetentionOfChannel:
+		where = "in the channel “#" + data.Channel + "” of the space “" + data.Space + "”"
+	}
+	period, day := "", ""
+	if data.Days != nil {
+		period = strconv.Itoa(int(*data.Days))
+		day = " days"
+		if *data.Days == 1 {
+			day = " day"
+		}
+	}
+	switch {
+	case german && data.SpaceDays:
+		return fmt.Sprintf("%s hat festgelegt, dass für Nachrichten %s wieder die Frist des Space gilt.", or(data.Actor, "Ein Owner"), where)
+	case german:
+		unit := " Tagen"
+		if period == "1" {
+			unit = " Tag"
+		}
+		return fmt.Sprintf("%s hat festgelegt, dass Nachrichten %s nach %s gelöscht werden.", or(data.Actor, "Ein Owner"), where, period+unit)
+	case data.SpaceDays:
+		return fmt.Sprintf("%s decided that the period of the space applies again to messages %s.", or(data.Actor, "An owner"), where)
+	default:
+		return fmt.Sprintf("%s decided that messages %s are deleted after %s.", or(data.Actor, "An owner"), where, period+day)
+	}
 }
 
 // ownerNoticeMail returns the message for a notice; known is false for a notice this release does not have.
@@ -165,6 +211,25 @@ func ownerNoticeMail(language, to, notice string, data ownerNoticeData) (message
 			text = fmt.Sprintf("%s took the deletion of the space “%s” back. The space is there for all its members again.",
 				or(data.Actor, "An owner"), data.Space)
 		}
+	case NoticeChannelRetention, NoticeDirectRetention, NoticeRetentionOfChannel:
+		// The worker sends this only while the period waits, so there is a day before which it can be taken back. A channel
+		// has it in its own settings or, for an owner who does not belong to it, in those of the space.
+		place := " in the settings of the space"
+		if german {
+			place = " in den Einstellungen des Space"
+		}
+		if notice == NoticeRetentionOfChannel {
+			place = ""
+		}
+		if german {
+			subject = fmt.Sprintf("Nachrichten im Space „%s“ werden künftig gelöscht", data.Space)
+			text = fmt.Sprintf("%s\n\nDas gilt ab dem %s. Bis dahin kann jeder Owner es%s zurücknehmen. Danach werden ältere Nachrichten mit ihren Dateien endgültig gelöscht, und niemand kann sie zurückholen.",
+				retentionText(true, notice, data), date(language, data.From), place)
+		} else {
+			subject = fmt.Sprintf("Messages in the space “%s” will be deleted", data.Space)
+			text = fmt.Sprintf("%s\n\nThis applies from %s. Until then any owner can take it back%s. After that older messages are deleted for good with their files, and nobody can bring them back.",
+				retentionText(false, notice, data), date(language, data.From), place)
+		}
 	default:
 		return mail.Message{}, false
 	}
@@ -179,7 +244,7 @@ func ownerNoticeMail(language, to, notice string, data ownerNoticeData) (message
 			Paragraphs: paragraphs,
 			Action:     &mail.Action{Label: "Zum Space", URL: data.Link},
 			Notes: []string{
-				"Du bekommst diese Nachricht, weil du Owner dieses Space bist oder es bis eben warst. Änderungen an den Ownern und die Löschung eines Space gehen immer an alle Owner.",
+				"Du bekommst diese Nachricht, weil du Owner dieses Space bist oder es bis eben warst. Änderungen an den Ownern, kürzere Aufbewahrungsfristen und die Löschung eines Space gehen immer an alle Owner.",
 			},
 		}.Message(to), true
 	}
@@ -190,7 +255,7 @@ func ownerNoticeMail(language, to, notice string, data ownerNoticeData) (message
 		Paragraphs: paragraphs,
 		Action:     &mail.Action{Label: "To the space", URL: data.Link},
 		Notes: []string{
-			"You get this message because you are an owner of this space or were one until just now. Changes to the owners and the deletion of a space always go to all owners.",
+			"You get this message because you are an owner of this space or were one until just now. Changes to the owners, shorter periods for keeping messages and the deletion of a space always go to all owners.",
 		},
 	}.Message(to), true
 }

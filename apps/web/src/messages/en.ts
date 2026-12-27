@@ -2,6 +2,7 @@ import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { Messages } from "./de";
 
 const plural = new Intl.PluralRules("en");
+const number = new Intl.NumberFormat("en");
 const days = (count: number) => (plural.select(count) === "one" ? `${count} day` : `${count} days`);
 const times = (count: number) => (plural.select(count) === "one" ? `${count} time` : `${count} times`);
 const unread = (count: number) =>
@@ -15,6 +16,8 @@ const chosen = (memberCount: number, groupCount: number) =>
   [memberCount > 0 ? members(memberCount) : null, groupCount > 0 ? groups(groupCount) : null]
     .filter((part) => part !== null)
     .join(" and ");
+const manyMessages = (count: number) =>
+  plural.select(count) === "one" ? `${number.format(count)} message` : `${number.format(count)} messages`;
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} reaction` : `${count} reactions`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} reply` : `${count} replies`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} file` : `${count} files`);
@@ -35,12 +38,20 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} e
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
+const drafts = (count: number) => (plural.select(count) === "one" ? `${count} draft` : `${count} drafts`);
 const unreadMentions = (count: number) =>
   plural.select(count) === "one" ? `${count} unread mention` : `${count} unread mentions`;
 const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} reminder due` : `${count} reminders due`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} scheduled message` : `${count} scheduled messages`;
+// For how long messages are kept, and from when on that applies; empty if at once.
+const kept = (count: number | null) => (count === null ? "forever" : days(count));
+const fromDay = (date: string) => (date === "" ? "" : `, from ${date} on`);
+const messagesOf = (count: number) => {
+  const amount = new Intl.NumberFormat("en").format(count);
+  return plural.select(count) === "one" ? `${amount} message` : `${amount} messages`;
+};
 // The other space of a shared channel in the audit log; an entry without its name names none.
 const withSpace = (space: string) => (space === "" ? "another space" : `the space ${space}`);
 const theSpace = (space: string) => (space === "" ? "The other space" : `The space ${space}`);
@@ -74,11 +85,16 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       if (field === "name" || field === "private") {
         return "Owners, admins and whoever created the channel change this.";
       }
+      if (field === "postingRestricted" || field === "repliesRestricted") {
+        return "Owners, admins and whoever created the channel decide this.";
+      }
       return field === "topic" || field === "description"
         ? "The members of the channel, owners and admins change this."
         : "Owners and admins decide this.";
     case "member":
-      return "Only somebody who belongs to a channel makes it private. Join it first.";
+      return field === "private"
+        ? "Only somebody who belongs to a channel makes it private. Join it first."
+        : "Only somebody who belongs to a channel decides who may post in it. Join it first.";
     case "archived":
       return "This is not possible while the channel is archived.";
     case "private":
@@ -106,9 +122,14 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       if (field === "main") {
         return "A shared channel does not become the main channel. End the sharing first.";
       }
+      if (field === "postingRestricted") {
+        return "In a shared channel everybody may post. End the sharing first.";
+      }
       return field === "default"
         ? "A shared channel does not become a default channel. End the sharing first."
         : "This is not possible while the channel is shared.";
+    case "open":
+      return "This matters only while only certain people may post.";
   }
 }
 
@@ -383,7 +404,7 @@ export const en: Messages = {
     channel_has_members: "An active member still belongs to this channel. Its members manage it.",
     channel_name_taken: "There is already a channel with this name.",
     channel_shared:
-      "This channel is shared with another space. While it is, it is neither archived nor made a default or the main channel.",
+      "This does not go together with sharing: a channel shared with another space is neither archived nor made a default or the main channel, and everybody may post in it.",
     group_handle_taken: "There is already a group with this handle.",
     emoji_name_taken: "This space already has an emoji with this name.",
     command_failed:
@@ -394,6 +415,8 @@ export const en: Messages = {
     default_channel: "This is not possible while the channel is a default channel.",
     file_not_released: "This file has not been released yet.",
     forbidden: "You do not have permission to do this.",
+    import_moved_on: "This import has moved on in the meantime. The page shows where it is.",
+    import_running: "An import is already running in this space. The next one can begin once it has ended.",
     insufficient_scope: "The token lacks the permission for this.",
     integrations_off: "This installation calls none of your systems at the moment.",
     internal: "Something went wrong on the server.",
@@ -415,6 +438,7 @@ export const en: Messages = {
     name_required: "Please enter your name first.",
     not_found: "This does not exist, or not any more.",
     origin_rejected: "The request was rejected for security reasons. Please reload the page.",
+    posting_restricted: "Only certain people may post in this channel, and you are not one of them.",
     precondition_failed: "Someone has changed this in the meantime. Your input is not saved.",
     precondition_required: "The version to save against is missing. Please reload the page.",
     rate_limited: "That was too much in a short time. Please wait a moment and try again.",
@@ -466,6 +490,7 @@ export const en: Messages = {
     auditLog: "Only owners read the audit log of a space.",
     sharedChannels: "Only owners and admins manage the shared channels of a space.",
     emoji: "Guests use the emoji of a space but do not look after them.",
+    imports: "Only owners import a workspace from Slack.",
   },
   loading: "Loading …",
   discard: {
@@ -602,6 +627,7 @@ export const en: Messages = {
     resize: "Width of the sidebar",
     newGroup: "New channel group",
     sectionFailed: "The section could not be changed",
+    sectionActions: (name) => `Actions for ${name}`,
     groups: {
       name: "Name of the group",
       emoji: "Choose an emoji for the name",
@@ -627,6 +653,19 @@ export const en: Messages = {
       loadFailed: "Your channel groups could not be loaded.",
     },
   },
+  markRead: {
+    item: "Mark as read",
+    allItem: "Mark all as read",
+    section: {
+      title: (name) => `Mark everything in “${name}” as read?`,
+      text: "Every conversation in it counts as read, muted ones too, with the threads you follow there. There is no way back.",
+    },
+    space: {
+      title: (name) => `Mark everything in ${name} as read?`,
+      text: "Every conversation counts as read, muted ones too, with every thread you follow and every mention. There is no way back.",
+    },
+    failed: "Marking as read did not work",
+  },
   conversation: {
     channelTitle: (name) => `#${name}`,
     kinds: {
@@ -643,6 +682,13 @@ export const en: Messages = {
     archivedNotice: {
       title: "This channel is archived",
       text: "You can still read it, but it no longer takes messages.",
+    },
+    posting: {
+      restricted: "Only certain people can post in this channel",
+      who: (names, more) => `Who can post: ${list.format(more ? [...names, "others"] : names)}.`,
+      reply: "You can reply in threads.",
+      draft: "What you wrote is still here",
+      copyDraft: "Copy text",
     },
     join: {
       title: (name) => `You have not joined #${name} yet`,
@@ -739,8 +785,13 @@ export const en: Messages = {
       mainHint: "All members of the space belong to it, and nobody can leave it. The space opens here.",
       archived: "Archived",
       archivedHint: "The channel stays readable but no longer takes messages.",
+      posting: "Only certain people may post",
+      postingHint: "For announcements: everybody else reads, reacts and follows threads.",
+      replies: "Everybody may reply in threads",
+      repliesHint: "Otherwise only those who may post reply there.",
       lock: channelLock,
       saved: "Channel saved",
+      postingNotSaved: "Who may post was not saved: the server is being updated. Please try again in a moment.",
       confirmMain: {
         title: (name) => `Make #${name} the main channel?`,
         text: "All members of the space are added, and nobody can leave the channel any more. The previous main channel stays a default channel.",
@@ -750,6 +801,22 @@ export const en: Messages = {
         title: (name) => `Make #${name} private?`,
         text: "Only the current members will still see the channel; new ones only join when somebody adds them. This cannot be undone.",
         confirm: "Make private",
+      },
+    },
+    posters: {
+      title: "Who may post",
+      text: "Owners and admins who belong to the channel always may, and so may everybody named here. Names apply at once and stay while everybody may post.",
+      textReadOnly: "Owners and admins who belong to the channel, and whom they named.",
+      add: "Add people",
+      remove: (name) => `Remove ${name} from those who may post`,
+      removeFailed: "The name was not removed",
+      adding: {
+        title: "Who else may post?",
+        none: "Nobody else belongs to the channel.",
+        already: "May post already.",
+        submit: (count) => (count === 0 ? "Add" : `Add ${members(count)}`),
+        submitting: "Adding …",
+        failed: "Not everyone was added",
       },
     },
     members: {
@@ -859,14 +926,64 @@ export const en: Messages = {
     submit: "Open conversation",
     submitting: "Opening …",
   },
+  retention: {
+    title: "Retention",
+    text: "After how many days this space deletes its messages, for everybody and for good. What counts is when a message was sent. In its settings, a channel can get a period of its own.",
+    line: (count, next) => {
+      const now = count === null ? "Messages are kept forever" : `Messages are deleted after ${days(count)}`;
+      if (next === null) {
+        return `${now}.`;
+      }
+      const then = next.count === null ? "they are kept forever" : `they are deleted after ${days(next.count)}`;
+      return `${now}. From ${next.date} on, ${then}.`;
+    },
+    channels: "Messages in channels",
+    directMessages: "Direct messages",
+    ofChannel: "Messages in this channel",
+    channelText: "Instead of what the space sets, this channel can have a period of its own.",
+    forever: "Keep forever",
+    after: (count) => `Delete after ${days(count)}`,
+    asSpace: (count) => (count === null ? "As the space: keep forever" : `As the space: delete after ${days(count)}`),
+    other: "Another period …",
+    days: (label) => `${label}: number of days`,
+    invalid: (max) => `Enter a number of days between 1 and ${max}.`,
+    set: "Set period",
+    saved: "The retention is set",
+    takeBack: "Take back",
+    takenBack: "The change is taken back",
+    traces: (fileDays, backupDays) =>
+      `The files of a deleted message stay in storage for another ${days(fileDays)}. The backup of Nacho can hold a deleted message for up to ${days(backupDays)}, and a file for as long once it has left the storage. Whoever runs this installation knows the exact period.`,
+    confirm: {
+      title: (date) => `Delete older messages from ${date} on?`,
+      due: (scope, count, amount, more) => {
+        const goes = `${scope}: everything older than ${days(count)}`;
+        if (amount === 0) {
+          return `${goes}, no message as of today.`;
+        }
+        return `${goes}, ${more ? "more than " : ""}${messagesOf(amount)} as of today.`;
+      },
+      text: (date) =>
+        `They go for everybody, with their files and reactions, and nobody can bring them back. All owners are told by email. Until ${date}, any of them can take the change back.`,
+      confirm: "Set period",
+    },
+    privateChannels: {
+      title: "Private channels you do not belong to",
+      text: "You see their name and their period, and nothing of what is written there.",
+      change: "Change …",
+      changeOf: (name) => `Change the retention of #${name}`,
+      dialog: (name) => `Retention of #${name}`,
+    },
+  },
   history: {
     label: (name) => `History: ${name}`,
     empty: {
       title: "No messages yet",
       channel: (name) => `Write the first message in #${name}.`,
       direct: (name) => `Write the first message to ${name}.`,
+      expired: "No messages left",
     },
     start: "This is where the conversation begins.",
+    expired: "Older messages have been deleted.",
     created: {
       by: (channel, date, name) => `#${channel} was created by ${name} on ${date}.`,
       on: (channel, date) => `#${channel} was created on ${date}.`,
@@ -1281,6 +1398,58 @@ export const en: Messages = {
     unpinFailed: "The message is still pinned",
     limit: (max) => `A conversation has at most ${max} pinned messages. Unpin one of them first.`,
   },
+  drafts: {
+    title: "Drafts and scheduled",
+    description: "What you have begun to write in this space, and your messages that go out later.",
+    tabs: "What has not been sent",
+    tab: "Drafts",
+    count: (draftCount, scheduled) =>
+      [draftCount > 0 ? drafts(draftCount) : null, scheduled].filter(Boolean).join(", "),
+    empty: {
+      title: "No drafts",
+      text: "What you begin to write and do not send waits here, on all your devices.",
+    },
+    waiting: "Draft",
+    reply: "In a thread",
+    unknownConversation: "A conversation you no longer see",
+    archived: "The channel is archived. You can copy the text or delete the draft.",
+    restricted: "Only certain people can post in this channel. You can copy the text or delete the draft.",
+    onlyHere: "Only on this device",
+    full: (max) =>
+      `You have ${max} drafts in this space, as many as are saved. Further ones stay on this device until you send or delete some.`,
+    filesElsewhere: (count) => `${files(count)} on another device`,
+    open: "Go on writing",
+    copy: "Copy text",
+    delete: "Delete",
+    confirmDelete: {
+      title: "Delete draft?",
+      text: "Its text will be gone on all your devices. This cannot be undone.",
+      textWithFiles: (count) =>
+        plural.select(count) === "one"
+          ? "Its text will be gone on all your devices, and so will the file attached here. This cannot be undone."
+          : `Its text will be gone on all your devices, and so will the ${count} files attached here. This cannot be undone.`,
+      confirm: "Delete",
+    },
+    signOut: {
+      title: "Sign out before your drafts are saved?",
+      text: (texts, deletions) =>
+        [
+          texts === 0
+            ? null
+            : plural.select(texts) === "one"
+              ? `${texts} draft is only on this device and could not be saved. Signing out deletes it.`
+              : `${texts} drafts are only on this device and could not be saved. Signing out deletes them.`,
+          deletions === 0
+            ? null
+            : plural.select(deletions) === "one"
+              ? `You deleted ${deletions} draft here, and that could not be saved. It may be back when you sign in again.`
+              : `You deleted ${deletions} drafts here, and that could not be saved. They may be back when you sign in again.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      confirm: "Sign out",
+    },
+  },
   conversationLinks: {
     label: "Links",
     add: "Add link",
@@ -1392,7 +1561,6 @@ export const en: Messages = {
   },
   scheduled: {
     title: "Scheduled",
-    description: "Your messages in this space that go out later; the next one comes first.",
     count: (total, failed) =>
       failed > 0 ? `${scheduledMessages(total)}, ${failed} of them not sent` : scheduledMessages(total),
     empty: {
@@ -1411,6 +1579,7 @@ export const en: Messages = {
       not_member: "You were no longer active in this space.",
       no_access: "You no longer belonged to the conversation.",
       archived: "The channel was archived.",
+      posting_restricted: "Only certain people could still post in the channel, and you were not one of them.",
       mention_not_allowed: "You were no longer allowed to use @channel and @here there.",
       thread_gone: "The message you reply to was deleted.",
       invalid:
@@ -1497,7 +1666,14 @@ export const en: Messages = {
       since: "From",
       until: "To",
       hasFile: "Only messages with a file",
+      hasLink: "Only messages with a link",
+      inThreads: "Only replies in threads",
       reset: "Reset filters",
+    },
+    sort: {
+      label: "Order",
+      newest: "Newest",
+      relevance: "Most relevant",
     },
     start: {
       title: "No search yet",
@@ -1511,6 +1687,7 @@ export const en: Messages = {
     },
     results: "Hits",
     count: (count, more) => (more ? `${hits(count)}, more to come` : hits(count)),
+    mostRelevantOf: (count) => `The most relevant of the latest ${count} results`,
     open: "Go to message",
     inThread: "Reply in a thread",
   },
@@ -1587,13 +1764,63 @@ export const en: Messages = {
     },
     paused: "Notifications paused",
     own: {
-      toggle: (status, next) => `Your status in this space: ${status}. Switch to ${next}`,
+      menu: (status) => `Your status in this space: ${status}`,
+      setAway: "Show as away",
+      setActive: "Show as active",
       active: "Active",
       activeHint: "Online for as long as you are doing something here",
       away: "Away",
       awayHint: "Until you take it back",
       failed: "The status was not changed",
     },
+  },
+  customStatus: {
+    label: (status, until) => `Status: ${status}${until === null ? "" : `. ${until}`}`,
+    until: (at) => `Until ${at}`,
+    untilMidnight: "Until midnight",
+    untilDay: (day) => `Until the end of ${day}`,
+    set: "Set a status …",
+    change: "Change status …",
+    clear: "Clear status",
+    clearFailed: "The status was not cleared",
+    title: "Set a status",
+    description: (space) => `Everybody who sees you in ${space} sees it next to your name.`,
+    text: "Status",
+    placeholder: "What is going on?",
+    pickEmoji: "Choose an emoji for the status",
+    offers: "Used recently and suggested",
+    suggestions: {
+      meeting: "In a meeting",
+      commuting: "Commuting",
+      sick: "Out sick",
+      vacation: "On vacation",
+      remote: "Working remotely",
+    },
+    end: "Duration",
+    ends: {
+      never: "No end",
+      halfHour: "30 minutes",
+      hour: "1 hour",
+      fourHours: "4 hours",
+      today: "Today",
+      week: "This week",
+      custom: "Until …",
+    },
+    pause: "Pause notifications until the status ends",
+    pauseHint: (days) => `In all of your spaces, for at most ${days} days. Clearing the status ends the pause.`,
+    pauseNeedsEnd: "Only with an end.",
+    textProblems: (max) => ({
+      required: "Enter a text or choose an emoji.",
+      too_long: `The text holds at most ${max} characters.`,
+      invalid: "The text may not mention anybody or contain invisible characters.",
+      emoji: "This emoji no longer exists here. Choose another one.",
+    }),
+    endProblems: (days) => ({
+      invalid: "Enter a date and a time.",
+      past: "Choose a time that is still to come.",
+      too_late: `Choose a time at most ${days} days from now.`,
+      server: `Choose a time in the next ${days} days.`,
+    }),
   },
   hotkeys: {
     title: "Keyboard shortcuts",
@@ -1613,6 +1840,7 @@ export const en: Messages = {
       "conversation.next": "Next conversation",
       "conversation.previousUnread": "Previous unread conversation",
       "conversation.nextUnread": "Next unread conversation",
+      "space.markRead": "Mark everything in the space as read",
       "threads.open": "Open threads",
       "search.open": "Open search",
       "emoji.skinTones": "Show the skin tones of an emoji",
@@ -1705,6 +1933,7 @@ export const en: Messages = {
       of: (space) => `Member of the space ${space}`,
       unnamed: "Another space",
     },
+    imported: "Imported",
     deletedAccount: "Deleted user",
     status: {
       active: "Active",
@@ -2139,6 +2368,11 @@ export const en: Messages = {
       text: "Who changed members, roles, invitations, channels and settings, and when. Reading the log is not recorded in it.",
       open: "Open audit log",
     },
+    import: {
+      title: "Import from Slack",
+      text: "Brings the history of a Slack workspace’s public channels into this space, with people, times and threads. The search finds it from then on.",
+      open: "Open import",
+    },
     export: {
       title: "Export",
       text: "A JSON file with settings, members and the audit log, with the public channels and the conversations you belong to, including their messages. Files appear as references. Every export is recorded in the audit log.",
@@ -2190,6 +2424,7 @@ export const en: Messages = {
         workflows: "Workflows",
         emoji: "Emoji",
         applications: "Connected applications",
+        imports: "Imports",
       },
       wholeGroup: {
         space: "Everything about the space",
@@ -2202,10 +2437,12 @@ export const en: Messages = {
         workflows: "Everything about workflows",
         emoji: "Everything about emoji",
         applications: "Everything about connected applications",
+        imports: "Everything about imports",
       },
       actions: {
         "space.created": "Space created",
         "space.updated": "Settings changed",
+        "space.retention_changed": "Retention changed",
         "space.deleted": "Space deleted",
         "space.restored": "Space restored",
         "space.exported": "Space exported",
@@ -2220,9 +2457,12 @@ export const en: Messages = {
         "invitation.revoked": "Invitation revoked",
         "channel.created": "Channel created",
         "channel.updated": "Channel changed",
+        "channel.retention_changed": "Retention of a channel changed",
         "channel.deleted": "Channel deleted",
         "channel.member_added": "Added to a channel",
         "channel.member_removed": "Removed from a channel",
+        "channel.poster_added": "Added to those who may post",
+        "channel.poster_removed": "Removed from those who may post",
         "channel.share_invited": "Space invited into a channel",
         "channel.share_revoked": "Invitation into a channel revoked",
         "channel.shared": "Channel shared with a space",
@@ -2256,6 +2496,10 @@ export const en: Messages = {
         "workflow.deactivated": "Workflow switched off in a channel",
         "workflow.reissued": "New secret of a workflow",
         "workflow.address_reissued": "Workflow address replaced",
+        "import.started": "Import started",
+        "import.finished": "Import finished",
+        "import.cancelled": "Import cancelled",
+        "import.failed": "Import failed",
         "subscription.created": "Subscription added",
         "subscription.updated": "Subscription changed",
         "subscription.enabled": "Subscription switched on again",
@@ -2307,6 +2551,8 @@ export const en: Messages = {
       description: "description",
       private: "visibility",
       archived: "archiving",
+      postingRestricted: "who may post",
+      repliesRestricted: "who may reply in threads",
       default: "default channel",
       main: "main channel",
       usageHint: "arguments",
@@ -2324,6 +2570,8 @@ export const en: Messages = {
       "space.created": ({ actor }) => `${actor} created the space`,
       "space.updated": ({ actor, changed }) =>
         changed === "" ? `${actor} changed the settings` : `${actor} changed the settings: ${changed}`,
+      "space.retention_changed": ({ actor, of, period, periodBefore, appliesFrom }) =>
+        `${actor} changed the retention of ${of === "channels" ? "channels" : "direct messages"} from ${kept(periodBefore)} to ${kept(period)}${fromDay(appliesFrom)}`,
       "space.deleted": ({ actor }) => `${actor} deleted the space`,
       "space.restored": ({ actor }) => `${actor} restored the space`,
       "space.exported": ({ actor }) => `${actor} exported the space`,
@@ -2362,6 +2610,10 @@ export const en: Messages = {
           : `${actor} created the channel ${target}`,
       "channel.updated": ({ actor, target, changed }) =>
         changed === "" ? `${actor} changed ${target}` : `${actor} changed ${target}: ${changed}`,
+      "channel.retention_changed": ({ actor, target, own, period, periodBefore, appliesFrom }) =>
+        own
+          ? `${actor} changed the retention of ${target} from ${kept(periodBefore)} to ${kept(period)}${fromDay(appliesFrom)}`
+          : `${actor} changed the retention of ${target} from ${kept(periodBefore)} to that of the space${fromDay(appliesFrom)}`,
       "channel.deleted": ({ actor, target, reason }) =>
         reason === "empty"
           ? `The channel ${target} was deleted because no member was left`
@@ -2371,6 +2623,10 @@ export const en: Messages = {
       "channel.member_added": ({ actor, target, member, all, count }) =>
         all ? `${actor} added ${members(count)} of the space to ${target}` : `${actor} added ${member} to ${target}`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} removed ${member} from ${target}`,
+      "channel.poster_added": ({ actor, target, member }) =>
+        `${actor} added ${member} to those who may post in ${target}`,
+      "channel.poster_removed": ({ actor, target, member }) =>
+        `${actor} removed ${member} from those who may post in ${target}`,
       "channel.share_invited": ({ actor, target }) => `${actor} invited another space into ${target}`,
       "channel.share_revoked": ({ actor, target }) => `${actor} revoked the invitation of another space into ${target}`,
       // In the space that shared the channel, the system connects it once the other space has accepted.
@@ -2458,6 +2714,14 @@ export const en: Messages = {
         const why = connectionEnd(reason);
         return why === null ? ended : `${ended}: ${why}`;
       },
+      "import.started": ({ actor, channels: count }) => `${actor} started to import ${channels(count)} from Slack`,
+      "import.finished": ({ channels: count, messages, keptForever }) =>
+        `The import from Slack is finished: ${channels(count)} with ${manyMessages(messages)}${keptForever ? ", kept forever until an owner sets another period" : ""}`,
+      "import.cancelled": ({ actor }) => `${actor} cancelled the import from Slack`,
+      "import.failed": ({ reason }) =>
+        reason === "expired"
+          ? "The import from Slack failed: it was not finished in time"
+          : "The import from Slack failed",
     },
     unknown: (actor, code) => `${actor}: ${code}`,
   },
@@ -2794,6 +3058,7 @@ export const en: Messages = {
     create: "Create webhook",
     archived: "This channel is archived: it takes no new webhooks, and its webhooks post nothing.",
     noCreate: "Whoever may add others to this channel creates a webhook here.",
+    noPost: "Only those who may post in this channel create webhooks here or give one a new address.",
     createdBy: (name, date) => `Created by ${name} on ${date}`,
     reissued: (date) => `Address replaced on ${date}`,
     revokedOn: (date) => `Revoked on ${date}`,
@@ -3601,6 +3866,8 @@ export const en: Messages = {
       notEditable:
         "It cannot be edited here, because this version does not know everything it holds. If the server was just updated, reload the page.",
       publishInvalid: "Not published: complete what is marked below.",
+      postingRestricted:
+        "This workflow posts in a channel in which only certain people may post, and you are not one of them.",
       publishFailed: "Not published",
       unpublishFailed: "The workflow was not made a draft",
       remove: {
@@ -3737,6 +4004,7 @@ export const en: Messages = {
         bot_gone: "The bot of the workflow was no longer a member of the space.",
         no_access: "The bot did not belong to the conversation, or it was gone.",
         archived: "The channel was archived.",
+        posting_restricted: "Only certain people may post in the channel, and the bot is not named there.",
         mention_not_allowed: "The text addresses everybody or a large group, and the workflow may not do that.",
         recipient_gone: "The member the direct message was for, or who was to be added, was no longer active.",
         thread_gone: "The message whose thread the reply was for was gone.",
@@ -3773,6 +4041,7 @@ export const en: Messages = {
       list: "Workflows of this channel",
       empty: "No workflow is switched on in this channel.",
       startable: "Starts from the composer",
+      startableByPosters: "Started from the composer by those who may post here",
       notStartable: "Cannot be started at the moment",
       calls: (hosts) => `Sends data to ${list.format(hosts)}`,
       messageText: "Sends the text of messages along",
@@ -3785,6 +4054,7 @@ export const en: Messages = {
       activate: "Switch on",
       noneLeft: "Every published workflow of this space is switched on here already.",
       archived: "This channel is archived: it takes no new workflow.",
+      noPost: "Only those who may post in this channel switch workflows on here.",
     },
     start: {
       label: "Start a workflow",
@@ -3837,6 +4107,190 @@ export const en: Messages = {
       validUntil: (date) => `Valid until ${date}`,
       revoke: "Revoke",
     },
+  },
+  imports: {
+    title: "Import from Slack",
+    description: "Bring the history of your public channels in Slack into this space.",
+    start: {
+      title: "Begin an import",
+      text: "Nacho reads the export that Slack itself creates; there is no connection to Slack. Before anything appears in this space, you see what the export holds and choose from it.",
+      steps: "How to get the export",
+      slack:
+        "In Slack, click “Admin” in the sidebar, then “Workspace settings”, “Security” and “Import & export data”. Only people who manage the workspace can do this.",
+      range:
+        "On the “Export” tab, choose the date range and click “Start Export”. Slack sends you an email once the export is ready.",
+      download:
+        "Download the ZIP file through the link in that email and choose it here just as it is: you do not have to unpack it.",
+      scope:
+        "Public channels are imported with their messages, threads, reactions and pinned messages. Private channels and direct messages stay in Slack, and of files only the name remains. Nobody is notified.",
+      file: "Export",
+      choose: "Choose ZIP file",
+      hint: (size, perDay, keptDays) =>
+        `At most ${size}. Nacho deletes the file as soon as the import has ended, after ${days(keptDays)} at the latest. A space begins at most ${perDay} imports a day.`,
+      problem: (problem, size) =>
+        ({
+          not_zip: "This is not a ZIP file.",
+          empty: "This file is empty.",
+          too_large: `This file is larger than ${size}.`,
+        })[problem],
+    },
+    upload: {
+      title: "The export is being uploaded",
+      text: "Keep this tab open until the file has arrived. Meanwhile, you can go on elsewhere in Nacho.",
+      progress: (percent) => `${percent}% uploaded`,
+      confirming: "The file has arrived and is being handed over …",
+      failed: (reason) => `The upload broke off: ${reason}`,
+      retry: "Upload again",
+      elsewhere: {
+        title: "This import is waiting for its file",
+        text: (name) =>
+          `${name} started it. The file is being uploaded in another tab, or the upload broke off. In that case, cancel the import and begin again.`,
+      },
+    },
+    working: {
+      checking: {
+        title: "Nacho is looking through the export",
+        text: "Nothing in this space changes meanwhile. You can leave the page; afterwards you choose the channels here.",
+      },
+      importing: {
+        title: "The import is running",
+        text: "The channels appear together once all of them are finished; until then, nobody sees them. You can leave the page and get an email when the import has ended.",
+      },
+      cancelling: {
+        title: "The import is being undone",
+        text: "Nacho removes what was already written. Afterwards the space is as it was before.",
+      },
+      progress: (percent) => `${percent}%`,
+    },
+    preview: {
+      title: "What the export holds",
+      text: "Nothing is imported yet. Choose the channels, and change their names if you like.",
+      kept: {
+        title: "Imported channels keep their messages",
+        text: "This space has a period after which it deletes messages in channels. It does not apply to the channels you import: each of them keeps its messages forever, until an owner sets another period in the settings of the channel, under “Retention”.",
+      },
+      channels: {
+        title: "Channels",
+        text: "Every chosen channel is created new and public, at first with you as its only member. If its name is taken here, it gets the ending “-slack”.",
+        filter: "Filter channels",
+        all: "Choose all",
+        none: "Choose none",
+        chosen: (count, total) => `${number.format(count)} of ${number.format(total)} chosen`,
+        choose: (name) => `Import #${name}`,
+        name: (name) => `Name of #${name} in this space`,
+        messages: manyMessages,
+        empty: "no messages",
+        archived: "archived",
+        noMatch: "No channel matches the filter.",
+        problems: (count) =>
+          plural.select(count) === "one"
+            ? `The name of ${count} channel does not work like this.`
+            : `The names of ${count} channels do not work like this.`,
+        showAll: "Show all channels",
+        problem: {
+          required: "Please enter a name.",
+          too_long: "This name is too long.",
+          invalid: "Lower-case letters, digits and hyphens are allowed.",
+          taken: "There is already a channel with this name.",
+        },
+      },
+      people: {
+        title: "People",
+        text: "Whoever has the address of an active member is that member. Everybody else stands next to their messages by name, marked “Imported”, without an account and without rights. If somebody with that confirmed address joins later, the messages become theirs.",
+        messages: manyMessages,
+        noEmail: "no address",
+        bot: "Bot or app",
+        is: (name) => `is ${name}`,
+        empty: "Nobody wrote anything in the export.",
+      },
+      start: (count) =>
+        plural.select(count) === "one"
+          ? `Import ${number.format(count)} channel`
+          : `Import ${number.format(count)} channels`,
+      starting: "The import begins …",
+      none: "Choose at least one channel.",
+      tooMany: (max) => `A space has at most ${number.format(max)} channels. Choose fewer.`,
+      limitReached: (max) =>
+        `This space has no room for that many channels: it has at most ${number.format(max)}. Choose fewer.`,
+      leave: {
+        title: "Leave this page?",
+        text: "What you have chosen is lost then. The import waits for you here.",
+        confirm: "Leave",
+        cancel: "Stay",
+      },
+    },
+    contents: {
+      channels: "Channels",
+      messages: "Messages",
+      members: "Members",
+      standIns: "Imported people",
+      leftOut: "What does not come along",
+      kinds: {
+        files: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} file; its message names it with its size`
+            : `${number.format(count)} files; their messages name them with their size`,
+        workspaceEmoji: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} reaction with a custom emoji of the workspace`
+            : `${number.format(count)} reactions with custom emoji of the workspace`,
+        privateConversations: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} private channel or direct message`
+            : `${number.format(count)} private channels and direct messages`,
+        leftOut: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} notice of Slack itself, such as who joined`
+            : `${number.format(count)} notices of Slack itself, such as who joined`,
+        unreadable: (count) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} entry that Nacho could not read`
+            : `${number.format(count)} entries that Nacho could not read`,
+      },
+    },
+    cancel: {
+      button: "Cancel import",
+      failed: "The import was not cancelled",
+      confirm: "Cancel import",
+      keep: "Keep importing",
+      title: "Cancel the import?",
+      waiting: "The uploaded file is deleted. Nothing in this space has changed yet.",
+      importing: "Everything already written is removed again, and the uploaded file is deleted.",
+    },
+    report: {
+      title: "Latest import",
+      done: "The import is finished",
+      doneText: (date) =>
+        `Finished on ${date}. The channels are public: whoever wants to read and search them joins them.`,
+      cancelled: "The import was cancelled",
+      cancelledText: (date) => `Cancelled on ${date}. Nothing of it is left in this space.`,
+      failed: "The import failed",
+      failure: {
+        no_export: "This file is not the export of a Slack workspace.",
+        too_large: "There is more in this file than Nacho reads.",
+        infected: "This file contains known malware.",
+        expired: "The import was not finished in time, and its file is deleted.",
+        error: "The server could not finish the import.",
+      },
+      nothingLeft: "Nothing of it is left in this space. You can begin again.",
+      channels: "Imported channels",
+    },
+    history: {
+      title: "Earlier imports",
+      startedBy: (name, date) => `Started by ${name} on ${date}`,
+      summary: (channelCount, messageCount) => `${channels(channelCount)}, ${manyMessages(messageCount)}`,
+      status: {
+        uploading: "Waiting for the file",
+        checking: "Being read",
+        ready: "Waiting for your choice",
+        importing: "Running",
+        cancelling: "Being undone",
+        done: "Finished",
+        cancelled: "Cancelled",
+        failed: "Failed",
+      },
+    },
+    showMore: "Show more",
   },
   channelInvitation: {
     title: (space) => `${space} shares a channel`,

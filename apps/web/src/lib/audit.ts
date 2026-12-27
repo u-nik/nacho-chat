@@ -120,6 +120,11 @@ export interface AuditParts {
   // The active members of the Space were added to a channel at once, this many.
   all: boolean;
   count: number;
+  // How much an import from Slack chose or brought: channels, and messages with their replies.
+  channels: number;
+  messages: number;
+  // The channels it brought got “keep forever” as a retention of their own (3.34).
+  keptForever: boolean;
   signature: string;
   // The name of a file that was removed from a message.
   fileName: string;
@@ -148,6 +153,13 @@ export interface AuditParts {
   host: string;
   // The application may write as well as read.
   write: boolean;
+  // The retention that was set (3.35): the days, now and before (null: forever), whether for the `channels` or the
+  // `directMessages` of the Space or as a channel's own, and the day it applies from; empty if at once.
+  period: number | null;
+  periodBefore: number | null;
+  of: string;
+  own: boolean;
+  appliesFrom: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -158,6 +170,7 @@ export interface AuditTexts {
   roles: Readonly<Record<string, string>>;
   fields: Readonly<Record<string, string>>;
   list: (items: readonly string[]) => string;
+  date: (iso: string) => string;
   actions: Readonly<Record<AuditAction, (parts: AuditParts) => string>>;
   unknown: (actor: string, code: string) => string;
 }
@@ -165,6 +178,15 @@ export interface AuditTexts {
 function text(data: AuditEvent["data"], key: string): string {
   const value = data[key];
   return typeof value === "string" ? value : "";
+}
+
+function amount(data: AuditEvent["data"], key: string): number | null {
+  const value = data[key];
+  return typeof value === "number" ? value : null;
+}
+
+function numberOf(data: AuditEvent["data"], key: string): number {
+  return amount(data, key) ?? 0;
 }
 
 function texts(data: AuditEvent["data"], key: string): string[] {
@@ -222,7 +244,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
   if (kind === "" && target?.type === "invitation" && target.name !== null) {
     kind = target.name === "" ? "link" : "email";
   }
-  const count = data.count;
+  const from = text(data, "from");
   return {
     actor: event.actor === null ? words.system : memberName(event.actor, event.actor.id, words),
     system: event.actor === null,
@@ -232,13 +254,16 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     conversation: conversation.id === "" ? "" : conversationName(conversation.object, conversation.id, words),
     invitee: target?.type === "invitation" && target.name !== null && target.name !== "" ? target.name : null,
     kind,
-    from: roleName(text(data, "from"), words),
+    from: roleName(from, words),
     to: roleName(text(data, "to"), words),
     role: roleName(text(data, "role"), words),
     changed: words.list(texts(data, "changed").map((field) => words.fields[field] ?? field)),
     reason: text(data, "reason"),
     all: data.all === true,
-    count: typeof count === "number" ? count : 0,
+    count: numberOf(data, "count"),
+    channels: numberOf(data, "channels"),
+    messages: numberOf(data, "messages"),
+    keptForever: data.keptForever === true,
     signature: text(data, "signature"),
     fileName: text(data, "name"),
     bot: bot.id === "" ? "" : memberName(bot.object, bot.id, words),
@@ -253,6 +278,11 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     application: text(data, "application"),
     host: text(data, "host"),
     write: data.write === true,
+    period: amount(data, "days"),
+    periodBefore: amount(data, "daysBefore"),
+    of: text(data, "of"),
+    own: data.own === true,
+    appliesFrom: event.action.endsWith(".retention_changed") && from !== "" ? words.date(from) : "",
   };
 }
 

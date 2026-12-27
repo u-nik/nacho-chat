@@ -291,3 +291,51 @@ func TestAWordInASharedChannelNotifiesInTheOtherSpace(t *testing.T) {
 	a.hears(t, s.tim, map[uuid.UUID]openapi.NotificationKind{})
 	a.hears(t, s.mia, map[uuid.UUID]openapi.NotificationKind{said.Id: openapi.NotificationKindKeyword})
 }
+
+// Marking everything as read reads what a keyword notified the member of as well, in a thread they do not follow too, for
+// which no counter shows anything (docs/specification.md 3.13).
+func TestMarkingAllAsReadReadsWhatAKeywordNotifiedOf(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.startWorker(t)
+	general, team := a.mainChannel(t, ada, acme), a.channel(t, ada, acme, "team", nil)
+	a.joinChannel(t, ada, acme, team.Id, bobMember.Id)
+	a.listen(t, bob, acme, "invoice")
+	all, inTeam := map[uuid.UUID]openapi.NotificationKind{}, map[uuid.UUID]openapi.NotificationKind{}
+	for _, channel := range []uuid.UUID{general.Id, team.Id} {
+		said := a.say(t, ada, acme, channel, "the invoice is here")
+		root := a.say(t, ada, acme, channel, "who looks at it?")
+		answered := a.reply(t, ada, acme, channel, root.Id, "the invoice first")
+		for _, message := range []uuid.UUID{said.Id, answered.Id} {
+			all[message] = openapi.NotificationKindKeyword
+			if channel == team.Id {
+				inTeam[message] = openapi.NotificationKindKeyword
+			}
+		}
+	}
+	a.told(t)
+	a.hears(t, bob, all)
+	listed := func(unread map[uuid.UUID]openapi.NotificationKind) {
+		t.Helper()
+		entries := a.activityOf(t, bob, acme, "").Items
+		if len(entries) != len(all) {
+			t.Errorf("the activity has %d entries, want %d", len(entries), len(all))
+		}
+		for _, entry := range entries {
+			if _, want := unread[entry.Message.Id]; entry.Unread != want {
+				t.Errorf("the activity has %q unread: %t, want %t", entry.Message.Body, entry.Unread, want)
+			}
+		}
+	}
+	listed(all)
+
+	a.readAll(t, bob, acme, object{"conversationIds": []uuid.UUID{general.Id}})
+	a.hears(t, bob, inTeam)
+	listed(inTeam)
+	a.readAll(t, bob, acme, object{})
+	a.hears(t, bob, nil)
+	listed(nil)
+}

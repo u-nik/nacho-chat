@@ -76,6 +76,11 @@ var Order = Rules{
 		{Table: "custom_commands"},
 		{Table: "command_responses"},
 
+		// An import holds its row while it writes the channels and what is said in them.
+		{Table: "space_imports"},
+		{Table: "import_channels", Under: "space_imports", By: "import_id"},
+		{Table: "import_people", Under: "space_imports", By: "import_id"},
+
 		// Where something is said. An invitation names channels, so it comes after them.
 		{Table: "conversations"},
 		{Table: "shared_conversations", Under: "conversations", By: "conversation_id"},
@@ -116,6 +121,7 @@ var Order = Rules{
 		{Table: "memberships"},
 		{Table: "member_avatars", Under: "memberships", By: "member_id"},
 		{Table: "external_members", Under: "memberships", By: "member_id"},
+		{Table: "imported_members", Under: "memberships", By: "member_id"},
 		{Table: "channel_groups", Under: "memberships", By: "member_id"},
 		{Table: "channel_group_entries", Under: "memberships", By: "member_id"},
 		{Table: "sidebar_sections", Under: "memberships", By: "member_id"},
@@ -130,6 +136,7 @@ var Order = Rules{
 		{Table: "thread_subscriptions"},
 		{Table: "saved_messages"},
 		{Table: "notifications"},
+		{Table: "drafts"},
 		{Table: "conversation_members"},
 		{Table: "channel_invitations"},
 
@@ -287,7 +294,7 @@ var ofOurs = []Exception{
 	{
 		Query: "RemoveUnsharedExternalMembers", Table: "memberships",
 		After: []string{
-			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "saved_messages", "notifications", "conversation_members",
+			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "saved_messages", "notifications", "drafts", "conversation_members",
 			"channel_invitations", "UpdateExternalMembership", "ForgetExternalMember", "LockMember", "RemoveUnsharedExternalMembers",
 			"ForgetActivityVisited", "SetMemberColors", "UpdateMembership",
 		},
@@ -333,7 +340,7 @@ var ofOurs = []Exception{
 	{
 		Query: "DeleteScheduledMessagesOfConversation", Table: "scheduled_messages",
 		After: []string{
-			"files", "thread_subscriptions", "saved_messages", "notifications", "conversation_members", "channel_invitations",
+			"files", "thread_subscriptions", "saved_messages", "notifications", "drafts", "conversation_members", "channel_invitations",
 			"LockScheduledMessagesOfMember", "DeleteScheduledMessagesOfMember", "DeleteScheduledMessagesOfConversation",
 		},
 		Behind: space,
@@ -346,11 +353,34 @@ var ofOurs = []Exception{
 	{
 		Query: "DeleteSavedMessagesOfConversation", Table: "saved_messages",
 		After: []string{
-			"notifications", "conversation_members", "channel_invitations",
+			"notifications", "drafts", "conversation_members", "channel_invitations",
 			"DeleteSavedMessagesOfMemberIn", "DeleteSavedMessagesOfMember", "DeleteSavedMessagesOfConversation",
 		},
 		Behind: conversation,
 		Reason: "whoever else locks what several members saved from the channel holds it first, as whoever saves from it and the job of a reminder do; a member changes one entry and then waits only for its notification and its job",
+	},
+	{
+		Query: "IndexMessages", Table: "message_search", Behind: Hold{Table: "space_imports", Strength: NoKeyUpdate},
+		Reason: "an import writes the rows of messages it has just stored, which nobody else knows of yet",
+	},
+	{
+		Query: "RemoveStandIns", Table: "memberships", Held: "LockStandInsToDiscard",
+		Reason: "removes the members that statement has locked, all of them and no others",
+	},
+	{
+		Query: "NoteImportedReplies", Table: "messages", Held: "LockImportedRoots",
+		Reason: "changes the messages that statement has locked, all of them and no others",
+	},
+
+	{
+		Query: "LockDraft", Table: "drafts",
+		Reason: "one row: a member has one draft of a conversation or a thread at the most",
+	},
+	{
+		Query: "DeleteDraftsOfConversation", Table: "drafts",
+		After:  []string{"conversation_members", "channel_invitations", "DeleteDraftsOfMember", "DeleteDraftsOfConversation"},
+		Behind: space,
+		Reason: "whoever else locks more than one has the lock of the Space, as the transaction does, or like retention holds the Space against it; sending one holds the conversation first, and saving or deleting one waits for nothing after it",
 	},
 
 	// Bots.

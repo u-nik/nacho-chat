@@ -13,6 +13,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imports"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
@@ -27,6 +28,7 @@ var longJobs = map[string]string{
 	"conversation_purge":       queue.Maintenance,
 	"emoji_cleanup":            queue.Maintenance,
 	"file_cleanup":             queue.Maintenance,
+	"import_cleanup":           queue.Maintenance,
 	"invitation_cleanup":       queue.Maintenance,
 	"notification_cleanup":     queue.Maintenance,
 	"reaction_keys":            queue.Maintenance,
@@ -42,6 +44,7 @@ var longJobs = map[string]string{
 	"account_deletions_redo": river.QueueDefault,
 	"file_scan":              chat.QueueScans,
 	"guest_expiry":           river.QueueDefault,
+	"import_step":            imports.Queue,
 	"search_index":           river.QueueDefault,
 	"shared_members":         river.QueueDefault,
 	"shared_message":         river.QueueDefault,

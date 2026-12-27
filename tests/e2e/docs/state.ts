@@ -13,7 +13,7 @@ export interface Demo {
   spaceId: string;
   partner: SpaceSeed;
   members: Record<PersonKey, string>;
-  channels: Record<"main" | "website" | "design" | "support" | "social" | "leads", Conversation>;
+  channels: Record<"main" | "website" | "design" | "support" | "social" | "leads" | "news", Conversation>;
   direct: Conversation;
   review: Message;
   leaveWorkflow: string;

@@ -93,6 +93,17 @@ an_empty_file_storage() {
   passes
   has "deleted/$(day 0)/spaces/a/20"
 }
+# They are deleted for good at the source, so a copy would be all that is left of them. A folder of that name in a Space
+# is none of them.
+exports_of_a_workspace_stay_out() {
+  file files/nacho/imports/a/export
+  file files/nacho/spaces/a/imports/1
+  synced
+  has current/spaces/a/imports/1
+  lacks current/imports
+  passes
+  lacks current/imports
+}
 names_a_list_could_misread() {
   for odd in '# a' '; b' ' c' 'd ' 'e*[f]{g}' 'ä ö'; do file "files/nacho/web/$odd"; done
   passes
@@ -165,7 +176,8 @@ passes_s3() {
 
 count=0
 for name in files_arrive_and_deleted_ones_move an_upload_during_the_run_waits_for_the_next \
-  a_deletion_during_the_run_waits_for_the_next only_expired_days_go an_empty_file_storage names_a_list_could_misread \
+  a_deletion_during_the_run_waits_for_the_next only_expired_days_go an_empty_file_storage \
+  exports_of_a_workspace_stay_out names_a_list_could_misread \
   a_file_that_did_not_arrive a_file_that_arrived_with_another_size a_file_storage_that_cannot_be_listed \
   an_unchanged_run_asks_for_no_single_object; do
   dir="$root/$name"

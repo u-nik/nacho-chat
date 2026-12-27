@@ -51,6 +51,10 @@ Stell lebhafte Channels über die Glocke auf **Nur Erwähnungen** oder stumm: [E
 - Gäste sehen nur die Channels, zu denen sie hinzugefügt wurden.
 - Bist du im richtigen Space? Ein Channel gehört zu genau einem.
 
+### In einem Channel fehlt das Eingabefeld
+
+Der Channel ist archiviert, oder in ihm dürfen [nur bestimmte Personen schreiben](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen). Die Zeile an seiner Stelle sagt, was davon zutrifft und wer schreiben darf. Frag eine dieser Personen, oder antworte in einem Thread, wenn der Channel das erlaubt.
+
 ### Ein Menüpunkt ist gesperrt
 
 Dir fehlt das Recht dazu. Der Grund steht neben dem Eintrag; wer was darf, steht unter [Rechte](./permissions.md).
@@ -80,9 +84,13 @@ Prüfe deine Internetverbindung. Sobald sie wieder da ist, verbindet sich Nacho 
 
 Die Suche kennt ganze Wörter, keine Wortteile, und nur Unterhaltungen, denen du angehörst: [Was durchsucht wird](../messages/search.md#was-durchsucht-wird).
 
+### Alte Nachrichten sind weg
+
+Beginnt die Unterhaltung mit „Ältere Nachrichten wurden gelöscht.“, löscht der Space seine Nachrichten nach einer Zahl von Tagen; die Zeile darunter sagt, nach wie vielen. Niemand kann sie zurückholen: [Aufbewahrung](../space/retention.md).
+
 ### Eine geplante Nachricht wurde nicht gesendet
 
-Sie steht unter **Geplant** mit dem Grund: [Wenn eine Nachricht nicht rausgeht](../messages/schedule.md#wenn-eine-nachricht-nicht-rausgeht).
+Sie steht unter **Entwürfe und Geplantes** mit dem Grund: [Wenn eine Nachricht nicht rausgeht](../messages/schedule.md#wenn-eine-nachricht-nicht-rausgeht).
 
 ## Anrufe
 
@@ -95,7 +103,7 @@ Sie steht unter **Geplant** mit dem Grund: [Wenn eine Nachricht nicht rausgeht](
 
 ### Es gibt kein Telefonsymbol
 
-Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App, oder der Channel ist archiviert oder mit einem anderen Space geteilt.
+Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App, der Channel ist archiviert oder mit einem anderen Space geteilt, oder dort dürfen nur bestimmte Personen einen starten.
 
 ## Integrationen
 

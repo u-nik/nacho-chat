@@ -71,6 +71,8 @@ Open your profile and go to **Notifications**.
 
 While you are looking at Nacho, no notification appears; the numbers in the sidebar are enough. Only [a reminder you have set](../messages/saved.md#be-reminded) shows at the top of the window then.
 
+When you [mark conversations as read](../channels/sidebar.md#mark-everything-as-read), the notifications about them close as well, in every browser that has Nacho open in a tab.
+
 ## Pause notifications
 
 A pause silences everything at once, in all your spaces and on all your devices: no notification, no sound, no ringing call, no web push and no email.
@@ -81,6 +83,8 @@ A pause silences everything at once, in all your spaces and on all your devices:
 ![The account menu with the choices for a pause](../../../../assets/screenshots/en/account/pause.webp)
 
 While the pause runs, your picture carries a pause sign, and the menu says until when. **Resume** ends it early. In the composer, `/pause 1h` and `/resume` do the same.
+
+A [status](./status.md#pause-notifications-along-with-it) can pause your notifications as well, until it ends.
 
 - Messages keep arriving, and the numbers in the sidebar go on. Nothing gets lost.
 - Nobody can break through a pause, neither with a mention nor with `@channel` nor with one of your keywords.

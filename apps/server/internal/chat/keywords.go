@@ -191,7 +191,7 @@ func (s *Service) PutKeywords(ctx context.Context, accountID, spaceID uuid.UUID,
 		return openapi.KeywordList{}, apierror.PreconditionRequired()
 	}
 	err = s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if err := lockOwnRow(ctx, scope); err != nil {
+		if err := lockOwnMember(ctx, scope); err != nil {
 			return err
 		}
 		before, err := ownKeywords(ctx, scope)

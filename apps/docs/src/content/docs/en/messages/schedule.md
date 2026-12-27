@@ -17,7 +17,7 @@ The time is between one minute and 120 days ahead and counts in the time zone of
 
 ## Change or cancel it
 
-Choose **Scheduled** in the sidebar.
+Choose **Drafts and scheduled** in the sidebar, then **Scheduled**.
 
 ![The list of scheduled messages with the actions edit, change time, send now and delete](../../../../assets/screenshots/en/messages/scheduled.webp)
 
@@ -34,6 +34,7 @@ Common reasons:
 
 - You no longer belong to the conversation.
 - The channel was archived.
+- Only certain people may post in the channel now, and you are not one of them.
 - You may not use `@channel` there any more.
 - The message you replied to was deleted.
 - The virus check blocked a file.

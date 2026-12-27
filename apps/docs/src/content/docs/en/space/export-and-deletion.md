@@ -17,7 +17,7 @@ Not included are
 
 - private channels and direct messages of other people,
 - the content of files; they appear with name, size and a link that works as long as the space exists,
-- deleted messages and channels, scheduled messages, and what members saved or set for themselves, such as their keywords.
+- deleted messages and channels, scheduled messages, drafts, and what members saved or set for themselves, such as their keywords.
 
 Every export is recorded in the [audit log](./audit-log.md).
 
@@ -38,6 +38,6 @@ If you only want to leave the space yourself, you do not need to delete it: [Lea
 For 30 days, every owner still sees the space in the space rail, marked as deleted.
 
 1. Open the space.
-2. Choose **Restore**. Everything is back as before, except connections to other spaces: [share those channels](../channels/shared-channels.md) anew.
+2. Choose **Restore**. Everything is back as before, except connections to other spaces: [share those channels](../channels/shared-channels.md) anew. If the space has a [period for its messages](./retention.md), it goes on during these days.
 
 Until then you can also choose **Export first**. That export contains no links to files. After 30 days the space is removed for good, with all messages and files. Once that has begun, nobody can restore or export it any more.

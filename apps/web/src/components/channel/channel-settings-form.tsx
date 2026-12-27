@@ -1,21 +1,30 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
 import { SettingSwitch } from "@/components/form/setting-switch";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { Notice } from "@/components/layout/notice";
+import { RetentionLine } from "@/components/retention/retention-line";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
-import type { ChannelField } from "@/lib/channels";
+import { type ChannelField, canNamePosters, channelRights } from "@/lib/channels";
+import { canSetRetention } from "@/lib/permissions";
+import { adoptConversation, reloadConversation } from "@/lib/queries/sync";
 import { sharingOffer } from "@/lib/shared-channels";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import { ChannelPosters } from "./channel-posters";
+import { ChannelRetention } from "./channel-retention";
 import { ChannelSharing } from "./channel-sharing";
 import { useChannelNameInput } from "./use-channel-name-input";
+import { useChannelPosters } from "./use-channel-posters";
+import { useChannelRetention } from "./use-channel-retention";
 import { useChannelSettingsForm } from "./use-channel-settings-form";
 import { useChannelSharing } from "./use-channel-sharing";
 
@@ -24,19 +33,38 @@ interface ChannelSettingsFormProps {
   conversation: Conversation;
 }
 
-// The content of a channel's dialog: its details and properties, and for owners and admins sharing it with another
-// Space (3.27). Whoever may not change anything only sees them. Sharing stays outside the form: its buttons and the
-// link's field neither submit nor take part in saving.
+// The content of a channel's dialog: its details and properties, who may post where only certain people may (3.5), for
+// how long it keeps its messages (3.35), and for owners and admins sharing it with another Space (3.27). Whoever may not
+// change anything only sees them. The names, retention and sharing stay outside the form: their fields and buttons
+// neither submit it nor take part in saving.
 export function ChannelSettingsForm({ space, conversation }: ChannelSettingsFormProps) {
   const messages = useMessages();
   const texts = messages.channel;
   const settings = texts.settings;
   const offer = sharingOffer(space.membership.role, conversation);
   const sharing = useChannelSharing(space, conversation, offer);
+  const posters = useChannelPosters(space, conversation);
+  const ticked = posters.chosen !== null && posters.chosen.length > 0;
+  const queryClient = useQueryClient();
+  const retention = useChannelRetention(space, conversation, {
+    onSaved: (state) => adoptConversation(queryClient, space.id, { ...conversation, ...state }),
+    onStale: () => reloadConversation(queryClient, space.id, conversation.id),
+  });
   const { form, setField, locks, readOnly, submit, busy, nameError, topicError, descriptionError, error } =
-    useChannelSettingsForm(space, conversation, { dirty: sharing.unconfirmed, busy: sharing.busy });
+    useChannelSettingsForm(
+      space,
+      conversation,
+      { dirty: sharing.unconfirmed || retention.form.dirty, busy: sharing.busy || retention.busy },
+      // Whoever is ticked under "Who may post" but not added yet is named with "Save" as well, and first.
+      { dirty: ticked, busy: posters.busy, run: posters.add },
+    );
   const formId = useId();
   const { draft } = form;
+  const editable = canNamePosters(channelRights(space.membership, conversation), conversation);
+  // Whoever is ticked goes with the choice: neither "Save" nor closing the dialog is about people nobody sees any more.
+  if (posters.chosen !== null && !(editable && draft.postingRestricted)) {
+    posters.choose(null);
+  }
   const onNameChange = useChannelNameInput((name) => setField("name", name));
   // If only the permission for everything is missing, one sentence at the top says so instead of one per field.
   const lockOf = (field: ChannelField) => {
@@ -182,6 +210,26 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
               testId="channel-setting-main"
             />
             <SettingSwitch
+              label={settings.posting}
+              hint={settings.postingHint}
+              lock={lockOf("postingRestricted")}
+              lockCode={locks.postingRestricted}
+              checked={draft.postingRestricted}
+              onCheckedChange={(next) => setField("postingRestricted", next)}
+              testId="channel-setting-postingRestricted"
+            />
+            {draft.postingRestricted && (
+              <SettingSwitch
+                label={settings.replies}
+                hint={settings.repliesHint}
+                lock={lockOf("repliesRestricted")}
+                lockCode={locks.repliesRestricted}
+                checked={!draft.repliesRestricted}
+                onCheckedChange={(next) => setField("repliesRestricted", !next)}
+                testId="channel-setting-replies"
+              />
+            )}
+            <SettingSwitch
               label={settings.archived}
               hint={settings.archivedHint}
               lock={lockOf("archived")}
@@ -193,6 +241,25 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           </ul>
         </fieldset>
       </form>
+      {/* As soon as the switch is on, also before it is saved: whoever is to go on writing is named first. A name taken
+          back, "Add people" and its choice go with the button that has focus; the keeper stays as long as the dialog,
+          which otherwise takes the focus first. */}
+      <FocusKeeper className="empty:hidden">
+        {draft.postingRestricted && (
+          <ChannelPosters
+            space={space}
+            conversation={conversation}
+            editable={editable}
+            // While the form is being saved, nobody is chosen any more.
+            posters={{ ...posters, busy: posters.busy || busy }}
+          />
+        )}
+      </FocusKeeper>
+      {canSetRetention(space.membership.role) && conversation.retention !== undefined ? (
+        <ChannelRetention retention={retention} titled />
+      ) : (
+        <RetentionLine space={space} conversation={conversation} testId="channel-settings-retention" />
+      )}
       {offer !== "absent" && <ChannelSharing conversation={conversation} offer={offer} sharing={sharing} />}
       <div className="flex flex-col gap-4">
         {/* The conflict shows as soon as the newer state arrives, at the latest after the click on "Save"; the notice
@@ -209,7 +276,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
             <SubmitButton
               form={formId}
               busy={busy}
-              disabled={!form.dirty || form.outdated}
+              disabled={(!form.dirty && !ticked) || form.outdated || (posters.busy && !busy)}
               label={messages.common.save}
               busyLabel={messages.common.saving}
               data-testid="channel-settings-save"

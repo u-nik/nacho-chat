@@ -71,6 +71,8 @@ Je Space kannst du bis zu 20 Schlüsselwörter haben, jedes 2 bis 50 Zeichen lan
 
 Solange du auf Nacho schaust, erscheint keine Benachrichtigung; die Zahlen in der Seitenleiste genügen. Nur [eine Erinnerung, die du gesetzt hast](../messages/saved.md#dich-erinnern-lassen), zeigt sich dann oben im Fenster.
 
+Wenn du [Unterhaltungen als gelesen markierst](../channels/sidebar.md#alles-als-gelesen-markieren), schließen sich auch die Benachrichtigungen dazu, in jedem Browser, in dem Nacho in einem Tab offen ist.
+
 ## Benachrichtigungen pausieren
 
 Eine Pause stellt alles auf einmal still, in allen deinen Spaces und auf allen deinen Geräten: keine Benachrichtigung, kein Ton, kein klingelnder Anruf, kein Web Push und keine E-Mail.
@@ -81,6 +83,8 @@ Eine Pause stellt alles auf einmal still, in allen deinen Spaces und auf allen d
 ![Das Account-Menü mit der Auswahl für eine Pause](../../../../assets/screenshots/de/account/pause.webp)
 
 Solange die Pause läuft, trägt dein Bild ein Pausezeichen, und das Menü sagt, bis wann. **Fortsetzen** beendet sie vorher. Im Eingabefeld tun `/pause 1h` und `/resume` dasselbe.
+
+Auch ein [Status](./status.md#benachrichtigungen-dabei-pausieren) kann deine Benachrichtigungen pausieren, bis er endet.
 
 - Nachrichten kommen weiter an, und die Zahlen in der Seitenleiste laufen weiter. Es geht nichts verloren.
 - Niemand kommt durch eine Pause durch, weder mit einer Erwähnung noch mit `@channel` noch mit einem deiner Schlüsselwörter.
