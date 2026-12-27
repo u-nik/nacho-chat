@@ -46,7 +46,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
   const formId = useId();
   const { draft } = form;
   const editable = canNamePosters(channelRights(space.membership, conversation), conversation);
-  // Whoever was being chosen goes with the choice: nobody is named, or asked about on closing, whom nobody sees any more.
+  // Whoever is ticked goes with the choice: neither "Save" nor closing the dialog is about people nobody sees any more.
   if (posters.chosen !== null && !(editable && draft.postingRestricted)) {
     posters.choose(null);
   }

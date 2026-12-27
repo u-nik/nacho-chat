@@ -44,6 +44,21 @@ function notice(page: Page): Locator {
   return page.getByTestId("conversation").getByTestId("posting-notice");
 }
 
+/** Holds the requests of this method to this address back until the returned function is called. */
+async function hold(page: Page, method: string, url: string): Promise<() => void> {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    if (route.request().method() === method) {
+      await held;
+    }
+    await route.fallback();
+  });
+  return release;
+}
+
 test("in a channel for announcements everybody reads, reacts and replies, and whom it names posts", async ({
   page,
   newSession,
@@ -222,21 +237,21 @@ test("Save names whoever is ticked but not added yet, and focus stays with the n
   await openChannelSettings(page);
   await page.getByTestId("channel-setting-replies").click();
   await expect(page.getByTestId("channel-settings-save")).toBeEnabled();
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route("**/posting", async (route) => {
-    await held;
-    await route.continue();
-  });
+  const releaseName = await hold(page, "DELETE", "**/posting");
   await posterRow(page, ben).getByTestId("channel-poster-remove").click();
   await expect(page.getByTestId("channel-settings-save")).toBeDisabled();
-  release();
+  releaseName();
   await expect(posterRow(page, ben)).toHaveCount(0);
 
+  // And while the form is being saved, nobody is chosen: the dialog closes behind it.
+  const releaseChannel = await hold(page, "PATCH", `**/conversations/${channel.id}`);
+  await page.getByTestId("channel-settings-save").click();
+  await expect(page.getByTestId("channel-posters-add")).toBeDisabled();
+  releaseChannel();
+  await expect(page.getByTestId("channel-settings-form")).toHaveCount(0);
+
   // Whoever is ticked goes with the choice: archived meanwhile, the channel names nobody, and there is nothing to save.
-  await page.getByTestId("channel-setting-replies").click();
+  await openChannelSettings(page);
   await page.getByTestId("channel-posters-add").click();
   await memberOption(page, ben).click();
   await expect(page.getByTestId("channel-settings-save")).toBeEnabled();
