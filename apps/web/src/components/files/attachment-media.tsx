@@ -29,8 +29,7 @@ export function AttachmentMedia({ file, url, media, onRemove }: AttachmentMediaP
       notice={file.unscanned ? texts.unscanned : null}
       actions={
         <>
-          {/* The address itself plays in the browser. */}
-          <DownloadLink name={file.name} url={`${url}?download=true`} />
+          <DownloadLink name={file.name} url={url} />
           {onRemove !== null && <FileMenu file={file} onRemove={onRemove} />}
         </>
       }

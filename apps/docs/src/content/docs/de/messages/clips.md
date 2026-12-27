@@ -11,8 +11,8 @@ Manches ist schneller gesagt oder gezeigt als geschrieben. Einen Clip nimmst du 
 
 1. Wähle neben der Büroklammer **Audio aufnehmen** (das Mikrofon) oder **Video aufnehmen** (die Kamera). Am Telefon oder in einem schmalen Fenster tipp zuerst in das Feld.
 2. Wenn der Browser fragt, erlaube ihm das Mikrofon, für ein Video auch die Kamera.
-3. Sprich. Du siehst, wie viel Zeit bleibt; nach fünf Minuten endet die Aufnahme von selbst.
-4. Wähle **Aufnahme beenden**. Mikrofon und Kamera sind ab dann aus.
+3. Sprich. Du siehst, wie viel Zeit bleibt.
+4. Wähle **Aufnahme beenden**; nach fünf Minuten endet die Aufnahme von selbst. Mikrofon und Kamera sind ab dann aus.
 5. Hör sie dir an. Wähle **Anhängen**, oder **Neu aufnehmen** oder **Verwerfen**, wenn sie dir nicht gefällt.
 6. Schreib einen Text dazu, wenn du magst, und sende die Nachricht.
 
@@ -49,6 +49,8 @@ Aufnahmen aus anderen Programmen spielen genauso, wenn du sie [als Datei sendest
 | --- | --- |
 | Länge eines Clips | 5 Minuten |
 | Bild eines Videos | 720p, 30 Bilder je Sekunde |
+
+Das gilt für das, was du in Nacho aufnimmst, nicht für Aufnahmen, die du als Datei sendest.
 
 Ein Clip ist eine Datei wie jede andere: Er zählt zu den zehn Dateien einer Nachricht und zum Speicher des Space, und wenn deine Installation einen Virenscanner hat, wird er zuerst geprüft. Ohne ihn steht im Player **Nicht geprüft**. Mehr dazu steht unter [Dateien](./files.md#die-prüfung-auf-viren).
 

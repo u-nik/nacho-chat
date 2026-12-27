@@ -5,7 +5,7 @@ import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { ImportedMark } from "@/components/members/imported-mark";
 import { buttonVariants } from "@/components/ui/button";
-import { fileExtension, formatFileSize } from "@/lib/files";
+import { downloadUrl, fileExtension, formatFileSize } from "@/lib/files";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { cn } from "@/lib/utils";
@@ -32,6 +32,7 @@ export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProp
   // `media` out.
   const opens = file.thumbnail !== null || file.media != null;
   const action = opens ? messages.files.open(file.name) : messages.files.download(file.name);
+  const address = file.url === null || opens ? file.url : downloadUrl(file.url);
   const showMessage = messages.conversationFiles.showMessage(file.name);
   return (
     <li
@@ -43,7 +44,7 @@ export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProp
     >
       {/* A new tab: if the API answers with an error instead of the file, the application stays where it is. */}
       <a
-        href={file.url ?? undefined}
+        href={address ?? undefined}
         target="_blank"
         rel="noopener noreferrer"
         title={action}

@@ -245,6 +245,7 @@ const (
 	idTrackEntry = 0xAE
 	idTrackType  = 0x83
 	idCluster    = 0x1F43B675
+	idVoid       = 0xEC // padding, which may stand anywhere
 
 	trackVideo = 1
 	trackAudio = 2
@@ -350,7 +351,11 @@ func (r *reader) webm() (hasVideo, hasAudio bool, err error) {
 	if !isWebM {
 		return false, false, errOther
 	}
-	segment, err := r.element(header.end, r.size)
+	var segment part
+	err = r.elements(header.end, r.size, func(top part) (bool, error) {
+		segment = top
+		return top.id == idVoid, nil
+	})
 	if err != nil {
 		return false, false, err
 	}

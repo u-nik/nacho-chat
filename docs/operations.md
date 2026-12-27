@@ -1749,8 +1749,9 @@ While the rollout runs, a pod of the release before still takes uploads beyond t
 
 The release that brings audio and video clips (its release notes say "clips"; specification 3.7, 3.11) hands out audio
 and video to be played on the file host, and pictures as before. It therefore wants the header `X-Content-Type-Options:
-nosniff` there. With Traefik and `signInRateLimit.enabled` the chart adds it; otherwise see `fileHost.nosniff` under
-Existing clusters.
+nosniff` there. For the chart's own object storage, the chart adds it with Traefik and `signInRateLimit.enabled`;
+otherwise see `fileHost.nosniff` under Existing clusters. An object storage of your own that browsers reach past the
+routes of the chart has to send it itself (External data stores).
 
 From the release on that gives the jobs that clean up a queue of their own (specification v0.96, 5.9), `worker` works them
 in the queue `maintenance`. The upgrade needs nothing. After a rollback to a release before it, nobody works that queue:

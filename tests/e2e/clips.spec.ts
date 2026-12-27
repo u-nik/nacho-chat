@@ -712,6 +712,37 @@ test("a clip that nothing has scanned plays and says so", async ({ page }) => {
   await expectPlays(clip);
 });
 
+test("a clip that a server of the previous release answers with is a card, and its button saves the file", {
+  tag: "@stores",
+}, async ({ page }) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await attachClip(page, "audio");
+  await expect(page.getByTestId("pending-attachment")).toHaveAttribute("data-status", "ready");
+  const sent = await sendMessage(page, "Aus dem Rollout");
+  const name = (await player(sent).getByTestId("attachment-name").textContent()) ?? "";
+
+  // Such a server leaves out that the file plays; the next answer about the file comes from one that would play it.
+  await page.route(/\/conversations\/[^/]+\/(?:messages|files)(?:\?|$)/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({
+      response: answer,
+      body: (await answer.text()).replaceAll(/"media":\{[^}]*\}/g, '"media":null'),
+    });
+  });
+  await page.reload();
+  await expect(card(sent, name)).toHaveAttribute("data-status", "released");
+  await expect(player(sent)).toHaveCount(0);
+  await page.getByTestId("conversation-files").click();
+  const link = fileRow(page, name).getByTestId("file-link");
+  await expect(link).toHaveAttribute("title", /herunterladen$/);
+  for (const button of [card(sent, name).getByTestId("attachment-download"), link]) {
+    const saved = await page.request.get((await button.getAttribute("href")) ?? "");
+    expect(saved.ok()).toBe(true);
+    expect(saved.headers()["content-disposition"]).toMatch(/^attachment;/);
+  }
+});
+
 test("a clip that waits and one that plays hold back the reload to a new build", async ({ page }) => {
   const person = newPerson();
   await signUp(page, person);

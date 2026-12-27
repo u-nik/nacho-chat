@@ -11,8 +11,8 @@ Some things are quicker said or shown than written. You record a clip right in t
 
 1. Choose **Record audio** (the microphone) or **Record video** (the camera) next to the paper clip. On a phone or in a narrow window, tap into the field first.
 2. If the browser asks, allow it to use the microphone, for a video also the camera.
-3. Speak. You see how much time is left; after five minutes the recording stops by itself.
-4. Choose **Stop recording**. Microphone and camera are off from then on.
+3. Speak. You see how much time is left.
+4. Choose **Stop recording**; after five minutes the recording stops by itself. Microphone and camera are off from then on.
 5. Listen to it. Choose **Attach**, or **Record again** or **Discard** if you are not happy with it.
 6. Add a text if you like, and send the message.
 
@@ -49,6 +49,8 @@ Recordings from other programs play the same way when you [send them as a file](
 | --- | --- |
 | Length of a clip | 5 minutes |
 | Picture of a video | 720p, 30 pictures per second |
+
+This applies to what you record in Nacho, not to recordings you send as a file.
 
 A clip is a file like any other: it counts toward the ten files of a message and the storage of the space, and if your installation has a virus scanner, it is checked first. Without one, the player says **Not checked**. More about that is under [Files](./files.md#the-check-for-viruses).
 
