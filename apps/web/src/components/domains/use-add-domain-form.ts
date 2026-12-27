@@ -17,7 +17,7 @@ interface AddDomainForm {
   error: unknown;
 }
 
-// State and flow of "Add domain" (3.34). What a domain looks like the server decides; the new one appears in the list
+// State and flow of "Add domain" (3.36). What a domain looks like the server decides; the new one appears in the list
 // with the record that proves it.
 export function useAddDomainForm(spaceId: string): AddDomainForm {
   const queryClient = useQueryClient();

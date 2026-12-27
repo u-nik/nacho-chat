@@ -16,7 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 )
 
-// The routes of the domains of a space (docs/specification.md 3.34). What the domains do has its tests in
+// The routes of the domains of a space (docs/specification.md 3.36). What the domains do has its tests in
 // internal/spaces.
 
 func domainPath(space openapi.Space, domain uuid.UUID, rest ...string) string {

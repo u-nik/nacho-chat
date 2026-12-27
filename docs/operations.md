@@ -892,7 +892,7 @@ with the guard when a workflow is saved. The chart needs nothing of its own: `wo
 ## Domains of a Space
 
 Owners can let everybody with a confirmed address under their domain join a Space without an invitation, once a TXT
-record at `_nacho-verification.<domain>` proves that the domain is theirs (specification 3.34). `api` looks the record
+record at `_nacho-verification.<domain>` proves that the domain is theirs (specification 3.36). `api` looks the record
 up when an owner chooses "Check", `worker` once a day for every proven domain. There is nothing to configure and no
 switch; `registration.mode` and `registration.domains` keep deciding who gets an account at all.
 
@@ -1722,8 +1722,8 @@ rising after a rollout, a pod of the release before is still running, or the ins
 forward again, or have whoever manages the workflow remove it. Calls from outside to the address of such a workflow get
 `503` and count for the alert `NachoServerErrors`.
 
-The release that lets people join a Space through the domain of their address (issue #270; specification 3.34) needs no
-change of the values. Its migration `00085` builds an index and reads `accounts` once for it, which waits and gives way
+The release that lets people join a Space through the domain of their address (issue #270; specification 3.36) needs no
+change of the values. Its migration `00098` builds an index and reads `accounts` once for it, which waits and gives way
 as that of `00069` does. The pods look records up through the name servers of the cluster, so these have to resolve
 public names: Domains of a Space, above. During the rollout, "Domains" in the settings of a Space can show an error with
 "Try again", and a `worker` of the release before lets the new job `space_domain_check` fail as unknown; the next one
@@ -1956,7 +1956,7 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
 of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069`, `00072`, `00078`, `00079`, `00081` and
-`00085`) are written so that every statement can run again: what went through before the failure stays. If a release has several migrations,
+`00098`) are written so that every statement can run again: what went through before the failure stays. If a release has several migrations,
 those before the failed one stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
 not know. Only while a migration hangs, a restarted pod waits behind it, an old one too; so do not restart any.
 

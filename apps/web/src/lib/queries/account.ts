@@ -34,7 +34,7 @@ export const accountQueries = {
       const { data } = await api.GET("/api/v1/account/invitations", { params: { query: cursorQuery(cursor) }, signal });
       return data;
     }),
-  // The Spaces that the domain of the person's address opens to them (docs/specification.md 3.34). An api pod of the
+  // The Spaces that the domain of the person's address opens to them (docs/specification.md 3.36). An api pod of the
   // previous release does not know the route: then there are none, which is an answer and no failure.
   joinableSpaces: () =>
     cursorQueryOptions($api.queryOptions("get", "/api/v1/account/joinable-spaces").queryKey, async (cursor, signal) => {

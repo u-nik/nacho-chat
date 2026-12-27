@@ -4,7 +4,7 @@
 -- +goose Up
 
 -- The accounts of a domain: when a Space proves one or loses it, their browsers hear that the Spaces they are offered
--- have changed (specification 3.34), while the Space is locked.
+-- have changed (specification 3.36), while the Space is locked.
 --
 -- Built without locking the table, so sign-ins go on meanwhile. A build that breaks off leaves an invalid index behind:
 -- it goes first, and one that an earlier run finished stays.

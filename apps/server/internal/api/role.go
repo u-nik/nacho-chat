@@ -223,7 +223,7 @@ func NewServices(deps Dependencies) (*Services, error) {
 	}
 	spaceService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
 	// An owner has the record of a domain looked up at once; worker looks for those of the proven ones every day
-	// (docs/specification.md 3.34).
+	// (docs/specification.md 3.36).
 	spaceService.Domains(deps.DNS, deps.Limits)
 	// The custom commands of a Space call its systems from api, in the request (docs/specification.md 3.10). The
 	// guard checks their addresses also where the installation switched the calls off.

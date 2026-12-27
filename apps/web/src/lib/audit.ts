@@ -148,7 +148,7 @@ export interface AuditParts {
   host: string;
   // The application may write as well as read.
   write: boolean;
-  // The domain of the Space the entry is about, or through which a member joined (3.34); empty if it names none.
+  // The domain of the Space the entry is about, or through which a member joined (3.36); empty if it names none.
   domain: string;
 }
 

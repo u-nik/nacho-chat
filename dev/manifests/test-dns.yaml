@@ -1,5 +1,5 @@
 # Name server of the browser tests (pebble-challtestsrv of Let's Encrypt): it answers for the zone nacho.test, and a test
-# puts the record there that proves a domain (docs/specification.md 3.34), through https://dns.nacho.localhost:8443. For
+# puts the record there that proves a domain (docs/specification.md 3.36), through https://dns.nacho.localhost:8443. For
 # the local kind cluster only. `task deploy` applies it before the chart and has the zone's questions sent here
 # (dev/scripts/dns.sh).
 apiVersion: apps/v1

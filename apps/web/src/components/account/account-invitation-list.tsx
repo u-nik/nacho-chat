@@ -16,7 +16,7 @@ interface AccountInvitationListProps {
 }
 
 // What the person can join, each with "Join": the Spaces with an open invitation to their address, then those that the
-// domain of the address opens to them (3.34). Both lists come page by page and load more together.
+// domain of the address opens to them (3.36). Both lists come page by page and load more together.
 export function AccountInvitationList({ onAccepted }: AccountInvitationListProps) {
   const messages = useMessages();
   const locale = useLocale();

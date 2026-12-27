@@ -2,7 +2,7 @@ package spaces
 
 // publicMailProviders are domains under which anybody gets an address, in the spelling of the DNS. No space takes one of
 // them as its own, whatever the DNS says: who has an address there says nothing about whom it belongs to
-// (docs/specification.md 3.34). The list is no gate against abuse, since nobody but the provider could prove such a
+// (docs/specification.md 3.36). The list is no gate against abuse, since nobody but the provider could prove such a
 // domain; it tells an owner who names one by mistake at once that it does not work.
 var publicMailProviders = setOf(
 	// Google, Microsoft, Yahoo, Apple, AOL

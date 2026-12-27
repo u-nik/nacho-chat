@@ -26,7 +26,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 )
 
-// The domains of a space and whom they let in (docs/specification.md 3.34). The routes, the events and who may call what
+// The domains of a space and whom they let in (docs/specification.md 3.36). The routes, the events and who may call what
 // have their tests in internal/api.
 
 // at creates a person with this address; Domain.Person gives everybody one under example.com.

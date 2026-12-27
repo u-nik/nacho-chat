@@ -14,7 +14,7 @@ import { AddDomainForm } from "./add-domain-form";
 import { DomainRow } from "./domain-row";
 import { useDomainActions } from "./use-domain-actions";
 
-// For Owners: the domains whose addresses may join the Space without an invitation (3.34), each with the record that
+// For Owners: the domains whose addresses may join the Space without an invitation (3.36), each with the record that
 // proves it.
 export function SpaceDomains({ spaceId }: { spaceId: string }) {
   const messages = useMessages();

@@ -27,7 +27,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
-// The domains of a space (docs/specification.md 3.34): owners name a domain and prove with a record in the DNS that it
+// The domains of a space (docs/specification.md 3.36): owners name a domain and prove with a record in the DNS that it
 // is theirs; from then on every account with a confirmed address under it is offered the space and joins without an
 // invitation. Nobody is put into a space without asking for it, and nobody else learns that it is there.
 

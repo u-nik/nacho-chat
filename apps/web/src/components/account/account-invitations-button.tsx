@@ -19,7 +19,7 @@ import { useMessages } from "@/messages";
 import { AccountInvitationList } from "./account-invitation-list";
 
 // Access to what the person can join, in the Space rail, with a counter: the open invitations to their address and the
-// Spaces its domain opens to them (3.34).
+// Spaces its domain opens to them (3.36).
 export function AccountInvitationsButton() {
   const messages = useMessages();
   const [open, setOpen] = useState(false);

@@ -31,7 +31,7 @@ export function canOpenToApplications(role: Role): boolean {
   return role === "owner";
 }
 
-// The domains whose addresses may join the Space (3.34): owners decide who comes in without being invited.
+// The domains whose addresses may join the Space (3.36): owners decide who comes in without being invited.
 export function canManageDomains(role: Role): boolean {
   return role === "owner";
 }

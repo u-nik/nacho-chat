@@ -290,7 +290,7 @@ function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: stri
 }
 
 // The open invitations of a Space, which the person may see, or what their own address lets them join, which the Space
-// switcher offers: the invitations to it and the Spaces its domain opens (3.34). Only what is shown reloads; the latter
+// switcher offers: the invitations to it and the Spaces its domain opens (3.36). Only what is shown reloads; the latter
 // after a random delay, because a domain that is proven or lapses tells every account under it at the same moment.
 function invitationsChanged(queryClient: QueryClient, spaceId: string | undefined): void {
   if (spaceId !== undefined) {

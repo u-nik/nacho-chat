@@ -20,7 +20,7 @@ import { newDomain, setTextRecord } from "./support/dns.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/sign-in.ts";
 
-// Joining a Space through the domain of one's email address (docs/specification.md 3.34): an owner proves the domain
+// Joining a Space through the domain of one's email address (docs/specification.md 3.36): an owner proves the domain
 // with a record in the DNS, and whoever has a confirmed address under it joins with a click.
 const JOIN_PATH = /^\/api\/v1\/spaces\/[^/]+\/join$/;
 const ACCOUNT_INVITATIONS_PATH = "/api/v1/account/invitations";

@@ -4,7 +4,7 @@ type SpaceDomain = components["schemas"]["SpaceDomain"];
 type SpaceDomainList = components["schemas"]["SpaceDomainList"];
 type SpaceDomainCheck = components["schemas"]["SpaceDomainCheck"];
 
-// How a domain of a Space stands (specification 3.34), as its owners see it: `missing` is a proven domain whose record is
+// How a domain of a Space stands (specification 3.36), as its owners see it: `missing` is a proven domain whose record is
 // gone and that still lets people in, until `lapsesAt`.
 export type DomainStanding = "pending" | "proven" | "missing" | "lapsed";
 

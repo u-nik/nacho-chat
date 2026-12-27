@@ -108,7 +108,7 @@ const (
 	// the entry of an end (nacho_end_connections), in the statement that ends the connection. No entry holds a token.
 	ConnectionCreated = "connection.created"
 	ConnectionEnded   = "connection.ended"
-	// Domains whose addresses may join the space (docs/specification.md 3.34): added, proven, lapsed because the record
+	// Domains whose addresses may join the space (docs/specification.md 3.36): added, proven, lapsed because the record
 	// had been missing for too long, which nobody does, and removed. The target is the domain; data names it, as it lives
 	// nowhere once it is removed.
 	DomainAdded   = "domain.added"

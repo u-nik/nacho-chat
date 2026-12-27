@@ -16,7 +16,7 @@ interface JoinSpace {
   reset: () => void;
 }
 
-// Joins a Space that the domain of the person's address opens to them (3.34) and then leads into it.
+// Joins a Space that the domain of the person's address opens to them (3.36) and then leads into it.
 export function useJoinSpace(onJoined?: () => void): JoinSpace {
   const queryClient = useQueryClient();
   const enter = useEnterJoinedSpace(onJoined);

@@ -1,6 +1,6 @@
 -- +goose Up
 
--- A domain whose addresses may join a Space without an invitation (specification 3.34). domain is the name as the DNS
+-- A domain whose addresses may join a Space without an invitation (specification 3.36). domain is the name as the DNS
 -- knows it, in lower case and Punycode; display is the same name as people read it, and equal to domain where it is
 -- plain ASCII: an address may carry either. Both have the collation of accounts.email (00013), without which no index
 -- would answer the comparison with the domain of an address. value is what the owners put into the DNS as a TXT record to prove the

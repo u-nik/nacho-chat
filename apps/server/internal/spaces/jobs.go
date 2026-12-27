@@ -123,7 +123,7 @@ const (
 	NoticeOwnerReactivated = "owner_reactivated"
 	NoticeSpaceDeleted     = "space_deleted"
 	NoticeSpaceRestored    = "space_restored"
-	// NoticeDomainLapsed comes from no member: the record of a domain has been missing for too long (3.34).
+	// NoticeDomainLapsed comes from no member: the record of a domain has been missing for too long (3.36).
 	NoticeDomainLapsed = "domain_lapsed"
 )
 

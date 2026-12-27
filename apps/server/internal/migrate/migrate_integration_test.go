@@ -414,12 +414,12 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	exec(owner, "rollback")
 }
 
-// The builds of 00066, 00069, 00072, 00079, 00081 and 00085 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
+// The builds of 00066, 00069, 00072, 00079, 00081 and 00098 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
 // pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
 	var limit string
-	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql", "00085_account_domain_index.sql"} {
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql", "00098_account_domain_index.sql"} {
 		file, err := migrations.Files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -1293,7 +1293,7 @@ func TestTheMigrationOfTheFilesOfAConversationRunsAgainAfterAnInterruption(t *te
 	}
 }
 
-// 00085 builds the index of the accounts of a domain concurrently: a pod that dies halfway leaves an invalid index
+// 00098 builds the index of the accounts of a domain concurrently: a pod that dies halfway leaves an invalid index
 // behind, which the next one drops before it builds its own. Pods that start together do so one after the other.
 func TestTheMigrationOfTheAccountsOfADomainRunsAgainAfterAnInterruption(t *testing.T) {
 	t.Parallel()
@@ -1322,8 +1322,8 @@ func TestTheMigrationOfTheAccountsOfADomainRunsAgainAfterAnInterruption(t *testi
 	}
 	down := func() {
 		t.Helper()
-		if _, err := provider.DownTo(ctx, 84); err != nil {
-			t.Fatalf("down to 84: %v", err)
+		if _, err := provider.DownTo(ctx, 97); err != nil {
+			t.Fatalf("down to 97: %v", err)
 		}
 		is("after the way down", "none")
 	}
@@ -1362,13 +1362,13 @@ func TestTheMigrationOfTheAccountsOfADomainRunsAgainAfterAnInterruption(t *testi
 	}
 	is("after several pods", "valid")
 	// Once more from the top, as if the version had not been written.
-	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 85"); err != nil {
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 98"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.ApplyVersion(ctx, 85, true); err != nil {
-		t.Fatalf("up to 85 a second time: %v", err)
+	if _, err := provider.ApplyVersion(ctx, 98, true); err != nil {
+		t.Fatalf("up to 98 a second time: %v", err)
 	}
-	is("after 85 ran twice", "valid")
+	is("after 98 ran twice", "valid")
 
 	down()
 	if err := migrate.Run(ctx, database.Migrate); err != nil {

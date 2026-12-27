@@ -1,5 +1,5 @@
 // Package dnsproof asks the DNS whether somebody has a domain: whoever has it can put a value there, and nobody else
-// (docs/specification.md 3.34). It asks for TXT records at one fixed name below the domain and for nothing else.
+// (docs/specification.md 3.36). It asks for TXT records at one fixed name below the domain and for nothing else.
 package dnsproof
 
 import (

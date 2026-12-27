@@ -93,7 +93,7 @@ const (
 	// OpenToApps opens the space to connected applications or closes it (docs/specification.md 3.30). What everybody
 	// writes then goes to providers that members choose, and the space answers for it: owners only.
 	OpenToApps
-	// ManageDomains names the domains whose addresses may join the space, and proves them (docs/specification.md 3.34).
+	// ManageDomains names the domains whose addresses may join the space, and proves them (docs/specification.md 3.36).
 	// Whoever does lets in people nobody has invited: owners only.
 	ManageDomains
 )
