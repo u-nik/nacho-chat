@@ -1,10 +1,11 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { File as FileIcon, MessageSquare, TriangleAlert } from "lucide-react";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { ImportedMark } from "@/components/members/imported-mark";
 import { buttonVariants } from "@/components/ui/button";
+import { keptDirects } from "@/lib/directs";
 import { fileExtension, formatFileSize } from "@/lib/files";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
@@ -25,6 +26,7 @@ interface FileRowProps {
 export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProps) {
   const messages = useMessages();
   const locale = useLocale();
+  const search = useSearch({ strict: false });
   const { file, author } = entry;
   const extension = fileExtension(file.name);
   const size = formatFileSize(locale, file.size);
@@ -94,7 +96,7 @@ export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProp
       <Link
         to="/s/$slug/c/$conversationId/m/$messageId"
         params={{ slug: space.slug, conversationId, messageId: entry.messageId }}
-        search={staysOpen ? { files: true } : {}}
+        search={{ ...keptDirects(search), ...(staysOpen ? { files: true } : {}) }}
         aria-label={showMessage}
         title={showMessage}
         className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "shrink-0 text-muted hover:text-foreground")}

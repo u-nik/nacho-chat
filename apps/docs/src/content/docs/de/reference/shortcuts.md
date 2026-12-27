@@ -14,6 +14,7 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 | <kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Vorige oder nächste ungelesene Unterhaltung |
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>R</kbd> | [Alles im Space als gelesen markieren](../channels/sidebar.md#alles-als-gelesen-markieren); Nacho fragt vorher nach |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>Y</kbd> | Threads öffnen |
+| <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>D</kbd> | Die [Liste aller Direktnachrichten](../channels/direct-messages.md#alle-direktnachrichten-in-einer-liste) öffnen |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>F</kbd> | Suche öffnen |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>L</kbd> | Angeheftete Nachrichten zeigen oder schließen |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>E</kbd> | [Dateien der Unterhaltung](../messages/files.md#alle-dateien-einer-unterhaltung-finden) zeigen oder schließen |

@@ -47,6 +47,8 @@ export interface Content {
   news: [string, string];
   newsReply: string;
   direct: string[];
+  /** What Ben and Deniz write to each other and Anna. */
+  group: [string, string];
   /** What Anna writes about the picture she forwards, and about the question from a direct message. */
   forward: { picture: string; question: string };
   search: string;
@@ -160,6 +162,7 @@ const en: Content = {
     "Sure, right after the meeting. I'll call you.",
     "Great, the draft is in the folder.",
   ],
+  group: ["Who brings the samples to the trade fair?", "I do, they are packed already."],
   forward: {
     picture: "For our portfolio. Which part should we show first?",
     question: "Who can help with the pictures?",
@@ -285,6 +288,7 @@ const de: Content = {
     "Klar, gleich nach der Besprechung. Ich rufe dich an.",
     "Super, der Entwurf liegt im Ordner.",
   ],
+  group: ["Wer bringt die Muster mit zur Messe?", "Ich, sie sind schon eingepackt."],
   forward: { picture: "Für unser Portfolio. Was zeigen wir zuerst?", question: "Wer kann bei den Bildern helfen?" },
   search: "Kopf",
   scheduled: [

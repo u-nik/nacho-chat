@@ -8,6 +8,7 @@ import {
   formatDay,
   formatPeriod,
   formatRecent,
+  formatRecentShort,
   formatTime,
   formatUntil,
 } from "../../src/lib/format.ts";
@@ -90,6 +91,17 @@ test("what happened today shows only the time, anything older also the day", () 
   // The year is only included if it is not the current one.
   assert.equal(formatRecent("de", lastYear, now), `3. Nov. 2029, ${formatTime("de", lastYear)}`);
   assert.equal(formatRecent("de", "bald", now), "bald");
+});
+
+test("in short, when something last happened is either the time or the day", () => {
+  const now = new Date(2030, 2, 5, 18, 0);
+  const today = new Date(2030, 2, 5, 9, 30).toISOString();
+  const earlier = new Date(2030, 1, 20, 14, 5).toISOString();
+  const lastYear = new Date(2029, 10, 3, 8, 0).toISOString();
+  assert.equal(formatRecentShort("de", today, now), formatTime("de", today));
+  assert.equal(formatRecentShort("en", earlier, now), "Feb 20");
+  assert.equal(formatRecentShort("de", lastYear, now), "3. Nov. 2029");
+  assert.equal(formatRecentShort("de", "bald", now), "bald");
 });
 
 test("until when something lasts: today only the time, tomorrow in words, later with the date", () => {

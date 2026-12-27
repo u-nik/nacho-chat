@@ -212,7 +212,12 @@ export function emojiSummary<T extends EmojiNamed>(
   limit: number,
   codeOf: CodeOf = codeRanges,
 ): EmojiTextPart<T>[] {
-  const parts = splitEmojiTokens(text, emoji, codeOf).map((part) =>
+  return summaryOf(splitEmojiTokens(text, emoji, codeOf), limit);
+}
+
+// The same for a text that is in pieces already (plain-text.ts).
+export function summaryOf<T>(pieces: readonly EmojiTextPart<T>[], limit: number): EmojiTextPart<T>[] {
+  const parts = pieces.map((part) =>
     part.kind === "text" ? { ...part, text: part.text.replace(/\s+/gu, " ") } : part,
   );
   const first = parts[0];

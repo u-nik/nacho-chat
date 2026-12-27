@@ -62,6 +62,7 @@ import { activityQueries, applyActivityMessage, mentionsMayBeGone, reloadActivit
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationFileKeys } from "./conversation-files";
 import { conversationKeys, conversationQueries } from "./conversations";
+import { applyDirect } from "./directs";
 import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
@@ -469,6 +470,7 @@ export function applyMessage(
     conversation?.lastSeq ?? null,
     conversation?.expiredSeq,
   );
+  applyDirect(queryClient, spaceId, { ...message, seq: placed.seq }, conversation);
   if (created && message.threadRootId !== null) {
     // Another pod's change to the message it answers may have arrived before the reply, which then names its old state.
     const root = cachedMessage(queryClient, spaceId, conversationId, message.threadRootId, null);

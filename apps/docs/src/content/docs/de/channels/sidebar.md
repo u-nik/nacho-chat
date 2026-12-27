@@ -19,7 +19,7 @@ Wenn du vielen Channels angehörst, halten eigene Gruppen die Seitenleiste über
 - Oder zeig auf die Überschrift der Gruppe und klick auf das Pluszeichen, um einen Channel auszuwählen.
 - Oder öffne das Menü des Channels und wähle **In Gruppe verschieben**.
 
-**Aus Gruppe entfernen** im selben Menü legt den Channel zurück unter **Channels**. Jeder Channel steht in höchstens einer Gruppe. Direktnachrichten lassen sich nicht in Gruppen sortieren.
+**Aus Gruppe entfernen** im selben Menü legt den Channel zurück unter **Channels**. Jeder Channel steht in höchstens einer Gruppe. Direktnachrichten lassen sich nicht in Gruppen sortieren; die [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachrichten-in-einer-liste) zeigt sie nach ihrer letzten Nachricht.
 
 ## Eine Gruppe ändern
 
@@ -56,7 +56,9 @@ Nach dem Urlaub leert ein Schritt die Zähler. Du bestimmst, wie weit er reicht:
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Vorige oder nächste Unterhaltung |
 | <kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Vorige oder nächste Unterhaltung mit etwas Ungelesenem |
 
+In der [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachrichten-in-einer-liste) folgen diese Tasten der Liste.
+
 ## Grenzen
 
 - Bis zu 50 Gruppen je Space.
-- In einer Gruppe bleiben Channels in deiner Reihenfolge. **Channels** ist nach Namen sortiert.
+- In einer Gruppe bleiben Channels in deiner Reihenfolge. **Channels** und **Direktnachrichten** sind nach Namen sortiert.

@@ -1418,6 +1418,36 @@ export const de = {
       text: "Du hast alles gelesen, was hier steht.",
     },
   },
+  // The view with all direct messages of a Space (specification 3.6).
+  directs: {
+    title: "Direktnachrichten",
+    description: "Alle deine Direktnachrichten; die mit der neuesten Nachricht steht oben.",
+    back: "Zurück zur Seitenleiste",
+    search: "Direktnachrichten nach Namen durchsuchen",
+    searchPlaceholder: "Name",
+    onlyUnread: "Nur Ungelesenes",
+    failed: "Deine Direktnachrichten konnten nicht geladen werden.",
+    nothingUnread: {
+      title: "Nichts Ungelesenes",
+      text: "Du hast alle deine Direktnachrichten gelesen.",
+    },
+    noMatch: {
+      title: "Niemand gefunden",
+      text: "In deinen Direktnachrichten passt kein Name zur Suche.",
+      textUnread: "In deinen ungelesenen Direktnachrichten passt kein Name zur Suche.",
+    },
+    // Was ein Eintrag sagt, in dem keine Nachricht steht.
+    noMessages: "Keine Nachrichten",
+    ownChat: "Für deine Notizen, Links und Dateien",
+    line: {
+      own: "Du:",
+      by: (name: string) => `${name}:`,
+      forwarded: "Weitergeleitet:",
+    },
+    // Für wen oder was die Seite keinen Namen kennt.
+    unknownMember: "unbekannte Person",
+    unknownGroup: "unbekannte Gruppe",
+  },
   threads: {
     title: "Threads",
     description: "Die Threads, denen du folgst; der mit der jüngsten Antwort steht oben.",
@@ -1976,6 +2006,7 @@ export const de = {
       "conversation.nextUnread": "Nächste ungelesene Konversation",
       "space.markRead": "Alles im Space als gelesen markieren",
       "threads.open": "Threads öffnen",
+      "directs.open": "Direktnachrichten öffnen",
       "search.open": "Suche öffnen",
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
       "files.toggle": "Dateien der Konversation zeigen oder schließen",

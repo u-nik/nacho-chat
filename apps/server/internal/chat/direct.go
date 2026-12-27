@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -77,6 +79,96 @@ func (s *Service) ForgetOwnChat(ctx context.Context, change Change, memberID uui
 		return err
 	}
 	return s.discard(ctx, change.Tx, change.Queries, change.Outbox, change.SpaceID, own.ID)
+}
+
+// directCursor is the position in the direct conversations of a member: the last entry of a page and the time of the very
+// first one of the walk. What is said after that time stays out of the pages that follow: it would move a conversation
+// the reader has not come to yet to the front, where they have already been.
+type directCursor struct {
+	At     time.Time `json:"t"`
+	ID     uuid.UUID `json:"i"`
+	Newest time.Time `json:"n"`
+}
+
+// ListDirectConversations returns a page of the direct conversations of the acting person, the one in which something was
+// said last first, each with the newest message of its history that is not deleted (docs/specification.md 3.6). One
+// without a message stands at the time it was created.
+func (s *Service) ListDirectConversations(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int) (openapi.DirectConversationList, error) {
+	var list openapi.DirectConversationList
+	size, err := page.Limit(limit)
+	if err != nil {
+		return list, err
+	}
+	// Before everything: later than any message, behind any id.
+	end := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+	position := directCursor{At: end, ID: uuid.Max, Newest: end}
+	if err := page.Decode(cursor, &position); err != nil {
+		return list, err
+	}
+	// PostgreSQL takes no year beyond its range; a cursor the server handed out never has one.
+	for _, at := range []time.Time{position.At, position.Newest} {
+		if year := at.Year(); year < 1 || year > 9999 {
+			return list, page.InvalidCursor()
+		}
+	}
+	err = s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.DirectConversationList{Items: []openapi.DirectConversationEntry{}}
+		rows, err := scope.Queries.ListDirectConversations(ctx, dbgen.ListDirectConversationsParams{
+			SpaceID: spaceID, MemberID: scope.Member.ID, Until: position.Newest,
+			BeforeAt: position.At, BeforeID: position.ID, MaxRows: int32(size + 1),
+		})
+		if err != nil {
+			return fmt.Errorf("list direct conversations: %w", err)
+		}
+		rows, more := page.Next(rows, size)
+		ids := make([]uuid.UUID, 0, len(rows))
+		for _, row := range rows {
+			if row.MessageID != uuid.Nil {
+				ids = append(ids, row.MessageID)
+			}
+		}
+		messages, err := s.latestIn(ctx, scope, ids)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			list.Items = append(list.Items, openapi.DirectConversationEntry{ConversationId: row.ConversationID, LastMessage: messages[row.ConversationID]})
+		}
+		if more {
+			// The first page ends the span for the whole walk: what comes while it is being read is not in it either.
+			newest := position.Newest
+			if newest.Equal(end) {
+				newest = rows[0].At
+			}
+			last := rows[len(rows)-1]
+			if list.NextCursor, err = page.Encode(directCursor{At: last.At, ID: last.ConversationID, Newest: newest}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return list, err
+}
+
+// latestIn returns the given messages, one per conversation, as the history of each shows them.
+func (s *Service) latestIn(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[uuid.UUID]*openapi.Message, error) {
+	latest := make(map[uuid.UUID]*openapi.Message, len(ids))
+	if len(ids) == 0 {
+		return latest, nil
+	}
+	messages, err := scope.Queries.ListMessagesByIDs(ctx, dbgen.ListMessagesByIDsParams{SpaceID: scope.Space.ID, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("load latest messages: %w", err)
+	}
+	views, err := s.present(ctx, scope, messages)
+	if err != nil {
+		return nil, err
+	}
+	placeInHistory(views)
+	for i := range views {
+		latest[views[i].ConversationId] = &views[i]
+	}
+	return latest, nil
 }
 
 // OpenDirectConversation returns the direct conversation of the acting member with the given others and
