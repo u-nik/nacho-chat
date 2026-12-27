@@ -35,6 +35,9 @@ const versionTag = new RegExp(`^v${number}\\.${number}\\.${number}(?:-${part}(?:
 // What the task fails with, as opposed to an error of this script.
 export class Refused extends Error {}
 
+// What gh says went wrong, for example without a sign-in or a network.
+const reason = (error) => (error.stderr || error.message).trim();
+
 // What GitHub says about a release, or undefined if there is none with this tag.
 async function look(gh, tag) {
   try {
@@ -86,7 +89,12 @@ export async function offer({ tag, gh, folder }) {
   }
 
   if (target) {
-    await gh("release", "upload", fixed, path, "--clobber");
+    try {
+      await gh("release", "upload", fixed, path, "--clobber");
+    } catch (error) {
+      // gh removes the file that is there before it uploads the new one.
+      throw new Refused(`${reason(error)}\nThe pre-release before it may be on offer no more either: repeat this`);
+    }
   } else {
     await gh("release", "create", fixed, path, "--prerelease", "--latest=false", "--title", title, "--notes", notes);
   }
@@ -106,9 +114,8 @@ async function main(options) {
     console.log(await offer({ tag, gh, folder }));
     return 0;
   } catch (error) {
-    // gh says itself what went wrong, for example without a sign-in or a network.
     if (!(error instanceof Refused) && error.stderr === undefined) throw error;
-    console.error(`Not offered: ${(error.stderr || error.message).trim()}`);
+    console.error(`Not offered: ${reason(error)}`);
     return 1;
   } finally {
     rmSync(folder, { recursive: true, force: true });

@@ -148,6 +148,8 @@ that everybody gets, on macOS, Windows and Linux, with the app of the release be
    The task refuses a draft, a release without `latest.json` and one whose `latest.json` names another version, and
    changes nothing but the file of the release `desktop-prerelease`, which it creates the first time. To take a
    pre-release back, offer the one before or remove the file: `gh release delete-asset desktop-prerelease latest.json`.
+   This works from the first published release with a `latest.json` on. Before it, the latest release answers no check,
+   and a check that gets no answer there has failed, whatever is on offer.
 
 The app then runs the pre-release; the release that follows updates it like any other. While the variable is set,
 "Check for updates …" names the address it asked under an answer that found nothing or failed. If that is the latest
@@ -255,9 +257,10 @@ macOS, Windows and Linux, with the packages of the release (or of a run of the w
     window. An app from the `.msi`, a `.deb` or an `.rpm` names the version and opens the page of the release. After
     the release itself is published, one app of the release before updates once more; if it does not, make the last
     release with a `latest.json` the latest again (README, "Release").
-12. Pre-release versions, with the pre-release on offer and the app of the release before, installed as in step 11:
-    "Receive pre-release versions" asks first, and "Cancel" leaves the entry without its mark; "Turn on" marks it and
-    leads to the pre-release at once, as in step 11. After the restart the entry still has its mark. Turned off again,
-    the app stays on the pre-release and says that it is up to date, and the release replaces it once it is published.
-    Turned off before the restart, the entry about updates offers the pre-release no more. An app from the `.msi`, a
-    `.deb` or an `.rpm` has no such entry.
+12. Pre-release versions, from the first pre-release after a published release with a `latest.json` on, with the
+    pre-release on offer and the app of the release before, installed as in step 11: "Receive pre-release versions"
+    asks first, and "Cancel" leaves the entry without its mark; "Turn on" marks it and leads to the pre-release at once,
+    as in step 11. After the restart the entry still has its mark. Turned off again, the app says nothing and stays on
+    the pre-release, "Check for updates …" then says that it is up to date, and the release replaces it once it is
+    published. Turned off before the restart, the entry about updates offers the pre-release no more. An app from the
+    `.msi`, a `.deb` or an `.rpm` has no such entry.

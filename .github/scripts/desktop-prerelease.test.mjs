@@ -156,6 +156,24 @@ test("an error of gh is no missing release: nothing is created", async () => {
   assert.deepEqual(calls, ["view", "view"]);
 });
 
+test("an upload that fails says that the pre-release before may be gone as well", async () => {
+  const { gh } = github({ "v1.5.0-rc.2": prerelease("1.5.0-rc.2"), [fixed]: offered("1.5.0-rc.1") });
+  const failing = async (...args) => {
+    if (args[1] === "upload") throw Object.assign(new Error("Command failed"), { stderr: "HTTP 502\n" });
+    return gh(...args);
+  };
+  const folder = mkdtempSync(join(tmpdir(), "desktop-prerelease-test-"));
+  try {
+    await assert.rejects(offer({ tag: "v1.5.0-rc.2", gh: failing, folder }), (error) => {
+      assert.ok(error instanceof Refused, error.stack);
+      assert.match(error.message, /^HTTP 502\nThe pre-release before it may be on offer no more either/);
+      return true;
+    });
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
 // The desktop app asks under the same tag; one of the two alone would offer to nobody.
 test("the app asks for the release with this tag", () => {
   const source = readFileSync(new URL("../../apps/desktop/src-tauri/src/update.rs", import.meta.url), "utf8");

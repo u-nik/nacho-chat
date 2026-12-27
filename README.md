@@ -195,7 +195,8 @@ on; specification 7.6) before the draft is published.
   4. Merge the release pull request and publish the release, which replaces the pre-release in these apps as well.
 - A pre-release that turns out wrong is taken back by offering the one before with the same task, or with `gh release
   delete-asset desktop-prerelease latest.json`: an app that has it ready drops it with its next check that gets an
-  answer, and one that installed it waits for the next version.
+  answer, and one that installed it waits for the next version. Take it back before you delete its release: as long as
+  the file names a version that cannot be downloaded, these apps get no lower one either.
 - If a published release turns out wrong all the same, `gh release edit
   <tag> --latest` with the last published release that carries a `latest.json` makes that one the latest again until a
   fixed one follows: the apps find the wrong release no more, and one that has it ready drops it with its next check
