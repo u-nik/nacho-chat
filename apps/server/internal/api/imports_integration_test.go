@@ -3,12 +3,15 @@
 package api_test
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/slack/slacktest"
 )
 
@@ -103,8 +106,15 @@ func TestTheRoutesOfAnImport(t *testing.T) {
 		})
 		return current
 	}
-	if got := a.call(t, ada, http.MethodPut, importPath(acme, id, "/selection"), selection); !got.failed(t, http.StatusConflict, "import_moved_on") {
-		t.Errorf("chosen before the archive was read = %d %s", got.status, got.body)
+	// The largest choice there can be is read as well, and only the state of the import is in its way.
+	largest := make([]object, chat.MaxChannelsPerSpace)
+	for i := range largest {
+		largest[i] = object{"id": fmt.Sprintf("C%063d", i), "name": strings.Repeat("ж", chat.MaxChannelNameLength-4) + fmt.Sprintf("%04d", i)}
+	}
+	for _, choice := range []object{selection, {"channels": largest}} {
+		if got := a.call(t, ada, http.MethodPut, importPath(acme, id, "/selection"), choice); !got.failed(t, http.StatusConflict, "import_moved_on") {
+			t.Errorf("chosen before the archive was read = %d %s", got.status, got.body)
+		}
 	}
 	into[openapi.SpaceImport](t, a.call(t, ada, http.MethodPut, importPath(acme, id, "/completion"), nil), http.StatusOK)
 	reach(openapi.SpaceImportReady)

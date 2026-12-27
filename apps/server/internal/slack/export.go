@@ -81,11 +81,11 @@ func epoch(seconds float64) time.Time {
 	return time.Unix(int64(seconds), 0).UTC()
 }
 
-const maxID = 64
+const MaxID = 64
 
 // validID reports whether value looks like an ID of Slack: it becomes part of keys and is shown where a name is missing.
 func validID(value string) bool {
-	if value == "" || len(value) > maxID {
+	if value == "" || len(value) > MaxID {
 		return false
 	}
 	for _, r := range value {
