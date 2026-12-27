@@ -431,6 +431,8 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 		}
 	}
 
+	a.sql(t, "update spaces set channel_retention_days = 90, direct_retention_days = 30, direct_retention_before_days = 365, direct_retention_from = now() + interval '1 day' where id = $1", acme.Id)
+	a.sql(t, "update conversations set retention_own = true where id = $1", general.Id)
 	// Only certain people may post in the main channel from now on, Cy among them (docs/specification.md 3.5).
 	a.restrict(t, ada, acme, general.Id, true, false)
 	a.name(t, ada, acme, general.Id, cyMember.Id)
@@ -479,6 +481,13 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	}
 	if got := kinds[direct.Id]; *got.PostingRestricted || *got.RepliesRestricted || len(*got.NamedPosterIds) != 0 {
 		t.Errorf("who may post in the direct conversation: %t, %t, %v", *got.PostingRestricted, *got.RepliesRestricted, *got.NamedPosterIds)
+	}
+	// How long messages are kept, of the space and of a channel with a period of its own.
+	if got := export.Space.Retention; got.Channels.Days == nil || *got.Channels.Days != 90 || *got.DirectMessages.Days != 365 || *got.DirectMessages.Next.Days != 30 {
+		t.Errorf("the periods of the space are %+v", got)
+	}
+	if got := kinds[general.Id].Retention; got == nil || !got.Own || got.Days != nil || kinds[direct.Id].Retention != nil {
+		t.Errorf("the period of the channel is %+v, of the direct conversation %+v", got, kinds[direct.Id].Retention)
 	}
 	if got := kinds[direct.Id].MemberIds; len(got) != 2 || !slices.Contains(got, bobMember.Id) {
 		t.Errorf("members of the direct conversation %v", got)

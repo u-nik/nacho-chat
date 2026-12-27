@@ -4,9 +4,10 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Button } from "@/components/ui/button";
 import { type AuditTexts, auditFilterCount, auditRequest } from "@/lib/audit";
+import { formatDate } from "@/lib/format";
 import { auditQueries } from "@/lib/queries/audit";
 import { cn } from "@/lib/utils";
-import { useMessages } from "@/messages";
+import { useLocale, useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { AuditEntry } from "./audit-entry";
 import { useAuditFilters } from "./use-audit-filters";
@@ -15,6 +16,7 @@ import { useAuditFilters } from "./use-audit-filters";
 // keeps it current on its own: "Refresh" loads it again. While other filters load, the old entries stay.
 export function AuditLog({ space }: { space: Space }) {
   const messages = useMessages();
+  const locale = useLocale();
   const texts = messages.audit;
   const { address } = useAuditFilters();
   const list = useInfiniteQuery({
@@ -28,6 +30,7 @@ export function AuditLog({ space }: { space: Space }) {
     roles: messages.roles,
     fields: texts.fields,
     list: texts.list,
+    date: (iso) => formatDate(locale, iso),
     actions: texts.actions,
     unknown: texts.unknown,
   };

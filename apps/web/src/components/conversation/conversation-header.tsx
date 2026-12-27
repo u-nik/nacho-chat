@@ -2,9 +2,11 @@ import { Archive, Ban } from "lucide-react";
 import { CallButton } from "@/components/call/call-button";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { DrawerButton } from "@/components/layout/drawer-button";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { usePageTitle } from "@/components/layout/use-page-title";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { BotBadge } from "@/components/members/bot-badge";
+import { CustomStatusMark } from "@/components/members/custom-status-mark";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MemberPresence } from "@/components/members/member-presence";
@@ -35,7 +37,7 @@ interface ConversationHeaderProps {
 
 // A conversation's header: name, member count, how many of them are guests, and topic, what is special about it, for its
 // members the pinned messages, the files and the notification level, and the menu. In a narrow window the menu opens the
-// files. It sets the window title.
+// files. A direct message shows the status the counterpart gave themselves. It sets the window title.
 export function ConversationHeader({ space, conversation, actions, pins, files }: ConversationHeaderProps) {
   const messages = useMessages();
   const texts = messages.conversation;
@@ -92,6 +94,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
           )}
         </h1>
         <p className="flex min-w-0 items-center gap-2 text-caption text-muted" data-testid="conversation-meta">
+          {peer !== undefined && <CustomStatusMark status={peer.customStatus} withText />}
           {counted && (
             <span className="shrink-0" data-testid="conversation-members" data-count={conversation.memberCount}>
               {texts.members(conversation.memberCount)}
@@ -119,7 +122,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
           )}
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <FocusKeeper className="shrink-0 flex-row items-center gap-1">
         <CallButton space={space} conversation={conversation} />
         {member && <PinsButton conversation={conversation} control={pins} />}
         {member && wide && <FilesButton control={files} />}
@@ -135,7 +138,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
         ) : (
           member && <DirectMenu space={space} conversation={conversation} name={name} files={filesInMenu} />
         )}
-      </div>
+      </FocusKeeper>
     </header>
   );
 }

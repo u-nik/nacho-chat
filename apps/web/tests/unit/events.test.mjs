@@ -356,6 +356,15 @@ test("threads.changed names Space, conversation and root message", () => {
   assert.equal(parse({ ...event, spaceId: 5 }), null);
 });
 
+test("threads.changed without a thread is about all of the Space; half a thread is none", () => {
+  const event = { type: "threads.changed", spaceId: "s1" };
+  assert.deepEqual(parse({ ...event, more: 1 }), event);
+  assert.equal(parse({ type: "threads.changed" }), null);
+  assert.equal(parse({ ...event, messageId: "n1" }), null);
+  assert.equal(parse({ ...event, conversationId: "c1" }), null);
+  assert.equal(parse({ ...event, conversationId: null, messageId: null }), null);
+});
+
 test("a message must not lack any required field", () => {
   const broken = [
     message({ id: "" }),
@@ -542,6 +551,18 @@ test("events of a Space name it", () => {
   }
 });
 
+test("drafts.changed names the place and its version, never the text", () => {
+  const parsed = { type: "drafts.changed", spaceId: "s1", conversationId: "c1", threadRootId: "n1", version: "v1" };
+  assert.deepEqual(parse({ ...parsed, text: "geheim" }), parsed);
+  assert.deepEqual(parse({ ...parsed, threadRootId: null, version: null }), {
+    ...parsed,
+    threadRootId: null,
+    version: null,
+  });
+  assert.equal(parse({ ...parsed, spaceId: undefined }), null);
+  assert.equal(parse({ ...parsed, conversationId: "" }), null);
+});
+
 test("member.updated names the Space and the member, nothing of their name or picture", () => {
   assert.deepEqual(parse({ type: "member.updated", spaceId: "s1", memberId: "m1", name: "Ada" }), {
     type: "member.updated",
@@ -635,6 +656,26 @@ test("somebody of another space keeps their kind and the name of their space, wh
     }),
   })?.message.author;
   assert.equal(ada !== undefined && "externalSpace" in ada, false);
+});
+
+test("the status of a member comes with them wherever a message names them; what cannot be read leaves them without", () => {
+  const ada = { id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", guest: false };
+  const authorWith = (customStatus) =>
+    parse({
+      type: "message.created",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ author: { ...ada, customStatus }, mentions: [{ ...ada, customStatus }] }),
+    })?.message;
+  const plain = { emoji: "🌴", text: "On vacation", expiresAt: "2030-03-06T00:00:00Z" };
+  assert.deepEqual(authorWith({ ...plain, later: true })?.author, { ...ada, customStatus: plain });
+  assert.deepEqual(authorWith(plain)?.mentions, [{ ...ada, customStatus: plain }]);
+  const party = { id: "e1", name: "party", imageUrl: "/party" };
+  const own = { emoji: "<:e1>", customEmoji: party, text: "", expiresAt: null };
+  assert.deepEqual(authorWith(own)?.author, { ...ada, customStatus: own });
+  for (const broken of [undefined, null, "🌴", { text: "On vacation" }, { emoji: "", text: "" }, { emoji: "🌴" }]) {
+    assert.deepEqual(authorWith(broken)?.author, ada, JSON.stringify(broken));
+  }
 });
 
 test("a message carries its buttons with who may choose and the outcome; what cannot be read leaves it without", () => {
@@ -833,4 +874,22 @@ test("what a message forwards arrives complete, and leaves open where the origin
   assert.equal(read(undefined), null);
   assert.equal(read({ ...forwarded, body: null }), null);
   assert.equal(read({ ...forwarded, createdAt: 1 }), null);
+});
+
+test("messages.expired names the place and the moment up to which everything is gone", () => {
+  const event = {
+    type: "messages.expired",
+    spaceId: "s1",
+    conversationId: "c1",
+    seq: 12,
+    saidUntil: "2030-03-01T12:00:00Z",
+    pinCount: 1,
+  };
+  assert.deepEqual(parse({ ...event, body: "x" }), event);
+  assert.deepEqual(parse({ ...event, seq: 0, pinCount: 0 }), { ...event, seq: 0, pinCount: 0 });
+  for (const field of ["spaceId", "conversationId", "seq", "saidUntil", "pinCount"]) {
+    assert.equal(parse({ ...event, [field]: undefined }), null, field);
+  }
+  assert.equal(parse({ ...event, saidUntil: "yesterday" }), null);
+  assert.equal(parse({ ...event, seq: -1 }), null);
 });

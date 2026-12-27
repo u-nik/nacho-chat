@@ -31,6 +31,7 @@ import {
 import { attach } from "../support/files.ts";
 import { addToGroup, createGroup } from "../support/groups.ts";
 import type { Person } from "../support/person.ts";
+import { openStatusForm, saveStatus, statusOffer } from "../support/status.ts";
 import { connect, sendThrough } from "./application.ts";
 import { CONTENT, type Content, type Language, PEOPLE, type PersonKey } from "./content.ts";
 import { sessionFile, writeDemo } from "./state.ts";
@@ -400,6 +401,20 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await openDirect(anna, space, [members.ben, members.deniz]);
   await archiveChannel(anna, archived);
 
+  // In places no picture opens: their composers would show them.
+  const begun = [
+    { place: `${benDirect.id}/draft`, text: content.drafts.direct, ageMs: 0.7 * HOURS },
+    { place: `${design.id}/messages/${(colors as Message).id}/draft`, text: content.drafts.thread, ageMs: 3 * HOURS },
+  ];
+  for (const { place, text, ageMs } of begun) {
+    await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${place}`, {
+      text,
+      mentions: [],
+      fileCount: 0,
+      ageMs,
+    });
+  }
+
   for (const [index, body] of content.scheduled.entries()) {
     // The browser lives where it is ten o'clock (time.ts): nine o'clock tomorrow, and again some days later.
     const sendAt = new Date(Math.ceil(Date.now() / HOURS) * HOURS + (22 + index * 72) * HOURS);
@@ -435,6 +450,11 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     await spaceVersion(anna, spaceId),
   );
   await sendThrough(await connect(anna), social, content.assistant.text);
+
+  // Deniz has a status until the end of the day.
+  const status = await openStatusForm(deniz);
+  await statusOffer(status, content.status.deniz).click();
+  await saveStatus(deniz, status, content.status.deniz);
 
   // An emoji of the Space, drawn from Nacho's own picture.
   await openView(anna, "emoji");

@@ -71,7 +71,8 @@ export function pendingReadyFiles(): { spaceId: string; fileId: string }[] {
   return readyFiles(useAttachmentStore.getState().places);
 }
 
-// Discards the files at these composers (`AttachmentPlace.key`) and aborts their uploads: the composers no longer exist.
+// Discards the files at these composers (`AttachmentPlace.key`) and aborts their uploads: the composers no longer exist,
+// or their draft was deleted.
 export function discardAttachments(keys: ReadonlySet<string>): void {
   const { places, dropped } = placesWithout(useAttachmentStore.getState().places, keys);
   for (const entry of dropped) {

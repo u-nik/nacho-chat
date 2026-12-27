@@ -11,7 +11,7 @@ description: Wie du alles herunterlädst, was Nacho über dich speichert, wie du
 - deinen laufenden Sitzungen, den Zeitpunkten, zu denen du dich in den letzten 90 Tagen in einem Browser mit deinem Passwort angemeldet hast (nicht, welcher es war), und den Browsern, die Web Push empfangen,
 - den Namen deiner Passkeys und den Anbietern, die du verbunden hast,
 - den Anwendungen, die du verbunden hast,
-- für jeden Space, dem du angehörst: deiner Mitgliedschaft, deinen Unterhaltungen, dem, was du geschrieben hast, den Angaben zu deinen Dateien, deinen Reaktionen und angehefteten Nachrichten, den Links, die du hinzugefügt hast, deinen geplanten Nachrichten und dazu, welche Nachrichten du gespeichert hast.
+- für jeden Space, dem du angehörst: deiner Mitgliedschaft, deinem [Status](./status.md) dort, deinen Unterhaltungen, dem, was du geschrieben hast, den Angaben zu deinen Dateien, deinen Reaktionen und angehefteten Nachrichten, den Links, die du hinzugefügt hast, deinen geplanten Nachrichten, deinen Entwürfen und dazu, welche Nachrichten du gespeichert hast.
 
 Nicht enthalten sind Nachrichten anderer, auch wenn du sie [weitergeleitet](../messages/forward.md) hast, Passwörter und Spaces, die du verlassen hast. Auch die Dateien selbst sind nicht dabei, nur ihre Angaben.
 
@@ -27,13 +27,13 @@ Bist du der einzige Owner eines Space, nennt Nacho ihn vorher. Mach dort jemand 
 
 ## Was bleibt
 
-Deine Nachrichten und Dateien bleiben in den Spaces, damit Unterhaltungen lesbar bleiben. Statt deines Namens steht dort **Gelöschter Nutzer**. Willst du einzelne Nachrichten entfernen, lösche sie, bevor du deinen Account löschst. Ein privater Channel, in dem ohne dich niemand mehr ist, wird mit allem darin gelöscht, ebenso in jedem Space dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
+Deine Nachrichten und Dateien bleiben in den Spaces, damit Unterhaltungen lesbar bleiben; hat ein Space eine [Frist für seine Nachrichten](../space/retention.md), bis diese vorbei ist. Statt deines Namens steht dort **Gelöschter Nutzer**. Willst du einzelne Nachrichten entfernen, lösche sie, bevor du deinen Account löschst. Ein privater Channel, in dem ohne dich niemand mehr ist, wird mit allem darin gelöscht, ebenso in jedem Space dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
 
 Mit derselben Adresse kannst du dich später neu registrieren, als neuer Account ohne Spaces.
 
 ## Was andere über dich sehen
 
-- Mitglieder eines Space sehen deinen Namen, dein Bild, deine Rolle, deine E-Mail-Adresse und ob du online bist. Gäste sehen deine E-Mail-Adresse nicht.
+- Mitglieder eines Space sehen deinen Namen, dein Bild, deine Rolle, deine E-Mail-Adresse, ob du online bist und den [Status](./status.md), den du gesetzt hast. Gäste sehen deine E-Mail-Adresse nicht.
 - Niemand sieht, welchen anderen Spaces du angehörst, außer in [geteilten Channels](../channels/shared-channels.md).
 - Owner und Admins können keine Direktnachrichten und privaten Channels lesen, denen sie nicht angehören. Ausnahme ist eine Unterhaltung, zu der ein Bot gehört: Wer [Bots verwaltet](../integrations/overview.md#wer-sie-einrichten-darf), kann lesen, was der Bot liest.
 - Eine [Anwendung, die jemand verbunden hat](../integrations/ai-assistants.md), liest, was diese Person lesen kann, und ihr Anbieter erhält es.

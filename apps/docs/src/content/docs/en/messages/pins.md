@@ -28,4 +28,4 @@ Open the menu of the message and choose **Unpin**. Everybody who can write in th
 - Up to 100 pins per conversation, in channels and direct messages.
 - In an archived channel the pins stay as they are.
 - Where [only certain people may post](../channels/manage.md#let-only-certain-people-post), only they pin and unpin.
-- A deleted message disappears from the pins.
+- A deleted message disappears from the pins. If the space has a [period for its messages](../space/retention.md), pinned ones are deleted after it as well.

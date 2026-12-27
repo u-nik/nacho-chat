@@ -4,6 +4,7 @@ import { useId } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
+import { CustomStatusMark } from "@/components/members/custom-status-mark";
 import { MemberPicker } from "@/components/members/member-picker";
 import { RoleBadge } from "@/components/members/role-badge";
 import { Badge } from "@/components/ui/badge";
@@ -82,6 +83,7 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
                     <span className="truncate">{name}</span>
                     {member.id === space.membership.memberId && <Badge variant="accent">{messages.members.you}</Badge>}
                     <BotBadge kind={member.kind} />
+                    <CustomStatusMark status={member.customStatus} />
                   </p>
                   {member.status !== "active" && (
                     <Badge variant="warning">

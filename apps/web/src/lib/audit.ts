@@ -148,6 +148,13 @@ export interface AuditParts {
   host: string;
   // The application may write as well as read.
   write: boolean;
+  // The retention that was set (3.35): the days, now and before (null: forever), whether for the `channels` or the
+  // `directMessages` of the Space or as a channel's own, and the day it applies from; empty if at once.
+  period: number | null;
+  periodBefore: number | null;
+  of: string;
+  own: boolean;
+  appliesFrom: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -158,6 +165,7 @@ export interface AuditTexts {
   roles: Readonly<Record<string, string>>;
   fields: Readonly<Record<string, string>>;
   list: (items: readonly string[]) => string;
+  date: (iso: string) => string;
   actions: Readonly<Record<AuditAction, (parts: AuditParts) => string>>;
   unknown: (actor: string, code: string) => string;
 }
@@ -165,6 +173,11 @@ export interface AuditTexts {
 function text(data: AuditEvent["data"], key: string): string {
   const value = data[key];
   return typeof value === "string" ? value : "";
+}
+
+function amount(data: AuditEvent["data"], key: string): number | null {
+  const value = data[key];
+  return typeof value === "number" ? value : null;
 }
 
 function texts(data: AuditEvent["data"], key: string): string[] {
@@ -223,6 +236,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     kind = target.name === "" ? "link" : "email";
   }
   const count = data.count;
+  const from = text(data, "from");
   return {
     actor: event.actor === null ? words.system : memberName(event.actor, event.actor.id, words),
     system: event.actor === null,
@@ -232,7 +246,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     conversation: conversation.id === "" ? "" : conversationName(conversation.object, conversation.id, words),
     invitee: target?.type === "invitation" && target.name !== null && target.name !== "" ? target.name : null,
     kind,
-    from: roleName(text(data, "from"), words),
+    from: roleName(from, words),
     to: roleName(text(data, "to"), words),
     role: roleName(text(data, "role"), words),
     changed: words.list(texts(data, "changed").map((field) => words.fields[field] ?? field)),
@@ -253,6 +267,11 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     application: text(data, "application"),
     host: text(data, "host"),
     write: data.write === true,
+    period: amount(data, "days"),
+    periodBefore: amount(data, "daysBefore"),
+    of: text(data, "of"),
+    own: data.own === true,
+    appliesFrom: event.action.endsWith(".retention_changed") && from !== "" ? words.date(from) : "",
   };
 }
 

@@ -21,12 +21,18 @@ export function AlertDialog(props: ComponentProps<typeof AlertDialogPrimitive.Ro
   );
 }
 
+interface AlertDialogContentProps extends ComponentProps<typeof AlertDialogPrimitive.Content> {
+  // As for a dialog (DialogContent).
+  fallbackFocus?: (() => HTMLElement | null) | undefined;
+}
+
 export function AlertDialogContent({
   className,
   children,
+  fallbackFocus,
   onCloseAutoFocus,
   ...props
-}: ComponentProps<typeof AlertDialogPrimitive.Content>) {
+}: AlertDialogContentProps) {
   const origin = useDialogOrigin();
   return (
     <AlertDialogPrimitive.Portal>
@@ -42,7 +48,7 @@ export function AlertDialogContent({
         )}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
-          returnFocus(event, origin);
+          returnFocus(event, origin, fallbackFocus);
         }}
         {...props}
       >

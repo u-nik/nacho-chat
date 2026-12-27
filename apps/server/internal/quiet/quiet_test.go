@@ -2,11 +2,14 @@ package quiet
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
 	// The zones of the tests are known also on a machine without a zone database of its own, as in the binary.
 	_ "time/tzdata"
+
+	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/wallclock"
@@ -200,6 +203,63 @@ func TestAnyway(t *testing.T) {
 		if nothing.AnywayUntil != nil {
 			t.Errorf("%s until %v", name, nothing.AnywayUntil)
 		}
+	}
+}
+
+// The pause of a status runs beside the others: each ends by itself, and clearing the status ends no other one.
+func TestTheStatusOfAMemberPausesBesideOtherPauses(t *testing.T) {
+	now := at(t, berlin, "2027-06-07 12:00")
+	in := func(hours int) *time.Time {
+		until := now.Add(time.Duration(hours) * time.Hour)
+		return &until
+	}
+	acme, globex := uuid.New(), uuid.New()
+	byHand := Rules{}.PauseUntil(*in(2))
+	for name, test := range map[string]struct {
+		rules Rules
+		at    time.Time
+		// until is when the pause ends in hours from now, 0 without one; by whom it is held.
+		until int
+		by    []uuid.UUID
+	}{
+		"a status":                                 {rules: Rules{}.PauseWith(acme, in(3), now), until: 3, by: []uuid.UUID{acme}},
+		"cleared":                                  {rules: Rules{}.PauseWith(acme, in(3), now).PauseWith(acme, nil, now)},
+		"with another end":                         {rules: Rules{}.PauseWith(acme, in(3), now).PauseWith(acme, in(1), now), until: 1, by: []uuid.UUID{acme}},
+		"beside a shorter pause by hand":           {rules: byHand.PauseWith(acme, in(3), now), until: 3, by: []uuid.UUID{acme}},
+		"beside it, cleared":                       {rules: byHand.PauseWith(acme, in(3), now).PauseWith(acme, nil, now), until: 2},
+		"beside a longer pause by hand":            {rules: byHand.PauseWith(acme, in(1), now), until: 2, by: []uuid.UUID{acme}},
+		"beside that, once the status has ended":   {rules: byHand.PauseWith(acme, in(1), now), at: *in(1), until: 2},
+		"of two spaces":                            {rules: Rules{}.PauseWith(acme, in(3), now).PauseWith(globex, in(2), now), until: 3, by: []uuid.UUID{acme, globex}},
+		"of two spaces, the longer one cleared":    {rules: Rules{}.PauseWith(acme, in(3), now).PauseWith(globex, in(2), now).PauseWith(acme, nil, now), until: 2, by: []uuid.UUID{globex}},
+		"another member clears a status":           {rules: byHand.PauseWith(acme, nil, now), until: 2},
+		"a new pause by hand replaces that of it":  {rules: Rules{}.PauseWith(acme, in(3), now).PauseUntil(*in(1)), until: 1},
+		"clearing it then leaves the one by hand":  {rules: Rules{}.PauseWith(acme, in(3), now).PauseUntil(*in(1)).PauseWith(acme, nil, now), until: 1},
+		"resuming ends them all":                   {rules: byHand.PauseWith(acme, in(3), now).Resume(now)},
+		"a pause that is over is not begun afresh": {rules: byHand.PauseWith(acme, in(4), *in(3)).PauseWith(acme, nil, *in(3)), at: *in(3)},
+	} {
+		if test.at.IsZero() {
+			test.at = now
+		}
+		state := test.rules.At(test.at, berlin)
+		if state.Quiet() != (test.until > 0) || state.Quiet() && !state.Until.Equal(*in(test.until)) {
+			t.Errorf("%s: paused until %v, want %d hours from %v", name, state.Until, test.until, now)
+		}
+		if by := test.rules.PausedBy(test.at); !slices.Equal(by, test.by) {
+			t.Errorf("%s: held by %v, want %v", name, by, test.by)
+		}
+		// As the database keeps it.
+		stored, err := json.Marshal(test.rules)
+		var read Rules
+		if err == nil {
+			err = json.Unmarshal(stored, &read)
+		}
+		if err != nil || !read.Equal(test.rules) {
+			t.Errorf("%s: %s is read as %+v (%v)", name, stored, read, err)
+		}
+	}
+	// Clearing a status that paused nothing changes nothing, not even what ended by itself.
+	if same := byHand.PauseWith(acme, nil, *in(3)); !same.Equal(byHand) {
+		t.Errorf("a status without a pause left %+v", same)
 	}
 }
 

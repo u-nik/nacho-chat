@@ -9,6 +9,7 @@ import {
   openMessageMenu,
 } from "../support/chat.ts";
 import { holdSend } from "../support/interaction.ts";
+import { openStatusForm, statusIn, statusOffer } from "../support/status.ts";
 import { askForAccess } from "./application.ts";
 import { PEOPLE } from "./content.ts";
 import { picture, type Stage } from "./shot.ts";
@@ -36,7 +37,7 @@ function messageOf(page: Page, text: string): Locator {
   return history(page).locator('[data-testid="message"]', { hasText: text });
 }
 
-/** Types into the composer and leaves the text there; a new page starts without a draft. */
+/** Types into the composer and leaves the text there; no other picture finds it as a draft (shot.ts). */
 async function type(page: Page, text: string): Promise<Locator> {
   const input = page.getByTestId("composer-input");
   await input.click();
@@ -304,9 +305,16 @@ picture("messages/schedule", async (stage) => {
   return { parts: [page.getByTestId("composer-box"), menu] };
 });
 
+picture("messages/drafts", async (stage) => {
+  const { page } = stage;
+  await openView(page, stage, "drafts", "drafts");
+  await expect(page.getByTestId("drafts-list")).toHaveAttribute("data-count", "2");
+  return undefined;
+});
+
 picture("messages/scheduled", async (stage) => {
   const { page } = stage;
-  await openView(page, stage, "scheduled", "scheduled");
+  await openView(page, stage, "drafts?tab=scheduled", "scheduled");
   await expect(page.getByTestId("scheduled-list")).toBeVisible();
   return undefined;
 });
@@ -417,6 +425,17 @@ picture("channels/sidebar", async (stage) => {
   return { parts: [page.getByTestId("space-sidebar")], padding: 0 };
 });
 
+picture("channels/mark-read", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.main);
+  await page.getByTestId("space-menu").click();
+  // Only asked: marking would empty the counters of the other pictures.
+  await page.getByTestId("space-mark-read").click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  return { parts: [dialog] };
+});
+
 // The account
 
 picture("account/profile", async ({ page }) => {
@@ -495,6 +514,25 @@ picture("account/working-hours", async ({ as }) => {
   return { page, parts: [section] };
 });
 
+picture("account/status", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.channels.design);
+  // Filled in the form only, and never saved.
+  const form = await openStatusForm(page);
+  await statusOffer(form, content.status.form).click();
+  return { parts: [page.getByTestId("custom-status-dialog")] };
+});
+
+picture("account/status-shown", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.channels.design);
+  const message = messageOf(page, content.design[1] as string);
+  await statusIn(message).hover();
+  const details = page.getByTestId("custom-status-details");
+  await expect(details).toContainText(content.status.deniz);
+  return { parts: [message, details] };
+});
+
 picture("account/notification-level", async (stage) => {
   const { page, demo } = stage;
   await openChannel(page, stage, demo.channels.website);
@@ -571,6 +609,17 @@ picture("space/settings", async (stage) => {
   await openView(page, stage, "settings", "settings");
   await expect(page.getByTestId("space-settings-form")).toBeVisible();
   return undefined;
+});
+
+picture("space/retention", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  await openView(page, stage, "settings", "settings");
+  const section = page.getByTestId("space-retention");
+  // Chosen and not saved: a period would show in every other picture of a conversation.
+  await page.getByTestId("retention-channels").selectOption("365");
+  await expect(page.getByTestId("retention-unsaved")).toBeVisible();
+  await section.scrollIntoViewIfNeeded();
+  return { page, parts: [section] };
 });
 
 picture("space/emoji", async (stage) => {

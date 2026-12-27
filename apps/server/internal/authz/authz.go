@@ -93,6 +93,10 @@ const (
 	// OpenToApps opens the space to connected applications or closes it (docs/specification.md 3.30). What everybody
 	// writes then goes to providers that members choose, and the space answers for it: owners only.
 	OpenToApps
+	// SetRetention sets after how many days messages are deleted, for the space and for every one of its channels, those
+	// the member does not belong to included (docs/specification.md 3.35). What it deletes does not come back: owners
+	// only.
+	SetRetention
 )
 
 func (m Member) manages() bool {
@@ -104,7 +108,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps:
+	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps, SetRetention:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)

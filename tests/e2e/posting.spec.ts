@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { confirmAlert } from "./support/app.ts";
 import {
   bodyAt,
   changeChannel,
@@ -258,4 +259,58 @@ test("Save names whoever is ticked but not added yet, and focus stays with the n
   await changeChannel(page, channel, { archived: true });
   await expect(page.getByTestId("channel-posters-choosing")).toHaveCount(0);
   await expect(page.getByTestId("channel-settings-save")).toBeDisabled();
+});
+
+test("a period chosen for the messages stays while who may post is saved beside it", async ({ page, newSession }) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const channel = await createChannel(page, space, `neues-${unique()}`);
+  await joinChannel(bensPage, space, channel);
+  await openConversation(page, channel.name);
+  await openConversation(bensPage, channel.name);
+  await openChannelSettings(page);
+  const period = page.getByTestId("channel-retention-period");
+  const save = page.getByTestId("channel-settings-save");
+  await period.selectOption("90");
+
+  // The switch and whoever is ticked are saved, and the dialog stays for the period.
+  await page.getByTestId("channel-setting-postingRestricted").click();
+  await page.getByTestId("channel-posters-add").click();
+  await memberOption(page, ben).click();
+  await save.click();
+  await expect(page.getByTestId("toast-channel-saved")).toBeVisible();
+  await expect(posterRow(page, ben)).toHaveAttribute("data-named", "true");
+  await expect(bensPage.getByTestId("conversation-restricted")).toBeVisible();
+  await expect(mainInput(bensPage)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(period).toHaveValue("90");
+
+  // So it does where nothing but a name is saved.
+  await posterRow(page, ben).getByTestId("channel-poster-remove").click();
+  await expect(notice(bensPage)).toBeVisible();
+  await page.getByTestId("channel-posters-add").click();
+  await memberOption(page, ben).click();
+  await save.click();
+  await expect(posterRow(page, ben)).toHaveAttribute("data-named", "true");
+  await expect(mainInput(bensPage)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(period).toHaveValue("90");
+
+  // The period goes on from the state all that left behind, and takes back nothing of it. Saved while the names are
+  // still on their way, it does not get in the way of what is saved after them.
+  await posterRow(page, ben).getByTestId("channel-poster-remove").click();
+  await expect(notice(bensPage)).toBeVisible();
+  await page.getByTestId("channel-posters-add").click();
+  await memberOption(page, ben).click();
+  await page.getByTestId("channel-setting-replies").click();
+  const releaseName = await hold(page, "PUT", "**/posting");
+  await save.click();
+  await page.getByTestId("channel-retention-save").click();
+  await confirmAlert(page);
+  await expect(page.getByTestId("channel-retention-state")).toHaveAttribute("data-next-days", "90");
+  releaseName();
+  await expect(page.getByTestId("channel-settings-form")).toHaveCount(0);
+  await expect(mainInput(bensPage)).toBeVisible();
+  await openChannelSettings(page);
+  await expect(page.getByTestId("channel-setting-replies")).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByTestId("channel-retention-state")).toHaveAttribute("data-next-days", "90");
 });

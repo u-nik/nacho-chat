@@ -31,7 +31,8 @@ func BelongsTo(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUI
 
 // EventMessage returns a message of a conversation the acting member belongs to, as the API shows it to them; a
 // deleted one as the history shows it, without its text. not_found if the member does not belong to the
-// conversation or the message is not in it.
+// conversation or the message is not in it. It goes to an address outside the space, and the status its author gave
+// themselves stays within (docs/specification.md 3.13).
 func (s *Service) EventMessage(ctx context.Context, scope *tenant.Scope, conversationID, messageID uuid.UUID) (openapi.Message, error) {
 	belongs, err := BelongsTo(ctx, scope, conversationID)
 	if err != nil {
@@ -47,5 +48,10 @@ func (s *Service) EventMessage(ctx context.Context, scope *tenant.Scope, convers
 	if err != nil {
 		return openapi.Message{}, fmt.Errorf("load message: %w", err)
 	}
-	return s.show(ctx, scope, message)
+	shown, err := s.show(ctx, scope, message)
+	if err != nil {
+		return openapi.Message{}, err
+	}
+	shown.Author.CustomStatus = nil
+	return shown, nil
 }

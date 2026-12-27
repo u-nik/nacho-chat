@@ -24,13 +24,21 @@ export const LIMITS = {
   uploadsPerMemberAndHour: 200,
   deletedFileDays: 30,
   channelsPerSpace: 1000,
+  readAllConversations: 1000,
   guestChannelsPerInvitation: 20,
   channelInvitationDays: 7,
   sharedChannelPeoplePerRequest: 100,
   scheduledMessagesPerMember: 100,
+  draftsPerMember: 200,
+  mentionsPerDraft: 100,
   scheduleMinSeconds: 60,
   scheduleMaxDays: 120,
   notificationPauseMaxDays: 30,
+  customStatusLength: 100,
+  customStatusMaxDays: 366,
+  retentionMaxDays: 3650,
+  retentionNoticeDays: 7,
+  retentionCountMax: 100000,
   savedMessagesPerMember: 500,
   pictureBytes: 524288,
   pictureSourceSide: 1024,
@@ -41,6 +49,7 @@ export const LIMITS = {
   customEmojiSourceSide: 1024,
   customEmojiSide: 128,
   searchQueryLength: 200,
+  rankedSearchResults: 500,
   groupsPerSpace: 200,
   membersPerGroup: 1000,
   groupHandleLength: 80,
@@ -134,6 +143,7 @@ export const EMAIL_MAX_LENGTH = 255;
 export const INVITATION_TOKEN_LENGTH = 43;
 export const CHANNEL_NAME_INPUT_MAX_LENGTH = LIMITS.channelNameLength * 2;
 export const CHANNEL_TOPIC_INPUT_MAX_LENGTH = LIMITS.channelTopicLength * 2;
+export const CUSTOM_STATUS_INPUT_MAX_LENGTH = LIMITS.customStatusLength * 2;
 export const BOT_NAME_INPUT_MAX_LENGTH = LIMITS.botNameLength * 2;
 export const BOT_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.botDescriptionLength * 2;
 export const TOKEN_NAME_INPUT_MAX_LENGTH = LIMITS.tokenNameLength * 2;

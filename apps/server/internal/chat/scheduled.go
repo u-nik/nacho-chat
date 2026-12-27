@@ -317,6 +317,10 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 			Via:                scope.Via,
 			AlsoInConversation: ready.AlsoInConversation,
 		})
+		if ready.ThreadRootID != nil && refersToNothing(err) {
+			// Retention has just removed the message it answers.
+			return apierror.NotFound()
+		}
 		if err != nil {
 			return fmt.Errorf("store scheduled message: %w", err)
 		}
@@ -331,6 +335,9 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 			if len(claimed) != len(attachments) {
 				return invalidField("attachments", apierror.FieldInvalid)
 			}
+		}
+		if err := draftSent(ctx, scope, draftPlace{conversationID: conversationID, threadRootID: ready.ThreadRootID}); err != nil {
+			return err
 		}
 		if result, err = s.showScheduled(ctx, scope, row); err != nil {
 			return err

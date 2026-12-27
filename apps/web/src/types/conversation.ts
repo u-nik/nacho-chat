@@ -5,6 +5,8 @@ export type ConversationList = Schema<"ConversationList">;
 export type ConversationKind = Schema<"ConversationKind">;
 export type ConversationMembership = Schema<"ConversationMembership">;
 export type MemberRef = Schema<"MemberRef">;
+// The status a member gives themselves (specification 3.13).
+export type CustomStatus = Schema<"CustomStatus">;
 export type ReadState = Schema<"ReadState">;
 export type UnreadCounts = Schema<"UnreadCounts">;
 

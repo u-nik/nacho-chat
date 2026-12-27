@@ -15,12 +15,14 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
+	"github.com/u-nik/nacho-chat/apps/server/internal/retention"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
@@ -229,15 +231,24 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"fileSize":                       chat.MaxFileSize,
 		"fileNameLength":                 chat.MaxFileNameLength,
 		"searchQueryLength":              chat.MaxSearchQueryLength,
+		"rankedSearchResults":            chat.MaxRankedSearchResults,
 		"attachmentsPerMessage":          chat.MaxAttachmentsPerMessage,
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
 		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
+		"readAllConversations":           chat.MaxReadAllConversations,
 		"scheduledMessagesPerMember":     chat.MaxScheduledMessagesPerMember,
+		"draftsPerMember":                chat.MaxDraftsPerMember,
+		"mentionsPerDraft":               chat.MaxMentionsPerDraft,
 		"savedMessagesPerMember":         chat.MaxSavedMessagesPerMember,
 		"scheduleMinSeconds":             chat.ScheduleMinSeconds,
 		"scheduleMaxDays":                chat.ScheduleMaxDays,
 		"notificationPauseMaxDays":       quiet.MaxPauseDays,
+		"customStatusLength":             customstatus.MaxLength,
+		"customStatusMaxDays":            customstatus.MaxDays,
+		"retentionMaxDays":               retention.MaxDays,
+		"retentionNoticeDays":            int(retention.Notice / (24 * time.Hour)),
+		"retentionCountMax":              chat.RetentionCountLimit,
 		"pictureBytes":                   pictures.MaxBytes,
 		"pictureSourceSide":              pictures.MaxSourceSide,
 		"pictureSide":                    pictures.Side,

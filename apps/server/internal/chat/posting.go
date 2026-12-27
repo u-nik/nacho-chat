@@ -12,6 +12,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -21,8 +22,8 @@ import (
 // with it replies, commands, forwarded and scheduled messages, bots and connected applications (send), files, calls, pins
 // and links (checkPosting), and what posts later in the name of nobody who acts then, webhooks and workflows, when somebody
 // sets it up or starts it (CheckPosting). What needs no right to post is reading, reacting, following threads, choosing a
-// button, filling in a form, and editing or deleting what one has written; only a bot edits nothing where it may not post
-// (checkEditing).
+// button, filling in a form, saving a draft, and editing or deleting what one has written; only a bot edits nothing where
+// it may not post (checkEditing).
 
 // postingOf is what a conversation says about who may post in it, for a member it names or not.
 func postingOf(conversation dbgen.Conversation, named bool) authz.Posting {
@@ -129,8 +130,12 @@ func (s *Service) namePoster(ctx context.Context, who tenant.Principal, spaceID,
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
+		ref := memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.Role, target.AvatarID, target.ExternalSpace)
 		result = openapi.ConversationMember{
-			Member:      memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.Role, target.AvatarID, target.ExternalSpace),
+			Member: withStatus(ref, spaceID, customstatus.Row{
+				Emoji: target.CustomStatusEmoji, Text: target.CustomStatusText, Until: target.CustomStatusUntil,
+				EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage,
+			}),
 			Role:        openapi.Role(target.Role),
 			JoinedAt:    existing.JoinedAt,
 			NamedPoster: &named,

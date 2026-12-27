@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 )
 
@@ -169,6 +170,33 @@ func (s *Server) UpdateMember(ctx context.Context, request openapi.UpdateMemberR
 	return openapi.UpdateMember200JSONResponse(member), nil
 }
 
+func (s *Server) PutCustomStatus(ctx context.Context, request openapi.PutCustomStatusRequestObject) (openapi.PutCustomStatusResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	member, err := s.spaces.SetCustomStatus(ctx, who, request.SpaceId, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutCustomStatus200JSONResponse(member), nil
+}
+
+func (s *Server) DeleteCustomStatus(ctx context.Context, request openapi.DeleteCustomStatusRequestObject) (openapi.DeleteCustomStatusResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	member, err := s.spaces.ClearCustomStatus(ctx, who, request.SpaceId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.DeleteCustomStatus200JSONResponse(member), nil
+}
+
 func (s *Server) DeleteMember(ctx context.Context, request openapi.DeleteMemberRequestObject) (openapi.DeleteMemberResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {
@@ -178,4 +206,61 @@ func (s *Server) DeleteMember(ctx context.Context, request openapi.DeleteMemberR
 		return nil, err
 	}
 	return openapi.DeleteMember204Response{}, nil
+}
+
+func (s *Server) PutSpaceRetention(ctx context.Context, request openapi.PutSpaceRetentionRequestObject) (openapi.PutSpaceRetentionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	space, err := s.spaces.PutRetention(ctx, who, request.SpaceId, request.Params.IfMatch, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutSpaceRetention200JSONResponse{Body: space, Headers: openapi.PutSpaceRetention200ResponseHeaders{ETag: space.Etag}}, nil
+}
+
+func (s *Server) CountSpaceRetention(ctx context.Context, request openapi.CountSpaceRetentionRequestObject) (openapi.CountSpaceRetentionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !request.Params.Of.Valid() {
+		return nil, apierror.InvalidFields([]apierror.FieldError{{Field: "of", Code: apierror.FieldInvalid}})
+	}
+	count, err := s.spaces.CountRetention(ctx, who, request.SpaceId, nil, request.Params.Of == openapi.RetentionOfChannels, request.Params.Days)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CountSpaceRetention200JSONResponse(count), nil
+}
+
+func (s *Server) PutConversationRetention(ctx context.Context, request openapi.PutConversationRetentionRequestObject) (openapi.PutConversationRetentionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	state, err := s.spaces.PutChannelRetention(ctx, who, request.SpaceId, request.ConversationId, request.Params.IfMatch, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutConversationRetention200JSONResponse{Body: state, Headers: openapi.PutConversationRetention200ResponseHeaders{ETag: state.Etag}}, nil
+}
+
+func (s *Server) CountConversationRetention(ctx context.Context, request openapi.CountConversationRetentionRequestObject) (openapi.CountConversationRetentionResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	count, err := s.spaces.CountRetention(ctx, who, request.SpaceId, &request.ConversationId, true, request.Params.Days)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CountConversationRetention200JSONResponse(count), nil
 }

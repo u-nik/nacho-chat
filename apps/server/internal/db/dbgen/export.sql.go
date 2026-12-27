@@ -61,10 +61,13 @@ func (q *Queries) GetAccountForExport(ctx context.Context, id uuid.UUID) (GetAcc
 }
 
 const getMembershipForExport = `-- name: GetMembershipForExport :one
-select m.id, m.role, m.display_name, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
-       o.data as avatar_data
+select m.id, m.role, m.status, m.display_name, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
+       o.data as avatar_data,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = $1
   and m.id = $2
 `
@@ -77,6 +80,7 @@ type GetMembershipForExportParams struct {
 type GetMembershipForExportRow struct {
 	ID                uuid.UUID
 	Role              string
+	Status            string
 	DisplayName       string
 	Away              bool
 	Colors            *string
@@ -84,6 +88,12 @@ type GetMembershipForExportRow struct {
 	ActivityVisitedAt *time.Time
 	AvatarMediaType   *string
 	AvatarData        []byte
+	CustomStatusEmoji string
+	CustomStatusText  string
+	CustomStatusUntil *time.Time
+	StatusEmojiID     *uuid.UUID
+	StatusEmojiName   *string
+	StatusEmojiImage  *uuid.UUID
 }
 
 // With the member's own picture in the Space, if they have one.
@@ -93,6 +103,7 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 	err := row.Scan(
 		&i.ID,
 		&i.Role,
+		&i.Status,
 		&i.DisplayName,
 		&i.Away,
 		&i.Colors,
@@ -100,6 +111,12 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 		&i.ActivityVisitedAt,
 		&i.AvatarMediaType,
 		&i.AvatarData,
+		&i.CustomStatusEmoji,
+		&i.CustomStatusText,
+		&i.CustomStatusUntil,
+		&i.StatusEmojiID,
+		&i.StatusEmojiName,
+		&i.StatusEmojiImage,
 	)
 	return i, err
 }
@@ -198,8 +215,8 @@ func (q *Queries) ListConversationMemberIDs(ctx context.Context, arg ListConvers
 
 const listConversationsForExport = `-- name: ListConversationsForExport :many
 select c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.created_by, c.created_at,
-       c.archived_at, c.posting_restricted, c.replies_restricted, cm.joined_at, cm.last_read_seq, cm.notification_level,
-       cm.may_post
+       c.archived_at, c.posting_restricted, c.replies_restricted, c.retention_own, c.retention_days, c.retention_before_own,
+       c.retention_before_days, c.retention_from, cm.joined_at, cm.last_read_seq, cm.notification_level, cm.may_post
 from conversations c
 left join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
 where c.space_id = $2
@@ -213,22 +230,27 @@ type ListConversationsForExportParams struct {
 }
 
 type ListConversationsForExportRow struct {
-	ID                uuid.UUID
-	Kind              string
-	Name              *string
-	Topic             string
-	Description       string
-	IsDefault         bool
-	IsMain            bool
-	CreatedBy         *uuid.UUID
-	CreatedAt         time.Time
-	ArchivedAt        *time.Time
-	PostingRestricted bool
-	RepliesRestricted bool
-	JoinedAt          *time.Time
-	LastReadSeq       *int64
-	NotificationLevel *string
-	MayPost           *bool
+	ID                  uuid.UUID
+	Kind                string
+	Name                *string
+	Topic               string
+	Description         string
+	IsDefault           bool
+	IsMain              bool
+	CreatedBy           *uuid.UUID
+	CreatedAt           time.Time
+	ArchivedAt          *time.Time
+	PostingRestricted   bool
+	RepliesRestricted   bool
+	RetentionOwn        bool
+	RetentionDays       *int32
+	RetentionBeforeOwn  bool
+	RetentionBeforeDays *int32
+	RetentionFrom       *time.Time
+	JoinedAt            *time.Time
+	LastReadSeq         *int64
+	NotificationLevel   *string
+	MayPost             *bool
 }
 
 // Every conversation of the Space that is not deleted, with the membership of @member_id in it, if there is
@@ -255,6 +277,11 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 			&i.ArchivedAt,
 			&i.PostingRestricted,
 			&i.RepliesRestricted,
+			&i.RetentionOwn,
+			&i.RetentionDays,
+			&i.RetentionBeforeOwn,
+			&i.RetentionBeforeDays,
+			&i.RetentionFrom,
 			&i.JoinedAt,
 			&i.LastReadSeq,
 			&i.NotificationLevel,
