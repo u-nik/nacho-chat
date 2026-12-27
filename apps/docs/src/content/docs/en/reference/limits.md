@@ -66,6 +66,7 @@ These limits are the same for every space. Only the number of people in a call c
 | [Import from Slack](../space/import.md) | a ZIP file of up to 1 GB, one import at a time, 10 per space and day |
 | Groups per space | 200 |
 | People per group | 1,000 |
+| [Roles of a space](../space/members-and-roles.md#roles-of-your-own) | 50, name up to 40 characters, description up to 250 |
 
 ## Integrations
 

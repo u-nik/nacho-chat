@@ -23,6 +23,8 @@ Was du nicht ändern darfst, ist gesperrt, und der Grund steht daneben.
 | Archivieren, zurückholen, löschen | ja | nein |
 | Festlegen, nach wie vielen Tagen Nachrichten gelöscht werden | nur Owner | nein |
 
+Eine [Rolle des Space](../space/members-and-roles.md#eigene-rollen) mit **Channels verwalten** darf hier dasselbe wie ein Admin.
+
 Diese Rechte gelten für Channels, die eine Person sehen kann. Ein privater Channel ist auch für Owner und Admins verschlossen, die ihm nicht angehören.
 
 ## Die Einstellungen ändern
@@ -40,7 +42,7 @@ Diese Rechte gelten für Channels, die eine Person sehen kann. Ein privater Chan
 
 Wer dazukommt, sieht den ganzen Verlauf. Um jemanden herauszunehmen, wähle in der Zeile der Person **Entfernen**. Einem öffentlichen Channel kann sie wieder beitreten.
 
-`/invite @mitglied` und `/remove @mitglied` tun dasselbe aus dem Eingabefeld. Gäste können nur Owner und Admins hinzufügen, und nie zum Haupt-Channel.
+`/invite @mitglied` und `/remove @mitglied` tun dasselbe aus dem Eingabefeld. Gäste hinzufügen können Owner, Admins und alle, deren Rolle **Gäste verwalten** erlaubt, und nie zum Haupt-Channel.
 
 ## Nur bestimmte Personen schreiben lassen
 
@@ -53,7 +55,7 @@ In einem Channel für Ankündigungen schreiben wenige, und alle lesen. So geht W
 
 ![Der Teil der Channel-Einstellungen, der nur bestimmte Personen schreiben lässt, mit der Liste, wer es darf](../../../../assets/screenshots/de/channels/posting.webp)
 
-Owner und Admins, die dem Channel angehören, dürfen immer schreiben. Wen du hinzufügst oder entfernst, gilt sofort, ohne zu speichern, und bleibt vermerkt, auch wenn wieder alle schreiben dürfen. Wer den Channel verlässt, steht danach nicht mehr in der Liste.
+Wer dem Channel angehört und Owner oder Admin ist oder eine Rolle mit **Channels verwalten** hat, darf immer schreiben. Wen du hinzufügst oder entfernst, gilt sofort, ohne zu speichern, und bleibt vermerkt, auch wenn wieder alle schreiben dürfen. Wer den Channel verlässt, steht danach nicht mehr in der Liste.
 
 Alle anderen lesen, reagieren, folgen Threads und ändern oder löschen, was sie früher geschrieben haben. Statt des Eingabefelds sehen sie, wer schreiben darf:
 

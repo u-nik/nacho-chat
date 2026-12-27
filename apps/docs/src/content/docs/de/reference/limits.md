@@ -66,6 +66,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | [Import aus Slack](../space/import.md) | eine ZIP-Datei bis 1 GB, ein Import zur selben Zeit, 10 je Space und Tag |
 | Gruppen je Space | 200 |
 | Personen je Gruppe | 1.000 |
+| [Rollen eines Space](../space/members-and-roles.md#eigene-rollen) | 50, Name bis 40 Zeichen, Beschreibung bis 250 |
 
 ## Integrationen
 

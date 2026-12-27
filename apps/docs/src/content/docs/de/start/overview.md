@@ -29,7 +29,7 @@ Spaces sind voneinander getrennt. Was in einem gesagt wird, lässt sich in einem
 
 1. [Lege einen Account an](./account.md) und dann [einen Space](./spaces.md).
 2. [Lege die ersten Channels an](../channels/channels.md). Ein Channel je Projekt oder Thema funktioniert besser als einer für alles.
-3. Entscheide in den [Einstellungen](../space/settings.md), was Mitglieder dürfen, zum Beispiel andere einladen.
+3. Entscheide, [was Mitglieder dürfen](../space/members-and-roles.md#was-mitglieder-und-gäste-dürfen), zum Beispiel andere einladen.
 4. [Lade dein Team ein](../space/invitations.md), per E-Mail oder mit einem Link.
 5. Hol Leute von außen als [Gäste](../space/guests.md) dazu. Sie sehen nur die Channels, die du auswählst.
 6. Mach noch jemanden zum Owner, damit der Space nicht an einer Person hängt: [Mitglieder und Rollen](../space/members-and-roles.md).
@@ -40,5 +40,7 @@ Spaces sind voneinander getrennt. Was in einem gesagt wird, lässt sich in einem
 - **Admin** verwaltet Mitglieder, Channels, Einstellungen und Integrationen.
 - **Mitglied** macht bei allem Öffentlichen mit und in den privaten Channels, zu denen es hinzugefügt wurde.
 - **Gast** sieht nur die Channels, in die er eingeladen wurde.
+
+Dazwischen kann ein Space [eigene Rollen](../space/members-and-roles.md#eigene-rollen) haben.
 
 Die genauen Rechte stehen unter [Rechte](../reference/permissions.md).

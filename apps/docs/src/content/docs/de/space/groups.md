@@ -7,7 +7,7 @@ Eine Gruppe erwähnt mit einem Namen alle, die zu ihr gehören, zum Beispiel `@d
 
 ![Die Seite mit den Gruppen des Space, ihren Mitgliedern und dem Knopf zum Anlegen](../../../../assets/screenshots/de/space/groups.webp)
 
-Alle Mitglieder finden die Gruppen im Menü hinter dem Namen des Space unter **Gruppen**. Anlegen und ändern können sie Owner und Admins. Mit der Einstellung **Mitglieder dürfen Gruppen anlegen** können das auch Mitglieder; sie verwalten dann ihre eigenen.
+Alle Mitglieder finden die Gruppen im Menü hinter dem Namen des Space unter **Gruppen**. Anlegen und ändern können sie Owner und Admins. Wessen [Rolle](./members-and-roles.md#eigene-rollen) **Gruppen anlegen** erlaubt, legt ebenfalls welche an und verwaltet die eigenen, mit **Gruppen anderer verwalten** alle.
 
 ## Eine Gruppe anlegen
 

@@ -30,7 +30,7 @@ A bot in a channel and an [application](../integrations/ai-assistants.md) that o
 
 ## Create a channel
 
-Owners and admins can always create channels, members if the space allows it.
+Owners and admins can always create channels, everybody else if their [role](../space/members-and-roles.md#what-members-and-guests-may) allows it.
 
 ![The dialog for a new channel with name, private, topic and description](../../../../assets/screenshots/en/channels/create.webp)
 

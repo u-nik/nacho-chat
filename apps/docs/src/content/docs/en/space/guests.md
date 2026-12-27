@@ -7,7 +7,7 @@ A guest is somebody from outside who takes part in a few channels: a customer in
 
 ## Invite a guest
 
-Only owners and admins can invite guests, and only by email.
+Owners, admins and everybody whose [role](./members-and-roles.md#roles-of-your-own) allows **Manage guests** can invite guests, and only by email.
 
 ![The form for inviting a guest, with the selection of channels and the end date](../../../../assets/screenshots/en/space/guest.webp)
 
@@ -38,11 +38,11 @@ They do not see other channels, the list of channels, groups, invitations or set
 | leave a channel or the space | belong to the main channel |
 | | connect an application such as an AI assistant |
 
-`@channel` and `@here` are off for guests. In the [settings](./settings.md) you can allow them, together with the switch for members.
+`@channel` and `@here` are off for guests. You can allow them on the page of the role [**Guest**](./members-and-roles.md#what-members-and-guests-may), if members may use them as well.
 
 ## Change access later
 
-- Another channel: open the channel, choose **Members** and **Add**. Only owners and admins can add guests.
+- Another channel: open the channel, choose **Members** and **Add**. The same people who can invite guests can add them.
 - End access: choose **Deactivate** or **Remove from space** in the [list of members](./members-and-roles.md#deactivate-or-remove-somebody).
 - Let them back in: choose **Reactivate**. An end date no longer applies then.
 - Make them a member: change the role in the list of members.

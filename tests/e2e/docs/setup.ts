@@ -323,6 +323,19 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await acceptInvitation(emma, path(guestLink), space);
   members.emma = await ownMemberId(emma, space);
   await call(anna, "PATCH", `/api/v1/spaces/${spaceId}/members/${members.ben}`, { role: "admin" });
+  // Two roles of the Space, each a copy of what members may with something added.
+  const { roles } = content;
+  const ordinary = ["channels.create", "channels.mention_all", "emoji.add"];
+  const moderator = await call<{ id: string }>(anna, "POST", `/api/v1/spaces/${spaceId}/roles`, {
+    ...roles.moderator,
+    permissions: [...ordinary, "channels.manage", "messages.moderate"],
+  });
+  const office = await call<{ id: string }>(anna, "POST", `/api/v1/spaces/${spaceId}/roles`, {
+    ...roles.office,
+    permissions: [...ordinary, "members.invite", "guests.manage"],
+  });
+  await call(anna, "PATCH", `/api/v1/spaces/${spaceId}/members/${members.deniz}`, { roleId: moderator.id });
+  await call(anna, "PATCH", `/api/v1/spaces/${spaceId}/members/${members.clara}`, { roleId: office.id });
 
   const designTeam = await createGroup(anna, spaceId, content.groups.design.handle, content.groups.design.name);
   const onCall = await createGroup(anna, spaceId, content.groups.support.handle, content.groups.support.name);
@@ -535,6 +548,7 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     channels: { main, website, design, support, social, leads, news },
     direct,
     review: review as Message,
+    moderatorRole: moderator.id,
     leaveWorkflow,
     standupWorkflow,
   });

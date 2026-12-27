@@ -1,9 +1,9 @@
 ---
 title: Settings of a space
-description: All settings owners and admins can change, from storage, name and icon to what members and guests may do, connected applications, link previews and the language of the search.
+description: All settings owners and admins can change, from storage, name and icon to invitation links, connected applications, link previews and the language of the search.
 ---
 
-Owners and admins open the menu behind the name of the space and choose **Settings**. Some sections at the end of the page are visible only to owners.
+Owners, admins and everybody whose [role](./members-and-roles.md#roles-of-your-own) allows **Manage the space** open the menu behind the name of the space and choose **Settings**. Some sections at the end of the page are visible only to owners.
 
 ![The settings of a space with the number of members, the storage, name and icon](../../../../assets/screenshots/en/space/settings.webp)
 
@@ -22,24 +22,9 @@ Changes apply after **Save**. The picture applies at once.
 | **Picture as icon** | Takes precedence over the emoji. |
 | **Address** | Fixed since the space was created. |
 
-## Permissions of members and guests
+## Invitations
 
-Owners and admins may do all of this anyway. The switches decide whether members may do it too.
-
-| Switch | At first | What it allows |
-| --- | --- | --- |
-| **Members may invite** | off | Invite new members by email and with a link, and see open invitations. Guests can still be invited only by owners and admins. |
-| **Allow invitation links** | on | When off, links can neither be created nor used; only invitations by email work. |
-| **Members may create channels** | on | Create public and private channels. |
-| **Members may use @channel and @here** | on | Address a whole channel or a group with more than 50 people. |
-| **Members may create groups** | off | Create groups and manage their own. |
-| **Members may add emoji** | on | Add emoji. Whoever added one can always remove it. |
-| **Members may manage bots** | off | Manage bots, tokens, webhooks, commands, subscriptions and workflows. |
-| **Guests may use @channel and @here** | off | Works only if members may do it as well. |
-
-:::note
-**Members may manage bots** is a far-reaching right: a bot can read every channel it is added to and pass on what is written there. Leave it off unless members really need it.
-:::
+**Allow invitation links** is on at first. When it is off, links can neither be created nor used; only [invitations by email](./invitations.md#invite-by-email) work.
 
 ## Connected applications
 
@@ -55,10 +40,14 @@ The section is missing if the installation has switched off connected applicatio
 
 **Search language** is German or English and decides which forms of a word the search recognizes. After a change it takes a moment until older messages are found that way.
 
+## Roles
+
+**Open roles** leads to the page that decides [what members and guests may](./members-and-roles.md#what-members-and-guests-may), and to the roles of the space.
+
 ## For owners only
 
 - **Retention**: [after how many days messages are deleted](./retention.md).
-- **Audit log**: [who changed what](./audit-log.md).
+- **Audit log**: [who changed what](./audit-log.md). A role can allow reading it as well.
 - **Import from Slack**: [bring in the channels of a workspace](./import.md).
 - **Export**: [download the space](./export-and-deletion.md#export-a-space).
 - **Danger zone**: [delete the space](./export-and-deletion.md#delete-a-space).

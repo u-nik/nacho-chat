@@ -73,7 +73,7 @@ Eine Nachricht, die sie für dich sendet oder bearbeitet, trägt für alle neben
 
 Sonst ist es deine Nachricht: Sie benachrichtigt andere, und du kannst sie bearbeiten und löschen. Nur neue Links darin bekommen keine Vorschau.
 
-Eine Anwendung lässt dich nie als online erscheinen. Dass eine Anwendung mitliest, sieht niemand. Nur Owner finden im Audit-Protokoll, wer welche verbunden hat.
+Eine Anwendung lässt dich nie als online erscheinen. Dass eine Anwendung mitliest, sieht niemand. Wer welche verbunden hat, findet nur, wer das [Audit-Protokoll](../space/audit-log.md) lesen darf.
 
 ## Verbindungen ansehen und beenden
 

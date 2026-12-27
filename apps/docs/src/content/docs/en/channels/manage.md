@@ -23,6 +23,8 @@ What you may not change is shown as locked, with the reason next to it.
 | Archive, restore, delete | yes | no |
 | Set after how many days messages are deleted | only owners | no |
 
+A [role of the space](../space/members-and-roles.md#roles-of-your-own) with **Manage channels** may do the same here as an admin.
+
 These rights apply to channels a person can see. A private channel is closed to owners and admins who do not belong to it.
 
 ## Change the settings
@@ -40,7 +42,7 @@ Change what you need and choose **Save**. Links to the channel keep working afte
 
 The people added see the full history. To take somebody out, choose **Remove** in their row. They can join a public channel again.
 
-`/invite @member` and `/remove @member` do the same from the composer. Only owners and admins can add guests, and never to the main channel.
+`/invite @member` and `/remove @member` do the same from the composer. Guests are added by owners, admins and everybody whose role allows **Manage guests**, and never to the main channel.
 
 ## Let only certain people post
 
@@ -53,7 +55,7 @@ In a channel for announcements a few people post and everybody reads. That way n
 
 ![The part of the channel settings that lets only certain people post, with the list of those who may](../../../../assets/screenshots/en/channels/posting.webp)
 
-Owners and admins who belong to the channel may always post. Names you add or remove apply at once, without saving, and are kept while everybody may post. Whoever leaves the channel loses their name there.
+Whoever belongs to the channel and is an owner or admin, or has a role that allows **Manage channels**, may always post. Names you add or remove apply at once, without saving, and are kept while everybody may post. Whoever leaves the channel loses their name there.
 
 Everybody else reads, reacts, follows threads and changes or deletes what they wrote before. Instead of the composer they see who may post:
 

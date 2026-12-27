@@ -24,7 +24,7 @@ Klick oben in der Seitenleiste auf den Namen des Space.
 
 ![Das geöffnete Menü eines Space mit Mitgliedern, Gruppen, Emoji, Einladungen, Integrationen, Workflows, geteilten Channels, Einstellungen, dem Markieren als gelesen und Farben](../../../../assets/screenshots/de/space/menu.webp)
 
-Was darin steht, hängt von deiner Rolle ab. **Mitglieder** und **Deine Farben in diesem Space** finden alle; **Einladungen**, **Integrationen** und **Einstellungen** erscheinen nur, wenn du sie nutzen darfst. **Alles als gelesen markieren** ([wie weit es reicht](../channels/sidebar.md#alles-als-gelesen-markieren)) steht darin, solange im Space etwas ungelesen ist.
+Was darin steht, hängt von deiner Rolle ab. **Mitglieder** und **Deine Farben in diesem Space** finden alle; **Einladungen**, **Integrationen**, **Rollen** und **Einstellungen** erscheinen nur, wenn du sie nutzen darfst. **Alles als gelesen markieren** ([wie weit es reicht](../channels/sidebar.md#alles-als-gelesen-markieren)) steht darin, solange im Space etwas ungelesen ist.
 
 ## Mit dem Schnellwechsler überallhin
 

@@ -5,7 +5,7 @@ description: Wie zwei Spaces derselben Installation in einem Channel zusammenarb
 
 Zwei Teams mit je einem Space können sich einen Channel teilen. Alle bleiben in ihrem eigenen Space: Jeder Space hat seinen eigenen Channel, und was in einem geschrieben wird, erscheint im anderen. Das passt zu einer längeren Zusammenarbeit mit einer anderen Firma oder Abteilung. Für einzelne Personen von außen sind [Gäste](../space/guests.md) einfacher.
 
-Beide Spaces müssen auf derselben Nacho-Installation liegen. Teilen, annehmen und beenden können Owner und Admins; mitmachen dann alle im Channel.
+Beide Spaces müssen auf derselben Nacho-Installation liegen. Teilen, annehmen und beenden können Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Channels mit anderen Spaces teilen** erlaubt; mitmachen dann alle im Channel.
 
 ## Einen Channel teilen
 
@@ -13,7 +13,7 @@ Beide Spaces müssen auf derselben Nacho-Installation liegen. Teilen, annehmen u
 
 1. Öffne das Menü des Channels, wähle **Einstellungen** und geh zu **Mit einem anderen Space teilen**.
 2. Wähle **Einladungslink erstellen** und kopiere den Link. Er wird nur einmal angezeigt.
-3. Schick ihn an Owner oder Admins des anderen Space.
+3. Schick ihn an jemanden im anderen Space, der dort Channels teilen darf, zum Beispiel einen Owner.
 
 Der Link gilt einmal und 7 Tage lang. Der Haupt-Channel, archivierte und schon geteilte Channels und solche, in denen [nur bestimmte Personen schreiben dürfen](./manage.md#nur-bestimmte-personen-schreiben-lassen), lassen sich nicht teilen.
 
@@ -31,21 +31,21 @@ Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachr
 - Kopiert werden Nachrichten, Antworten, Änderungen, Löschungen, Dateien und Reaktionen, in beide Richtungen.
 - Nicht kopiert werden angeheftete Nachrichten, die [Links](../messages/links.md) unter der Kopfzeile, Vorschauen von Links, wer einem Thread folgt, geplante Nachrichten, der [Status](../account/status.md) einer Person, Reaktionen mit einem Emoji des Space und die Buttons von Workflows.
 - Eine [weitergeleitete Nachricht](../messages/forward.md) kommt mit dem an, was sie weiterleitet. Statt ihrer Herkunft steht dort **aus einem anderen Space**.
-- Löschen Owner oder Admins eine Nachricht des anderen Space, ist sie nur auf ihrer eigenen Seite weg.
+- Löscht jemand, der es darf, eine Nachricht des anderen Space, ist sie nur auf der eigenen Seite weg.
 - Jeder Space löscht alte Nachrichten nach [seiner eigenen Frist](../space/retention.md). Was einer so löscht, bleibt im anderen.
 - Personen des anderen Space erscheinen mit dem Namen ihres Space daneben. Du kannst sie erwähnen und ihnen zu zweit schreiben.
 - `@channel` und `@here` erreichen die Personen in beiden Spaces. Gruppen erreichen nur den eigenen.
 - Suche, Benachrichtigungen und Zähler arbeiten wie sonst in deinem eigenen Space.
 - Ein Emoji eines Space erscheint im anderen als sein Name, etwa `:nacho:`.
 - [Anrufe](../messages/calls.md) sind in geteilten Channels nicht möglich.
-- Im Space, der angenommen hat, fügen nur Owner und Admins weitere Personen hinzu.
+- Im Space, der angenommen hat, fügt nur weitere Personen hinzu, wer Channels teilen darf.
 - Solange ein Channel geteilt ist, lässt er sich nicht archivieren und wird weder Standard- noch Haupt-Channel, und alle in ihm dürfen schreiben.
 - Was du schreibst, liegt auch im anderen Space. Bots, Exporte und [verbundene Anwendungen](../integrations/ai-assistants.md) seiner Mitglieder können es dort lesen, auch wenn dein eigener Space für Anwendungen geschlossen ist.
 
 ## Alle geteilten Channels sehen
 
-Owner und Admins finden sie zusammen mit offenen Einladungen im Menü des Space unter **Geteilte Channels**. Eine offene Einladung lässt sich dort mit **Zurückziehen** aufheben.
+Wer Channels teilen darf, findet sie zusammen mit offenen Einladungen im Menü des Space unter **Geteilte Channels**. Eine offene Einladung lässt sich dort mit **Zurückziehen** aufheben.
 
 ## Das Teilen beenden
 
-Wähle **Teilen beenden** in den Einstellungen des Channels oder unter **Geteilte Channels**. Das können Owner und Admins beider Spaces. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde; danach wird nichts mehr kopiert.
+Wähle **Teilen beenden** in den Einstellungen des Channels oder unter **Geteilte Channels**. Das kann, wer in einem der beiden Spaces Channels teilen darf. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde; danach wird nichts mehr kopiert.

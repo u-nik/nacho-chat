@@ -41,7 +41,7 @@ Exactly the people who can read the conversation it was sent in. A copied addres
 
 ## Remove a file
 
-Open the menu with the three dots on the file and choose **Remove file**. The text and the other files stay. The person who sent it can do this, and so can owners and admins. If the message has neither text nor another file, delete the message instead. A single file of a [forwarded message](./forward.md) cannot be removed.
+Open the menu with the three dots on the file and choose **Remove file**. The text and the other files stay. The person who sent it can do this, and so can everybody who may [delete messages of others](../reference/permissions.md#messages). If the message has neither text nor another file, delete the message instead. A single file of a [forwarded message](./forward.md) cannot be removed.
 
 Deleting a message deletes its files too.
 

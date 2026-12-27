@@ -16,7 +16,7 @@ A space can have emoji of its own: the logo, a mascot, the running joke. Everybo
 
 Square pictures with a transparent background look best. Nacho scales them down to 128 × 128 pixels; of an animation, only the first picture stays.
 
-All members can add emoji unless the [settings](./settings.md) restrict it.
+All members can add emoji unless their [role](./members-and-roles.md#what-members-and-guests-may) does not allow it.
 
 ## Use an emoji
 
@@ -25,7 +25,7 @@ All members can add emoji unless the [settings](./settings.md) restrict it.
 
 ## Remove an emoji
 
-Click the bin next to the emoji and choose **Remove emoji**. Owners and admins can remove every emoji, members the ones they added. Messages that already use it keep showing it, and the name is free again.
+Click the bin next to the emoji and choose **Remove emoji**. You can always remove the ones you added; owners, admins and everybody whose role allows **Remove emoji of others** can remove every emoji. Messages that already use it keep showing it, and the name is free again.
 
 ## Limits
 

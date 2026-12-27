@@ -28,7 +28,7 @@ Ein Bot sieht nur die Unterhaltungen, denen er angehört. In einem Channel zeigt
 
 ## Wer sie einrichten darf
 
-Eine eigene Anwendung verbinden alle außer Gästen, sobald ein Owner den Space dafür geöffnet hat. Für alle anderen Wege: Owner und Admins. Ist in den [Einstellungen des Space](../space/settings.md) **Mitglieder dürfen Bots verwalten** eingeschaltet, dürfen es auch Mitglieder. Gäste dürfen es nie.
+Eine eigene Anwendung verbinden alle außer Gästen, sobald ein Owner den Space dafür geöffnet hat. Für alle anderen Wege: Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Integrationen verwalten** erlaubt. Gäste dürfen es nie.
 
 Für Webhooks und Workflows in einem Channel musst du dort außerdem Personen hinzufügen dürfen und, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), dazugehören.
 

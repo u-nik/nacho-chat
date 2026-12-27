@@ -32,7 +32,7 @@ The mentions you were notified about in the last 30 days are listed in your [act
 
 ## Who may use @channel and @here
 
-In direct messages, everybody. In channels, owners and admins, and members as far as the space allows it in its [settings](../space/settings.md); there is a separate setting for guests. The same right is needed for a group with more than 50 people.
+In direct messages, everybody. In channels, everybody whose [role](../space/members-and-roles.md#what-members-and-guests-may) allows it: owners and admins always, members and guests as far as the space has decided. The same right is needed for a group with more than 50 people.
 
 :::tip
 `@channel` interrupts everybody. For a question to a few people, a group or their names are the better choice.

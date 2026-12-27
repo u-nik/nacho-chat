@@ -1,15 +1,15 @@
 ---
 title: Audit log
-description: Where owners see who changed members, roles, channels, settings and integrations, and what the log does not contain.
+description: Where to see who changed members, roles, channels, settings and integrations, and what the log does not contain.
 ---
 
-The audit log records changes to the space: who did what, and when. Only owners can read it.
+The audit log records changes to the space: who did what, and when. Owners can read it, and everybody whose [role](./members-and-roles.md#roles-of-your-own) allows **Read the audit log**.
 
 ![The audit log with filters and the latest entries](../../../../assets/screenshots/en/space/audit-log.webp)
 
 ## Open the log
 
-Open the **Settings** of the space and choose **Open audit log**. The newest entries are at the top. Choose **Refresh** to load what has happened since.
+Open the **Settings** of the space and choose **Open audit log**. If you may not change the settings, you find **Audit log** in the menu behind the name of the space. The newest entries are at the top. Choose **Refresh** to load what has happened since.
 
 ## Narrow the log
 
@@ -23,6 +23,7 @@ Open the **Settings** of the space and choose **Open audit log**. The newest ent
 | --- | --- |
 | Space | settings and [retention](./retention.md) changed, exported, deleted, restored |
 | Members | joined, role changed, deactivated, removed, left |
+| Roles | created, changed with the permissions added and taken away, deleted |
 | Invitations | sent, sent again, revoked |
 | Channels | created, archived, deleted, shared; retention changed; people added and removed; who may post |
 | Messages and files | messages of others deleted, files blocked |

@@ -578,6 +578,20 @@ picture("space/members", async (stage) => {
   return undefined;
 });
 
+picture("space/roles", async (stage) => {
+  const { page } = stage;
+  await openView(page, stage, "roles", "roles");
+  await expect(page.getByTestId("role-row").last()).toBeVisible();
+  return undefined;
+});
+
+picture("space/role", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  await openView(page, stage, `roles/${stage.demo.moderatorRole}`, "role");
+  await expect(page.getByTestId("role-form")).toBeVisible();
+  return { page };
+});
+
 picture("space/invitations", async (stage) => {
   const { page } = stage;
   await openView(page, stage, "invitations", "invitations");

@@ -3,7 +3,7 @@ title: Leute einladen
 description: Wie du Personen per E-Mail oder mit einem Link einlädst, wie lange Einladungen gelten und wie du sie zurückziehst.
 ---
 
-Owner und Admins können immer einladen, Mitglieder, wenn der Space es erlaubt. Öffne das Menü hinter dem Namen des Space und wähle **Einladungen**.
+Owner und Admins können immer einladen, alle anderen, wenn ihre [Rolle](./members-and-roles.md#eigene-rollen) **Mitglieder einladen** erlaubt. Öffne das Menü hinter dem Namen des Space und wähle **Einladungen**.
 
 ![Die Seite für Einladungen mit dem Formular für eine E-Mail-Adresse, dem für einen Link und den offenen Einladungen](../../../../assets/screenshots/de/space/invitations.webp)
 
@@ -42,7 +42,7 @@ Wer den Space verlassen hat oder entfernt wurde, kommt nur mit einer Einladung z
 
 ## Links abschalten
 
-In den [Einstellungen](./settings.md) können Owner und Admins **Einladungslinks erlauben** ausschalten. Vorhandene Links funktionieren dann nicht; wird der Schalter wieder eingeschaltet, gelten sie weiter, sofern sie nicht abgelaufen sind.
+In den [Einstellungen](./settings.md#einladungen) lässt sich **Einladungslinks erlauben** ausschalten. Vorhandene Links funktionieren dann nicht; wird der Schalter wieder eingeschaltet, gelten sie weiter, sofern sie nicht abgelaufen sind.
 
 ## Grenzen
 

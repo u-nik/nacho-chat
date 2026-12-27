@@ -3,7 +3,7 @@ title: Invite people
 description: How to invite people by email or with a link, how long invitations are valid and how to withdraw them.
 ---
 
-Owners and admins can always invite, members if the space allows it. Open the menu behind the name of the space and choose **Invitations**.
+Owners and admins can always invite, everybody else if their [role](./members-and-roles.md#roles-of-your-own) allows **Invite members**. Open the menu behind the name of the space and choose **Invitations**.
 
 ![The page for invitations with the form for an email address, the form for a link and the open invitations](../../../../assets/screenshots/en/space/invitations.webp)
 
@@ -42,7 +42,7 @@ Whoever left the space or was removed comes back only with an invitation made af
 
 ## Switch links off
 
-Under [settings](./settings.md), owners and admins can switch off **Allow invitation links**. Existing links do not work then; they are valid again when the switch is turned back on, unless they have expired.
+In the [settings](./settings.md#invitations), **Allow invitation links** can be switched off. Existing links do not work then; they are valid again when the switch is turned back on, unless they have expired.
 
 ## Limits
 

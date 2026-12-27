@@ -16,6 +16,7 @@ export interface Demo {
   channels: Record<"main" | "website" | "design" | "support" | "social" | "leads" | "news", Conversation>;
   direct: Conversation;
   review: Message;
+  moderatorRole: string;
   leaveWorkflow: string;
   standupWorkflow: string;
 }

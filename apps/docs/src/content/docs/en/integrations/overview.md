@@ -28,7 +28,7 @@ A bot sees only the conversations it belongs to. In a channel, **Members** shows
 
 ## Who may set them up
 
-Everybody except guests connects an application of their own, once an owner has opened the space to them. For all the other ways: owners and admins. If **Members may manage bots** is switched on in the [settings of the space](../space/settings.md), members may as well. Guests never may.
+Everybody except guests connects an application of their own, once an owner has opened the space to them. For all the other ways: owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Manage integrations**. Guests never may.
 
 For webhooks and workflows in a channel, you also have to be allowed to add people to that channel and, where [only certain people may post](../channels/manage.md#let-only-certain-people-post), be one of them.
 

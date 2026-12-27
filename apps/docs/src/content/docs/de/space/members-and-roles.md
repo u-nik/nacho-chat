@@ -1,31 +1,64 @@
 ---
 title: Mitglieder und Rollen
-description: Was Owner, Admins, Mitglieder und Gäste dürfen, wie du eine Rolle änderst und worin sich Deaktivieren und Entfernen unterscheiden.
+description: Was Owner, Admins, Mitglieder und Gäste dürfen, wie du eigene Rollen anlegst und vergibst und worin sich Deaktivieren und Entfernen unterscheiden.
 ---
 
 Öffne das Menü hinter dem Namen des Space und wähle **Mitglieder**.
 
 ![Die Liste der Mitglieder mit Name, E-Mail-Adresse, Status und Rolle](../../../../assets/screenshots/de/space/members.webp)
 
-Die Liste zeigt alle im Space mit Rolle und Status. Mit **Nur Gäste** siehst du nur die Personen von außen. Bots tragen das Zeichen **Bot**.
+Die Liste zeigt alle im Space mit Rolle und Status. Unter **Rolle** grenzt du sie auf eine Rolle ein, zum Beispiel auf die Gäste. Bots tragen das Zeichen **Bot**.
 
-## Die vier Rollen
+## Die festen Rollen
+
+Diese vier hat jeder Space. Sie lassen sich weder umbenennen noch löschen.
 
 | Rolle | Kurz gesagt |
 | --- | --- |
 | **Owner** | Alles, auch Export, Audit-Protokoll, Owner ernennen und den Space löschen. |
-| **Admin** | Mitglieder, Einladungen, Channels, Einstellungen und Integrationen. Kann an Ownern nichts ändern. |
-| **Mitglied** | Macht mit; darf mehr, wenn die [Einstellungen](./settings.md) es erlauben. |
+| **Admin** | Mitglieder, Einladungen, Channels, Einstellungen und Integrationen. Kann an Ownern nichts ändern und liest das Audit-Protokoll nicht. |
+| **Mitglied** | Macht mit. Du legst fest, [was jedes Mitglied darf](#was-mitglieder-und-gäste-dürfen). |
 | **Gast** | Sieht nur die Channels, die für ihn ausgewählt wurden: [Gäste](./guests.md). |
 
 Die vollständige Tabelle steht unter [Rechte](../reference/permissions.md).
 
-## Eine Rolle ändern
+## Eigene Rollen
+
+Zwischen Mitglied und Admin ist Platz für Rollen des Space: jemand, der Werbung entfernt, oder jemand, der sich nur um die Einladungen kümmert. Owner legen sie an, bis zu 50 je Space.
+
+Öffne das Menü hinter dem Namen des Space und wähle **Rollen**.
+
+![Die Liste der Rollen mit den vier festen, zwei des Space und der Zahl der Personen, die sie haben](../../../../assets/screenshots/de/space/roles.webp)
+
+1. Wähle **Neue Rolle** und gib einen Namen ein. Alle im Space sehen ihn.
+2. Wähle unter **Beginnen mit den Rechten von** eine Rolle, die dem nahekommt. Die neue ist eine Kopie: Was sich an der anderen später ändert, erreicht sie nicht.
+3. Schalte ein, was die Rolle erlaubt. An jedem Schalter steht, was er eröffnet.
+4. Wähle **Rolle anlegen** und [vergib sie](#eine-rolle-vergeben) in der Liste der Mitglieder.
+
+![Die Seite einer Rolle mit Name, Beschreibung und den Schaltern für ihre Rechte](../../../../assets/screenshots/de/space/role.webp)
+
+Jede Person hat genau eine Rolle. Was die nicht erlaubt, darf sie nicht, auch wenn alle Mitglieder es dürfen. Eine Rolle kann deshalb auch weniger erlauben als **Mitglied**.
+
+Was nur Owner dürfen, steht unter jeder Rolle bei **Nur Owner**. Keine Rolle erlaubt es.
+
+### Eine Rolle ändern, kopieren oder löschen
+
+Wähle die Rolle in der Liste. Was du speicherst, gilt sofort für alle, die sie haben. Bevor jemand ein Recht verliert, sagt Nacho, wie viele Personen das betrifft.
+
+**Duplizieren** beginnt eine neue Rolle mit denselben Rechten. Nach **Rolle löschen** sind die Personen, die sie hatten, einfache Mitglieder.
+
+### Was Mitglieder und Gäste dürfen
+
+Wähle in derselben Liste **Mitglied** oder **Gast**. Die Schalter dort gelten für alle mit dieser Rolle. Ändern können sie Owner und alle, deren Rolle **Space verwalten** erlaubt, soweit die eigene Rolle dasselbe erlaubt.
+
+## Eine Rolle vergeben
 
 1. Öffne das Menü mit den drei Punkten in der Zeile der Person.
-2. Wähle unter **Rolle** die neue Rolle.
+2. Wähle unter **Rolle** die neue Rolle. Was du nicht vergeben darfst, ist gesperrt, mit dem Grund daneben.
 
-Owner können jede Rolle vergeben. Admins können alle Rollen außer Owner vergeben und keine Owner ändern. Nur ein Mitglied kann Gast werden: Mach einen Owner oder Admin zuerst zum Mitglied.
+Owner können jede Rolle vergeben. Admins können alle vergeben außer Owner und solchen, die mehr erlauben als ihre eigene, und keine Owner ändern. Dasselbe gilt für alle, deren Rolle **Mitglieder verwalten** erlaubt: Sie vergeben Rollen, die nicht mehr erlauben als ihre eigene, und ändern niemanden, dessen Rolle mehr erlaubt.
+
+Owner und Admins können nicht direkt Gast werden: Gib ihnen zuerst eine andere Rolle.
 
 - Wird ein Mitglied zum Gast, verlässt es den Haupt-Channel und alle Gruppen und behält seine anderen Channels.
 - Wird ein Gast zum Mitglied, tritt er den Standard-Channels bei.

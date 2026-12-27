@@ -62,7 +62,7 @@ To correct your last message without the mouse, press <kbd>↑</kbd> in the empt
 
 A space can also delete all messages after a number of days: [Retention](../space/retention.md).
 
-You can edit only your own messages. In an archived channel, nothing can be changed or deleted. Owners and admins can delete messages of others; that is recorded in the [audit log](../space/audit-log.md), without the text.
+You can edit only your own messages. In an archived channel, nothing can be changed or deleted. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Delete messages of others** can delete them; that is recorded in the [audit log](../space/audit-log.md), without the text.
 
 ## Refer to a message
 
@@ -74,7 +74,7 @@ You can edit only your own messages. In an archived channel, nothing can be chan
 
 ## Link previews
 
-For the first three links of a message, Nacho shows a card with the title, the description and a picture of the page. If you do not want one of yours, choose **Remove preview** on the card. Owners and admins can switch previews off for the whole space. Messages written through a [connected application](../integrations/ai-assistants.md) get none.
+For the first three links of a message, Nacho shows a card with the title, the description and a picture of the page. If you do not want one of yours, choose **Remove preview** on the card. In the [settings](../space/settings.md#messages), previews can be switched off for the whole space. Messages written through a [connected application](../integrations/ai-assistants.md) get none.
 
 ## Drafts
 

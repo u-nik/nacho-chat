@@ -16,7 +16,7 @@ Ein Space kann eigene Emoji haben: das Logo, ein Maskottchen, den Running Gag. A
 
 Am besten wirken quadratische Bilder mit durchsichtigem Hintergrund. Nacho verkleinert sie auf 128 × 128 Pixel; von einer Animation bleibt nur das erste Bild.
 
-Hinzufügen können alle Mitglieder, solange die [Einstellungen](./settings.md) es nicht einschränken.
+Hinzufügen können alle Mitglieder, solange ihre [Rolle](./members-and-roles.md#was-mitglieder-und-gäste-dürfen) es erlaubt.
 
 ## Ein Emoji verwenden
 
@@ -25,7 +25,7 @@ Hinzufügen können alle Mitglieder, solange die [Einstellungen](./settings.md) 
 
 ## Ein Emoji entfernen
 
-Klick auf den Papierkorb neben dem Emoji und wähle **Emoji entfernen**. Owner und Admins können jedes entfernen, Mitglieder die, die sie hinzugefügt haben. Nachrichten, die es schon verwenden, zeigen es weiterhin, und der Name ist wieder frei.
+Klick auf den Papierkorb neben dem Emoji und wähle **Emoji entfernen**. Die, die du hinzugefügt hast, kannst du immer entfernen; Owner, Admins und alle, deren Rolle **Emoji anderer entfernen** erlaubt, können jedes entfernen. Nachrichten, die es schon verwenden, zeigen es weiterhin, und der Name ist wieder frei.
 
 ## Grenzen
 

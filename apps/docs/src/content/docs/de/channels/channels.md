@@ -30,7 +30,7 @@ Auch `/join #name` und der [Schnellwechsler](../start/interface.md#mit-dem-schne
 
 ## Einen Channel anlegen
 
-Owner und Admins können immer Channels anlegen, Mitglieder, wenn der Space es erlaubt.
+Owner und Admins können immer Channels anlegen, alle anderen, wenn ihre [Rolle](../space/members-and-roles.md#was-mitglieder-und-gäste-dürfen) es erlaubt.
 
 ![Der Dialog für einen neuen Channel mit Name, Privat, Thema und Beschreibung](../../../../assets/screenshots/de/channels/create.webp)
 

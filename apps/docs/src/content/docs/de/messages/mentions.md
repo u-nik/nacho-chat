@@ -32,7 +32,7 @@ Erwähnungen, über die du in den letzten 30 Tagen benachrichtigt wurdest, stehe
 
 ## Wer @channel und @here verwenden darf
 
-In Direktnachrichten alle. In Channels Owner und Admins, und Mitglieder, soweit der Space es in seinen [Einstellungen](../space/settings.md) erlaubt; für Gäste gibt es eine eigene Einstellung. Dasselbe Recht braucht es für eine Gruppe mit mehr als 50 Personen.
+In Direktnachrichten alle. In Channels alle, deren [Rolle](../space/members-and-roles.md#was-mitglieder-und-gäste-dürfen) es erlaubt: Owner und Admins immer, Mitglieder und Gäste, soweit der Space es festgelegt hat. Dasselbe Recht braucht es für eine Gruppe mit mehr als 50 Personen.
 
 :::tip
 `@channel` unterbricht alle. Für eine Frage an wenige sind eine Gruppe oder ihre Namen die bessere Wahl.
