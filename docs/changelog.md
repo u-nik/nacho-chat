@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.46.0](https://github.com/u-nik/nacho-chat/compare/v0.45.0...v0.46.0) (2026-12-27)
+
+
+### Features
+
+* a status of one's own, with emoji, text and an end ([#291](https://github.com/u-nik/nacho-chat/issues/291)) ([94f0c69](https://github.com/u-nik/nacho-chat/commit/94f0c690aebe10303a4d3e788a0fc0356e837bad))
+* announcement channels, in which only certain people post ([#295](https://github.com/u-nik/nacho-chat/issues/295)) ([d7f14cc](https://github.com/u-nik/nacho-chat/commit/d7f14cc9d64aa3f8a2fc9e2505c8e7ff83f6a6e9))
+* delete messages after a period the Space sets ([#292](https://github.com/u-nik/nacho-chat/issues/292)) ([3f55c06](https://github.com/u-nik/nacho-chat/commit/3f55c068e198e2ecaa743527fd3550eb85c8cc20))
+* drafts on every device, with an overview ([#284](https://github.com/u-nik/nacho-chat/issues/284)) ([ec0db94](https://github.com/u-nik/nacho-chat/commit/ec0db94106238c48c8c2fc47c3ec297ea5d7ba87))
+* import the public channels of a Slack workspace ([#294](https://github.com/u-nik/nacho-chat/issues/294)) ([f526ffb](https://github.com/u-nik/nacho-chat/commit/f526ffba6233173a8db3e99ae4b4d823f155d41f))
+* mark a conversation, a section or a whole Space as read ([#277](https://github.com/u-nik/nacho-chat/issues/277)) ([8d2a921](https://github.com/u-nik/nacho-chat/commit/8d2a921622f6ae61920c57fe3eaeee619d2aa80a))
+* sort the search by relevance, filter it for links and replies ([#280](https://github.com/u-nik/nacho-chat/issues/280)) ([4de17a5](https://github.com/u-nik/nacho-chat/commit/4de17a5b3a5c41e75c3817a4defb1ce0aec8bc1b))
+
+
+### Bug Fixes
+
+* **web:** unfold a menu within a menu in place in a narrow window ([#293](https://github.com/u-nik/nacho-chat/issues/293)) ([29d6783](https://github.com/u-nik/nacho-chat/commit/29d6783441ec96be57187338601aa6dceb68a7f5))
+
 ## [0.45.0](https://github.com/u-nik/nacho-chat/compare/v0.44.0...v0.45.0) (2026-12-26)
 
 
