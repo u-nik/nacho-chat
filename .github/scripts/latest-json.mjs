@@ -1,13 +1,15 @@
 // Writes latest.json, the file an installed desktop app asks for a newer release (docs/specification.md 3.16, 5.12,
 // 7.6, apps/desktop/src-tauri/src/update.rs):
 //
-//   node latest-json.mjs <folder> <version> <address of the release's files> <tauri.conf.json>
+//   node latest-json.mjs packages <folder>
+//   node latest-json.mjs write <folder> <version> <address of the release's files> <tauri.conf.json>
 //
 // The folder holds what desktop-build.yml collected for a release. For every kind of installation that installs its
-// update itself there is exactly one package and, next to it, `<package>.sig`, the signature of the Tauri CLI with the
-// key of the updates. latest.json names the version and, per kind, the address of the package in the release and that
-// signature; the updater plugin reads the entry `<system>-<architecture>-<kind>`. The packages of the systems (.msi,
-// .deb, .rpm) get no entry: an app installed from one only says that a new version exists.
+// update itself there is exactly one package: `packages` prints their names, one in a line, for release.yml to sign.
+// `write` expects next to each `<package>.sig`, the signature of the Tauri CLI with the key of the updates.
+// latest.json names the version and, per kind, the address of the package in the release and that signature; the
+// updater plugin reads the entry `<system>-<architecture>-<kind>`. The packages of the systems (.msi, .deb, .rpm) get
+// no entry: an app installed from one only says that a new version exists.
 //
 // Nothing is written unless every signature is one of the key in tauri.conf.json, which installed apps trust, over the
 // package as it lies there, for this version. The Tauri CLI only warns when the private key it signed with belongs to
@@ -86,16 +88,22 @@ export function verify({ data, signature, key, name }) {
     ?.slice("version:".length);
 }
 
-// What latest.json says for the files of a folder.
-export function latest({ files, read, version, address, key }) {
-  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Refused(`${version} is no version`);
-  const platforms = {};
-  for (const kind of kinds) {
+// The package of every kind among the files of a folder: exactly one each.
+export function packages(files) {
+  return kinds.map((kind) => {
     const found = files.filter((file) => kind.name.test(file));
     if (found.length !== 1) {
       throw new Refused(`Expected one package of ${kind.what} (${kind.name}), found ${found.length}: ${found.join(", ")}`);
     }
-    const [name] = found;
+    return { kind, name: found[0] };
+  });
+}
+
+// What latest.json says for the files of a folder.
+export function latest({ files, read, version, address, key }) {
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw new Refused(`${version} is no version`);
+  const platforms = {};
+  for (const { kind, name } of packages(files)) {
     if (!files.includes(`${name}.sig`)) throw new Refused(`${name} has no signature of the updater (${name}.sig)`);
     const signature = read(`${name}.sig`).toString("utf8").trim();
     const signedFor = verify({ data: read(name), signature, key, name });
@@ -109,12 +117,18 @@ export function latest({ files, read, version, address, key }) {
   return { version, platforms };
 }
 
-async function main([folder, version, address, config]) {
-  if (!folder || !version || !address || !config) {
-    console.error("usage: node latest-json.mjs <folder> <version> <address of the release's files> <tauri.conf.json>");
+async function main([command, folder, version, address, config]) {
+  const complete = command === "packages" ? folder : command === "write" && folder && version && address && config;
+  if (!complete) {
+    console.error("usage: node latest-json.mjs packages <folder>");
+    console.error("       node latest-json.mjs write <folder> <version> <address of the release's files> <tauri.conf.json>");
     return 2;
   }
   try {
+    if (command === "packages") {
+      for (const { name } of packages(readdirSync(folder))) console.log(name);
+      return 0;
+    }
     const configured = JSON.parse(readFileSync(config, "utf8")).plugins?.updater?.pubkey;
     if (!configured) throw new Refused(`${config} names no key of the updates (plugins.updater.pubkey)`);
     if (!/^https:\/\//.test(address)) throw new Refused(`${address} is no https address`);

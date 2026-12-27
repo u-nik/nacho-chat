@@ -187,7 +187,8 @@ on; specification 7.6) before the draft is published.
   update an installed app of the release before on each system (`apps/desktop/README.md`, "Rehearsing a release"), and
   only then is the release pull request merged. If a published release turns out wrong all the same, `gh release edit
   <tag> --latest` with the last published release that carries a `latest.json` makes that one the latest again until a
-  fixed one follows: the apps offer the wrong release no more, and one that has it ready drops it with its next check.
+  fixed one follows: the apps find the wrong release no more, and one that has it ready drops it with its next check,
+  six hours later at most.
 - The desktop apps' updates have a key of their own, apart from cosign's: `release.yml` signs the update packages with
   the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and fails without them,
   and an installed app takes only what the key signed whose public half its release carried

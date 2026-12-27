@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { kinds, latest, publicKey, Refused, verify } from "./latest-json.mjs";
+import { kinds, latest, packages, publicKey, Refused, verify } from "./latest-json.mjs";
 
 // A package and its signature as the Tauri CLI 2.13.1 wrote it, with a key made for this test alone, whose private
 // half was thrown away:
@@ -31,7 +31,7 @@ const address = "https://github.com/u-nik/nacho-chat/releases/download/v1.5.0";
 
 // The files of a release as desktop-build.yml collects them: every package holds the fixture's bytes, so that the one
 // signature fits each of them.
-const packages = [
+const updating = [
   "Nacho_1.5.0_universal.app.tar.gz",
   "Nacho_1.5.0_x64-setup.exe",
   "Nacho_1.5.0_amd64.AppImage",
@@ -48,7 +48,7 @@ const others = [
 
 function release(change = {}) {
   const files = new Map();
-  for (const name of packages) {
+  for (const name of updating) {
     files.set(name, fixture.data);
     files.set(`${name}.sig`, Buffer.from(`${fixture.signature}\n`));
   }
@@ -124,6 +124,16 @@ test("latest.json names the version and every kind that installs itself, with it
   assert.deepEqual(Object.keys(manifest.platforms).sort(), kinds.flatMap((kind) => kind.targets).sort());
 });
 
+test("the packages to sign are those that install their update themselves, one of each kind", () => {
+  // As the build leaves them: without a signature of the key of the updates.
+  const built = release().files.filter((name) => !name.endsWith(".sig"));
+  assert.deepEqual(
+    packages(built).map(({ name }) => name),
+    updating,
+  );
+  assert.throws(() => packages(built.filter((name) => !name.endsWith(".app.tar.gz"))), refusal(/macOS app/, /found 0/));
+});
+
 test("a release that lacks a package, has two of a kind or lacks a signature gets no latest.json", () => {
   assert.throws(() => latest(release({ "Nacho_1.5.0_x64-setup.exe": null })), refusal(/NSIS/, /found 0/));
   assert.throws(
@@ -141,7 +151,7 @@ test("a package signed for another version, by another key or changed afterwards
 });
 
 // The script as the release calls it.
-function call(change, { key = fixture.key, version = fixture.version, to = address } = {}) {
+function call(change, { key = fixture.key, version = fixture.version, to = address, command = "write" } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "latest-json-"));
   try {
     const { files, read } = release(change);
@@ -149,7 +159,8 @@ function call(change, { key = fixture.key, version = fixture.version, to = addre
     const config = join(folder, "tauri.conf.json");
     writeFileSync(config, JSON.stringify({ plugins: { updater: { pubkey: key } } }));
     const script = fileURLToPath(new URL("./latest-json.mjs", import.meta.url));
-    const result = spawnSync(process.execPath, [script, folder, version, to, config], { encoding: "utf8" });
+    const options = command === "write" ? [version, to, config] : [];
+    const result = spawnSync(process.execPath, [script, command, folder, ...options], { encoding: "utf8" });
     const written = join(folder, "latest.json");
     return { ...result, manifest: existsSync(written) ? JSON.parse(readFileSync(written, "utf8")) : undefined };
   } finally {
@@ -162,6 +173,25 @@ test("the script writes latest.json next to the packages", () => {
   assert.equal(status, 0, stdout);
   assert.match(stdout, /latest\.json: 1\.5\.0 for darwin-aarch64-app, /);
   assert.deepEqual(manifest, latest(release()));
+});
+
+test("the script names the packages to sign, one in a line", () => {
+  const { status, stdout } = call({}, { command: "packages" });
+  assert.equal(status, 0);
+  assert.deepEqual(stdout.trim().split("\n"), updating);
+  const missing = call({ "Nacho_1.5.0_x64-setup.exe": null }, { command: "packages" });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /^::error::Expected one package of the NSIS installer/m);
+  assert.equal(missing.stdout, "");
+});
+
+test("the script says how it is called when it is called otherwise", () => {
+  const script = fileURLToPath(new URL("./latest-json.mjs", import.meta.url));
+  for (const options of [[], ["write", "dist"], ["dist", "1.5.0", address, "tauri.conf.json"]]) {
+    const { status, stderr } = spawnSync(process.execPath, [script, ...options], { encoding: "utf8" });
+    assert.equal(status, 2);
+    assert.match(stderr, /^usage: /);
+  }
 });
 
 test("the script fails with an annotation and writes nothing when the release would not update anybody", () => {

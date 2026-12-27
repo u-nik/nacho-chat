@@ -9,8 +9,8 @@
 //! - The macOS app, the NSIS installer and the AppImage install themselves. A package of the system (`.msi`, `.deb`,
 //!   `.rpm`) needs administrator rights and often belongs to somebody else: there the app only says that a new version
 //!   exists and opens the release page.
-//! - The state follows what the releases say now: a release that was taken back is offered no more, and an
-//!   installation that failed is told once, at the latest by the start that follows it.
+//! - The state follows what each check finds: a release that was taken back is offered no more from the next check
+//!   on, and an installation that failed is told once, at the latest by the start that follows it.
 //!
 //! The lock on `Updates` is never held while the app calls into a window, the menu or the shell, as for `Shell`.
 
@@ -234,12 +234,17 @@ pub fn setup(app: &AppHandle) {
     let Some(address) = address(ADDRESS) else {
         return;
     };
-    let address = match std::env::var(REHEARSAL).ok().and_then(|tag| of_release(&address, tag.trim())) {
-        Some(release) => {
+    let address = match std::env::var(REHEARSAL).map(|tag| of_release(&address, tag.trim())) {
+        Ok(Some(release)) => {
             eprintln!("nacho: looking for updates at {release} ({REHEARSAL})");
             release
         }
-        None => address,
+        // Said, or a rehearsal that finds the app up to date looks like one that worked.
+        Ok(None) => {
+            eprintln!("nacho: {REHEARSAL} names no tag of a version (v1.5.0-rc.1): looking for updates at {address}");
+            address
+        }
+        Err(_) => address,
     };
     // The run before started to install a version, and the app that starts is still the old one: the installer did
     // not start, failed or was cancelled. The person hears of it with the window (`ask`), and the app does not try
@@ -371,9 +376,9 @@ async fn look(app: &AppHandle, by_hand: bool) {
 }
 
 /// A check that answered and found no package to download, only a higher `version` or nothing: the state follows what
-/// the releases say now, and a package that was ready goes. A release that was taken back, by making the one before it
-/// the latest again (README, "Release"), is installed by no app that has not restarted yet. True if a version is left
-/// to tell about.
+/// the releases say now, and a package that was ready goes. So a release that was taken back, by making the one before
+/// it the latest again (README, "Release"), leaves an app with its next check; until then an app that has it ready
+/// still installs it. True if a version is left to tell about.
 fn after_no_package(updates: &mut Updates, version: Option<String>) -> bool {
     updates.package = None;
     updates.state = version.map_or(State::Current, State::Available);
@@ -565,6 +570,11 @@ fn restart(app: &AppHandle) {
     let Some((package, apart)) =
         updates(app).and_then(|mut updates| Some((updates.package.take()?, Arc::clone(&updates.apart))))
     else {
+        // The package went while the question waited for its answer (`after_no_package`), or a restart is under way
+        // already. The person chose something and gets an answer: a check says what the releases name now, and it
+        // says nothing where the version is the one being installed.
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { look(&app, true).await });
         return;
     };
     let version = package.update.version.clone();
