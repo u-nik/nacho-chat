@@ -1859,30 +1859,33 @@ func (q *Queries) NthNewestImportSince(ctx context.Context, arg NthNewestImportS
 
 const publishConversation = `-- name: PublishConversation :one
 update conversations
-set name        = $1::text,
-    archived_at = case when $2::boolean then now() end,
-    deleted_at  = null,
-    importing   = false,
-    imported_at = now(),
-    updated_at  = now()
-where space_id = $3
-  and id = $4
+set name          = $1::text,
+    archived_at   = case when $2::boolean then now() end,
+    deleted_at    = null,
+    importing     = false,
+    imported_at   = now(),
+    retention_own = $3::boolean,
+    updated_at    = now()
+where space_id = $4
+  and id = $5
   and importing
 returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before, importing, imported_at
 `
 
 type PublishConversationParams struct {
-	Name     string
-	Archived bool
-	SpaceID  uuid.UUID
-	ID       uuid.UUID
+	Name        string
+	Archived    bool
+	KeepForever bool
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
 }
 
-// The channel appears, under the name that is free now.
+// The channel appears, under the name that is free now; with keep_forever, it has that as a period of its own (3.35).
 func (q *Queries) PublishConversation(ctx context.Context, arg PublishConversationParams) (Conversation, error) {
 	row := q.db.QueryRow(ctx, publishConversation,
 		arg.Name,
 		arg.Archived,
+		arg.KeepForever,
 		arg.SpaceID,
 		arg.ID,
 	)

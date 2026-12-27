@@ -33,6 +33,8 @@ Importierte Channels sind neu und öffentlich, und du bist ihr einziges Mitglied
 
 Ein Channel, der in Slack archiviert ist, ist es auch hier. Beitreten kann ihm erst jemand, wenn du ihn wiederherstellst.
 
+Löscht dein Space die Nachrichten seiner Channels nach einer [Frist](./retention.md), sind importierte Channels davon ausgenommen, sonst wäre ihr Verlauf zum größten Teil nach einer Stunde weg. Jeder von ihnen bewahrt seine Nachrichten unbegrenzt auf, bis ein Owner ihm [eine eigene Frist](./retention.md#ein-channel-mit-eigener-frist) gibt oder ihn dem Space folgen lässt.
+
 ## Wem die Nachrichten gehören
 
 - Wer die E-Mail-Adresse eines aktiven Mitglieds hat, ist dieses Mitglied: Die Nachrichten sind seine.

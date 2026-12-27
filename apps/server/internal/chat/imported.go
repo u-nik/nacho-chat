@@ -14,6 +14,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/retention"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -399,6 +400,10 @@ type PublishedChannel struct {
 // PublishImported lets the channels of an import appear, all at once, each under its name or the next one that is free
 // (FreeChannelNames), and with owner as their only member if there is one. The caller holds the lock of the space. The
 // space hears of it once, as of a list of channels that changed. It returns the names, in the order of channels.
+//
+// Their messages carry the times of long ago. If the space deletes what is older than a period, now or from a day on,
+// that would take most of what was just imported within the hour, without the seven days every shorter period waits. So
+// the channels get one of their own, "keep forever", until an owner sets another (docs/specification.md 3.34, 3.35).
 func PublishImported(ctx context.Context, scope *tenant.Scope, channels []PublishedChannel, owner *uuid.UUID) ([]string, error) {
 	spaceID := scope.Space.ID
 	ids, wanted := make([]uuid.UUID, len(channels)), make([]string, len(channels))
@@ -412,9 +417,10 @@ func PublishImported(ctx context.Context, scope *tenant.Scope, channels []Publis
 	if err != nil {
 		return nil, err
 	}
+	keep := retention.ChannelsOf(scope.Space).Days != nil
 	for i, channel := range channels {
 		conversation, err := scope.Queries.PublishConversation(ctx, dbgen.PublishConversationParams{
-			SpaceID: spaceID, ID: channel.ID, Name: names[i], Archived: channel.Archived,
+			SpaceID: spaceID, ID: channel.ID, Name: names[i], Archived: channel.Archived, KeepForever: keep,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("publish channel: %w", err)

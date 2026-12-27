@@ -214,6 +214,13 @@ test("an Owner takes an import back before it starts, and nothing of it is left"
   );
   await expect(page.getByTestId("import-preview")).toBeVisible({ timeout: JOBS_MS });
 
+  // Another owner has the Space delete old messages meanwhile: the preview says that the import is left out of it.
+  await expect(page.getByTestId("import-kept")).toHaveCount(0);
+  const { etag } = await call<{ etag: string }>(page, "GET", `/api/v1/spaces/${spaceId}`);
+  const period = { channels: 90, directMessages: null };
+  await call(page, "PUT", `/api/v1/spaces/${spaceId}/retention`, period, etag);
+  await expect(page.getByTestId("import-kept")).toContainText("Aufbewahrung");
+
   // Two channels cannot have the same name: only the one it is about shows, until all of them are asked for again.
   await channelRow(page, "zwei").getByTestId("import-channel-name").fill("eins");
   await page.getByTestId("import-begin").click();

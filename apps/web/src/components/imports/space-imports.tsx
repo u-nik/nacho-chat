@@ -36,7 +36,7 @@ export function SpaceImports({ space }: { space: Space }) {
     <div className="flex flex-col gap-12">
       {list.isError && <ErrorNote error={list.error} testId="imports-error" />}
       {latest !== undefined && isImportOpen(latest.status) ? (
-        <CurrentImport spaceId={space.id} current={latest} />
+        <CurrentImport space={space} current={latest} />
       ) : (
         <>
           {latest !== undefined && <ImportReport space={space} ended={latest} />}
@@ -60,7 +60,8 @@ export function SpaceImports({ space }: { space: Space }) {
   );
 }
 
-function CurrentImport({ spaceId, current }: { spaceId: string; current: SpaceImport }) {
+function CurrentImport({ space, current }: { space: Space; current: SpaceImport }) {
+  const spaceId = space.id;
   // Another owner began it first, and the server refused the one of this tab. Once it has ended, nothing is in the way.
   const refused = useImportUploadStore(({ uploads }) => hasErrorCode(uploads[spaceId]?.error, "import_running"));
   useEffect(() => {
@@ -72,7 +73,7 @@ function CurrentImport({ spaceId, current }: { spaceId: string; current: SpaceIm
     case "uploading":
       return <ImportUploading spaceId={spaceId} current={current} />;
     case "ready":
-      return <ImportPreview key={current.id} spaceId={spaceId} current={current} />;
+      return <ImportPreview key={current.id} space={space} current={current} />;
     case "checking":
     case "importing":
     case "cancelling":

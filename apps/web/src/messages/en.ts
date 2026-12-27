@@ -4107,6 +4107,10 @@ export const en: Messages = {
     preview: {
       title: "What the export holds",
       text: "Nothing is imported yet. Choose the channels, and change their names if you like.",
+      kept: {
+        title: "Imported channels keep their messages",
+        text: "This space has a period after which it deletes messages in channels. It does not apply to the channels you import: each of them keeps its messages forever, until an owner sets another period in the settings of the channel, under “Retention”.",
+      },
       channels: {
         title: "Channels",
         text: "Every chosen channel is created new and public, at first with you as its only member. If its name is taken here, it gets the ending “-slack”.",

@@ -1327,7 +1327,8 @@ export interface paths {
          *
          *     The channels are new, public and appear together at the end, with the owner who started the import as their only
          *     member. Nobody is notified, nothing counts as unread, and no workflow, event subscription or link preview
-         *     begins.
+         *     begins. Where the Space has a period for its channels then, in effect or ahead (`Space.retention`), each of them
+         *     gets one of its own that keeps its messages forever (`Conversation.retention`).
          */
         put: operations["putSpaceImportSelection"];
         post?: never;

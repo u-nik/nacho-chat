@@ -443,14 +443,15 @@ where space_id = @space_id
   and id = @id;
 
 -- name: PublishConversation :one
--- The channel appears, under the name that is free now.
+-- The channel appears, under the name that is free now; with keep_forever, it has that as a period of its own (3.35).
 update conversations
-set name        = @name::text,
-    archived_at = case when @archived::boolean then now() end,
-    deleted_at  = null,
-    importing   = false,
-    imported_at = now(),
-    updated_at  = now()
+set name          = @name::text,
+    archived_at   = case when @archived::boolean then now() end,
+    deleted_at    = null,
+    importing     = false,
+    imported_at   = now(),
+    retention_own = @keep_forever::boolean,
+    updated_at    = now()
 where space_id = @space_id
   and id = @id
   and importing

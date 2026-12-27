@@ -1096,6 +1096,127 @@ func TestTheChoiceOfTheOwner(t *testing.T) {
 	}
 }
 
+// The messages of an import are years old. A space that deletes what is older than a period would take them within the
+// hour, so its channels keep them until an owner says otherwise (docs/specification.md 3.34, 3.35).
+func TestASpaceThatDeletesOldMessagesKeepsWhatAnImportBrings(t *testing.T) {
+	t.Parallel()
+	w := newWorkspace(t)
+	worker, short := imports.NewStepWorker(w.Imports, nil), imports.NewStepWorker(w.Imports, nil).WithBatches(1, 0)
+	old, young := time.Now().AddDate(-2, 0, 0), time.Now().Add(-time.Hour)
+	entry := func(at time.Time, text, more string) string {
+		return fmt.Sprintf(`{"type": "message", "user": "U0CARLA", "ts": "%d.000100", "text": %q%s}`, at.Unix(), text, more)
+	}
+	files := map[string]string{
+		"users.json":    slacktest.Files(t)["users.json"],
+		"channels.json": `[{"id": "C0TEAM", "name": "team", "created": 1614800000}]`,
+		"team/" + old.UTC().Format(time.DateOnly) + ".json": "[" +
+			entry(old, "The <https://harvest.example/barn|barn> is full", "") + "," + entry(old.Add(time.Minute), "Who counts the apples?", "") + "]",
+		"team/" + young.UTC().Format(time.DateOnly) + ".json": "[" +
+			entry(young, "I do", fmt.Sprintf(`, "thread_ts": "%d.000100"`, old.Add(time.Minute).Unix())) + "," + entry(young.Add(time.Minute), "All counted", "") + "]",
+	}
+	everything := []string{"The [barn](https://harvest.example/barn) is full", "Who counts the apples?", "> I do", "All counted"}
+	left := []string{"-", "> I do", "All counted"}
+
+	known := w.channels(t)
+	// bring imports the channel once more and returns it. between runs after each turn of the writing.
+	bring := func(worker *imports.StepWorker, between func(int)) openapi.Conversation {
+		t.Helper()
+		id := w.ready(t, worker, slacktest.Pack(t, files))
+		w.choose(t, id)
+		w.steps(t, worker, between)
+		for name, channel := range w.channels(t) {
+			if _, before := known[name]; !before {
+				known[name] = channel
+				return channel
+			}
+		}
+		t.Fatalf("the import is %s and brought no channel", w.get(t, id).Status)
+		return openapi.Conversation{}
+	}
+	period := func(set string) {
+		t.Helper()
+		w.SQL(t, "update spaces set "+set+" where id = $1", w.space.Id)
+	}
+	expire := func() {
+		t.Helper()
+		job := &river.Job[chat.SpaceRetentionArgs]{JobRow: &rivertype.JobRow{Attempt: 1}, Args: chat.SpaceRetentionArgs{SpaceID: w.space.Id}}
+		if err := chat.NewSpaceRetentionWorker(w.Chat).Work(t.Context(), job); err != nil {
+			t.Fatalf("retention: %v", err)
+		}
+	}
+	bodies := func(channel openapi.Conversation) []string {
+		t.Helper()
+		var lines []string
+		for _, line := range w.history(t, channel.Id) {
+			_, body, _ := strings.Cut(line, "Carla*: ")
+			if strings.HasSuffix(line, "[deleted]") {
+				body = "-"
+			}
+			if strings.HasPrefix(line, "> ") {
+				body = "> " + body
+			}
+			lines = append(lines, body)
+		}
+		return lines
+	}
+
+	// A period for direct messages alone is none for channels.
+	period("direct_retention_days = 30, direct_retention_from = now() - interval '1 day'")
+	follows := bring(worker, nil)
+	period("channel_retention_days = 30, channel_retention_from = now() + interval '3 days'")
+	ahead := bring(worker, nil)
+	period("channel_retention_days = null, channel_retention_from = null")
+	turns := 0
+	meanwhile := bring(short, func(int) {
+		if turns++; turns == 2 {
+			period("channel_retention_days = 30, channel_retention_from = now() - interval '1 day'")
+		}
+	})
+	if turns < 3 {
+		t.Fatalf("the import took %d turns, and the period came after it", turns)
+	}
+	inEffect := bring(worker, nil)
+
+	// Found by their link before anything goes, without waiting for the job that looks through the index.
+	links, err := w.Chat.SearchMessages(t.Context(), w.anna.Principal(), w.space.Id, "barn", chat.SearchFilter{ConversationID: &follows.Id, HasLink: true}, nil, nil, nil)
+	if err != nil || len(links.Items) != 1 {
+		t.Errorf("messages with a link = %+v, %v", links.Items, err)
+	}
+	if none, err := w.Chat.SearchMessages(t.Context(), w.anna.Principal(), w.space.Id, "apples", chat.SearchFilter{ConversationID: &follows.Id, HasLink: true}, nil, nil, nil); err != nil || len(none.Items) != 0 {
+		t.Errorf("messages without a link are found as some with one: %+v, %v", none.Items, err)
+	}
+	if n := w.Count(t, "select count(*) from message_search where has_link is null"); n != 0 {
+		t.Errorf("of %d imported messages nobody knows whether they have a link", n)
+	}
+
+	expire()
+	if follows.Retention != nil {
+		t.Errorf("without a period of the space, the channel has %+v", follows.Retention)
+	}
+	same(t, "the channel that follows the space", bodies(follows), left)
+	for name, channel := range map[string]openapi.Conversation{"ahead": ahead, "set while the import wrote": meanwhile, "in effect": inEffect} {
+		if own := channel.Retention; own == nil || !own.Own || own.Days != nil || own.Next != nil {
+			t.Errorf("period %s: the channel has %+v, want to keep everything", name, own)
+		}
+		same(t, "period "+name, bodies(channel), everything)
+	}
+	var delay float64
+	if err := w.Owner(t).QueryRow(t.Context(), "select nacho_retention_delay()").Scan(&delay); err != nil || delay != 0 {
+		t.Errorf("retention is %f seconds behind, %v", delay, err)
+	}
+
+	// An owner lets one of them follow the space: like every shorter period, that waits for seven days.
+	state, err := w.Spaces.PutChannelRetention(t.Context(), w.anna.Actor, w.space.Id, inEffect.Id, &inEffect.Etag, openapi.ConversationRetentionUpdate{})
+	if err != nil || state.Retention == nil || state.Retention.Days != nil || state.Retention.Next == nil || state.Retention.Next.Own {
+		t.Fatalf("back to the period of the space: %+v, %v", state.Retention, err)
+	}
+	expire()
+	same(t, "a channel that will follow the space", bodies(inEffect), everything)
+	w.SQL(t, "update conversations set retention_from = now() - interval '1 second' where id = $1", inEffect.Id)
+	expire()
+	same(t, "a channel that follows the space again", bodies(inEffect), left)
+}
+
 func TestASpaceImportsOneWorkspaceAtATime(t *testing.T) {
 	t.Parallel()
 	w := newWorkspace(t)

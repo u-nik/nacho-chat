@@ -4302,6 +4302,10 @@ export const de = {
     preview: {
       title: "Das steht im Export",
       text: "Noch ist nichts importiert. Wähle die Channels aus und ändere Namen, wenn du möchtest.",
+      kept: {
+        title: "Importierte Channels behalten ihre Nachrichten",
+        text: "Dieser Space hat eine Frist, nach der er Nachrichten in Channels löscht. Für die Channels, die du importierst, gilt sie nicht: Jeder bewahrt seine Nachrichten unbegrenzt auf, bis ein Owner in den Einstellungen des Channels unter „Aufbewahrung“ eine andere Frist setzt.",
+      },
       channels: {
         title: "Channels",
         text: "Jeder ausgewählte Channel entsteht neu und öffentlich, zuerst nur mit dir als Mitglied. Gibt es seinen Namen hier schon, bekommt er die Endung „-slack“.",
