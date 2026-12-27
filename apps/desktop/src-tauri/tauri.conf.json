@@ -28,6 +28,10 @@
       "desktop": {
         "schemes": ["nacho"]
       }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYyQTc5QTI0RDcyMDI0QjkKUldTNUpDRFhKSnFuOG5YZWxQdE5aR0JJbS9KcWVuWCtxSzcvQlVURlZHQ01GZ0ltdUFFV1JZSWsK",
+      "requireSignedVersion": true
     }
   }
 }

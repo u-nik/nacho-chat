@@ -51,3 +51,15 @@ Good to know:
 - “Start at login” in the menu of the app lets it start with your computer, with its window hidden.
 - Links that begin with `nacho://` open in the app.
 - [Calls](../messages/calls.md) and [recording clips](../messages/clips.md) are not available in the desktop app. Use the browser for them. Clips play in the app.
+
+### Updates
+
+The desktop app looks for a new version by itself, shortly after it starts and a few times a day. “Check for Updates…” in the menu of the app and in the menu of its icon in the menu bar or notification area looks right away.
+
+- On macOS, on Windows after an installation with the setup program, and as an AppImage on Linux, the app downloads the new version in the background and then asks “Restart Nacho now to update?”. “Restart Now” installs it, and you stay signed in. With “Later” you keep working: the entry in the menu then reads “Restart to Update to …”, and the app asks again after its next start.
+- While the window of the app is closed or behind other windows, a notification tells you that the new version is ready. The app asks once you come back to the window, and it never restarts by itself.
+- Installed from an `.msi`, a `.deb` or an `.rpm` package, the app does not update itself. It tells you that a new version is available and opens the page with the packages. On a computer that your organization manages, the administrators install the new version.
+
+The app asks GitHub for new versions, not your installation, and sends nothing about you along.
+
+If the menu has no “Check for Updates…”, your app is from before it could update itself. Install the current package over it once.
