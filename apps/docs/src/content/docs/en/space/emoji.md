@@ -20,9 +20,9 @@ All members can add emoji unless the [settings](./settings.md) restrict it.
 
 ## Add an emoji that moves
 
-Choose an animated GIF: it moves in messages, in reactions and on the page **Emoji**. In the emoji picker and in the list after `:`, only the emoji you point at moves.
+Choose an animated GIF: it moves in messages, in reactions and on the page **Emoji**. In the emoji picker and in the list after `:`, only the emoji you point at or reach with the keyboard moves.
 
-Nacho does not scale an animated GIF down. If it is too large or too long, the form says so, and **Use first frame** adds it as a still emoji. Animated WebP and PNG files always become still emoji.
+Nacho does not scale an animated GIF down. If it is too large or too long, the form says so: choose **Use first frame** and then **Add** to add it as a still emoji. Animated WebP and PNG files always become still emoji.
 
 You do not want emoji to move? Switch it off [in your profile](../account/profile.md#emoji-that-move).
 

@@ -457,6 +457,8 @@ picture("account/appearance", async ({ as }) => {
   await page.goto("/account");
   const section = page.getByTestId("profile-appearance");
   await expect(section).toBeVisible();
+  // Until the account has named the setting, the switch is dimmed.
+  await expect(page.getByTestId("animated-emoji")).not.toHaveAttribute("aria-disabled");
   // Into the middle: at the edge of the page, the picture would show the edge as well.
   await section.evaluate((node) => node.scrollIntoView({ block: "center" }));
   return { page, parts: [section] };

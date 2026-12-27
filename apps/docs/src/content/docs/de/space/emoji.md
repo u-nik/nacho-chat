@@ -20,9 +20,9 @@ Hinzufügen können alle Mitglieder, solange die [Einstellungen](./settings.md) 
 
 ## Ein Emoji hinzufügen, das sich bewegt
 
-Wähle ein animiertes GIF: Es bewegt sich in Nachrichten, in Reaktionen und auf der Seite **Emoji**. In der Emoji-Auswahl und in der Liste nach `:` bewegt sich nur das Emoji, auf das du zeigst.
+Wähle ein animiertes GIF: Es bewegt sich in Nachrichten, in Reaktionen und auf der Seite **Emoji**. In der Emoji-Auswahl und in der Liste nach `:` bewegt sich nur das Emoji, auf das du zeigst oder das du mit der Tastatur erreichst.
 
-Ein animiertes GIF verkleinert Nacho nicht. Ist es zu groß oder zu lang, sagt es das Formular, und **Erstes Bild verwenden** fügt es als stehendes Emoji hinzu. Animierte Dateien in WebP und PNG werden immer zu stehenden Emoji.
+Ein animiertes GIF verkleinert Nacho nicht. Ist es zu groß oder zu lang, sagt es das Formular: Wähle **Erstes Bild verwenden** und dann **Hinzufügen**, um es als stehendes Emoji hinzuzufügen. Animierte Dateien in WebP und PNG werden immer zu stehenden Emoji.
 
 Du möchtest nicht, dass sich Emoji bewegen? Schalte es [in deinem Profil](../account/profile.md#emoji-die-sich-bewegen) aus.
 
