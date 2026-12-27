@@ -10,7 +10,7 @@ export function SavedMark({ mark }: { mark: SavedMessageMark }) {
   const when = mark.remindAt === null ? null : formatDue(locale, mark.remindAt, new Date());
   let text = texts.saved;
   if (when !== null) {
-    text = mark.due ? texts.due(when) : texts.reminder(when);
+    text = mark.due ? texts.due({ when }) : texts.reminder({ when });
   }
   return (
     <p

@@ -41,6 +41,7 @@ import { Route as AppSSlugImportsRouteImport } from './routes/_app/s/$slug/impor
 import { Route as AppSSlugIntegrationsRouteImport } from './routes/_app/s/$slug/integrations'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
+import { Route as AppSSlugNotificationsRouteImport } from './routes/_app/s/$slug/notifications'
 import { Route as AppSSlugSavedRouteImport } from './routes/_app/s/$slug/saved'
 import { Route as AppSSlugScheduledRouteImport } from './routes/_app/s/$slug/scheduled'
 import { Route as AppSSlugSearchRouteImport } from './routes/_app/s/$slug/search'
@@ -213,6 +214,11 @@ const AppSSlugMembersRoute = AppSSlugMembersRouteImport.update({
   path: '/members',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugNotificationsRoute = AppSSlugNotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugSavedRoute = AppSSlugSavedRouteImport.update({
   id: '/saved',
   path: '/saved',
@@ -304,6 +310,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/notifications': typeof AppSSlugNotificationsRoute
   '/s/$slug/saved': typeof AppSSlugSavedRoute
   '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
@@ -347,6 +354,7 @@ export interface FileRoutesByTo {
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/notifications': typeof AppSSlugNotificationsRoute
   '/s/$slug/saved': typeof AppSSlugSavedRoute
   '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
@@ -392,6 +400,7 @@ export interface FileRoutesById {
   '/_app/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
+  '/_app/s/$slug/notifications': typeof AppSSlugNotificationsRoute
   '/_app/s/$slug/saved': typeof AppSSlugSavedRoute
   '/_app/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/_app/s/$slug/search': typeof AppSSlugSearchRoute
@@ -438,6 +447,7 @@ export interface FileRouteTypes {
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
+    | '/s/$slug/notifications'
     | '/s/$slug/saved'
     | '/s/$slug/scheduled'
     | '/s/$slug/search'
@@ -481,6 +491,7 @@ export interface FileRouteTypes {
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
+    | '/s/$slug/notifications'
     | '/s/$slug/saved'
     | '/s/$slug/scheduled'
     | '/s/$slug/search'
@@ -525,6 +536,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/integrations'
     | '/_app/s/$slug/invitations'
     | '/_app/s/$slug/members'
+    | '/_app/s/$slug/notifications'
     | '/_app/s/$slug/saved'
     | '/_app/s/$slug/scheduled'
     | '/_app/s/$slug/search'
@@ -783,6 +795,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugMembersRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/notifications': {
+      id: '/_app/s/$slug/notifications'
+      path: '/notifications'
+      fullPath: '/s/$slug/notifications'
+      preLoaderRoute: typeof AppSSlugNotificationsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/saved': {
       id: '/_app/s/$slug/saved'
       path: '/saved'
@@ -892,6 +911,7 @@ interface AppSSlugRouteRouteChildren {
   AppSSlugIntegrationsRoute: typeof AppSSlugIntegrationsRoute
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
+  AppSSlugNotificationsRoute: typeof AppSSlugNotificationsRoute
   AppSSlugSavedRoute: typeof AppSSlugSavedRoute
   AppSSlugScheduledRoute: typeof AppSSlugScheduledRoute
   AppSSlugSearchRoute: typeof AppSSlugSearchRoute
@@ -916,6 +936,7 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugIntegrationsRoute: AppSSlugIntegrationsRoute,
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
   AppSSlugMembersRoute: AppSSlugMembersRoute,
+  AppSSlugNotificationsRoute: AppSSlugNotificationsRoute,
   AppSSlugSavedRoute: AppSSlugSavedRoute,
   AppSSlugScheduledRoute: AppSSlugScheduledRoute,
   AppSSlugSearchRoute: AppSSlugSearchRoute,

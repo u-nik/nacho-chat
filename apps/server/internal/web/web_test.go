@@ -116,6 +116,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 			// Uploads go to the object store, and images of messages come from there.
 			"connect-src 'self' wss://app.nacho.example https://files.nacho.example",
 			"img-src 'self' data: blob: https://files.nacho.example",
+			"media-src 'self' blob: https://files.nacho.example",
 			// The confirmation of the desktop app's sign-in leads from a form into the app.
 			"form-action 'self' nacho:",
 		} {
@@ -372,7 +373,7 @@ func TestThePagesOfLinksLoadNothingFromElsewhere(t *testing.T) {
 		if header.Get("Referrer-Policy") != "no-referrer" {
 			t.Errorf("%s: Referrer-Policy %q", target, header.Get("Referrer-Policy"))
 		}
-		if policy := header.Get("Content-Security-Policy"); strings.Contains(policy, "files.nacho.example") || !strings.Contains(policy, "img-src 'self' data: blob:;") {
+		if policy := header.Get("Content-Security-Policy"); strings.Contains(policy, "files.nacho.example") || !strings.Contains(policy, "img-src 'self' data: blob:;") || !strings.Contains(policy, "media-src 'self' blob:;") {
 			t.Errorf("%s: policy %q", target, policy)
 		}
 	}
@@ -382,15 +383,15 @@ func TestThePagesOfLinksLoadNothingFromElsewhere(t *testing.T) {
 	}
 }
 
-// Where the installation has calls, the page reaches the media server and may use camera, microphone and screen; it
-// alone, nothing it embeds. Without calls, nobody may.
+// The page, and nothing it embeds, may use camera and microphone, with which it records clips. Where the installation has
+// calls, it reaches the media server and may use the screen too; without calls, nobody may.
 func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
 	site, err := newSite(t, document)
 	if err != nil {
 		t.Fatal(err)
 	}
 	response := serve(site, http.MethodGet, "/")
-	if got := response.Header().Get("Permissions-Policy"); got != "camera=(), microphone=(), display-capture=()" {
+	if got := response.Header().Get("Permissions-Policy"); got != "camera=(self), microphone=(self), display-capture=()" {
 		t.Errorf("without calls: Permissions-Policy %q", got)
 	}
 	if policy := response.Header().Get("Content-Security-Policy"); strings.Contains(policy, "calls.") {

@@ -6,7 +6,7 @@ import { GuestMark } from "@/components/members/guest-mark";
 import { ImportedMark } from "@/components/members/imported-mark";
 import { buttonVariants } from "@/components/ui/button";
 import { keptDirects } from "@/lib/directs";
-import { fileExtension, formatFileSize } from "@/lib/files";
+import { downloadUrl, fileExtension, formatFileSize } from "@/lib/files";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { cn } from "@/lib/utils";
@@ -21,8 +21,8 @@ interface FileRowProps {
   staysOpen: boolean;
 }
 
-// A file in the list of its conversation: a thumbnail or an icon, name, kind, size, who sent it and when. It opens or
-// downloads as on its message; the button beside it leads there.
+// A file in the list of its conversation: a thumbnail or an icon, name, kind, size, who sent it and when. A picture, audio
+// or video opens in a new tab, everything else is downloaded; the button beside it leads to its message.
 export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProps) {
   const messages = useMessages();
   const locale = useLocale();
@@ -30,7 +30,11 @@ export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProp
   const { file, author } = entry;
   const extension = fileExtension(file.name);
   const size = formatFileSize(locale, file.size);
-  const action = file.thumbnail === null ? messages.files.download(file.name) : messages.files.open(file.name);
+  // The server hands these out to be shown or played in place (specification 5.10). One of the previous release leaves
+  // `media` out.
+  const opens = file.thumbnail !== null || file.media != null;
+  const action = opens ? messages.files.open(file.name) : messages.files.download(file.name);
+  const address = file.url === null || opens ? file.url : downloadUrl(file.url);
   const showMessage = messages.conversationFiles.showMessage(file.name);
   return (
     <li
@@ -42,7 +46,7 @@ export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProp
     >
       {/* A new tab: if the API answers with an error instead of the file, the application stays where it is. */}
       <a
-        href={file.url ?? undefined}
+        href={address ?? undefined}
         target="_blank"
         rel="noopener noreferrer"
         title={action}

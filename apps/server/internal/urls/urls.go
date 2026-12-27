@@ -141,6 +141,11 @@ func (p *Public) Space(slug string) string {
 	return p.Absolute(spacePrefix + url.PathEscape(slug))
 }
 
+// SpaceSettings is the address of the settings of a space.
+func (p *Public) SpaceSettings(slug string) string {
+	return p.Space(slug) + "/settings"
+}
+
 // Integrations is the address of the administration of a space's bots, where its event subscriptions are.
 func (p *Public) Integrations(slug string) string {
 	return p.Space(slug) + "/integrations"
@@ -226,6 +231,16 @@ func CustomEmojiImage(spaceID, emojiID, picture string) string {
 	return "/api/v1/spaces/" + url.PathEscape(spaceID) + "/emoji/" + url.PathEscape(emojiID) + "/image?v=" + url.QueryEscape(picture)
 }
 
+// CustomEmojiAnimation is where a browser asks for the emoji as it moves; nil for one that is not animated. The
+// animation comes and goes with the picture, whose version it shares.
+func CustomEmojiAnimation(spaceID, emojiID, picture string, animated bool) *string {
+	if !animated {
+		return nil
+	}
+	address := "/api/v1/spaces/" + url.PathEscape(spaceID) + "/emoji/" + url.PathEscape(emojiID) + "/animation?v=" + url.QueryEscape(picture)
+	return &address
+}
+
 // InvitationIcon and AccountInvitationIcon are where somebody who is invited asks for the icon of the space:
 // no member yet, they do not get it from SpaceIcon. The one names the invitation by the token of its link,
 // the other, for an invitation to the address of the account, by its id.
@@ -235,6 +250,11 @@ func InvitationIcon(token, picture string) string {
 
 func AccountInvitationIcon(invitationID, picture string) string {
 	return "/api/v1/account/invitations/" + url.PathEscape(invitationID) + "/icon?v=" + url.QueryEscape(picture)
+}
+
+// JoinableSpaceIcon is where somebody asks for the icon of a space that the domain of their address opens to them.
+func JoinableSpaceIcon(spaceID, picture string) string {
+	return "/api/v1/account/joinable-spaces/" + url.PathEscape(spaceID) + "/icon?v=" + url.QueryEscape(picture)
 }
 
 // PolicyReportsPath is where browsers report what the content security policy of a document blocked

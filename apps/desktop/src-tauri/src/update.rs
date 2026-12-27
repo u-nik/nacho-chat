@@ -9,14 +9,18 @@
 //! - The macOS app, the NSIS installer and the AppImage install themselves. A package of the system (`.msi`, `.deb`,
 //!   `.rpm`) needs administrator rights and often belongs to somebody else: there the app only says that a new version
 //!   exists and opens the release page.
+//! - Who receives pre-release versions (the switch in the menu) has the app ask a second address as well, that of the
+//!   pre-release on offer, and gets whichever version is higher. Everything after that is as for any update.
 //! - The state follows what each check finds: a release that was taken back is offered no more from the next check
 //!   on, and an installation that failed is told once, at the latest by the start that follows it.
 //!
 //! The lock on `Updates` is never held while the app calls into a window, the menu or the shell, as for `Shell`.
 
+use std::fmt::Display;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::Poll;
 use std::time::Duration;
 
 use tauri::utils::config::BundleType;
@@ -38,6 +42,10 @@ const ADDRESS: Option<&str> = option_env!("NACHO_DESKTOP_UPDATES");
 /// an installed app of the release before on every system before the release reaches anybody. The key stays the one
 /// in tauri.conf.json, and only a higher version counts, as ever.
 const REHEARSAL: &str = "NACHO_DESKTOP_UPDATES_FROM";
+/// The tag of the one release that says which pre-release is on offer: its `latest.json` is a copy of that
+/// pre-release's (.github/scripts/desktop-prerelease.mjs, which repeats the tag). Installed apps keep asking there, as
+/// at `ADDRESS`: under another tag, those that receive pre-releases would find none any more, and nobody would notice.
+const PRERELEASES: &str = "desktop-prerelease";
 /// The app looks a minute after its start, then every six hours: it runs for weeks in the tray.
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -62,11 +70,19 @@ enum State {
 
 struct Updates {
     address: Url,
+    /// Where the pre-release on offer stands (`prereleases`). None where the app does not ask for one, whatever the
+    /// switch says: a package of the system, a build that asks elsewhere, a rehearsal.
+    prereleases: Option<Url>,
+    /// The switch is on: a check asks for the pre-release on offer as well.
+    receives: bool,
     state: State,
     /// A check or a download is running.
     busy: bool,
-    /// The person asked for the check that runs, at its start or while it ran, and waits for its answer.
-    by_hand: bool,
+    /// The person waits for the answer of the check that runs, for which they asked at its start or while it ran, or
+    /// of the one that is about to follow the switch (`switched`).
+    by_hand: Option<Asked>,
+    /// Counts the changes of the switch. A check that started before the last one decides nothing (`switched`).
+    round: u64,
     /// The downloaded package, with what installs it. It stays in memory: an app that quits downloads it again.
     package: Option<Package>,
     /// The version the person was asked to restart for; "Later" asks no more for it while the app runs.
@@ -84,6 +100,24 @@ struct Updates {
 struct Package {
     update: Update,
     bytes: Vec<u8>,
+}
+
+/// Why the person waits for the answer of a check. Where both hold, the entry counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Asked {
+    /// They turned the switch on. Whoever turns it off again wants no answer any more.
+    Switch,
+    /// They chose "Check for updates …", or "Restart now" for a package that is gone.
+    Entry,
+}
+
+/// What a check goes by: how things stood when it started.
+struct Check {
+    round: u64,
+    address: Url,
+    prereleases: Option<Url>,
+    state: State,
+    failed: Option<String>,
 }
 
 /// The entry of the menu and the tray; its text follows the state.
@@ -133,9 +167,24 @@ enum Found {
     Version(String),
 }
 
+impl Found {
+    fn version(&self) -> Option<&str> {
+        match self {
+            Self::Nothing => None,
+            Self::Package(update) => Some(&update.version),
+            Self::Version(version) => Some(version),
+        }
+    }
+}
+
 /// Whether this build looks for updates; the menu and the tray then carry the entry.
 pub fn enabled() -> bool {
     address(ADDRESS).is_some()
+}
+
+/// Whether this app can receive pre-release versions; the menu then carries the switch.
+pub fn can_receive_prereleases() -> bool {
+    address(ADDRESS).is_some_and(|address| prereleases(&address, bundle_type()).is_some())
 }
 
 /// The address of `latest.json` a build names. Only `https`, which the updater insists on in a release's build; a debug
@@ -153,15 +202,25 @@ fn installs_itself(bundle: Option<BundleType>) -> bool {
     matches!(bundle, Some(BundleType::App | BundleType::Dmg | BundleType::Nsis | BundleType::AppImage))
 }
 
-/// The `latest.json` of the release with this tag, for an address of the latest release's on GitHub
-/// (`…/releases/latest/download/<file>` becomes `…/releases/download/<tag>/<file>`); None for any other address and for
-/// what is no tag of a version.
+/// The `latest.json` of the release with this version's tag (`under`); None for what is no tag of a version.
 fn of_release(address: &Url, tag: &str) -> Option<Url> {
     let version = tag.strip_prefix('v')?;
     let plain = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
     if !version.split('.').all(plain) {
         return None;
     }
+    under(address, tag)
+}
+
+/// The `latest.json` of the pre-release on offer, for an app that installs its update itself: a pre-release carries no
+/// `.msi`, and the packages of the systems often belong to somebody else.
+fn prereleases(address: &Url, bundle: Option<BundleType>) -> Option<Url> {
+    if installs_itself(bundle) { under(address, PRERELEASES) } else { None }
+}
+
+/// The file of the release with this tag, for an address of the latest release's on GitHub
+/// (`…/releases/latest/download/<file>` becomes `…/releases/download/<tag>/<file>`); None for any other address.
+fn under(address: &Url, tag: &str) -> Option<Url> {
     let segments: Vec<&str> = address.path_segments()?.collect();
     let [before @ .., "releases", "latest", "download", file] = segments.as_slice() else {
         return None;
@@ -185,16 +244,26 @@ pub fn restarted<V: FromStr + PartialOrd>(own: &V, into: Option<&str>) -> Option
     }
 }
 
-/// The page of the release that `latest.json` belongs to. GitHub serves the file under
+/// Whether this is the version of a pre-release (`1.5.0-rc.1`).
+fn is_prerelease(version: &str) -> bool {
+    version.split('+').next().is_some_and(|version| version.contains('-'))
+}
+
+/// The page of the release that `latest.json` belongs to, or that of `version`. GitHub serves the file under
 /// `…/releases/latest/download/<file>` or `…/releases/download/<tag>/<file>` and shows the release under
 /// `…/releases/latest` or `…/releases/tag/<tag>`; anywhere else it is the folder of the file.
-fn release_page(address: &Url) -> Url {
+fn release_page(address: &Url, version: Option<&str>) -> Url {
     let segments: Vec<&str> = address.path_segments().map(Iterator::collect).unwrap_or_default();
-    let path = match segments.as_slice() {
-        [before @ .., "releases", "latest", "download", _] => [before, &["releases", "latest"]].concat(),
-        [before @ .., "releases", "download", tag, _] => [before, &["releases", "tag", tag]].concat(),
-        [before @ .., _] => before.to_vec(),
-        [] => Vec::new(),
+    let tag = version.map(|version| format!("v{version}"));
+    let path = match (segments.as_slice(), &tag) {
+        (
+            [before @ .., "releases", "latest", "download", _] | [before @ .., "releases", "download", _, _],
+            Some(tag),
+        ) => [before, &["releases", "tag", tag]].concat(),
+        ([before @ .., "releases", "latest", "download", _], None) => [before, &["releases", "latest"]].concat(),
+        ([before @ .., "releases", "download", tag, _], None) => [before, &["releases", "tag", tag]].concat(),
+        ([before @ .., _], _) => before.to_vec(),
+        ([], _) => Vec::new(),
     };
     let mut page = address.clone();
     page.set_query(None);
@@ -236,9 +305,12 @@ pub fn setup(app: &AppHandle) {
     let Some(address) = address(ADDRESS) else {
         return;
     };
+    let mut prereleases = prereleases(&address, bundle_type());
     let address = match std::env::var(REHEARSAL).map(|tag| of_release(&address, tag.trim())) {
         Ok(Some(release)) => {
             eprintln!("nacho: looking for updates at {release} ({REHEARSAL})");
+            // That file alone, whatever the switch says.
+            prereleases = None;
             release
         }
         // Said, or a rehearsal that finds the app up to date looks like one that worked.
@@ -258,11 +330,15 @@ pub fn setup(app: &AppHandle) {
     if let Some(version) = &not_installed {
         shell::note_told_of_update(app, version);
     }
+    let receives = shell::receives_prereleases(app);
     app.manage(Mutex::new(Updates {
         address,
+        prereleases,
+        receives,
         state: not_installed.clone().map_or(State::Current, State::Available),
         busy: false,
-        by_hand: false,
+        by_hand: None,
+        round: 0,
         package: None,
         asked: None,
         asking: false,
@@ -271,11 +347,12 @@ pub fn setup(app: &AppHandle) {
         apart: Arc::default(),
     }));
     refresh(app);
+    menu::show_prereleases(app, receives);
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(FIRST_CHECK);
         loop {
-            tauri::async_runtime::block_on(look(&app, false));
+            tauri::async_runtime::block_on(look(&app, None));
             std::thread::sleep(INTERVAL);
         }
     });
@@ -289,14 +366,94 @@ pub fn chosen(app: &AppHandle) {
     let app = app.clone();
     match state {
         State::Current => {
-            tauri::async_runtime::spawn(async move { look(&app, true).await });
+            tauri::async_runtime::spawn(async move { look(&app, Some(Asked::Entry)).await });
         }
         // Not on the main thread: installing waits for it (macOS, where the app is not the person's to replace).
         State::Ready(_) => {
             std::thread::spawn(move || restart(&app));
         }
-        State::Available(_) => open_release_page(&app),
+        State::Available(version) => open_release_page(&app, &version),
         State::Downloading(_) => {}
+    }
+}
+
+/// The entry "Receive pre-release versions" was chosen. Turning it on asks first, because there is no way back to an
+/// older version; turning it off happens at once and says nothing. Not on the main thread, which the menu waits for.
+pub fn switch_chosen(app: &AppHandle) {
+    let Some((receives, may_ask)) = updates(app).map(|mut updates| {
+        // One question at a time: another one on the screen is answered first.
+        let may_ask = !updates.receives && !updates.asking;
+        updates.asking |= may_ask;
+        (updates.receives, may_ask)
+    }) else {
+        return;
+    };
+    if receives {
+        switch(app, false);
+        return;
+    }
+    // The click has marked the entry, and nothing is turned on yet.
+    menu::show_prereleases(app, false);
+    if !may_ask {
+        return;
+    }
+    let t = texts();
+    let answered = app.clone();
+    choose(
+        app,
+        t.turn_on_prereleases.to_owned(),
+        t.turn_on_prereleases_text.to_owned(),
+        t.turn_on,
+        t.cancel,
+        move |turn_on| {
+            asked(&answered);
+            if turn_on {
+                switch(&answered, true);
+            }
+        },
+    );
+}
+
+/// Turns the switch on or off and looks again: what a check found with the other choice counts no more (`switched`).
+fn switch(app: &AppHandle, on: bool) {
+    shell::note_receives_prereleases(app, on);
+    if let Some(mut updates) = updates(app) {
+        switched(&mut updates, on);
+    }
+    menu::show_prereleases(app, on);
+    refresh(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { look(&app, None).await });
+}
+
+/// The switch changed. A check that still runs decides nothing any more (`end`), and its download stops (`unless`).
+/// Turned off, a pre-release that is ready goes, as a release does that was taken back, and so does the offer of the
+/// page of one that was not installed.
+fn switched(updates: &mut Updates, on: bool) {
+    updates.receives = on;
+    // Whoever turns it on waits for the check that follows. Noted here and not handed to that check, which starts
+    // later: turned off before, the switch takes the wait back. Whoever chose "Check for updates …" still gets an
+    // answer.
+    updates.by_hand = if on {
+        updates.by_hand.max(Some(Asked::Switch))
+    } else {
+        updates.by_hand.filter(|waiting| *waiting == Asked::Entry)
+    };
+    // The switch changes nothing about where this app asks (a rehearsal): the check that runs still holds.
+    if updates.prereleases.is_none() {
+        return;
+    }
+    updates.round += 1;
+    updates.busy = false;
+    match &updates.state {
+        State::Downloading(_) => updates.state = State::Current,
+        State::Ready(version) | State::Available(version) if !on && is_prerelease(version) => {
+            after_no_package(updates, None);
+        }
+        _ => {}
+    }
+    if !on {
+        updates.unsaid.take_if(|version| is_prerelease(version));
     }
 }
 
@@ -306,27 +463,23 @@ pub fn in_front(app: &AppHandle) {
 }
 
 /// Looks for a newer version and downloads its package. A check the app makes by itself says nothing when it finds
-/// nothing or fails, and tries again with the next one; "Check for updates …" answers either way, and so does a
-/// check that runs already when the person asks (`finish`).
-async fn look(app: &AppHandle, by_hand: bool) {
-    let Some((address, before, failed)) = updates(app).and_then(|mut updates| {
-        begin(&mut updates, by_hand).then(|| (updates.address.clone(), updates.state.clone(), updates.failed.clone()))
-    }) else {
+/// nothing or fails, and tries again with the next one; "Check for updates …" answers either way, and so do turning on
+/// pre-release versions and a check that runs already when the person asks (`finish`).
+async fn look(app: &AppHandle, asked: Option<Asked>) {
+    let Some(Check { round, address, prereleases, state: before, failed }) =
+        updates(app).and_then(|mut updates| begin(&mut updates, asked))
+    else {
         return;
     };
     refresh(app);
     let rehearsal = std::env::var_os(REHEARSAL).is_some();
-    let found = find(app, address.clone()).await;
+    let found = find_highest(app, address.clone(), prereleases).await;
     let t = texts();
     let update = match found {
         Ok(Found::Package(update)) if failed.as_deref() != Some(update.version.as_str()) => *update,
         Ok(found) => {
-            let version = match found {
-                Found::Package(update) => Some(update.version),
-                Found::Version(version) => Some(version),
-                Found::Nothing => None,
-            };
-            let (known, by_hand) = finish(app, |updates| after_no_package(updates, version));
+            let version = found.version().map(str::to_owned);
+            let (known, by_hand) = finish(app, round, |updates| after_no_package(updates, version));
             if known {
                 announce(app, by_hand);
             } else if by_hand {
@@ -337,7 +490,7 @@ async fn look(app: &AppHandle, by_hand: bool) {
         }
         Err(error) => {
             eprintln!("nacho: no check for updates: {error}");
-            let (_, by_hand) = finish(app, |_| ());
+            let (_, by_hand) = finish(app, round, |_| ());
             if by_hand {
                 tell(app, t.check_failed.to_owned(), answer(t.check_failed_text.to_owned(), rehearsal, &address));
             }
@@ -346,30 +499,38 @@ async fn look(app: &AppHandle, by_hand: bool) {
     };
     let version = update.version.clone();
     // The package of this version is here already: found again by a later check, or by the one that follows a
-    // second "Restart now" while the first installs (`restart`). There is nothing new to say.
+    // second "Restart now" while the first installs (`restart`), which has taken the package. There is nothing new to
+    // say then, except to who turned the switch on and waits: the question about the version that is ready.
     if before == State::Ready(version.clone()) {
-        finish(app, |_| ());
+        let (here, by_hand) = finish(app, round, |updates| updates.package.is_some());
+        if here && by_hand {
+            announce(app, by_hand);
+        }
         return;
     }
-    if let Some(mut updates) = updates(app) {
-        // The releases name another version than the one that was ready: its package goes, as in `after_no_package`.
-        updates.package = None;
-        updates.state = State::Downloading(version.clone());
+    if !updates(app).is_some_and(|mut updates| downloads(&mut updates, round, &version)) {
+        return;
     }
     refresh(app);
-    match fetch(update).await {
-        Ok(package) => {
-            let (_, by_hand) = finish(app, |updates| {
+    let over = || updates(app).is_none_or(|updates| updates.round != round);
+    match unless(over, fetch(update)).await {
+        // The switch changed meanwhile, and the check that followed has taken over.
+        None => {}
+        Some(Ok(package)) => {
+            let (ready, by_hand) = finish(app, round, |updates| {
                 updates.package = Some(package);
                 updates.state = State::Ready(version);
+                true
             });
-            announce(app, by_hand);
+            if ready {
+                announce(app, by_hand);
+            }
         }
         // A wrong signature ends here as well: the package is dropped. Nothing is ready then, and the next check
         // tries again.
-        Err(error) => {
+        Some(Err(error)) => {
             eprintln!("nacho: update {version} not downloaded: {error}");
-            let (_, by_hand) = finish(app, |updates| updates.state = State::Current);
+            let (_, by_hand) = finish(app, round, |updates| updates.state = State::Current);
             if by_hand {
                 tell(app, t.download_failed.to_owned(), t.download_failed_text.to_owned());
             }
@@ -394,41 +555,104 @@ fn after_no_package(updates: &mut Updates, version: Option<String>) -> bool {
     updates.state != State::Current
 }
 
-/// A check wants to start: false while one runs already, which then answers the person if they asked for this one.
-fn begin(updates: &mut Updates, by_hand: bool) -> bool {
+/// A check wants to start: None while one runs already, which then answers the person if they asked for this one.
+fn begin(updates: &mut Updates, asked: Option<Asked>) -> Option<Check> {
+    updates.by_hand = updates.by_hand.max(asked);
     if updates.busy {
-        updates.by_hand |= by_hand;
-        return false;
+        return None;
     }
     updates.busy = true;
-    updates.by_hand = by_hand;
+    Some(Check {
+        round: updates.round,
+        address: updates.address.clone(),
+        prereleases: updates.prereleases.clone().filter(|_| updates.receives),
+        state: updates.state.clone(),
+        failed: updates.failed.clone(),
+    })
+}
+
+/// A check has found a version and downloads it; false if the switch changed since it started. The releases name
+/// another version than the one that was ready: its package goes, as in `after_no_package`.
+fn downloads(updates: &mut Updates, round: u64, version: &str) -> bool {
+    if updates.round != round {
+        return false;
+    }
+    updates.package = None;
+    updates.state = State::Downloading(version.to_owned());
     true
 }
 
-/// A check ends. True if the person waits for its answer: they asked for this check or, while it ran, for another
-/// one.
-fn end(updates: &mut Updates) -> bool {
+/// The check of this round ends. True if the person waits for its answer: they asked for this check or, while it ran,
+/// for another one. None if the switch changed since it started: it decides nothing, and the check that followed the
+/// switch may be running (`switched`).
+fn end(updates: &mut Updates, round: u64) -> Option<bool> {
+    if updates.round != round {
+        return None;
+    }
     updates.busy = false;
-    std::mem::take(&mut updates.by_hand)
+    Some(updates.by_hand.take().is_some())
 }
 
 /// Ends a check: `change` notes what it came to, and the menu follows. With it, whether the person waits for the
-/// answer (`end`), in the same hold of the lock, or a question in between would be lost.
-fn finish<T>(app: &AppHandle, change: impl FnOnce(&mut Updates) -> T) -> (T, bool)
+/// answer (`end`), in the same hold of the lock, or a question in between would be lost. A check that decides nothing
+/// any more changes nothing, and nobody waits for it.
+fn finish<T>(app: &AppHandle, round: u64, change: impl FnOnce(&mut Updates) -> T) -> (T, bool)
 where
     T: Default,
 {
     let result = updates(app)
-        .map(|mut updates| {
-            let by_hand = end(&mut updates);
-            (change(&mut updates), by_hand)
+        .and_then(|mut updates| {
+            let by_hand = end(&mut updates, round)?;
+            Some((change(&mut updates), by_hand))
         })
         .unwrap_or_default();
     refresh(app);
     result
 }
 
-/// Asks `latest.json` for a higher version. The plugin reads the entry of this kind of installation
+/// Asks for a higher version: the latest release and, with the switch on, the pre-release on offer.
+async fn find_highest(app: &AppHandle, address: Url, prereleases: Option<Url>) -> tauri_plugin_updater::Result<Found> {
+    let regular = find(app, address).await;
+    let prerelease = match prereleases {
+        // Without an answer about the release the check has failed, and the person need not wait for a second one.
+        Some(address) if regular.is_ok() => Some(match find(app, address).await {
+            // Only a package is something to receive: a version alone would hide a release that this app can install.
+            Ok(Found::Version(version)) => {
+                eprintln!("nacho: pre-release {version} has no package for this app");
+                Ok(Found::Nothing)
+            }
+            found => found,
+        }),
+        _ => None,
+    };
+    counts(&app.package_info().version, regular, prerelease, Found::version)
+}
+
+/// Which of the two answers of a check counts: the one with the higher version, and the regular one if both name the
+/// same. The regular one alone decides whether the check failed; the one about a pre-release may be missing (no
+/// release under the tag yet, no file, an error) and then names nothing. `own` is the version of the app.
+fn counts<V: FromStr + PartialOrd, F, E: Display>(
+    own: &V,
+    regular: Result<F, E>,
+    prerelease: Option<Result<F, E>>,
+    version: impl Fn(&F) -> Option<&str>,
+) -> Result<F, E> {
+    let regular = regular?;
+    let prerelease = match prerelease {
+        None => return Ok(regular),
+        Some(Ok(prerelease)) => prerelease,
+        Some(Err(error)) => {
+            eprintln!("nacho: no answer about a pre-release: {error}");
+            return Ok(regular);
+        }
+    };
+    let parsed = |found: &F| version(found).and_then(|version| version.parse::<V>().ok());
+    let known = parsed(&regular);
+    let higher = parsed(&prerelease).is_some_and(|version| version > *known.as_ref().unwrap_or(own));
+    Ok(if higher { prerelease } else { regular })
+}
+
+/// Asks one `latest.json` for a higher version. The plugin reads the entry of this kind of installation
 /// (`darwin-aarch64-app`, `windows-x86_64-nsis`, `linux-x86_64-appimage`), which `latest.json` has only for packages
 /// that install themselves; for any other it reports an error without the version, so the comparison notes it.
 async fn find(app: &AppHandle, address: Url) -> tauri_plugin_updater::Result<Found> {
@@ -480,6 +704,13 @@ async fn fetch(mut update: Update) -> tauri_plugin_updater::Result<Package> {
     Ok(Package { update, bytes })
 }
 
+/// The result of `work`, unless `over` says before one of its steps that nobody needs it any more: a download, which
+/// takes a step with every piece that arrives, then stops and lets go of what it has.
+async fn unless<T>(over: impl Fn() -> bool, work: impl Future<Output = T>) -> Option<T> {
+    let mut work = std::pin::pin!(work);
+    std::future::poll_fn(|context| if over() { Poll::Ready(None) } else { work.as_mut().poll(context).map(Some) }).await
+}
+
 /// Says what a check found: with a question if the person asked or sits in front of the window, otherwise, for a
 /// package that is ready, with a notification; its click brings the window, and with it the question.
 fn announce(app: &AppHandle, by_hand: bool) {
@@ -522,7 +753,11 @@ fn ask(app: &AppHandle, because: Because) -> bool {
         // An installation that failed comes first: the person waits for a new version that is not there.
         let question = match (updates.unsaid.take(), because) {
             (Some(version), _) => Question::NotInstalled(version),
-            (None, Because::ByHand) => due(&updates.state, None, None, true)?,
+            (None, Because::ByHand) => match due(&updates.state, None, None, true)? {
+                // Found again by who turned the switch on: this app installs its updates itself, only not this one.
+                Question::Page(version) if updates.failed.as_ref() == Some(&version) => Question::NotInstalled(version),
+                question => question,
+            },
             (None, _) => due(&updates.state, updates.asked.as_deref(), told.as_deref(), true)?,
         };
         updates.asking = true;
@@ -560,7 +795,7 @@ fn ask(app: &AppHandle, because: Because) -> bool {
                 move |open| {
                     asked(&answered);
                     if open {
-                        open_release_page(&answered);
+                        open_release_page(&answered, &version);
                     }
                 },
             );
@@ -574,7 +809,7 @@ fn ask(app: &AppHandle, because: Because) -> bool {
             move |open| {
                 asked(&answered);
                 if open {
-                    open_release_page(&answered);
+                    open_release_page(&answered, &version);
                 }
             },
         ),
@@ -602,7 +837,7 @@ fn restart(app: &AppHandle) {
         // already. The person chose something and gets an answer: a check says what the releases name now, the
         // one that runs already if there is one, and it says nothing where the version is the one being installed.
         let app = app.clone();
-        tauri::async_runtime::spawn(async move { look(&app, true).await });
+        tauri::async_runtime::spawn(async move { look(&app, Some(Asked::Entry)).await });
         return;
     };
     let version = package.update.version.clone();
@@ -631,8 +866,14 @@ fn restart(app: &AppHandle) {
     ask(app, Because::ByHand);
 }
 
-fn open_release_page(app: &AppHandle) {
-    if let Some(page) = updates(app).map(|updates| release_page(&updates.address)) {
+/// Opens the page of the release with this version. After an installation that failed it is the page of that very
+/// version, which may be a pre-release's; otherwise it is the page of the release the app asks for.
+fn open_release_page(app: &AppHandle, version: &str) {
+    let page = updates(app).map(|updates| {
+        let failed = updates.failed.as_deref() == Some(version);
+        release_page(&updates.address, failed.then_some(version))
+    });
+    if let Some(page) = page {
         shell::open_in_browser(app, &page);
     }
 }
@@ -769,20 +1010,35 @@ mod tests {
 
     #[test]
     fn the_release_page_of_latest_json() {
+        let latest = url("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json");
+        let tagged = url("https://github.com/u-nik/nacho-chat/releases/download/v1.5.0-rc.1/latest.json?x=1#y");
+        assert_eq!(release_page(&latest, None), url("https://github.com/u-nik/nacho-chat/releases/latest"));
+        assert_eq!(release_page(&tagged, None), url("https://github.com/u-nik/nacho-chat/releases/tag/v1.5.0-rc.1"));
         assert_eq!(
-            release_page(&url("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json")),
-            url("https://github.com/u-nik/nacho-chat/releases/latest")
-        );
-        assert_eq!(
-            release_page(&url("https://github.com/u-nik/nacho-chat/releases/download/v1.5.0-rc.1/latest.json?x=1#y")),
-            url("https://github.com/u-nik/nacho-chat/releases/tag/v1.5.0-rc.1")
-        );
-        assert_eq!(
-            release_page(&url("https://updates.example.com/nacho/latest.json")),
+            release_page(&url("https://updates.example.com/nacho/latest.json"), None),
             url("https://updates.example.com/nacho")
         );
-        assert_eq!(release_page(&url("https://updates.example.com/latest.json")), url("https://updates.example.com/"));
-        assert_eq!(release_page(&url("https://updates.example.com")), url("https://updates.example.com/"));
+        assert_eq!(
+            release_page(&url("https://updates.example.com/latest.json"), None),
+            url("https://updates.example.com/")
+        );
+        assert_eq!(release_page(&url("https://updates.example.com"), None), url("https://updates.example.com/"));
+    }
+
+    #[test]
+    fn the_release_page_of_a_version() {
+        let latest = url("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json");
+        for version in ["1.5.0", "1.5.0-rc.1"] {
+            let page = url(&format!("https://github.com/u-nik/nacho-chat/releases/tag/v{version}"));
+            assert_eq!(release_page(&latest, Some(version)), page);
+            // Not the page of the release that only names the pre-release on offer: it has no packages.
+            assert_eq!(release_page(&under(&latest, PRERELEASES).unwrap(), Some(version)), page);
+        }
+        // Elsewhere nothing is known about pages of versions.
+        assert_eq!(
+            release_page(&url("https://updates.example.com/nacho/latest.json"), Some("1.5.0")),
+            url("https://updates.example.com/nacho")
+        );
     }
 
     #[test]
@@ -872,12 +1128,93 @@ mod tests {
         );
     }
 
+    /// Installed apps that receive pre-releases ask there (docs/specification.md 5.12), and the task that offers one
+    /// writes there: a test of its script holds both to the same tag (.github/scripts/desktop-prerelease.test.mjs).
+    #[test]
+    fn the_pre_release_on_offer_stands_under_a_tag_of_its_own() {
+        let latest = url("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json");
+        assert_eq!(
+            prereleases(&latest, Some(BundleType::App)),
+            Some(url("https://github.com/u-nik/nacho-chat/releases/download/desktop-prerelease/latest.json"))
+        );
+        // A build that asks anywhere else has no such address, and so no entry in the menu.
+        for elsewhere in [
+            "https://updates.example.com/nacho/latest.json",
+            "https://updates.example.com/latest.json",
+            "https://updates.example.com",
+            "https://github.com/u-nik/nacho-chat/releases/download/v1.4.0/latest.json",
+            "https://github.com/u-nik/nacho-chat/releases/latest/latest.json",
+        ] {
+            assert_eq!(prereleases(&url(elsewhere), Some(BundleType::App)), None, "{elsewhere}");
+        }
+    }
+
+    #[test]
+    fn only_an_app_that_installs_its_updates_receives_pre_releases() {
+        let latest = url("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json");
+        for bundle in [BundleType::App, BundleType::Dmg, BundleType::Nsis, BundleType::AppImage] {
+            assert!(prereleases(&latest, Some(bundle.clone())).is_some(), "{bundle:?}");
+        }
+        for bundle in [BundleType::Msi, BundleType::Deb, BundleType::Rpm, BundleType::Pacman] {
+            assert_eq!(prereleases(&latest, Some(bundle.clone())), None, "{bundle:?}");
+        }
+        assert_eq!(prereleases(&latest, None), None);
+    }
+
+    /// The version that counts for an app of 1.4.0, or the error of a check that failed.
+    fn counted(
+        regular: Result<Option<&'static str>, &'static str>,
+        prerelease: Option<Result<Option<&'static str>, &'static str>>,
+    ) -> Result<Option<&'static str>, &'static str> {
+        counts(&version("1.4.0").version, regular, prerelease, |found| *found)
+    }
+
+    #[test]
+    fn the_higher_of_the_two_answers_counts() {
+        // One of them is higher, by semantic versioning.
+        assert_eq!(counted(Ok(None), Some(Ok(Some("1.5.0-rc.1")))), Ok(Some("1.5.0-rc.1")));
+        assert_eq!(counted(Ok(Some("1.4.1")), Some(Ok(Some("1.5.0-rc.1")))), Ok(Some("1.5.0-rc.1")));
+        assert_eq!(counted(Ok(Some("1.5.0")), Some(Ok(Some("1.5.0-rc.2")))), Ok(Some("1.5.0")));
+        assert_eq!(counted(Ok(Some("1.5.0-rc.2")), Some(Ok(Some("1.5.0-rc.10")))), Ok(Some("1.5.0-rc.10")));
+        assert_eq!(counted(Ok(Some("1.10.0")), Some(Ok(Some("1.9.0-rc.1")))), Ok(Some("1.10.0")));
+        // Nothing newer than the app itself, wherever it stands.
+        assert_eq!(counted(Ok(None), Some(Ok(Some("1.4.0-rc.3")))), Ok(None));
+        assert_eq!(counted(Ok(None), Some(Ok(Some("no version")))), Ok(None));
+        assert_eq!(counted(Ok(None), Some(Ok(None))), Ok(None));
+        assert_eq!(counted(Ok(Some("1.5.0")), Some(Ok(None))), Ok(Some("1.5.0")));
+        // The switch is off.
+        assert_eq!(counted(Ok(Some("1.5.0")), None), Ok(Some("1.5.0")));
+        assert_eq!(counted(Ok(None), None), Ok(None));
+    }
+
+    #[test]
+    fn the_regular_answer_counts_where_both_name_the_same() {
+        let own = version("1.4.0").version;
+        let regular: Result<_, &str> = Ok(("1.5.0", "regular"));
+        let prerelease = Some(Ok(("1.5.0", "prerelease")));
+        assert_eq!(counts(&own, regular, prerelease, |found| Some(found.0)), regular);
+    }
+
+    #[test]
+    fn only_the_regular_address_decides_whether_a_check_failed() {
+        // No release under the tag, no file in it, an error there: as for an app with the switch off.
+        assert_eq!(counted(Ok(Some("1.5.0")), Some(Err("404"))), Ok(Some("1.5.0")));
+        assert_eq!(counted(Ok(None), Some(Err("404"))), Ok(None));
+        assert_eq!(counted(Err("offline"), None), Err("offline"));
+        assert_eq!(counted(Err("offline"), Some(Ok(Some("1.5.0-rc.1")))), Err("offline"));
+        assert_eq!(counted(Err("offline"), Some(Err("404"))), Err("offline"));
+    }
+
     fn updates_in(state: State) -> Updates {
+        let address = url("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json");
         Updates {
-            address: url("https://updates.example.com/latest.json"),
+            prereleases: under(&address, PRERELEASES),
+            address,
+            receives: false,
             state,
             busy: false,
-            by_hand: false,
+            by_hand: None,
+            round: 0,
             package: None,
             asked: None,
             asking: false,
@@ -889,25 +1226,200 @@ mod tests {
 
     #[test]
     fn a_check_that_runs_answers_the_person_who_asks_meanwhile() {
+        let entry = Some(Asked::Entry);
         let mut updates = updates_in(State::Current);
         // The app's own check: nobody waits for its answer.
-        assert!(begin(&mut updates, false));
+        assert!(begin(&mut updates, None).is_some());
         assert!(updates.busy);
-        assert!(!end(&mut updates));
+        assert_eq!(end(&mut updates, 0), Some(false));
         assert!(!updates.busy);
         // The person asks while it runs: no second check starts, and the one that runs answers.
-        assert!(begin(&mut updates, false));
-        assert!(!begin(&mut updates, true));
-        assert!(!begin(&mut updates, false));
-        assert!(end(&mut updates));
+        assert!(begin(&mut updates, None).is_some());
+        assert!(begin(&mut updates, entry).is_none());
+        assert!(begin(&mut updates, None).is_none());
+        assert_eq!(end(&mut updates, 0), Some(true));
         // The check after it is the app's own again.
-        assert!(begin(&mut updates, false));
-        assert!(!end(&mut updates));
+        assert!(begin(&mut updates, None).is_some());
+        assert_eq!(end(&mut updates, 0), Some(false));
         // A check by hand stays one while the app's own check wants to start.
-        assert!(begin(&mut updates, true));
-        assert!(!begin(&mut updates, false));
-        assert!(end(&mut updates));
+        assert!(begin(&mut updates, entry).is_some());
+        assert!(begin(&mut updates, None).is_none());
+        assert_eq!(end(&mut updates, 0), Some(true));
         assert!(!updates.busy);
+    }
+
+    #[test]
+    fn a_check_asks_for_a_pre_release_only_with_the_switch_on() {
+        let mut updates = updates_in(State::Current);
+        assert_eq!(begin(&mut updates, None).unwrap().prereleases, None);
+        switched(&mut updates, true);
+        let check = begin(&mut updates, None).unwrap();
+        assert_eq!(check.address, updates.address);
+        assert_eq!(check.prereleases, updates.prereleases);
+        assert!(check.prereleases.is_some());
+        switched(&mut updates, false);
+        assert_eq!(begin(&mut updates, None).unwrap().prereleases, None);
+        // A package of the system, or a rehearsal: the switch, which another installation may have left on, asks nobody.
+        updates.prereleases = None;
+        updates.busy = false;
+        switched(&mut updates, true);
+        assert_eq!(begin(&mut updates, None).unwrap().prereleases, None);
+    }
+
+    #[test]
+    fn a_check_from_before_the_switch_decides_nothing() {
+        for on in [true, false] {
+            let mut updates = updates_in(State::Current);
+            updates.receives = !on;
+            let before = begin(&mut updates, None).unwrap();
+            switched(&mut updates, on);
+            // The next one starts at once, while the one before still runs.
+            let after = begin(&mut updates, None).expect("a new check follows");
+            assert_ne!(before.round, after.round);
+            // Whatever the one before found: it neither downloads nor ends the one that runs now.
+            assert!(!downloads(&mut updates, before.round, "1.5.0-rc.1"));
+            assert_eq!(updates.state, State::Current);
+            assert_eq!(end(&mut updates, before.round), None);
+            assert!(updates.busy);
+            assert!(downloads(&mut updates, after.round, "1.4.1"));
+            assert_eq!(updates.state, State::Downloading("1.4.1".into()));
+            // Turning it on answers, turning it off says nothing.
+            assert_eq!(end(&mut updates, after.round), Some(on));
+        }
+    }
+
+    #[test]
+    fn a_download_from_before_the_switch_is_over() {
+        for on in [true, false] {
+            let mut updates = updates_in(State::Current);
+            let check = begin(&mut updates, None).unwrap();
+            assert!(downloads(&mut updates, check.round, "1.5.0-rc.1"));
+            switched(&mut updates, on);
+            assert_eq!(updates.state, State::Current);
+            assert!(!updates.busy);
+        }
+    }
+
+    #[test]
+    fn who_waits_for_an_answer_gets_it_from_the_check_after_the_switch() {
+        for (waiting, on, then) in [
+            (None, true, Some(Asked::Switch)),
+            (None, false, None),
+            // "Check for updates …", and then the switch: one answer, whatever the switch says.
+            (Some(Asked::Entry), true, Some(Asked::Entry)),
+            (Some(Asked::Entry), false, Some(Asked::Entry)),
+            // On, and off again before the answer: turning it off says nothing.
+            (Some(Asked::Switch), false, None),
+        ] {
+            let mut updates = updates_in(State::Current);
+            assert!(begin(&mut updates, waiting).is_some());
+            switched(&mut updates, on);
+            assert_eq!(updates.by_hand, then, "{waiting:?}, turned on: {on}");
+            let after = begin(&mut updates, None).unwrap();
+            assert_eq!(end(&mut updates, after.round), Some(then.is_some()));
+        }
+    }
+
+    /// The check that follows the switch starts a moment later, and the switch may change once more until then.
+    #[test]
+    fn turned_off_before_its_check_starts_the_switch_wants_no_answer() {
+        let mut updates = updates_in(State::Current);
+        switched(&mut updates, true);
+        switched(&mut updates, false);
+        let check = begin(&mut updates, None).unwrap();
+        assert_eq!(check.prereleases, None);
+        // The check of the first change comes late and finds that one running.
+        assert!(begin(&mut updates, None).is_none());
+        assert_eq!(end(&mut updates, check.round), Some(false));
+    }
+
+    #[test]
+    fn turning_the_switch_off_drops_a_pre_release_that_is_not_installed() {
+        for state in [State::Ready("1.5.0-rc.1".into()), State::Available("1.5.0-rc.1".into())] {
+            let mut updates = updates_in(state);
+            updates.receives = true;
+            updates.failed = Some("1.5.0-rc.1".into());
+            updates.unsaid = Some("1.5.0-rc.1".into());
+            switched(&mut updates, false);
+            assert_eq!(updates.by_hand, None);
+            assert_eq!(updates.state, State::Current);
+            assert!(updates.package.is_none());
+            assert_eq!(updates.unsaid, None);
+        }
+        // A release stays: every app gets it.
+        for state in [State::Ready("1.5.0".into()), State::Available("1.5.0".into())] {
+            let mut updates = updates_in(state.clone());
+            updates.receives = true;
+            updates.unsaid = Some("1.5.0".into());
+            switched(&mut updates, false);
+            assert_eq!(updates.state, state);
+            assert_eq!(updates.unsaid.as_deref(), Some("1.5.0"));
+        }
+        // Turning it on takes nothing away that is ready; the check that follows decides.
+        let mut updates = updates_in(State::Ready("1.4.1".into()));
+        switched(&mut updates, true);
+        assert_eq!(updates.state, State::Ready("1.4.1".into()));
+    }
+
+    /// The app of a rehearsal asks the file of its tag alone: what it has from there stays, whatever the switch says.
+    #[test]
+    fn the_switch_changes_nothing_in_a_rehearsal() {
+        let mut updates = updates_in(State::Ready("1.5.0-rc.1".into()));
+        updates.prereleases = None;
+        updates.receives = true;
+        let check = begin(&mut updates, None).unwrap();
+        switched(&mut updates, false);
+        assert_eq!(updates.state, State::Ready("1.5.0-rc.1".into()));
+        assert_eq!(end(&mut updates, check.round), Some(false));
+        // Turning it on is answered here too, by the check that runs, unless it goes off again before.
+        for (off_again, answered) in [(false, true), (true, false)] {
+            let check = begin(&mut updates, None).unwrap();
+            switched(&mut updates, true);
+            assert!(updates.receives);
+            if off_again {
+                switched(&mut updates, false);
+            }
+            assert_eq!(end(&mut updates, check.round), Some(answered));
+        }
+    }
+
+    #[test]
+    fn a_version_of_a_pre_release() {
+        for version in ["1.5.0-rc.1", "1.5.0-0", "1.5.0-rc.1+build"] {
+            assert!(is_prerelease(version), "{version}");
+        }
+        for version in ["1.5.0", "1.5.0+build-7", ""] {
+            assert!(!is_prerelease(version), "{version}");
+        }
+    }
+
+    #[test]
+    fn work_that_nobody_needs_any_more_stops_at_its_next_step() {
+        use std::cell::Cell;
+
+        // Three steps, each of which asks to go on at once.
+        async fn steps(done: &Cell<u32>) -> &'static str {
+            for _ in 0..3 {
+                done.set(done.get() + 1);
+                let mut rested = false;
+                std::future::poll_fn(|context| {
+                    if rested {
+                        return Poll::Ready(());
+                    }
+                    rested = true;
+                    context.waker().wake_by_ref();
+                    Poll::Pending
+                })
+                .await;
+            }
+            "done"
+        }
+        let done = Cell::new(0);
+        assert_eq!(tauri::async_runtime::block_on(unless(|| false, steps(&done))), Some("done"));
+        assert_eq!(done.get(), 3);
+        done.set(0);
+        assert_eq!(tauri::async_runtime::block_on(unless(|| done.get() == 2, steps(&done))), None);
+        assert_eq!(done.get(), 2);
     }
 
     #[test]

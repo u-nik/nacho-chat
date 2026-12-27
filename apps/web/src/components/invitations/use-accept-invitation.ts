@@ -29,6 +29,7 @@ export function useAcceptInvitation(token: string): AcceptInvitation {
       void queryClient.invalidateQueries({ queryKey: spacesKey });
       // An invitation to the person's own address is thereby done.
       void queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey });
+      void queryClient.invalidateQueries({ queryKey: accountQueries.joinableSpaces().queryKey });
       await navigate({ to: "/s/$slug", params: { slug: space.slug }, replace: true });
       toast.success(messages.invitation.joined(space.name), { testId: "toast-joined" });
     },

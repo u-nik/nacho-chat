@@ -190,6 +190,8 @@ test("the text shows names, the emoji of the Space and no line breaks", () => {
 });
 
 test("a message without text names its files", () => {
+  const clip = { name: "audio-2026-12-28-10-15-03.m4a", media: { kind: "audio", durationMs: 4000 } };
+  assert.equal(line(message("1", "a", { body: "", attachments: [clip] })), "audio-2026-12-28-10-15-03.m4a");
   const attachments = [{ name: "plan.pdf" }, { name: "photo.jpg" }];
   assert.equal(line(message("1", "a", { body: "", attachments })), "plan.pdf, photo.jpg");
   assert.equal(line(message("1", "a", { body: "", attachments, author: OWN })), "You: plan.pdf, photo.jpg");

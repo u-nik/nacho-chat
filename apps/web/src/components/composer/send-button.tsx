@@ -30,6 +30,8 @@ function CloseByShortcut({ onClose }: { onClose: () => void }) {
 interface SendButtonProps {
   // The message can go out now.
   ready: boolean;
+  // The ID of the text that says what keeps it from going out, if there is one.
+  blockedBy: string | null;
   // It can also go out later.
   schedulable: boolean;
   // The composer, in which the shortcut applies.
@@ -44,7 +46,16 @@ interface SendButtonProps {
 
 // Send: a click sends the message now; held, with a right click or through the shortcut it offers "Send later", at a
 // suggested time or at one the person picks.
-export function SendButton({ ready, schedulable, form, onPick, onCustom, writing, focusField }: SendButtonProps) {
+export function SendButton({
+  ready,
+  blockedBy,
+  schedulable,
+  form,
+  onPick,
+  onCustom,
+  writing,
+  focusField,
+}: SendButtonProps) {
   const messages = useMessages();
   const texts = messages.composer;
   const later = messages.scheduled.later;
@@ -102,7 +113,7 @@ export function SendButton({ ready, schedulable, form, onPick, onCustom, writing
         type="submit"
         size="iconLg"
         aria-label={texts.send}
-        aria-describedby={hintId}
+        aria-describedby={blockedBy ?? hintId}
         title={texts.sendHold}
         disabled={!ready}
         // On gradient-primary once the message can go, which gives way to the accent's hover (DESIGN.md).

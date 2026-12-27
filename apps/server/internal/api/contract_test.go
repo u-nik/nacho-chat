@@ -59,6 +59,10 @@ func TestPublicOperationsMatchTheDescription(t *testing.T) {
 // bucket of the middleware (docs/specification.md 5.7).
 var countedExactly = map[string]bool{"CreateFile": true, "CreateSpaceImport": true}
 
+// brakedPerSpace are operations whose bucket belongs to the space instead of the account: the service takes from it once
+// it knows that the caller may act there, so that nobody else empties it.
+var brakedPerSpace = map[string]bool{"CreateSpaceDomainCheck": true}
+
 // An operation is braked exactly when the description lists rate_limited for it: the client needs the
 // text, and a brake the description does not name would surprise it.
 func TestLimitedOperationsMatchTheDescription(t *testing.T) {
@@ -86,8 +90,13 @@ func TestLimitedOperationsMatchTheDescription(t *testing.T) {
 			t.Errorf("%s counts exactly and is braked in a bucket as well", name)
 		}
 	}
+	for name := range brakedPerSpace {
+		if !described[name] {
+			t.Errorf("%s is braked per space, but the description does not list rate_limited", name)
+		}
+	}
 	for name := range described {
-		if _, ok := limitedOperations[name]; !ok && !countedExactly[name] && !guessedOperations[name] {
+		if _, ok := limitedOperations[name]; !ok && !countedExactly[name] && !guessedOperations[name] && !brakedPerSpace[name] {
 			t.Errorf("%s lists rate_limited in the description, but the code does not brake it", name)
 		}
 	}
@@ -266,6 +275,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"spacesCreatedPerDay":            spaces.MaxSpacesCreatedPerDay,
 		"invitationsPerSpaceAndDay":      spaces.MaxInvitationsPerSpaceAndDay,
 		"emailInvitationDays":            spaces.EmailInvitationDays,
+		"domainsPerSpace":                spaces.MaxDomainsPerSpace,
+		"domainGraceDays":                spaces.DomainGraceDays,
 		"guestChannelsPerInvitation":     spaces.MaxGuestChannels,
 		"channelInvitationDays":          chat.ChannelInvitationDays,
 		"sharedChannelPeoplePerRequest":  chat.MaxSharedChannelPeople,
@@ -289,6 +300,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"rankedSearchResults":            chat.MaxRankedSearchResults,
 		"attachmentsPerMessage":          chat.MaxAttachmentsPerMessage,
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
+		"mediaDurationMs":                chat.MaxMediaDurationMs,
+		"mediaSide":                      chat.MaxMediaSide,
 		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
 		"importSize":                     imports.MaxArchiveSize,
@@ -315,6 +328,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"customEmojiBytes":               pictures.EmojiBytes,
 		"customEmojiSourceSide":          pictures.EmojiSourceSide,
 		"customEmojiSide":                pictures.EmojiSide,
+		"customEmojiFrames":              pictures.EmojiAnimationFrames,
+		"customEmojiAnimationBytes":      pictures.EmojiAnimationBytes,
 		"groupsPerSpace":                 spaces.MaxGroupsPerSpace,
 		"membersPerGroup":                spaces.MaxMembersPerGroup,
 		"groupHandleLength":              spaces.MaxGroupHandleLength,
@@ -323,6 +338,10 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"groupMentionFreeMembers":        chat.GroupMentionFreeMembers,
 		"channelGroupsPerMember":         chat.MaxChannelGroupsPerMember,
 		"channelGroupNameLength":         chat.MaxChannelGroupNameLength,
+		"keywordsPerMember":              chat.MaxKeywordsPerMember,
+		"keywordMinLength":               chat.MinKeywordLength,
+		"keywordLength":                  chat.MaxKeywordLength,
+		"keywordWords":                   chat.MaxKeywordWords,
 		"botsPerSpace":                   spaces.MaxBotsPerSpace,
 		"botNameLength":                  validate.MaxNameLength,
 		"botDescriptionLength":           spaces.MaxBotDescriptionLength,

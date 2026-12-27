@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SpaceDomains } from "@/components/domains/space-domains";
 import { Area } from "@/components/layout/area";
 import { ContentPage } from "@/components/layout/content-page";
 import { Notice } from "@/components/layout/notice";
@@ -17,6 +18,7 @@ import {
   canEditSpaceSettings,
   canExportSpace,
   canImportWorkspace,
+  canManageDomains,
   canReadAuditLog,
   canSetRetention,
 } from "@/lib/permissions";
@@ -62,6 +64,7 @@ function Settings() {
             </div>
           </Area>
           <SpaceEmoji slug={space.slug} />
+          {canManageDomains(role) && <SpaceDomains spaceId={space.id} />}
           {canReadAuditLog(role) && <SpaceAuditLog slug={space.slug} />}
           {canImportWorkspace(role) && <SpaceImport slug={space.slug} />}
           {canExportSpace(role) && <SpaceExport spaceId={space.id} />}

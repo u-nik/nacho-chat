@@ -54,6 +54,12 @@ pub struct Texts {
     pub download_failed_text: &'static str,
     pub install_failed: &'static str,
     pub install_failed_text: fn(&str) -> String,
+    // The switch for pre-release versions: its entry in the menu, then the question before it turns on.
+    pub receive_prereleases: &'static str,
+    pub turn_on_prereleases: &'static str,
+    pub turn_on_prereleases_text: &'static str,
+    pub turn_on: &'static str,
+    pub cancel: &'static str,
 }
 
 static DE: Texts = Texts {
@@ -110,6 +116,11 @@ static DE: Texts = Texts {
     install_failed_text: |version| {
         format!("Lade Nacho {version} von der Seite des Releases und installiere es über diese Version.")
     },
+    receive_prereleases: "Vorabversionen erhalten",
+    turn_on_prereleases: "Vorabversionen erhalten?",
+    turn_on_prereleases_text: "Vorabversionen erscheinen vor einem Release und können Fehler enthalten. Nacho kehrt nicht zu einer älteren Version zurück.",
+    turn_on: "Einschalten",
+    cancel: "Abbrechen",
 };
 
 static EN: Texts = Texts {
@@ -166,6 +177,11 @@ static EN: Texts = Texts {
     install_failed_text: |version| {
         format!("Download Nacho {version} from the release page and install it over this version.")
     },
+    receive_prereleases: "Receive Pre-release Versions",
+    turn_on_prereleases: "Receive pre-release versions?",
+    turn_on_prereleases_text: "Pre-release versions come before a release and may have errors. Nacho does not go back to an older version.",
+    turn_on: "Turn On",
+    cancel: "Cancel",
 };
 
 pub fn texts() -> &'static Texts {

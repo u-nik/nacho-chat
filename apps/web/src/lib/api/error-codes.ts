@@ -14,6 +14,7 @@ export const ERROR_CODES = [
   "command_name_taken",
   "conversation_archived",
   "default_channel",
+  "domain_taken",
   "emoji_name_taken",
   "file_not_released",
   "forbidden",

@@ -13,6 +13,7 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | --- | --- | --- | --- | --- |
 | Die Einstellungen des Space ändern | ja | ja | nein | nein |
 | Den Space für [verbundene Anwendungen](../integrations/ai-assistants.md) öffnen | ja | nein | nein | nein |
+| Die [Domains](../space/domains.md) sehen, hinzufügen und entfernen, deren Adressen beitreten dürfen | ja | nein | nein | nein |
 | Mitglieder einladen | ja | ja | Einstellung | nein |
 | Gäste einladen | ja | ja | nein | nein |
 | Ein Mitglied zum Gast machen und einen Gast zum Mitglied | ja | ja | nein | nein |
@@ -61,6 +62,7 @@ Owner und Admins haben diese Rechte in öffentlichen Channels und in den private
 | Links einer Unterhaltung hinzufügen, ändern, verschieben und entfernen, auch die anderer | ja | ja | ja | ja |
 | Nachrichten planen | ja | ja | ja | ja |
 | Nachrichten für später speichern, mit Erinnerung | ja | ja | ja | ja |
+| Sich über [eigene Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) benachrichtigen lassen | ja | ja | ja | ja |
 | `@channel` und `@here` verwenden | ja | ja | Einstellung | Einstellung |
 | Eine Direktnachricht öffnen | mit allen | mit allen | mit allen | mit Personen in ihren Channels |
 | Anrufe starten und ihnen beitreten | ja | ja | ja | ja |

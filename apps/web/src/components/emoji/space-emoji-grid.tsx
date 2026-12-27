@@ -23,6 +23,40 @@ interface SpaceEmojiGridProps {
   focusSearch: boolean;
 }
 
+interface SpaceEmojiOptionProps {
+  emoji: CustomEmoji;
+  inTabOrder: boolean;
+  onPick: (emoji: CustomEmoji) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+}
+
+// One emoji of the grid. An animated one moves only under the pointer or with the focus: hundreds at once would not let
+// anybody choose.
+function SpaceEmojiOption({ emoji, inTabOrder, onPick, onKeyDown }: SpaceEmojiOptionProps) {
+  const [pointed, setPointed] = useState(false);
+  const [focused, setFocused] = useState(false);
+  return (
+    <button
+      type="button"
+      title={`:${emoji.name}:`}
+      aria-label={`:${emoji.name}:`}
+      tabIndex={inTabOrder ? 0 : -1}
+      className="flex size-8 items-center justify-center rounded-control hover:bg-surface-raised pointer-coarse:size-touch"
+      onClick={() => onPick(emoji)}
+      onKeyDown={onKeyDown}
+      onPointerEnter={() => setPointed(true)}
+      onPointerLeave={() => setPointed(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      data-testid="space-emoji-option"
+      data-emoji-id={emoji.id}
+      data-name={emoji.name}
+    >
+      <CustomEmojiImage emoji={emoji} size="picker" decorative moving={pointed || focused} />
+    </button>
+  );
+}
+
 // The emoji of the Space (specification 3.28) in the picker's tab "This space": a search across their names and the
 // grid, by name. The arrow keys move through the grid; only one emoji is in the Tab order.
 export function SpaceEmojiGrid({ spaceId, onPick, focusSearch }: SpaceEmojiGridProps) {
@@ -68,21 +102,13 @@ export function SpaceEmojiGrid({ spaceId, onPick, focusSearch }: SpaceEmojiGridP
     content = (
       <div className={cn("grid justify-items-center gap-1", COLUMNS[columns])}>
         {found.map((emoji) => (
-          <button
+          <SpaceEmojiOption
             key={emoji.id}
-            type="button"
-            title={`:${emoji.name}:`}
-            aria-label={`:${emoji.name}:`}
-            tabIndex={emoji.id === first?.id ? 0 : -1}
-            className="flex size-8 items-center justify-center rounded-control hover:bg-surface-raised pointer-coarse:size-touch"
-            onClick={() => onPick(emoji)}
+            emoji={emoji}
+            inTabOrder={emoji.id === first?.id}
+            onPick={onPick}
             onKeyDown={move}
-            data-testid="space-emoji-option"
-            data-emoji-id={emoji.id}
-            data-name={emoji.name}
-          >
-            <CustomEmojiImage emoji={emoji} size="picker" decorative />
-          </button>
+          />
         ))}
       </div>
     );
