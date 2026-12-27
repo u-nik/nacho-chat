@@ -1,6 +1,6 @@
 ---
 title: Einen Channel verwalten
-description: Wie du einen Channel umbenennst, Personen hinzufügst und entfernst, ihn privat, zum Standard- oder Haupt-Channel machst, archivierst und löschst.
+description: Wie du einen Channel umbenennst, Personen hinzufügst und entfernst, nur bestimmte Personen schreiben lässt, ihn privat, zum Standard- oder Haupt-Channel machst, archivierst und löschst.
 ---
 
 Alles zu einem Channel liegt hinter den drei Punkten in seiner Kopfzeile.
@@ -16,10 +16,12 @@ Was du nicht ändern darfst, ist gesperrt, und der Grund steht daneben.
 | Thema und Beschreibung ändern | ja | in Channels, denen sie angehören |
 | Umbenennen | ja | wer ihn angelegt hat |
 | Privat machen | in Channels, denen sie angehören | wer ihn angelegt hat |
+| Festlegen, wer schreiben darf | in Channels, denen sie angehören | wer ihn angelegt hat, solange er ihm angehört |
 | Personen hinzufügen | ja | in Channels, denen sie angehören, außer Gäste |
 | Personen entfernen | ja | nein |
 | Standard- und Haupt-Channel festlegen | ja | nein |
 | Archivieren, zurückholen, löschen | ja | nein |
+| Festlegen, nach wie vielen Tagen Nachrichten gelöscht werden | nur Owner | nein |
 
 Diese Rechte gelten für Channels, die eine Person sehen kann. Ein privater Channel ist auch für Owner und Admins verschlossen, die ihm nicht angehören.
 
@@ -40,6 +42,29 @@ Wer dazukommt, sieht den ganzen Verlauf. Um jemanden herauszunehmen, wähle in d
 
 `/invite @mitglied` und `/remove @mitglied` tun dasselbe aus dem Eingabefeld. Gäste können nur Owner und Admins hinzufügen, und nie zum Haupt-Channel.
 
+## Nur bestimmte Personen schreiben lassen
+
+In einem Channel für Ankündigungen schreiben wenige, und alle lesen. So geht Wichtiges nicht zwischen Antworten unter.
+
+1. Öffne das Menü, wähle **Einstellungen** und schalte **Nur bestimmte Personen dürfen schreiben** ein.
+2. Wähle unter **Wer schreiben darf** **Personen hinzufügen**, markiere Mitglieder des Channels und bestätige mit **Hinzufügen**. Auch Gäste und Bots sind möglich.
+3. Schalte **Alle dürfen in Threads antworten** aus, wenn Rückfragen woanders hingehören.
+4. Wähle **Speichern**.
+
+![Der Teil der Channel-Einstellungen, der nur bestimmte Personen schreiben lässt, mit der Liste, wer es darf](../../../../assets/screenshots/de/channels/posting.webp)
+
+Owner und Admins, die dem Channel angehören, dürfen immer schreiben. Wen du hinzufügst oder entfernst, gilt sofort, ohne zu speichern, und bleibt vermerkt, auch wenn wieder alle schreiben dürfen. Wer den Channel verlässt, steht danach nicht mehr in der Liste.
+
+Alle anderen lesen, reagieren, folgen Threads und ändern oder löschen, was sie früher geschrieben haben. Statt des Eingabefelds sehen sie, wer schreiben darf:
+
+![Ein Channel, in dem statt des Eingabefelds steht, dass nur bestimmte Personen schreiben können](../../../../assets/screenshots/de/channels/posting-line.webp)
+
+- Ein Megafon in der Kopfzeile kennzeichnet einen solchen Channel.
+- Anheften, Links ändern, Anrufe oder Workflows starten und Webhooks oder Workflows einrichten können nur, die auch schreiben dürfen.
+- Webhooks und Workflows des Channels schreiben weiter.
+- Warst du gerade am Schreiben, als der Channel umgestellt wurde, ist dein Text noch da: Kopier ihn mit **Text kopieren**.
+- In einem [mit einem anderen Space geteilten](./shared-channels.md) Channel dürfen immer alle schreiben.
+
 ## Einen Channel privat machen
 
 Schalte in den Einstellungen **Privat** ein. Von da an sehen nur noch die jetzigen Mitglieder den Channel. Das lässt sich nicht zurücknehmen. Ein Standard-Channel kann nicht privat werden.
@@ -51,11 +76,15 @@ Schalte in den Einstellungen **Privat** ein. Von da an sehen nur noch die jetzig
 
 Ein Standard-Channel lässt sich weder archivieren noch löschen noch privat machen. Nimm ihm zuerst diese Eigenschaft.
 
+## Alte Nachrichten löschen lassen
+
+Ein Space kann seine Nachrichten nach einer Zahl von Tagen löschen, und Owner können einem Channel eine eigene Frist geben, unter **Aufbewahrung** in seinen Einstellungen: [Aufbewahrung](../space/retention.md#ein-channel-mit-eigener-frist). Gibt es eine Frist, steht das am Anfang des Channels.
+
 ## Einen Channel archivieren
 
 Schalte in den Einstellungen **Archiviert** ein oder tippe `/archive`. Der Channel bleibt lesbar und in der Suche zu finden, nimmt aber keine Nachrichten, Reaktionen und Dateien mehr an. Auch bearbeiten, löschen und anheften lässt sich darin nichts. Schalte es wieder aus, um weiterzumachen.
 
-Archiviere einen Channel, wenn ein Projekt vorbei ist: Nichts geht verloren, und in der Seitenleiste steht er in blasser Schrift.
+Archiviere einen Channel, wenn ein Projekt vorbei ist: Alles bleibt, bis auf Nachrichten, deren [Frist](../space/retention.md) vorbei ist, und in der Seitenleiste steht er in blasser Schrift.
 
 ## Einen Channel löschen
 

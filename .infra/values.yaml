@@ -220,7 +220,7 @@ worker:
   # nobody waits for a job. Those that take long for a good reason (removing for good, retention) set a limit of
   # their own.
   database:
-    poolSize: 36
+    poolSize: 37
     connectTimeoutSeconds: 5
     statementTimeoutSeconds: 60
     lockTimeoutSeconds: 30
@@ -286,7 +286,8 @@ autoscaling:
 
 # Routing with Ingress objects; alternatively with Gateway API (gateway), never both. With neither, whoever runs
 # the installation routes the host names to the Services themselves. The ingress controller must let WebSocket
-# connections (/ws) stay open and let uploads of up to 100 MB through for 15 minutes (objectStore).
+# connections (/ws) stay open and let uploads through for 15 minutes: files of up to 100 MB, and exports of a Slack
+# workspace of up to 1 GiB (objectStore).
 ingress:
   enabled: true
   # Empty: the cluster's default IngressClass.
@@ -612,9 +613,10 @@ calls:
 
 # Object storage for files (S3 interface, docs/specification.md 5.10). When enabled, the chart brings
 # RustFS, reachable for browsers under hosts.files; api creates the bucket and registers from which
-# origins browsers may upload. For this, the ingress controller must let requests of up to 100 MB through and
-# give them time: by default, Traefik aborts reading a request after 60 s (readTimeout of the
-# entrypoint), too short for a large file over a slow connection.
+# origins browsers may upload. For this, the ingress controller must let requests of up to 100 MB through, and
+# of up to 1 GiB for the import from Slack (docs/specification.md 3.34), and give them time: by default, Traefik
+# aborts reading a request after 60 s (readTimeout of the entrypoint), too short for a large file over a slow
+# connection.
 # When disabled, the chart expects an S3 service under `external` that addresses buckets by path
 # (https://host/bucket/file). There, whoever runs the installation creates the bucket and, in its CORS rules,
 # allows the application's origin `PUT` with the headers `content-type` and `if-none-match`. The service must

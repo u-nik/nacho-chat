@@ -1,4 +1,4 @@
-import { Info, TriangleAlert } from "lucide-react";
+import { Info, type LucideIcon, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +14,8 @@ const TONES = {
 
 interface NoticeProps {
   tone?: keyof typeof TONES;
+  // Instead of the tone's icon.
+  icon?: LucideIcon;
   title?: string;
   children: ReactNode;
   // Buttons below the text.
@@ -24,8 +26,8 @@ interface NoticeProps {
 }
 
 // A notice in the flow of the page: a state that needs attention but is not an action's error.
-export function Notice({ tone = "info", title, children, actions, role, testId }: NoticeProps) {
-  const Icon = ICONS[tone];
+export function Notice({ tone = "info", icon, title, children, actions, role, testId }: NoticeProps) {
+  const Icon = icon ?? ICONS[tone];
   return (
     <div
       role={role}

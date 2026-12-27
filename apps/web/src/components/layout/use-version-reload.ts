@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { hasPendingAttachments } from "@/lib/attachment-store";
 import { useCallStore } from "@/lib/call-session";
 import { hasPendingClips } from "@/lib/clip-recorder";
+import { isImportUploading } from "@/lib/import-upload";
 import { isPlaying } from "@/lib/playback";
 import { publicConfig } from "@/lib/public-config";
 import { dropOrphanedAttachments } from "@/lib/queries/attachments";
@@ -16,7 +17,8 @@ const VERSION_POLL_MS = 5 * 60 * 1000;
 const RECHECK_MS = 60 * 1000;
 
 // Open dialogs and menus as well as forms with unsaved input (`data-unsaved`). A call counts too: the reload would end
-// it for the person, and the page does not join again by itself (3.29). So does audio or video that plays.
+// it for the person, and the page does not join again by itself (3.29). So do audio or video that plays, and the export
+// of a Slack workspace on its way to the server (3.34), which can take an hour.
 const WORK_IN_PROGRESS = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-unsaved]';
 
 function isEditing(): boolean {
@@ -28,7 +30,8 @@ function isEditing(): boolean {
     (element instanceof HTMLElement && element.isContentEditable) ||
     document.querySelector(WORK_IN_PROGRESS) !== null ||
     useCallStore.getState().status !== "idle" ||
-    isPlaying()
+    isPlaying() ||
+    isImportUploading()
   );
 }
 

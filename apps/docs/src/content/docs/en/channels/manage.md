@@ -1,6 +1,6 @@
 ---
 title: Manage a channel
-description: How to rename a channel, add and remove people, make it private, a default or the main channel, archive it and delete it.
+description: How to rename a channel, add and remove people, let only certain people post, make it private, a default or the main channel, archive it and delete it.
 ---
 
 Everything about a channel is behind the three dots in its header.
@@ -16,10 +16,12 @@ What you may not change is shown as locked, with the reason next to it.
 | Change topic and description | yes | in channels they belong to |
 | Rename | yes | the person who created it |
 | Make private | in channels they belong to | the person who created it |
+| Decide who may post | in channels they belong to | the person who created it, while they belong to it |
 | Add people | yes | in channels they belong to, except guests |
 | Remove people | yes | no |
 | Set default and main channel | yes | no |
 | Archive, restore, delete | yes | no |
+| Set after how many days messages are deleted | only owners | no |
 
 These rights apply to channels a person can see. A private channel is closed to owners and admins who do not belong to it.
 
@@ -40,6 +42,29 @@ The people added see the full history. To take somebody out, choose **Remove** i
 
 `/invite @member` and `/remove @member` do the same from the composer. Only owners and admins can add guests, and never to the main channel.
 
+## Let only certain people post
+
+In a channel for announcements a few people post and everybody reads. That way nothing important gets lost between replies.
+
+1. Open the menu, choose **Settings** and switch on **Only certain people may post**.
+2. Under **Who may post**, choose **Add people**, select members of the channel and confirm with **Add**. Guests and bots are possible too.
+3. Switch off **Everybody may reply in threads** if questions belong somewhere else.
+4. Choose **Save**.
+
+![The part of the channel settings that lets only certain people post, with the list of those who may](../../../../assets/screenshots/en/channels/posting.webp)
+
+Owners and admins who belong to the channel may always post. Names you add or remove apply at once, without saving, and are kept while everybody may post. Whoever leaves the channel loses their name there.
+
+Everybody else reads, reacts, follows threads and changes or deletes what they wrote before. Instead of the composer they see who may post:
+
+![A channel with the line that only certain people can post, instead of the composer](../../../../assets/screenshots/en/channels/posting-line.webp)
+
+- A megaphone in the header marks such a channel.
+- Pins and links are changed, calls and workflows started and webhooks and workflows set up only by those who may post.
+- Webhooks and workflows of the channel go on posting.
+- If you were writing when the channel was changed, your text is still there: copy it with **Copy text**.
+- A channel [shared with another space](./shared-channels.md) stays open for everybody.
+
 ## Make a channel private
 
 Switch on **Private** in the settings. Only the current members see the channel from then on. This cannot be undone. A default channel cannot become private.
@@ -51,11 +76,15 @@ Switch on **Private** in the settings. Only the current members see the channel 
 
 A default channel can be neither archived nor deleted nor made private. Take that property away first.
 
+## Let old messages be deleted
+
+A space can delete its messages after a number of days, and owners can give a channel a period of its own, under **Retention** in its settings: [Retention](../space/retention.md#a-channel-with-a-period-of-its-own). If there is a period, the beginning of the channel says so.
+
 ## Archive a channel
 
 Switch on **Archived** in the settings, or type `/archive`. The channel stays readable and can be found by the search, but takes no more messages, reactions or files. Nothing in it can be edited, deleted or pinned either. Switch it off again to continue.
 
-Archive a channel when a project is over: nothing is lost, and the sidebar shows it in pale letters.
+Archive a channel when a project is over: everything stays, except messages whose [period](../space/retention.md) is over, and the sidebar shows it in pale letters.
 
 ## Delete a channel
 

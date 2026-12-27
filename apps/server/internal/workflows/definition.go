@@ -1515,16 +1515,24 @@ func sendsMessageText(steps []step) bool {
 // adds somebody to; each once and in the order of their ID, as several conversations are locked. A channel a
 // condition compares with is none of them (channelsCompared).
 func channelsNamed(steps []step) []uuid.UUID {
-	var ids []uuid.UUID
+	ids := channelsSentInto(steps)
 	for _, one := range all(steps) {
-		if to := one.destination(); to != nil && to.Kind == openapi.WorkflowDestinationKindChannel && to.ConversationId != nil {
-			ids = append(ids, *to.ConversationId)
-		}
 		if into := addedTo(one); into != nil {
 			ids = append(ids, *into)
 		}
 	}
 	return sortedIDs(ids)
+}
+
+// channelsSentInto returns the channels the steps name as a destination, as often as they do.
+func channelsSentInto(steps []step) []uuid.UUID {
+	var ids []uuid.UUID
+	for _, one := range all(steps) {
+		if to := one.destination(); to != nil && to.Kind == openapi.WorkflowDestinationKindChannel && to.ConversationId != nil {
+			ids = append(ids, *to.ConversationId)
+		}
+	}
+	return ids
 }
 
 // sortedIDs returns IDs each once, in their order.

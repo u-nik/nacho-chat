@@ -1,0 +1,10 @@
+[
+  {"type": "message", "ts": "1614936600.000200", "thread_ts": "1614850200.000300", "parent_user_id": "U0CARLA", "user": "U0CARLA", "text": "It was good"},
+  {"type": "message", "ts": "1614936500.000100", "user": "U0BEN", "blocks": [{"type": "rich_text", "elements": [
+    {"type": "rich_text_section", "elements": [{"type": "text", "text": "Leftovers:"}]},
+    {"type": "rich_text_list", "style": "bullet", "indent": 0, "elements": [
+      {"type": "rich_text_section", "elements": [{"type": "text", "text": "two slices"}]},
+      {"type": "rich_text_section", "elements": [{"type": "text", "text": "crumbs", "style": {"italic": true}}]}
+    ]}
+  ]}], "text": "Leftovers: two slices, crumbs"}
+]

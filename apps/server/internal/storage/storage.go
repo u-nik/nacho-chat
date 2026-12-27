@@ -227,19 +227,22 @@ func (s *Store) Size(ctx context.Context, key string) (int64, error) {
 
 // Head returns the first bytes of an object, at most n.
 func (s *Store) Head(ctx context.Context, key string, n int) ([]byte, error) {
-	return s.Part(ctx, key, 0, n)
+	return s.Range(ctx, key, 0, n)
 }
 
-// Part returns the bytes of an object from an offset on, at most n and at most 1 MiB. The offset lies inside the object.
-func (s *Store) Part(ctx context.Context, key string, from int64, n int) ([]byte, error) {
-	start := strconv.FormatInt(from, 10)
-	header := map[string]string{"Range": "bytes=" + start + "-" + strconv.FormatInt(from+int64(n)-1, 10)}
+// MaxRange is how many bytes one Range returns at most.
+const MaxRange = 1 << 20
+
+// Range returns n bytes of an object from offset on, at most MaxRange, and fewer only where the object ends.
+func (s *Store) Range(ctx context.Context, key string, offset int64, n int) ([]byte, error) {
+	n = min(n, MaxRange)
+	header := map[string]string{"Range": "bytes=" + strconv.FormatInt(offset, 10) + "-" + strconv.FormatInt(offset+int64(n)-1, 10)}
 	raw, answered, err := s.do(ctx, "read part of object", http.MethodGet, s.objectPath(key), nil, header, nil)
 	if err != nil {
 		return nil, err
 	}
-	// A store that knows no ranges answers with the object from its start.
-	if from > 0 && !strings.HasPrefix(answered.Get("Content-Range"), "bytes "+start+"-") {
+	// A store that ignores the range answers with the start of the object, which is something else.
+	if offset > 0 && !strings.HasPrefix(answered.Get("Content-Range"), "bytes "+strconv.FormatInt(offset, 10)+"-") {
 		return nil, &Error{Operation: "read part of object", Status: http.StatusOK, Code: "no range"}
 	}
 	return raw[:min(len(raw), n)], nil

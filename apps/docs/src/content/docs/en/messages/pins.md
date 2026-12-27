@@ -21,10 +21,11 @@ Click the pin in the header of the conversation, or press <kbd>Mod</kbd>+<kbd>Sh
 
 ## Unpin a message
 
-Open the menu of the message and choose **Unpin**. Everybody in the conversation can do that, whoever pinned the message.
+Open the menu of the message and choose **Unpin**. Everybody who can write in the conversation can do that, whoever pinned the message.
 
 ## Limits
 
 - Up to 100 pins per conversation, in channels and direct messages.
 - In an archived channel the pins stay as they are.
-- A deleted message disappears from the pins.
+- Where [only certain people may post](../channels/manage.md#let-only-certain-people-post), only they pin and unpin.
+- A deleted message disappears from the pins. If the space has a [period for its messages](../space/retention.md), pinned ones are deleted after it as well.

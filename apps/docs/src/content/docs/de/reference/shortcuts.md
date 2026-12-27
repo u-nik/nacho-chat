@@ -12,6 +12,7 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 | <kbd>Mod</kbd>+<kbd>K</kbd> | Schnellwechsler öffnen |
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Vorige oder nächste Unterhaltung |
 | <kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Vorige oder nächste ungelesene Unterhaltung |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>R</kbd> | [Alles im Space als gelesen markieren](../channels/sidebar.md#alles-als-gelesen-markieren); Nacho fragt vorher nach |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>Y</kbd> | Threads öffnen |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>F</kbd> | Suche öffnen |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>L</kbd> | Angeheftete Nachrichten zeigen oder schließen |
@@ -55,6 +56,7 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 - **Zurücksetzen** holt die Grundbelegung zurück.
 - Ein Kürzel aus einer Taste braucht <kbd>Strg</kbd> oder <kbd>⌘ Command</kbd>, damit es nicht beim Tippen auslöst.
 - Eine Kombination, die schon belegt ist, wird abgelehnt; Nacho nennt das Kürzel, das sie hat.
+- Nutzt dein System eine Kombination selbst, kommt sie bei Nacho nicht an. Der GNOME-Desktop unter Linux nimmt zum Beispiel mit <kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>R</kbd> den Bildschirm auf. Lege dann andere Tasten fest.
 
 <kbd>Enter</kbd>, <kbd>Umschalt</kbd>+<kbd>Enter</kbd> und <kbd>↑</kbd> im leeren Feld lassen sich nicht ändern.
 

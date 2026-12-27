@@ -3,7 +3,7 @@ title: Nachrichten schreiben
 description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und löschst, wo Entwürfe bleiben und wie du einen Link zu einer Nachricht kopierst.
 ---
 
-Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels.
+Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels und dort, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen).
 
 ![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, den Knöpfen zum Aufnehmen von Audio und Video, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
 
@@ -60,6 +60,8 @@ Zeig auf die Nachricht und öffne das Menü mit den drei Punkten. Auf dem Telefo
 
 Deine letzte Nachricht korrigierst du ohne Maus: Drück <kbd>↑</kbd> im leeren Feld am unteren Rand. In einem Thread öffnet die Taste deine letzte Antwort. <kbd>Enter</kbd> speichert, <kbd>Esc</kbd> bricht ab, und du schreibst im Feld am unteren Rand weiter. Stehen schon viele neuere Nachrichten darunter, bewirkt die Taste vielleicht nichts; nimm dann das Menü.
 
+Ein Space kann außerdem alle Nachrichten nach einer Zahl von Tagen löschen: [Aufbewahrung](../space/retention.md).
+
 Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channel lässt sich nichts ändern oder löschen. Owner und Admins können Nachrichten anderer löschen; das steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
 
 ## Auf eine Nachricht verweisen
@@ -76,7 +78,24 @@ Zu den ersten drei Links einer Nachricht zeigt Nacho eine Karte mit Titel, Besch
 
 ## Entwürfe
 
-Was du nicht gesendet hast, bleibt für jede Unterhaltung getrennt im Feld stehen, bis du zurückkommst. Entwürfe liegen im Browser und sind auf deinen anderen Geräten nicht zu sehen.
+Was du nicht gesendet hast, bleibt für jede Unterhaltung und jeden Thread getrennt im Feld stehen, bis du zurückkommst. Nacho speichert es kurz nachdem du aufhörst zu tippen: Was du auf einem Gerät anfängst, kannst du auf einem anderen zu Ende schreiben. Niemand außer dir sieht einen Entwurf, auch nicht die Owner des Space.
+
+Ein Stift in der Seitenleiste zeigt, in welcher Unterhaltung ein Entwurf wartet. Alle zusammen findest du in der Seitenleiste unter **Entwürfe und Geplantes**:
+
+![Die Liste der Entwürfe mit dem Ort, dem Anfang des Textes und den Aktionen zum Weiterschreiben und Löschen](../../../../assets/screenshots/de/messages/drafts.webp)
+
+- **Weiterschreiben** bringt dich zum Feld mit dem Text.
+- **Löschen** entfernt den Entwurf auf allen deinen Geräten, zusammen mit den Dateien, die du auf diesem daran angehängt hast, und einer [Aufnahme](./clips.md), die dort wartet.
+
+Auch wenn du das Feld leerst oder die Nachricht sendest, ist der Entwurf weg.
+
+Gut zu wissen:
+
+- Schreibst du an derselben Stelle auf zwei Geräten, gilt die letzte Änderung. Während du in einem Feld tippst, ersetzt Nacho den Text darin nicht.
+- Angehängte Dateien bleiben auf dem Gerät, auf dem du sie angehängt hast. Auf deinen anderen Geräten steht am Entwurf, dass dort welche warten.
+- Ohne Verbindung bleibt ein Entwurf auf dem Gerät und wird gespeichert, sobald sie wieder da ist. Meldest du dich vorher ab, fragt Nacho erst nach.
+- Ein Entwurf in einem archivierten Channel bleibt in der Liste, zum Kopieren oder Löschen. Das gilt auch, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) und du nicht dazugehörst. Verlässt du eine Unterhaltung oder den Space oder wird der Channel gelöscht, werden deine Entwürfe dort gelöscht.
+- Nacho speichert bis zu 200 Entwürfe je Person und Space. Weitere bleiben auf dem Gerät und sind mit **Nur auf diesem Gerät** gekennzeichnet.
 
 ## Verwandte Seiten
 

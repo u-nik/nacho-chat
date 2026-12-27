@@ -39,6 +39,8 @@ Der Bot erfährt nur von Unterhaltungen, denen er angehört, und nie von dem, wa
 | **Mitglied gegangen**, aus einer Unterhaltung des Bots | `member.left` |
 | **Bot erwähnt**, mit seinem Namen | `bot.mentioned` |
 
+Von Nachrichten, die ein Space löscht, weil ihre [Frist](../space/retention.md) vorbei ist, erzählt kein Event.
+
 Neben den gewählten bekommt jedes Abonnement drei weitere Arten von Aufrufen: `challenge`, `resync` und `test`.
 
 ## Was dein System bekommt

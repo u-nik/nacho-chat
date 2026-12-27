@@ -149,6 +149,27 @@ func (q *Queries) GetCustomEmoji(ctx context.Context, arg GetCustomEmojiParams) 
 	return i, err
 }
 
+const getCustomEmojiByName = `-- name: GetCustomEmojiByName :one
+select id
+from custom_emoji
+where space_id = $1
+  and name = $2
+  and removed_at is null
+`
+
+type GetCustomEmojiByNameParams struct {
+	SpaceID uuid.UUID
+	Name    string
+}
+
+// The emoji the Space has not removed under a name, as somebody types it between colons.
+func (q *Queries) GetCustomEmojiByName(ctx context.Context, arg GetCustomEmojiByNameParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getCustomEmojiByName, arg.SpaceID, arg.Name)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getCustomEmojiImage = `-- name: GetCustomEmojiImage :one
 select image_id, media_type, data
 from custom_emoji

@@ -2,6 +2,8 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { useMarkRead } from "@/components/conversation/use-mark-read";
+import { useSpaceUnread } from "@/components/space/use-space-unread";
 import { HOTKEYS } from "@/constants/hotkeys";
 import { groupChannels, sidebarOrder } from "@/lib/channel-groups";
 import { requestComposerFocus } from "@/lib/composer-focus";
@@ -14,9 +16,10 @@ import type { Space } from "@/types";
 
 // The keyboard shortcuts that move through the sidebar: to the previous and next conversation as it is shown, past the
 // conversations of a collapsed group or section, optionally only to those with unread messages, which reaches into
-// collapsed ones as well (specification 3.24), to the threads and to the search. Bound by the Space's frame, not by the sidebar:
-// in a narrow window the sidebar is mounted only while the drawer is open. Without the list, the conversations stay
-// where they are; the sidebar shows its error.
+// collapsed ones as well (specification 3.24), to the threads and to the search; and the one that marks everything in the
+// Space as read, if anything is unread. Bound by the Space's frame, not by the sidebar: in a narrow window the sidebar is
+// mounted only while the drawer is open. Without the list, the conversations stay where they are; the sidebar shows its
+// error.
 export function useConversationHotkeys(space: Space): void {
   const locale = useLocale();
   const nameOf = useConversationName(space);
@@ -38,6 +41,13 @@ export function useConversationHotkeys(space: Space): void {
   useHotkey(HOTKEYS["conversation.next"], () => go(1, false));
   useHotkey(HOTKEYS["conversation.previousUnread"], () => go(-1, true));
   useHotkey(HOTKEYS["conversation.nextUnread"], () => go(1, true));
+  const unread = useSpaceUnread(space);
+  const markRead = useMarkRead(space);
+  useHotkey(HOTKEYS["space.markRead"], () => {
+    if (unread) {
+      void markRead.everything();
+    }
+  });
   useHotkey(HOTKEYS["threads.open"], () => void navigate({ to: "/s/$slug/threads", params: { slug: space.slug } }));
   // In the open search the shortcut leads into the search field; query and filters stay.
   useHotkey(HOTKEYS["search.open"], () => {

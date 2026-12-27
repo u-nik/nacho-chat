@@ -6,6 +6,8 @@ import {
   countMessage,
   creationLine,
   directPeer,
+  expired,
+  hasUnread,
   inactiveParticipants,
   isChannel,
   isMuted,
@@ -31,13 +33,17 @@ import {
   unreadTotal,
   waitingAcross,
   waitingIn,
+  withAllRead,
   withBot,
   withConversation,
+  withExpiry,
   withMessageSeq,
   withNotificationLevel,
   withoutConversation,
   withPinCount,
   withReadState,
+  withReadTakenBack,
+  withSpaceThreads,
   withSpaceUnread,
 } from "../../src/lib/conversations.ts";
 import { de } from "../../src/messages/de.ts";
@@ -250,6 +256,72 @@ test("the same message from response and event counts once, an older one not at 
   assert.deepEqual(state(withMessageSeq(once, "c1", 3, false)), [5, 4, 1]);
   // The own message whose event arrives late does not set the read state back.
   assert.deepEqual(state(withMessageSeq(withReadState(once, "c1", 5), "c1", 4, true)), [5, 5, 0]);
+});
+
+function unreadOf(spaceId, unreadCount, mentionCount, threadCount) {
+  return { spaceId, unreadCount, mentionCount, threadCount, mutedCount: 0 };
+}
+
+function unreadIn(id, overrides = {}) {
+  return channel(id, id, {
+    lastSeq: 9,
+    membership: { lastReadSeq: 4, unreadCount: 5, mentionCount: 2, notificationLevel: "all", ...overrides },
+  });
+}
+
+const counted = (data, id) => {
+  const { lastReadSeq, unreadCount, mentionCount } = data.items.find((entry) => entry.id === id).membership;
+  return [lastReadSeq, unreadCount, mentionCount];
+};
+
+test("marking as read empties the chosen conversations or all, muted ones with their mentions too", () => {
+  const read = unreadIn("c3", { lastReadSeq: 9, unreadCount: 0, mentionCount: 0 });
+  const before = list(unreadIn("c1"), unreadIn("c2", { notificationLevel: "muted" }), read);
+  assert.equal(hasUnread(before.items), true);
+  assert.equal(hasUnread([before.items[1]]), true, "a muted one can be marked as read");
+  assert.equal(hasUnread([read]), false);
+  assert.equal(hasUnread([channel("c4", "not joined", { membership: null })]), false);
+
+  const one = withAllRead(before, ["c2", "c3", "elsewhere"]);
+  assert.deepEqual(counted(one, "c1"), [4, 5, 2]);
+  assert.deepEqual(counted(one, "c2"), [9, 0, 0]);
+  assert.equal(one.items[2], read, "what is read stays as it is");
+  assert.equal(hasUnread(withAllRead(before, null).items), false);
+});
+
+test("a refused marking comes back, except where something else has changed the read state since", () => {
+  const before = list(unreadIn("c1"), unreadIn("c2"), unreadIn("c3"), unreadIn("c4"));
+  const read = withAllRead(before, ["c1", "c2", "c3"]);
+  // Meanwhile a message with a mention arrives in c1, c2 is marked as unread from 7 on, c3 is left, and c4 is read.
+  let now = withMessageSeq(read, "c1", 10, false, true);
+  now = withReadState(now, "c2", 6, 1);
+  now = withReadState(withoutConversation(now, "c3"), "c4", 9);
+  const back = withReadTakenBack(now, before, read);
+  assert.deepEqual(counted(back, "c1"), [4, 6, 3]);
+  assert.deepEqual(counted(back, "c2"), [6, 3, 1]);
+  assert.deepEqual(
+    back.items.map((entry) => entry.id),
+    ["c1", "c2", "c4"],
+  );
+  assert.deepEqual(counted(back, "c4"), [9, 0, 0]);
+});
+
+test("a refused marking does not bring back what retention has removed since", () => {
+  const before = list(unreadIn("c1"), unreadIn("c2"));
+  const read = withAllRead(before, null);
+  // Meanwhile the messages of c1 up to 7 go, and all of c2.
+  const now = { ...read, items: [expired(read.items[0], 7), expired(read.items[1], 9)] };
+  const back = withReadTakenBack(now, before, read);
+  assert.deepEqual(counted(back, "c1"), [7, 2, 2]);
+  assert.deepEqual(counted(back, "c2"), [9, 0, 0]);
+});
+
+test("the threads of a Space are set without its other counters", () => {
+  const counts = { spaces: [unreadOf("s1", 2, 1, 3), unreadOf("s2", 1, 0, 4)] };
+  assert.deepEqual(withSpaceThreads(counts, "s1", 0), { spaces: [unreadOf("s1", 2, 1, 0), counts.spaces[1]] });
+  assert.equal(withSpaceThreads(counts, "s1", 3), counts);
+  assert.equal(withSpaceThreads(counts, "unknown", 0), counts);
+  assert.equal(withSpaceThreads(undefined, "s1", 0), undefined);
 });
 
 test("a new message counts in the list someone shows; otherwise the Space counter counts itself", () => {
@@ -626,4 +698,21 @@ test("without a creator one sees, the start of a channel names only the day; a d
   assert.equal(creationLine(main, { name: "", status: "active", kind: "person" }, words, "de", now), dayOnly);
   assert.equal(creationLine(direct("d-1", [ADA, BEN], { createdAt }), BEN, words, "de", now), null);
   assert.equal(creationLine(direct("d-2", [ADA, BEN, CY], { createdAt }), BEN, words, "de", now), null);
+});
+
+test("whoever had read less than what expired is past it, and the counter counts what is left", () => {
+  const before = { items: [channel("c1", "general", { lastSeq: 9, membership: { lastReadSeq: 2, unreadCount: 7 } })] };
+  const after = withExpiry(before, "c1", 6);
+  assert.equal(after.items[0].expiredSeq, 6);
+  assert.equal(after.items[0].membership.lastReadSeq, 6);
+  assert.equal(after.items[0].membership.unreadCount, 3);
+  // Whoever had read further stays there, and an older event takes nothing back.
+  const read = withReadState(after, "c1", 8);
+  assert.equal(withExpiry(read, "c1", 7).items[0].membership.lastReadSeq, 8);
+  assert.equal(withExpiry(after, "c1", 4).items[0].expiredSeq, 6);
+  // Everything is gone, also what this client had not heard of.
+  const all = withExpiry(before, "c1", 12).items[0];
+  assert.deepEqual([all.lastSeq, all.membership.lastReadSeq, all.membership.unreadCount], [12, 12, 0]);
+  assert.equal(withExpiry(before, "other", 6), before);
+  assert.equal(withExpiry(undefined, "c1", 6), undefined);
 });

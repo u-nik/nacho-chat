@@ -289,6 +289,10 @@ func (s *Service) StartCall(ctx context.Context, who tenant.Principal, spaceID, 
 		if !isNoRows(err) {
 			return fmt.Errorf("look up running call: %w", err)
 		}
+		// A new call writes an entry into the history; the one that runs is open to every member.
+		if err := checkPosting(ctx, scope, conversation, false); err != nil {
+			return err
+		}
 		callID, err := uuid.NewV7()
 		if err != nil {
 			return err
@@ -346,7 +350,7 @@ func (s *Service) callEntry(ctx context.Context, scope *tenant.Scope, conversati
 	if err != nil {
 		return dbgen.Message{}, fmt.Errorf("store entry of call: %w", err)
 	}
-	if err := index(ctx, scope, message.ID); err != nil {
+	if err := s.index(ctx, scope, message); err != nil {
 		return dbgen.Message{}, err
 	}
 	// A direct message rings: its other people get a notification, as for a message (docs/specification.md 3.14).

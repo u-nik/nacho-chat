@@ -1,6 +1,7 @@
 import { RemoveFormatting, Smile, Type } from "lucide-react";
-import { type DragEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { type DragEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { FilesElsewhere } from "@/components/drafts/files-elsewhere";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
@@ -109,6 +110,8 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
   const [dragging, setDragging] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const { active, onFocus, onBlur } = useComposerActive(composer.fieldElement, picking || formOpen);
+  const { setWriting } = composer;
+  useEffect(() => setWriting(active), [setWriting, active]);
   // Focus is in the row "Also send to": it does not go away under whoever unticks it with the keyboard.
   const alsoRow = useRef<HTMLDivElement>(null);
   const [alsoFocused, setAlsoFocused] = useState(false);
@@ -213,6 +216,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
           onRemove={attachments.remove}
         />
         <ClipPanel clip={clip} locked={locked} onLeft={focusInput} />
+        <FilesElsewhere count={composer.filesElsewhere} />
         <SuggestionPopover
           suggestions={suggestions}
           fieldElement={composer.fieldElement}
@@ -228,7 +232,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
             data-field={richShown ? "rich" : "text"}
           >
             {/* At rest it stays while it is ticked: a draft sent from there does not go to the channel unnoticed. */}
-            {inThread && (active || composer.also.checked || alsoFocused) && (
+            {composer.also.offered && (active || composer.also.checked || alsoFocused) && (
               <AlsoInConversation
                 ref={alsoRow}
                 channel={isChannel(conversation) ? name : null}

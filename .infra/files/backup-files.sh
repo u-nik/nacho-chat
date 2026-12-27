@@ -7,6 +7,9 @@ set -eu
 
 today=$(date -u +%F)
 cutoff=$(date -u -d "@$(($(date +%s) - RETENTION_DAYS * 86400))" +%F)
+# The exports of Slack workspaces are gone from the file storage as soon as they are read, and must be gone everywhere
+# then (docs/specification.md 5.10): the backup never gets them.
+passing="/imports/**"
 current="backup:$BACKUP_BUCKET/current"
 deleted="backup:$BACKUP_BUCKET/deleted"
 
@@ -17,9 +20,9 @@ trap 'rm -rf "$work"' EXIT
 # names say which that is, not --min-age: S3 does not list the time rclone means, and it would ask both storages for
 # that of every object, one request each and one after the other within a Space. Without ListR, rclone lists several
 # Spaces at a time, as in the sync; one listing of the whole bucket takes several times as long.
-rclone lsf --recursive --files-only --disable ListR "files:$FILES_BUCKET" >"$work/files"
+rclone lsf --recursive --files-only --disable ListR --exclude "$passing" "files:$FILES_BUCKET" >"$work/files"
 # The size is enough for the comparison: an object that exists does not change anymore.
-rclone sync "files:$FILES_BUCKET" "$current" --size-only --backup-dir "$deleted/$today" --stats-one-line --stats 1m
+rclone sync "files:$FILES_BUCKET" "$current" --exclude "$passing" --size-only --backup-dir "$deleted/$today" --stats-one-line --stats 1m
 rclone check "files:$FILES_BUCKET" "$current" --size-only --one-way --files-from-raw "$work/files"
 
 for dir in $(rclone lsf --dirs-only "$deleted"); do

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
 import {
+  canNamePosters,
   canRemoveFromChannel,
   carriedDraft,
   channelAdding,
@@ -17,6 +18,7 @@ import {
   isEditable,
   leaveWarning,
   normalizeChannelName,
+  storedPosting,
   topicProblem,
   withChannelField,
 } from "../../src/lib/channels.ts";
@@ -171,6 +173,8 @@ test("the draft carries the channel's details and properties side by side", () =
     default: false,
     main: false,
     archived: false,
+    postingRestricted: false,
+    repliesRestricted: false,
     addExistingMembers: false,
   });
   const special = channelDraft({ ...CHANNEL, kind: "private", archivedAt: "2026-01-02T00:00:00Z" });
@@ -280,6 +284,9 @@ test("whoever may do everything can use every field on an ordinary channel", () 
     default: null,
     main: null,
     archived: null,
+    postingRestricted: null,
+    // Only once the channel is restricted is there something to say about replies.
+    repliesRestricted: "open",
   });
 });
 
@@ -306,21 +313,26 @@ test("without the right a field is locked, whatever state the channel is in", ()
     default: "right",
     main: "right",
     archived: "right",
+    postingRestricted: "right",
+    repliesRestricted: "right",
   });
   assert.equal(isEditable(member), true);
-  // Whoever created it may also rename it and make it private.
+  // Whoever created it may also rename it, make it private and restrict it.
   const creator = locks({ ...none, describe: true, rename: true, member: true }, CHANNEL);
   assert.equal(creator.name, null);
   assert.equal(creator.private, null);
+  assert.equal(creator.postingRestricted, null);
   assert.equal(creator.archived, "right");
 });
 
-test("only a member of a channel can make it private, whatever their role", () => {
+test("only a member of a channel can make it private or restrict it, whatever their role", () => {
   const outside = { ...ALL, member: false };
   const all = locks(outside, CHANNEL);
   assert.equal(all.private, "member");
+  assert.equal(all.postingRestricted, "member");
+  assert.equal(all.repliesRestricted, "member");
   // Everything else stays as the role allows.
-  assert.deepEqual({ ...all, private: null }, locks(ALL, CHANNEL));
+  assert.deepEqual({ ...all, private: null, postingRestricted: null, repliesRestricted: "open" }, locks(ALL, CHANNEL));
   // The reason takes precedence over the channel's rank, but not over what nobody can change.
   assert.equal(locks(outside, { ...CHANNEL, isDefault: true }).private, "member");
   assert.equal(locks(outside, { ...CHANNEL, kind: "private" }).private, "private");
@@ -385,6 +397,8 @@ test("an archived channel accepts only restoring; together with that everything 
     default: "archived",
     main: "archived",
     archived: null,
+    postingRestricted: "archived",
+    repliesRestricted: "archived",
   });
   assert.deepEqual(locks(ALL, archived, { archived: false }), {
     name: null,
@@ -394,6 +408,8 @@ test("an archived channel accepts only restoring; together with that everything 
     default: null,
     main: null,
     archived: null,
+    postingRestricted: null,
+    repliesRestricted: "open",
   });
   // Without the right to restore there is nothing left to change.
   assert.equal(isEditable(locks({ ...ALL, manage: false }, archived)), false);
@@ -631,7 +647,7 @@ test("the search goes to the server without whitespace at the edges; anything lo
 
 const SHARE = { spaceName: "Acme", origin: true, since: "2026-12-01T10:00:00Z" };
 
-test("a shared channel is neither archived nor made a default or the main channel", () => {
+test("a shared channel is neither archived nor restricted nor made a default or the main channel", () => {
   const shared = { ...CHANNEL, shared: SHARE };
   const rights = channelRights(OWNER, shared);
   assert.equal(rights.shared, true);
@@ -646,6 +662,8 @@ test("a shared channel is neither archived nor made a default or the main channe
     default: "shared",
     main: "shared",
     archived: "shared",
+    postingRestricted: "shared",
+    repliesRestricted: "open",
   });
   // What it is already can still be taken away: a default channel stops being one.
   const standard = { ...shared, isDefault: true };
@@ -694,4 +712,43 @@ test("a shared private channel warns as the last one when only one of the space'
   assert.equal(leaveWarning({ kind: "private", memberCount: 4, archivedAt: null, shared: shared(2) }), "private");
   // From a pod that does not say: the members as they are counted.
   assert.equal(leaveWarning({ kind: "private", memberCount: 1, archivedAt: null, shared: null }), "last");
+});
+
+test("who may post is sent like every other property, and replies only matter while it is restricted", () => {
+  assert.deepEqual(channelUpdate(changes(CHANNEL, { postingRestricted: true, repliesRestricted: true })), {
+    postingRestricted: true,
+    repliesRestricted: true,
+  });
+  const restricted = { ...CHANNEL, postingRestricted: true, repliesRestricted: true };
+  assert.deepEqual(channelUpdate(changes(restricted, { postingRestricted: false })), { postingRestricted: false });
+  assert.equal(channelDraft(restricted).repliesRestricted, true);
+  assert.equal(locks(ALL, restricted).repliesRestricted, null);
+  assert.equal(locks(ALL, CHANNEL, { postingRestricted: true }).repliesRestricted, null);
+  // Whoever switches it on, then replies off, and then changes their mind sends nothing about replies.
+  assert.deepEqual(carried(ALL, CHANNEL, { postingRestricted: true, repliesRestricted: true }).repliesRestricted, true);
+  assert.deepEqual(carried(ALL, CHANNEL, { repliesRestricted: true }), channelDraft(CHANNEL));
+  // Also for the main channel and a default channel.
+  assert.equal(locks(ALL, { ...CHANNEL, isDefault: true, isMain: true }).postingRestricted, null);
+});
+
+test("an answer that does not carry who may post as asked comes from a server that does not know it yet", () => {
+  assert.equal(storedPosting({ postingRestricted: true }, { postingRestricted: true, repliesRestricted: false }), true);
+  assert.equal(
+    storedPosting({ repliesRestricted: true }, { postingRestricted: true, repliesRestricted: false }),
+    false,
+  );
+  assert.equal(storedPosting({ postingRestricted: true }, {}), false);
+  assert.equal(storedPosting({ postingRestricted: false }, {}), false);
+  // What the person did not change is not looked at.
+  assert.equal(storedPosting({ topic: "News" }, {}), true);
+});
+
+test("whoever restricts a channel names who may post in it, from inside and not in an archived or shared one", () => {
+  const rights = (actor, channel) => canNamePosters(channelRights(actor, channel), channel);
+  assert.equal(rights(OWNER, CHANNEL), true);
+  assert.equal(rights(CREATOR, CHANNEL), true);
+  assert.equal(rights(MEMBER, CHANNEL), false);
+  assert.equal(rights(OWNER, OUTSIDE), false);
+  assert.equal(rights(OWNER, ARCHIVED), false);
+  assert.equal(rights(OWNER, { ...CHANNEL, shared: SHARE }), false);
 });

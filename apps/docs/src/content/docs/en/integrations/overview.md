@@ -30,9 +30,9 @@ A bot sees only the conversations it belongs to. In a channel, **Members** shows
 
 Everybody except guests connects an application of their own, once an owner has opened the space to them. For all the other ways: owners and admins. If **Members may manage bots** is switched on in the [settings of the space](../space/settings.md), members may as well. Guests never may.
 
-For webhooks and workflows in a channel, you also have to be allowed to add people to that channel.
+For webhooks and workflows in a channel, you also have to be allowed to add people to that channel and, where [only certain people may post](../channels/manage.md#let-only-certain-people-post), be one of them.
 
-Using them needs no permission: everybody in a channel, except guests, can start its workflows and run the commands of the space. A keyword, a reaction or joining starts a workflow for guests as well.
+Using them needs no permission of its own: everybody who may write in a channel, except guests, can start its workflows and run the commands of the space there. A keyword, a reaction or joining starts a workflow for guests as well.
 
 ## Where to find them
 

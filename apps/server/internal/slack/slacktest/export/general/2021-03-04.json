@@ -1,0 +1,25 @@
+[
+  {"type": "message", "subtype": "channel_join", "ts": "1614850000.000100", "user": "U0ANNA", "text": "<@U0ANNA> has joined the channel"},
+  {"type": "message", "ts": "1614850100.000200", "user": "U0ANNA", "text": "Good *morning* <@U0BEN> and <@U0CARLA>, see <#C0IDEAS|ideas>"},
+  {
+    "type": "message", "ts": "1614850200.000300", "thread_ts": "1614850200.000300", "user": "U0CARLA", "text": "Who brings the cake?", "reply_count": 3,
+    "reactions": [
+      {"name": "+1", "users": ["U0ANNA", "U0DORA"], "count": 2},
+      {"name": "party_parrot", "users": ["U0BEN"], "count": 1}
+    ]
+  },
+  {"type": "message", "ts": "1614850260.000400", "thread_ts": "1614850200.000300", "parent_user_id": "U0CARLA", "user": "U0BEN", "text": "I do"},
+  {"type": "message", "subtype": "thread_broadcast", "ts": "1614850270.000500", "thread_ts": "1614850200.000300", "parent_user_id": "U0CARLA", "user": "U0ANNA", "text": "Ben does!"},
+  {"type": "message", "ts": "1614850300.000600", "user": "U0ANNA", "text": "The last word of an edit", "edited": {"user": "U0ANNA", "ts": "1614850400.000000"}},
+  {"type": "message", "subtype": "me_message", "ts": "1614850310.000700", "user": "U0BEN", "text": "goes to the bakery"},
+  {
+    "type": "message", "ts": "1614850320.000800", "user": "U0DORA", "text": "",
+    "files": [{"id": "F1", "name": "recipe.pdf", "size": 1234567, "url_private": "https://files.example.com/F1"}, {"id": "F2", "mode": "tombstone"}]
+  },
+  {"type": "message", "subtype": "bot_message", "ts": "1614850330.000900", "bot_id": "B0DEPLOY", "username": "Deploy", "text": "", "attachments": [{"title": "Build 12", "text": "passed", "fallback": "Build 12 passed"}]},
+  {"type": "message", "ts": "1614850340.001000", "user": "U0DEPLOY", "bot_id": "B0DEPLOY", "app_id": "A0DEPLOY", "bot_profile": {"app_id": "A0DEPLOY", "name": "Deploy"}, "text": "Build 13 passed"},
+  {"type": "message", "ts": "1614850350.001100", "user": "U0GUEST", "user_profile": {"display_name": "Gil Guest"}, "text": "Hello from outside"},
+  {"type": "message", "user": "U0ANNA", "text": "an entry without a time"},
+  {"type": "message", "ts": "1614850360.001200", "text": "an entry without an author"},
+  7
+]

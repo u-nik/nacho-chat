@@ -40,6 +40,7 @@ export type {
   ConversationList,
   ConversationMember,
   ConversationMembership,
+  CustomStatus,
   MemberRef,
   ReadState,
   UnreadCounts,
@@ -56,6 +57,14 @@ export type {
   UploadTarget,
 } from "./file";
 export type { Group, GroupDraft, GroupList, GroupMember, GroupMemberList, GroupRef } from "./group";
+export type {
+  ImportChannel,
+  ImportPerson,
+  SpaceImport,
+  SpaceImportContents,
+  SpaceImportFailure,
+  SpaceImportStatus,
+} from "./import";
 export type { Invitation, InvitationKind, InvitationPreview, InvitedRole } from "./invitation";
 export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member";
 export type {
@@ -78,6 +87,8 @@ export type {
   Reaction,
   ReactionChange,
   RepliedMessage,
+  SavedDraft,
+  SavedDraftList,
   SavedMessage,
   SavedMessageList,
   SavedMessageMark,
@@ -86,10 +97,19 @@ export type {
   ScheduledMessageList,
   SearchResult,
   SearchResultList,
+  SearchSort,
   Thread,
   ThreadList,
 } from "./message";
 export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
+export type {
+  ConversationRetention,
+  ConversationRetentionState,
+  PrivateChannel,
+  PrivateChannelList,
+  RetentionCount,
+  RetentionPeriod,
+} from "./retention";
 export type { Schema } from "./schema";
 export type { ChannelInvitation, ChannelInvitationPreview, ConversationShare, SharedChannel } from "./shared-channel";
 export type {

@@ -32,6 +32,7 @@ export default defineConfig({
         "commands.spec.ts",
         "emoji.spec.ts",
         "scheduled.spec.ts",
+        "drafts.spec.ts",
         "files.spec.ts",
         "groups.spec.ts",
         "search.spec.ts",

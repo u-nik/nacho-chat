@@ -196,6 +196,38 @@ func TestTheSearchStaysInItsSpace(t *testing.T) {
 			t.Errorf("in %s the search for %q finds %v, want %v", tc.space.Slug, tc.words, got, tc.want)
 		}
 	}
+	// So do the order by relevance and the filters.
+	link := a.say(t, eve, globex, lobby.Id, "The budget at https://example.com/globex")
+	a.reply(t, eve, globex, lobby.Id, link.Id, "The budget once more")
+	for filter, want := range map[string][]string{
+		"sort=relevance":                {"The budget of acme"},
+		"hasLink=true":                  {},
+		"inThreads=true":                {},
+		"inThreads=true&sort=relevance": {},
+	} {
+		if got := a.found(t, ada, acme, "budget", filter); !slices.Equal(got, want) {
+			t.Errorf("in acme with %s ada finds %v, want %v", filter, got, want)
+		}
+		if got := a.search(t, eve, acme, "?query=budget&"+filter); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("an outsider searches with %s: status %d, body %q", filter, got.status, got.body)
+		}
+	}
+	for filter, want := range map[string][]string{
+		"hasLink=true&sort=relevance": {"The budget at https://example.com/globex"},
+		"inThreads=true":              {"The budget once more"},
+	} {
+		if got := a.found(t, ada, globex, "budget", filter); !slices.Equal(got, want) {
+			t.Errorf("in globex with %s ada finds %v, want %v", filter, got, want)
+		}
+	}
+	// A cursor of one space leads to nothing of it in the other.
+	first := into[openapi.SearchResultList](t, a.search(t, ada, globex, "?query=budget&sort=relevance&limit=1"), http.StatusOK)
+	if first.NextCursor == nil {
+		t.Fatal("in globex a page of one hit is the last")
+	}
+	if got := a.found(t, ada, acme, "budget", "sort=relevance", "cursor="+url.QueryEscape(*first.NextCursor)); !slices.Equal(got, []string{"The budget of acme"}) {
+		t.Errorf("with a cursor of globex ada finds %v in acme, want only what acme has behind that place", got)
+	}
 	// A conversation of the other space is not there, even for somebody who belongs to it.
 	if got := a.search(t, ada, acme, "?query=merger&conversationId="+lobby.Id.String()); !got.failed(t, http.StatusNotFound, "not_found") {
 		t.Errorf("a conversation of the other space: status %d, body %q", got.status, got.body)
@@ -301,18 +333,24 @@ func TestTheSearchIsNarrowedByConversationAuthorTimeAndFiles(t *testing.T) {
 	}
 
 	for query, want := range map[string]string{
-		"":                                       "",
-		"?query=":                                "query: required",
-		"?query=%20%20":                          "query: required",
-		"?query=" + strings.Repeat("x", 201):     "query: too_long",
-		"?query=plan%00":                         "query: invalid",
-		"?query=%C2%AD%E2%80%8E":                 "query: required",
-		"?query=plan&cursor=nonsense":            "cursor: invalid",
-		"?query=plan&limit=0":                    "limit: invalid",
-		"?query=plan&conversationId=general":     "",
-		"?query=plan&since=yesterday":            "",
-		"?query=plan&hasFile=maybe":              "",
-		"?query=plan&since=0000-01-01T00:00:00Z": "since: invalid",
+		"":                                   "",
+		"?query=":                            "query: required",
+		"?query=%20%20":                      "query: required",
+		"?query=" + strings.Repeat("x", 201): "query: too_long",
+		"?query=plan%00":                     "query: invalid",
+		"?query=%C2%AD%E2%80%8E":             "query: required",
+		"?query=plan&cursor=nonsense":        "cursor: invalid",
+		"?query=plan&limit=0":                "limit: invalid",
+		"?query=plan&conversationId=general": "",
+		"?query=plan&since=yesterday":        "",
+		"?query=plan&hasFile=maybe":          "",
+		"?query=plan&hasLink=maybe":          "",
+		"?query=plan&inThreads=maybe":        "",
+		"?query=plan&sort=oldest":            "sort: invalid",
+		"?query=plan&sort=":                  "sort: invalid",
+		// {"i":"…"}, a place in the order of time.
+		"?query=plan&sort=relevance&cursor=eyJpIjoiMDE5OGMwZGUtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxIn0": "cursor: invalid",
+		"?query=plan&since=0000-01-01T00:00:00Z":                                                        "since: invalid",
 	} {
 		got := a.search(t, ada, acme, query)
 		if !got.failed(t, http.StatusBadRequest, "invalid_request") {
@@ -414,6 +452,41 @@ func TestMessagesFromBeforeTheSearchAreIndexedByAJob(t *testing.T) {
 	}
 }
 
+// What was in the index before it knew about links is missing under the filter until the job has looked at it; the
+// words are found all the while.
+func TestMessagesFromBeforeTheFilterForLinksGetItFromAJob(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, eve := a.person(t, "ada"), a.person(t, "eve")
+	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
+	general, lobby := a.mainChannel(t, ada, acme), a.mainChannel(t, eve, globex)
+	a.say(t, ada, acme, general.Id, "the harbour at https://example.com/harbour")
+	a.say(t, ada, acme, general.Id, "the harbour without a link")
+	a.say(t, eve, globex, lobby.Id, "another harbour at https://example.com/other")
+	// The state the release before leaves behind, and what its pods store during a rollout.
+	a.sql(t, "update message_search set has_link = null")
+	if got := a.found(t, ada, acme, "harbour", "hasLink=true"); len(got) != 0 {
+		t.Fatalf("before the job the filter finds %v", got)
+	}
+	if got := a.found(t, ada, acme, "harbour"); len(got) != 2 {
+		t.Fatalf("before the job the words find %v", got)
+	}
+
+	a.startWorker(t)
+	eventually(t, "the links in the search index", func() bool {
+		return a.count(t, "select count(*) from message_search where has_link is null") == 0
+	})
+	if got := a.found(t, ada, acme, "harbour", "hasLink=true"); !slices.Equal(got, []string{"the harbour at https://example.com/harbour"}) {
+		t.Errorf("after the job ada finds %v", got)
+	}
+	if got := a.found(t, eve, globex, "harbour", "hasLink=true"); !slices.Equal(got, []string{"another harbour at https://example.com/other"}) {
+		t.Errorf("after the job eve finds %v", got)
+	}
+	if got := a.found(t, ada, acme, "harbour"); len(got) != 2 {
+		t.Errorf("after the job the words find %v", got)
+	}
+}
+
 // blockedBy waits until a statement of somebody else waits for a lock the given backend holds.
 func (a *app) blockedBy(t *testing.T, holder *pgx.Conn) {
 	t.Helper()
@@ -450,8 +523,8 @@ func TestTheIndexJobWritesWhatAnEditOrADeletionItMetLeftBehind(t *testing.T) {
 		sql string
 		id  uuid.UUID
 	}{
-		{"update messages set body = 'a cherry a day' where id = $1", edited.Id},
-		{"update message_search set search = to_tsvector('english', 'a cherry a day') where message_id = $1", edited.Id},
+		{"update messages set body = 'a cherry a day, see https://example.com' where id = $1", edited.Id},
+		{"update message_search set search = to_tsvector('english', 'a cherry a day'), has_link = true where message_id = $1", edited.Id},
 		{"update messages set deleted_at = now(), body = '' where id = $1", deleted.Id},
 		{"delete from message_search where message_id = $1", deleted.Id},
 	} {
@@ -471,7 +544,8 @@ func TestTheIndexJobWritesWhatAnEditOrADeletionItMetLeftBehind(t *testing.T) {
 	}
 	eventually(t, "the index job", func() bool { return slices.Equal(a.jobs(t, "search_index"), []string{"completed"}) })
 
-	if got := a.found(t, ada, acme, "cherry"); !slices.Equal(got, []string{"a cherry a day"}) {
+	// The job looks for links in the text from after the edit as well.
+	if got := a.found(t, ada, acme, "cherry", "hasLink=true"); !slices.Equal(got, []string{"a cherry a day, see https://example.com"}) {
 		t.Errorf("the edited text finds %v", got)
 	}
 	if got := a.found(t, ada, acme, "apple"); len(got) != 0 {

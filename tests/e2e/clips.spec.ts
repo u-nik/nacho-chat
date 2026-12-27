@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { devices, type Locator, type Page } from "@playwright/test";
-import { createSpace, expectShell, openView, signOut, signUp } from "./support/app.ts";
+import { cancelAlert, confirmAlert, createSpace, expectShell, openView, signOut, signUp } from "./support/app.ts";
 import {
   archiveChannel,
   call,
+  changeChannel,
   createChannel,
   expectConversation,
+  joinChannel,
   mainChannel,
   messageAt,
   openConversation,
@@ -20,7 +22,7 @@ import { inDesktopApp } from "./support/desktop.ts";
 import { holdDevices, unplug, usedDevices, watchDevices } from "./support/devices.ts";
 import { attach, card, FILES_ORIGIN, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { inHistory, openThread, replyAt, thread } from "./support/interaction.ts";
+import { inHistory, mainInput, openThread, replyAt, thread } from "./support/interaction.ts";
 import { newPerson, signIn } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
@@ -375,8 +377,6 @@ test("a clip that waits does not outlive the session", async ({ page, guard }) =
   await openConversation(page, main.name);
   await recordClip(page, "audio");
   guard.allowSignedOut();
-  // A view that is still there for a moment asks the server without a session.
-  guard.allowConsole(/^ApiError: sign-in required/);
   await signOut(page);
 
   // Whoever signs in next, in another tab, and goes back in this one, finds nothing of it.
@@ -388,6 +388,59 @@ test("a clip that waits does not outlive the session", async ({ page, guard }) =
   await expectConversation(page, main.name);
   await expect(page.getByTestId("composer-record-audio")).toBeEnabled();
   await expect(clipPanel(page)).toHaveCount(0);
+});
+
+test("arrow up opens no message while a clip waits", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await expectConversation(page, main.name);
+  await sendMessage(page, "Schon gesendet");
+  const input = mainInput(page);
+  const editor = page.getByTestId("message-editor");
+
+  // The clip stands above the field: the composer is not empty, although nothing is written in it.
+  const clip = await recordClip(page, "audio");
+  await input.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+
+  await clip.getByTestId("clip-discard").click();
+  await expect(clip).toHaveCount(0);
+  await input.press("ArrowUp");
+  await expect(messageAt(page, 1).getByTestId("message-editor-input")).toBeFocused();
+});
+
+test("a clip goes with the draft it waits with, and only after a question that names it", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  await openThread(page, await sendMessage(page, "Wer kommt mit?"));
+  const conversation = page.getByTestId("conversation");
+  await recordClip(thread(page), "audio");
+  await recordClip(conversation, "audio");
+  await mainInput(page).fill("Dazu später mehr");
+
+  await page.getByTestId("nav-drafts").click();
+  const row = page.getByTestId("draft-row");
+  await expect(row).toHaveCount(1);
+  await row.getByTestId("draft-delete").click();
+  await expect(page.getByTestId("alert-dialog")).toContainText("Aufnahme");
+  await cancelAlert(page);
+  await row.getByTestId("draft-open").click();
+  await expect(clipPanel(conversation)).toHaveAttribute("data-phase", "review");
+
+  await page.getByTestId("nav-drafts").click();
+  await row.getByTestId("draft-delete").click();
+  await confirmAlert(page);
+  await expect(row).toHaveCount(0);
+  // The clip in the thread belongs to no draft that was deleted.
+  await openConversation(page, main.name);
+  await expectField(mainInput(page)).toHaveValue("");
+  await expect(clipPanel(conversation)).toHaveCount(0);
+  await openThread(page, inHistory(page, 1));
+  await expect(clipPanel(thread(page))).toHaveAttribute("data-phase", "review");
 });
 
 test("a recording ends under a thread that covers it, without one of its devices and at the largest size", async ({
@@ -692,6 +745,62 @@ test("a clip that waits and one that plays hold back the reload to a new build",
   await page.clock.fastForward("01:00");
   await reloaded;
   await expectShell(page, person);
+});
+
+test("where somebody may no longer post, their clip waits there until a new build, and the one in a thread stays", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const channel = await createChannel(page, space, `neues-${unique()}`);
+  await joinChannel(bensPage, space, channel);
+  await openConversation(page, channel.name);
+  await sendMessage(page, "Wer kommt am Montag?");
+  await bensPage.clock.install();
+  await bensPage.reload();
+  await expectShell(bensPage, ben);
+  await openConversation(bensPage, channel.name);
+  await openThread(bensPage, inHistory(bensPage, 1));
+  const conversation = bensPage.getByTestId("conversation");
+  const channelsClip = clipPanel(conversation);
+  const threadsClip = clipPanel(thread(bensPage));
+  await recordClip(thread(bensPage), "audio");
+  await recordClip(conversation, "audio");
+  let loads = 0;
+  bensPage.on("load", () => {
+    loads += 1;
+  });
+
+  // The channel's composer goes, that of the thread stays.
+  await changeChannel(page, channel, { postingRestricted: true });
+  await expect(conversation.getByTestId("posting-notice")).toBeVisible();
+  await expect(channelsClip).toHaveCount(0);
+  await expect(threadsClip).toHaveAttribute("data-phase", "review");
+  await changeChannel(page, channel, { postingRestricted: false });
+  await expect(channelsClip).toHaveAttribute("data-phase", "review");
+  await changeChannel(page, channel, { postingRestricted: true });
+  await expect(channelsClip).toHaveCount(0);
+
+  // The clip nobody can attach any more holds nothing up; the one in the thread does.
+  await bensPage.route("**/api/version", (route) => route.fulfill({ json: { build: "e2e-neuer-build" } }));
+  const answered = bensPage.waitForResponse("**/api/version");
+  await bensPage.clock.fastForward("05:00");
+  await answered;
+  await bensPage.clock.fastForward("01:00");
+  await expect(threadsClip).toHaveAttribute("data-phase", "review");
+  expect(loads).toBe(0);
+  await changeChannel(page, channel, { postingRestricted: false });
+  await expect(mainInput(bensPage)).toBeVisible();
+  await expect(channelsClip).toHaveCount(0);
+
+  // Without the right to reply, that one goes too.
+  await changeChannel(page, channel, { postingRestricted: true, repliesRestricted: true });
+  await expect(thread(bensPage).getByTestId("posting-notice")).toBeVisible();
+  expect(loads).toBe(0);
+  const reloaded = bensPage.waitForEvent("load");
+  await bensPage.clock.fastForward("01:00");
+  await reloaded;
+  await expectShell(bensPage, ben);
 });
 
 test("the desktop app plays clips and offers no recording", async ({ page, newSession }) => {

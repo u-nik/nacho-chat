@@ -15,6 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
@@ -115,12 +116,18 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		}
 	}
 	members := make(map[uuid.UUID]openapi.MemberRef, len(rows))
+	statuses := make(map[uuid.UUID]customstatus.Row, len(rows))
 	for _, row := range rows {
 		avatar := row.AvatarID
 		if !seen[row.ID] {
 			// A guest reads who wrote in their conversation, also somebody who has left it since, but gets no
-			// picture of a member they do not see: its route would answer them 404.
+			// picture of a member they do not see: its route would answer them 404. Nor do they get the status of one.
 			avatar = nil
+		} else {
+			statuses[row.ID] = customstatus.Row{
+				Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
+				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+			}
 		}
 		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar, row.ExternalSpace)
 	}
@@ -173,7 +180,7 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			ConversationId: message.ConversationID,
 			Seq:            message.Seq,
 			ClientId:       message.ClientID,
-			Author:         members[message.AuthorID],
+			Author:         withStatus(members[message.AuthorID], scope.Space.ID, statuses[message.AuthorID]),
 			Kind:           openapi.MessageKind(message.Kind),
 			Body:           message.Body,
 			Mentions:       []openapi.MemberRef{},
@@ -462,9 +469,16 @@ type Post struct {
 	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
 	// once: an incoming webhook carries this permission itself.
 	MentionChannel *bool
+	// Admitted says that whoever may post in the channel let the message in when they set up what sends it: an incoming
+	// webhook, or a workflow that is switched on in the channel or names it (CheckPosting). Its bot then posts there
+	// without being named (docs/specification.md 3.5).
+	Admitted bool
 	// Actions are the buttons the message carries, nil for none. Only a bot sends them; in this release only the bot
 	// of a workflow (docs/specification.md 3.7, 3.25).
 	Actions *Actions
+	// FromComposer says that the message is what the author had begun to write where it goes: their draft there goes
+	// with it (docs/specification.md 3.7).
+	FromComposer bool
 	// scheduled is the scheduled message whose files go out with it; a message sent now takes none of those.
 	scheduled *uuid.UUID
 	// via is the application a scheduled message was written through; what is sent now has it from who sends it
@@ -494,6 +508,11 @@ func attachmentsIn(named *[]uuid.UUID) []uuid.UUID {
 	return *named
 }
 
+// fromComposer reads what a request says about the draft of its place.
+func fromComposer(keepDraft *bool) bool {
+	return keepDraft == nil || !*keepDraft
+}
+
 // forwardIn returns the message a request forwards, nil if it forwards none.
 func forwardIn(named *openapi.ForwardCreate) *uuid.UUID {
 	if named == nil {
@@ -515,6 +534,9 @@ func minBodyLength(attachments int) int {
 func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.ConversationMessageCreate) (openapi.Message, bool, error) {
 	return s.Send(ctx, who, spaceID, conversationID, Post{
 		ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body.Attachments), Forward: forwardIn(body.Forward),
+		// What somebody writes to a forwarded message, they write next to the composer: its draft stays, whatever the
+		// request says.
+		FromComposer: body.Forward == nil && fromComposer(body.KeepDraft),
 	})
 }
 
@@ -652,6 +674,11 @@ type prepared struct {
 	// unread leaves the message unread for the acting member, who did not write it: the later answer of a custom
 	// command, which comes when they may have moved on (SendForCommand).
 	unread bool
+}
+
+// isReply reports whether the post stays in a thread: one that also goes to the conversation is a message there.
+func (p Post) isReply() bool {
+	return p.ThreadRootID != nil && !p.AlsoInConversation
 }
 
 func (p Post) labelName() *string {
@@ -829,6 +856,11 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if conversation.ArchivedAt != nil {
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureArchived, apierror.ConversationArchived())
 	}
+	if !post.Admitted {
+		if err := checkPosting(ctx, scope, conversation, post.isReply()); err != nil {
+			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailurePostingRestricted, err)
+		}
+	}
 	var taken *forwarding
 	if post.Forward != nil {
 		if taken, err = s.takeForward(ctx, scope, *post.Forward, counted); err != nil {
@@ -899,7 +931,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		return openapi.Message{}, false, err
 	}
 	// After its files: their names are searched with the text.
-	if err := index(ctx, scope, message.ID); err != nil {
+	if err := s.index(ctx, scope, message); err != nil {
 		return openapi.Message{}, false, err
 	}
 	// Whom the message concerns is worked out after the commit, by worker (docs/specification.md 3.14).
@@ -911,9 +943,14 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 			return openapi.Message{}, false, err
 		}
 	}
+	if post.FromComposer {
+		if err := draftSent(ctx, scope, draftPlace{conversationID: conversationID, threadRootID: post.ThreadRootID}); err != nil {
+			return openapi.Message{}, false, err
+		}
+	}
 	if place, passes := passesOnly(message, via); passes {
 		err = scope.Queries.PassOwnMessage(ctx, dbgen.PassOwnMessageParams{
-			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, Seq: place,
+			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, Seq: place, ExpiredSeq: conversation.ExpiredSeq,
 		})
 		if err != nil {
 			return openapi.Message{}, false, fmt.Errorf("pass own message: %w", err)
@@ -1002,7 +1039,8 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 }
 
 // narrowToEveryoneIn narrows the mentions of a message that goes to everybody in its conversation to what any
-// of them may see: the members of the conversation and no group. It does so whether or not a guest belongs
+// of them may see: the members of the conversation and no group, and so the status its author gave themselves, which a
+// guest does not get of somebody who has left. It does so whether or not a guest belongs
 // to the conversation now: a guest may be let in between this transaction and the publication of its event,
 // and a reaction, which locks only its message, does not wait for that (AGENTS.md). Whoever reads the message
 // anew gets the names they may see (present); the client resolves the rest from the text
@@ -1030,6 +1068,9 @@ func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *opena
 			ids = append(ids, ref.Id)
 		}
 	}
+	if message.Author.CustomStatus != nil {
+		ids = append(ids, message.Author.Id)
+	}
 	if len(ids) == 0 {
 		return nil
 	}
@@ -1047,6 +1088,9 @@ func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *opena
 			}
 		}
 		*refs = kept
+	}
+	if !slices.Contains(inside, message.Author.Id) {
+		message.Author.CustomStatus = nil
 	}
 	return nil
 }
@@ -1112,6 +1156,9 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		}
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
+		}
+		if err := checkEditing(ctx, scope, conversation, message); err != nil {
+			return err
 		}
 		if text == "" {
 			files, err := scope.Queries.CountAttachments(ctx, dbgen.CountAttachmentsParams{SpaceID: spaceID, MessageID: &messageID})
@@ -1308,7 +1355,7 @@ func (s *Service) rewrite(ctx context.Context, scope *tenant.Scope, messageID uu
 	if err := recordEmojiUses(ctx, scope, message); err != nil {
 		return message, err
 	}
-	if err := index(ctx, scope, message.ID); err != nil {
+	if err := s.index(ctx, scope, message); err != nil {
 		return message, err
 	}
 	// Previews of links that are gone go, new links get theirs.

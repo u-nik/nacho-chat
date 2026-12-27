@@ -116,6 +116,14 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   the text for screen readers and as a tooltip. The status keeps its shape and color. Where the status is a disc on an
   avatar, the mark stands behind the name instead: two discs do not fit there. `BellOff` is something else, a
   conversation one has muted.
+- The status a member gave themselves is its emoji at 16 px behind the name (`CustomStatusMark`), an emoji of the Space at
+  the size of a reaction, without a badge or a tint of its own. Next to the presence it comes after `CirclePause`. The
+  tooltip (`Tooltip`: `surface`, a border in `border`, `rounded-control`, `shadow-raised`, at most 288 px wide) shows the
+  emoji and the text in `text-label` and the end below it in `caption` and `muted`. In the suggestions for a mention text
+  and end stand behind the emoji in one line, "Text · Until 14:30", in `caption` and `muted`, and give way first; in the
+  header of a direct message the text stands in the line below the name. What its form offers are `secondary` buttons at
+  `sm` that wrap, each with emoji, text and, in `caption` and `muted`, how long it lasts; one is pressed while the form
+  holds just that.
 - A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
   `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
   only makes it quicker to find. A channel the person cannot see is the same badge in `muted`, with a lock. A group's
@@ -249,7 +257,8 @@ sync.
 The entries of the sidebar are in normal weight: `SIDEBAR_LINK` sets `font-normal` on top of `text-label`. Semibold
 (600) marks what is unread: a conversation's name and "Threads" are `font-semibold` in `foreground` exactly while they
 report something unread, "Activity" while a mention of the person is unread, and "Saved" while a reminder is due (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
-conversation reports nothing unread and stays in normal weight. Counters are at 600 as well. In Tailwind 4,
+conversation reports nothing unread and stays in normal weight. Counters are at 600 as well. A pencil (`Pencil`, 16 px,
+`muted`) marks a conversation in which a draft waits: it is no counter and changes no weight. In Tailwind 4,
 `font-normal` and `font-semibold` replace the role's weight, and `cn` keeps them next to the role, because `TEXT_ROLES`
 sit in the font-size group, not in the font-weight group.
 
@@ -331,16 +340,20 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   notifications are paused, a second disc of 16 px sits at the avatar's top right, with `CirclePause` in it.
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
   name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Workflows, Shared
-  channels and Settings as far as the role allows, then the colors of one's own), and below it the role, a dot and
-  one's own status as a toggle. On a touch screen the name and the status grow their area for a finger, not their box,
-  so that the status stays right below the name: the name's upward (`touch-target-up`), the status's downward
+  channels and Settings as far as the role allows, then "Mark all as read" while something is unread and the colors of
+  one's own), and below it the role, a dot and one's own status as the button of a menu (256 px wide: the status of
+  one's own with its end, "Set a status …" or "Change status …" and "Clear status", then "Show as away" or "Show as
+  active"). The button shows the presence and its word, or with a status of one's own its emoji and text in the word's
+  place; the role gives way to it. On a touch screen the name and the status grow their area for a finger, not their
+  box, so that the status stays right below the name: the name's upward (`touch-target-up`), the status's downward
   (`touch-target-down`), so that the two do not overlap. The list below is positioned and keeps its own taps, also
   scrolled: the status's area ends with the header, short of 44 px, since the designs put the switcher right below it.
   The switcher field is 36 px on `surface-glass` with a border, its shortcut "⌘K" in one piece.
 - Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
   (`nav-current`). The name takes the free width, so that the icons for a bot, a conversation shared with another Space
   (`Link2`), paused notifications, muted, archived and somebody no longer active stand at the right edge, before the
-  counters. A direct message shows its counterpart's avatar (24 px, one
+  counters; the emoji of the status somebody gave themselves stands right behind the name instead, as everywhere. A direct
+  message shows its counterpart's avatar (24 px, one
   letter) with the presence at its corner, a group two avatars of 16 px, one over the other; a counterpart who is no
   longer active is gray (`grayscale`) and dimmed like the name.
 - Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
@@ -350,8 +363,9 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   or while one of their menus is open, and always without a mouse (`pointer-fine` does not match); with a mouse they
   share one place with the counters at the right edge, so that the counters line up with those of the entries (8 px from
   the edge) and the actions take their place when they show. Without a mouse the counters stand before the actions. A
-  section's buttons always show. Dragging a channel over a group or "Channels" tints it with `surface-glass`, and a 2 px
-  line in `accent` marks where the channel goes, between two entries or before the text of an empty group.
+  section's buttons always show, with "…" before them once something in it stays unread. Dragging a channel over a
+  group or "Channels" tints it with `surface-glass`, and a 2 px line in `accent` marks where the channel goes, between
+  two entries or before the text of an empty group.
 - The form for a new group is a card (`surface`, a border in `border`, `rounded-surface`, 8 px padding) with a button for
   an emoji, a 32 px field and Cancel and Create. An empty group's hint sits in a box with a dashed border in `control`
   (`rounded-control`).
@@ -446,8 +460,10 @@ a message without replies opens its thread; nothing marks that, since the menu o
 
 Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
 since it asks first. In the account menu, what holds about one's notifications stands above "Pause notifications" as a
-line in `caption` and `muted`, with the way out of it right below; the pauses are a submenu. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
-empty, so that the names line up.
+line in `caption` and `muted`, with the way out of it right below; the pauses are a submenu. A submenu opens beside its
+entry; in the narrow layout, which has no room there, it unfolds below it in the same menu, indented by 24 px, so that
+its entries begin where the text above them does. In a list of choices, the chosen entry's check mark leads, in a slot
+of 16 px that the others keep empty, so that the names line up.
 
 The suggestion list at the composer has a heading in `caption` at 600 and `muted`. Its rows reach from edge to edge,
 with 16 px to the sides; with any pointer, the selected one is `surface-raised` with a 4 px bar in `foreground` at its
@@ -472,11 +488,13 @@ is recorded lies above the box, below the files, in a panel with a border: a dot
 of it, "Discard" (`ghost`) and "Stop recording" (`primary`), for a video the camera's picture above them; then the
 player without a frame of its own, with "Attach" (`primary`), "Record again" (`outline`) and "Discard" (`ghost`). A
 screen reader hears what changes there, not the running clock. Until the clip is decided on, a line in `caption` and
-`muted` below the box says why nothing can be sent. Editing a message is the same box with its files inside; below it, the hint
+`muted` below the box says why nothing can be sent. Where the person may not post, a notice in `surface-raised` with a
+megaphone stands in the box's place, as for an archived channel; a megaphone as a `muted` badge after the name in the
+header marks such a channel. Editing a message is the same box with its files inside; below it, the hint
 on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
-threads, activity, scheduled and saved messages, search, pins, files) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
+threads, activity, drafts, scheduled and saved messages, search, pins, files) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
 from screen readers; for them a text says what is loading (`role="status"`). The lists in dialogs and the other pages
 of the administration keep the text alone.
 

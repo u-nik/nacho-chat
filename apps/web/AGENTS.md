@@ -8,15 +8,15 @@ The reasoning behind this stack is in `../../docs/specification.md`, section 5.1
 
 Status: milestones M0 to M4 are done: sign-in, API client, realtime connection and design system, the app shell with
 Space rail and sidebar, Spaces, members, invitations, settings and profile, plus the chat: the single call on startup,
-channels (create, browse, manage, leave, delete), direct messages, the virtualized history, the composer with draft,
-sending, editing and deleting, read states and counters, and the events for them; since M3 threads in their own column,
+channels (create, browse, manage, leave, delete), direct messages, the virtualized history, the composer with drafts
+that follow the person to every device, sending, editing and deleting, read states and counters, and the events for them; since M3 threads in their own column,
 reactions with an emoji picker, mentions and slash commands with suggestion lists in the composer, typing indicator,
 presence, keyboard shortcuts with the shortcuts dialog, the quick switcher, resizable columns and syntax highlighting;
 since M4 files with upload, scan status and thumbnail, search, notifications in the browser and through Web Push with
 the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon; since v0.27
 the layout for smartphones and touch screens. There is `sonner` with `meta.errorToast`, `alert(...)` from
 `src/lib/alertdialog.ts` and the components Dialog, AlertDialog, Sheet, DropdownMenu, Popover, Command, Resizable,
-Switch, Checkbox, Textarea, NativeSelect and, since v0.64, Tabs. This document describes the target. Whatever it names but nobody needs up to
+Switch, Checkbox, Textarea, NativeSelect, since v0.64 Tabs and since #258 Tooltip. This document describes the target. Whatever it names but nobody needs up to
 M4 is missing from the code: `src/components/motion/`.
 Whoever needs one of these first introduces it and does not rely on it already working.
 
@@ -168,7 +168,7 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `AlertDialog` return it on close to the element that had it before, even if a state opened them; for a menu item, to
   the menu's button (a menu shown as a sheet names it with `data-menu-of`). A dialog whose button can disappear while
   it is open, with a permission for example, names an area with `fallbackFocus`: focus then goes to its first usable
-  element, or to the area itself (`tabIndex={-1}`).
+  element, or to the area itself (`tabIndex={-1}`). `alert(...)` takes it as an option.
 - `openapi-typescript` generates `src/lib/api/schema.ts` from `../server/openapi/openapi.yaml` (`npm run api:generate`),
   and `scripts/api-error-codes.mjs` generates `src/lib/api/error-codes.ts` next to it. Neither is ever edited by hand;
   Biome ignores both. `npm run api:check` fails as soon as they no longer match the API description. The WebSocket event
@@ -290,17 +290,19 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   hand. A file with a fixed name goes into `public/`, outside `assets/`.
 - Notifications run through a service worker in `public/sw.js`, for Web Push and for the open pages alike. It is the
   only place that shows a notification, so that several tabs show one; it sets the number on the app's icon, marks one
-  as read on its action and opens the app on click. It does not buffer application data and answers no fetch from the
-  page. It is plain JavaScript without a build step and without imports; it asks the API for what it shows and whether
-  the person wants it, at the moment it shows it (`docs/specification.md` 3.14). Only `src/lib/browser-notifications.ts`
+  as read on its action, closes those of what the person has marked as read and opens the app on click. It does not
+  buffer application data and answers no fetch from the page. It is plain JavaScript without a build step and without
+  imports; it asks the API for what it shows and whether the person wants it, at the moment it shows it
+  (`docs/specification.md` 3.14). Only `src/lib/browser-notifications.ts`
   talks to it and to the browser's notifications (`Notification`, `PushManager`, the app's badge); the rules for this
   (when to ask the worker, when to play the sound, when to subscribe, what the badge counts) live without the browser in
   `src/lib/notifications.ts`. The page and the worker count the badge the same way (`badgeCount`, `BADGE_KINDS`); only
   the installed app asks for it, paced by `reloadBadgeSoon`, and a tab only clears it once nothing is unread
-  (`use-app-badge.ts`). The page tells the worker four things (`WorkerNotice`: what it has heard about with what it
-  knows of the switches, what it has heard about where the browser shows nothing, who is signed in, the sign-out); for
-  what it heard about, the worker confirms at once through a `MessageChannel` that it took it (`taken`) and then answers
-  whether it showed a notification and whether it should sound (`WorkerVerdict`), and the page plays the sound only then
+  (`use-app-badge.ts`). The page tells the worker five things (`WorkerNotice`: what it has heard about with what it
+  knows of the switches, what it has heard about where the browser shows nothing, who is signed in, that what is
+  shown may have been read, the sign-out); for what it heard about, the worker confirms at once through a
+  `MessageChannel` that it took it (`taken`) and then answers whether it showed a notification and whether it should
+  sound (`WorkerVerdict`), and the page plays the sound only then
   (`src/lib/notification-sound.ts`, the file in `src/assets/`). The worker asks the page one thing (`WorkerRequest`:
   open a message), and the page opens only on the worker's word. The worker's state is notification keys and timestamps
   and whether it has put a number on the app's icon, never content; what it does, it does one after another (`inTurn`),
@@ -433,6 +435,14 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - A button that offers more when it is held takes `useHold` (`src/lib/use-hold.ts`): long press, right click and
   context-menu key in one, without the click that follows. It always comes with a keyboard shortcut and a description
   that says so.
+- A member's status of their own (`customStatus`, `docs/specification.md` 3.13) is shown through `useCustomStatus`
+  (`src/components/members/`) and nowhere else: it takes the status away at its end, by the clock of the device. Next to
+  a name stands `CustomStatusMark`, a button with a tooltip; inside a link or an option of a list, which hold no control
+  of their own, `CustomStatusEmoji` with the words beside it or in the tooltip of the whole entry. The text comes from
+  somebody else: it is rendered as text, never through `MessageBody`.
+- `Tooltip` (`src/components/ui/tooltip.tsx`) is for what a control says beyond what it shows. It opens on hover and with
+  keyboard focus, and its caller opens it on a tap; what it says is in the control's name as well. For a word that names
+  an icon, `title` is enough.
 - Nothing depends on hover. On a touch screen, whatever can be tapped is at least 44 px (`pointer-coarse:`, DESIGN.md),
   a message's menu opens with a long press too, and a tap on a message without replies opens its thread (`usePress`; a
   click of the mouse does not, it selects text). An area of a message with controls of its own carries `data-own-taps`: a
@@ -440,13 +450,15 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   The layout fills the visual viewport (`useVisualViewport` sets `--app-top` and `--app-height` on `<html>`), so that the
   composer stays above the on-screen keyboard; the history and the thread keep their end when it opens.
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)
-  holds only what is tied to the device: drafts (`draft:<conversationId>`), the last opened Space (`last-space`) and the
-  last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
+  holds only what is tied to the device: what it knows of the drafts, which the server has as well
+  (`draft:<conversationId>`, in a thread `draft:<conversationId>:<threadRootId>`), the last opened Space (`last-space`)
+  and the last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
   startup knows before the first response which Space the address shows), column widths (`panels:<group>`, the
   sidebar's in pixels under `sidebar-width`), custom keyboard shortcuts (`hotkeys`, also as the copy of the account's)
   and whether the device keeps them with the account (`hotkeys-sync`), whether the bar about notifications has been dismissed (`notification-prompt`), the
-  colors applied last (`theme`), which the script in `index.html` applies before the first paint. A reply's draft is stored under `draft:<conversationId>:<threadRootId>`. These keys are separated per
-  account (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
+  colors applied last (`theme`), which the script in `index.html` applies before the first paint, and the statuses of
+  one's own set last in a Space (`recent-statuses:<spaceId>`). These keys are separated per account
+  (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
   (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. `sessionStorage`, also through
   `storage.ts` only, holds what belongs to one tab: two brakes against loops, and what was chosen on the page that
@@ -456,6 +468,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   remembers anything: which notifications the device knows and which account they belong to (IndexedDB
   `nacho-notifications`). Signing out deletes that too, closes open notifications and unsubscribes the browser from its
   push service (`forgetSession`); if the page tells the worker a different account, the worker deletes it itself.
+- A draft belongs to the server and to the device: `src/lib/draft-sync.ts` holds the rules (when it is saved, which
+  change wins, when a composer is not overwritten) as pure logic, `src/lib/queries/draft-store.ts` connects it to the
+  cache, the storage and the API. Components reach it through `useDraft` (composer) and
+  `src/components/drafts/use-draft-sync.ts`; nobody else reads or writes `draft:` keys or the draft routes. What is sent
+  from a composer goes through the conversation's send queue (`sendScope`), because the server deletes the draft with the
+  message: a save after it would bring the text back.
 - Forms validate input before submitting and show field errors from `ApiError.fields` at the affected field. In all
   forms, field errors appear only after the first submit; after that they follow the input. While saving, repeated
   submits and competing actions are blocked.

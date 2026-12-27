@@ -3,6 +3,7 @@ import { File as FileIcon, MessageSquare, TriangleAlert } from "lucide-react";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ImportedMark } from "@/components/members/imported-mark";
 import { buttonVariants } from "@/components/ui/button";
 import { fileExtension, formatFileSize } from "@/lib/files";
 import { formatDateTime, formatRecent } from "@/lib/format";
@@ -83,6 +84,7 @@ export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProp
             <BotBadge kind={author.kind} />
             <GuestMark guest={author.guest} />
             <ExternalMark space={externalSpaceOf(author)} />
+            <ImportedMark kind={author.kind} />
             <time dateTime={entry.sentAt} title={formatDateTime(locale, entry.sentAt)} className="shrink-0">
               {formatRecent(locale, entry.sentAt, new Date())}
             </time>

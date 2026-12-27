@@ -18,7 +18,7 @@ Manches ist schneller gesagt oder gezeigt als geschrieben. Einen Clip nimmst du 
 
 Bevor du die Nachricht sendest, hört und sieht niemand etwas von dem Clip. Solange eine Aufnahme wartet, lässt sich die Nachricht nicht senden: Häng die Aufnahme zuerst an oder verwirf sie.
 
-Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, am Telefon auch, wenn du einen Thread, die angehefteten Nachrichten oder die Dateien öffnest, und ein Video, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite und beim Abmelden geht es verloren.
+Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, am Telefon auch, wenn du einen Thread, die angehefteten Nachrichten oder die Dateien öffnest, und ein Video, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite und beim Abmelden geht es verloren, und auch, wenn du den [Entwurf](./write.md#entwürfe) löschst, bei dem es wartet.
 
 ## Einen Clip abspielen
 

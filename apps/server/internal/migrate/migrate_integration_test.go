@@ -408,18 +408,32 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	exec(previous, fmt.Sprintf("select pg_advisory_unlock(%d)", migrate.Lock))
 	exec(owner, "begin")
 	exec(owner, "lock table spaces in access share mode")
-	if err := migrate.Run(ctx, cfg); err != nil {
+	impatient, err := sql.Open("pgx", db.DSN(cfg, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = impatient.Close() })
+	next, err := goose.NewProvider(goose.DialectPostgres, impatient, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Up to the indexes: a later migration may have to lock spaces for a reason of its own.
+	if _, err := next.UpTo(ctx, 66); err != nil {
 		t.Errorf("the next attempt: %v", err)
 	}
 	exec(owner, "rollback")
+	if err := migrate.Run(ctx, cfg); err != nil {
+		t.Errorf("the migrations behind it: %v", err)
+	}
 }
 
-// The builds of 00066, 00069, 00072, 00079 and 00081 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
-// pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
+// The builds of 00066, 00069, 00072, 00079, 00081, 00088 and 00090 end their wait whatever the connection comes with. A
+// PgBouncer in between may drop the limit the pod asks for (docs/operations.md, "External data stores"), and 0 would let two
+// pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
 	var limit string
-	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql"} {
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql", "00088_search_links_index.sql", "00090_retention_indexes.sql"} {
 		file, err := migrations.Files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -946,6 +960,73 @@ func TestTheMigrationsOfTheActivityRunAgainAfterAnInterruption(t *testing.T) {
 	up("up again", 1)
 }
 
+// The index of 00088 is built concurrently: a pod that dies meanwhile leaves an invalid one behind, which PostgreSQL never
+// reads, and the next pod builds it anew.
+func TestTheIndexOfEntriesWithoutLinksIsBuiltAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 87); err != nil {
+		t.Fatalf("down to 87: %v", err)
+	}
+	expect := func(when, want string) {
+		t.Helper()
+		var index string
+		if err := conn.QueryRowContext(ctx, `select coalesce(
+			(select case when indisvalid then 'valid' else 'invalid' end from pg_index
+			 where indexrelid = to_regclass('message_search_without_links_idx')), 'none')`).Scan(&index); err != nil {
+			t.Fatal(err)
+		}
+		if index != want {
+			t.Fatalf("%s the index is %s, want %s", when, index, want)
+		}
+	}
+	expect("after the way down", "none")
+
+	// A build gives up on a lock it does not get in time and leaves the index behind, as a connection that ends does.
+	owner := database.Owner(t)
+	if _, err := owner.Exec(ctx, "set lock_timeout = '200ms'"); err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table message_search in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `create index concurrently message_search_without_links_idx
+		on message_search (space_id, message_id) where has_link is null`); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	expect("after the interruption", "invalid")
+
+	if err := migrate.Run(ctx, database.Migrate); err != nil {
+		t.Fatalf("the next pod: %v", err)
+	}
+	expect("after the next pod", "valid")
+	// Once more, as if the version had not been written.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 88"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ApplyVersion(ctx, 88, true); err != nil {
+		t.Fatalf("up to 88 a second time: %v", err)
+	}
+	expect("after a second time", "valid")
+}
+
 // The application role gets what the migrations grant it and nothing else.
 func TestApplicationRoleRights(t *testing.T) {
 	t.Parallel()
@@ -1290,5 +1371,114 @@ func TestTheMigrationOfTheFilesOfAConversationRunsAgainAfterAnInterruption(t *te
 	}
 	if index := state(); index != "valid" {
 		t.Errorf("after 81 ran twice the index is %s", index)
+	}
+}
+
+// Without 00092 nothing knows a channel that an import was still writing: the way down takes it along with its messages.
+// What an import has finished stays, and whoever wrote it keeps their name as a removed member.
+func TestTheWayDownFromTheImportsLeavesNoHalfWrittenChannel(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	space, standIn, finished, unfinished := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind, display_name) values ($1, $2, 'member', 'removed', 'imported', 'Carla')", space, standIn)
+	exec("insert into conversations (space_id, id, kind, name, imported_at) values ($1, $2, 'public', 'done', now())", space, finished)
+	exec("insert into conversations (space_id, id, kind, name, importing, deleted_at) values ($1, $2, 'public', 'half', true, now())", space, unfinished)
+	for _, channel := range []uuid.UUID{finished, unfinished} {
+		exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, 1, $4, $2, 'hello')", space, uuid.New(), channel, standIn)
+	}
+	if _, err := provider.DownTo(ctx, 91); err != nil {
+		t.Fatalf("down to 91: %v", err)
+	}
+	var channels, messages string
+	var kind, status string
+	err = conn.QueryRowContext(ctx, `
+		select (select string_agg(name, ',') from conversations where kind = 'public'),
+		       (select string_agg(c.name, ',') from messages m join conversations c on c.id = m.conversation_id),
+		       m.kind, m.status
+		from memberships m where m.id = $1`, standIn).Scan(&channels, &messages, &kind, &status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if channels != "done" || messages != "done" || kind != "person" || status != "removed" {
+		t.Errorf("left are the channels %s, messages in %s and a %s who is %s", channels, messages, kind, status)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
+// The release before 00093 lets everybody post and does not know a scheduled message that failed because only certain
+// people may: the way down gives it a reason that release has. What an import brought stays.
+func TestTheWayDownFromWhoMayPostOpensTheChannels(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	space, standIn, channel := uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind, display_name) values ($1, $2, 'member', 'removed', 'imported', 'Carla')", space, standIn)
+	exec("insert into conversations (space_id, id, kind, name, imported_at, posting_restricted, replies_restricted) values ($1, $2, 'public', 'news', now(), true, true)", space, channel)
+	exec("insert into conversation_members (space_id, conversation_id, member_id, may_post) values ($1, $2, $3, true)", space, channel, standIn)
+	exec("insert into scheduled_messages (space_id, id, conversation_id, author_id, client_id, body, send_at, state, failure) values ($1, $2, $3, $4, $2, 'hello', now(), 'failed', 'posting_restricted')", space, uuid.New(), channel, standIn)
+	if _, err := provider.DownTo(ctx, 92); err != nil {
+		t.Fatalf("down to 92: %v", err)
+	}
+	var failure, kind string
+	var imported bool
+	err = conn.QueryRowContext(ctx, `
+		select s.failure, m.kind, c.imported_at is not null
+		from scheduled_messages s
+		join conversations c on c.space_id = s.space_id and c.id = s.conversation_id
+		join memberships m on m.space_id = s.space_id and m.id = s.author_id`).Scan(&failure, &kind, &imported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failure != "no_access" || kind != "imported" || !imported {
+		t.Errorf("left is a message that failed for %s, by a member of the kind %s, in a channel that was imported: %t", failure, kind, imported)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	var restricted, named bool
+	err = conn.QueryRowContext(ctx, `
+		select c.posting_restricted or c.replies_restricted, cm.may_post
+		from conversations c join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id
+		where c.id = $1`, channel).Scan(&restricted, &named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restricted || named {
+		t.Errorf("up again, the channel is restricted: %t, and names somebody: %t", restricted, named)
 	}
 }

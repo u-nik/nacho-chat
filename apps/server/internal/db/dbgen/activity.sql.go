@@ -84,7 +84,7 @@ func (q *Queries) GetActivityVisited(ctx context.Context, arg GetActivityVisited
 }
 
 const listActivity = `-- name: ListActivity :many
-select listed.kind::text as kind, listed.at::timestamptz as at, listed.unread::boolean as unread, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq
+select listed.kind::text as kind, listed.at::timestamptz as at, listed.unread::boolean as unread, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq
 from (
     (select n.message_id, n.kind, n.created_at as at, state.unread
      from notifications n
@@ -130,6 +130,7 @@ from (
        on cm.space_id = msg.space_id and cm.conversation_id = msg.conversation_id and cm.member_id = $2
       and cm.notification_level is distinct from 'muted'
      where (g.at, g.message_id) < ($4::timestamptz, $5::uuid)
+       and (c.imported_at is null or g.at > c.imported_at)
      order by g.at desc, g.message_id desc
      limit $8)
 ) listed
@@ -165,7 +166,7 @@ type ListActivityRow struct {
 // unread_only leaves them out. A reminder is not listed: the member set it themselves (3.31).
 // The notifications come in the order of their index, up to a page. The reactions to all messages of the member since
 // then are read from theirs: one entry is only known once all its reactions are. They are put in order before their
-// messages are looked up, so that a page looks up a page of them.
+// messages are looked up, so that a page looks up a page of them. Reactions that came with an import are no news.
 func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error) {
 	rows, err := q.db.Query(ctx, listActivity,
 		arg.SpaceID,
@@ -213,6 +214,8 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 			&i.Message.PeerMessageID,
 			&i.Message.Via,
 			&i.Message.ConversationSeq,
+			&i.Message.ExpiredAt,
+			&i.Message.ExpiredReplySeq,
 		); err != nil {
 			return nil, err
 		}
@@ -225,15 +228,18 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 }
 
 const listEmojiOnOwnMessages = `-- name: ListEmojiOnOwnMessages :many
-select message_id, (array_agg(emoji order by created_at, emoji))[1]::text as emoji
-from reactions
-where space_id = $1
-  and message_id = any ($2::uuid[])
-  and member_id <> $3
-  and created_at >= $4::timestamptz
-  and created_at <= $5::timestamptz
-group by message_id, coalesce(emoji_key, nacho_emoji_key(emoji))
-order by message_id, min(created_at), coalesce(emoji_key, nacho_emoji_key(emoji))
+select r.message_id, (array_agg(r.emoji order by r.created_at, r.emoji))[1]::text as emoji
+from reactions r
+where r.space_id = $1
+  and r.message_id = any ($2::uuid[])
+  and r.member_id <> $3
+  and r.created_at >= $4::timestamptz
+  and r.created_at <= $5::timestamptz
+  and r.created_at > coalesce((select c.imported_at from messages msg
+                               join conversations c on c.space_id = msg.space_id and c.id = msg.conversation_id
+                               where msg.space_id = r.space_id and msg.id = r.message_id), '-infinity')
+group by r.message_id, coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
+order by r.message_id, min(r.created_at), coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
 `
 
 type ListEmojiOnOwnMessagesParams struct {
@@ -290,6 +296,9 @@ from (
       and r.member_id <> $3
       and r.created_at >= $4::timestamptz
       and r.created_at <= $5::timestamptz
+      and r.created_at > coalesce((select c.imported_at from messages msg
+                                   join conversations c on c.space_id = msg.space_id and c.id = msg.conversation_id
+                                   where msg.space_id = r.space_id and msg.id = r.message_id), '-infinity')
     group by r.message_id, r.member_id
 ) x
 join memberships m on m.space_id = $1 and m.id = x.member_id

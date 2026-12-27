@@ -5,6 +5,8 @@ export type ConversationList = Schema<"ConversationList">;
 export type ConversationKind = Schema<"ConversationKind">;
 export type ConversationMembership = Schema<"ConversationMembership">;
 export type MemberRef = Schema<"MemberRef">;
+// The status a member gives themselves (specification 3.13).
+export type CustomStatus = Schema<"CustomStatus">;
 export type ReadState = Schema<"ReadState">;
 export type UnreadCounts = Schema<"UnreadCounts">;
 
@@ -28,5 +30,8 @@ export interface ChannelDraft extends Record<string, unknown> {
   default: boolean;
   main: boolean;
   archived: boolean;
+  // Only certain people may post; with it, `repliesRestricted` says whether only they may reply in threads too.
+  postingRestricted: boolean;
+  repliesRestricted: boolean;
   addExistingMembers: boolean;
 }

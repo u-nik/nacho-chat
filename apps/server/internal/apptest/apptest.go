@@ -187,7 +187,7 @@ func (a *App) StartWorkerOn(t *testing.T, store chat.Store) {
 	t.Helper()
 	deps := worker.Dependencies{
 		Providers: a.Deps.Providers, Box: a.Deps.Box, Public: a.Deps.Public, Mail: a.Outbox,
-		Events: events.NewPublisher(a.Deps.Bus, prometheus.NewRegistry()), Store: store, Marks: a.Deps.Store, WebAssets: a.Deps.Store,
+		Events: events.NewPublisher(a.Deps.Bus, prometheus.NewRegistry()), Store: store, Archives: a.Deps.Store, Marks: a.Deps.Store, WebAssets: a.Deps.Store,
 		Presence: a.Presence, Push: a.Deps.Push, Scanner: a.Scanner, Installation: a.Deps.Installation, Previews: a.Previews,
 		Sandbox: a.Thumbnails, CallPeople: CallPeople,
 	}

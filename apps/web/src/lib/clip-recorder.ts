@@ -10,7 +10,7 @@ import {
   CLIP_VIDEO_HEIGHT,
   CLIP_VIDEO_WIDTH,
 } from "@/constants/clips";
-import { type AttachmentConversation, type AttachmentPlace, conversationsWithAttachments } from "@/lib/attachments";
+import type { AttachmentPlace } from "@/lib/attachments";
 import { useCallStore } from "@/lib/call-session";
 import { finishedClip } from "@/lib/clip-file";
 import {
@@ -297,21 +297,26 @@ export function leaveClip(key: string): void {
   }
 }
 
-// Whether a clip is recorded or waits on any composer: reloading the page would discard it.
+// Whether a clip is recorded or waits on this composer.
+export function hasPendingClip(key: string): boolean {
+  const state = useClipStore.getState().places[key]?.state;
+  return state !== undefined && state.phase !== "failed";
+}
+
+// The same for all composers: reloading the page would discard it.
 export function hasPendingClips(): boolean {
-  return Object.values(useClipStore.getState().places).some(({ state }) => state.phase !== "failed");
+  return Object.keys(useClipStore.getState().places).some(hasPendingClip);
 }
 
-export function clipConversations(): AttachmentConversation[] {
-  return conversationsWithAttachments(useClipStore.getState().places);
+// The composers on which a clip is recorded or waits.
+export function clipPlaces(): AttachmentPlace[] {
+  return Object.values(useClipStore.getState().places);
 }
 
-// Discards the clips of a conversation and its threads: the composers they were recorded on no longer exist.
-export function discardClips(conversationId: string): void {
-  for (const { key, conversationId: at } of Object.values(useClipStore.getState().places)) {
-    if (at === conversationId) {
-      discardClip(key);
-    }
+// Discards the clips at these composers (`AttachmentPlace.key`): the composers no longer exist.
+export function discardClips(keys: ReadonlySet<string>): void {
+  for (const key of keys) {
+    discardClip(key);
   }
 }
 

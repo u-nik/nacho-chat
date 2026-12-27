@@ -88,6 +88,8 @@ export interface ChannelChanges {
   private?: boolean;
   default?: boolean;
   archived?: boolean;
+  postingRestricted?: boolean;
+  repliesRestricted?: boolean;
 }
 
 /** Changes a channel as the person of the page, on the version the server currently has. */

@@ -26,7 +26,7 @@ If a reply matters to everybody, click into the field and tick **Also send to** 
 - It counts in the channel like any other message: it is unread there, and `@channel` and `@here` address the channel, not only those who follow the thread.
 - It stays one message. If you edit or delete it, it changes in both places.
 
-You decide this when you send: a reply cannot be sent to the channel later. Slash commands such as `/me` go only into the thread.
+You decide this when you send: a reply cannot be sent to the channel later. The box is missing where you may reply but [not post](../channels/manage.md#let-only-certain-people-post). Slash commands such as `/me` go only into the thread.
 
 ## Follow a thread
 
@@ -44,7 +44,7 @@ Choose **Threads** in the sidebar or press <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>
 
 ![The view of all followed threads, the latest reply first](../../../../assets/screenshots/en/messages/threads.webp)
 
-The list shows the threads you follow in this space, the one with the latest reply first. The entry in the sidebar is bold while one of them has something new.
+The list shows the threads you follow in this space, the one with the latest reply first. The entry in the sidebar is bold while one of them has something new. **Mark all as read** in the menu of the space [includes them](../channels/sidebar.md#mark-everything-as-read).
 
 ## Good to know
 

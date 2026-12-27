@@ -248,6 +248,9 @@ func (s *Service) RemoveLinkPreview(ctx context.Context, who tenant.Principal, s
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
+		if err := checkEditing(ctx, scope, conversation, message); err != nil {
+			return err
+		}
 		preview, err := scope.Queries.GetPreview(ctx, dbgen.GetPreviewParams{SpaceID: spaceID, MessageID: messageID, Position: int16(position)})
 		if isNoRows(err) {
 			return apierror.NotFound()
