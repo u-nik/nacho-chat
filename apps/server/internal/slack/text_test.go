@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -110,6 +111,7 @@ func TestWhatTheEditorOfSlackMadeBecomesMarkdown(t *testing.T) {
 		{"code", rich(section(`{"type": "text", "text": "x := ` + "`a`" + `", "style": {"code": true}}`)), "`` x := `a` ``"},
 		{"link", rich(section(`{"type": "link", "url": "https://example.com", "text": "here"}, {"type": "text", "text": " "}, {"type": "link", "url": "https://example.com/b"}`)), "[here](https://example.com) https://example.com/b"},
 		{"link of several lines", rich(section(`{"type": "link", "url": "https://example.com/a", "text": "one\ntwo"}`)), "[one two](https://example.com/a)"},
+		{"link with lines around it", rich(section(`{"type": "text", "text": "see"}, {"type": "link", "url": "https://example.com/a", "text": "\nhere\n"}, {"type": "text", "text": "next line"}`)), "see\n[here](https://example.com/a)\nnext line"},
 		{"mentions", rich(section(`{"type": "user", "user_id": "U1"}, {"type": "text", "text": " "}, {"type": "channel", "channel_id": "C1"}, {"type": "text", "text": " "}, {"type": "broadcast", "range": "here"}`)), "<@anna> <#general> @here"},
 		{"emoji", rich(section(`{"type": "emoji", "name": "wave", "skin_tone": 2}, {"type": "emoji", "name": "new_one", "unicode": "1f600"}, {"type": "emoji", "name": "party_parrot"}`)), "👋🏻😀:party_parrot:"},
 		{"nested lists", rich(section(`{"type": "text", "text": "plan"}`) + "," + list("ordered", 0, 0, "one", "two") + "," + list("bullet", 1, 0, "a", "b") + "," + list("ordered", 0, 2, "three")), "plan\n1. one\n2. two\n   - a\n   - b\n3. three"},
@@ -153,9 +155,10 @@ func TestHostileTextIsReadInTime(t *testing.T) {
 		"markup":              func(text string) { _ = rendered(mrkdwn(text)) },
 		"message":             func(text string) { _ = (&rawMessage{Text: text}).blocks() },
 		"message, one closes": func(text string) { _ = (&rawMessage{Text: text + ">"}).blocks() },
+		"message, written":    func(text string) { _ = write((&rawMessage{Text: text}).blocks()) },
 		"split":               func(text string) { _ = Split(text, 200, math.MaxInt) },
 	}
-	for _, unit := range []string{"*a ", "*a* ", "_*~a", "<", "<a", "`", "`a", "``` ", "<@U1>", ":a", "&gt;", "\n", "*`<", "[](", "<|>", "• \n"} {
+	for _, unit := range []string{"*a ", "*a* ", "_*~a", "<", "<a", "`", "`a", "``` ", "<@U1>", ":a", "&gt;", "\n", "*`<", "[](", "<|>", "• \n", "&"} {
 		for name, read := range readers {
 			limit := times * max(fastest(read, strings.Repeat(unit, short/len(unit))), time.Millisecond)
 			text := strings.Repeat(unit, long/len(unit))
@@ -197,6 +200,23 @@ func TestCodeOfBackticks(t *testing.T) {
 		if parts := Split(text, 200, math.MaxInt); len(parts) != 1 {
 			t.Errorf("%s: %d parts", name, len(parts))
 		}
+	}
+}
+
+// Pieces of code that touch each other become one. Joined one by one, each would copy all that stand in front of it.
+func TestCodeInManyPiecesIsJoinedOnce(t *testing.T) {
+	text := strings.Repeat("`"+strings.Repeat("a", 24)+"`*`"+strings.Repeat("a", 24)+"`*", 5_000)
+	blocks := (&rawMessage{Text: text}).blocks()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	written := write(blocks).Render(math.MaxInt, resolved)
+	runtime.ReadMemStats(&after)
+	if want := "`" + strings.Repeat("a", 2*24*5_000) + "`"; written != want {
+		t.Errorf("%d bytes begin %.60q, want one piece of code with %d", len(written), written, len(want))
+	}
+	// It takes 7 MiB, with the race detector up to a hundred, and joined one by one 1,185.
+	if taken := (after.TotalAlloc - before.TotalAlloc) >> 20; taken > 400 {
+		t.Errorf("a message of %d KiB takes %d MiB on its way", len(text)>>10, taken)
 	}
 }
 

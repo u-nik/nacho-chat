@@ -246,10 +246,8 @@ func trimmed(b block) []span {
 		}
 		s.text = clean(strings.Join(text, ""))
 		if s.link != "" {
-			// A link has one line: each further one would have to repeat its address.
-			s.text = strings.ReplaceAll(s.text, "\n", " ")
-		}
-		if s.text != "" {
+			spans = append(spans, inOneLine(s)...)
+		} else if s.text != "" {
 			spans = append(spans, s)
 		}
 	}
@@ -305,6 +303,15 @@ func clean(text string) string {
 	}, text)
 	// Last: what stood between two rows may be gone now.
 	return longBackticks.ReplaceAllString(text, strings.Repeat("`", maxBackticks))
+}
+
+// inOneLine returns a link with a name of one line: each further one would have to repeat the address. A line that ends
+// in front of the name or behind it is none of its own.
+func inOneLine(link span) []span {
+	name := strings.Trim(link.text, "\n")
+	before, after, _ := strings.Cut(link.text, name)
+	link.text = strings.ReplaceAll(name, "\n", " ")
+	return slices.DeleteFunc([]span{{text: before}, link, {text: after}}, func(s span) bool { return s.text == "" })
 }
 
 func (w *writer) flush() {
@@ -459,20 +466,40 @@ func markOf(s style) string {
 	return "~~"
 }
 
+// touching reports whether two pieces of code follow each other without a space. The marks of both would be read as one
+// that is longer.
+func touching(a, b span) bool {
+	if a.mention != nil || b.mention != nil || a.style&b.style&code == 0 || a.link != b.link {
+		return false
+	}
+	last, _ := utf8.DecodeLastRuneInString(a.text)
+	first, _ := utf8.DecodeRuneInString(b.text)
+	return !unicode.IsSpace(last) && !unicode.IsSpace(first)
+}
+
+// joined makes one span of the pieces of code that touch each other.
+func joined(spans []span) []span {
+	var out []span
+	for i := 0; i < len(spans); {
+		s := spans[i]
+		text := []string{s.text}
+		for i++; i < len(spans) && touching(spans[i-1], spans[i]); i++ {
+			text = append(text, spans[i].text)
+			s.style &= spans[i].style
+		}
+		s.text = strings.Join(text, "")
+		out = append(out, s)
+	}
+	return out
+}
+
 // split separates the space at the edges of the spans from them, and takes the emphasis from those that cannot have it.
 func split(spans []span) []span {
 	var parts []span
-	for _, s := range spans {
+	for _, s := range joined(spans) {
 		if s.mention != nil {
 			parts = append(parts, s)
 			continue
-		}
-		if last := len(parts) - 1; last >= 0 && s.style&code != 0 && parts[last].style&code != 0 && parts[last].mention == nil && parts[last].link == s.link {
-			// The marks of two pieces of code would be read as one that is longer.
-			if core := strings.TrimLeftFunc(s.text, unicode.IsSpace); core == s.text {
-				s.text, s.style = parts[last].text+s.text, s.style&parts[last].style
-				parts = parts[:last]
-			}
 		}
 		text := strings.TrimLeftFunc(s.text, unicode.IsSpace)
 		if lead := s.text[:len(s.text)-len(text)]; lead != "" {
@@ -618,6 +645,9 @@ func standsAlone(s span, before, after rune) bool {
 
 const punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
+// maxEntity is the length of the longest text that entity finds. More than that need not be searched for each &.
+const maxEntity = 34
+
 var entity = regexp.MustCompile(`^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
 
 // escape returns text so that Markdown reads it as text. A token of ours that somebody typed is broken in the same way
@@ -664,7 +694,7 @@ func escape(text string, marks marks) string {
 			}
 			escaped = unicode.IsLetter(after)
 		case '&':
-			escaped = entity.MatchString(text[at:])
+			escaped = entity.MatchString(text[at:min(len(text), at+maxEntity)])
 		}
 		if escaped {
 			out.WriteByte('\\')
