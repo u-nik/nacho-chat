@@ -52,12 +52,13 @@ func (h Held) valid() bool {
 	return h.Role.Valid() && (h.Own == nil || h.Role == RoleMember)
 }
 
-// known reports whether this release knows everything the role allows.
+// known reports whether this release knows everything the role allows. It does not of a role of the space that could not be
+// read: that one allows nothing to whoever has it, and nobody but an owner says it is harmless.
 func (h Held) known() bool {
 	if h.Own == nil {
 		return true
 	}
-	return !slices.ContainsFunc(h.Own.Permissions, func(name string) bool { return bit(Permission(name)) == 0 })
+	return h.Own.Permissions != nil && !slices.ContainsFunc(h.Own.Permissions, func(name string) bool { return bit(Permission(name)) == 0 })
 }
 
 // resolve is the one place that says what a role allows in a space with these settings. A role nobody gives allows nothing,

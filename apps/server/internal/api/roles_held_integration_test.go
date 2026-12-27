@@ -125,6 +125,13 @@ func TestWhatARoleAllowsHoldsAtOnce(t *testing.T) {
 	miaTab.hears(t, "members.changed")
 	acts("with the role again", false, true)
 
+	// The lists of members name it, so they are loaded again when it is called something else, and only then.
+	into[openapi.SpaceRole](t, a.changeRole(t, ada, acme, keeper.Id, object{"description": "Keeps the channels"}), http.StatusOK)
+	into[openapi.SpaceRole](t, a.changeRole(t, ada, acme, keeper.Id, object{"name": "Warden"}), http.StatusOK)
+	for _, b := range []*tab{maxTab, maxPhone, miaTab} {
+		b.hears(t, "space.changed", "space.changed", "members.changed")
+	}
+
 	// Making one changes what there is to give; deleting one, who has which.
 	other := a.newRole(t, ada, acme, "Other")
 	a.deleteRole(t, ada, acme, other.Id)
@@ -408,6 +415,22 @@ func TestAGuestSeesNoRoleOfTheSpace(t *testing.T) {
 	if got := into[openapi.Member](t, member, http.StatusOK); got.Role != openapi.RoleMember || got.CustomRole != nil {
 		t.Errorf("the guest reads %s %+v", got.Role, got.CustomRole)
 	}
+	kim := func(who *person) openapi.ConversationMember {
+		t.Helper()
+		for _, member := range a.channelMembers(t, who, g.space, g.shared.Id) {
+			if member.Member.Id == g.kimMember {
+				return member
+			}
+		}
+		t.Fatalf("%s does not see kim in the channel", who.name)
+		return openapi.ConversationMember{}
+	}
+	if got := kim(g.ada); got.CustomRole == nil || *got.CustomRole != *keeper {
+		t.Errorf("in the channel, ada reads the role %+v of kim", got.CustomRole)
+	}
+	if got := kim(g.gil); got.Role != openapi.RoleMember || got.CustomRole != nil {
+		t.Errorf("in the channel, the guest reads %s %+v", got.Role, got.CustomRole)
+	}
 	for _, role := range []uuid.UUID{keeper.Id, uuid.New()} {
 		if got := a.call(t, g.gil, http.MethodGet, spacePath(g.space, "/members?roleId="+role.String()), nil); !got.failed(t, http.StatusNotFound, "not_found") {
 			t.Errorf("the guest filters by a role: status %d, body %q", got.status, got.body)
@@ -432,6 +455,13 @@ func TestTheLogAndTheExportNameTheRoles(t *testing.T) {
 	into[openapi.SpaceRole](t, a.changeRole(t, ada, acme, host.Id, object{"name": "Greeter", "permissions": []string{"emoji.add", "messages.moderate"}}), http.StatusOK)
 	a.giveRole(t, ada, acme, miaMember, host.Id)
 	a.deleteRole(t, ada, acme, gone.Id)
+	// Whoever goes loses the role along with the membership, and the entry is what is left of it.
+	leaving := a.person(t, "leo")
+	leo := a.join(t, ada, acme, leaving, "member").Id
+	a.giveRole(t, ada, acme, leo, host.Id)
+	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, leo), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove leo: status %d, body %q", got.status, got.body)
+	}
 
 	type noted struct {
 		action, target string
@@ -442,7 +472,7 @@ func TestTheLogAndTheExportNameTheRoles(t *testing.T) {
 	slices.Reverse(log)
 	for _, event := range log {
 		action := string(event.Action)
-		if !strings.HasPrefix(action, "role.") && action != audit.MemberRoleChanged {
+		if !strings.HasPrefix(action, "role.") && action != audit.MemberRoleChanged && action != audit.MemberRemoved {
 			continue
 		}
 		if event.Actor == nil || named(event.Actor) != "Ada" {
@@ -462,6 +492,8 @@ func TestTheLogAndTheExportNameTheRoles(t *testing.T) {
 		{audit.RoleUpdated, "Greeter", map[string]any{"name": "Greeter", "changed": []any{"name", "permissions"}, "added": []any{"messages.moderate"}, "removed": []any{"members.invite"}}},
 		{audit.MemberRoleChanged, "Mia", map[string]any{"from": "member", "to": "member", "fromRole": "Gone", "toRole": "Greeter"}},
 		{audit.RoleDeleted, "(none)", map[string]any{"name": "Gone", "permissions": []any{"audit.read"}, "members": float64(0)}},
+		{audit.MemberRoleChanged, "Leo", map[string]any{"from": "member", "to": "member", "toRole": "Greeter"}},
+		{audit.MemberRemoved, "Leo", map[string]any{"role": "member", "roleName": "Greeter"}},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("the log has %+v", got)

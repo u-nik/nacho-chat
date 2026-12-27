@@ -80,7 +80,7 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 		JoinedAt:    row.CreatedAt,
 	}
 	if viewer.SeesWholeSpace() {
-		view.CustomRole = customRoleView(row.Held)
+		view.CustomRole = chat.CustomRole(row.Held)
 	}
 	if row.Kind == kindPerson && row.AccountEmail != "" && row.Status != statusRemoved && viewer.SeesEmail(row.ID) {
 		email := row.AccountEmail
@@ -99,14 +99,6 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 	}
 	view.CustomStatus = row.CustomStatus.View(spaceID, row.Status == statusActive, time.Now())
 	return view
-}
-
-// customRoleView names the role of the space somebody has, nil for whoever has a built-in one.
-func customRoleView(held authz.Held) *openapi.CustomRole {
-	if held.Own == nil {
-		return nil
-	}
-	return &openapi.CustomRole{Id: held.Own.ID, Name: held.Own.Name}
 }
 
 func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member, spaceID, memberID uuid.UUID) (openapi.Member, error) {
@@ -290,7 +282,7 @@ func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID 
 		if view.Status == openapi.MemberStatusRemoved || !scope.Member.CanRemove(memberID, held) {
 			return nil
 		}
-		view.PrivateChannelsAsOnlyMember, view.PrivateChannelsAsOnlyActiveMember, err = chat.PrivateChannelsLeftBehind(ctx, scope, memberID)
+		view.PrivateChannelsAsOnlyMember, view.PrivateChannelsAsOnlyActiveMember, err = chat.PrivateChannelsLeftBehind(ctx, scope, memberID, held)
 		if err != nil {
 			return err
 		}
@@ -376,6 +368,15 @@ func sameRole(one, other authz.Held) bool {
 		return one.Role == other.Role && one.Own == other.Own
 	}
 	return one.Own.ID == other.Own.ID
+}
+
+// lastRole is what the audit log says about the role of whoever is gone, by the rule of roleChange.
+func lastRole(held authz.Held) map[string]any {
+	data := map[string]any{"role": string(held.Role)}
+	if held.Own != nil {
+		data["roleName"] = held.Own.Name
+	}
+	return data
 }
 
 // roleChange is what the audit log says about a change of role: a role of the space goes by the name it has right now, since
@@ -695,7 +696,8 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 			return apierror.Forbidden()
 		}
 		self := target.ID == scope.Member.ID
-		if !scope.Member.CanRemove(target.ID, authz.Stored(target.Role, target.RoleID, target.RoleName, target.RolePermissions)) {
+		held := authz.Stored(target.Role, target.RoleID, target.RoleName, target.RolePermissions)
+		if !scope.Member.CanRemove(target.ID, held) {
 			return apierror.Forbidden()
 		}
 		if revokeInvitations && !scope.Member.Can(authz.InviteMembers) {
@@ -743,7 +745,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 			Actor:      scope.Member.ID,
 			TargetType: audit.TargetMember,
 			Target:     memberID,
-			Data:       map[string]any{"role": target.Role},
+			Data:       lastRole(held),
 		})
 		if err != nil {
 			return err

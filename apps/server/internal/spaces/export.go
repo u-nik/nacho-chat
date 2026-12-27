@@ -273,7 +273,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 			return err
 		}
 		membership = openapi.ExportedMembership{
-			MemberId: row.ID, Role: openapi.Role(row.Role), CustomRole: customRoleView(authz.Stored(row.Role, row.RoleID, row.RoleName, row.RolePermissions)),
+			MemberId: row.ID, Role: openapi.Role(row.Role), CustomRole: chat.CustomRole(authz.Stored(row.Role, row.RoleID, row.RoleName, row.RolePermissions)),
 			DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
 			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData), Colors: colorsView(row.Colors), ChannelGroups: groups,
 			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt,

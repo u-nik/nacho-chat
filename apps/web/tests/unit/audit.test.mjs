@@ -127,6 +127,16 @@ test("the system, a deleted account and what is gone appear as such", () => {
   );
   const removed = event("member.removed", { target: { ...BEN, name: null }, data: { role: "member" } });
   assert.equal(auditSentence(removed, texts), `Ada removed ${BEN.id} from the space`);
+  // A role of the Space went with the membership: the entry names it as it was called then.
+  const moderator = { target: BEN, data: { role: "member", roleName: "Moderator" } };
+  assert.equal(
+    auditSentence(event("member.removed", moderator), texts),
+    "Ada removed Ben with the role Moderator from the space",
+  );
+  assert.equal(
+    auditSentence(event("member.left", moderator), words(de)),
+    "Ben mit der Rolle „Moderator“ hat den Space verlassen",
+  );
 });
 
 test("a change of the retention names both periods, for what, and the day it applies from", () => {

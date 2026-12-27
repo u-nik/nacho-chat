@@ -48,6 +48,8 @@ const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} ungelesene Nachricht` : `${count} ungelesene Nachrichten`;
 const mentions = (count: number) => (plural.select(count) === "one" ? `${count} Erwähnung` : `${count} Erwähnungen`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
+// Wer weg ist, mit der Rolle des Space, die für die Person galt; `role` ist leer bei einer Rolle, die jeder Space hat.
+const withRole = (name: string, role: string) => (role === "" ? name : `${name} mit der Rolle „${role}“`);
 const guests = (count: number) => (plural.select(count) === "one" ? `${count} Gast` : `${count} Gäste`);
 const channels = (count: number) => (plural.select(count) === "one" ? `${count} Channel` : `${count} Channels`);
 const groups = (count: number) => (plural.select(count) === "one" ? `${count} Gruppe` : `${count} Gruppen`);
@@ -2735,11 +2737,12 @@ export const de = {
         `${actor} hat die Rolle von ${target} von „${from}“ auf „${to}“ geändert`,
       "member.deactivated": ({ actor, target }) => `${actor} hat ${target} deaktiviert`,
       "member.reactivated": ({ actor, target }) => `${actor} hat ${target} wieder aktiviert`,
-      "member.removed": ({ actor, target }) => `${actor} hat ${target} aus dem Space entfernt`,
-      "member.left": ({ target, reason }) =>
+      "member.removed": ({ actor, target, spaceRole }) =>
+        `${actor} hat ${withRole(target, spaceRole)} aus dem Space entfernt`,
+      "member.left": ({ target, spaceRole, reason }) =>
         reason === "account_deleted"
-          ? `${target} hat den Space verlassen, weil das Konto gelöscht wurde`
-          : `${target} hat den Space verlassen`,
+          ? `${withRole(target, spaceRole)} hat den Space verlassen, weil das Konto gelöscht wurde`
+          : `${withRole(target, spaceRole)} hat den Space verlassen`,
       "role.created": ({ actor, spaceRole }) => `${actor} hat die Rolle „${spaceRole}“ angelegt`,
       "role.updated": ({ actor, spaceRole, changed }) =>
         changed === ""

@@ -316,6 +316,23 @@ func TestNobodyGivesMoreThanTheyHave(t *testing.T) {
 	if got := a.held(t, ada, acme, miaMember); got != "member" {
 		t.Errorf("mia ends as %s", got)
 	}
+	// What goes along with a member is told only to whoever may remove them.
+	into[openapi.SpaceRole](t, a.changeRole(t, ada, acme, manager.Id, object{"permissions": []string{"members.manage", "members.invite"}}), http.StatusOK)
+	for name, role := range stronger {
+		for _, reach := range []bool{true, false} {
+			if reach {
+				done("mia is a plain member", ada, http.MethodPatch, path, object{"role": "member"})
+			} else {
+				a.giveRole(t, ada, acme, miaMember, role)
+			}
+			got := a.member(t, max, acme, miaMember)
+			if told := got.PrivateChannelsAsOnlyMember != nil && got.PrivateChannelsAsOnlyActiveMember != nil && got.OpenInvitations != nil; told != reach {
+				t.Errorf("max reads what goes along with mia (%s: %t): %v, %v, %v", name, !reach,
+					got.PrivateChannelsAsOnlyMember, got.PrivateChannelsAsOnlyActiveMember, got.OpenInvitations)
+			}
+		}
+		done("the owner takes it", ada, http.MethodPatch, path, object{"role": "member"})
+	}
 	// Max may give up what he has, and has nothing left to give it back with.
 	done("gives up his role", max, http.MethodPatch, memberPath(acme, maxMember), object{"role": "member"})
 	refused("takes it again", max, http.MethodPatch, memberPath(acme, maxMember), object{"roleId": manager.Id})
@@ -396,5 +413,58 @@ func TestARoleIsGivenAsItIsAtThatMoment(t *testing.T) {
 	}
 	if got := a.held(t, ada, acme, miaMember); got != "member" {
 		t.Errorf("mia ends as %s", got)
+	}
+}
+
+// Making a role waits for whoever is changing the space: of two at once, the second goes by how many there are then, and by
+// what they still are.
+func TestARoleIsMadeByWhoIsAnOwnerAtThatMoment(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, eve := a.person(t, "ada"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	eveMember := a.join(t, ada, acme, eve, "owner").Id
+	a.sql(t, `insert into space_roles (space_id, id, name)
+		select $1, gen_random_uuid(), 'Role ' || n from generate_series(1, 49) n`, acme.Id)
+	count := func() int {
+		return a.count(t, "select count(*) from space_roles where space_id = $1", acme.Id)
+	}
+	create := func(name string) func() answer {
+		return func() answer {
+			return a.call(t, eve, http.MethodPost, spacePath(acme, "/roles"), object{"name": name, "permissions": []string{}})
+		}
+	}
+	const another = "insert into space_roles (space_id, id, name) values ($1, gen_random_uuid(), 'Role 50')"
+	if got := a.whileLocked(t, "spaces", acme.Id, create("One too many"), another, acme.Id); !got.failed(t, http.StatusTooManyRequests, "limit_reached") {
+		t.Errorf("made while somebody makes the last one: status %d, body %q", got.status, got.body)
+	}
+	a.sql(t, "delete from space_roles where space_id = $1 and name = 'Role 50'", acme.Id)
+	const demote = "update memberships set role = 'admin' where id = $1"
+	if got := a.whileLocked(t, "spaces", acme.Id, create("Hers"), demote, eveMember); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("made while she is demoted: status %d, body %q", got.status, got.body)
+	}
+	if got := count(); got != 49 {
+		t.Errorf("the space has %d roles", got)
+	}
+}
+
+// The members of a group come with the role of the space, as in the list of members.
+func TestAGroupNamesTheRolesOfItsMembers(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	host := a.newRole(t, ada, acme, "Host")
+	a.giveRole(t, ada, acme, miaMember, host.Id)
+	group := a.group(t, ada, acme, "crew", nil)
+	path := groupPath(acme, group.Id, "/members/", miaMember.String())
+	named := openapi.CustomRole{Id: host.Id, Name: "Host"}
+	if added := into[openapi.GroupMember](t, a.call(t, ada, http.MethodPut, path, nil), http.StatusCreated); added.CustomRole == nil || *added.CustomRole != named {
+		t.Errorf("added with the role %+v", added.CustomRole)
+	}
+	list := into[openapi.GroupMemberList](t, a.call(t, mia, http.MethodGet, groupPath(acme, group.Id, "/members"), nil), http.StatusOK)
+	if len(list.Items) != 1 || list.Items[0].Role != openapi.RoleMember || list.Items[0].CustomRole == nil || *list.Items[0].CustomRole != named {
+		t.Errorf("the group has %+v", list.Items)
 	}
 }

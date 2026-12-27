@@ -67,6 +67,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
 				}),
 				Role:        openapi.Role(row.Role),
+				CustomRole:  customRole(scope, row.Role, row.RoleID, row.RoleName),
 				JoinedAt:    row.JoinedAt,
 				NamedPoster: &row.MayPost,
 			})
@@ -145,6 +146,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage,
 		})
 		result.Role = openapi.Role(target.Role)
+		result.CustomRole = customRole(scope, target.Role, target.RoleID, target.RoleName)
 
 		existing := own
 		if !self {

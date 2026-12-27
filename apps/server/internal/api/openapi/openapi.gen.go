@@ -3101,8 +3101,9 @@ type AuditEvent struct {
 	//   no actor.
 	// - `member.role_changed`: `from` and `to`, the roles; `fromRole` and `toRole`, the names a role of the Space had at
 	//   that moment, with `from` and `to` being `member`; each is missing for a role every Space has.
-	// - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
-	//   account was deleted.
+	// - `member.removed`, `member.left`: `role`, the role up to then, and `roleName`, the name a role of the Space
+	//   had at that moment, missing for a role every Space has; `reason` is `account_deleted` if the account was
+	//   deleted.
 	// - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`; for an invitation as a guest
 	//   also `role` and `channels`, how many channels it names.
 	// - `channel.created`: `kind`, `public` or `private`.
@@ -3849,7 +3850,9 @@ type ConversationList struct {
 
 // ConversationMember A member of a conversation, with their role in the Space.
 type ConversationMember struct {
-	JoinedAt time.Time `json:"joinedAt"`
+	// CustomRole As in `Member`; never set for a guest who asks.
+	CustomRole *CustomRole `json:"customRole"`
+	JoinedAt   time.Time   `json:"joinedAt"`
 
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
@@ -5625,6 +5628,9 @@ type GroupList struct {
 // GroupMember A member of a group, with their role in the Space.
 type GroupMember struct {
 	AddedAt time.Time `json:"addedAt"`
+
+	// CustomRole As in `Member`.
+	CustomRole *CustomRole `json:"customRole"`
 
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`

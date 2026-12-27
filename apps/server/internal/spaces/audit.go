@@ -340,7 +340,7 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 		}
 	}
 	if len(wanted[audit.TargetWorkflow]) > 0 {
-		// Every workflow shows itself to whoever manages bots; the log is the owners'.
+		// Every workflow shows itself to whoever manages bots, and by its name to whoever may read what the log says of it.
 		rows, err := queries.ListAuditWorkflows(ctx, dbgen.ListAuditWorkflowsParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetWorkflow])})
 		if err != nil {
 			return nil, fmt.Errorf("list workflows of the audit log: %w", err)

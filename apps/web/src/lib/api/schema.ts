@@ -1374,13 +1374,13 @@ export interface paths {
         };
         /**
          * The audit log of the Space
-         * @description Owners only, like the export, which contains the log as well. Who changed what and when, the newest
-         *     entry first. The cursor is the position of the last entry of a page: entries recorded in the meantime
+         * @description For owners, and for whoever has a role of the Space with `audit.read`: they read every entry as an owner does. Who
+         *     changed what and when, the newest entry first. The cursor is the position of the last entry of a page: entries recorded in the meantime
          *     neither repeat nor hide entries on the following pages.
          *
          *     An entry names the member who acted, or none where the system acted (`file.blocked`). The member, the
          *     target and the further objects that `data` names by ID (`related`) carry their name as it is now, as
-         *     long as they exist and the owner may see them. A private channel or direct conversation the owner does
+         *     long as they exist and whoever reads the log may see them. A private channel or direct conversation they do
          *     not belong to appears by its ID only, and so does whatever no longer exists. A deleted message keeps
          *     its place in its conversation, without a text, and names that conversation. `data` is what the export
          *     contains as well.
@@ -6822,8 +6822,9 @@ export interface components {
              *       no actor.
              *     - `member.role_changed`: `from` and `to`, the roles; `fromRole` and `toRole`, the names a role of the Space had at
              *       that moment, with `from` and `to` being `member`; each is missing for a role every Space has.
-             *     - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
-             *       account was deleted.
+             *     - `member.removed`, `member.left`: `role`, the role up to then, and `roleName`, the name a role of the Space
+             *       had at that moment, missing for a role every Space has; `reason` is `account_deleted` if the account was
+             *       deleted.
              *     - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`; for an invitation as a guest
              *       also `role` and `channels`, how many channels it names.
              *     - `channel.created`: `kind`, `public` or `private`.
@@ -9106,6 +9107,8 @@ export interface components {
         ConversationMember: {
             member: components["schemas"]["MemberRef"];
             role: components["schemas"]["Role"];
+            /** @description As in `Member`; never set for a guest who asks. */
+            customRole?: components["schemas"]["CustomRole"] | null;
             /** Format: date-time */
             joinedAt: string;
             /**
@@ -9207,6 +9210,8 @@ export interface components {
         GroupMember: {
             member: components["schemas"]["MemberRef"];
             role: components["schemas"]["Role"];
+            /** @description As in `Member`. */
+            customRole?: components["schemas"]["CustomRole"] | null;
             /** Format: date-time */
             addedAt: string;
         };

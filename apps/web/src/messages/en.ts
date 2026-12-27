@@ -9,6 +9,8 @@ const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} unread message` : `${count} unread messages`;
 const mentions = (count: number) => (plural.select(count) === "one" ? `${count} mention` : `${count} mentions`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} member` : `${count} members`);
+// Whoever is gone, with the role of the Space they had; `role` is empty for one of the roles every Space has.
+const withRole = (name: string, role: string) => (role === "" ? name : `${name} with the role ${role}`);
 const guests = (count: number) => (plural.select(count) === "one" ? `${count} guest` : `${count} guests`);
 const channels = (count: number) => (plural.select(count) === "one" ? `${count} channel` : `${count} channels`);
 const groups = (count: number) => (plural.select(count) === "one" ? `${count} group` : `${count} groups`);
@@ -2581,11 +2583,12 @@ export const en: Messages = {
       "member.role_changed": ({ actor, target, from, to }) => `${actor} changed ${target}’s role from ${from} to ${to}`,
       "member.deactivated": ({ actor, target }) => `${actor} deactivated ${target}`,
       "member.reactivated": ({ actor, target }) => `${actor} reactivated ${target}`,
-      "member.removed": ({ actor, target }) => `${actor} removed ${target} from the space`,
-      "member.left": ({ target, reason }) =>
+      "member.removed": ({ actor, target, spaceRole }) =>
+        `${actor} removed ${withRole(target, spaceRole)} from the space`,
+      "member.left": ({ target, spaceRole, reason }) =>
         reason === "account_deleted"
-          ? `${target} left the space because the account was deleted`
-          : `${target} left the space`,
+          ? `${withRole(target, spaceRole)} left the space because the account was deleted`
+          : `${withRole(target, spaceRole)} left the space`,
       "role.created": ({ actor, spaceRole }) => `${actor} created the role ${spaceRole}`,
       "role.updated": ({ actor, spaceRole, changed }) =>
         changed === ""

@@ -306,6 +306,12 @@ func (s *Service) UpdateRole(ctx context.Context, actor Actor, spaceID, roleID u
 				return err
 			}
 			spaceChanged(scope.Outbox, spaceID)
+			// The lists of members name the role of each.
+			if slices.Contains(changed, "name") {
+				if err := membersChanged(ctx, scope.Queries, scope.Outbox, spaceID); err != nil {
+					return err
+				}
+			}
 		}
 		row, err := loadRole(ctx, scope, roleID)
 		if err != nil {

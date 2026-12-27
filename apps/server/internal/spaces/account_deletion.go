@@ -293,12 +293,14 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	}
 	leaving := target.Status != statusRemoved
 	if leaving {
+		data := lastRole(authz.Stored(target.Role, target.RoleID, target.RoleName, target.RolePermissions))
+		data["reason"] = "account_deleted"
 		err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{
 			Action:     audit.MemberLeft,
 			Actor:      memberID,
 			TargetType: audit.TargetMember,
 			Target:     memberID,
-			Data:       map[string]any{"role": target.Role, "reason": "account_deleted"},
+			Data:       data,
 		})
 		if err != nil {
 			return err

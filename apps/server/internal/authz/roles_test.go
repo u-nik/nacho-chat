@@ -77,6 +77,11 @@ func TestStoredRolesFailClosed(t *testing.T) {
 			t.Errorf("%s with a role of the space left behind = %+v", role, left)
 		}
 	}
+	// Nobody can say that a role that could not be read is one they cover, though it allows nothing.
+	manager := (authz.Member{ID: uuid.New()}).As(own(authz.ManageMembers), allowed)
+	if !manager.CanManage(own()) || manager.CanManage(authz.Stored("member", &id, &name, nil)) {
+		t.Error("whoever manages members reaches a role that could not be read, or not one that allows nothing")
+	}
 	if got := authz.Stored("member", nil, nil, nil); got != authz.BuiltIn(authz.RoleMember) {
 		t.Errorf("a plain member = %+v", got)
 	}

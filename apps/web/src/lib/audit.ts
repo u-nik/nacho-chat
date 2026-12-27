@@ -114,7 +114,8 @@ export interface AuditParts {
   from: string;
   to: string;
   role: string;
-  // The name a role of the Space had when it was made, changed or deleted, and how many had it when it was deleted.
+  // The name a role of the Space had when it was made, changed or deleted, or when whoever had it left; and how many had it
+  // when it was deleted.
   spaceRole: string;
   holders: number;
   // The fields that changed, as a list in the person's language; empty if the entry names none.
@@ -260,7 +261,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     from: text(data, "fromRole") || roleName(from, words),
     to: text(data, "toRole") || roleName(text(data, "to"), words),
     role: roleName(text(data, "role"), words),
-    spaceRole: event.action.startsWith("role.") ? text(data, "name") : "",
+    spaceRole: text(data, event.action.startsWith("role.") ? "name" : "roleName"),
     holders: numberOf(data, "members"),
     changed: words.list(texts(data, "changed").map((field) => words.fields[field] ?? field)),
     reason: text(data, "reason"),

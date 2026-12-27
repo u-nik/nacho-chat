@@ -1,5 +1,11 @@
 -- +goose Up
 
+-- The role of the Space a member has, null without one. memberships.role keeps its four values and is 'member' then, so
+-- that a pod of the previous release takes them for a plain member; role_id counts only together with it. The column
+-- comes first: a request reads its membership and then locks the Space, and the migration takes the two in that order as
+-- well, since the table below refers to spaces.
+alter table memberships add column role_id uuid;
+
 -- Roles a Space makes for itself (specification 3.3): a name, and the permissions that go with it. A name is there once
 -- per Space, regardless of case. A permission the server does not know counts for nothing.
 create table space_roles (
@@ -16,10 +22,7 @@ create table space_roles (
 
 create unique index space_roles_name_key on space_roles (space_id, lower(name collate "pg_c_utf8"));
 
--- The role of the Space a member has, null without one. memberships.role keeps its four values and is 'member' then, so
--- that a pod of the previous release takes them for a plain member; role_id counts only together with it. No role is
--- deleted while somebody has it: the application takes it from them in the same transaction.
-alter table memberships add column role_id uuid;
+-- No role is deleted while somebody has it: the application takes it from them in the same transaction.
 alter table memberships add constraint memberships_role_id_fkey
     foreign key (space_id, role_id) references space_roles (space_id, id);
 create index memberships_role_id_idx on memberships (space_id, role_id) where role_id is not null;

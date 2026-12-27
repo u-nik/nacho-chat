@@ -138,6 +138,7 @@ func (s *Service) namePoster(ctx context.Context, who tenant.Principal, spaceID,
 				EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage,
 			}),
 			Role:        openapi.Role(target.Role),
+			CustomRole:  customRole(scope, target.Role, target.RoleID, target.RoleName),
 			JoinedAt:    existing.JoinedAt,
 			NamedPoster: &named,
 		}
