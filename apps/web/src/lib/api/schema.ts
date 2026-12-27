@@ -1839,7 +1839,8 @@ export interface paths {
         /**
          * Invite
          * @description `kind: email` sends a single-use link to the address, valid for 7 days and bound to it. If there is
-         *     already an open invitation for the address, it is renewed and sent again.
+         *     already an open invitation for the address, it is renewed and sent again, which takes `members.invite` whoever is
+         *     invited (`forbidden` otherwise).
          *     `kind: link` creates a link that can be used several times; its address appears only in this response.
          *     `role: guest` invites a guest into the channels it names, with an optional end date, and only by e-mail. It
          *     needs `guests.manage`, any other invitation `members.invite` (`forbidden` otherwise). The guest joins these channels and no default
@@ -7461,8 +7462,9 @@ export interface components {
             role?: components["schemas"]["Role"];
             /**
              * Format: uuid
-             * @description A role of the Space, instead of `role`; both together are `invalid_request`. One that does not exist, or that
-             *     another Space has, is `not_found`. A pod of an earlier release ignores it.
+             * @description A role of the Space, instead of `role`; both together are `invalid_request`, and so is `null`: a role of the
+             *     Space goes with `role`. One that does not exist, or that another Space has, is `not_found`. A pod of an
+             *     earlier release ignores it.
              */
             roleId?: string;
             /** @enum {string} */

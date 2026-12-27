@@ -536,6 +536,9 @@ func TestDeletedSpaceIsRemovedForGoodAfterTheGracePeriod(t *testing.T) {
 	acme, kept := a.space(t, ada, "acme"), a.space(t, ada, "kept")
 	recent := a.space(t, ada, "recent")
 	a.link(t, ada, acme, nil)
+	// Somebody has a role of the space, and a domain opens it.
+	a.joinWith(t, ada, acme, a.person(t, "bob"), openapi.ChannelsCreate)
+	a.provenDomain(t, ada, acme, "acme.example")
 	for _, space := range []openapi.Space{acme, recent} {
 		if got := a.call(t, ada, http.MethodPut, spacePath(space, "/deletion"), object{"slug": space.Slug}); got.status != http.StatusCreated {
 			t.Fatalf("delete %s: status %d, body %q", space.Slug, got.status, got.body)
@@ -551,7 +554,7 @@ func TestDeletedSpaceIsRemovedForGoodAfterTheGracePeriod(t *testing.T) {
 	eventually(t, "the removal of the space", func() bool {
 		return a.count(t, "select count(*) from spaces where id = $1", acme.Id) == 0
 	})
-	for _, table := range []string{"memberships", "invitations", "audit_events"} {
+	for _, table := range []string{"memberships", "space_roles", "space_domains", "invitations", "audit_events"} {
 		if n := a.count(t, "select count(*) from "+table+" where space_id = $1", acme.Id); n != 0 {
 			t.Errorf("%d rows of %s are left of the removed space", n, table)
 		}

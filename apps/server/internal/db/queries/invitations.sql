@@ -62,6 +62,18 @@ where space_id = @space_id
   and (max_uses is null or uses < max_uses)
   and (guest_until is null or guest_until > now());
 
+-- name: HasOpenInvitationTo :one
+-- Whether the Space has an open invitation to the address, which inviting it again renews (UpsertEmailInvitation).
+select exists (select 1
+               from invitations
+               where space_id = @space_id
+                 and kind = 'email'
+                 and lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+                 and revoked_at is null
+                 and uses = 0
+                 and expires_at > now()
+                 and (guest_until is null or guest_until > now()));
+
 -- name: GetInvitationForDelivery :one
 -- What worker needs for the email; an invitation revoked or accepted in the meantime returns nothing.
 select i.email, i.token_hash, i.invited_by_name, i.expires_at, s.name as space_name

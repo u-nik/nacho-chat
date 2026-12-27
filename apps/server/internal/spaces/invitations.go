@@ -362,7 +362,17 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 		}
 
 		// An open invitation to the same address is renewed instead of joined by a second one: the old link
-		// stops working and the new one goes out, with what this one gives.
+		// stops working and the new one goes out, with what this one gives. Whoever sent it, that takes what sending one
+		// again does (ResendInvitation).
+		if !scope.Member.Can(authz.InviteMembers) {
+			open, err := scope.Queries.HasOpenInvitationTo(ctx, dbgen.HasOpenInvitationToParams{SpaceID: spaceID, Email: email})
+			if err != nil {
+				return fmt.Errorf("look for open invitation to address: %w", err)
+			}
+			if open {
+				return apierror.Forbidden()
+			}
+		}
 		invitation, err := scope.Queries.UpsertEmailInvitation(ctx, dbgen.UpsertEmailInvitationParams{
 			SpaceID:       spaceID,
 			ID:            invitationID,

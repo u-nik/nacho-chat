@@ -6470,9 +6470,10 @@ type MemberUpdate struct {
 	// Role One of the four roles every Space has. With `member`, a role of the Space goes.
 	Role *Role `json:"role,omitempty"`
 
-	// RoleId A role of the Space, instead of `role`; both together are `invalid_request`. One that does not exist, or that
-	// another Space has, is `not_found`. A pod of an earlier release ignores it.
-	RoleId *openapi_types.UUID `json:"roleId,omitempty"`
+	// RoleId A role of the Space, instead of `role`; both together are `invalid_request`, and so is `null`: a role of the
+	// Space goes with `role`. One that does not exist, or that another Space has, is `not_found`. A pod of an
+	// earlier release ignores it.
+	RoleId RoleIDUpdate        `json:"roleId,omitempty"`
 	Status *MemberUpdateStatus `json:"status,omitempty"`
 }
 

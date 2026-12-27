@@ -332,19 +332,20 @@ func keepAnOwner(ctx context.Context, scope *tenant.Scope) error {
 	return nil
 }
 
-// roleAskedFor returns the role a change gives, nil if it gives none. The caller holds the lock of the space, under which no
-// role of the space changes, and checks with CanSetRole whether the actor may give it. One the space does not have is
-// not_found, but only for whoever may give roles at all: nobody else learns which there are.
-func roleAskedFor(ctx context.Context, scope *tenant.Scope, body openapi.MemberUpdate) (*authz.Held, error) {
+// roleAskedFor returns the role a change gives, a built-in one or the one of the space with roleID; nil if it gives none.
+// The caller holds the lock of the space, under which no role of the space changes, and checks with CanSetRole whether the
+// actor may give it. One the space does not have is not_found, but only for whoever may give roles at all: nobody else
+// learns which there are.
+func roleAskedFor(ctx context.Context, scope *tenant.Scope, role *openapi.Role, roleID *uuid.UUID) (*authz.Held, error) {
 	switch {
-	case body.Role != nil:
-		held := authz.BuiltIn(authz.Role(*body.Role))
+	case role != nil:
+		held := authz.BuiltIn(authz.Role(*role))
 		return &held, nil
-	case body.RoleId != nil:
+	case roleID != nil:
 		if !scope.Member.Can(authz.ManageMembers) {
 			return nil, apierror.Forbidden()
 		}
-		row, err := loadRole(ctx, scope, *body.RoleId)
+		row, err := loadRole(ctx, scope, *roleID)
 		if err != nil {
 			return nil, err
 		}
@@ -406,9 +407,14 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 	if body.Role != nil && !authz.Role(*body.Role).Valid() {
 		fields.Add("role", apierror.FieldInvalid)
 	}
-	// A member has one role: whoever sends two leaves open which.
-	if body.Role != nil && body.RoleId != nil {
-		fields.Add("roleId", apierror.FieldInvalid)
+	var roleID *uuid.UUID
+	if body.RoleId.Given() {
+		// A member has one role: whoever sends two leaves open which.
+		if id, err := body.RoleId.RoleID(); err != nil || body.Role != nil {
+			fields.Add("roleId", apierror.FieldInvalid)
+		} else {
+			roleID = &id
+		}
 	}
 	if body.Status != nil && !body.Status.Valid() {
 		fields.Add("status", apierror.FieldInvalid)
@@ -441,7 +447,7 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if !seen {
 			return apierror.NotFound()
 		}
-		given, err := roleAskedFor(ctx, scope, body)
+		given, err := roleAskedFor(ctx, scope, body.Role, roleID)
 		if err != nil {
 			return err
 		}
