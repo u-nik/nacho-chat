@@ -267,7 +267,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     const playing = bensPage.getByTestId("animated-emoji");
     await bensPage.goto("/account");
     await expect(playing).toBeChecked();
-    // Until the account has answered, the switch says that it waits, and keeps the focus.
+    // Before the account has named the setting, the switch takes no key.
+    await expect(playing).not.toHaveAttribute("aria-disabled");
+    // While a change is on its way, the switch says that it waits, and keeps the focus.
     let answer = () => {};
     const answered = new Promise<void>((resolve) => {
       answer = resolve;

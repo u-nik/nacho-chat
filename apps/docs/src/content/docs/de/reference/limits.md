@@ -34,8 +34,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Dateien je Person und Stunde in einem Space | 200 |
 | Speicher je Space | 5 GB, mit gelöschten Dateien 10 GB |
 | Emoji je Space | 500 |
-| Größe eines Emoji | 256 KiB |
-| Animiertes Emoji | 128 × 128 Pixel, 100 Einzelbilder |
+| Animiertes Emoji | 256 KiB, 128 × 128 Pixel, 100 Einzelbilder |
 
 ## Channels und Direktnachrichten
 
