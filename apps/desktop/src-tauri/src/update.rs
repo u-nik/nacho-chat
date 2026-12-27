@@ -78,7 +78,8 @@ struct Updates {
     state: State,
     /// A check or a download is running.
     busy: bool,
-    /// The person waits for the answer of the check that runs: they asked at its start or while it ran.
+    /// The person waits for the answer of the check that runs, for which they asked at its start or while it ran, or
+    /// of the one that is about to follow the switch (`switched`).
     by_hand: Option<Asked>,
     /// Counts the changes of the switch. A check that started before the last one decides nothing (`switched`).
     round: u64,
@@ -416,28 +417,34 @@ pub fn switch_chosen(app: &AppHandle) {
 /// Turns the switch on or off and looks again: what a check found with the other choice counts no more (`switched`).
 fn switch(app: &AppHandle, on: bool) {
     shell::note_receives_prereleases(app, on);
-    let by_hand = updates(app).and_then(|mut updates| switched(&mut updates, on));
+    if let Some(mut updates) = updates(app) {
+        switched(&mut updates, on);
+    }
     menu::show_prereleases(app, on);
     refresh(app);
     let app = app.clone();
-    tauri::async_runtime::spawn(async move { look(&app, by_hand).await });
+    tauri::async_runtime::spawn(async move { look(&app, None).await });
 }
 
-/// The switch changed; returns for whom the check that follows answers. A check that still runs decides nothing any
-/// more (`end`), and its download stops (`unless`). Turned off, a pre-release that is ready goes, as a release does
-/// that was taken back, and so does the offer of the page of one that was not installed.
-fn switched(updates: &mut Updates, on: bool) -> Option<Asked> {
+/// The switch changed. A check that still runs decides nothing any more (`end`), and its download stops (`unless`).
+/// Turned off, a pre-release that is ready goes, as a release does that was taken back, and so does the offer of the
+/// page of one that was not installed.
+fn switched(updates: &mut Updates, on: bool) {
     updates.receives = on;
-    let asked = on.then_some(Asked::Switch);
+    // Whoever turns it on waits for the check that follows. Noted here and not handed to that check, which starts
+    // later: turned off before, the switch takes the wait back. Whoever chose "Check for updates …" still gets an
+    // answer.
+    updates.by_hand = if on {
+        updates.by_hand.max(Some(Asked::Switch))
+    } else {
+        updates.by_hand.filter(|waiting| *waiting == Asked::Entry)
+    };
     // The switch changes nothing about where this app asks (a rehearsal): the check that runs still holds.
     if updates.prereleases.is_none() {
-        return asked;
+        return;
     }
     updates.round += 1;
     updates.busy = false;
-    // Whoever chose "Check for updates …" still gets an answer; whoever only turned the switch on gets none for
-    // turning it off.
-    let waiting = updates.by_hand.take().filter(|waiting| on || *waiting == Asked::Entry);
     match &updates.state {
         State::Downloading(_) => updates.state = State::Current,
         State::Ready(version) | State::Available(version) if !on && is_prerelease(version) => {
@@ -448,7 +455,6 @@ fn switched(updates: &mut Updates, on: bool) -> Option<Asked> {
     if !on {
         updates.unsaid.take_if(|version| is_prerelease(version));
     }
-    asked.max(waiting)
 }
 
 /// A window of the app came to the front: a question that waited for the person comes now.
@@ -1266,9 +1272,9 @@ mod tests {
             let mut updates = updates_in(State::Current);
             updates.receives = !on;
             let before = begin(&mut updates, None).unwrap();
-            let asked = switched(&mut updates, on);
+            switched(&mut updates, on);
             // The next one starts at once, while the one before still runs.
-            let after = begin(&mut updates, asked).expect("a new check follows");
+            let after = begin(&mut updates, None).expect("a new check follows");
             assert_ne!(before.round, after.round);
             // Whatever the one before found: it neither downloads nor ends the one that runs now.
             assert!(!downloads(&mut updates, before.round, "1.5.0-rc.1"));
@@ -1307,9 +1313,24 @@ mod tests {
         ] {
             let mut updates = updates_in(State::Current);
             assert!(begin(&mut updates, waiting).is_some());
-            assert_eq!(switched(&mut updates, on), then, "{waiting:?}, turned on: {on}");
-            assert_eq!(updates.by_hand, None);
+            switched(&mut updates, on);
+            assert_eq!(updates.by_hand, then, "{waiting:?}, turned on: {on}");
+            let after = begin(&mut updates, None).unwrap();
+            assert_eq!(end(&mut updates, after.round), Some(then.is_some()));
         }
+    }
+
+    /// The check that follows the switch starts a moment later, and the switch may change once more until then.
+    #[test]
+    fn turned_off_before_its_check_starts_the_switch_wants_no_answer() {
+        let mut updates = updates_in(State::Current);
+        switched(&mut updates, true);
+        switched(&mut updates, false);
+        let check = begin(&mut updates, None).unwrap();
+        assert_eq!(check.prereleases, None);
+        // The check of the first change comes late and finds that one running.
+        assert!(begin(&mut updates, None).is_none());
+        assert_eq!(end(&mut updates, check.round), Some(false));
     }
 
     #[test]
@@ -1319,7 +1340,8 @@ mod tests {
             updates.receives = true;
             updates.failed = Some("1.5.0-rc.1".into());
             updates.unsaid = Some("1.5.0-rc.1".into());
-            assert_eq!(switched(&mut updates, false), None);
+            switched(&mut updates, false);
+            assert_eq!(updates.by_hand, None);
             assert_eq!(updates.state, State::Current);
             assert!(updates.package.is_none());
             assert_eq!(updates.unsaid, None);
@@ -1335,7 +1357,7 @@ mod tests {
         }
         // Turning it on takes nothing away that is ready; the check that follows decides.
         let mut updates = updates_in(State::Ready("1.4.1".into()));
-        assert_eq!(switched(&mut updates, true), Some(Asked::Switch));
+        switched(&mut updates, true);
         assert_eq!(updates.state, State::Ready("1.4.1".into()));
     }
 
@@ -1346,11 +1368,19 @@ mod tests {
         updates.prereleases = None;
         updates.receives = true;
         let check = begin(&mut updates, None).unwrap();
-        assert_eq!(switched(&mut updates, false), None);
+        switched(&mut updates, false);
         assert_eq!(updates.state, State::Ready("1.5.0-rc.1".into()));
         assert_eq!(end(&mut updates, check.round), Some(false));
-        assert_eq!(switched(&mut updates, true), Some(Asked::Switch));
-        assert!(updates.receives);
+        // Turning it on is answered here too, by the check that runs, unless it goes off again before.
+        for (off_again, answered) in [(false, true), (true, false)] {
+            let check = begin(&mut updates, None).unwrap();
+            switched(&mut updates, true);
+            assert!(updates.receives);
+            if off_again {
+                switched(&mut updates, false);
+            }
+            assert_eq!(end(&mut updates, check.round), Some(answered));
+        }
     }
 
     #[test]

@@ -139,7 +139,7 @@ that everybody gets, on macOS, Windows and Linux, with the app of the release be
    ```
 
 3. Go through step 11 of the list below.
-4. Offer it to the apps that receive pre-release versions, with your own `gh`, and go through step 12:
+4. Offer it to the apps that receive pre-release versions, with your own `gh`:
 
    ```sh
    task desktop:prerelease -- v1.5.0-rc.1
@@ -150,6 +150,10 @@ that everybody gets, on macOS, Windows and Linux, with the app of the release be
    pre-release back, offer the one before or remove the file: `gh release delete-asset desktop-prerelease latest.json`.
    This works from the first published release with a `latest.json` on. Before it, the latest release answers no check,
    and a check that gets no answer there has failed, whatever is on offer.
+
+   Then install the app of the release before once more, start it without `NACHO_DESKTOP_UPDATES_FROM`, with which it
+   would ask the file of the tag alone, and go through step 12. In the PowerShell of step 2 the variable stays set:
+   `Remove-Item Env:NACHO_DESKTOP_UPDATES_FROM`.
 
 The app then runs the pre-release; the release that follows updates it like any other. While the variable is set,
 "Check for updates …" names the address it asked under an answer that found nothing or failed. If that is the latest
@@ -200,8 +204,9 @@ Start the copied app: a minute later it downloads the package and asks. A packag
 `latest.json` that names another version than the signature, is refused, and the app says why on its standard error.
 The dialogs, the entry in the menu and the notification have not been looked at this way yet (specification 9).
 
-For pre-releases, the address has to look like GitHub's: serve the folder with
-`NACHO_DESKTOP_UPDATES=http://127.0.0.1:8765/releases/latest/download/latest.json`, and put the `latest.json` of the
+For pre-releases, the address has to look like GitHub's, or the app has no entry for them. It is built in, so set it
+before both builds: `export NACHO_DESKTOP_UPDATES=http://127.0.0.1:8765/releases/latest/download/latest.json`. In the
+folder that is served, the `latest.json` of the release then goes into `releases/latest/download/` and that of the
 pre-release into `releases/download/desktop-prerelease/`.
 
 ## Where things are
