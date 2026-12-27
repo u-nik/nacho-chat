@@ -6,8 +6,10 @@ import {
   history,
   openChannelMenu,
   openChannelSettings,
+  openDirect,
   openMessageMenu,
 } from "../support/chat.ts";
+import { attachClip, clipPanel, player } from "../support/clips.ts";
 import { holdSend } from "../support/interaction.ts";
 import { openStatusForm, statusIn, statusOffer } from "../support/status.ts";
 import { askForAccess } from "./application.ts";
@@ -213,6 +215,33 @@ picture("messages/files", async (stage) => {
   await expect(page.getByTestId("pending-attachment")).toHaveCount(2);
   await expect(page.getByTestId("composer-send")).toBeEnabled({ timeout: 20_000 });
   return { parts: [page.getByTestId("pending-attachments"), page.getByTestId("composer-box")] };
+});
+
+picture("messages/clip", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.social);
+  await page.getByTestId("composer-record-audio").click();
+  await expect(clipPanel(page).getByTestId("clip-elapsed")).toHaveText("0:07", { timeout: 15_000 });
+  return { parts: [clipPanel(page), page.getByTestId("composer-box"), page.getByTestId("composer-clip-hint")] };
+});
+
+picture("messages/player", async (stage) => {
+  // Ben talks to himself, where no other picture shows the message.
+  const page = await stage.as("ben");
+  const { space, members } = stage.demo;
+  await openView(page, stage, "channels", "channels");
+  const own = await openDirect(page, space, [members.ben]);
+  await openChannel(page, stage, own, `${PEOPLE.ben} (${stage.language === "de" ? "du" : "you"})`);
+  await attachClip(page, "audio", "0:12");
+  await type(page, stage.content.clip);
+  await expect(page.getByTestId("composer-send")).toBeEnabled({ timeout: 20_000 });
+  await page.keyboard.press("Enter");
+  const message = messageOf(page, stage.content.clip).last();
+  const position = player(message).getByRole("slider").first();
+  await expect(position).toBeEnabled({ timeout: 20_000 });
+  await position.press("ArrowRight");
+  await position.blur();
+  return { page, parts: [message], padding: 0 };
 });
 
 picture("messages/search", async (stage) => {
@@ -457,7 +486,10 @@ picture("account/appearance", async ({ as }) => {
   await page.goto("/account");
   const section = page.getByTestId("profile-appearance");
   await expect(section).toBeVisible();
-  await section.scrollIntoViewIfNeeded();
+  // Until the account has named the setting, the switch is dimmed.
+  await expect(page.getByTestId("animated-emoji")).not.toHaveAttribute("aria-disabled");
+  // Into the middle: at the edge of the page, the picture would show the edge as well.
+  await section.evaluate((node) => node.scrollIntoView({ block: "center" }));
   return { page, parts: [section] };
 });
 
@@ -539,6 +571,26 @@ picture("account/notification-level", async (stage) => {
   await page.getByTestId("notification-level").click();
   await expect(page.getByTestId("notification-level-content")).toBeVisible();
   return { parts: [page.getByTestId("conversation-header"), page.getByTestId("notification-level-content")] };
+});
+
+picture("account/keywords", async (stage) => {
+  const { page, content } = stage;
+  await openView(page, stage, "notifications", "notifications");
+  // Typed and not saved: saved ones would be marked in the other pictures.
+  await page.getByTestId("keywords-input").fill(content.keywords.join("\n"));
+  return { parts: [page.getByTestId("keywords")] };
+});
+
+picture("account/keyword-match", async (stage) => {
+  const { page, demo, content } = stage;
+  // Only for this page, for the same reason.
+  await page.route("**/members/me/keywords", (route) =>
+    route.fulfill({ json: { keywords: content.keywords, etag: '"picture"' } }),
+  );
+  await openChannel(page, stage, demo.channels.support);
+  const message = messageOf(page, content.support[0] as string);
+  await expect(message.getByTestId("keyword-match")).toHaveText(content.keywords[0] as string);
+  return { parts: [message] };
 });
 
 picture("account/security", async ({ as }) => {

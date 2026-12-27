@@ -102,7 +102,13 @@ export type {
   Thread,
   ThreadList,
 } from "./message";
-export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
+export type {
+  KeywordList,
+  NotificationChannels,
+  NotificationKind,
+  NotificationLevel,
+  NotificationRef,
+} from "./notification";
 export type {
   ConversationRetention,
   ConversationRetentionState,

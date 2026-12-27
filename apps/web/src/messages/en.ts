@@ -48,10 +48,6 @@ const scheduledMessages = (count: number) =>
 // For how long messages are kept, and from when on that applies; empty if at once.
 const kept = (count: number | null) => (count === null ? "forever" : days(count));
 const fromDay = (date: string) => (date === "" ? "" : `, from ${date} on`);
-const messagesOf = (count: number) => {
-  const amount = new Intl.NumberFormat("en").format(count);
-  return plural.select(count) === "one" ? `${amount} message` : `${amount} messages`;
-};
 // The other space of a shared channel in the audit log; an entry without its name names none.
 const withSpace = (space: string) => (space === "" ? "another space" : `the space ${space}`);
 const theSpace = (space: string) => (space === "" ? "The other space" : `The space ${space}`);
@@ -149,21 +145,6 @@ export const en: Messages = {
   },
   notifications: {
     region: "Notifications",
-  },
-  appSignIn: {
-    title: "Sign in to the app",
-    question: (email) => `The Nacho app wants to sign in as ${email}.`,
-    hint: "Confirm only if you started the sign-in in the app yourself just now.",
-    changed:
-      "Another account has signed in in this browser meanwhile. Check as whom the app signs in, then confirm again.",
-    confirm: "Sign in to the app",
-    cancel: "Cancel",
-    signedOut: "You are not signed in in this browser.",
-    signIn: "Sign in",
-    done: "Your browser will ask whether it may open the app. Then you continue there.",
-    open: "Open the app",
-    stay: "Continue in the browser",
-    invalid: "This link is not valid. Start the sign-in in the app again.",
   },
   connectApplication: {
     title: "Connect an application",
@@ -603,6 +584,7 @@ export const en: Messages = {
     menu: (name) => `${name}, Space menu`,
     nav: {
       colors: "Your colors in this space",
+      notifications: "Notifications",
       members: "Members",
       groups: "Groups",
       emoji: "Emoji",
@@ -926,54 +908,6 @@ export const en: Messages = {
     submit: "Open conversation",
     submitting: "Opening …",
   },
-  retention: {
-    title: "Retention",
-    text: "After how many days this space deletes its messages, for everybody and for good. What counts is when a message was sent. In its settings, a channel can get a period of its own.",
-    line: (count, next) => {
-      const now = count === null ? "Messages are kept forever" : `Messages are deleted after ${days(count)}`;
-      if (next === null) {
-        return `${now}.`;
-      }
-      const then = next.count === null ? "they are kept forever" : `they are deleted after ${days(next.count)}`;
-      return `${now}. From ${next.date} on, ${then}.`;
-    },
-    channels: "Messages in channels",
-    directMessages: "Direct messages",
-    ofChannel: "Messages in this channel",
-    channelText: "Instead of what the space sets, this channel can have a period of its own.",
-    forever: "Keep forever",
-    after: (count) => `Delete after ${days(count)}`,
-    asSpace: (count) => (count === null ? "As the space: keep forever" : `As the space: delete after ${days(count)}`),
-    other: "Another period …",
-    days: (label) => `${label}: number of days`,
-    invalid: (max) => `Enter a number of days between 1 and ${max}.`,
-    set: "Set period",
-    saved: "The retention is set",
-    takeBack: "Take back",
-    takenBack: "The change is taken back",
-    traces: (fileDays, backupDays) =>
-      `The files of a deleted message stay in storage for another ${days(fileDays)}. The backup of Nacho can hold a deleted message for up to ${days(backupDays)}, and a file for as long once it has left the storage. Whoever runs this installation knows the exact period.`,
-    confirm: {
-      title: (date) => `Delete older messages from ${date} on?`,
-      due: (scope, count, amount, more) => {
-        const goes = `${scope}: everything older than ${days(count)}`;
-        if (amount === 0) {
-          return `${goes}, no message as of today.`;
-        }
-        return `${goes}, ${more ? "more than " : ""}${messagesOf(amount)} as of today.`;
-      },
-      text: (date) =>
-        `They go for everybody, with their files and reactions, and nobody can bring them back. All owners are told by email. Until ${date}, any of them can take the change back.`,
-      confirm: "Set period",
-    },
-    privateChannels: {
-      title: "Private channels you do not belong to",
-      text: "You see their name and their period, and nothing of what is written there.",
-      change: "Change …",
-      changeOf: (name) => `Change the retention of #${name}`,
-      dialog: (name) => `Retention of #${name}`,
-    },
-  },
   history: {
     label: (name) => `History: ${name}`,
     empty: {
@@ -1165,6 +1099,69 @@ export const en: Messages = {
     },
     editList: "Files of the message",
   },
+  clip: {
+    record: { audio: "Record audio", video: "Record video" },
+    unavailable: {
+      call: "not possible during a call",
+      recording: "another recording is running",
+      waiting: "first attach or discard the last recording",
+      full: "the message takes no more files",
+    },
+    holdsBack: "You can send once the recording is attached or discarded.",
+    name: { audio: "Audio recording", video: "Video recording" },
+    asking: {
+      audio: "Allow access to the microphone in the browser.",
+      video: "Allow access to the camera and the microphone in the browser.",
+    },
+    cancel: "Cancel",
+    recording: "Recording",
+    preview: "Picture of the camera",
+    left: (clock) => `${clock} left`,
+    leftSoon: (seconds) => (seconds >= 60 ? "One minute left" : `${seconds} seconds left`),
+    stop: "Stop recording",
+    finishing: "Getting the recording ready …",
+    ready: (clock) => `The recording is ready, ${clock} long. You can listen to it before you attach it.`,
+    attach: "Attach",
+    again: "Record again",
+    discard: "Discard",
+    ended: {
+      limit: (minutes) => `The recording has ended: it is at most ${minutes} minutes long.`,
+      size: () => "The recording has ended: it has reached the largest size of a file.",
+      hidden: () => "The recording has ended because the page was no longer visible.",
+      left: () => "The recording has ended because the composer was no longer visible.",
+      call: () => "The recording has ended because a call began.",
+      device: () => "The recording has ended: the microphone or the camera is gone.",
+    },
+    failed: {
+      denied: {
+        audio: "No access to the microphone. Allow it for this page in the settings of the browser.",
+        video: "No access to the camera and the microphone. Allow both for this page in the settings of the browser.",
+      },
+      missing: { audio: "There is no microphone.", video: "There is no camera or no microphone." },
+      busy: {
+        audio: "The microphone cannot be turned on. Another program may be using it.",
+        video: "The camera or the microphone cannot be turned on. Another program may be using them.",
+      },
+      empty: { audio: "Nothing was recorded.", video: "Nothing was recorded." },
+      unknown: { audio: "The recording failed.", video: "The recording failed." },
+    },
+    retry: "Try again",
+    dismiss: "Dismiss notice",
+  },
+  player: {
+    play: (name) => `Play ${name}`,
+    pause: (name) => `Pause ${name}`,
+    seek: "Position",
+    position: (position, duration) => `${position} of ${duration}`,
+    speed: (rate) => `Speed: ${rate}×`,
+    speedShort: (rate) => `${rate}×`,
+    mute: "Mute",
+    unmute: "Unmute",
+    volume: "Volume",
+    volumeValue: (percent) => `${percent}%`,
+    fullscreen: "Full screen",
+    failed: "The file does not play here. Check your connection or download it.",
+  },
   emoji: {
     title: "Pick an emoji",
     search: "Search emoji",
@@ -1272,13 +1269,15 @@ export const en: Messages = {
   activity: {
     title: "Activity",
     description:
-      "What concerned you in the last 30 days: mentions, replies, direct messages and reactions to your messages.",
+      "What concerned you in the last 30 days: mentions, keywords, replies, direct messages and reactions to your messages.",
     unreadTotal: unreadMentions,
     filter: "Filter activity",
     tabs: { all: "All", mentions: "Mentions", threads: "Threads", reactions: "Reactions" },
     onlyUnread: "Unread only",
     mentioned: "mentioned you",
     mentionedInThread: "mentioned you in a thread",
+    saidKeyword: "wrote one of your keywords",
+    saidKeywordInThread: "wrote one of your keywords in a thread",
     replied: "replied in a thread you follow",
     wroteToYou: "wrote to you",
     wrote: "wrote",
@@ -1289,7 +1288,7 @@ export const en: Messages = {
     empty: {
       all: {
         title: "Nothing here yet",
-        text: "Mentions, replies in threads you follow, direct messages and reactions to your messages appear here.",
+        text: "Mentions, messages with your keywords, replies in threads you follow, direct messages and reactions to your messages appear here.",
       },
       mentions: {
         title: "Nobody has mentioned you",
@@ -1421,11 +1420,11 @@ export const en: Messages = {
     delete: "Delete",
     confirmDelete: {
       title: "Delete draft?",
-      text: "Its text will be gone on all your devices. This cannot be undone.",
-      textWithFiles: (count) =>
-        plural.select(count) === "one"
-          ? "Its text will be gone on all your devices, and so will the file attached here. This cannot be undone."
-          : `Its text will be gone on all your devices, and so will the ${count} files attached here. This cannot be undone.`,
+      text: (files, clip) => {
+        const attached = plural.select(files) === "one" ? "the file attached here" : `the ${files} files attached here`;
+        const here = [...(files > 0 ? [attached] : []), ...(clip ? ["the recording waiting here"] : [])].join(" and ");
+        return `Its text will be gone on all your devices${here === "" ? "" : `, and so will ${here}`}. This cannot be undone.`;
+      },
       confirm: "Delete",
     },
     signOut: {
@@ -1505,56 +1504,6 @@ export const en: Messages = {
     noMatch: {
       title: "No file found",
       text: "Try another part of the name, or show all files.",
-    },
-  },
-  saved: {
-    title: "Saved",
-    description: "Messages in this space that you saved for yourself. Nobody else sees this.",
-    due: dueReminders,
-    filter: "Filter saved messages",
-    all: "All",
-    onlyDue: "Due",
-    empty: {
-      title: "Nothing saved",
-      text: "“Save for later” in the menu of a message puts it here, for you alone.",
-    },
-    nothingDue: {
-      title: "Nothing due",
-      text: "Messages you were reminded of stay here until you mark them as done or set a new time.",
-    },
-    save: "Save for later",
-    remove: "Remove from saved",
-    remind: "Remind me",
-    changeReminder: "Change reminder",
-    removeReminder: "Remove reminder",
-    done: "Done",
-    mark: {
-      saved: "Saved for later",
-      reminder: (when) => `Saved for later, reminder ${when}`,
-      due: (when) => `Saved for later, due since ${when}`,
-    },
-    reminder: (when) => `Reminder ${when}`,
-    dueSince: (when) => `Due since ${when}`,
-    times: {
-      inHalfAnHour: "In 30 minutes",
-      inOneHour: "In one hour",
-      inThreeHours: "In 3 hours",
-    },
-    saved: "Saved for later",
-    reminderSet: (when) => `You will be reminded: ${when}`,
-    reminderRemoved: "Reminder removed",
-    reminderUp: "Reminder of a saved message",
-    toMessage: "Go to the message",
-    removed: "Removed from saved",
-    saveFailed: "The message was not saved",
-    reminderFailed: "The reminder was not changed",
-    removeFailed: "The message is still saved",
-    changed: "You have changed this on another device in the meantime. Take a look and try again.",
-    limit: (max) => `You already have ${max} saved messages in this space. Mark some as done or remove them first.`,
-    dialog: {
-      title: "Remind me",
-      description: "Pick when you want to be reminded of this message.",
-      submit: "Set reminder",
     },
   },
   scheduled: {
@@ -2063,8 +2012,21 @@ export const en: Messages = {
       change: "Choose another",
       preparing: "Reading …",
       previewAlt: "Preview of the emoji",
-      pictureHint: (side) =>
-        `PNG, JPEG, GIF or WebP. Nacho scales it down to at most ${side} × ${side} pixels; of an animation the first frame stays.`,
+      pictureHint: ({ kilobytes, side, frames }) =>
+        `PNG, JPEG, GIF or WebP. Nacho scales it down to at most ${side} × ${side} pixels. An animated GIF keeps moving if it has at most ${side} × ${side} pixels, ${frames} frames and ${kilobytes} KB.`,
+      animationExceeds: (limits, { kilobytes, side, frames }) =>
+        `This GIF cannot move as an emoji. It has ${list.format(
+          limits.map(
+            (limit) =>
+              ({
+                bytes: `more than ${kilobytes} KB`,
+                side: `a side of more than ${side} pixels`,
+                frames: `more than ${frames} frames`,
+              })[limit],
+          ),
+        )}. You can add its first frame as a still emoji.`,
+      useStill: "Use first frame",
+      stillNote: "This emoji will stand still: only the first frame of the GIF is added.",
       imageErrors: {
         required: "Please choose a picture.",
         unreadable: "This file cannot be read as an image.",
@@ -4499,6 +4461,27 @@ export const en: Messages = {
     accept: "Join",
     acceptSpace: (space) => `Join ${space}`,
   },
+  keywords: {
+    title: "Notifications",
+    description:
+      "What you are notified about in this space. How much you hear from a conversation, you choose at the conversation.",
+    section: "Keywords",
+    sectionText:
+      "You are notified when somebody writes one of them in a conversation you are in, even where you otherwise only hear about mentions, but not in muted ones. They are highlighted in the messages. Only you see them.",
+    label: "Your keywords",
+    placeholder: "invoice\nrelease notes",
+    hint: (perMember, maxWords) =>
+      `One per line, at most ${perMember}: a word, or up to ${maxWords} words in a row. Only whole words match, in upper or lower case: “release” does not match “releases”. Code, the addresses of links and mentions do not count.`,
+    tooMany: (perMember) => `You can have at most ${perMember} keywords.`,
+    problems: (entry, rules) => ({
+      too_short: `“${entry}” is too short: at least ${rules.minLength} letters or digits.`,
+      too_long: `“${entry}” is too long: at most ${rules.maxLength} characters.`,
+      no_word: `“${entry}” contains no word.`,
+      too_many_words: `“${entry}” has more than ${rules.maxWords} words; a hyphen separates words.`,
+      refused: `“${entry}” is not possible.`,
+    }),
+    saved: "Your keywords are saved",
+  },
   notify: {
     level: {
       label: (level) => `Notifications of this conversation: ${level}`,
@@ -4510,15 +4493,15 @@ export const en: Messages = {
       },
       hints: {
         all: "Every new message notifies you.",
-        mentions: "When somebody mentions you, and for replies in threads you follow.",
-        muted: "No notifications, not even for mentions. Unread messages do not count.",
+        mentions: "When somebody mentions you or writes one of your keywords, and for replies in threads you follow.",
+        muted: "No notifications, not even for mentions and keywords. Unread messages do not count.",
       },
       failed: "The notifications were not changed",
       muted: "Muted",
     },
     profile: {
       title: "Notifications",
-      text: "The ways Nacho reaches you. What it notifies you about, you choose at each conversation.",
+      text: "The ways Nacho reaches you. What it notifies you about, you choose at each conversation, and your keywords under “Notifications” in the menu of each space.",
       browser: "In the browser",
       browserHint: "A notification while Nacho is open in a tab and you are not looking at it.",
       push: "Web push",
@@ -4646,6 +4629,12 @@ export const en: Messages = {
         dark: "Dark",
       },
       failed: "The appearance was not saved.",
+      animatedEmoji: {
+        label: "Play animated emoji",
+        hint: "Animated emoji of your spaces move, on all your devices. If a device asks for reduced motion, they stand still there either way.",
+        unknown: "This setting could not be loaded. Emoji stand still.",
+        failed: "Whether animated emoji play was not saved.",
+      },
     },
     security: {
       title: "Sign-in and security",

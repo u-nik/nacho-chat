@@ -124,7 +124,8 @@ type Download struct {
 	Name string
 	// ContentType is the type of the response.
 	ContentType string
-	// Inline shows the object in the browser instead of saving it: for harmless image formats only.
+	// Inline shows the object in the browser instead of saving it: only for the image, audio and video formats this
+	// server recognized itself.
 	Inline bool
 }
 
@@ -226,12 +227,7 @@ func (s *Store) Size(ctx context.Context, key string) (int64, error) {
 
 // Head returns the first bytes of an object, at most n.
 func (s *Store) Head(ctx context.Context, key string, n int) ([]byte, error) {
-	header := map[string]string{"Range": "bytes=0-" + strconv.Itoa(n-1)}
-	raw, _, err := s.do(ctx, "read start of object", http.MethodGet, s.objectPath(key), nil, header, nil)
-	if err != nil {
-		return nil, err
-	}
-	return raw[:min(len(raw), n)], nil
+	return s.Range(ctx, key, 0, n)
 }
 
 // MaxRange is how many bytes one Range returns at most.

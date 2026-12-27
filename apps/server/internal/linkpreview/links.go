@@ -1,12 +1,15 @@
 // Package linkpreview reads what a link preview needs: the links of a message (outside of code) and what
 // a page says about itself (docs/specification.md 3.20). It calls nothing itself; internal/outbound does
-// that.
+// that. The same reading tells what a message says besides its code and its addresses (Text), for the keywords of
+// members (docs/specification.md 3.14): a change to it changes whom they notify.
 package linkpreview
 
 import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 )
@@ -81,85 +84,150 @@ func previewable(raw string, own func(host string) bool) (string, bool) {
 var (
 	fence       = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 	quoteMarker = regexp.MustCompile(`^ {0,3}> ?`)
-	listItem    = regexp.MustCompile(`^ {0,3}([-+*]|\d{1,9}[.)])( |\t|$)`)
+	listMarker  = regexp.MustCompile(`^ {0,3}(?:[-+*]|(\d{1,9})[.)])(?: |$)`)
 )
 
-// indentation counts the columns of leading white space, a tab to the next multiple of four.
-func indentation(line string) int {
-	columns := 0
-	for _, r := range line {
-		switch r {
-		case ' ':
-			columns++
-		case '\t':
-			columns += 4 - columns%4
-		default:
-			return columns
-		}
-	}
-	return columns
-}
+// quote is a container of prose: a quote. Any other is an item of a list, by the columns its content is indented.
+const quote = 0
 
-// unquoted is a line without the markers of the quotes it stands in.
-func unquoted(line string) string {
-	for {
-		marker := quoteMarker.FindString(line)
-		if marker == "" {
-			return line
-		}
-		line = line[len(marker):]
-	}
-}
-
-// prose returns the paragraphs of a text that are not code blocks, each as the lines it is made of. Inline
-// code is still in them.
+// prose returns the paragraphs of a text that are not code blocks, each as the lines it is made of, without the markers
+// of the quotes and lists they stand in. Inline code is still in them. Headings and lines across the text are none: the
+// client does not render them (docs/specification.md 3.7).
 func prose(text string) []string {
-	var blocks []string
-	var paragraph []string
+	var blocks, paragraph []string
 	flush := func() {
 		if len(paragraph) > 0 {
 			blocks = append(blocks, strings.Join(paragraph, "\n"))
 			paragraph = nil
 		}
 	}
-	var open string // the fence of the code block the line is in, empty outside of one
-	afterBlank := true
-	lastWasList := false
+	var around []int // the containers the line before stands in, the outermost first
+	var code string  // the fence of the code block the line is in, empty outside of one
 	for _, raw := range strings.Split(text, "\n") {
-		line := unquoted(raw)
-		if open != "" {
+		line, within := inside(withoutTabs(raw), around)
+		if code != "" && within == len(around) {
 			marker := fence.FindStringSubmatch(line)
-			if marker != nil && marker[1][0] == open[0] && len(marker[1]) >= len(open) && strings.TrimSpace(line[len(marker[0]):]) == "" {
-				open = ""
-				afterBlank = true
+			if marker != nil && marker[1][0] == code[0] && len(marker[1]) >= len(code) && blank(line[len(marker[0]):]) {
+				code = ""
 			}
 			continue
 		}
-		if marker := fence.FindStringSubmatch(line); marker != nil {
-			// A fence of backticks has none in its info string.
-			if marker[1][0] != '`' || !strings.Contains(line[len(marker[0]):], "`") {
-				flush()
-				open = marker[1]
+		// A block of code ends with the quote or the item it is in, closed or not.
+		code = ""
+		if within < len(around) {
+			if len(paragraph) > 0 && continues(line) {
+				// The paragraph goes on without the markers it began with.
+				paragraph = append(paragraph, line)
 				continue
 			}
-		}
-		if strings.TrimSpace(line) == "" {
 			flush()
-			afterBlank = true
-			continue
+			around = around[:within]
 		}
-		// Indented by four columns after a blank line, and not the continuation of a list item: an indented
-		// code block.
-		if indentation(line) >= 4 && afterBlank && !lastWasList {
+		for {
+			if marker := quoteMarker.FindString(line); marker != "" {
+				flush()
+				around, line = append(around, quote), line[len(marker):]
+				continue
+			}
+			marker := listMarker.FindStringSubmatch(line)
+			if marker == nil || (len(paragraph) > 0 && !interrupts(marker, line)) {
+				break
+			}
 			flush()
-			continue
+			// The content begins after up to four spaces; behind more of them, it is an indented code block.
+			columns := len(strings.TrimSuffix(marker[0], " ")) + 1
+			line = line[len(marker[0]):]
+			if more := indentation(line); more < 4 && !blank(line) {
+				columns, line = columns+more, line[more:]
+			}
+			around = append(around, columns)
 		}
-		lastWasList = listItem.MatchString(line) || (lastWasList && !afterBlank) || (lastWasList && indentation(line) >= 2)
-		afterBlank = false
-		paragraph = append(paragraph, line)
+		switch opening := opensCode(line); {
+		case blank(line):
+			flush()
+		case opening != "":
+			flush()
+			code = opening
+		case len(paragraph) == 0 && indentation(line) >= 4:
+			// Indented by four columns, and not the continuation of a paragraph: an indented code block.
+		default:
+			paragraph = append(paragraph, line)
+		}
 	}
 	flush()
 	return blocks
+}
+
+// withoutTabs is a line with its tabs as the spaces up to the next column that is a multiple of four.
+func withoutTabs(line string) string {
+	if !strings.Contains(line, "\t") {
+		return line
+	}
+	var spaced strings.Builder
+	column := 0
+	for _, r := range line {
+		if r != '\t' {
+			spaced.WriteRune(r)
+			column++
+			continue
+		}
+		width := 4 - column%4
+		spaced.WriteString(strings.Repeat(" ", width))
+		column += width
+	}
+	return spaced.String()
+}
+
+func indentation(line string) int {
+	return len(line) - len(strings.TrimLeft(line, " "))
+}
+
+// blank reports whether a line without tabs has nothing in it. Any other white space than spaces is text.
+func blank(line string) bool {
+	return strings.Trim(line, " ") == ""
+}
+
+// opensCode returns the fence with which a line opens a block of code, empty if it opens none. A fence of backticks has
+// none in what follows it: that is inline code.
+func opensCode(line string) string {
+	marker := fence.FindStringSubmatch(line)
+	if marker == nil || (marker[1][0] == '`' && strings.Contains(line[len(marker[0]):], "`")) {
+		return ""
+	}
+	return marker[1]
+}
+
+// inside takes the markers and the indentation of the containers off a line, as far as it still stands in them, and
+// says in how many of them it does.
+func inside(line string, around []int) (string, int) {
+	for i, columns := range around {
+		if columns == quote {
+			marker := quoteMarker.FindString(line)
+			if marker == "" {
+				return line, i
+			}
+			line = line[len(marker):]
+			continue
+		}
+		// A blank line ends no item of a list.
+		if indentation(line) < columns && !blank(line) {
+			return line, i
+		}
+		line = line[min(columns, len(line)):]
+	}
+	return line, len(around)
+}
+
+// continues reports whether a line that has left the containers of a paragraph still belongs to it: unless it begins
+// something of its own.
+func continues(line string) bool {
+	return !blank(line) && opensCode(line) == "" && !quoteMarker.MatchString(line) && !listMarker.MatchString(line)
+}
+
+// interrupts reports whether the item of a list that a line opens may follow a paragraph without a blank line: a line
+// of text may begin with a number and a period.
+func interrupts(marker []string, line string) bool {
+	return (marker[1] == "" || marker[1] == "1") && !blank(line[len(marker[0]):])
 }
 
 var (
@@ -174,7 +242,7 @@ var (
 // linksIn returns the links of a paragraph in the order they stand, without those in inline code. A link
 // with markup covers what it stands on: no link is found inside another.
 func linksIn(paragraph string) []string {
-	text := []byte(withoutInlineCode(paragraph))
+	text := []byte(blankInlineCode(paragraph, ' '))
 	type link struct {
 		at      int
 		address string
@@ -204,11 +272,12 @@ func linksIn(paragraph string) []string {
 		links = append(links, link{opening, string(text[start:end])})
 		cover(opening, match[1])
 	}
-	for _, match := range literal.FindAllIndex(text, -1) {
-		if match[0] > 0 && !mayPrecede(text[match[0]-1], text[match[0]]) {
+	rest := string(text)
+	for _, match := range literal.FindAllStringIndex(rest, -1) {
+		if !startsLink(rest[:match[0]], rest[match[0]]) {
 			continue
 		}
-		links = append(links, link{match[0], trimLiteral(string(text[match[0]:match[1]]))})
+		links = append(links, link{match[0], trimLiteral(rest[match[0]:match[1]])})
 	}
 	// In the order they stand.
 	for i := 1; i < len(links); i++ {
@@ -223,13 +292,17 @@ func linksIn(paragraph string) []string {
 	return addresses
 }
 
-// mayPrecede reports whether a link without markup may follow the character before, as in GitHub's
-// Markdown: one with a scheme after anything but a letter, one with www. only after white space and markup.
-func mayPrecede(before, start byte) bool {
-	if start == 'w' || start == 'W' {
-		return strings.IndexByte(" \t\n*_~([]", before) >= 0
+// startsLink reports whether a link without markup may follow the text before it, as in GitHub's Markdown: one with a
+// scheme after anything but a letter, one with www. only after white space, punctuation and signs.
+func startsLink(before string, first byte) bool {
+	if before == "" || strings.HasSuffix(before, Gap) {
+		return true
 	}
-	return (before < 'a' || before > 'z') && (before < 'A' || before > 'Z')
+	last, _ := utf8.DecodeLastRuneInString(before)
+	if first == 'w' || first == 'W' {
+		return unicode.IsSpace(last) || unicode.IsPunct(last) || unicode.IsSymbol(last)
+	}
+	return (last < 'a' || last > 'z') && (last < 'A' || last > 'Z')
 }
 
 var entityAtEnd = regexp.MustCompile(`&[a-zA-Z0-9]+;$`)
@@ -252,9 +325,9 @@ func trimLiteral(address string) string {
 	}
 }
 
-// withoutInlineCode returns a paragraph with its inline code replaced by spaces, of the same length: a
+// blankInlineCode returns a paragraph with its inline code replaced by the byte with, of the same length: a
 // run of backticks opens code up to the next run of exactly as many.
-func withoutInlineCode(paragraph string) string {
+func blankInlineCode(paragraph string, with byte) string {
 	text := []byte(paragraph)
 	for i := 0; i < len(text); {
 		if text[i] != '`' || (i > 0 && text[i-1] == '\\') {
@@ -272,7 +345,7 @@ func withoutInlineCode(paragraph string) string {
 		}
 		for j := i; j < end; j++ {
 			if text[j] != '\n' {
-				text[j] = ' '
+				text[j] = with
 			}
 		}
 		i = end

@@ -64,7 +64,8 @@ const getMembershipForExport = `-- name: GetMembershipForExport :one
 select m.id, m.role, m.status, m.display_name, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
        o.data as avatar_data,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
@@ -78,22 +79,23 @@ type GetMembershipForExportParams struct {
 }
 
 type GetMembershipForExportRow struct {
-	ID                uuid.UUID
-	Role              string
-	Status            string
-	DisplayName       string
-	Away              bool
-	Colors            *string
-	CreatedAt         time.Time
-	ActivityVisitedAt *time.Time
-	AvatarMediaType   *string
-	AvatarData        []byte
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
+	ID                  uuid.UUID
+	Role                string
+	Status              string
+	DisplayName         string
+	Away                bool
+	Colors              *string
+	CreatedAt           time.Time
+	ActivityVisitedAt   *time.Time
+	AvatarMediaType     *string
+	AvatarData          []byte
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
 }
 
 // With the member's own picture in the Space, if they have one.
@@ -117,6 +119,7 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 		&i.StatusEmojiID,
 		&i.StatusEmojiName,
 		&i.StatusEmojiImage,
+		&i.StatusEmojiAnimated,
 	)
 	return i, err
 }

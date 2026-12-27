@@ -33,6 +33,8 @@ type Row struct {
 	EmojiID    *uuid.UUID
 	EmojiName  *string
 	EmojiImage *uuid.UUID
+	// EmojiAnimated says whether that emoji moves.
+	EmojiAnimated bool
 }
 
 // View returns the status as the API shows it at a moment; nil if there is none to show: the member has set none, it
@@ -46,6 +48,7 @@ func (r Row) View(spaceID uuid.UUID, active bool, now time.Time) *openapi.Custom
 		view.Emoji = "<:" + r.EmojiID.String() + ">"
 		view.CustomEmoji = &openapi.CustomEmojiRef{
 			Id: *r.EmojiID, Name: *r.EmojiName, ImageUrl: urls.CustomEmojiImage(spaceID.String(), r.EmojiID.String(), r.EmojiImage.String()),
+			AnimationUrl: urls.CustomEmojiAnimation(spaceID.String(), r.EmojiID.String(), r.EmojiImage.String(), r.EmojiAnimated),
 		}
 	}
 	return &view

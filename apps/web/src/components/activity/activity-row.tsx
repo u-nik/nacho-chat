@@ -160,6 +160,8 @@ function what(
   switch (kind) {
     case "mention":
       return message.threadRootId === null ? texts.mentioned : texts.mentionedInThread;
+    case "keyword":
+      return message.threadRootId === null ? texts.saidKeyword : texts.saidKeywordInThread;
     case "thread":
       return texts.replied;
     case "direct":

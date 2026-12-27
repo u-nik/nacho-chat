@@ -73,6 +73,12 @@
   },
   "overrides": [
     {
+      "includes": ["src/messages/*.json"],
+      "formatter": {
+        "enabled": false
+      }
+    },
+    {
       "includes": ["src/lib/schema.ts"],
       "linter": {
         "rules": {
@@ -131,6 +137,16 @@
         "rules": {
           "a11y": {
             "useSemanticElements": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/components/files/media-player.tsx", "src/components/composer/clip-panel.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "useMediaCaption": "off"
           }
         }
       }

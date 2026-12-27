@@ -68,6 +68,8 @@ type world struct {
 	saved openapi.SavedMessage
 	// domain is a domain of the space that is proven; nobody here has an address under it.
 	domain uuid.UUID
+	// keywords are the words the owner listens for.
+	keywords openapi.KeywordList
 	// link is a link of the channel that the owner added.
 	link openapi.ConversationLink
 	// imported is an import of the space whose archive has not arrived yet.
@@ -109,7 +111,7 @@ func (a *app) world(t *testing.T) world {
 	delivery := into[openapi.EventDelivery](t, a.call(t, ada, http.MethodPost, subscriptionPath(acme, bot.Id, subscription.Subscription.Id, "/deliveries"), nil), http.StatusCreated)
 	workflow := a.running(t, ada, acme, channel.Id, "Standup", object{"botId": bot.Id})
 	run := a.start(t, ada, acme, channel.Id, workflow.Id)
-	emoji := a.customEmoji(t, ada, acme, "party", picture)
+	emoji := a.customEmoji(t, ada, acme, "party", moving())
 	call := a.startCall(t, ada, acme, channel.Id)
 	domain := a.provenDomain(t, ada, acme, "acme.example")
 	link := a.addLink(t, ada, acme, channel.Id, object{"title": "Plan", "url": "https://plan.example.com"})
@@ -122,6 +124,7 @@ func (a *app) world(t *testing.T) world {
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
 		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, link: link, domain: domain.Id,
+		keywords: a.listen(t, ada, acme, "invoice"),
 		imported: imported.Id,
 	}
 }
@@ -201,6 +204,7 @@ func (w world) bodies() map[string]struct {
 		"putSavedMessage":          {body: object{"remindAt": time.Now().Add(time.Hour)}, header: ifMatch(w.saved.Etag)},
 		"putActivityVisit":         {body: object{"visitedAt": time.Now()}},
 		"putNotificationLevel":     {body: object{"level": "muted"}},
+		"putKeywords":              {body: object{"keywords": []string{"planted"}}, header: ifMatch(w.keywords.Etag)},
 		"putPushSubscription":      {body: object{"endpoint": w.pushEndpoint}},
 		"addConversationMembers":   {body: object{"groupId": w.group.Id}},
 
@@ -355,13 +359,14 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'channel group ' || t::text from channel_groups t
 			union all select 'channel group entry ' || t::text from channel_group_entries t
 			union all select 'sidebar section ' || t::text from sidebar_sections t
+			union all select 'keyword ' || t::text from notification_keywords t
 			union all select 'push subscription ' || t::text from push_subscriptions t
 			union all select 'client setting ' || t::text from client_settings t
 			union all select 'account ' || t::text from accounts t
 			union all select 'avatar ' || account_id::text || id::text || md5(data) from account_avatars
 			union all select 'icon ' || space_id::text || id::text || md5(data) from space_icons
 			union all select 'emoji ' || (t.space_id, t.id, t.name, t.image_id, t.created_by, t.removed_at)::text || md5(t.data)
-				from custom_emoji t
+				|| coalesce(md5(t.animation), '') from custom_emoji t
 			union all select 'emoji use ' || t::text from custom_emoji_uses t
 			union all select 'member avatar ' || space_id::text || member_id::text || id::text || md5(data) from member_avatars
 			union all select 'bot ' || t::text from bots t

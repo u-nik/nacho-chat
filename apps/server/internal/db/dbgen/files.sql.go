@@ -45,7 +45,7 @@ where d.space_id = $3
                  and f.deleted_at is null
                order by f.id
                for no key update)
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size, duration_ms, video_width, video_height
 `
 
 type AttachFilesParams struct {
@@ -101,6 +101,9 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) ([]Fil
 			&i.OriginalID,
 			&i.Arrived,
 			&i.ThumbnailSize,
+			&i.DurationMs,
+			&i.VideoWidth,
+			&i.VideoHeight,
 		); err != nil {
 			return nil, err
 		}
@@ -119,7 +122,7 @@ where space_id = $1
   and id = $2
   and status = 'scanning'
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size, duration_ms, video_width, video_height
 `
 
 type BlockFileParams struct {
@@ -156,6 +159,9 @@ func (q *Queries) BlockFile(ctx context.Context, arg BlockFileParams) (File, err
 		&i.OriginalID,
 		&i.Arrived,
 		&i.ThumbnailSize,
+		&i.DurationMs,
+		&i.VideoWidth,
+		&i.VideoHeight,
 	)
 	return i, err
 }
@@ -181,9 +187,10 @@ func (q *Queries) CountAttachments(ctx context.Context, arg CountAttachmentsPara
 }
 
 const createFile = `-- name: CreateFile :one
-insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key)
-values ($1, $2, $3, $4, $5, $6, $7)
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
+insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, duration_ms, video_width, video_height)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+        $10)
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size, duration_ms, video_width, video_height
 `
 
 type CreateFileParams struct {
@@ -194,6 +201,9 @@ type CreateFileParams struct {
 	Name           string
 	Size           int64
 	ObjectKey      string
+	DurationMs     *int64
+	VideoWidth     *int32
+	VideoHeight    *int32
 }
 
 func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, error) {
@@ -205,6 +215,9 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 		arg.Name,
 		arg.Size,
 		arg.ObjectKey,
+		arg.DurationMs,
+		arg.VideoWidth,
+		arg.VideoHeight,
 	)
 	var i File
 	err := row.Scan(
@@ -231,6 +244,9 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 		&i.OriginalID,
 		&i.Arrived,
 		&i.ThumbnailSize,
+		&i.DurationMs,
+		&i.VideoWidth,
+		&i.VideoHeight,
 	)
 	return i, err
 }
@@ -279,7 +295,7 @@ func (q *Queries) FilesWaitingForScan(ctx context.Context, arg FilesWaitingForSc
 }
 
 const getFile = `-- name: GetFile :one
-select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
+select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size, duration_ms, video_width, video_height
 from files
 where space_id = $1
   and id = $2
@@ -318,6 +334,9 @@ func (q *Queries) GetFile(ctx context.Context, arg GetFileParams) (File, error) 
 		&i.OriginalID,
 		&i.Arrived,
 		&i.ThumbnailSize,
+		&i.DurationMs,
+		&i.VideoWidth,
+		&i.VideoHeight,
 	)
 	return i, err
 }
@@ -372,7 +391,7 @@ func (q *Queries) LapsedUploads(ctx context.Context, arg LapsedUploadsParams) ([
 }
 
 const listAttachments = `-- name: ListAttachments :many
-select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
+select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size, duration_ms, video_width, video_height
 from files
 where space_id = $1
   and message_id = any ($2::uuid[])
@@ -418,6 +437,9 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.OriginalID,
 			&i.Arrived,
 			&i.ThumbnailSize,
+			&i.DurationMs,
+			&i.VideoWidth,
+			&i.VideoHeight,
 		); err != nil {
 			return nil, err
 		}
@@ -430,7 +452,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 }
 
 const listFilesOfConversation = `-- name: ListFilesOfConversation :many
-select f.space_id, f.id, f.conversation_id, f.uploader_id, f.name, f.size, f.media_type, f.object_key, f.status, f.unscanned, f.width, f.height, f.thumbnail_key, f.thumbnail_width, f.thumbnail_height, f.message_id, f.position, f.deleted_at, f.created_at, f.scheduled_message_id, f.original_id, f.arrived, f.thumbnail_size, m.author_id, m.thread_root_id, m.created_at as sent_at
+select f.space_id, f.id, f.conversation_id, f.uploader_id, f.name, f.size, f.media_type, f.object_key, f.status, f.unscanned, f.width, f.height, f.thumbnail_key, f.thumbnail_width, f.thumbnail_height, f.message_id, f.position, f.deleted_at, f.created_at, f.scheduled_message_id, f.original_id, f.arrived, f.thumbnail_size, f.duration_ms, f.video_width, f.video_height, m.author_id, m.thread_root_id, m.created_at as sent_at
 from files f
 join messages m on m.space_id = f.space_id and m.id = f.message_id
 where f.space_id = $1
@@ -524,6 +546,9 @@ func (q *Queries) ListFilesOfConversation(ctx context.Context, arg ListFilesOfCo
 			&i.File.OriginalID,
 			&i.File.Arrived,
 			&i.File.ThumbnailSize,
+			&i.File.DurationMs,
+			&i.File.VideoWidth,
+			&i.File.VideoHeight,
 			&i.AuthorID,
 			&i.ThreadRootID,
 			&i.SentAt,
@@ -657,7 +682,7 @@ where space_id = $2
   and original_id is null
   and created_at > $4
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size, duration_ms, video_width, video_height
 `
 
 type MarkFileUploadedParams struct {
@@ -702,6 +727,9 @@ func (q *Queries) MarkFileUploaded(ctx context.Context, arg MarkFileUploadedPara
 		&i.OriginalID,
 		&i.Arrived,
 		&i.ThumbnailSize,
+		&i.DurationMs,
+		&i.VideoWidth,
+		&i.VideoHeight,
 	)
 	return i, err
 }
@@ -824,7 +852,7 @@ where space_id = $2
   and id = $3
   and status = 'scanning'
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size, duration_ms, video_width, video_height
 `
 
 type ReleaseFileParams struct {
@@ -860,6 +888,9 @@ func (q *Queries) ReleaseFile(ctx context.Context, arg ReleaseFileParams) (File,
 		&i.OriginalID,
 		&i.Arrived,
 		&i.ThumbnailSize,
+		&i.DurationMs,
+		&i.VideoWidth,
+		&i.VideoHeight,
 	)
 	return i, err
 }
@@ -918,7 +949,7 @@ set width            = $1,
 where space_id = $7
   and id = $8
   and thumbnail_key is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size, duration_ms, video_width, video_height
 `
 
 type SetFileImageParams struct {
@@ -971,6 +1002,9 @@ func (q *Queries) SetFileImage(ctx context.Context, arg SetFileImageParams) (Fil
 		&i.OriginalID,
 		&i.Arrived,
 		&i.ThumbnailSize,
+		&i.DurationMs,
+		&i.VideoWidth,
+		&i.VideoHeight,
 	)
 	return i, err
 }

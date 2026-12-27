@@ -22,6 +22,14 @@ const NAME_CHARS = /^[a-z0-9_-]+$/;
 
 export const EMOJI_NAME_MIN_LENGTH = 2;
 
+// Whether animated emoji move, on all of the person's devices (client setting, specification 3.28): unless the account
+// keeps `false` there.
+export const ANIMATED_EMOJI_SETTING = "animated-emoji";
+
+export function playsAnimatedEmoji(value: unknown): boolean {
+  return value !== false;
+}
+
 export interface EmojiNamed {
   id: string;
   name: string;

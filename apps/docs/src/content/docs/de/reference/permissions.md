@@ -62,6 +62,7 @@ Owner und Admins haben diese Rechte in öffentlichen Channels und in den private
 | Links einer Unterhaltung hinzufügen, ändern, verschieben und entfernen, auch die anderer | ja | ja | ja | ja |
 | Nachrichten planen | ja | ja | ja | ja |
 | Nachrichten für später speichern, mit Erinnerung | ja | ja | ja | ja |
+| Sich über [eigene Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) benachrichtigen lassen | ja | ja | ja | ja |
 | `@channel` und `@here` verwenden | ja | ja | Einstellung | Einstellung |
 | Eine Direktnachricht öffnen | mit allen | mit allen | mit allen | mit Personen in ihren Channels |
 | Anrufe starten und ihnen beitreten | ja | ja | ja | ja |

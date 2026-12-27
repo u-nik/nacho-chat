@@ -1656,13 +1656,16 @@ export interface paths {
         /**
          * Add an emoji
          * @description Owners and admins add emoji, members too while the Space allows it (`settings.membersMayAddEmoji`, on by
-         *     default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
-         *     WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
-         *     and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
-         *     `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else, also
-         *     a JPEG with too many scans, is `invalid_request` with `image` in `fields`. A name is unique among the emoji
-         *     the Space has not removed (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji
-         *     (`limit_reached`). Every member and guest hears `emoji.changed`.
+         *     default). The name goes in the query, the picture as the body: a PNG, JPEG, GIF or WebP whose header bounds its
+         *     decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes` and at most
+         *     `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into `customEmojiSide` by
+         *     `customEmojiSide` pixels, with its proportions, and keeps only that. A GIF of more than one frame moves: it has
+         *     at most `customEmojiSide` pixels per side, because nothing scales it down, and `customEmojiFrames` frames. The
+         *     server writes it anew as well, repeating without end, keeps it next to the PNG of its first frame and refuses it
+         *     if it then takes more than `customEmojiAnimationBytes`. Whoever wants such a file as an emoji that stands still
+         *     sends its first frame alone. Anything else, also a JPEG with too many scans, is `invalid_request` with `image` in
+         *     `fields`. A name is unique among the emoji the Space has not removed (`emoji_name_taken`). A Space has at most
+         *     `customEmojiPerSpace` such emoji (`limit_reached`). Every member and guest hears `emoji.changed`.
          */
         post: operations["createCustomEmoji"];
         delete?: never;
@@ -1691,8 +1694,8 @@ export interface paths {
         /**
          * Remove an emoji
          * @description Whoever added the emoji removes it, and so do owners and admins. Its name is free again at once. Messages and
-         *     reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`) until nothing refers
-         *     to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
+         *     reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`,
+         *     `getCustomEmojiAnimation`) until nothing refers to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
          *     and nobody reacts with it any more.
          *     Every member and guest hears `emoji.changed`.
          */
@@ -1719,6 +1722,31 @@ export interface paths {
          *     browser may keep it for a year.
          */
         get: operations["getCustomEmojiImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/emoji/{emojiId}/animation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * An emoji as it moves
+         * @description The animation of an emoji that has one (`CustomEmoji.animationUrl`), for whom and for as long as
+         *     `getCustomEmojiImage` answers with its still picture, and with the same `v`; of an emoji that stands still,
+         *     `not_found`.
+         */
+        get: operations["getCustomEmojiAnimation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3514,11 +3542,11 @@ export interface paths {
         /**
          * Set what the conversation notifies about
          * @description The level applies to the member on all devices: `all` reports every message, `mentions` only what
-         *     names the member or addresses everyone, `muted` nothing. Replies in threads the member follows are
-         *     reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
-         *     channels. A muted conversation does not count toward the unread count of the Space; mentions there
-         *     still count. Whoever does not belong to the conversation has no level (`forbidden` for a public
-         *     channel).
+         *     names the member, addresses everyone or says one of the member's keywords, `muted` nothing. Replies in
+         *     threads the member follows are reported except with `muted`. Without a setting, `all` applies in direct
+         *     messages and `mentions` in channels. A muted conversation does not count toward the unread count of the
+         *     Space; mentions there still count. Whoever does not belong to the conversation has no level (`forbidden`
+         *     for a public channel).
          */
         put: operations["putNotificationLevel"];
         post?: never;
@@ -3616,8 +3644,9 @@ export interface paths {
          *     (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
          *     (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
          *     notified if the message is unread for them; whoever it no longer names loses the notification that
-         *     only the mention gave them. A bot also edits only where it may post (`posting_restricted`); a person keeps
-         *     editing what they wrote before.
+         *     only the mention gave them. So does whoever was notified because of a keyword the text no longer says; a
+         *     keyword that the edit adds notifies nobody. A bot also edits only where it may post (`posting_restricted`);
+         *     a person keeps editing what they wrote before.
          */
         patch: operations["updateMessage"];
         trace?: never;
@@ -3737,7 +3766,7 @@ export interface paths {
          * Set the read state in a thread
          * @description `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
          *     whoever follows the thread has a read state. For everyone else the call only marks read what notified
-         *     them there through a group, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
+         *     them there through a group or a keyword, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
          */
         put: operations["putThreadReadState"];
         post?: never;
@@ -4207,7 +4236,9 @@ export interface paths {
          *     it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
          *     `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
          *     nothing, and a channel in which the member may not even reply no file of theirs (`posting_restricted`,
-         *     `ConversationMembership.canReply`). The server removes whatever is not attached to a message after 24 hours.
+         *     `ConversationMembership.canReply`). The server removes whatever is not attached to a message after 24 hours. For
+         *     audio and video, the client can say how long it plays and how large its picture is (`media`), so that others see
+         *     it before they load anything.
          */
         post: operations["createFile"];
         delete?: never;
@@ -4269,7 +4300,7 @@ export interface paths {
         /**
          * Confirm an upload
          * @description The content is in the object storage. The server checks that it is there and as large as registered
-         *     (otherwise `upload_incomplete`), reads the actual type at the start of the file and hands it over for
+         *     (otherwise `upload_incomplete`), reads the actual type from the content of the file and hands it over for
          *     scanning (`scanning`). Only whoever registered the file. A registration older than one hour has lapsed
          *     and can no longer be confirmed (`upload_incomplete`): for that long it counts toward the quota.
          *     Repeating the confirmation changes nothing and answers with the current state.
@@ -4297,9 +4328,11 @@ export interface paths {
          * @description Redirects to a signed, short-lived address in the object storage, under a different host name than the
          *     application. The address is valid for at least a quarter of an hour; a browser may keep the redirect
          *     for five minutes. Only for cleared files (otherwise `file_not_released`) and only for those who see
-         *     the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP; everything
-         *     else comes as a download with the type `application/octet-stream`. What counts is the type the server
-         *     read, not the name. `variant=thumbnail` is `not_found` as long as there is no thumbnail.
+         *     the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP and plays audio
+         *     and video in MP4 and WebM (`audio/mp4`, `video/mp4`, `audio/webm`, `video/webm`), of which it can load
+         *     parts (`Range`); everything else comes as a download with the type `application/octet-stream`. What
+         *     counts is the type the server read, not the name. `variant=thumbnail` is `not_found` as long as there is
+         *     no thumbnail.
          */
         get: operations["getFileContent"];
         put?: never;
@@ -4545,6 +4578,47 @@ export interface paths {
          *     through `channel-groups.changed`, and the same state again tells nobody.
          */
         put: operations["putSidebarSection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/members/me/keywords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The words one wants to hear of
+         * @description The member's own keywords in the Space (specification 3.14), in their order. Nobody sees those of others,
+         *     whatever role they hold. There are at most `keywordsPerMember`: the list does not page.
+         */
+        get: operations["getKeywords"];
+        /**
+         * Set the words one wants to hear of
+         * @description Replaces the member's keywords in the Space with this list; an empty one removes them all. From then on every
+         *     new message of others that says one of them concerns the member (kind `keyword`) in the conversations they
+         *     belong to and have not muted, also where they only hear of mentions, and in replies of threads they do not
+         *     follow.
+         *
+         *     A keyword matches whole words, whatever their case, and one of several words those words in a row within a
+         *     paragraph; code, the addresses of links and mentions do not count. It has `keywordMinLength` to `keywordLength`
+         *     characters and at most `keywordWords` words, where a word is letters and digits: "e-mail" is two. An entry
+         *     that breaks this is `invalid_request` on the field `keywords[n]`, counted from 0: `too_short` (also if its
+         *     words have too few letters and digits), `too_long` (also if its words are longer in the composed form in
+         *     which they are compared), or `invalid` for one without a word or with too many. More than
+         *     `keywordsPerMember` entries are `too_long` on `keywords`. Of entries that match the same, the first stays.
+         *
+         *     The change needs the `etag` of the list that was read (`If-Match`): without it `precondition_required`,
+         *     with an outdated one `precondition_failed`. The member hears `keywords.changed`.
+         */
+        put: operations["putKeywords"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5089,9 +5163,9 @@ export interface paths {
         /**
          * What concerned the member in the last 30 days
          * @description In one list, the latest first: every notification of the member in the Space (a message that mentions them, a
-         *     reply in a thread they follow, a direct message, a message in a conversation in which they want to hear
-         *     everything) and the messages of theirs that others reacted to, one entry per message with the time of the latest
-         *     reaction. The reminders of saved messages are not in it.
+         *     reply in a thread they follow, a direct message, a message that says one of their keywords, a message in a
+         *     conversation in which they want to hear everything) and the messages of theirs that others reacted to, one entry
+         *     per message with the time of the latest reaction. The reminders of saved messages are not in it.
          *     Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
          *     or muted. Nobody is notified about a reaction; it appears here alone.
          *     A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears
@@ -5799,7 +5873,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @enum {string} */
+        /**
+         * @description What a conversation notifies the member about: every message, only those that mention them or say one of their
+         *     keywords (`putKeywords`), or nothing.
+         * @enum {string}
+         */
         NotificationLevel: "all" | "mentions" | "muted";
         NotificationLevelUpdate: {
             level: components["schemas"]["NotificationLevel"];
@@ -5810,16 +5888,18 @@ export interface components {
         /**
          * @description Why the message concerns the member: a direct message, a message that names the member or addresses
          *     everyone, a reply in a thread the member follows, a message in a conversation in which the member
-         *     wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+         *     wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+         *     says one of their keywords (`keyword`, `putKeywords`).
          * @enum {string}
          */
-        NotificationKind: "direct" | "mention" | "thread" | "message" | "reminder";
+        NotificationKind: "direct" | "mention" | "thread" | "message" | "reminder" | "keyword";
         /**
-         * @description Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
-         *     reacted to a message of the member. A reply that mentions the member is a `mention`.
+         * @description Why an entry of the activity concerns the member: all but `reaction` as in `NotificationKind`; for `reaction`,
+         *     others reacted to a message of the member. A reply that mentions the member is a `mention`, and one that says one
+         *     of their keywords is a `keyword`, unless they follow its thread. Clients treat a kind they do not know as `message`.
          * @enum {string}
          */
-        ActivityKind: "direct" | "mention" | "thread" | "message" | "reaction";
+        ActivityKind: "direct" | "mention" | "thread" | "message" | "reaction" | "keyword";
         ActivityEntry: {
             kind: components["schemas"]["ActivityKind"];
             /**
@@ -5873,6 +5953,20 @@ export interface components {
             /** Format: date-time */
             visitedAt: string;
         };
+        /** @description The words a member wants to hear of in a Space. Only they see them. */
+        KeywordList: {
+            /** @description As the member typed them, in their order. */
+            keywords: string[];
+            /** @description Identifier of the state, for `If-Match` when changing the list. */
+            etag: string;
+        };
+        KeywordListUpdate: {
+            /**
+             * @description The whole list, at most `keywordsPerMember`. White space around an entry goes, and white space within it
+             *     becomes one space.
+             */
+            keywords: string[];
+        };
         NotificationRef: {
             /** Format: uuid */
             spaceId: string;
@@ -5898,7 +5992,7 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
             /**
              * @description Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
-             *     that it is one.
+             *     that it is one, and for a keyword followed by the keyword.
              */
             title: string;
             /**
@@ -6126,6 +6220,16 @@ export interface components {
             /**
              * Format: byte
              * @description The bytes of the picture, Base64-encoded.
+             */
+            data: string;
+        };
+        /** @description The animation of an emoji as the server stored it. */
+        ExportedAnimation: {
+            /** @enum {string} */
+            mediaType: "image/gif";
+            /**
+             * Format: byte
+             * @description The bytes of the animation, Base64-encoded.
              */
             data: string;
         };
@@ -6406,6 +6510,11 @@ export interface components {
              * @description Up to where the account has seen its activity in the Space (`putActivityVisit`); empty before the first visit.
              */
             activityVisitedAt: string | null;
+            /**
+             * @description The words the account wants to hear of in the Space, in its order. Missing in a file of a server that did
+             *     not know keywords yet.
+             */
+            keywords?: string[];
             /** Format: date-time */
             joinedAt: string;
         };
@@ -6609,6 +6718,11 @@ export interface components {
             /** @description Messages carry the emoji as `<:emoji-ID>`; the name is what they show. */
             name: string;
             image: components["schemas"]["ExportedPicture"];
+            /**
+             * @description The emoji as it moves; `null` for one that stands still. Missing in a file of a server that did not know
+             *     animated emoji yet.
+             */
+            animation?: components["schemas"]["ExportedAnimation"] | null;
             /**
              * Format: uuid
              * @description The member who added it.
@@ -9177,8 +9291,16 @@ export interface components {
             id: string;
             /** @description Unique among the emoji the Space has not removed; a message shows it as `:name:`. */
             name: string;
-            /** @description Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`. */
+            /**
+             * @description Where its still picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`; of an animated
+             *     emoji its first frame.
+             */
             imageUrl: string;
+            /**
+             * @description Where the emoji is as it moves (`getCustomEmojiAnimation`), with the same `v`; `null` for one that stands
+             *     still. Missing in the answers of a pod of an earlier release; a client then takes it as `null`.
+             */
+            animationUrl?: string | null;
             /**
              * Format: uuid
              * @description The member who added it; they may remove it.
@@ -9197,6 +9319,8 @@ export interface components {
             id: string;
             name: string;
             imageUrl: string;
+            /** @description As in `CustomEmoji`. */
+            animationUrl?: string | null;
         };
         /** @description A group as a message shows it. */
         GroupRef: {
@@ -9973,6 +10097,42 @@ export interface components {
             width: number;
             height: number;
         };
+        /**
+         * @description Audio or video that a browser plays in place. `kind` is what the server recognized. The numbers are what the
+         *     client that uploaded the file said (`FileCreate.media`), good for the layout and for nothing else; `null`
+         *     where it said nothing.
+         */
+        FileMedia: {
+            /**
+             * @description `audio`: the file holds only sound.
+             * @enum {string}
+             */
+            kind: "audio" | "video";
+            /**
+             * Format: int64
+             * @description How long it plays, in milliseconds.
+             */
+            durationMs: number | null;
+            /** @description Width of the picture in pixels; `null` for `audio`. */
+            width: number | null;
+            /** @description Height of the picture in pixels; `null` for `audio`. */
+            height: number | null;
+        };
+        /**
+         * @description What the client knows about an audio or video file it uploads. The server checks the bounds and keeps it; it
+         *     shows it only if it recognizes the file as audio or video itself.
+         */
+        FileMediaHint: {
+            /**
+             * Format: int64
+             * @description How long it plays, in milliseconds (`x-limits.mediaDurationMs`).
+             */
+            durationMs?: number;
+            /** @description Width of the picture in pixels (`x-limits.mediaSide`), only together with `height`. */
+            width?: number;
+            /** @description Height of the picture in pixels, only together with `width`. */
+            height?: number;
+        };
         File: {
             /** Format: uuid */
             id: string;
@@ -9983,7 +10143,7 @@ export interface components {
              */
             size: number;
             /**
-             * @description What the server recognized at the start of the file, for example `image/png` or `application/pdf`;
+             * @description What the server recognized in the content of the file, for example `image/png` or `application/pdf`;
              *     `application/octet-stream` as long as it is not uploaded or nothing can be recognized.
              */
             mediaType: string;
@@ -9996,6 +10156,8 @@ export interface components {
             image: components["schemas"]["ImageSize"] | null;
             /** @description The thumbnail of an image, as soon as there is one. */
             thumbnail: components["schemas"]["FileThumbnail"] | null;
+            /** @description Only on a cleared file in one of the audio and video formats that `getFileContent` hands out to be played. */
+            media: components["schemas"]["FileMedia"] | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -10035,6 +10197,7 @@ export interface components {
              * @description Size in bytes, at most 100 MiB.
              */
             size: number;
+            media?: components["schemas"]["FileMediaHint"];
         };
         UploadTarget: {
             /** @description Signed address in the object storage for exactly one `PUT` with exactly the registered size. */
@@ -10648,7 +10811,7 @@ export interface components {
             /**
              * Format: int64
              * @description For a member who does not follow the thread: the latest reply that notified them through a group
-             *     and that they have not read yet, `null` if there is none. Reporting a read state up to it
+             *     or a keyword and that they have not read yet, `null` if there is none. Reporting a read state up to it
              *     (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
              */
             noticeSeq: number | null;
@@ -10994,6 +11157,16 @@ export interface components {
         SavedChangedEvent: {
             /** @enum {string} */
             type: "saved.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
+         * @description The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
+         *     (`getKeywords`). Carries no data. Goes only to this member, on all devices.
+         */
+        KeywordsChangedEvent: {
+            /** @enum {string} */
+            type: "keywords.changed";
             /** Format: uuid */
             spaceId: string;
         };
@@ -13584,6 +13757,38 @@ export interface operations {
                 };
                 content: {
                     "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCustomEmojiAnimation: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The animation, a GIF that repeats without end */
+            200: {
+                headers: {
+                    /** @description As for `getCustomEmojiImage`. */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/gif": string;
                 };
             };
             default: components["responses"]["Error"];
@@ -16980,6 +17185,8 @@ export interface operations {
         parameters: {
             query?: {
                 variant?: components["schemas"]["FileVariant"];
+                /** @description With `true`, the file itself comes as a download in every format. It says nothing about a thumbnail. */
+                download?: boolean;
             };
             header?: never;
             path: {
@@ -17433,6 +17640,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SidebarSection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getKeywords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keywords */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putKeywords: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeywordListUpdate"];
+            };
+        };
+        responses: {
+            /** @description The keywords as they are now */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordList"];
                 };
             };
             default: components["responses"]["Error"];

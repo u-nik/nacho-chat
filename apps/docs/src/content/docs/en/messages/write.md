@@ -5,7 +5,7 @@ description: How to write, format, send, edit and delete messages, where drafts 
 
 Everybody who belongs to a conversation can write there, except in archived channels and in channels where [only certain people may post](../channels/manage.md#let-only-certain-people-post).
 
-![The composer with its toolbar for formatting, the paper clip, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
+![The composer with its toolbar for formatting, the paper clip, the buttons to record audio and video, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
 
 ## Send a message
 
@@ -85,7 +85,7 @@ A pencil in the sidebar marks a conversation in which a draft waits. Choose **Dr
 ![The list of drafts with the place, the beginning of the text and the actions go on writing and delete](../../../../assets/screenshots/en/messages/drafts.webp)
 
 - **Go on writing** takes you to the field with the text.
-- **Delete** removes the draft on all your devices, together with the files you attached to it on this one.
+- **Delete** removes the draft on all your devices, together with the files you attached to it on this one and a [recording](./clips.md) that waits there.
 
 Emptying the field deletes the draft as well, and so does sending it.
 

@@ -26,6 +26,7 @@ export type RealtimeEvent =
   | Schemas["ScheduledChangedEvent"]
   | Schemas["DraftsChangedEvent"]
   | Schemas["SavedChangedEvent"]
+  | Schemas["KeywordsChangedEvent"]
   | Schemas["ChannelGroupsChangedEvent"]
   | Schemas["WorkflowsChangedEvent"]
   | Schemas["CallChangedEvent"];
@@ -180,6 +181,20 @@ function parseSize(value: unknown): Schemas["ImageSize"] | null {
     : null;
 }
 
+// Audio or video that plays in place. A pod of the previous release does not send it: the file is a card then.
+function parseMedia(value: unknown): Schemas["FileMedia"] | null {
+  if (!isRecord(value) || (value.kind !== "audio" && value.kind !== "video")) {
+    return null;
+  }
+  const size = parseSize(value);
+  return {
+    kind: value.kind,
+    durationMs: isSeq(value.durationMs, 1) ? value.durationMs : null,
+    width: size?.width ?? null,
+    height: size?.height ?? null,
+  };
+}
+
 // A message's files. One that cannot be read is dropped; the message stays.
 function parseFiles(value: unknown): Schemas["File"][] {
   if (!Array.isArray(value)) {
@@ -215,6 +230,7 @@ function parseFiles(value: unknown): Schemas["File"][] {
         thumbnail !== null && thumbnailSize !== null && typeof thumbnail.url === "string"
           ? { url: thumbnail.url, ...thumbnailSize }
           : null,
+      media: parseMedia(entry.media),
       createdAt: entry.createdAt,
     });
   }
@@ -346,7 +362,9 @@ function parseCustomEmoji(value: unknown): Schemas["CustomEmojiRef"][] {
   const emoji: Schemas["CustomEmojiRef"][] = [];
   for (const entry of value) {
     if (isRecord(entry) && isId(entry.id) && isId(entry.name) && isId(entry.imageUrl)) {
-      emoji.push({ id: entry.id, name: entry.name, imageUrl: entry.imageUrl });
+      // An event from an older server names no animation.
+      const animationUrl = isId(entry.animationUrl) ? entry.animationUrl : null;
+      emoji.push({ id: entry.id, name: entry.name, imageUrl: entry.imageUrl, animationUrl });
     }
   }
   return emoji;
@@ -492,6 +510,7 @@ const NOTIFICATION_KINDS: readonly Schemas["NotificationKind"][] = [
   "thread",
   "message",
   "reminder",
+  "keyword",
 ];
 
 // An entry with an unknown status is dropped: for the member, what the tab last knew still applies.
@@ -594,6 +613,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "scheduled.changed":
     case "saved.changed":
     case "channel-groups.changed":
+    case "keywords.changed":
       return isId(spaceId) ? { type, spaceId } : null;
     case "member.updated":
       return isId(spaceId) && isId(record.memberId) ? { type, spaceId, memberId: record.memberId } : null;

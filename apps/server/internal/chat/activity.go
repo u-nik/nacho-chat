@@ -16,7 +16,7 @@ import (
 
 const (
 	// activityKinds is how many kinds the list may be filtered by: there are no more.
-	activityKinds = 5
+	activityKinds = 6
 	// activityReactors is how many of those who reacted to a message its entry names.
 	activityReactors = 3
 	// maxActivityMentions is up to where the counter counts; clients show more than 99 as "99+".

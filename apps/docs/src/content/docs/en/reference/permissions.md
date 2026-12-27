@@ -62,6 +62,7 @@ Owners and admins have these rights in public channels and in the private channe
 | Add, change, move and remove links of a conversation, those of others too | yes | yes | yes | yes |
 | Schedule messages | yes | yes | yes | yes |
 | Save messages for later, with a reminder | yes | yes | yes | yes |
+| Be notified about [keywords of your own](../account/notifications.md#be-notified-about-words-of-your-own) | yes | yes | yes | yes |
 | Use `@channel` and `@here` | yes | yes | setting | setting |
 | Open a direct message | with anyone | with anyone | with anyone | with people in their channels |
 | Start and join calls | yes | yes | yes | yes |
