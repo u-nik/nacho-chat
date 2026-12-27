@@ -417,7 +417,7 @@ func TestAnOwnerImportsAWorkspace(t *testing.T) {
 			t.Errorf("activity of %s = %+v, %v", who.Name, activity.Items, err)
 		}
 	}
-	if n := w.Count(t, "select count(*) from river.river_job where kind not in ('import_step', 'import_report') and kind not like '%cleanup' and kind not like '%sweep' and kind not in ('space_purge', 'account_deletions_redo', 'reaction_keys', 'guest_expiry', 'conversation_purge', 'retention')"); n != 0 {
+	if n := w.Count(t, "select count(*) from river.river_job where kind not in ('import_step', 'import_report') and kind not like '%cleanup' and kind not like '%sweep' and kind not in ('space_purge', 'account_deletions_redo', 'reaction_keys', 'guest_expiry', 'conversation_purge', 'retention', 'space_domain_check')"); n != 0 {
 		var kinds string
 		_ = w.Owner(t).QueryRow(t.Context(), "select string_agg(distinct kind, ', ') from river.river_job").Scan(&kinds)
 		t.Errorf("the import has set %d jobs in motion, among %s", n, kinds)
@@ -666,6 +666,47 @@ func TestAStandInBecomesWhoeverConfirmedItsAddress(t *testing.T) {
 	}
 	if report := w.get(t, again); report.Contents.Members != 3 {
 		t.Errorf("the second import has %d members", report.Contents.Members)
+	}
+}
+
+// Nobody has to invite whoever wrote in the workspace: joining through a proven domain gives them their messages as well.
+func TestWhoeverJoinsThroughADomainBecomesTheirStandIn(t *testing.T) {
+	t.Parallel()
+	w := newWorkspace(t)
+	worker := imports.NewStepWorker(w.Imports, nil)
+	id := w.ready(t, worker, slacktest.Pack(t, slacktest.Files(t)))
+	w.choose(t, id)
+	w.steps(t, worker, nil)
+	standIn := uuid.MustParse(w.member(t, "carla@example.com"))
+	domain, err := w.Spaces.AddDomain(t.Context(), w.anna.Actor, w.space.Id, openapi.SpaceDomainCreate{Domain: "example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.DNS.Set(domain.Record.Name, domain.Record.Value)
+	if _, err := w.Spaces.CheckDomain(t.Context(), w.anna.Actor, w.space.Id, domain.Id); err != nil {
+		t.Fatal(err)
+	}
+
+	joins := func(name string) openapi.Member {
+		t.Helper()
+		accepted, err := w.Spaces.Join(t.Context(), w.Person(t, name).Actor, w.space.Id)
+		if err != nil {
+			t.Fatalf("%s joins: %v", name, err)
+		}
+		return accepted.Member
+	}
+	if other := joins("carl"); other.Id == standIn {
+		t.Error("another address became the stand-in")
+	}
+	carla := joins("carla")
+	if carla.Id != standIn || carla.Kind != openapi.MemberKindPerson || carla.Status != openapi.MemberStatusActive || carla.Role != openapi.RoleMember {
+		t.Errorf("joined = %+v, want the stand-in %s", carla, standIn)
+	}
+	if n := w.Count(t, "select count(*) from messages where author_id = $1", standIn); n == 0 {
+		t.Error("no message is hers")
+	}
+	if n := w.Count(t, "select count(*) from imported_members where email = 'carla@example.com'"); n != 0 {
+		t.Error("the address of the stand-in is still kept")
 	}
 }
 

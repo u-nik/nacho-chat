@@ -30,8 +30,8 @@ the people who use Nacho, published at <https://u-nik.github.io/nacho-chat/>. Wh
 - Say what somebody does and sees, not how it is built. No version numbers, no history, nothing that is only planned.
 - Short sentences, active voice, everyday words. German addresses the reader with "du". English writes "space" in lower
   case.
-- **Bold is only for labels of the interface**, spelled as in `apps/web/src/messages/<language>.ts`. The check looks
-  each of them up. A text the system or the browser shows stands in quotation marks.
+- **Bold is only for labels of the interface**, spelled as in `apps/web/src/messages/<language>.json` (or `.ts`, for
+  what has not moved yet). The check looks each of them up. A text the system or the browser shows stands in quotation marks.
 - Keys stand in `<kbd>`; `Mod` is explained on the first page. German names them as on the keyboard (`Umschalt`,
   `Leertaste`).
 - Limits come from `x-limits` in `apps/server/openapi/openapi.yaml` and from the specification. A new or changed limit
@@ -50,7 +50,7 @@ headings. German is written, not translated word by word.
 
 A further language needs
 
-- the web client in that language: the check looks for the labels in `apps/web/src/messages/<language>.ts`,
+- the web client in that language: the check looks for the labels in `apps/web/src/messages/<language>.json`,
 - an entry in `LOCALES` and `LANGUAGES` in `src/lib/site.ts`, which the site, `llms.txt` and the checks read, and the
   labels of the sections in `src/structure.ts`,
 - a folder with every page under `src/content/docs/`, and

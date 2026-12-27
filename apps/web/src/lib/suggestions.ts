@@ -30,7 +30,7 @@ export type Suggestion =
   | { kind: "channel"; id: string; name: string; private: boolean }
   | { kind: "emoji"; emoji: string; label: string }
   // An emoji of the Space (3.28), typed and inserted by its name between colons.
-  | { kind: "customEmoji"; id: string; name: string; imageUrl: string }
+  | { kind: "customEmoji"; id: string; name: string; imageUrl: string; animationUrl: string | null }
   // A command of the Space (3.10) names the bot it answers as; a built-in one none. `choices`: it offers what goes behind
   // its name.
   | { kind: "command"; name: string; usage: string; description: string; bot: string | null; choices: boolean }
@@ -192,14 +192,20 @@ export function emojiSuggestions(
 // The `:` list: the emoji of the Space whose name contains what was typed first, then those of Unicode, at most `max`
 // entries. The Space's keep up to `spaceMax` of the places, so that Unicode's stay in view as well.
 export function withSpaceEmoji(
-  spaceEmoji: readonly { id: string; name: string; imageUrl: string }[],
+  spaceEmoji: readonly Schemas["CustomEmojiRef"][],
   unicode: readonly Suggestion[],
   query: string,
   max: number,
   spaceMax: number,
 ): Suggestion[] {
   const own = matchingCustomEmoji(spaceEmoji, query, spaceMax).map(
-    (emoji): Suggestion => ({ kind: "customEmoji", id: emoji.id, name: emoji.name, imageUrl: emoji.imageUrl }),
+    (emoji): Suggestion => ({
+      kind: "customEmoji",
+      id: emoji.id,
+      name: emoji.name,
+      imageUrl: emoji.imageUrl,
+      animationUrl: emoji.animationUrl ?? null,
+    }),
   );
   return [...own, ...unicode].slice(0, max);
 }

@@ -50,10 +50,13 @@ export interface Content {
   /** What Anna writes about the picture she forwards, and about the question from a direct message. */
   forward: { picture: string; question: string };
   search: string;
+  /** What Anna wants to be notified about; the first is in `support`. */
+  keywords: string[];
   scheduled: [string, string];
   /** What Anna has begun to write: to Ben, and in a thread among the designers. */
   drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
+  clip: string;
   offerName: string;
   emojiName: string;
   buildBot: string;
@@ -165,6 +168,7 @@ const en: Content = {
     question: "Who can help with the pictures?",
   },
   search: "header",
+  keywords: ["invoice", "landing page", "Harbor Print"],
   scheduled: [
     "Reminder: the texts for the website are due today.",
     "Good morning! The new website goes live at 9:00. Please test the forms once.",
@@ -174,6 +178,7 @@ const en: Content = {
     thread: "The second one. The yellow is easier to read on a phone, and",
   },
   composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up." },
+  clip: "What we agreed with Harbor Print, in a few words:",
   offerName: "offer.pdf",
   emojiName: "nacho",
   buildBot: "Build server",
@@ -287,6 +292,7 @@ const de: Content = {
   ],
   forward: { picture: "Für unser Portfolio. Was zeigen wir zuerst?", question: "Wer kann bei den Bildern helfen?" },
   search: "Kopf",
+  keywords: ["Rechnung", "Landingpage", "Hafendruck"],
   scheduled: [
     "Zur Erinnerung: Heute sind die Texte für die Website fällig.",
     "Guten Morgen! Um 9:00 Uhr geht die neue Website online. Bitte testet einmal die Formulare.",
@@ -296,6 +302,7 @@ const de: Content = {
     thread: "Die zweite. Das Gelb liest sich auf dem Telefon besser, und",
   },
   composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite." },
+  clip: "Was wir mit Hafendruck vereinbart haben, in wenigen Worten:",
   offerName: "angebot.pdf",
   emojiName: "nacho",
   buildBot: "Build-Server",

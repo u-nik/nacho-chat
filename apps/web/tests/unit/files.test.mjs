@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
-import { fileExtension, fileProblem, formatFileSize, pasteCarriesFiles, previewBox } from "../../src/lib/files.ts";
+import {
+  downloadUrl,
+  fileExtension,
+  fileProblem,
+  formatFileSize,
+  pasteCarriesFiles,
+  previewBox,
+} from "../../src/lib/files.ts";
 
 // Between number and unit, Intl puts a normal or a non-breaking space, depending on the unit.
 const size = (locale, bytes) => formatFileSize(locale, bytes).replace(/\s/gu, " ");
@@ -57,4 +64,8 @@ test("a paste means files when no text from an application comes with it", () =>
   // Spreadsheet cells: text, HTML and an image of the cells.
   assert.equal(pasteCarriesFiles(1, "1\t2", true), false);
   assert.equal(pasteCarriesFiles(0, "Text", false), false);
+});
+
+test("the address for saving a file asks the server for a download", () => {
+  assert.equal(downloadUrl("/api/v1/spaces/s/files/f/content"), "/api/v1/spaces/s/files/f/content?download=true");
 });

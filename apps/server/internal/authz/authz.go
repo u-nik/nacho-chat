@@ -99,12 +99,15 @@ const (
 	SetRetention
 	// EditRoles makes, changes and deletes the roles of the space (docs/specification.md 3.3).
 	EditRoles
+	// ManageDomains names the domains whose addresses may join the space, and proves them (docs/specification.md 3.36).
+	// Whoever does lets in people nobody has invited.
+	ManageDomains
 )
 
 // CanAsOwner answers for what is left to the owners.
 func (m Member) CanAsOwner(action OwnerAction) bool {
 	switch action {
-	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, EditRoles:
+	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, EditRoles, ManageDomains:
 		return m.owns()
 	default:
 		return false

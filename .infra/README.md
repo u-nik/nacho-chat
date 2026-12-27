@@ -88,7 +88,7 @@ environment over the profile is in
 | Area | Values |
 |---|---|
 | Addresses | `hosts`, `publicPort` |
-| Routing | `ingress` (annotations for every Ingress, per host name and before sign-in) or `gateway`; `signInRateLimit` for Traefik; `api.trustedProxies`, the number of proxies in front of `api` |
+| Routing | `ingress` (annotations for every Ingress, per host name and before sign-in) or `gateway`; `signInRateLimit` for Traefik; `fileHost.nosniff`, a header on the file host; `api.trustedProxies`, the number of proxies in front of `api` |
 | Settings of the installation | `registration`, `spaces`, `appName`, `smtp`, `push`, `linkPreviews`, `outboundIntegrations`, `outbound`, `mcp`, `clientErrorReports` |
 | Calls | `calls`: the chart's media server (`calls.enabled`) or an existing one (`calls.external`) |
 | Roles | `api`, `realtime`, `worker`, `autoscaling` |

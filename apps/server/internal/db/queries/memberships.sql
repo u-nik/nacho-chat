@@ -39,7 +39,8 @@ select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissio
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join accounts a on a.id = m.account_id
 left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
@@ -81,6 +82,7 @@ select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissio
        m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id

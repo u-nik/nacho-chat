@@ -573,8 +573,8 @@ func TestNotificationsAreListedByKind(t *testing.T) {
 		"kind=message":             {plain.Id},
 		"kind=thread":              nil,
 		// The same kind twice is the kind once.
-		"kind=mention&kind=mention":                                       {named.Id},
-		"kind=direct&kind=mention&kind=thread&kind=message&kind=reminder": {whispered.Id, named.Id, plain.Id},
+		"kind=mention&kind=mention": {named.Id},
+		"kind=direct&kind=mention&kind=thread&kind=message&kind=reminder&kind=keyword": {whispered.Id, named.Id, plain.Id},
 	} {
 		// The list is in the order of the jobs, which ran for the messages in any order.
 		got := listed(query)
@@ -584,7 +584,7 @@ func TestNotificationsAreListedByKind(t *testing.T) {
 			t.Errorf("%s: listed %v, want %v", query, got, want)
 		}
 	}
-	for _, query := range []string{"?kind=everything", "?kind=direct&kind=mention&kind=thread&kind=message&kind=reminder&kind=direct"} {
+	for _, query := range []string{"?kind=everything", "?kind=direct&kind=mention&kind=thread&kind=message&kind=reminder&kind=keyword&kind=direct"} {
 		got := a.call(t, bob, http.MethodGet, "/api/v1/notifications"+query, nil)
 		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"kind: invalid"}) {
 			t.Errorf("%s: status %d, body %q", query, got.status, got.body)

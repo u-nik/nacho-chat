@@ -549,7 +549,8 @@ const getMemberRef = `-- name: GetMemberRef :one
 select m.id, m.status, m.role, m.role_id, sr.name as role_name, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
@@ -564,21 +565,22 @@ type GetMemberRefParams struct {
 }
 
 type GetMemberRefRow struct {
-	ID                uuid.UUID
-	Status            string
-	Role              string
-	RoleID            *uuid.UUID
-	RoleName          *string
-	Kind              string
-	AvatarID          *uuid.UUID
-	Name              string
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
+	ID                  uuid.UUID
+	Status              string
+	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	Kind                string
+	AvatarID            *uuid.UUID
+	Name                string
+	ExternalSpace       *string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
 }
 
 func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (GetMemberRefRow, error) {
@@ -600,6 +602,7 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 		&i.StatusEmojiID,
 		&i.StatusEmojiName,
 		&i.StatusEmojiImage,
+		&i.StatusEmojiAnimated,
 	)
 	return i, err
 }
@@ -736,6 +739,7 @@ select m.id, m.status, m.role, m.role_id, sr.name as role_name, cm.joined_at, cm
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -764,24 +768,25 @@ type ListConversationMembersParams struct {
 }
 
 type ListConversationMembersRow struct {
-	ID                uuid.UUID
-	Status            string
-	Role              string
-	RoleID            *uuid.UUID
-	RoleName          *string
-	JoinedAt          time.Time
-	MayPost           bool
-	Kind              string
-	AvatarID          *uuid.UUID
-	Name              string
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
-	SortName          string
+	ID                  uuid.UUID
+	Status              string
+	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	JoinedAt            time.Time
+	MayPost             bool
+	Kind                string
+	AvatarID            *uuid.UUID
+	Name                string
+	ExternalSpace       *string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
+	SortName            string
 }
 
 // The members of a conversation by the name they appear under, with their role in the Space, and the name of the one the
@@ -824,6 +829,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.StatusEmojiID,
 			&i.StatusEmojiName,
 			&i.StatusEmojiImage,
+			&i.StatusEmojiAnimated,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -1072,7 +1078,8 @@ const listParticipants = `-- name: ListParticipants :many
 select cm.conversation_id, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
@@ -1088,20 +1095,21 @@ type ListParticipantsParams struct {
 }
 
 type ListParticipantsRow struct {
-	ConversationID    uuid.UUID
-	ID                uuid.UUID
-	Status            string
-	Kind              string
-	Role              string
-	AvatarID          *uuid.UUID
-	Name              string
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
+	ConversationID      uuid.UUID
+	ID                  uuid.UUID
+	Status              string
+	Kind                string
+	Role                string
+	AvatarID            *uuid.UUID
+	Name                string
+	ExternalSpace       *string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
 }
 
 // The participants of direct messages: at most eight per conversation.
@@ -1129,6 +1137,7 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 			&i.StatusEmojiID,
 			&i.StatusEmojiName,
 			&i.StatusEmojiImage,
+			&i.StatusEmojiAnimated,
 		); err != nil {
 			return nil, err
 		}

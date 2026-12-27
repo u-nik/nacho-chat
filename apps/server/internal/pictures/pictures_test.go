@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -129,6 +130,47 @@ func TestAPictureThatTakesTooMuchWorkIsRefused(t *testing.T) {
 	}
 }
 
+// A GIF of several frames keeps moving, if it is within the limits of an animation; one of a single frame is scaled down
+// like every other picture.
+func TestAnEmojiKeepsMovingWithinTheLimitsOfAnAnimation(t *testing.T) {
+	frames := func(count, side int) []imagingtest.Frame {
+		return slices.Repeat([]imagingtest.Frame{{Width: side, Height: side, Delay: 10, Colour: 1}}, count)
+	}
+	for name, upload := range map[string][]byte{
+		"as many frames as allowed": imagingtest.Animation(8, 8, frames(EmojiAnimationFrames, 8)...),
+		"as large as allowed":       imagingtest.Animation(EmojiSide, EmojiSide, frames(2, EmojiSide)...),
+	} {
+		emoji, err := NewEmoji(t.Context(), upload)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if !bytes.HasPrefix(emoji.Animation, []byte("GIF89a")) {
+			t.Errorf("%s: the animation begins with %q", name, emoji.Animation[:min(6, len(emoji.Animation))])
+		}
+		if _, err := png.Decode(bytes.NewReader(emoji.Data)); err != nil || emoji.ContentType != "image/png" {
+			t.Errorf("%s: the still picture is %s, %v", name, emoji.ContentType, err)
+		}
+	}
+	for name, upload := range map[string][]byte{
+		"a frame too many":   imagingtest.Animation(8, 8, frames(EmojiAnimationFrames+1, 8)...),
+		"a pixel too wide":   imagingtest.Animation(EmojiSide+1, 8, frames(2, 8)...),
+		"a pixel too high":   imagingtest.Animation(8, EmojiSide+1, frames(2, 8)...),
+		"cut off in a frame": imagingtest.Animation(8, 8, frames(2, 8)...)[:150],
+	} {
+		if _, err := NewEmoji(t.Context(), upload); refusal(t, err) != "image: invalid" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	still, err := NewEmoji(t.Context(), imagingtest.Animation(EmojiSide+1, EmojiSide+1, frames(1, EmojiSide+1)...))
+	if err != nil || still.Animation != nil {
+		t.Errorf("a single frame: %d bytes of an animation, %v", len(still.Animation), err)
+	}
+	if config, err := png.DecodeConfig(bytes.NewReader(still.Data)); err != nil || config.Width != EmojiSide {
+		t.Errorf("a single frame is %d pixels wide, %v", config.Width, err)
+	}
+}
+
 func TestHalfOfTheProcessorsDecodePicturesAndAtLeastOne(t *testing.T) {
 	for processors, want := range map[int]int{1: 1, 2: 1, 3: 1, 4: 2, 5: 2, 16: 8} {
 		if got := places(processors); got != want {
@@ -147,7 +189,10 @@ func TestAPictureWaitsForItsTurnAsLongAsItsRequestLives(t *testing.T) {
 	if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, 8, 8))); err != nil {
 		t.Fatal(err)
 	}
-	makers := map[string]func(context.Context, []byte) (Picture, error){"New": New, "NewEmoji": NewEmoji}
+	makers := map[string]func(context.Context, []byte) error{
+		"New":      func(ctx context.Context, upload []byte) error { _, err := New(ctx, upload); return err },
+		"NewEmoji": func(ctx context.Context, upload []byte) error { _, err := NewEmoji(ctx, upload); return err },
+	}
 	for name, read := range makers {
 		synctest.Test(t, func(t *testing.T) {
 			ordinary := turns
@@ -160,8 +205,8 @@ func TestAPictureWaitsForItsTurnAsLongAsItsRequestLives(t *testing.T) {
 			ctx, leave := context.WithCancel(t.Context())
 			given, stays := make(chan error, 1), make(chan error, 1)
 			// What it sends is no picture: it would hear that, had the server looked at it.
-			go func() { _, err := read(ctx, []byte("no picture")); given <- err }()
-			go func() { _, err := read(t.Context(), encoded.Bytes()); stays <- err }()
+			go func() { given <- read(ctx, []byte("no picture")) }()
+			go func() { stays <- read(t.Context(), encoded.Bytes()) }()
 			synctest.Wait()
 			select {
 			case err := <-given:

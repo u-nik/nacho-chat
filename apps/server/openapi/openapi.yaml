@@ -133,9 +133,9 @@ info:
     one or more values of `Permission`, all of which the member has to have, and its description names what a part of
     it needs in addition, such as `channels.mention_all` for a webhook that may use `@channel`; `owner` for what only owners may, whatever permission
     somebody has; `none` for what everybody in the Space may, where a permission can still widen what the
-    answer carries; or `conditional` where it depends on what the operation is aimed at, such as one's own
-    message or somebody else's, and then the description of the operation says so. Without it, the answer is
-    `forbidden`. The server decides it with every request.
+    answer carries, and for `joinSpace`, which is for whoever does not belong to the Space yet; or `conditional` where
+    it depends on what the operation is aimed at, such as one's own message or somebody else's, and then the description
+    of the operation says so. Without it, the answer is `forbidden`. The server decides it with every request.
 
     A member with the role `guest` sees only the conversations they belong to and whoever belongs to one of
     them as well. Every operation states in `x-guest` what a guest gets: `allowed` as any member, `filtered`
@@ -157,8 +157,8 @@ info:
     account, and per token with half the burst a person has. Whoever
     sends too many in a short time gets `429 rate_limited` and, in the header `Retry-After`, the number of seconds after which the next one is
     accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list, of the audit log and
-    of the files of a conversation after the first are counted separately: reading a list to the end counts as looking at it once. Registering a
-    file beyond `uploadsPerMemberAndHour` gets the same answer.
+    of the files of a conversation after the first are counted separately: reading a list to the end counts as looking at it once. Looking for the
+    record of a domain is counted per Space. Registering a file beyond `uploadsPerMemberAndHour` gets the same answer.
 servers:
   - url: /
 # Codes that every route can return, even an unknown one.
@@ -166,7 +166,7 @@ x-error-codes: [internal, invalid_request, not_found, temporarily_unavailable]
 # Limits that server and client must both know. The server enforces them (apps/server/internal/spaces).
 # "PerDay" counts the last 24 hours, not the calendar day. `limit_reached` means one of them, depending on the
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the
-# Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
+# Space's domains when adding one; the Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
 # adding one; the Space's emoji when adding one; the links of a conversation when adding one; the quota when registering a file; the member's scheduled messages when
 # scheduling one, and their drafts when beginning one; the messages the member saved in the Space when saving one; the Space's workflows when creating one, a
 # workflow's channels and a channel's workflows when switching one on; the account's client settings when storing a new
@@ -179,6 +179,9 @@ x-limits:
   spacesCreatedPerDay: 5
   invitationsPerSpaceAndDay: 200
   emailInvitationDays: 7
+  domainsPerSpace: 10
+  # For how many days the record of a proven domain may be missing before the domain lapses.
+  domainGraceDays: 7
   pageSizeDefault: 50
   pageSizeMax: 100
   channelNameLength: 80
@@ -198,6 +201,10 @@ x-limits:
   fileNameLength: 255
   attachmentsPerMessage: 10
   uploadsPerMemberAndHour: 200
+  # The bounds of what a client may say about an audio or video file it uploads (`FileCreate.media`): how long it plays,
+  # and how long a side of its picture is.
+  mediaDurationMs: 86400000
+  mediaSide: 16384
   # How long the content of a deleted file stays in the object storage; until then it counts toward what the Space may
   # occupy (`SpaceStorage`).
   deletedFileDays: 30
@@ -227,6 +234,11 @@ x-limits:
   retentionNoticeDays: 7
   retentionCountMax: 100000
   savedMessagesPerMember: 500
+  # The words a member wants to hear of in a Space: how many, the length of one, and of how many words it is at most.
+  keywordsPerMember: 20
+  keywordMinLength: 2
+  keywordLength: 50
+  keywordWords: 3
   guestChannelsPerInvitation: 20
   channelInvitationDays: 7
   sharedChannelPeoplePerRequest: 100
@@ -234,12 +246,15 @@ x-limits:
   pictureSourceSide: 1024
   pictureSide: 256
   # The emoji of a Space: how many it has that are not removed, the length of a name, and the picture: bytes and the
-  # longest side of what is uploaded, and the box the server fits it into.
+  # longest side of what is uploaded, and the box the server fits it into. An animated GIF is not scaled down: it fits
+  # that box and has at most so many frames, and what the server makes of it at most so many bytes.
   customEmojiPerSpace: 500
   customEmojiNameLength: 32
   customEmojiBytes: 262144
   customEmojiSourceSide: 1024
   customEmojiSide: 128
+  customEmojiFrames: 100
+  customEmojiAnimationBytes: 524288
   searchQueryLength: 200
   # How many hits of a search are ranked by relevance: the latest ones (`searchMessages` with `sort=relevance`).
   rankedSearchResults: 500
@@ -1669,6 +1684,73 @@ paths:
                 format: binary
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/account/joinable-spaces:
+    get:
+      operationId: listJoinableSpaces
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [invitations]
+      summary: The Spaces that the domain of the account's address opens to it
+      description: |
+        A Space whose owners have proven the domain of the account's email address (`createSpaceDomain`) lets the
+        account join without an invitation (`joinSpace`). It is offered to an account that never belonged to it: whoever
+        was removed or left, is deactivated or is a guest there comes in only the way they always could. The offers say no
+        more than the name and the icon of each Space. They come in the order in which the Spaces were created.
+
+        They change with the domains of the Spaces and with the address of the account; for the former, the account hears
+        `invitations.changed` without a `spaceId`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, invalid_request, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The Spaces the account can join
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinableSpaceList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/joinable-spaces/{spaceId}/icon:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getJoinableSpaceIcon
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [invitations]
+      summary: The icon of a Space that the domain of the account's address opens to it
+      description: |
+        For whoever `listJoinableSpaces` offers the Space to. `not_found` for everyone else and as long as the Space has no
+        picture; then the emoji in `icon` applies or, without it, the initials of the name.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: The picture
+          headers:
+            Cache-Control:
+              description: |
+                If the request names the current picture with `v`, the browser may keep the response: this
+                address never serves a different one. Otherwise it asks anew every time.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/account/unread:
     get:
       operationId: getUnread
@@ -1743,7 +1825,7 @@ paths:
           explode: true
           schema:
             type: array
-            maxItems: 5
+            maxItems: 6
             items:
               $ref: "#/components/schemas/NotificationKind"
       responses:
@@ -3097,13 +3179,16 @@ paths:
       summary: Add an emoji
       description: |
         Needs `emoji.add`, which members have while the Space allows it (`settings.membersMayAddEmoji`, on by
-        default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
-        WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
-        and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
-        `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else, also
-        a JPEG with too many scans, is `invalid_request` with `image` in `fields`. A name is unique among the emoji
-        the Space has not removed (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji
-        (`limit_reached`). Every member and guest hears `emoji.changed`.
+        default). The name goes in the query, the picture as the body: a PNG, JPEG, GIF or WebP whose header bounds its
+        decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes` and at most
+        `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into `customEmojiSide` by
+        `customEmojiSide` pixels, with its proportions, and keeps only that. A GIF of more than one frame moves: it has
+        at most `customEmojiSide` pixels per side, because nothing scales it down, and `customEmojiFrames` frames. The
+        server writes it anew as well, repeating without end, keeps it next to the PNG of its first frame and refuses it
+        if it then takes more than `customEmojiAnimationBytes`. Whoever wants such a file as an emoji that stands still
+        sends its first frame alone. Anything else, also a JPEG with too many scans, is `invalid_request` with `image` in
+        `fields`. A name is unique among the emoji the Space has not removed (`emoji_name_taken`). A Space has at most
+        `customEmojiPerSpace` such emoji (`limit_reached`). Every member and guest hears `emoji.changed`.
       x-guest: forbidden
       x-permission: emoji.add
       x-error-codes:
@@ -3167,11 +3252,11 @@ paths:
       tags: [emoji]
       summary: Remove an emoji
       description: |
-        Whoever added the emoji removes it, and so does whoever has `emoji.manage`. Its name is free again at once. Messages and
-        reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`) until nothing refers
-        to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
-        and nobody reacts with it any more.
-        Every member and guest hears `emoji.changed`.
+        Whoever added the emoji removes it, and so does whoever has `emoji.manage`. Its name is free again at once. Messages
+        and reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`,
+        `getCustomEmojiAnimation`) until nothing refers to it any more; a message that did not use it before does not take it
+        up by being sent or edited afterwards, and nobody reacts with it any more. Every member and guest hears
+        `emoji.changed`.
       x-guest: forbidden
       x-permission: conditional
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
@@ -3211,6 +3296,40 @@ paths:
                 type: string
           content:
             image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/emoji/{emojiId}/animation:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/CustomEmojiId"
+    get:
+      operationId: getCustomEmojiAnimation
+      x-scope: "spaces:read"
+      tags: [emoji]
+      summary: An emoji as it moves
+      description: |
+        The animation of an emoji that has one (`CustomEmoji.animationUrl`), for whom and for as long as
+        `getCustomEmojiImage` answers with its still picture, and with the same `v`; of an emoji that stands still,
+        `not_found`.
+      x-guest: allowed
+      x-permission: none
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: The animation, a GIF that repeats without end
+          headers:
+            Cache-Control:
+              description: As for `getCustomEmojiImage`.
+              required: true
+              schema:
+                type: string
+          content:
+            image/gif:
               schema:
                 type: string
                 format: binary
@@ -3341,6 +3460,186 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Invitation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/join:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    post:
+      operationId: joinSpace
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [invitations]
+      summary: Join a Space through the domain of the account's address
+      description: |
+        Makes the account a member of a Space that `listJoinableSpaces` offers it, in its main channel and its default
+        channels, as an invitation link does. The server checks the offer again. Whoever is not offered the Space gets
+        `not_found`, which does not say why: also a member, and also where there is no such Space. Without a name in the
+        profile nobody joins (`name_required`).
+      x-guest: allowed
+      x-permission: none
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - limit_reached
+        - name_required
+        - invalid_request
+        - forbidden
+        - internal
+      responses:
+        "201":
+          $ref: "#/components/responses/AcceptanceCreated"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/domains:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listSpaceDomains
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: The domains whose addresses may join the Space
+      description: |
+        Owners only. All of them, the oldest first: a Space has at most `domainsPerSpace`.
+      x-guest: forbidden
+      x-permission: owner
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      responses:
+        "200":
+          description: The domains
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDomainList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSpaceDomain
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: Add a domain whose addresses may join the Space
+      description: |
+        Owners only. The domain lets nobody in until its owner has put `record` into the DNS and `createSpaceDomainCheck` has
+        found it there. It then stands for exactly itself, not for the domains below it. Several Spaces may prove the same
+        domain, each with a record of its own. The domain of a public mail provider, such as `gmail.com`, is
+        `not_allowed`; one the Space has already is `domain_taken`. The owners hear `domains.changed`.
+      x-guest: forbidden
+      x-permission: owner
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - domain_taken
+        - limit_reached
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceDomainCreate"
+      responses:
+        "201":
+          description: The new domain, not proven yet
+          headers:
+            Location:
+              description: The address of the domain
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDomain"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/domains/{domainId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/DomainId"
+    get:
+      operationId: getSpaceDomain
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: A domain of the Space
+      description: Owners only.
+      x-guest: forbidden
+      x-permission: owner
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      responses:
+        "200":
+          description: The domain
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDomain"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSpaceDomain
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: Remove a domain from the Space
+      description: |
+        Owners only. From now on the domain lets nobody in; whoever joined through it stays a member. Added again, it gets
+        a new record and has to be proven anew. The owners hear `domains.changed`.
+      x-guest: forbidden
+      x-permission: owner
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      responses:
+        "204":
+          description: The domain is removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/domains/{domainId}/checks:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/DomainId"
+    post:
+      operationId: createSpaceDomainCheck
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: Look for the record of a domain now
+      description: |
+        Owners only. The server asks the DNS for the TXT records at `record.name`, for a few seconds at most, and answers
+        with what it found and with the domain as it is then. A record that holds `record.value` proves the domain. The
+        server looks for the record of a proven domain once a day by itself as well: once it has been missing for
+        `domainGraceDays` days, the domain lapses, lets nobody in any more, and all owners get an email. A DNS that gives no
+        answer changes nothing.
+
+        The checks are rate-limited per Space (`rate_limited`). When a domain is proven or lapses, the owners hear
+        `domains.changed`, and the accounts it offers the Space to `invitations.changed`.
+      x-guest: forbidden
+      x-permission: owner
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
+      responses:
+        "200":
+          description: What the DNS said, and the domain
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDomainCheck"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/bots:
@@ -5856,11 +6155,11 @@ paths:
       summary: Set what the conversation notifies about
       description: |
         The level applies to the member on all devices: `all` reports every message, `mentions` only what
-        names the member or addresses everyone, `muted` nothing. Replies in threads the member follows are
-        reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
-        channels. A muted conversation does not count toward the unread count of the Space; mentions there
-        still count. Whoever does not belong to the conversation has no level (`forbidden` for a public
-        channel).
+        names the member, addresses everyone or says one of the member's keywords, `muted` nothing. Replies in
+        threads the member follows are reported except with `muted`. Without a setting, `all` applies in direct
+        messages and `mentions` in channels. A muted conversation does not count toward the unread count of the
+        Space; mentions there still count. Whoever does not belong to the conversation has no level (`forbidden`
+        for a public channel).
       x-guest: allowed
       x-permission: none
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
@@ -6024,8 +6323,9 @@ paths:
         (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
         (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
         notified if the message is unread for them; whoever it no longer names loses the notification that
-        only the mention gave them. A bot also edits only where it may post (`posting_restricted`); a person keeps
-        editing what they wrote before.
+        only the mention gave them. So does whoever was notified because of a keyword the text no longer says; a
+        keyword that the edit adds notifies nobody. A bot also edits only where it may post (`posting_restricted`);
+        a person keeps editing what they wrote before.
       x-guest: allowed
       x-permission: conditional
       x-error-codes:
@@ -6264,7 +6564,7 @@ paths:
       description: |
         `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
         whoever follows the thread has a read state. For everyone else the call only marks read what notified
-        them there through a group, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
+        them there through a group or a keyword, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
       x-guest: allowed
       x-permission: none
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
@@ -7045,7 +7345,9 @@ paths:
         it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
         `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
         nothing, and a channel in which the member may not even reply no file of theirs (`posting_restricted`,
-        `ConversationMembership.canReply`). The server removes whatever is not attached to a message after 24 hours.
+        `ConversationMembership.canReply`). The server removes whatever is not attached to a message after 24 hours. For
+        audio and video, the client can say how long it plays and how large its picture is (`media`), so that others see
+        it before they load anything.
       x-guest: allowed
       x-permission: conditional
       x-error-codes:
@@ -7140,7 +7442,7 @@ paths:
       summary: Confirm an upload
       description: |
         The content is in the object storage. The server checks that it is there and as large as registered
-        (otherwise `upload_incomplete`), reads the actual type at the start of the file and hands it over for
+        (otherwise `upload_incomplete`), reads the actual type from the content of the file and hands it over for
         scanning (`scanning`). Only whoever registered the file. A registration older than one hour has lapsed
         and can no longer be confirmed (`upload_incomplete`): for that long it counts toward the quota.
         Repeating the confirmation changes nothing and answers with the current state.
@@ -7169,9 +7471,11 @@ paths:
         Redirects to a signed, short-lived address in the object storage, under a different host name than the
         application. The address is valid for at least a quarter of an hour; a browser may keep the redirect
         for five minutes. Only for cleared files (otherwise `file_not_released`) and only for those who see
-        the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP; everything
-        else comes as a download with the type `application/octet-stream`. What counts is the type the server
-        read, not the name. `variant=thumbnail` is `not_found` as long as there is no thumbnail.
+        the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP and plays audio
+        and video in MP4 and WebM (`audio/mp4`, `video/mp4`, `audio/webm`, `video/webm`), of which it can load
+        parts (`Range`); everything else comes as a download with the type `application/octet-stream`. What
+        counts is the type the server read, not the name. `variant=thumbnail` is `not_found` as long as there is
+        no thumbnail.
       x-guest: allowed
       x-permission: none
       x-error-codes: [unauthenticated, not_found, invalid_request, file_not_released, insufficient_scope, internal]
@@ -7180,6 +7484,11 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/FileVariant"
+        - name: download
+          in: query
+          description: With `true`, the file itself comes as a download in every format. It says nothing about a thumbnail.
+          schema:
+            type: boolean
       responses:
         "303":
           description: Redirect to the object storage
@@ -7672,6 +7981,91 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SidebarSection"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/me/keywords:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getKeywords
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [notifications]
+      summary: The words one wants to hear of
+      description: |
+        The member's own keywords in the Space (specification 3.14), in their order. Nobody sees those of others,
+        whatever role they hold. There are at most `keywordsPerMember`: the list does not page.
+      x-guest: allowed
+      x-permission: none
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The keywords
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeywordList"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putKeywords
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [notifications]
+      summary: Set the words one wants to hear of
+      description: |
+        Replaces the member's keywords in the Space with this list; an empty one removes them all. From then on every
+        new message of others that says one of them concerns the member (kind `keyword`) in the conversations they
+        belong to and have not muted, also where they only hear of mentions, and in replies of threads they do not
+        follow.
+
+        A keyword matches whole words, whatever their case, and one of several words those words in a row within a
+        paragraph; code, the addresses of links and mentions do not count. It has `keywordMinLength` to `keywordLength`
+        characters and at most `keywordWords` words, where a word is letters and digits: "e-mail" is two. An entry
+        that breaks this is `invalid_request` on the field `keywords[n]`, counted from 0: `too_short` (also if its
+        words have too few letters and digits), `too_long` (also if its words are longer in the composed form in
+        which they are compared), or `invalid` for one without a word or with too many. More than
+        `keywordsPerMember` entries are `too_long` on `keywords`. Of entries that match the same, the first stays.
+
+        The change needs the `etag` of the list that was read (`If-Match`): without it `precondition_required`,
+        with an outdated one `precondition_failed`. The member hears `keywords.changed`.
+      x-guest: allowed
+      x-permission: none
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - rate_limited
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeywordListUpdate"
+      responses:
+        "200":
+          description: The keywords as they are now
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeywordList"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/commands:
@@ -8659,9 +9053,9 @@ paths:
       summary: What concerned the member in the last 30 days
       description: |
         In one list, the latest first: every notification of the member in the Space (a message that mentions them, a
-        reply in a thread they follow, a direct message, a message in a conversation in which they want to hear
-        everything) and the messages of theirs that others reacted to, one entry per message with the time of the latest
-        reaction. The reminders of saved messages are not in it.
+        reply in a thread they follow, a direct message, a message that says one of their keywords, a message in a
+        conversation in which they want to hear everything) and the messages of theirs that others reacted to, one entry
+        per message with the time of the latest reaction. The reminders of saved messages are not in it.
         Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
         or muted. Nobody is notified about a reaction; it appears here alone.
         A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears
@@ -8683,7 +9077,7 @@ paths:
           explode: true
           schema:
             type: array
-            maxItems: 5
+            maxItems: 6
             items:
               $ref: "#/components/schemas/ActivityKind"
         - name: unread
@@ -8856,6 +9250,13 @@ components:
         $ref: "#/components/schemas/ClientSettingKey"
     InvitationId:
       name: invitationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DomainId:
+      name: domainId
       in: path
       required: true
       schema:
@@ -10099,6 +10500,9 @@ components:
     NotificationLevel:
       type: string
       enum: [all, mentions, muted]
+      description: |
+        What a conversation notifies the member about: every message, only those that mention them or say one of their
+        keywords (`putKeywords`), or nothing.
     NotificationLevelUpdate:
       type: object
       required: [level]
@@ -10113,18 +10517,20 @@ components:
           $ref: "#/components/schemas/NotificationLevel"
     NotificationKind:
       type: string
-      enum: [direct, mention, thread, message, reminder]
+      enum: [direct, mention, thread, message, reminder, keyword]
       description: |
         Why the message concerns the member: a direct message, a message that names the member or addresses
         everyone, a reply in a thread the member follows, a message in a conversation in which the member
-        wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+        wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+        says one of their keywords (`keyword`, `putKeywords`).
     ActivityKind:
       type: string
-      enum: [direct, mention, thread, message, reaction]
-      x-enum-varnames: [ActivityDirect, ActivityMention, ActivityThread, ActivityMessage, ActivityReaction]
+      enum: [direct, mention, thread, message, reaction, keyword]
+      x-enum-varnames: [ActivityDirect, ActivityMention, ActivityThread, ActivityMessage, ActivityReaction, ActivityKeyword]
       description: |
-        Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
-        reacted to a message of the member. A reply that mentions the member is a `mention`.
+        Why an entry of the activity concerns the member: all but `reaction` as in `NotificationKind`; for `reaction`,
+        others reacted to a message of the member. A reply that mentions the member is a `mention`, and one that says one
+        of their keywords is a `keyword`, unless they follow its thread. Clients treat a kind they do not know as `message`.
     ActivityEntry:
       type: object
       required: [kind, at, unread, message, reactions]
@@ -10203,6 +10609,31 @@ components:
         visitedAt:
           type: string
           format: date-time
+    KeywordList:
+      type: object
+      description: The words a member wants to hear of in a Space. Only they see them.
+      required: [keywords, etag]
+      properties:
+        keywords:
+          type: array
+          description: As the member typed them, in their order.
+          items:
+            type: string
+        etag:
+          type: string
+          description: Identifier of the state, for `If-Match` when changing the list.
+    KeywordListUpdate:
+      type: object
+      required: [keywords]
+      properties:
+        keywords:
+          type: array
+          description: |
+            The whole list, at most `keywordsPerMember`. White space around an entry goes, and white space within it
+            becomes one space.
+          maxItems: 20
+          items:
+            type: string
     NotificationRef:
       type: object
       required: [spaceId, conversationId, messageId, kind, createdAt]
@@ -10252,7 +10683,7 @@ components:
           type: string
           description: |
             Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
-            that it is one.
+            that it is one, and for a keyword followed by the keyword.
         body:
           type: string
           description: |
@@ -10738,6 +11169,18 @@ components:
           type: string
           format: byte
           description: The bytes of the picture, Base64-encoded.
+    ExportedAnimation:
+      type: object
+      description: The animation of an emoji as the server stored it.
+      required: [mediaType, data]
+      properties:
+        mediaType:
+          type: string
+          enum: [image/gif]
+        data:
+          type: string
+          format: byte
+          description: The bytes of the animation, Base64-encoded.
     ExportedSession:
       type: object
       description: A sign-in in a browser that is still valid.
@@ -11200,6 +11643,13 @@ components:
           format: date-time
           nullable: true
           description: Up to where the account has seen its activity in the Space (`putActivityVisit`); empty before the first visit.
+        keywords:
+          type: array
+          description: |
+            The words the account wants to hear of in the Space, in its order. Missing in a file of a server that did
+            not know keywords yet.
+          items:
+            type: string
         joinedAt:
           type: string
           format: date-time
@@ -11545,6 +11995,13 @@ components:
           description: Messages carry the emoji as `<:emoji-ID>`; the name is what they show.
         image:
           $ref: "#/components/schemas/ExportedPicture"
+        animation:
+          allOf:
+            - $ref: "#/components/schemas/ExportedAnimation"
+          nullable: true
+          description: |
+            The emoji as it moves; `null` for one that stands still. Missing in a file of a server that did not know
+            animated emoji yet.
         createdBy:
           type: string
           format: uuid
@@ -11833,9 +12290,13 @@ components:
         - import.finished
         - import.cancelled
         - import.failed
+        - domain.added
+        - domain.proven
+        - domain.lapsed
+        - domain.removed
     AuditObjectType:
       type: string
-      enum: [space, member, invitation, conversation, message, file, group, role, token, workflow, emoji, connection]
+      enum: [space, member, invitation, conversation, message, file, group, role, token, workflow, emoji, connection, domain]
     AuditObject:
       type: object
       description: A member or an object that an entry of the audit log names, with its name as it is now.
@@ -11853,7 +12314,7 @@ components:
             The name as it is now; for an invitation by email that is still open, its address; for a role of the Space, its name; for a user
             group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
             for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
-            refers to it any more. Empty (`""`)
+            refers to it any more; for a domain of the Space, its name, until it is removed. Empty (`""`)
             for what has no name of its own: a member whose account was deleted, a direct conversation, a
             message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
             for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -11898,7 +12359,9 @@ components:
               the one in effect until then, `null` each for forever; `from`, when the new one applies, missing if at once.
             - `channel.retention_changed`: the same without `of`, and `own`, whether the channel has a period of its own;
               without one, `days` is missing.
-            - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
+            - `member.joined`: `role`, the role the member got, and what let them in: `invitation`, the invitation that
+              was used, with its `kind` (`email` or `link`; older entries lack it), or `domain`, the domain of
+              their address.
             - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
               no actor.
             - `member.role_changed`: `from` and `to`, the roles; `fromRole` and `toRole`, the names a role of the Space had at
@@ -11954,6 +12417,8 @@ components:
               (`true`) if its channels got "keep forever" as a retention of their own, and nobody acted;
               `import.failed`: `reason` (`SpaceImportFailure`). What ends before its channels were chosen leaves no
               entry.
+            - `domain.added`, `domain.proven`, `domain.lapsed`, `domain.removed`: the target is the domain; `domain`, its
+              name. `domain.lapsed` names no actor: the record had been missing for too long.
         related:
           type: array
           description: The members and objects that `data` names by ID, like the target.
@@ -14469,7 +14934,7 @@ components:
             deactivated. None without a value.
     InvitedSpace:
       type: object
-      description: What someone sees of a Space they are invited to.
+      description: What someone sees of a Space they are invited to, or that the domain of their address opens to them.
       required: [name, icon, iconUrl]
       properties:
         name:
@@ -14482,7 +14947,8 @@ components:
           description: |
             Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
             behind a link, `getAccountInvitationIcon` for an invitation to the account's address,
-            `getSpaceIcon` for whoever is a member already. Empty without a picture. A picture takes
+            `getJoinableSpaceIcon` for a Space the domain of that address opens, `getSpaceIcon` for whoever is a
+            member already. Empty without a picture. A picture takes
             precedence over the emoji in `icon`.
     InvitationPreview:
       type: object
@@ -14528,6 +14994,122 @@ components:
         nextCursor:
           type: string
           nullable: true
+    JoinableSpace:
+      type: object
+      description: A Space that the domain of the account's address opens to it.
+      required: [id, space]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The ID of the Space, for `joinSpace`.
+        space:
+          $ref: "#/components/schemas/InvitedSpace"
+    JoinableSpaceList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/JoinableSpace"
+        nextCursor:
+          type: string
+          nullable: true
+    SpaceDomainState:
+      type: string
+      description: |
+        `pending`: added, and the record has not been found yet. `proven`: whoever has a confirmed address under the domain
+        may join. `lapsed`: it was proven, and the record had then been missing for `domainGraceDays` days; found again by
+        `createSpaceDomainCheck`, it is proven again.
+      enum: [pending, proven, lapsed]
+      x-enum-varnames: [SpaceDomainPending, SpaceDomainProven, SpaceDomainLapsed]
+    SpaceDomainRecord:
+      type: object
+      description: The record that proves a domain. Everybody can read it in the DNS; it is no secret.
+      required: [type, name, value]
+      properties:
+        type:
+          type: string
+          enum: [TXT]
+        name:
+          type: string
+          description: The whole name of the record, with the domain in Punycode, such as `_nacho-verification.example.com`.
+        value:
+          type: string
+          description: The text of the record, made for this domain of this Space.
+    SpaceDomain:
+      type: object
+      description: A domain whose addresses may join the Space, once it is proven.
+      required: [id, domain, state, record, provenAt, lastSeenAt, missingSince, lapsesAt, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        domain:
+          type: string
+          description: The domain as people read it, in lower case, such as `example.com` or `münchen.example`.
+        state:
+          $ref: "#/components/schemas/SpaceDomainState"
+        record:
+          $ref: "#/components/schemas/SpaceDomainRecord"
+        provenAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the domain was proven, the last time if it had lapsed in between; `null` before.
+        lastSeenAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a check last found the record.
+        missingSince:
+          type: string
+          format: date-time
+          nullable: true
+          description: Since when the checks find no record of a domain that was proven; `null` while it is there.
+        lapsesAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a proven domain whose record is missing lapses, unless the record comes back.
+        createdAt:
+          type: string
+          format: date-time
+    SpaceDomainList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpaceDomain"
+    SpaceDomainCreate:
+      type: object
+      required: [domain]
+      properties:
+        domain:
+          type: string
+          maxLength: 253
+          description: |
+            A domain with at least two labels, such as `example.com`; letters outside ASCII are fine. No address of a page
+            or a person, and no IP address.
+    SpaceDomainCheckResult:
+      type: string
+      description: |
+        `found`: the record is there. `missing`: the DNS has no such record at the name, or none with the value; after a
+        change it can take a while until every server knows it. `no_answer`: the DNS did not answer, which says nothing
+        about the record.
+      enum: [found, missing, no_answer]
+      x-enum-varnames: [SpaceDomainCheckFound, SpaceDomainCheckMissing, SpaceDomainCheckNoAnswer]
+    SpaceDomainCheck:
+      type: object
+      required: [result, domain]
+      properties:
+        result:
+          $ref: "#/components/schemas/SpaceDomainCheckResult"
+        domain:
+          $ref: "#/components/schemas/SpaceDomain"
     InvitationAcceptance:
       type: object
       required: [space, member]
@@ -15311,7 +15893,15 @@ components:
           description: Unique among the emoji the Space has not removed; a message shows it as `:name:`.
         imageUrl:
           type: string
-          description: Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`.
+          description: |
+            Where its still picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`; of an animated
+            emoji its first frame.
+        animationUrl:
+          type: string
+          nullable: true
+          description: |
+            Where the emoji is as it moves (`getCustomEmojiAnimation`), with the same `v`; `null` for one that stands
+            still. Missing in the answers of a pod of an earlier release; a client then takes it as `null`.
         createdBy:
           type: string
           format: uuid
@@ -15342,6 +15932,10 @@ components:
           type: string
         imageUrl:
           type: string
+        animationUrl:
+          type: string
+          nullable: true
+          description: As in `CustomEmoji`.
     GroupRef:
       type: object
       description: A group as a message shows it.
@@ -16554,9 +17148,57 @@ components:
           type: integer
         height:
           type: integer
+    FileMedia:
+      type: object
+      required: [kind, durationMs, width, height]
+      description: |
+        Audio or video that a browser plays in place. `kind` is what the server recognized. The numbers are what the
+        client that uploaded the file said (`FileCreate.media`), good for the layout and for nothing else; `null`
+        where it said nothing.
+      properties:
+        kind:
+          type: string
+          enum: [audio, video]
+          x-enum-varnames: [MediaAudio, MediaVideo]
+          description: "`audio`: the file holds only sound."
+        durationMs:
+          type: integer
+          format: int64
+          nullable: true
+          description: How long it plays, in milliseconds.
+        width:
+          type: integer
+          nullable: true
+          description: Width of the picture in pixels; `null` for `audio`.
+        height:
+          type: integer
+          nullable: true
+          description: Height of the picture in pixels; `null` for `audio`.
+    FileMediaHint:
+      type: object
+      description: |
+        What the client knows about an audio or video file it uploads. The server checks the bounds and keeps it; it
+        shows it only if it recognizes the file as audio or video itself.
+      properties:
+        durationMs:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 86400000
+          description: How long it plays, in milliseconds (`x-limits.mediaDurationMs`).
+        width:
+          type: integer
+          minimum: 1
+          maximum: 16384
+          description: Width of the picture in pixels (`x-limits.mediaSide`), only together with `height`.
+        height:
+          type: integer
+          minimum: 1
+          maximum: 16384
+          description: Height of the picture in pixels, only together with `width`.
     File:
       type: object
-      required: [id, name, size, mediaType, status, unscanned, url, image, thumbnail, createdAt]
+      required: [id, name, size, mediaType, status, unscanned, url, image, thumbnail, media, createdAt]
       properties:
         id:
           type: string
@@ -16570,7 +17212,7 @@ components:
         mediaType:
           type: string
           description: |
-            What the server recognized at the start of the file, for example `image/png` or `application/pdf`;
+            What the server recognized in the content of the file, for example `image/png` or `application/pdf`;
             `application/octet-stream` as long as it is not uploaded or nothing can be recognized.
         status:
           $ref: "#/components/schemas/FileStatus"
@@ -16591,6 +17233,12 @@ components:
             - $ref: "#/components/schemas/FileThumbnail"
           nullable: true
           description: The thumbnail of an image, as soon as there is one.
+        media:
+          allOf:
+            - $ref: "#/components/schemas/FileMedia"
+          nullable: true
+          description: |
+            Only on a cleared file in one of the audio and video formats that `getFileContent` hands out to be played.
         createdAt:
           type: string
           format: date-time
@@ -16650,6 +17298,8 @@ components:
           minimum: 1
           maximum: 104857600
           description: Size in bytes, at most 100 MiB.
+        media:
+          $ref: "#/components/schemas/FileMediaHint"
     UploadTarget:
       type: object
       required: [url, headers, expiresAt]
@@ -17635,7 +18285,7 @@ components:
           nullable: true
           description: |
             For a member who does not follow the thread: the latest reply that notified them through a group
-            and that they have not read yet, `null` if there is none. Reporting a read state up to it
+            or a keyword and that they have not read yet, `null` if there is none. Reporting a read state up to it
             (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
     SearchResult:
       type: object
@@ -18092,6 +18742,19 @@ components:
         spaceId:
           type: string
           format: uuid
+    KeywordsChangedEvent:
+      type: object
+      description: |
+        The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
+        (`getKeywords`). Carries no data. Goes only to this member, on all devices.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [keywords.changed]
+        spaceId:
+          type: string
+          format: uuid
     FileBlockedEvent:
       type: object
       description: |
@@ -18185,6 +18848,20 @@ components:
         memberId:
           type: string
           format: uuid
+    DomainsChangedEvent:
+      type: object
+      description: |
+        A domain whose addresses may join the Space was added, proven or removed, has lapsed, or its record is missing
+        or back, also after more than two days without an answer of the DNS (`listSpaceDomains`). Goes only to the
+        owners, on their own devices.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [domains.changed]
+        spaceId:
+          type: string
+          format: uuid
     InvitationsChangedEvent:
       type: object
       description: |
@@ -18193,7 +18870,9 @@ components:
         them (`members.invite`), on their own devices, never to the whole Space. Without `spaceId`, the invitations to the address of the account have changed
         (`listAccountInvitations`); the event goes to the account whose address an invitation by e-mail
         names, if one exists. An invitation that runs out changes nothing in the database and comes as no
-        event: the lists show until when each one is valid.
+        event: the lists show until when each one is valid. The same event without `spaceId` says that the Spaces
+        the domain of the account's address opens to it have changed (`listJoinableSpaces`): a Space has proven the
+        domain, removed it or let it lapse, or the account has joined one.
       required: [type]
       properties:
         type:

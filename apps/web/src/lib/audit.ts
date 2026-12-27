@@ -108,7 +108,7 @@ export interface AuditParts {
   conversation: string;
   // The address of an invitation by email, as long as the invitation is open.
   invitee: string | null;
-  // What kind of invitation (`email`, `link`) or channel (`public`, `private`).
+  // What kind of invitation (`email`, `link`), also the one somebody joined with, or channel (`public`, `private`).
   kind: string;
   // Roles, as the person's language names them, and those of the Space by the name they had at the time.
   from: string;
@@ -164,6 +164,8 @@ export interface AuditParts {
   of: string;
   own: boolean;
   appliesFrom: string;
+  // The domain of the Space the entry is about, or through which a member joined (3.36); empty if it names none.
+  domain: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -289,6 +291,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     of: text(data, "of"),
     own: data.own === true,
     appliesFrom: event.action.endsWith(".retention_changed") && from !== "" ? words.date(from) : "",
+    domain: text(data, "domain"),
   };
 }
 

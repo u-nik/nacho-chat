@@ -94,6 +94,7 @@ func TestPermissionsOfTheBuiltInRoles(t *testing.T) {
 
 var ownerActions = []authz.OwnerAction{
 	authz.DeleteSpace, authz.ExportSpace, authz.CleanUpPrivateChannels, authz.OpenToApps, authz.EditRoles, authz.ImportWorkspace, authz.SetRetention,
+	authz.ManageDomains,
 }
 
 func TestWhatIsLeftToOwners(t *testing.T) {

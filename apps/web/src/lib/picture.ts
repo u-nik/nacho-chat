@@ -1,4 +1,5 @@
 import { LIMITS } from "../constants/limits.ts";
+import { gifShape } from "./gif.ts";
 
 // The centered square crop of an image (left, top, edge) and the edge length it is scaled to: at most the one the
 // server keeps, and never more than the image provides.
@@ -89,11 +90,45 @@ export function fitInBox(width: number, height: number, box: number): { width: n
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-// Turns a chosen file into the picture of an emoji of the Space (3.28): the whole image, scaled down to fit the box the
-// server keeps, as a PNG. Of an animation the browser draws the first frame; the server converts it once more itself.
-export async function prepareEmojiPicture(file: Blob): Promise<Blob> {
+// What keeps a GIF from moving as an emoji: its size, a side of its canvas, the number of its frames.
+export type AnimationLimit = "bytes" | "side" | "frames";
+
+// The limits of an animation (3.28) that a file goes beyond; null if it does not move: it is no GIF, or has one frame.
+export function animationLimits(data: Uint8Array): AnimationLimit[] | null {
+  const shape = gifShape(data, LIMITS.customEmojiFrames + 1);
+  if (shape === null || shape.frames < 2) {
+    return null;
+  }
+  const exceeded: AnimationLimit[] = [];
+  if (data.length > LIMITS.customEmojiBytes) {
+    exceeded.push("bytes");
+  }
+  if (Math.max(shape.width, shape.height) > LIMITS.customEmojiSide) {
+    exceeded.push("side");
+  }
+  if (shape.frames > LIMITS.customEmojiFrames) {
+    exceeded.push("frames");
+  }
+  return exceeded;
+}
+
+export interface EmojiPicture {
+  // The image as a PNG; of an animation its first frame.
+  still: Blob;
+  // The file as it was chosen, if it is an animation within the limits; the server writes it anew.
+  animation: Blob | null;
+  // The limits that keep an animation from moving.
+  exceeded: readonly AnimationLimit[];
+}
+
+// Turns a chosen file into the picture of an emoji of the Space (3.28). A GIF of more than one frame is sent as it is:
+// nothing scales it down. Of everything else, and of an animation beyond the limits, there is the whole image, scaled
+// down to fit the box the server keeps, as a PNG, which the server converts once more itself.
+export async function prepareEmojiPicture(file: Blob): Promise<EmojiPicture> {
+  let exceeded: AnimationLimit[] | null;
   let bitmap: ImageBitmap;
   try {
+    exceeded = animationLimits(new Uint8Array(await file.arrayBuffer()));
     bitmap = await createImageBitmap(file);
   } catch {
     throw new PictureError();
@@ -109,11 +144,11 @@ export async function prepareEmojiPicture(file: Blob): Promise<Blob> {
     canvas.height = size.height;
     context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, size.width, size.height);
-    const picture = await encoded(canvas, "image/png");
-    if (picture.size > LIMITS.customEmojiBytes) {
+    const still = await encoded(canvas, "image/png");
+    if (still.size > LIMITS.customEmojiBytes) {
       throw new PictureError();
     }
-    return picture;
+    return { still, animation: exceeded?.length === 0 ? file : null, exceeded: exceeded ?? [] };
   } finally {
     bitmap.close();
   }
