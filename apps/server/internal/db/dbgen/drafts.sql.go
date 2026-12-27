@@ -161,6 +161,51 @@ func (q *Queries) DeleteDraftsOfMember(ctx context.Context, arg DeleteDraftsOfMe
 	return err
 }
 
+const deleteDraftsOfThreads = `-- name: DeleteDraftsOfThreads :many
+delete from drafts d
+where d.space_id = $1
+  and d.id in (select l.id
+               from drafts l
+               where l.space_id = $1
+                 and l.thread_root_id = any ($2::uuid[])
+               order by l.id
+               for update)
+returning d.member_id, d.conversation_id, d.thread_root_id
+`
+
+type DeleteDraftsOfThreadsParams struct {
+	SpaceID uuid.UUID
+	RootIds []uuid.UUID
+}
+
+type DeleteDraftsOfThreadsRow struct {
+	MemberID       uuid.UUID
+	ConversationID uuid.UUID
+	ThreadRootID   *uuid.UUID
+}
+
+// What was begun as a reply goes with the message its thread begins with; the authors are told. The caller holds the
+// conversation, as whoever saves a draft does, so that none comes after it.
+func (q *Queries) DeleteDraftsOfThreads(ctx context.Context, arg DeleteDraftsOfThreadsParams) ([]DeleteDraftsOfThreadsRow, error) {
+	rows, err := q.db.Query(ctx, deleteDraftsOfThreads, arg.SpaceID, arg.RootIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteDraftsOfThreadsRow
+	for rows.Next() {
+		var i DeleteDraftsOfThreadsRow
+		if err := rows.Scan(&i.MemberID, &i.ConversationID, &i.ThreadRootID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDraftsOfMember = `-- name: ListDraftsOfMember :many
 select space_id, id, member_id, conversation_id, thread_root_id, text, mentions, file_count, version, changed_at
 from drafts

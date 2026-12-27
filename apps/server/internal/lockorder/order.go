@@ -361,7 +361,7 @@ var ofOurs = []Exception{
 		Query: "DeleteDraftsOfConversation", Table: "drafts",
 		After:  []string{"conversation_members", "channel_invitations", "DeleteDraftsOfMember", "DeleteDraftsOfConversation"},
 		Behind: space,
-		Reason: "whoever else locks more than one has the lock of the Space, as the transaction does; sending one holds the conversation first, and saving or deleting one waits for nothing after it",
+		Reason: "whoever else locks more than one has the lock of the Space, as the transaction does, or like retention holds the Space against it; sending one holds the conversation first, and saving or deleting one waits for nothing after it",
 	},
 
 	// Bots.

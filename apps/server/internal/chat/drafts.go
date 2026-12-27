@@ -338,3 +338,16 @@ func dropDraftsOfConversation(ctx context.Context, queries *dbgen.Queries, outbo
 	}
 	return nil
 }
+
+// dropDraftsOfThreads deletes the replies that were begun in threads whose first message goes for good, and tells the
+// authors. A draft keeps no message: that it stays would tell the others that somebody has one.
+func dropDraftsOfThreads(ctx context.Context, scope *tenant.Scope, rootIDs []uuid.UUID) error {
+	drafts, err := scope.Queries.DeleteDraftsOfThreads(ctx, dbgen.DeleteDraftsOfThreadsParams{SpaceID: scope.Space.ID, RootIds: rootIDs})
+	if err != nil {
+		return fmt.Errorf("delete drafts of threads: %w", err)
+	}
+	for _, draft := range drafts {
+		draftChanged(scope.Outbox, scope.Space.ID, draft.MemberID, draftPlace{conversationID: draft.ConversationID, threadRootID: draft.ThreadRootID}, nil)
+	}
+	return nil
+}

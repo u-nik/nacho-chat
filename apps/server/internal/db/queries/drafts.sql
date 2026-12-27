@@ -75,3 +75,16 @@ where d.space_id = @space_id
                order by l.id
                for update)
 returning d.member_id, d.thread_root_id;
+
+-- name: DeleteDraftsOfThreads :many
+-- What was begun as a reply goes with the message its thread begins with; the authors are told. The caller holds the
+-- conversation, as whoever saves a draft does, so that none comes after it.
+delete from drafts d
+where d.space_id = @space_id
+  and d.id in (select l.id
+               from drafts l
+               where l.space_id = @space_id
+                 and l.thread_root_id = any (@root_ids::uuid[])
+               order by l.id
+               for update)
+returning d.member_id, d.conversation_id, d.thread_root_id;

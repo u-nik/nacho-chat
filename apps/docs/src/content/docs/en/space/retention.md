@@ -36,6 +36,7 @@ What counts is when a message was sent, not when it was edited. That a message i
 - Where somebody [forwarded](../messages/forward.md) the message, their own comment stays, and instead of the message it says **The original was deleted**.
 - The entry of a [call](../messages/calls.md) goes after its time as well.
 - A [scheduled message](../messages/schedule.md) counts from the moment it is sent.
+- A [draft](../messages/write.md#drafts) is not a message yet and stays. Only the draft of a reply goes, together with the first message of its thread.
 
 Channels, their members and the [audit log](./audit-log.md) stay. Archived channels are not spared: their messages go after the same time.
 

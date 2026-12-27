@@ -977,3 +977,98 @@ func TestOnlyMessagesGo(t *testing.T) {
 		t.Errorf("channels, their members, those of the space and the audit log: %s, before %s", after, before)
 	}
 }
+
+// draftsGone listens to what a member is told on their devices, and returns the threads whose draft has gone since the
+// last call, sorted.
+func draftsGone(t *testing.T, d *apptest.Domain, space openapi.Space, member uuid.UUID) func() []string {
+	t.Helper()
+	listening, err := d.Deps.Bus.SubscribeSync(events.ToMember(space.Id, member))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() []string {
+		t.Helper()
+		if err := d.Deps.Bus.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		found := []string{}
+		for {
+			message, err := listening.NextMsg(100 * time.Millisecond)
+			if errors.Is(err, nats.ErrTimeout) {
+				slices.Sort(found)
+				return found
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var event openapi.DraftsChangedEvent
+			if err := json.Unmarshal(message.Data, &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.Type != openapi.DraftsChanged {
+				continue
+			}
+			if event.Version != nil || event.ThreadRootId == nil {
+				t.Errorf("the member hears %s, want that the draft of a thread is gone", message.Data)
+				continue
+			}
+			found = append(found, event.ThreadRootId.String())
+		}
+	}
+}
+
+// What somebody has begun to write is no message: its age does not matter, and it keeps none. The draft of a reply goes
+// with the message its thread begins with, not before, and its author hears of it on every device.
+func TestTheDraftOfAReplyGoesWithItsThread(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob)
+	general := d.MainChannel(t, ada, acme)
+	keeps(t, d, acme, 30, 0)
+	over, lone := d.Say(t, ada, acme, general.Id, "a thread that is over"), d.Say(t, ada, acme, general.Id, "nobody has answered")
+	answer := answers(t, d, ada, acme, over, "old as well")
+	lasting := d.Say(t, ada, acme, general.Id, "a thread that goes on")
+	young := answers(t, d, ada, acme, lasting, "young")
+	begin(t, d, bob, acme, general.Id, nil, "in the channel")
+	begin(t, d, bob, acme, general.Id, &over.Id, "too late")
+	begin(t, d, bob, acme, general.Id, &lone.Id, "the first answer")
+	begin(t, d, bob, acme, general.Id, &lasting.Id, "still in time")
+	begin(t, d, ada, acme, general.Id, &over.Id, "one more thing")
+	d.SQL(t, "update drafts set changed_at = now() - interval '100 days'")
+	saidBefore(t, d, 40*day, over, answer, lone, lasting)
+	bobHears, adaHears := draftsGone(t, d, acme, bobMember.Id), draftsGone(t, d, acme, acme.Membership.MemberId)
+
+	expires(t, d, acme)
+	if got := history(t, d, bob, acme, general.Id); !slices.Equal(got, []string{"-"}) {
+		t.Errorf("the channel says %q, want only the placeholder with a young reply", got)
+	}
+	wantDrafts(t, d, bob, acme, "after two threads are gone", "in the channel", "still in time")
+	wantDrafts(t, d, ada, acme, "after her thread is gone")
+	want := []string{over.Id.String(), lone.Id.String()}
+	slices.Sort(want)
+	if got := bobHears(); !slices.Equal(got, want) {
+		t.Errorf("bob hears that his drafts in %q are gone, want %q", got, want)
+	}
+	if got := adaHears(); !slices.Equal(got, []string{over.Id.String()}) {
+		t.Errorf("ada hears that her drafts in %q are gone, want only %s", got, over.Id)
+	}
+	// Whoever goes on typing there cannot save it any more; in the thread that goes on they can.
+	body := openapi.DraftUpdate{Text: "but", Mentions: []openapi.DraftMention{}}
+	if _, err := d.Chat.PutDraft(t.Context(), bob.AccountID, acme.Id, general.Id, &over.Id, body); !apptest.Refused(err, apierror.CodeNotFound) {
+		t.Errorf("a draft in a thread that is gone: %v", err)
+	}
+	begin(t, d, bob, acme, general.Id, &lasting.Id, "in time")
+
+	// The placeholder waits for no draft either.
+	saidBefore(t, d, 40*day, young)
+	expires(t, d, acme)
+	if n := d.Count(t, "select count(*) from messages"); n != 0 {
+		t.Errorf("%d messages are left", n)
+	}
+	wantDrafts(t, d, bob, acme, "after the last thread is gone", "in the channel")
+	if got := bobHears(); !slices.Equal(got, []string{lasting.Id.String()}) {
+		t.Errorf("bob hears that his drafts in %q are gone, want only %s", got, lasting.Id)
+	}
+}

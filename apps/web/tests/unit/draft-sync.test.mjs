@@ -1138,6 +1138,41 @@ test("signing out does not ask about a deletion that has nothing left to delete"
   assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
 });
 
+test("a draft goes with its thread; what is typed there afterwards stays on the device", async () => {
+  const { time, remote, devices } = world({}, {});
+  const [laptop, phone] = devices;
+  laptop.sync.change(SPOT, words("im Channel"));
+  laptop.sync.change(THREAD, words("eine Antwort"));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  const composer = phone.sync.open(THREAD);
+  composer.focus(true);
+  phone.sync.change(THREAD, words("eine Antwort, noch"));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  assert.equal(laptop.text(THREAD), "eine Antwort, noch");
+
+  // Retention has removed the message the thread begins with (specification 3.35), and the server takes no reply.
+  remote.gone(THREAD);
+  remote.failing = "refused";
+  await time.settle();
+  assert.equal(laptop.text(THREAD), "");
+  assert.equal(laptop.text(), "im Channel");
+  assert.equal(phone.text(THREAD), "eine Antwort, noch", "still being written");
+  phone.sync.change(THREAD, words("eine Antwort, noch da"));
+  composer.close();
+  await time.pass(DRAFT_GUARD_MS + 2 * DRAFT_RETRY_MS);
+  assert.deepEqual(
+    phone.sync.shown("s1").map((entry) => [entry.key, entry.draft.text, entry.onlyHere]),
+    [
+      [placeKey(THREAD), "eine Antwort, noch da", "refused"],
+      [placeKey(SPOT), "im Channel", null],
+    ],
+  );
+  assert.deepEqual(
+    laptop.sync.shown("s1").map((entry) => entry.key),
+    [placeKey(SPOT)],
+  );
+});
+
 test("a composer that closes because its conversation is gone leaves no draft behind", async () => {
   const { time, devices } = world({});
   const [laptop] = devices;
