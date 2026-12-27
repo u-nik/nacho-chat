@@ -49,7 +49,7 @@ function isTime(value: unknown): value is string | null {
 
 const MEMBER_STATUSES: readonly Schemas["MemberStatus"][] = ["active", "deactivated", "removed"];
 
-const MEMBER_KINDS: readonly Schemas["MemberKind"][] = ["person", "bot", "external"];
+const MEMBER_KINDS: readonly Schemas["MemberKind"][] = ["person", "bot", "external", "imported"];
 
 // The status a member gave themselves (3.13); null without one, and from a pod of the previous release.
 function parseCustomStatus(value: unknown): Schemas["CustomStatus"] | null {

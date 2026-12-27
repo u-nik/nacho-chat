@@ -68,6 +68,8 @@ type world struct {
 	saved openapi.SavedMessage
 	// link is a link of the channel that the owner added.
 	link openapi.ConversationLink
+	// imported is an import of the space whose archive has not arrived yet.
+	imported uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -108,6 +110,7 @@ func (a *app) world(t *testing.T) world {
 	emoji := a.customEmoji(t, ada, acme, "party", picture)
 	call := a.startCall(t, ada, acme, channel.Id)
 	link := a.addLink(t, ada, acme, channel.Id, object{"title": "Plan", "url": "https://plan.example.com"})
+	imported := a.archive(t, ada, acme, 1000).Import
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
@@ -116,6 +119,7 @@ func (a *app) world(t *testing.T) world {
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
 		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, link: link,
+		imported: imported.Id,
 	}
 }
 
@@ -228,6 +232,9 @@ func (w world) bodies() map[string]struct {
 		"updateConversationLink":      {body: object{"url": "https://taken.example.com"}, header: ifMatch(w.link.Etag)},
 		"putConversationLinkPosition": {body: object{"position": 0}},
 
+		"createSpaceImport":       {body: object{"name": "planted.zip", "size": 1000}},
+		"putSpaceImportSelection": {body: object{"channels": []object{{"id": "C1", "name": "planted"}}}},
+
 		"createSharedChannel": {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
 	}
 }
@@ -267,6 +274,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{position}", "0",
 		"{key}", "hotkeys-other",
 		"{emojiId}", w.emoji.String(),
+		"{importId}", w.imported.String(),
 		// The world has no connected application: what these tests look at is decided before anybody looks for it.
 		"{connectionId}", uuid.NewString(),
 		"{passkeyId}", uuid.NewString(),
@@ -367,6 +375,10 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'shared conversation ' || t::text from shared_conversations t
 			union all select 'external member ' || t::text from external_members t
 			union all select 'channel invitation ' || t::text from channel_invitations t
+			union all select 'import ' || t::text from space_imports t
+			union all select 'import channel ' || t::text from import_channels t
+			union all select 'import person ' || t::text from import_people t
+			union all select 'imported member ' || t::text from imported_members t
 			union all select 'message copy ' || t::text from message_copies t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)

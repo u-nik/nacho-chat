@@ -785,12 +785,28 @@ func (w *SpaceFilesPurgeWorker) Timeout(*river.Job[SpaceFilesPurgeArgs]) time.Du
 }
 
 func (w *SpaceFilesPurgeWorker) Work(ctx context.Context, job *river.Job[SpaceFilesPurgeArgs]) error {
-	prefix := objectPrefix(job.Args.SpaceID)
+	// An archive of an import is deleted long before, whatever became of the space; this is for one that was left behind.
+	removed, err := w.removeAll(ctx, objectPrefix(job.Args.SpaceID))
+	if err != nil {
+		return err
+	}
+	archives, err := w.removeAll(ctx, ImportArchives(job.Args.SpaceID))
+	if err != nil {
+		return err
+	}
+	if removed += archives; removed > 0 {
+		slog.InfoContext(ctx, "objects of removed space deleted", "spaceId", job.Args.SpaceID, "count", removed)
+	}
+	return nil
+}
+
+// removeAll deletes every object under a prefix and returns how many there were.
+func (w *SpaceFilesPurgeWorker) removeAll(ctx context.Context, prefix string) (int, error) {
 	removed := 0
 	for {
 		keys, more, err := w.store.List(ctx, prefix)
 		if err != nil {
-			return err
+			return removed, err
 		}
 		for _, key := range keys {
 			// The listing is the object store's word for what lies under the prefix; anything else stays.
@@ -798,16 +814,12 @@ func (w *SpaceFilesPurgeWorker) Work(ctx context.Context, job *river.Job[SpaceFi
 				continue
 			}
 			if err := w.store.Delete(ctx, key); err != nil {
-				return err
+				return removed, err
 			}
 			removed++
 		}
 		if !more || len(keys) == 0 {
-			break
+			return removed, nil
 		}
 	}
-	if removed > 0 {
-		slog.InfoContext(ctx, "objects of removed space deleted", "spaceId", job.Args.SpaceID, "count", removed)
-	}
-	return nil
 }

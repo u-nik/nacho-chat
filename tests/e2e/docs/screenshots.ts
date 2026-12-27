@@ -619,6 +619,16 @@ picture("space/audit-log", async (stage) => {
   return undefined;
 });
 
+picture("space/import", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  await openView(page, stage, "imports", "import-preview");
+  const channels = page.getByTestId("import-channel");
+  await expect(channels.first()).toBeVisible();
+  await expect(page.getByTestId("import-person").first()).toBeVisible();
+  // The name of the file stands right above the numbers.
+  return { page, parts: [page.getByTestId("import-contents"), channels.last()], padding: 48 };
+});
+
 // Automation and integrations
 
 picture("integrations/overview", async (stage) => {

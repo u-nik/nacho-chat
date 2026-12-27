@@ -22,6 +22,7 @@ Terms are sorted by the alphabet.
 | Event subscription | Has Nacho call an address of yours whenever something happens. [Event subscriptions](../integrations/event-subscriptions.md) |
 | Group | Several members under one name, to mention them together. [Groups](../space/groups.md) – not to be confused with the groups in your [sidebar](../channels/sidebar.md) |
 | Guest | A person from outside who sees only the channels chosen for them. [Guests](../space/guests.md) |
+| Imported | The mark on somebody who wrote in a Slack workspace that was imported and does not belong to the space. [Import from Slack](../space/import.md#whose-messages-they-are) |
 | Installation | One Nacho server with its own address, on which there can be many spaces. |
 | Main channel | The channel to which every member belongs and in which the space opens. [Manage a channel](../channels/manage.md#default-channels-and-the-main-channel) |
 | Member | Everybody in a space; also the name of the usual role. [Members and roles](../space/members-and-roles.md) |

@@ -460,3 +460,26 @@ test("both catalogs give a reason for every end the server names", () => {
     }
   }
 });
+
+test("an import from Slack says how much came, who cancelled it and why it failed", () => {
+  const data = { import: "0190cccc-0000-7000-8000-000000000001", channels: 2, messages: 1204 };
+  const said = (action, overrides) => auditSentence(event(action, overrides), words(en));
+  assert.equal(said("import.started", { data }), "Ada started to import 2 channels from Slack");
+  assert.equal(
+    said("import.finished", { actor: null, data }),
+    "The import from Slack is finished: 2 channels with 1,204 messages",
+  );
+  assert.equal(
+    said("import.finished", { actor: null, data: { ...data, keptForever: true } }),
+    "The import from Slack is finished: 2 channels with 1,204 messages, kept forever until an owner sets another period",
+  );
+  assert.equal(said("import.cancelled", { data }), "Ada cancelled the import from Slack");
+  assert.equal(
+    said("import.failed", { actor: null, data: { ...data, reason: "expired" } }),
+    "The import from Slack failed: it was not finished in time",
+  );
+  assert.equal(
+    said("import.failed", { actor: null, data: { ...data, reason: "error" } }),
+    "The import from Slack failed",
+  );
+});

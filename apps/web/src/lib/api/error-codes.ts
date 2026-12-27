@@ -18,6 +18,8 @@ export const ERROR_CODES = [
   "file_not_released",
   "forbidden",
   "group_handle_taken",
+  "import_moved_on",
+  "import_running",
   "insufficient_scope",
   "integrations_off",
   "internal",

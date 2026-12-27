@@ -48,6 +48,8 @@ Ein Channel kann seine Nachrichten kürzer oder länger aufbewahren als der Spac
 2. Wähle eine Frist unter **Nachrichten in diesem Channel**, oder „Wie der Space“, um die Ausnahme aufzuheben.
 3. Wähle **Frist setzen**. Die sieben Tage gelten auch hier.
 
+Channels aus einem [Import](./import.md) in einen Space mit Frist bewahren ihre Nachrichten zunächst unbegrenzt auf, weil diese oft Jahre alt sind. Sollen sie wie alle anderen gelöscht werden, wähle in jedem dieser Channels „Wie der Space“.
+
 Private Channels, denen du nicht angehörst, stehen in den Einstellungen des Space unter den Fristen, im Abschnitt **Private Channels, zu denen du nicht gehörst**. Du siehst dort ihren Namen und ihre Frist und kannst sie mit **Ändern …** ändern, siehst aber nichts von dem, was in ihnen steht.
 
 ## Was alle sehen

@@ -5,6 +5,7 @@ import { MessageAttachments } from "@/components/files/message-attachments";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ImportedMark } from "@/components/members/imported-mark";
 import { formatDateTime, formatMoment } from "@/lib/format";
 import { externalSpaceOf } from "@/lib/members";
 import { useLocale, useMessages } from "@/messages";
@@ -59,6 +60,7 @@ export function ForwardedBlock({
             <BotBadge kind={author.kind} />
             <GuestMark guest={author.guest} />
             <ExternalMark space={externalSpaceOf(author)} />
+            <ImportedMark kind={author.kind} />
           </>
         )}
         <MessageLabel label={forwarded.label} />

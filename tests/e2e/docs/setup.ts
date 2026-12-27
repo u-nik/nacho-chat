@@ -27,10 +27,11 @@ import {
   postMessages,
   postReplies,
 } from "../support/chat.ts";
-import { attach } from "../support/files.ts";
+import { attach, type Upload } from "../support/files.ts";
 import { addToGroup, createGroup } from "../support/groups.ts";
 import type { Person } from "../support/person.ts";
 import { openStatusForm, saveStatus, statusOffer } from "../support/status.ts";
+import { type WorkspaceMessage, workspaceExport } from "../support/workspace.ts";
 import { connect, sendThrough } from "./application.ts";
 import { CONTENT, type Content, type Language, PEOPLE, type PersonKey } from "./content.ts";
 import { sessionFile, writeDemo } from "./state.ts";
@@ -95,6 +96,33 @@ async function logoPicture(browser: Browser): Promise<Buffer> {
   const picture = await page.screenshot({ omitBackground: true });
   await context.close();
   return picture;
+}
+
+/** The export of the workspace the team comes from: two of its people are in the Space, two have left long ago. */
+function workspaceOf(content: Content, persons: Record<PersonKey, Person>): Upload {
+  const authors = ["anna", "ben", "farid", "anna", "greta", "ben", "anna"];
+  return workspaceExport(
+    "Aurora Slack export.zip",
+    [
+      { key: "anna", name: PEOPLE.anna, email: persons.anna.email },
+      { key: "ben", name: PEOPLE.ben, email: persons.ben.email },
+      { key: "farid", name: "Farid Haddad", email: "farid@aurora.example" },
+      { key: "greta", name: "Greta Holm", email: "greta@aurora.example" },
+    ],
+    content.workspace.map(({ name, messages, from, to, files = 0, archived = false }) => {
+      const start = Date.parse(`${from}T09:00:00Z`);
+      const step = (Date.parse(`${to}T09:00:00Z`) - start) / (messages - 1);
+      return {
+        name,
+        archived,
+        messages: Array.from({ length: messages }, (_, index): WorkspaceMessage => {
+          const at = new Date(Math.round((start + index * step) / 1000) * 1000).toISOString();
+          const file = index < files ? { files: [{ name: `${index}.pdf`, size: 48_000 }] } : {};
+          return { by: authors[index % authors.length] as string, at, text: content.main[1] as string, ...file };
+        }),
+      };
+    }),
+  );
 }
 
 async function createLeaveWorkflow(
@@ -450,6 +478,12 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await expect(anna.getByTestId("add-emoji-preview")).toBeVisible();
   await anna.getByTestId("add-emoji-submit").click();
   await expect(anna.locator(`[data-testid="emoji-row"][data-name="${content.emojiName}"]`)).toBeVisible();
+
+  // The export of a workspace, read and waiting for Anna to choose.
+  await openView(anna, "settings");
+  await anna.getByTestId("space-import-link").click();
+  await anna.getByTestId("import-file-input").setInputFiles(workspaceOf(content, persons));
+  await expect(anna.getByTestId("import-preview")).toBeVisible({ timeout: 60_000 });
 
   // A group of Anna's own in the sidebar for the two project channels.
   await anna.reload();

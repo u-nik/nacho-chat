@@ -25,6 +25,11 @@ export function canExportSpace(role: Role): boolean {
   return role === "owner";
 }
 
+// Importing a Slack workspace (3.34) brings in whole channels and shows the addresses of people who are not here.
+export function canImportWorkspace(role: Role): boolean {
+  return role === "owner";
+}
+
 // Opening the Space to connected applications (3.30), or closing it: what everybody writes there then goes to providers
 // that members choose, and the owners answer for the Space.
 export function canOpenToApplications(role: Role): boolean {

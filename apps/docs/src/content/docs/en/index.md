@@ -15,6 +15,7 @@ description: Nacho is a team chat with channels, threads, direct messages, files
 | write, format and edit messages | [Write messages](./messages/write.md) |
 | get fewer or more notifications | [Notifications](./account/notifications.md) |
 | set up a space for your team | [Spaces](./start/spaces.md), then [Members and roles](./space/members-and-roles.md) |
+| move to Nacho from Slack | [Import from Slack](./space/import.md) |
 | automate something without code | [Workflows](./integrations/workflows.md) |
 | use Nacho through your AI assistant | [Connect an AI assistant](./integrations/ai-assistants.md) |
 | connect another system | [Integrations: which one fits](./integrations/overview.md) |

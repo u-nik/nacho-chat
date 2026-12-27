@@ -1,7 +1,11 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sort"
 	"strings"
@@ -16,6 +20,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imports"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
@@ -23,6 +28,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/retention"
+	"github.com/u-nik/nacho-chat/apps/server/internal/slack"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
@@ -51,7 +57,7 @@ func TestPublicOperationsMatchTheDescription(t *testing.T) {
 
 // countedExactly are operations that answer rate_limited from an exact count where they store, not from a
 // bucket of the middleware (docs/specification.md 5.7).
-var countedExactly = map[string]bool{"CreateFile": true}
+var countedExactly = map[string]bool{"CreateFile": true, "CreateSpaceImport": true}
 
 // An operation is braked exactly when the description lists rate_limited for it: the client needs the
 // text, and a brake the description does not name would surprise it.
@@ -204,6 +210,55 @@ func TestACreatedWorkflowFitsASave(t *testing.T) {
 	}
 }
 
+// The larger bodies are those of routes that exist: under another pattern, the limit of all others would apply.
+func TestLargerBodiesAreOfOperations(t *testing.T) {
+	described := map[string]bool{}
+	for _, op := range LoadDescription(t).Operations {
+		described[op.Method+" "+op.Path] = true
+	}
+	for pattern := range largerBodies {
+		if !described[pattern] {
+			t.Errorf("%s may have a larger body, but the description has no such operation", pattern)
+		}
+	}
+}
+
+// As many channels as a Space may have, with the longest names there are, are a valid choice for an import, however the
+// client writes a character.
+func TestTheLargestSelectionOfAnImportIsRead(t *testing.T) {
+	const pattern = "PUT /api/v1/spaces/{spaceId}/imports/{importId}/selection"
+	var fields validate.Fields
+	var selection openapi.SpaceImportSelection
+	for i := range chat.MaxChannelsPerSpace {
+		// A small letter that takes four bytes.
+		name := strings.Repeat("\U00010428", chat.MaxChannelNameLength-4) + fmt.Sprintf("%04d", i)
+		if chat.CheckChannelName(&fields, "name", name) != name || fields.Err() != nil {
+			t.Fatalf("%q is no name of a channel: %v", name, fields.Err())
+		}
+		selection.Channels = append(selection.Channels, openapi.ImportChannelChoice{Id: fmt.Sprintf("C%0*d", slack.MaxID-1, i), Name: name})
+	}
+	raw, err := json.Marshal(selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for encoding, body := range map[string]string{
+		"as it is": string(raw),
+		"escaped":  strings.ReplaceAll(string(raw), "\U00010428", `\ud801\udc28`),
+	} {
+		var read openapi.SpaceImportSelection
+		mux := http.NewServeMux()
+		mux.Handle(pattern, limitBody(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&read); err != nil {
+				t.Errorf("%s, %d bytes: %v", encoding, len(body), err)
+			}
+		})))
+		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/v1/spaces/a/imports/b/selection", strings.NewReader(body)))
+		if !slices.Equal(read.Channels, selection.Channels) {
+			t.Errorf("%s: %d channels were read", encoding, len(read.Channels))
+		}
+	}
+}
+
 // Clients read the limits from x-limits instead of repeating them; the numbers there are the ones enforced.
 func TestLimitsMatchTheDescription(t *testing.T) {
 	enforced := map[string]int{
@@ -236,6 +291,9 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
 		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
+		"importSize":                     imports.MaxArchiveSize,
+		"importsPerSpaceAndDay":          imports.MaxPerSpaceAndDay,
+		"importArchiveDays":              imports.ArchiveDays,
 		"readAllConversations":           chat.MaxReadAllConversations,
 		"scheduledMessagesPerMember":     chat.MaxScheduledMessagesPerMember,
 		"draftsPerMember":                chat.MaxDraftsPerMember,

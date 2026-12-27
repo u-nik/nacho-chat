@@ -45,6 +45,7 @@ func run() error {
 	mentionEvery := flag.Duration("mention-every", 0, "how often the owner additionally writes to @channel and notifies everyone; 0 never")
 	concurrency := flag.Int("concurrency", 50, "how many members are signed in, join and connect at the same time")
 	workflow := flag.String("workflow", "", `a workflow in the channel that starts on a keyword: "quiet" matches no message, "answer" every one and replies in its thread; empty for none`)
+	imported := flag.Int("import", 0, "messages that the import of a Slack workspace writes into another Space during the load; 0 for none")
 	reportFile := flag.String("report", "", "also write the report as JSON to this file")
 	strict := flag.Bool("strict", false, "also fail when a target is missed")
 	flag.Parse()
@@ -107,6 +108,7 @@ func run() error {
 		ReadRate:     *readRate,
 		MentionEvery: *mentionEvery,
 		Workflow:     *workflow,
+		Import:       *imported,
 		Concurrency:  *concurrency,
 		Logf: func(format string, args ...any) {
 			fmt.Printf("%s  %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))

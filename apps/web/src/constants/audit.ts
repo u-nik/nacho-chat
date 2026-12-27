@@ -68,6 +68,7 @@ export const AUDIT_GROUPS = {
   ],
   emoji: ["emoji.created", "emoji.removed"],
   applications: ["connection.created", "connection.ended"],
+  imports: ["import.started", "import.finished", "import.cancelled", "import.failed"],
 } as const satisfies Record<string, readonly AuditAction[]>;
 
 export type AuditGroup = keyof typeof AUDIT_GROUPS;

@@ -205,7 +205,7 @@ findings:
   | 2 | the account, then what it signs in with |
   | 3 | the Space, with its groups |
   | 4 | slash commands and their answer addresses |
-  | 5 | conversations, with the links below their header and those to other Spaces; then calls and invitations |
+  | 5 | imports from Slack; conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |
   | 7 | messages, with what belongs to one: reactions, mentions, pins, what it forwards, buttons, previews |
   | 8 | workflows, then their runs |
@@ -253,9 +253,9 @@ findings:
   (`internal/apptest`). What a role cannot do without is missing with an error (`check`); what an installation may leave
   out says at its field what the zero value means. A new option has a test that fails without the line that switches it
   on, and `everythingOn` in the tests of `internal/api` and `cmd/nacho` switches it on.
-- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
-  and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
-  and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
+- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`, `internal/imports`)
+  check permissions and input and return the types of the API description; the handlers in `internal/api` only translate
+  between HTTP and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
   the other way around. `internal/workflows` calls `internal/chat` to send, react and add people to channels as the bot
   of a workflow and to let the bot into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
   (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
@@ -266,7 +266,11 @@ findings:
   (`chat.SharedMemberShownArgs`, specification 5.14), and the two for what waited for the end of a quiet time that a
   person ends early, the e-mail and the reminders of saved messages (`chat.DigestArgs`, `chat.SavedReminderArgs`, 3.14).
   So does `internal/auth`: the end of a session takes the person out
-  of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29).
+  of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29). `internal/imports` brings a Slack
+  workspace into a Space (specification 3.34, 5.16): `internal/slack` reads the export for it and touches nothing of
+  Nacho, and `internal/chat` writes the channels and messages (`chat.StoreImported`), which is the only way past the
+  entry point of sending. `internal/spaces` turns the stand-in of an import into the membership of whoever joins with its
+  address, without calling `internal/imports`.
   `internal/spaces` calls `internal/accounts` for one thing: the pause of the notifications that a status of one's own
   begins and ends (`accounts.PauseWithStatus`, specification 3.13).
 - Whether the notifications of an account are paused at a moment, and until when, only `internal/quiet` answers
@@ -330,7 +334,8 @@ findings:
 - Exactly one function in the server determines a request's Space, exactly one function builds URLs for emails and
   notifications, exactly one function returns the allowed origins. No code assembles hostnames or `/s/<slug>` by
   hand. The session cookie applies to exactly one hostname, never to a domain (specification 5.13).
-- Objects in object storage are never overwritten and never permanently deleted right away. Only `api` issues
+- Objects in object storage are never overwritten and never permanently deleted right away, except the exports of Slack
+  workspaces under `imports/`: they go for good once their import has ended, and no backup has them. Only `api` issues
   download URLs, only for cleared files, and only after a permission check (specification 5.10, 7.4). The prefix
   `web/` in the bucket belongs to `internal/web` alone: what lies there, `api` serves as scripts of the application
   (specification 4.2, 5.12). No upload URL and no other key is built under it.
