@@ -35,6 +35,8 @@ import { newPerson, type Person } from "./support/person.ts";
 // The list of all direct messages (docs/specification.md 3.6 and 3.16).
 
 const LIST_PATH = /\/direct-conversations$/;
+const CONVERSATIONS_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
+const GROUPS_PATH = /^\/api\/v1\/spaces\/[^/]+\/groups$/;
 const HOTKEY = "ControlOrMeta+Shift+D";
 
 interface Trio {
@@ -142,6 +144,39 @@ test("an entry names whom a new message mentions, also somebody who is not in th
   // The event names only the members of the conversation, and no group.
   await postMessages(bensPage, withBen, [`Frag <@${carlasId}> oder <@&${group.id}>`]);
   await expect(entryOf(page, withBen).getByTestId("directs-text")).toHaveText(`Frag @${carla.name} oder @kueche`);
+
+  // On the page of a narrow window as well, where no sidebar has loaded the groups.
+  await page.setViewportSize({ width: 400, height: 720 });
+  const groups = page.waitForResponse((response) => GROUPS_PATH.test(new URL(response.url()).pathname));
+  await page.goto(`/s/${space.slug}/directs`);
+  await groups;
+  await postMessages(bensPage, withBen, [`<@&${group.id}> oder <@${carlasId}>`]);
+  await expect(entryOf(page, withBen).getByTestId("directs-text")).toHaveText(`@kueche oder @${carla.name}`);
+});
+
+test("without any direct message the view says so, wide and narrow", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  // Everybody has the chat with oneself: here the conversations come without it, also with the start of the page.
+  const channelsOnly = (list: { items: { kind: string }[] }) => ({
+    ...list,
+    items: list.items.filter((conversation) => conversation.kind === "channel"),
+  });
+  await page.route(
+    (url) => CONVERSATIONS_PATH.test(url.pathname) || url.pathname === "/api/v1/bootstrap",
+    async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const json = "items" in body ? channelsOnly(body) : { ...body, conversations: channelsOnly(body.conversations) };
+      await route.fulfill({ response, json });
+    },
+  );
+  await page.goto(`/s/${space.slug}/directs`);
+  await expect(page.getByTestId("directs")).toContainText("Noch keine Direktnachrichten");
+  await expect(column(page).getByTestId("directs-empty")).toBeVisible();
+  await page.setViewportSize({ width: 400, height: 720 });
+  await expect(column(page)).toHaveCount(0);
+  await expect(page.getByTestId("directs").getByTestId("directs-empty")).toBeVisible();
 });
 
 test("what is said between the start of the page and its connection is in the list", async ({ page, newSession }) => {
@@ -480,6 +515,36 @@ test("in a narrow window the list is a page of its own, and the way back leads t
   await expect(column(page)).toHaveAttribute("data-view", "unread");
   await expect(page.getByTestId("conversation")).toHaveAttribute("data-conversation-id", withBen.id);
   await expect(entryOf(page, withCarla)).toHaveCount(0);
+});
+
+test("what is typed in the search stays as it is when the window changes its width", async ({ page, newSession }) => {
+  const { space, ben, carla, withBen, withCarla } = await spaceWithThree(page, newSession);
+  const narrow = { width: 400, height: 720 };
+  const wide = { width: 1280, height: 720 };
+  const search = page.getByTestId("directs-search");
+  await page.setViewportSize(narrow);
+  await page.goto(`/s/${space.slug}/directs`);
+  await search.fill(ben.name);
+  await entryOf(page, withBen).click();
+  await expectConversation(page, ben.name);
+  await page.goBack();
+  await expect(search).toHaveValue(ben.name);
+  // Emptied since: what the way back brought does not come again.
+  await search.fill("");
+  await page.setViewportSize(wide);
+  await expect(column(page)).toBeVisible();
+  await expect(search).toHaveValue("");
+  await expect(entries(page)).toHaveCount(3);
+
+  await page.setViewportSize(narrow);
+  await page.goto(`/s/${space.slug}/directs`);
+  await search.fill(carla.name);
+  await expect(entries(page)).toHaveCount(1);
+  await page.setViewportSize(wide);
+  await expect(column(page)).toBeVisible();
+  await expect(search).toHaveValue(carla.name);
+  await expect(entries(page)).toHaveCount(1);
+  await expectFirst(page, withCarla);
 });
 
 /** The background of the entry that is open, once its transition is over. */

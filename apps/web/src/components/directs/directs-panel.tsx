@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Area } from "@/components/layout/area";
 import { ErrorPanel } from "@/components/layout/error-panel";
@@ -10,6 +11,8 @@ import { Switch } from "@/components/ui/switch";
 import { isComposing } from "@/lib/composer";
 import type { DirectsView } from "@/lib/directs";
 import { registerDirects, takeDirectsFocus } from "@/lib/directs-in-view";
+import { seesWholeSpace } from "@/lib/permissions";
+import { groupQueries } from "@/lib/queries/groups";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -34,6 +37,14 @@ export function DirectsPanel({ space, view, onView, onShell, onNew }: DirectsPan
   const list = useRef<HTMLUListElement>(null);
   const place = useListPlace(field, list);
   const [query, setQuery] = useState(place.query);
+  // Kept as it is typed: another width of the window puts another panel in the place of this one.
+  const type = (typed: string) => {
+    setQuery(typed);
+    place.keep(typed);
+  };
+  // The groups of the Space stay loaded while no sidebar is there: for the counters (SpaceSidebar), and for the entry of
+  // a message that mentions one, which its event does not name.
+  useQuery({ ...groupQueries.list(space.id), enabled: seesWholeSpace(space.membership.role) });
   const focusSearch = useCallback(() => field.current?.focus(), []);
 
   // The entries as they stand in the list; none while it loads and after an error.
@@ -70,7 +81,7 @@ export function DirectsPanel({ space, view, onView, onShell, onNew }: DirectsPan
       case "Escape":
         if (query !== "") {
           event.preventDefault();
-          setQuery("");
+          type("");
         }
         break;
     }
@@ -82,7 +93,7 @@ export function DirectsPanel({ space, view, onView, onShell, onNew }: DirectsPan
           ref={field}
           type="search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => type(event.target.value)}
           onKeyDown={onKeyDown}
           aria-label={texts.search}
           placeholder={texts.searchPlaceholder}

@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, useMatch } from "@tanstack/react-router";
 import { ArrowLeft, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -6,8 +5,6 @@ import { NewDirectDialog } from "@/components/direct/new-direct-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { DirectsView } from "@/lib/directs";
 import { requestDirectsFocus, takeDirectsFocus } from "@/lib/directs-in-view";
-import { seesWholeSpace } from "@/lib/permissions";
-import { groupQueries } from "@/lib/queries/groups";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -24,8 +21,6 @@ interface DirectsColumnProps {
 export function DirectsColumn({ space, view, onView }: DirectsColumnProps) {
   const messages = useMessages();
   const texts = messages.directs;
-  // The groups of the Space stay loaded here as well, for the counters (SpaceSidebar).
-  useQuery({ ...groupQueries.list(space.id), enabled: seesWholeSpace(space.membership.role) });
   const [creating, setCreating] = useState(false);
   // On its way to a conversation the page of the list has no sidebar of its own to go back to.
   const arriving = useMatch({ from: "/_app/s/$slug/directs", shouldThrow: false, select: () => true }) === true;

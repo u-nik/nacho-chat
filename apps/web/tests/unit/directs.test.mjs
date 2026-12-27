@@ -136,6 +136,7 @@ test("the search finds letters another keyboard lacks", () => {
     ["Łukasz Weiß", "lukasz weiss"],
     ["Søren Ægir", "soren aegir"],
     ["Đorđe Þór", "dorde thor"],
+    ["Ħal Ŧaŋa", "hal tana"],
   ]) {
     assert.equal(matchesNames([name], typed), true, typed);
     assert.equal(matchesNames([name], name), true, name);
@@ -217,6 +218,7 @@ test("a message of nothing but signs of the formatting shows what was typed", ()
 test("a call, an action and a message deleted meanwhile", () => {
   assert.equal(line(message("1", "a", { kind: "call", body: "" })), "Call");
   assert.equal(line(message("1", "a", { kind: "action", body: "waves" })), "Mia Müller waves");
+  assert.equal(line(message("1", "a", { kind: "action", body: "-" })), "Mia Müller -");
   assert.equal(line(message("1", "a", { body: "", deletedAt: "2026-12-20T11:00:00Z" })), "Message deleted");
 });
 

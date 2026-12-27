@@ -68,6 +68,9 @@ const PLAIN_LETTERS: Readonly<Record<string, string>> = {
   ð: "d",
   þ: "th",
   ı: "i",
+  ħ: "h",
+  ŧ: "t",
+  ŋ: "n",
 };
 
 // Without accents and capitals: "muller" finds "Müller", however the name spells the letter.
@@ -76,7 +79,7 @@ function folded(text: string): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
-    .replace(/[ßæœøłđðþı]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
+    .replace(/[ßæœøłđðþıħŧŋ]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
 }
 
 // Whether each word of what was typed is in one of the names.
@@ -157,10 +160,11 @@ export function lastLine(
   }
   const shown = said(message);
   const text = plainLine(shown.body, { ...names, emoji: shown.customEmoji ?? [] }, LINE_LENGTH);
+  const what = text.length > 0 ? text : withoutWords(shown);
   const author = memberLabel(message.author, texts.deletedAccount);
   if (message.kind === "action") {
     // An action (`/me`) goes on from the name.
-    return [{ kind: "text", text: `${author} ` }, ...text];
+    return [{ kind: "text", text: `${author} ` }, ...what];
   }
   const before: string[] = [];
   if (message.author.id === ownMemberId) {
@@ -168,7 +172,6 @@ export function lastLine(
   } else if (conversation.kind === "group_dm") {
     before.push(texts.by(author));
   }
-  const what = text.length > 0 ? text : withoutWords(shown);
   if (what.length === 0) {
     what.push({ kind: "text", text: message.kind === "call" ? texts.call : texts.forwardedMessage });
   } else if (message.body === "" && message.forwarded != null) {
