@@ -15,6 +15,7 @@ These limits are the same for every space. Only the number of people in a call c
 | Different emoji per message | 20 |
 | Pinned messages per conversation | 100 |
 | [Links](../messages/links.md) per conversation | 25, title up to 80 characters, address up to 2,000 |
+| Drafts per person and space | 200 |
 | Scheduled messages per person and space | 100 |
 | How far ahead a message can be scheduled | 1 minute to 120 days |
 | [Saved messages](../messages/saved.md) per person and space | 500 |
@@ -62,6 +63,7 @@ These limits are the same for every space. Only the number of people in a call c
 | Invitation by email valid for | 7 days |
 | Invitation link valid for | 1 to 30 days, 1 to 1,000 people |
 | Channels per invitation of a guest | 1 to 20 |
+| [Import from Slack](../space/import.md) | a ZIP file of up to 1 GB, one import at a time, 10 per space and day |
 | Groups per space | 200 |
 | People per group | 1,000 |
 

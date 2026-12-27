@@ -21,6 +21,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Appoint and demote owners | yes | no | no | no |
 | Set after how many days [messages are deleted](../space/retention.md), in the space or in one channel | yes | no | no | no |
 | Read the audit log | yes | no | no | no |
+| [Import a Slack workspace](../space/import.md) | yes | no | no | no |
 | Export the space | yes | no | no | no |
 | Delete and restore the space | yes | no | no | no |
 | Set a [status](../account/status.md) of their own | yes | yes | yes | yes |
@@ -35,6 +36,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Change topic and description | yes | yes | in their channels | no |
 | Rename | yes | yes | channels they created | no |
 | Make private | in their channels | in their channels | channels they created and belong to | no |
+| Let [only certain people post](../channels/manage.md#let-only-certain-people-post), and name them | in their channels | in their channels | channels they created and belong to | no |
 | Add members | yes | yes | in their channels | no |
 | Add guests | yes | yes | no | no |
 | Remove people | yes | yes | no | no |
@@ -63,6 +65,8 @@ Owners and admins have these rights in public channels and in the private channe
 | Open a direct message | with anyone | with anyone | with anyone | with people in their channels |
 | Start and join calls | yes | yes | yes | yes |
 | Use the built-in commands | yes | yes | yes | yes |
+
+In a channel where [only certain people may post](../channels/manage.md#let-only-certain-people-post), members and guests need their name on its list to write, forward or schedule messages there, start a call or a workflow, pin or change links. Reading, reacting, joining a call and changing their own messages stay open to them, and replying in threads unless the channel restricts that too.
 
 ## Groups, emoji and integrations
 

@@ -31,7 +31,8 @@ type world struct {
 	message uuid.UUID
 	// file was sent in the channel.
 	file uuid.UUID
-	// scheduled is a message the owner scheduled in the channel.
+	// scheduled is a message the owner scheduled in the channel. They have begun another one there, and one in the
+	// thread of message.
 	scheduled uuid.UUID
 	// pushEndpoint is an address at a push service the server calls.
 	pushEndpoint string
@@ -67,6 +68,8 @@ type world struct {
 	saved openapi.SavedMessage
 	// link is a link of the channel that the owner added.
 	link openapi.ConversationLink
+	// imported is an import of the space whose archive has not arrived yet.
+	imported uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -81,6 +84,8 @@ func (a *app) world(t *testing.T) world {
 	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("for everybody here"))
 	a.sayWith(t, ada, acme, channel.Id, "see the notes", file.Id)
 	scheduled := a.schedule(t, ada, acme, channel.Id, object{"body": "later"})
+	a.begin(t, ada, acme, channel.Id, "begun")
+	a.beginReply(t, ada, acme, channel.Id, message.Id, "begun below")
 	savedMessage := a.saves(t, ada, acme, message.Id, object{})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
@@ -105,6 +110,7 @@ func (a *app) world(t *testing.T) world {
 	emoji := a.customEmoji(t, ada, acme, "party", picture)
 	call := a.startCall(t, ada, acme, channel.Id)
 	link := a.addLink(t, ada, acme, channel.Id, object{"title": "Plan", "url": "https://plan.example.com"})
+	imported := a.archive(t, ada, acme, 1000).Import
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
@@ -113,6 +119,7 @@ func (a *app) world(t *testing.T) world {
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
 		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, link: link,
+		imported: imported.Id,
 	}
 }
 
@@ -185,6 +192,8 @@ func (w world) bodies() map[string]struct {
 		"createFile":               {body: object{"name": "planted.txt", "size": 7}},
 		"createScheduledMessage":   {body: object{"clientId": uuid.NewString(), "body": "planted", "sendAt": time.Now().Add(time.Hour)}},
 		"updateScheduledMessage":   {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
+		"putDraft":                 {body: object{"text": "planted", "mentions": []object{}, "fileCount": 0}},
+		"putThreadDraft":           {body: object{"text": "planted", "mentions": []object{}, "fileCount": 0}},
 		"putSavedMessage":          {body: object{"remindAt": time.Now().Add(time.Hour)}, header: ifMatch(w.saved.Etag)},
 		"putActivityVisit":         {body: object{"visitedAt": time.Now()}},
 		"putNotificationLevel":     {body: object{"level": "muted"}},
@@ -222,6 +231,9 @@ func (w world) bodies() map[string]struct {
 		"createConversationLink":      {body: object{"title": "Planted", "url": "https://planted.example.com"}},
 		"updateConversationLink":      {body: object{"url": "https://taken.example.com"}, header: ifMatch(w.link.Etag)},
 		"putConversationLinkPosition": {body: object{"position": 0}},
+
+		"createSpaceImport":       {body: object{"name": "planted.zip", "size": 1000}},
+		"putSpaceImportSelection": {body: object{"channels": []object{{"id": "C1", "name": "planted"}}}},
 
 		"createSharedChannel": {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
 	}
@@ -262,6 +274,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{position}", "0",
 		"{key}", "hotkeys-other",
 		"{emojiId}", w.emoji.String(),
+		"{importId}", w.imported.String(),
 		// The world has no connected application: what these tests look at is decided before anybody looks for it.
 		"{connectionId}", uuid.NewString(),
 		"{passkeyId}", uuid.NewString(),
@@ -325,6 +338,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
 			union all select 'scheduled ' || t::text from scheduled_messages t
+			union all select 'draft ' || t::text from drafts t
 			union all select 'saved ' || t::text from saved_messages t
 			union all select 'link preview ' || t::text from link_previews t
 			union all select 'forwarded message ' || t::text from message_forwards t
@@ -361,6 +375,10 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'shared conversation ' || t::text from shared_conversations t
 			union all select 'external member ' || t::text from external_members t
 			union all select 'channel invitation ' || t::text from channel_invitations t
+			union all select 'import ' || t::text from space_imports t
+			union all select 'import channel ' || t::text from import_channels t
+			union all select 'import person ' || t::text from import_people t
+			union all select 'imported member ' || t::text from imported_members t
 			union all select 'message copy ' || t::text from message_copies t
 			union all select 'job ' || kind || ' ' || args::text from river.river_job
 		) rows`).Scan(&sum)

@@ -1,6 +1,7 @@
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ImportedMark } from "@/components/members/imported-mark";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { useLocale, useMessages } from "@/messages";
 import type { MemberRef } from "@/types";
@@ -33,6 +34,7 @@ export function ActivityActors({ members, others }: ActivityActorsProps) {
             <BotBadge kind={member.kind} />
             <GuestMark guest={member.guest} />
             <ExternalMark space={externalSpaceOf(member)} />
+            <ImportedMark kind={member.kind} />
           </>
         )}
       </span>

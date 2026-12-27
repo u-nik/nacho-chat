@@ -21,6 +21,7 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | Owner ernennen und zurückstufen | ja | nein | nein | nein |
 | Festlegen, nach wie vielen Tagen [Nachrichten gelöscht werden](../space/retention.md), im Space oder in einem Channel | ja | nein | nein | nein |
 | Das Audit-Protokoll lesen | ja | nein | nein | nein |
+| [Einen Workspace aus Slack importieren](../space/import.md) | ja | nein | nein | nein |
 | Den Space exportieren | ja | nein | nein | nein |
 | Den Space löschen und wiederherstellen | ja | nein | nein | nein |
 | Einen eigenen [Status](../account/status.md) setzen | ja | ja | ja | ja |
@@ -35,6 +36,7 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | Thema und Beschreibung ändern | ja | ja | in ihren Channels | nein |
 | Umbenennen | ja | ja | selbst angelegte Channels | nein |
 | Privat machen | in ihren Channels | in ihren Channels | selbst angelegte Channels, denen sie angehören | nein |
+| [Nur bestimmte Personen schreiben lassen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) und sie benennen | in ihren Channels | in ihren Channels | selbst angelegte Channels, denen sie angehören | nein |
 | Mitglieder hinzufügen | ja | ja | in ihren Channels | nein |
 | Gäste hinzufügen | ja | ja | nein | nein |
 | Personen entfernen | ja | ja | nein | nein |
@@ -63,6 +65,8 @@ Owner und Admins haben diese Rechte in öffentlichen Channels und in den private
 | Eine Direktnachricht öffnen | mit allen | mit allen | mit allen | mit Personen in ihren Channels |
 | Anrufe starten und ihnen beitreten | ja | ja | ja | ja |
 | Die eingebauten Commands verwenden | ja | ja | ja | ja |
+
+In einem Channel, in dem [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), müssen Mitglieder und Gäste auf seiner Liste stehen, um dort Nachrichten zu schreiben, dorthin weiterzuleiten oder zu planen, einen Anruf oder einen Workflow zu starten, etwas anzuheften oder Links zu ändern. Lesen, reagieren, einem Anruf beitreten und eigene Nachrichten ändern können sie weiterhin, und in Threads antworten, solange der Channel nicht auch das einschränkt.
 
 ## Gruppen, Emoji und Integrationen
 

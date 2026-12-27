@@ -30,5 +30,8 @@ export interface ChannelDraft extends Record<string, unknown> {
   default: boolean;
   main: boolean;
   archived: boolean;
+  // Only certain people may post; with it, `repliesRestricted` says whether only they may reply in threads too.
+  postingRestricted: boolean;
+  repliesRestricted: boolean;
   addExistingMembers: boolean;
 }

@@ -1246,6 +1246,8 @@ test("on a phone, a message is forwarded with a finger: the dialog and the copy 
   await signUpOnPhone(page, newPerson());
   const { space } = await createSpaceOnPhone(page);
   const main = await mainChannel(page, space);
+  // An open page would load its lists again for the new channel, and WebKit reports as errors what goto cuts off.
+  await page.goto("about:blank");
   const secret = await createChannel(page, space, "vertragsverhandlungen", { private: true });
   const long = `Der Entwurf liegt unter https://example.com/${"entwurf-".repeat(12)}1`;
   const [original] = await postMessages(page, secret, [long]);

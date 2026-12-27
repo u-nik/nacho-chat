@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { canPost } from "@/lib/posting";
 import { workflowQueries } from "@/lib/queries/workflows";
 import {
   channelEntry,
@@ -44,6 +45,8 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
   const messages = useMessages();
   const texts = messages.workflows.channelDialog;
   const rights = channelWorkflowRights(space.membership.role, space.settings, conversation);
+  // Where only certain people may post, only they have the composer from which one starts.
+  const posting = canPost(conversation);
   const query = useQuery(workflowQueries.inChannel(space.id, conversation.id));
   // What could be switched on here: the Space's published workflows, for whoever may do it.
   const all = useInfiniteQuery({ ...workflowQueries.list(space.id), enabled: rights.activate, refetchOnMount: true });
@@ -142,7 +145,7 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                   {workflow.trigger.kind === "manual"
                     ? [
                         labelFor(messages.workflows.trigger, "manual"),
-                        workflow.startable ? texts.startable : texts.notStartable,
+                        !workflow.startable ? texts.notStartable : posting ? texts.startable : texts.startableByPosters,
                       ].join(" · ")
                     : (triggerDetail(workflow.trigger, messages.workflows.triggerDetail) ??
                       labelFor(messages.workflows.trigger, workflow.trigger.kind) ??
@@ -199,6 +202,11 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
       {rights.manage && conversation.archivedAt !== null && (
         <p className="text-caption text-muted" data-testid="channel-workflows-archived">
           {texts.archived}
+        </p>
+      )}
+      {rights.manage && conversation.archivedAt === null && !posting && (
+        <p className="text-caption text-muted" data-testid="channel-workflows-no-post">
+          {texts.noPost}
         </p>
       )}
       {rights.activate &&

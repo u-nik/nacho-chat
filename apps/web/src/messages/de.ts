@@ -14,6 +14,7 @@ import type { CommandPause } from "@/lib/custom-commands";
 import type { StatusEnd } from "@/lib/custom-status";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
+import type { ArchiveProblem, ImportNameProblem, LeftOut } from "@/lib/imports";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
@@ -31,11 +32,15 @@ import type {
   Role,
   ScheduledFailure,
   SearchLanguage,
+  SpaceImportFailure,
+  SpaceImportStatus,
   ThemeColors,
   WorkflowTriggerVariableType,
 } from "@/types";
 
 const plural = new Intl.PluralRules("de");
+// Zahlen, die groß werden können, mit Tausenderpunkt.
+const number = new Intl.NumberFormat("de");
 const days = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tage`);
 // Nach „nach“ steht der Dativ.
 const afterDays = (count: number) => (plural.select(count) === "one" ? `${count} Tag` : `${count} Tagen`);
@@ -51,6 +56,9 @@ const chosen = (memberCount: number, groupCount: number) =>
   [memberCount > 0 ? members(memberCount) : null, groupCount > 0 ? groups(groupCount) : null]
     .filter((part) => part !== null)
     .join(" und ");
+// Nachrichten in Mengen, wie ein Import sie bringt.
+const manyMessages = (count: number) =>
+  plural.select(count) === "one" ? `${number.format(count)} Nachricht` : `${number.format(count)} Nachrichten`;
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
@@ -71,6 +79,7 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} E
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
+const drafts = (count: number) => (plural.select(count) === "one" ? `${count} Entwurf` : `${count} Entwürfe`);
 const unreadMentions = (count: number) =>
   plural.select(count) === "one" ? `${count} ungelesene Erwähnung` : `${count} ungelesene Erwähnungen`;
 const dueReminders = (count: number) =>
@@ -118,11 +127,16 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       if (field === "name" || field === "private") {
         return "Das ändern Owner, Admins und wer den Channel angelegt hat.";
       }
+      if (field === "postingRestricted" || field === "repliesRestricted") {
+        return "Das legen Owner, Admins und wer den Channel angelegt hat fest.";
+      }
       return field === "topic" || field === "description"
         ? "Das ändern die Mitglieder des Channels sowie Owner und Admins."
         : "Das legen Owner und Admins fest.";
     case "member":
-      return "Privat macht einen Channel nur, wer ihm angehört. Tritt vorher bei.";
+      return field === "private"
+        ? "Privat macht einen Channel nur, wer ihm angehört. Tritt vorher bei."
+        : "Wer in einem Channel schreiben darf, legt nur fest, wer ihm angehört. Tritt vorher bei.";
     case "archived":
       return "Das geht nicht, solange der Channel archiviert ist.";
     case "private":
@@ -152,9 +166,14 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
       if (field === "main") {
         return "Ein geteilter Channel wird nicht Haupt-Channel. Beende zuerst das Teilen.";
       }
+      if (field === "postingRestricted") {
+        return "In einem geteilten Channel dürfen alle schreiben. Beende zuerst das Teilen.";
+      }
       return field === "default"
         ? "Ein geteilter Channel wird kein Standard-Channel. Beende zuerst das Teilen."
         : "Das geht nicht, solange der Channel geteilt ist.";
+    case "open":
+      return "Das zählt nur, solange nur bestimmte Personen schreiben dürfen.";
   }
 }
 
@@ -432,7 +451,7 @@ export const de = {
       "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
     channel_name_taken: "Einen Channel mit diesem Namen gibt es schon.",
     channel_shared:
-      "Dieser Channel ist mit einem anderen Space geteilt. Solange das gilt, wird er weder archiviert noch Standard- oder Hauptchannel.",
+      "Das verträgt sich nicht mit dem Teilen: Ein mit einem anderen Space geteilter Channel wird weder archiviert noch Standard- oder Haupt-Channel, und in ihm dürfen alle schreiben.",
     group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
     emoji_name_taken: "Ein Emoji mit diesem Namen gibt es in diesem Space schon.",
     command_failed:
@@ -444,6 +463,8 @@ export const de = {
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
+    import_moved_on: "Dieser Import ist inzwischen weiter. Die Seite zeigt, wo er steht.",
+    import_running: "In diesem Space läuft schon ein Import. Erst wenn er zu Ende ist, beginnt ein weiterer.",
     insufficient_scope: "Dem Token fehlt dafür die Berechtigung.",
     integrations_off: "Diese Installation ruft gerade keine Systeme von euch auf.",
     internal: "Auf dem Server ist ein Fehler aufgetreten.",
@@ -468,6 +489,7 @@ export const de = {
     name_required: "Bitte gib zuerst deinen Namen an.",
     not_found: "Das gibt es nicht oder nicht mehr.",
     origin_rejected: "Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte lade die Seite neu.",
+    posting_restricted: "In diesem Channel dürfen nur bestimmte Personen schreiben, und du gehörst nicht dazu.",
     precondition_failed: "Jemand hat das inzwischen geändert. Deine Eingaben sind nicht gespeichert.",
     precondition_required: "Der Stand zum Speichern fehlt. Bitte lade die Seite neu.",
     rate_limited: "Das war zu viel in kurzer Zeit. Bitte warte einen Moment und versuche es dann noch einmal.",
@@ -521,6 +543,7 @@ export const de = {
     auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
     sharedChannels: "Die geteilten Channels eines Space verwalten nur Owner und Admins.",
     emoji: "Gäste verwenden die Emoji eines Space, verwalten sie aber nicht.",
+    imports: "Einen Workspace aus Slack importieren nur Owner.",
   },
   loading: "Wird geladen …",
   discard: {
@@ -719,6 +742,14 @@ export const de = {
       title: "Dieser Channel ist archiviert",
       text: "Er lässt sich weiter lesen, nimmt aber keine Nachrichten mehr an.",
     },
+    posting: {
+      restricted: "In diesem Channel können nur bestimmte Personen schreiben",
+      who: (names: readonly string[], more: boolean) =>
+        `Wer schreiben kann: ${list.format(more ? [...names, "andere"] : names)}.`,
+      reply: "In Threads kannst du antworten.",
+      draft: "Was du geschrieben hast, ist noch da",
+      copyDraft: "Text kopieren",
+    },
     join: {
       title: (name: string) => `Du bist #${name} noch nicht beigetreten`,
       text: "Tritt bei, um den Verlauf zu lesen und mitzuschreiben.",
@@ -817,8 +848,14 @@ export const de = {
       mainHint: "Ihm gehören alle Mitglieder des Space an, und niemand kann ihn verlassen. Hier öffnet der Space.",
       archived: "Archiviert",
       archivedHint: "Der Channel bleibt lesbar, nimmt aber keine Nachrichten mehr an.",
+      posting: "Nur bestimmte Personen dürfen schreiben",
+      postingHint: "Für Ankündigungen: Alle anderen lesen, reagieren und folgen Threads.",
+      replies: "Alle dürfen in Threads antworten",
+      repliesHint: "Sonst antworten dort nur, die auch schreiben dürfen.",
       lock: channelLock,
       saved: "Channel gespeichert",
+      postingNotSaved:
+        "Wer schreiben darf, wurde nicht gespeichert: Der Server wird gerade aktualisiert. Bitte versuche es gleich noch einmal.",
       confirmMain: {
         title: (name: string) => `#${name} zum Haupt-Channel machen?`,
         text: "Alle Mitglieder des Space werden hinzugefügt, und niemand kann den Channel mehr verlassen. Der bisherige Haupt-Channel bleibt ein Standard-Channel.",
@@ -828,6 +865,22 @@ export const de = {
         title: (name: string) => `#${name} privat machen?`,
         text: "Nur die jetzigen Mitglieder sehen den Channel dann noch; neue kommen nur dazu, wenn jemand sie hinzufügt. Das lässt sich nicht zurücknehmen.",
         confirm: "Privat machen",
+      },
+    },
+    posters: {
+      title: "Wer schreiben darf",
+      text: "Owner und Admins, die dem Channel angehören, dürfen es immer, dazu alle, die hier benannt sind. Das gilt sofort und bleibt gespeichert, solange alle schreiben dürfen.",
+      textReadOnly: "Owner und Admins, die dem Channel angehören, und wen sie benannt haben.",
+      add: "Personen hinzufügen",
+      remove: (name: string) => `${name} von denen entfernen, die schreiben dürfen`,
+      removeFailed: "Der Name wurde nicht entfernt",
+      adding: {
+        title: "Wer darf noch schreiben?",
+        none: "Dem Channel gehört sonst niemand an.",
+        already: "Darf schon schreiben.",
+        submit: (count: number) => (count === 0 ? "Hinzufügen" : `${members(count)} hinzufügen`),
+        submitting: "Wird hinzugefügt …",
+        failed: "Nicht alle wurden hinzugefügt",
       },
     },
     members: {
@@ -1456,6 +1509,60 @@ export const de = {
     unpinFailed: "Die Nachricht ist weiter angeheftet",
     limit: (max: number) => `Eine Konversation hat höchstens ${max} angeheftete Nachrichten. Löse zuerst eine davon.`,
   },
+  drafts: {
+    title: "Entwürfe und Geplantes",
+    description: "Was du in diesem Space angefangen hast, und deine Nachrichten, die später rausgehen.",
+    tabs: "Was noch nicht gesendet ist",
+    tab: "Entwürfe",
+    count: (draftCount: number, scheduled: string | null) =>
+      [draftCount > 0 ? drafts(draftCount) : null, scheduled].filter(Boolean).join(", "),
+    empty: {
+      title: "Keine Entwürfe",
+      text: "Was du anfängst und nicht sendest, wartet hier, auf allen deinen Geräten.",
+    },
+    waiting: "Entwurf",
+    reply: "In einem Thread",
+    unknownConversation: "Eine Konversation, die du nicht mehr siehst",
+    archived: "Der Channel ist archiviert. Du kannst den Text kopieren oder den Entwurf löschen.",
+    restricted:
+      "In diesem Channel können nur bestimmte Personen schreiben. Du kannst den Text kopieren oder den Entwurf löschen.",
+    onlyHere: "Nur auf diesem Gerät",
+    full: (max: number) =>
+      `Du hast ${max} Entwürfe in diesem Space, mehr werden nicht gespeichert. Weitere bleiben auf diesem Gerät, bis du welche sendest oder löschst.`,
+    filesElsewhere: (count: number) => `${files(count)} auf einem anderen Gerät`,
+    open: "Weiterschreiben",
+    copy: "Text kopieren",
+    delete: "Löschen",
+    confirmDelete: {
+      title: "Entwurf löschen?",
+      text: "Der Text ist dann auf allen deinen Geräten weg. Das lässt sich nicht rückgängig machen.",
+      textWithFiles: (count: number) =>
+        plural.select(count) === "one"
+          ? "Der Text ist dann auf allen deinen Geräten weg, und die Datei, die hier angehängt ist, auch. Das lässt sich nicht rückgängig machen."
+          : `Der Text ist dann auf allen deinen Geräten weg, und die ${count} Dateien, die hier angehängt sind, auch. Das lässt sich nicht rückgängig machen.`,
+      confirm: "Löschen",
+    },
+    signOut: {
+      title: "Abmelden, bevor deine Entwürfe gespeichert sind?",
+      // Texts that only this device has, and drafts that were deleted only here.
+      text: (texts: number, deletions: number) =>
+        [
+          texts === 0
+            ? null
+            : plural.select(texts) === "one"
+              ? `${texts} Entwurf ist nur auf diesem Gerät und ließ sich nicht speichern. Mit dem Abmelden wird er gelöscht.`
+              : `${texts} Entwürfe sind nur auf diesem Gerät und ließen sich nicht speichern. Mit dem Abmelden werden sie gelöscht.`,
+          deletions === 0
+            ? null
+            : plural.select(deletions) === "one"
+              ? `Du hast hier ${deletions} Entwurf gelöscht, und das ließ sich nicht speichern. Nach der nächsten Anmeldung kann er wieder da sein.`
+              : `Du hast hier ${deletions} Entwürfe gelöscht, und das ließ sich nicht speichern. Nach der nächsten Anmeldung können sie wieder da sein.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      confirm: "Abmelden",
+    },
+  },
   // The links below a conversation's header (specification 3.33).
   conversationLinks: {
     label: "Links",
@@ -1572,7 +1679,6 @@ export const de = {
   },
   scheduled: {
     title: "Geplant",
-    description: "Deine Nachrichten in diesem Space, die später rausgehen; die nächste steht oben.",
     count: (total: number, failed: number) =>
       failed > 0 ? `${scheduledMessages(total)}, davon ${failed} nicht gesendet` : scheduledMessages(total),
     empty: {
@@ -1591,6 +1697,7 @@ export const de = {
       not_member: "Du warst in diesem Space nicht mehr aktiv.",
       no_access: "Du gehörtest der Konversation nicht mehr an.",
       archived: "Der Channel wurde archiviert.",
+      posting_restricted: "Im Channel durften nur noch bestimmte Personen schreiben, und du warst nicht dabei.",
       mention_not_allowed: "Du durftest @channel und @here dort nicht mehr verwenden.",
       thread_gone: "Die Nachricht, auf die du antwortest, wurde gelöscht.",
       invalid:
@@ -1963,6 +2070,8 @@ export const de = {
       of: (space: string) => `Mitglied des Space ${space}`,
       unnamed: "Anderer Space",
     },
+    // An einer Person aus einem importierten Workspace, die kein Mitglied des Space ist.
+    imported: "Importiert",
     deletedAccount: "Gelöschter Nutzer",
     status: {
       active: "Aktiv",
@@ -2404,6 +2513,11 @@ export const de = {
       text: "Wer Mitglieder, Rollen, Einladungen, Channels und Einstellungen geändert hat und wann. Das Protokoll zu lesen, steht nicht darin.",
       open: "Audit-Protokoll öffnen",
     },
+    import: {
+      title: "Import aus Slack",
+      text: "Holt den Verlauf der öffentlichen Channels eines Workspace aus Slack in diesen Space, mit Personen, Zeiten und Threads. Danach findet ihn die Suche.",
+      open: "Import öffnen",
+    },
     export: {
       title: "Export",
       text: "Eine JSON-Datei mit Einstellungen, Mitgliedern und Audit-Protokoll, mit den öffentlichen Channels und den Konversationen, denen du angehörst, samt Nachrichten. Dateien stehen darin als Verweise. Jeder Export steht im Audit-Protokoll.",
@@ -2455,6 +2569,7 @@ export const de = {
         workflows: "Workflows",
         emoji: "Emoji",
         applications: "Verbundene Anwendungen",
+        imports: "Importe",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -2467,6 +2582,7 @@ export const de = {
         workflows: "Alles zu Workflows",
         emoji: "Alles zu Emoji",
         applications: "Alles zu verbundenen Anwendungen",
+        imports: "Alles zu Importen",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -2490,6 +2606,8 @@ export const de = {
         "channel.deleted": "Channel gelöscht",
         "channel.member_added": "Zu einem Channel hinzugefügt",
         "channel.member_removed": "Aus einem Channel entfernt",
+        "channel.poster_added": "Zu denen hinzugefügt, die schreiben dürfen",
+        "channel.poster_removed": "Von denen entfernt, die schreiben dürfen",
         "channel.share_invited": "Space in einen Channel eingeladen",
         "channel.share_revoked": "Einladung in einen Channel zurückgezogen",
         "channel.shared": "Channel mit einem Space geteilt",
@@ -2527,6 +2645,10 @@ export const de = {
         "emoji.removed": "Emoji entfernt",
         "connection.created": "Anwendung verbunden",
         "connection.ended": "Verbindung einer Anwendung beendet",
+        "import.started": "Import begonnen",
+        "import.finished": "Import beendet",
+        "import.cancelled": "Import abgebrochen",
+        "import.failed": "Import fehlgeschlagen",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -2576,6 +2698,8 @@ export const de = {
       description: "Beschreibung",
       private: "Sichtbarkeit",
       archived: "Archivierung",
+      postingRestricted: "wer schreiben darf",
+      repliesRestricted: "wer in Threads antworten darf",
       default: "Standard-Channel",
       main: "Haupt-Channel",
       usageHint: "Argumente",
@@ -2656,6 +2780,10 @@ export const de = {
           ? `${actor} hat ${members(count)} des Space zu ${target} hinzugefügt`
           : `${actor} hat ${member} zu ${target} hinzugefügt`,
       "channel.member_removed": ({ actor, target, member }) => `${actor} hat ${member} aus ${target} entfernt`,
+      "channel.poster_added": ({ actor, target, member }) =>
+        `${actor} hat ${member} zu denen hinzugefügt, die in ${target} schreiben dürfen`,
+      "channel.poster_removed": ({ actor, target, member }) =>
+        `${actor} hat ${member} von denen entfernt, die in ${target} schreiben dürfen`,
       "channel.share_invited": ({ actor, target }) => `${actor} hat einen anderen Space in ${target} eingeladen`,
       "channel.share_revoked": ({ actor, target }) =>
         `${actor} hat die Einladung eines anderen Space in ${target} zurückgezogen`,
@@ -2753,6 +2881,15 @@ export const de = {
         const why = connectionEnd(reason);
         return why === null ? ended : `${ended}: ${why}`;
       },
+      "import.started": ({ actor, channels: count }) =>
+        `${actor} hat den Import von ${channels(count)} aus Slack begonnen`,
+      "import.finished": ({ channels: count, messages, keptForever }) =>
+        `Der Import aus Slack ist fertig: ${channels(count)} mit ${manyMessages(messages)}${keptForever ? ", unbegrenzt aufbewahrt, bis ein Owner eine andere Frist setzt" : ""}`,
+      "import.cancelled": ({ actor }) => `${actor} hat den Import aus Slack abgebrochen`,
+      "import.failed": ({ reason }): string =>
+        reason === "expired"
+          ? "Der Import aus Slack ist fehlgeschlagen: Er war nicht rechtzeitig fertig"
+          : "Der Import aus Slack ist fehlgeschlagen",
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
@@ -3093,6 +3230,7 @@ export const de = {
     create: "Webhook anlegen",
     archived: "Dieser Channel ist archiviert: Er nimmt keine neuen Webhooks an, und seine Webhooks schreiben nichts.",
     noCreate: "Einen Webhook legt hier an, wer andere zu diesem Channel hinzufügen darf.",
+    noPost: "Nur wer in diesem Channel schreiben darf, legt hier Webhooks an oder gibt einem eine neue Adresse.",
     createdBy: (name: string, date: string) => `Angelegt von ${name} am ${date}`,
     reissued: (date: string) => `Adresse ersetzt am ${date}`,
     revokedOn: (date: string) => `Widerrufen am ${date}`,
@@ -3915,6 +4053,8 @@ export const de = {
       notEditable:
         "Er lässt sich hier nicht bearbeiten, weil diese Version nicht alles kennt, was er enthält. Wurde der Server gerade aktualisiert, lade die Seite neu.",
       publishInvalid: "Nicht veröffentlicht: Vervollständige, was unten markiert ist.",
+      postingRestricted:
+        "Dieser Workflow schreibt in einen Channel, in dem nur bestimmte Personen schreiben dürfen, und du gehörst nicht dazu.",
       publishFailed: "Nicht veröffentlicht",
       unpublishFailed: "Der Workflow wurde nicht zum Entwurf gemacht",
       remove: {
@@ -4057,6 +4197,7 @@ export const de = {
         bot_gone: "Der Bot des Workflows war kein Mitglied des Space mehr.",
         no_access: "Der Bot gehörte der Unterhaltung nicht an, oder es gab sie nicht mehr.",
         archived: "Der Channel war archiviert.",
+        posting_restricted: "Im Channel dürfen nur bestimmte Personen schreiben, und der Bot ist dort nicht benannt.",
         mention_not_allowed: "Der Text spricht alle oder eine große Gruppe an, und das darf der Workflow nicht.",
         recipient_gone:
           "Das Mitglied, für das die Direktnachricht war oder das hinzugefügt werden sollte, war nicht mehr aktiv.",
@@ -4093,6 +4234,7 @@ export const de = {
       list: "Workflows dieses Channels",
       empty: "In diesem Channel ist kein Workflow eingeschaltet.",
       startable: "Startet am Eingabefeld",
+      startableByPosters: "Starten am Eingabefeld alle, die hier schreiben dürfen",
       notStartable: "Lässt sich gerade nicht starten",
       calls: (hosts: readonly string[]) => `Sendet Daten an ${list.format(hosts)}`,
       messageText: "Sendet dabei den Text von Nachrichten",
@@ -4105,6 +4247,7 @@ export const de = {
       activate: "Einschalten",
       noneLeft: "Jeder veröffentlichte Workflow dieses Space ist hier schon eingeschaltet.",
       archived: "Dieser Channel ist archiviert: Er nimmt keinen neuen Workflow auf.",
+      noPost: "Nur wer in diesem Channel schreiben darf, schaltet hier Workflows ein.",
     },
     start: {
       label: "Workflow starten",
@@ -4159,6 +4302,191 @@ export const de = {
       validUntil: (date: string) => `Gültig bis ${date}`,
       revoke: "Zurückziehen",
     },
+  },
+  imports: {
+    title: "Import aus Slack",
+    description: "Den Verlauf eurer öffentlichen Channels aus Slack in diesen Space holen.",
+    start: {
+      title: "Import beginnen",
+      text: "Nacho liest den Export, den Slack selbst erstellt; eine Verbindung zu Slack gibt es nicht. Bevor etwas in diesem Space entsteht, siehst du, was im Export steht, und wählst aus.",
+      steps: "So kommst du an den Export",
+      slack:
+        "Klicke in Slack in der Seitenleiste auf „Administrator:in“, dann auf „Workspace-Einstellungen“, „Sicherheit“ und „Daten importieren und exportieren“. Das kann nur, wer den Workspace verwaltet.",
+      range:
+        "Wähle auf dem Tab „Export“ den Datumsbereich und klicke auf „Export starten“. Slack schreibt dir eine E-Mail, sobald der Export fertig ist.",
+      download:
+        "Lade die ZIP-Datei über den Link in dieser E-Mail herunter und wähle sie hier aus, so wie sie ist: Du musst sie nicht entpacken.",
+      scope:
+        "Importiert werden öffentliche Channels mit Nachrichten, Threads, Reaktionen und angehefteten Nachrichten. Private Channels und Direktnachrichten bleiben in Slack, und von Dateien bleibt nur der Name. Niemand wird benachrichtigt.",
+      file: "Export",
+      choose: "ZIP-Datei auswählen",
+      hint: (size: string, perDay: number, keptDays: number) =>
+        `Höchstens ${size}. Nacho löscht die Datei, sobald der Import zu Ende ist, spätestens nach ${afterDays(keptDays)}. Ein Space beginnt höchstens ${perDay} Importe am Tag.`,
+      problem: (problem: ArchiveProblem, size: string) =>
+        ({
+          not_zip: "Das ist keine ZIP-Datei.",
+          empty: "Diese Datei ist leer.",
+          too_large: `Diese Datei ist größer als ${size}.`,
+        })[problem],
+    },
+    upload: {
+      title: "Der Export wird hochgeladen",
+      text: "Lass diesen Tab offen, bis die Datei angekommen ist. Du kannst inzwischen woanders in Nacho weitermachen.",
+      progress: (percent: number) => `${percent} % hochgeladen`,
+      confirming: "Die Datei ist angekommen und wird übergeben …",
+      failed: (reason: string) => `Der Upload ist abgebrochen: ${reason}`,
+      retry: "Noch einmal hochladen",
+      elsewhere: {
+        title: "Dieser Import wartet auf seine Datei",
+        text: (name: string) =>
+          `${name} hat ihn begonnen. Die Datei wird in einem anderen Tab hochgeladen, oder der Upload ist abgebrochen. Brich den Import dann ab und beginne neu.`,
+      },
+    },
+    working: {
+      checking: {
+        title: "Nacho sieht sich den Export an",
+        text: "In diesem Space ändert sich dabei nichts. Du kannst die Seite verlassen; danach wählst du hier die Channels aus.",
+      },
+      importing: {
+        title: "Der Import läuft",
+        text: "Die Channels erscheinen zusammen, sobald alle fertig sind; bis dahin sieht sie niemand. Du kannst die Seite verlassen und bekommst eine E-Mail, wenn der Import zu Ende ist.",
+      },
+      cancelling: {
+        title: "Der Import wird zurückgenommen",
+        text: "Nacho entfernt, was schon geschrieben war. Danach ist der Space wie zuvor.",
+      },
+      progress: (percent: number) => `${percent} %`,
+    },
+    preview: {
+      title: "Das steht im Export",
+      text: "Noch ist nichts importiert. Wähle die Channels aus und ändere Namen, wenn du möchtest.",
+      kept: {
+        title: "Importierte Channels behalten ihre Nachrichten",
+        text: "Dieser Space hat eine Frist, nach der er Nachrichten in Channels löscht. Für die Channels, die du importierst, gilt sie nicht: Jeder bewahrt seine Nachrichten unbegrenzt auf, bis ein Owner in den Einstellungen des Channels unter „Aufbewahrung“ eine andere Frist setzt.",
+      },
+      channels: {
+        title: "Channels",
+        text: "Jeder ausgewählte Channel entsteht neu und öffentlich, zuerst nur mit dir als Mitglied. Gibt es seinen Namen hier schon, bekommt er die Endung „-slack“.",
+        filter: "Channels filtern",
+        all: "Alle auswählen",
+        none: "Keinen auswählen",
+        chosen: (count: number, total: number) => `${number.format(count)} von ${number.format(total)} ausgewählt`,
+        choose: (name: string) => `#${name} importieren`,
+        name: (name: string) => `Name von #${name} in diesem Space`,
+        messages: manyMessages,
+        empty: "ohne Nachrichten",
+        archived: "archiviert",
+        noMatch: "Kein Channel passt zum Filter.",
+        problems: (count: number) =>
+          plural.select(count) === "one"
+            ? `Der Name von ${count} Channel geht so nicht.`
+            : `Die Namen von ${count} Channels gehen so nicht.`,
+        showAll: "Alle Channels zeigen",
+        problem: {
+          required: "Bitte gib einen Namen an.",
+          too_long: "Dieser Name ist zu lang.",
+          invalid: "Erlaubt sind Kleinbuchstaben, Ziffern und Bindestriche.",
+          taken: "Einen Channel mit diesem Namen gibt es schon.",
+        } satisfies Record<ImportNameProblem, string>,
+      },
+      people: {
+        title: "Personen",
+        text: "Wer die Adresse eines aktiven Mitglieds hat, ist dieses Mitglied. Alle anderen stehen mit ihrem Namen und dem Zusatz „Importiert“ an ihren Nachrichten, ohne Konto und ohne Rechte. Tritt später jemand mit dieser bestätigten Adresse bei, gehören die Nachrichten dieser Person.",
+        messages: manyMessages,
+        noEmail: "ohne Adresse",
+        bot: "Bot oder App",
+        is: (name: string) => `ist ${name}`,
+        empty: "Im Export hat niemand etwas geschrieben.",
+      },
+      start: (count: number) =>
+        plural.select(count) === "one"
+          ? `${number.format(count)} Channel importieren`
+          : `${number.format(count)} Channels importieren`,
+      starting: "Der Import beginnt …",
+      none: "Wähle mindestens einen Channel aus.",
+      tooMany: (max: number) => `Ein Space hat höchstens ${number.format(max)} Channels. Wähle weniger aus.`,
+      limitReached: (max: number) =>
+        `So viele Channels passen nicht mehr in diesen Space: Er hat höchstens ${number.format(max)}. Wähle weniger aus.`,
+      leave: {
+        title: "Seite verlassen?",
+        text: "Deine Auswahl geht dabei verloren. Der Import wartet hier auf dich.",
+        confirm: "Verlassen",
+        cancel: "Bleiben",
+      },
+    },
+    contents: {
+      channels: "Channels",
+      messages: "Nachrichten",
+      members: "Mitglieder",
+      standIns: "Importierte Personen",
+      leftOut: "Was nicht mitkommt",
+      kinds: {
+        files: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} Datei; ihre Nachricht nennt sie mit Name und Größe`
+            : `${number.format(count)} Dateien; ihre Nachrichten nennen sie mit Name und Größe`,
+        workspaceEmoji: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} Reaktion mit einem eigenen Emoji des Workspace`
+            : `${number.format(count)} Reaktionen mit eigenen Emoji des Workspace`,
+        privateConversations: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} privater Channel oder Direktnachricht`
+            : `${number.format(count)} private Channels und Direktnachrichten`,
+        leftOut: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} Meldung von Slack selbst, etwa über einen Beitritt`
+            : `${number.format(count)} Meldungen von Slack selbst, etwa über Beitritte`,
+        unreadable: (count: number) =>
+          plural.select(count) === "one"
+            ? `${number.format(count)} Eintrag, den Nacho nicht lesen konnte`
+            : `${number.format(count)} Einträge, die Nacho nicht lesen konnte`,
+      } satisfies Record<LeftOut, (count: number) => string>,
+    },
+    cancel: {
+      button: "Import abbrechen",
+      failed: "Der Import wurde nicht abgebrochen",
+      confirm: "Import abbrechen",
+      keep: "Weiter importieren",
+      title: "Import abbrechen?",
+      waiting: "Die hochgeladene Datei wird gelöscht. In diesem Space hat sich noch nichts geändert.",
+      importing: "Alles, was schon geschrieben ist, wird wieder entfernt, und die hochgeladene Datei wird gelöscht.",
+    },
+    report: {
+      title: "Letzter Import",
+      done: "Der Import ist fertig",
+      doneText: (date: string) =>
+        `Beendet am ${date}. Die Channels sind öffentlich: Wer mitlesen und darin suchen möchte, tritt ihnen bei.`,
+      cancelled: "Der Import wurde abgebrochen",
+      cancelledText: (date: string) => `Abgebrochen am ${date}. In diesem Space ist nichts davon geblieben.`,
+      failed: "Der Import ist fehlgeschlagen",
+      failure: {
+        no_export: "Diese Datei ist kein Export eines Workspace aus Slack.",
+        too_large: "In dieser Datei steckt mehr, als Nacho liest.",
+        infected: "In dieser Datei steckt bekannte Schadsoftware.",
+        expired: "Der Import war nicht rechtzeitig fertig, und die Datei ist gelöscht.",
+        error: "Der Server konnte den Import nicht zu Ende bringen.",
+      } satisfies Record<SpaceImportFailure, string>,
+      nothingLeft: "In diesem Space ist nichts davon geblieben. Du kannst neu beginnen.",
+      channels: "Importierte Channels",
+    },
+    history: {
+      title: "Frühere Importe",
+      startedBy: (name: string, date: string) => `Begonnen von ${name} am ${date}`,
+      summary: (channelCount: number, messageCount: number) =>
+        `${channels(channelCount)}, ${manyMessages(messageCount)}`,
+      status: {
+        uploading: "Wartet auf die Datei",
+        checking: "Wird gelesen",
+        ready: "Wartet auf die Auswahl",
+        importing: "Läuft",
+        cancelling: "Wird zurückgenommen",
+        done: "Fertig",
+        cancelled: "Abgebrochen",
+        failed: "Fehlgeschlagen",
+      } satisfies Record<SpaceImportStatus, string>,
+    },
+    showMore: "Mehr zeigen",
   },
   channelInvitation: {
     title: (space: string) => `${space} teilt einen Channel`,

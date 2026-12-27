@@ -4,14 +4,12 @@ import { LIMITS } from "../../src/constants/limits.ts";
 import {
   allReady,
   attachmentPlace,
-  conversationsWithAttachments,
   outgoingAttachments,
   placesWithBlocked,
   placesWithout,
   readyFiles,
   sortOffer,
   started,
-  takesAttachments,
   withFailure,
   withFileId,
   withoutAttachment,
@@ -23,8 +21,18 @@ import {
 const file = (name, size = 10) => ({ name, size });
 
 test("the composer of a thread keeps its files separate from that of the conversation", () => {
-  assert.deepEqual(attachmentPlace("s1", "c1", null), { key: "c1", spaceId: "s1", conversationId: "c1" });
-  assert.deepEqual(attachmentPlace("s1", "c1", "m1"), { key: "c1:m1", spaceId: "s1", conversationId: "c1" });
+  assert.deepEqual(attachmentPlace("s1", "c1", null), {
+    key: "c1",
+    spaceId: "s1",
+    conversationId: "c1",
+    inThread: false,
+  });
+  assert.deepEqual(attachmentPlace("s1", "c1", "m1"), {
+    key: "c1:m1",
+    spaceId: "s1",
+    conversationId: "c1",
+    inThread: true,
+  });
 });
 
 const placed = (spaceId, conversationId, threadRootId, names) => {
@@ -32,42 +40,20 @@ const placed = (spaceId, conversationId, threadRootId, names) => {
   return [place.key, { ...place, items: names.map((name, index) => started(`${place.key}-${index}`, file(name))) }];
 };
 
-test("every conversation with files counts once, even if they belong to its threads", () => {
-  const places = Object.fromEntries([
-    placed("s1", "c1", null, ["a.txt"]),
-    placed("s1", "c1", "m1", ["b.txt"]),
-    placed("s2", "c2", "m2", ["c.txt"]),
-  ]);
-  assert.deepEqual(conversationsWithAttachments(places), [
-    { spaceId: "s1", conversationId: "c1" },
-    { spaceId: "s2", conversationId: "c2" },
-  ]);
-  assert.deepEqual(conversationsWithAttachments({}), []);
-});
-
-test("with a conversation, the files on it and on its threads are dropped, the others stay", () => {
+test("with a composer, the files on it are dropped, the others stay, also those in the same conversation", () => {
   const places = Object.fromEntries([
     placed("s1", "c1", null, ["a.txt", "b.txt"]),
     placed("s1", "c1", "m1", ["c.txt"]),
     placed("s1", "c2", null, ["d.txt"]),
   ]);
-  const { places: kept, dropped } = placesWithout(places, "c1");
-  assert.deepEqual(Object.keys(kept), ["c2"]);
+  const { places: kept, dropped } = placesWithout(places, new Set(["c1"]));
+  assert.deepEqual(Object.keys(kept), ["c1:m1", "c2"]);
   assert.deepEqual(
     dropped.map((entry) => entry.name),
-    ["a.txt", "b.txt", "c.txt"],
+    ["a.txt", "b.txt"],
   );
-  assert.deepEqual(placesWithout(places, "c9"), { places, dropped: [] });
-});
-
-test("only a conversation the person belongs to and that is not archived has a composer", () => {
-  const membership = { lastReadSeq: 0 };
-  assert.equal(takesAttachments({ membership, archivedAt: null }), true);
-  assert.equal(takesAttachments({ membership, archivedAt: "2026-12-01T10:00:00Z" }), false);
-  // A public channel the person is only viewing.
-  assert.equal(takesAttachments({ membership: null, archivedAt: null }), false);
-  // No longer in the own list: deleted, left or removed.
-  assert.equal(takesAttachments(undefined), false);
+  assert.deepEqual(Object.keys(placesWithout(places, new Set(["c1", "c1:m1"])).places), ["c2"]);
+  assert.deepEqual(placesWithout(places, new Set(["c9"])), { places, dropped: [] });
 });
 
 test("accepted is what the server would accept: nothing empty, nothing too large", () => {

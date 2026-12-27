@@ -780,6 +780,29 @@ func (s *Service) InvitationIcon(ctx context.Context, actor Actor, token string)
 	return picture, err
 }
 
+// convertImported makes the stand-in an import made for the address of an account its membership, and reports whether
+// there is one. An account has confirmed its address, so nobody becomes somebody else. Whom the stand-in stood for is
+// known no more afterwards. The caller holds the lock of the space.
+func convertImported(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, account dbgen.LockAccountRow, role authz.Role, guestUntil *time.Time) (uuid.UUID, bool, error) {
+	memberID, err := queries.GetImportedMemberByEmail(ctx, dbgen.GetImportedMemberByEmailParams{SpaceID: spaceID, Email: account.Email})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("look for stand-in of import: %w", err)
+	}
+	converted, err := queries.ConvertImportedMember(ctx, dbgen.ConvertImportedMemberParams{
+		SpaceID: spaceID, ID: memberID, AccountID: &account.ID, Role: string(role), GuestUntil: guestUntil,
+	})
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("turn stand-in of import into membership: %w", err)
+	}
+	if err := queries.DeleteImportedMember(ctx, dbgen.DeleteImportedMemberParams{SpaceID: spaceID, MemberID: memberID}); err != nil {
+		return uuid.Nil, false, fmt.Errorf("forget whom a stand-in stood for: %w", err)
+	}
+	return memberID, converted > 0, nil
+}
+
 // join makes the account a member of the space an invitation leads to. The transaction belongs to the
 // account, holds the lock on it and has entered the space. It reports whether a membership began; somebody
 // who is a member already gets the one they have, and the invitation stays unused.
@@ -892,13 +915,29 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		if err != nil {
 			return none, false, fmt.Errorf("restore membership: %w", err)
 		}
+		if err := queries.ForgetImportedAddress(ctx, dbgen.ForgetImportedAddressParams{SpaceID: spaceID, AccountID: account.ID}); err != nil {
+			return none, false, fmt.Errorf("forget whom a stand-in stood for: %w", err)
+		}
 		for _, standIn := range standIns {
 			if err := s.channels.StandInReturned(ctx, change, standIn, membership.ID); err != nil {
 				return none, false, err
 			}
 		}
 	} else {
-		if len(standIns) > 0 {
+		// Whoever wrote in an imported workspace under this address finds their messages here: their stand-in becomes
+		// their membership (docs/specification.md 3.34). Any other makes way for it.
+		imported, found, err := convertImported(ctx, queries, spaceID, account, viewer.Role, guestUntil)
+		if err != nil {
+			return none, false, err
+		}
+		if found {
+			viewer.ID = imported
+			for _, standIn := range standIns {
+				if err := s.channels.StandInReturned(ctx, change, standIn, viewer.ID); err != nil {
+					return none, false, err
+				}
+			}
+		} else if len(standIns) > 0 {
 			// The oldest stand-in becomes the membership: what they wrote here keeps its author. Any other makes way for it.
 			viewer.ID = standIns[0].MemberID
 			err = queries.ConvertStandIn(ctx, dbgen.ConvertStandInParams{

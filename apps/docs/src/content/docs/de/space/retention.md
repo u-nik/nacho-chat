@@ -36,6 +36,7 @@ Es zählt, wann eine Nachricht gesendet wurde, nicht, wann sie bearbeitet wurde.
 - Hat jemand die Nachricht [weitergeleitet](../messages/forward.md), bleibt der eigene Kommentar, und statt der Nachricht steht dort **Das Original wurde gelöscht**.
 - Auch der Eintrag eines [Anrufs](../messages/calls.md) geht nach seiner Zeit.
 - Eine [geplante Nachricht](../messages/schedule.md) zählt von dem Moment an, in dem sie gesendet wird.
+- Ein [Entwurf](../messages/write.md#entwürfe) ist noch keine Nachricht und bleibt. Nur der Entwurf einer Antwort geht, zusammen mit der ersten Nachricht seines Threads.
 
 Channels, ihre Mitglieder und das [Audit-Protokoll](./audit-log.md) bleiben. Archivierte Channels sind nicht ausgenommen: Ihre Nachrichten gehen nach derselben Zeit.
 
@@ -46,6 +47,8 @@ Ein Channel kann seine Nachrichten kürzer oder länger aufbewahren als der Spac
 1. Öffne das Menü des Channels, wähle **Einstellungen** und geh zu **Aufbewahrung**.
 2. Wähle eine Frist unter **Nachrichten in diesem Channel**, oder „Wie der Space“, um die Ausnahme aufzuheben.
 3. Wähle **Frist setzen**. Die sieben Tage gelten auch hier.
+
+Channels aus einem [Import](./import.md) in einen Space mit Frist bewahren ihre Nachrichten zunächst unbegrenzt auf, weil diese oft Jahre alt sind. Sollen sie wie alle anderen gelöscht werden, wähle in jedem dieser Channels „Wie der Space“.
 
 Private Channels, denen du nicht angehörst, stehen in den Einstellungen des Space unter den Fristen, im Abschnitt **Private Channels, zu denen du nicht gehörst**. Du siehst dort ihren Namen und ihre Frist und kannst sie mit **Ändern …** ändern, siehst aber nichts von dem, was in ihnen steht.
 

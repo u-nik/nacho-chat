@@ -4,6 +4,7 @@ import { api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
 import { expectedLinks, type LinkChange } from "@/lib/conversation-links";
+import { hasComposer } from "@/lib/posting";
 import { reportMutationError } from "@/lib/queries/client";
 import { conversationLinkKeys, conversationLinkQueries } from "@/lib/queries/conversation-links";
 import { useMessages } from "@/messages";
@@ -19,7 +20,7 @@ export interface ConversationLinks {
   // Loading failed, other than at an older server.
   failed: boolean;
   retry: () => void;
-  // Whether the person may change them: whoever may write in the conversation, not in an archived channel.
+  // Whether the person may change them: whoever may post in the conversation, not in an archived channel.
   writable: boolean;
   // Whether there is no room for another one.
   full: boolean;
@@ -34,7 +35,7 @@ export function useConversationLinks(space: Space, conversation: Conversation): 
     links,
     failed: member && list.isError && list.data === undefined,
     retry: () => void list.refetch(),
-    writable: member && conversation.archivedAt === null && list.data != null,
+    writable: hasComposer(conversation, false) && list.data != null,
     full: links.length >= LIMITS.linksPerConversation,
   };
 }

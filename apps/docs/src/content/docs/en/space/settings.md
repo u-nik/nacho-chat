@@ -59,6 +59,7 @@ The section is missing if the installation has switched off connected applicatio
 
 - **Retention**: [after how many days messages are deleted](./retention.md).
 - **Audit log**: [who changed what](./audit-log.md).
+- **Import from Slack**: [bring in the channels of a workspace](./import.md).
 - **Export**: [download the space](./export-and-deletion.md#export-a-space).
 - **Danger zone**: [delete the space](./export-and-deletion.md#delete-a-space).
 

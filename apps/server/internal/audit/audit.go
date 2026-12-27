@@ -42,6 +42,10 @@ const (
 	// leaves no entry.
 	ChannelMemberAdded   = "channel.member_added"
 	ChannelMemberRemoved = "channel.member_removed"
+	// A member was named among those who may post in a channel while only certain people may, or the name was taken
+	// back (docs/specification.md 3.5). A name that goes because the member leaves has no entry of its own.
+	ChannelPosterAdded   = "channel.poster_added"
+	ChannelPosterRemoved = "channel.poster_removed"
 	// User groups: created, changed (data names the fields), deleted, and a member added or taken out by
 	// somebody. Leaving the space leaves its groups without an entry of their own: member.left says it.
 	GroupCreated       = "group.created"
@@ -112,6 +116,13 @@ const (
 	// the entry of an end (nacho_end_connections), in the statement that ends the connection. No entry holds a token.
 	ConnectionCreated = "connection.created"
 	ConnectionEnded   = "connection.ended"
+	// The import of a Slack workspace (docs/specification.md 3.34): its channels were chosen, all of them are there, or
+	// what was written of them is gone again, because an owner cancelled it or the system could not go on. The target is
+	// the space; data names the import by its ID and holds numbers, never a name out of the workspace.
+	ImportStarted   = "import.started"
+	ImportFinished  = "import.finished"
+	ImportCancelled = "import.cancelled"
+	ImportFailed    = "import.failed"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -121,6 +132,7 @@ var Actions = []string{
 	MemberJoined, MemberRoleChanged, MemberDeactivated, MemberReactivated, MemberRemoved, MemberLeft,
 	InvitationCreated, InvitationRenewed, InvitationRevoked,
 	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
+	ChannelPosterAdded, ChannelPosterRemoved,
 	ChannelRetentionChanged,
 	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
 	MessageDeleted, MessageFileRemoved,
@@ -134,6 +146,7 @@ var Actions = []string{
 	ChannelShareInvited, ChannelShareRevoked, ChannelShared, ChannelUnshared,
 	EmojiCreated, EmojiRemoved,
 	ConnectionCreated, ConnectionEnded,
+	ImportStarted, ImportFinished, ImportCancelled, ImportFailed,
 }
 
 // Why a connected application lost its access, as an entry of ConnectionEnded tells it under reason. The schema adds

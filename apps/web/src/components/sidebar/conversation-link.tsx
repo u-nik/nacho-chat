@@ -1,6 +1,7 @@
 import { Link, useParams } from "@tanstack/react-router";
-import { Archive, Ban, BellOff, Bot, Link2 } from "lucide-react";
+import { Archive, Ban, BellOff, Bot, Link2, Pencil } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { useWaitingDrafts } from "@/components/drafts/use-draft-sync";
 import { CustomStatusDetails } from "@/components/members/custom-status-details";
 import { CustomStatusEmoji } from "@/components/members/custom-status-emoji";
 import { PausedMark } from "@/components/members/paused-mark";
@@ -25,9 +26,10 @@ interface ConversationLinkProps {
 
 // A conversation in the sidebar. Unread messages show in the name, semibold and in the color, and additionally in the
 // counter, mentions in a separate counter after it; archived channels, direct messages without an active counterpart or
-// with one whose notifications are paused, and muted conversations carry an icon at the right edge, before the counters.
-// A muted one does not signal unread messages, but it does signal mentions. The status the counterpart of a direct message
-// gave themselves stands right behind the name; what it says is the tooltip of the entry, by pointer and by keyboard.
+// with one whose notifications are paused, muted conversations and those with a draft carry an icon at the right edge,
+// before the counters. A muted one does not signal unread messages, but it does signal mentions. The status the
+// counterpart of a direct message gave themselves stands right behind the name; what it says is the tooltip of the
+// entry, by pointer and by keyboard.
 export function ConversationLink({ space, conversation, name, draggable = false }: ConversationLinkProps) {
   const messages = useMessages();
   const muted = isMuted(conversation);
@@ -42,6 +44,8 @@ export function ConversationLink({ space, conversation, name, draggable = false 
   // The open conversation's counters do not pop: whoever reads at its end would see them pop and vanish with every
   // message, until the read state comes back.
   const open = useParams({ strict: false, select: (params) => params.conversationId === conversation.id });
+  // In the open conversation the draft is in sight, or its thread is a step away.
+  const draft = useWaitingDrafts(space.id).conversations.has(conversation.id) && !open;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -63,6 +67,7 @@ export function ConversationLink({ space, conversation, name, draggable = false 
           data-inactive={inactive.length > 0}
           data-muted={muted}
           data-shared={shared !== null}
+          data-draft={draft}
           // Its name holds what the tooltip says: read out once.
           aria-describedby={undefined}
         >
@@ -88,6 +93,12 @@ export function ConversationLink({ space, conversation, name, draggable = false 
               </span>
             )}
           </span>
+          {draft && (
+            <>
+              <Pencil aria-hidden="true" data-testid="conversation-link-draft" />
+              <span className="sr-only">{messages.drafts.waiting}</span>
+            </>
+          )}
           {withBot(conversation, space.membership.memberId) && (
             <>
               <Bot aria-hidden="true" data-testid="conversation-link-bot" />

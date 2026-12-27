@@ -23,6 +23,7 @@ Die Begriffe sind nach dem Alphabet sortiert.
 | Geteilter Channel | Ein Channel, den zwei Spaces gemeinsam benutzen. [Geteilte Channels](../channels/shared-channels.md) |
 | Gruppe | Mehrere Mitglieder unter einem Namen, um sie zusammen zu erwähnen. [Gruppen](../space/groups.md) – nicht zu verwechseln mit den Gruppen in deiner [Seitenleiste](../channels/sidebar.md) |
 | Haupt-Channel | Der Channel, dem jedes Mitglied angehört und in dem der Space öffnet. [Einen Channel verwalten](../channels/manage.md#standard-channels-und-der-haupt-channel) |
+| Importiert | Der Zusatz an einer Person, die in einem importierten Workspace aus Slack geschrieben hat und dem Space nicht angehört. [Import aus Slack](../space/import.md#wem-die-nachrichten-gehören) |
 | Installation | Ein Nacho-Server mit eigener Adresse, auf dem es viele Spaces geben kann. |
 | Lauf | Ein Durchgang eines Workflows, vom Start bis zum Ende. [Einen Workflow bauen](../integrations/workflows.md#nachsehen-was-passiert-ist) |
 | Mitglied | Alle in einem Space; auch der Name der üblichen Rolle. [Mitglieder und Rollen](../space/members-and-roles.md) |

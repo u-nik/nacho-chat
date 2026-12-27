@@ -257,7 +257,8 @@ sync.
 The entries of the sidebar are in normal weight: `SIDEBAR_LINK` sets `font-normal` on top of `text-label`. Semibold
 (600) marks what is unread: a conversation's name and "Threads" are `font-semibold` in `foreground` exactly while they
 report something unread, "Activity" while a mention of the person is unread, and "Saved" while a reminder is due (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
-conversation reports nothing unread and stays in normal weight. Counters are at 600 as well. In Tailwind 4,
+conversation reports nothing unread and stays in normal weight. Counters are at 600 as well. A pencil (`Pencil`, 16 px,
+`muted`) marks a conversation in which a draft waits: it is no counter and changes no weight. In Tailwind 4,
 `font-normal` and `font-semibold` replace the role's weight, and `cn` keeps them next to the role, because `TEXT_ROLES`
 sit in the font-size group, not in the font-weight group.
 
@@ -474,11 +475,13 @@ field takes the full width with the buttons in a row below it, Send at its end, 
 (`px-3`). The toolbar would take two rows there: the button "Formatting" shows it. The placeholder names the
 conversation, a channel with its "#"; in the narrow layout it is only "Write a message". In a thread the box
 begins with a row for the next reply: a checkbox and "Also send to", the channel's name at 600; at rest it is there only
-while the checkbox is ticked or has focus. Editing a message is the same box with its files inside; below it, the hint
+while the checkbox is ticked or has focus. Where the person may not post, a notice in `surface-raised` with a megaphone
+stands in the box's place, as for an archived channel; a megaphone as a `muted` badge after the name in the header marks
+such a channel. Editing a message is the same box with its files inside; below it, the hint
 on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
-threads, activity, scheduled and saved messages, search, pins, files) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
+threads, activity, drafts, scheduled and saved messages, search, pins, files) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
 from screen readers; for them a text says what is loading (`role="status"`). The lists in dialogs and the other pages
 of the administration keep the text alone.
 

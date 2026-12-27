@@ -293,7 +293,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 				continue
 			}
 			joined := openapi.ExportedConversationMembership{
-				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, JoinedAt: *row.JoinedAt,
+				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, JoinedAt: *row.JoinedAt, NamedPoster: row.MayPost,
 			}
 			if row.LastReadSeq != nil {
 				joined.LastReadSeq = *row.LastReadSeq
@@ -463,6 +463,38 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 			break
 		}
 		afterAt, afterID = page[len(page)-1].SendAt, page[len(page)-1].Id
+	}
+	w.End()
+	w.Array("drafts")
+	afterDraft := uuid.Nil
+	for {
+		var page []dbgen.Draft
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListDraftsOfMember(ctx, dbgen.ListDraftsOfMemberParams{
+				SpaceID: space.ID, MemberID: author, After: afterDraft, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own drafts: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, draft := range page {
+			w.Value("", openapi.ExportedDraft{
+				ConversationId: draft.ConversationID, ThreadRootId: draft.ThreadRootID, Text: draft.Text,
+				FilesOnDevice: int(draft.FileCount), ChangedAt: draft.ChangedAt,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterDraft = page[len(page)-1].ID
 	}
 	w.End()
 	w.Array("savedMessages")
@@ -1031,18 +1063,25 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 	w.Array("conversations")
 	for start := 0; start < len(conversations); start += exportPage {
 		batch := conversations[start:min(start+exportPage, len(conversations))]
-		var members [][]uuid.UUID
+		var members, posters [][]uuid.UUID
 		var pins [][]openapi.ExportedPin
 		var links [][]openapi.ExportedLink
 		err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
-			members, pins = make([][]uuid.UUID, len(batch)), make([][]openapi.ExportedPin, len(batch))
+			members, posters = make([][]uuid.UUID, len(batch)), make([][]uuid.UUID, len(batch))
+			pins = make([][]openapi.ExportedPin, len(batch))
 			links = make([][]openapi.ExportedLink, len(batch))
 			for i, conversation := range batch {
-				ids, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
+				belonging, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
 				if err != nil {
 					return fmt.Errorf("list members of conversation: %w", err)
 				}
-				members[i] = ids
+				members[i], posters[i] = make([]uuid.UUID, 0, len(belonging)), []uuid.UUID{}
+				for _, member := range belonging {
+					members[i] = append(members[i], member.MemberID)
+					if member.MayPost {
+						posters[i] = append(posters[i], member.MemberID)
+					}
+				}
 				rows, err := scope.Queries.ListPinsForExport(ctx, dbgen.ListPinsForExportParams{SpaceID: spaceID, ConversationID: conversation.ID})
 				if err != nil {
 					return fmt.Errorf("list pins of conversation: %w", err)
@@ -1068,14 +1107,11 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 			return err
 		}
 		for i, row := range batch {
-			ids := members[i]
-			if ids == nil {
-				ids = []uuid.UUID{}
-			}
 			w.Value("", openapi.ExportedConversation{
 				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, Topic: row.Topic,
 				Description: row.Description, IsDefault: row.IsDefault, IsMain: row.IsMain, CreatedBy: row.CreatedBy,
-				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids, Pins: pins[i], Links: &links[i],
+				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, PostingRestricted: &row.PostingRestricted,
+				RepliesRestricted: &row.RepliesRestricted, NamedPosterIds: &posters[i], MemberIds: members[i], Pins: pins[i], Links: &links[i],
 				Retention: chat.RetentionView(retention.Exception{
 					Own: row.RetentionOwn, Days: row.RetentionDays,
 					BeforeOwn: row.RetentionBeforeOwn, Before: row.RetentionBeforeDays, From: row.RetentionFrom,

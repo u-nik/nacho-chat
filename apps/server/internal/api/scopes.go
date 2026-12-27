@@ -36,6 +36,8 @@ var operationScopes = map[string]openapi.Scope{
 	"PutConversationMember":    openapi.ConversationsWrite,
 	"AddConversationMembers":   openapi.ConversationsWrite,
 	"DeleteConversationMember": openapi.ConversationsWrite,
+	"PutChannelPoster":         openapi.ConversationsWrite,
+	"DeleteChannelPoster":      openapi.ConversationsWrite,
 	// The links below a conversation's header belong to it like its topic.
 	"CreateConversationLink":      openapi.ConversationsWrite,
 	"UpdateConversationLink":      openapi.ConversationsWrite,

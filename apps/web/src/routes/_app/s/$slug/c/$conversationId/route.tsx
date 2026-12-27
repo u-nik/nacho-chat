@@ -14,8 +14,7 @@ import { toast } from "sonner";
 import { CallBar } from "@/components/call/call-bar";
 import { CallStage } from "@/components/call/call-stage";
 import { useChannelActions } from "@/components/channel/use-channel-actions";
-import { Composer } from "@/components/composer/composer";
-import { ArchivedNotice } from "@/components/conversation/archived-notice";
+import { ComposerArea } from "@/components/composer/composer-area";
 import type { ColumnControl } from "@/components/conversation/column-control";
 import { ConversationFailed } from "@/components/conversation/conversation-failed";
 import { ConversationHeader } from "@/components/conversation/conversation-header";
@@ -42,6 +41,7 @@ import { HOTKEYS } from "@/constants/hotkeys";
 import { useCallStore } from "@/lib/call-session";
 import type { EditLast } from "@/lib/composer";
 import { conversationQueries, loadConversation } from "@/lib/queries/conversations";
+import { loadDrafts } from "@/lib/queries/drafts";
 import { useFocusSignal } from "@/lib/realtime/use-typing";
 import * as z from "@/lib/schema";
 import { type Messages, useMessages } from "@/messages";
@@ -62,7 +62,13 @@ const searchSchema = z.object({
 export const Route = createFileRoute("/_app/s/$slug/c/$conversationId")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
-    if ((await loadConversation(context.queryClient, params.slug, params.conversationId)) === "missing") {
+    // The composer opens with what was begun on another device: whoever starts to write before it is there would write
+    // over it.
+    const [loaded] = await Promise.all([
+      loadConversation(context.queryClient, params.slug, params.conversationId),
+      loadDrafts(context.queryClient, params.slug),
+    ]);
+    if (loaded === "missing") {
       throw notFound();
     }
   },
@@ -399,15 +405,11 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins, files }:
         />
       </Area>
       <Area>
-        {conversation.archivedAt !== null ? (
-          <ArchivedNotice />
-        ) : (
-          <Composer
-            space={space}
-            conversation={conversation}
-            onEditLast={(returnFocus) => editLast.current?.(returnFocus) ?? false}
-          />
-        )}
+        <ComposerArea
+          space={space}
+          conversation={conversation}
+          onEditLast={(returnFocus) => editLast.current?.(returnFocus) ?? false}
+        />
       </Area>
     </>
   );

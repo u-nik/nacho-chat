@@ -234,6 +234,24 @@ func (s *Store) Head(ctx context.Context, key string, n int) ([]byte, error) {
 	return raw[:min(len(raw), n)], nil
 }
 
+// MaxRange is how many bytes one Range returns at most.
+const MaxRange = 1 << 20
+
+// Range returns n bytes of an object from offset on, at most MaxRange, and fewer only where the object ends.
+func (s *Store) Range(ctx context.Context, key string, offset int64, n int) ([]byte, error) {
+	n = min(n, MaxRange)
+	header := map[string]string{"Range": "bytes=" + strconv.FormatInt(offset, 10) + "-" + strconv.FormatInt(offset+int64(n)-1, 10)}
+	raw, answered, err := s.do(ctx, "read part of object", http.MethodGet, s.objectPath(key), nil, header, nil)
+	if err != nil {
+		return nil, err
+	}
+	// A store that ignores the range answers with the start of the object, which is something else.
+	if offset > 0 && !strings.HasPrefix(answered.Get("Content-Range"), "bytes "+strconv.FormatInt(offset, 10)+"-") {
+		return nil, &Error{Operation: "read part of object", Status: http.StatusOK, Code: "no range"}
+	}
+	return raw[:min(len(raw), n)], nil
+}
+
 // Open returns an object as a stream. The caller closes it; ctx bounds the whole reading.
 func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	response, err := s.send(ctx, "read object", http.MethodGet, s.objectPath(key), nil, nil, nil)

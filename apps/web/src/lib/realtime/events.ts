@@ -23,6 +23,7 @@ export type RealtimeEvent =
   | Schemas["NotificationEvent"]
   | Schemas["FileBlockedEvent"]
   | Schemas["ScheduledChangedEvent"]
+  | Schemas["DraftsChangedEvent"]
   | Schemas["SavedChangedEvent"]
   | Schemas["ChannelGroupsChangedEvent"]
   | Schemas["WorkflowsChangedEvent"]
@@ -48,7 +49,7 @@ function isTime(value: unknown): value is string | null {
 
 const MEMBER_STATUSES: readonly Schemas["MemberStatus"][] = ["active", "deactivated", "removed"];
 
-const MEMBER_KINDS: readonly Schemas["MemberKind"][] = ["person", "bot", "external"];
+const MEMBER_KINDS: readonly Schemas["MemberKind"][] = ["person", "bot", "external", "imported"];
 
 // The status a member gave themselves (3.13); null without one, and from a pod of the previous release.
 function parseCustomStatus(value: unknown): Schemas["CustomStatus"] | null {
@@ -561,6 +562,16 @@ function parseFields(record: Fields): RealtimeEvent | null {
       const read = { type, spaceId, conversationId, lastReadSeq: record.lastReadSeq } as const;
       return isSeq(record.mentionCount, 0) ? { ...read, mentionCount: record.mentionCount } : read;
     }
+    case "drafts.changed":
+      return isId(spaceId) && isId(conversationId)
+        ? {
+            type,
+            spaceId,
+            conversationId,
+            threadRootId: isId(record.threadRootId) ? record.threadRootId : null,
+            version: isId(record.version) ? record.version : null,
+          }
+        : null;
     case "messages.expired": {
       const { seq, saidUntil, pinCount } = record;
       return isId(spaceId) &&

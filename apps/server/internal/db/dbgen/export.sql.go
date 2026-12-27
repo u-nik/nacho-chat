@@ -175,7 +175,7 @@ func (q *Queries) ListAuditEventsForExport(ctx context.Context, arg ListAuditEve
 }
 
 const listConversationMemberIDs = `-- name: ListConversationMemberIDs :many
-select member_id
+select member_id, may_post
 from conversation_members
 where space_id = $1
   and conversation_id = $2
@@ -187,19 +187,25 @@ type ListConversationMemberIDsParams struct {
 	ConversationID uuid.UUID
 }
 
-func (q *Queries) ListConversationMemberIDs(ctx context.Context, arg ListConversationMemberIDsParams) ([]uuid.UUID, error) {
+type ListConversationMemberIDsRow struct {
+	MemberID uuid.UUID
+	MayPost  bool
+}
+
+// Who belongs to the conversation, and who of them is named to post there.
+func (q *Queries) ListConversationMemberIDs(ctx context.Context, arg ListConversationMemberIDsParams) ([]ListConversationMemberIDsRow, error) {
 	rows, err := q.db.Query(ctx, listConversationMemberIDs, arg.SpaceID, arg.ConversationID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []uuid.UUID
+	var items []ListConversationMemberIDsRow
 	for rows.Next() {
-		var member_id uuid.UUID
-		if err := rows.Scan(&member_id); err != nil {
+		var i ListConversationMemberIDsRow
+		if err := rows.Scan(&i.MemberID, &i.MayPost); err != nil {
 			return nil, err
 		}
-		items = append(items, member_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -209,8 +215,8 @@ func (q *Queries) ListConversationMemberIDs(ctx context.Context, arg ListConvers
 
 const listConversationsForExport = `-- name: ListConversationsForExport :many
 select c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.created_by, c.created_at,
-       c.archived_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from,
-       cm.joined_at, cm.last_read_seq, cm.notification_level
+       c.archived_at, c.posting_restricted, c.replies_restricted, c.retention_own, c.retention_days, c.retention_before_own,
+       c.retention_before_days, c.retention_from, cm.joined_at, cm.last_read_seq, cm.notification_level, cm.may_post
 from conversations c
 left join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
 where c.space_id = $2
@@ -234,6 +240,8 @@ type ListConversationsForExportRow struct {
 	CreatedBy           *uuid.UUID
 	CreatedAt           time.Time
 	ArchivedAt          *time.Time
+	PostingRestricted   bool
+	RepliesRestricted   bool
 	RetentionOwn        bool
 	RetentionDays       *int32
 	RetentionBeforeOwn  bool
@@ -242,6 +250,7 @@ type ListConversationsForExportRow struct {
 	JoinedAt            *time.Time
 	LastReadSeq         *int64
 	NotificationLevel   *string
+	MayPost             *bool
 }
 
 // Every conversation of the Space that is not deleted, with the membership of @member_id in it, if there is
@@ -266,6 +275,8 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.ArchivedAt,
+			&i.PostingRestricted,
+			&i.RepliesRestricted,
 			&i.RetentionOwn,
 			&i.RetentionDays,
 			&i.RetentionBeforeOwn,
@@ -274,6 +285,7 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 			&i.JoinedAt,
 			&i.LastReadSeq,
 			&i.NotificationLevel,
+			&i.MayPost,
 		); err != nil {
 			return nil, err
 		}

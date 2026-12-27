@@ -6,6 +6,7 @@ import {
   formatDate,
   formatDateTime,
   formatDay,
+  formatPeriod,
   formatRecent,
   formatTime,
   formatUntil,
@@ -20,6 +21,14 @@ test("a date appears in the language of the UI", () => {
 
 test("an unreadable value stays visible", () => {
   assert.equal(formatDate("de", "bald"), "bald");
+});
+
+test("a period names both days in short, and a single day once", () => {
+  const [first, last] = ["2017-02-06T12:00:00Z", "2026-11-27T12:00:00Z"];
+  assert.match(formatPeriod("de", first, last), /^06\.02\.2017\s–\s27\.11\.2026$/);
+  assert.match(formatPeriod("en", first, last), /^Feb 6, 2017\s–\sNov 27, 2026$/);
+  assert.equal(formatPeriod("en", first, first), "Feb 6, 2017");
+  assert.equal(formatPeriod("de", "bald", last), `bald – ${last}`);
 });
 
 test("a member without a name gets the fallback text", () => {

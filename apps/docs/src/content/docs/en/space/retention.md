@@ -36,6 +36,7 @@ What counts is when a message was sent, not when it was edited. That a message i
 - Where somebody [forwarded](../messages/forward.md) the message, their own comment stays, and instead of the message it says **The original was deleted**.
 - The entry of a [call](../messages/calls.md) goes after its time as well.
 - A [scheduled message](../messages/schedule.md) counts from the moment it is sent.
+- A [draft](../messages/write.md#drafts) is not a message yet and stays. Only the draft of a reply goes, together with the first message of its thread.
 
 Channels, their members and the [audit log](./audit-log.md) stay. Archived channels are not spared: their messages go after the same time.
 
@@ -46,6 +47,8 @@ A channel can keep its messages for a shorter or longer time than the space, or 
 1. Open the menu of the channel, choose **Settings** and go to **Retention**.
 2. Choose a period under **Messages in this channel**, or “As the space” to take back the exception.
 3. Choose **Set period**. The seven days apply here as well.
+
+Channels from an [import](./import.md) into a space that has a period keep their messages forever at first, because those are often years old. To delete them like all others, choose “As the space” in each of these channels.
 
 Channels that you do not belong to and that are private are listed in the settings of the space, below the periods, under **Private channels you do not belong to**. You see their names and their periods there and can change them with **Change …**, but you see nothing of what is written in them.
 

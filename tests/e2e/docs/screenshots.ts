@@ -37,7 +37,7 @@ function messageOf(page: Page, text: string): Locator {
   return history(page).locator('[data-testid="message"]', { hasText: text });
 }
 
-/** Types into the composer and leaves the text there; a new page starts without a draft. */
+/** Types into the composer and leaves the text there; no other picture finds it as a draft (shot.ts). */
 async function type(page: Page, text: string): Promise<Locator> {
   const input = page.getByTestId("composer-input");
   await input.click();
@@ -305,9 +305,16 @@ picture("messages/schedule", async (stage) => {
   return { parts: [page.getByTestId("composer-box"), menu] };
 });
 
+picture("messages/drafts", async (stage) => {
+  const { page } = stage;
+  await openView(page, stage, "drafts", "drafts");
+  await expect(page.getByTestId("drafts-list")).toHaveAttribute("data-count", "2");
+  return undefined;
+});
+
 picture("messages/scheduled", async (stage) => {
   const { page } = stage;
-  await openView(page, stage, "scheduled", "scheduled");
+  await openView(page, stage, "drafts?tab=scheduled", "scheduled");
   await expect(page.getByTestId("scheduled-list")).toBeVisible();
   return undefined;
 });
@@ -368,6 +375,23 @@ picture("channels/settings", async (stage) => {
   await openChannel(page, stage, demo.channels.design);
   await openChannelSettings(page);
   return { parts: [page.getByTestId("channel-settings-dialog")] };
+});
+
+picture("channels/posting", async (stage) => {
+  const page = await stage.as("clara", TALL);
+  await openChannel(page, stage, stage.demo.channels.news);
+  await openChannelSettings(page);
+  const [first, last] = [page.getByTestId("channel-setting-postingRestricted"), page.getByTestId("channel-posters")];
+  await expect(page.getByTestId("channel-poster-row")).toHaveCount(2);
+  await page.getByTestId("channel-settings-save").scrollIntoViewIfNeeded();
+  return { page, parts: [first, last] };
+});
+
+picture("channels/posting-line", async (stage) => {
+  const page = await stage.as("deniz");
+  await openChannel(page, stage, stage.demo.channels.news);
+  await expect(page.getByTestId("posting-notice")).toHaveAttribute("data-settled", "true");
+  return { page, parts: [page.getByTestId("conversation-header"), page.getByTestId("posting-notice")], padding: 0 };
 });
 
 picture("channels/share", async (stage) => {
@@ -610,6 +634,16 @@ picture("space/audit-log", async (stage) => {
   await openView(page, stage, "audit-log", "audit-log");
   await expect(page.getByTestId("audit-entry").first()).toBeVisible();
   return undefined;
+});
+
+picture("space/import", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  await openView(page, stage, "imports", "import-preview");
+  const channels = page.getByTestId("import-channel");
+  await expect(channels.first()).toBeVisible();
+  await expect(page.getByTestId("import-person").first()).toBeVisible();
+  // The name of the file stands right above the numbers.
+  return { page, parts: [page.getByTestId("import-contents"), channels.last()], padding: 48 };
 });
 
 // Automation and integrations

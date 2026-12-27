@@ -551,6 +551,18 @@ test("events of a Space name it", () => {
   }
 });
 
+test("drafts.changed names the place and its version, never the text", () => {
+  const parsed = { type: "drafts.changed", spaceId: "s1", conversationId: "c1", threadRootId: "n1", version: "v1" };
+  assert.deepEqual(parse({ ...parsed, text: "geheim" }), parsed);
+  assert.deepEqual(parse({ ...parsed, threadRootId: null, version: null }), {
+    ...parsed,
+    threadRootId: null,
+    version: null,
+  });
+  assert.equal(parse({ ...parsed, spaceId: undefined }), null);
+  assert.equal(parse({ ...parsed, conversationId: "" }), null);
+});
+
 test("member.updated names the Space and the member, nothing of their name or picture", () => {
   assert.deepEqual(parse({ type: "member.updated", spaceId: "s1", memberId: "m1", name: "Ada" }), {
     type: "member.updated",
@@ -644,6 +656,13 @@ test("somebody of another space keeps their kind and the name of their space, wh
     }),
   })?.message.author;
   assert.equal(ada !== undefined && "externalSpace" in ada, false);
+});
+
+test("somebody of an imported workspace stays marked as such", () => {
+  const imported = { id: "m6", kind: "imported", name: "Finn", avatarUrl: null, status: "removed", guest: false };
+  const named = message({ author: imported });
+  const parsed = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: named })?.message;
+  assert.deepEqual(parsed?.author, imported);
 });
 
 test("the status of a member comes with them wherever a message names them; what cannot be read leaves them without", () => {

@@ -195,6 +195,10 @@ func (s *Service) CreateWebhook(ctx context.Context, actor Actor, spaceID, conve
 		if err := channel.Open(); err != nil {
 			return err
 		}
+		// What comes through it is posted without a further question (PostThroughHook).
+		if err := chat.CheckPosting(ctx, scope, conversationID); err != nil {
+			return err
+		}
 		count, err := scope.Queries.CountActiveIncomingWebhooks(ctx, dbgen.CountActiveIncomingWebhooksParams{
 			SpaceID: spaceID, ConversationID: conversationID,
 		})
@@ -292,6 +296,10 @@ func (s *Service) ReissueWebhook(ctx context.Context, actor Actor, spaceID, conv
 		}
 		if revoked {
 			return apierror.WebhookRevoked()
+		}
+		// Whoever gets the new address posts with it, as with a new webhook.
+		if err := chat.CheckPosting(ctx, scope, conversationID); err != nil {
+			return err
 		}
 		err = scope.Queries.ReissueIncomingWebhook(ctx, dbgen.ReissueIncomingWebhookParams{SpaceID: spaceID, ID: webhookID, SecretHash: hash})
 		if err != nil {
@@ -423,7 +431,7 @@ func (s *Service) PostThroughHook(ctx context.Context, hook Hook, post HookPost)
 	if err != nil {
 		return openapi.IncomingWebhookPosted{}, err
 	}
-	message := chat.Post{ClientID: clientID, Body: text, MentionChannel: &hook.mentionChannel}
+	message := chat.Post{ClientID: clientID, Body: text, MentionChannel: &hook.mentionChannel, Admitted: true}
 	if label.Name != nil || label.Emoji != nil {
 		message.Label = &label
 	}

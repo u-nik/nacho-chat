@@ -7,6 +7,15 @@ export function formatDate(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(date);
 }
 
+// From one day to another in short, as the language writes a period; one day alone if both are the same.
+export function formatPeriod(locale: string, from: string, to: string): string {
+  const [start, end] = [new Date(from), new Date(to)];
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return `${from} – ${to}`;
+  }
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).formatRange(start, end);
+}
+
 // The time of a message.
 export function formatTime(locale: string, iso: string): string {
   const date = new Date(iso);

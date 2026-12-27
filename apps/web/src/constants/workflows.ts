@@ -74,6 +74,7 @@ export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
   "bot_gone",
   "no_access",
   "archived",
+  "posting_restricted",
   "mention_not_allowed",
   "recipient_gone",
   "thread_gone",

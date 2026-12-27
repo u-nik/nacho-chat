@@ -17,7 +17,7 @@ Everybody with a confirmed email address can create spaces, unless the installat
 4. Pick an emoji as **Icon** if you like. A picture can follow in the [settings](../space/settings.md).
 5. Choose **Create space**.
 
-The new space has one channel, the main channel, to which everybody belongs.
+The new space has one channel, the main channel, to which everybody belongs. If your team comes from Slack, you can bring its [public channels with their history](../space/import.md) along.
 
 ## Join a space
 

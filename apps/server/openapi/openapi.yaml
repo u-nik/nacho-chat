@@ -83,7 +83,7 @@ info:
     the uniform format: `not_found` alike for an unknown, expired or used-up address, a wrong secret
     and one whose command, bot or member is gone; `invalid_request` for a body that is no such object or is larger
     than 64 KiB, with `fields` for `text` and `responseType`; and the errors of sending a message as that member
-    (`forbidden`, `conversation_archived`).
+    (`forbidden`, `posting_restricted`, `conversation_archived`).
 
     A bot is told what happens in the conversations it belongs to through event subscriptions (tag
     `subscriptions`): each call is a `POST` to the address of the subscription with a JSON body as `EventCall`,
@@ -160,7 +160,7 @@ x-error-codes: [internal, invalid_request, not_found, temporarily_unavailable]
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the
 # Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
 # adding one; the Space's emoji when adding one; the links of a conversation when adding one; the quota when registering a file; the member's scheduled messages when
-# scheduling one; the messages the member saved in the Space when saving one; the Space's workflows when creating one, a
+# scheduling one, and their drafts when beginning one; the messages the member saved in the Space when saving one; the Space's workflows when creating one, a
 # workflow's channels and a channel's workflows when switching one on; the account's client settings when storing a new
 # key. The uploads per hour answer with `rate_limited`: there, waiting helps.
 # `scheduleMinSeconds` and `scheduleMaxDays` bound how far ahead a message is scheduled, and the reminder of a saved one.
@@ -194,9 +194,17 @@ x-limits:
   # occupy (`SpaceStorage`).
   deletedFileDays: 30
   channelsPerSpace: 1000
+  # The export of a Slack workspace: its size, how many imports a Space starts within 24 hours, and how long the archive
+  # stays at most.
+  importSize: 1073741824
+  importsPerSpaceAndDay: 10
+  importArchiveDays: 7
   # How many conversations one call marks as read; without a list, it is the whole Space, however many.
   readAllConversations: 1000
   scheduledMessagesPerMember: 100
+  draftsPerMember: 200
+  # The names of members, channels and groups a draft keeps the place of.
+  mentionsPerDraft: 100
   scheduleMinSeconds: 60
   scheduleMaxDays: 120
   # How many days ahead a pause of the notifications ends at most (`AccountUpdate.pausedUntil`).
@@ -371,6 +379,7 @@ tags:
   - name: workflows
   - name: subscriptions
   - name: shared-channels
+  - name: imports
 paths:
   /api/version:
     get:
@@ -1378,8 +1387,8 @@ paths:
         the web client keeps with the account, and for each Space in which the
         person is an active member, including a deleted one as long as it can be restored: the membership, the
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-        their own reactions and pins, the links they added to conversations, their scheduled messages that have not been sent yet and the messages they saved
-        for later. Deleted messages and conversations are missing. What others wrote is in the
+        their own reactions and pins, the links they added to conversations, their scheduled messages that have not been sent yet, their drafts and the
+        messages they saved for later. Deleted messages and conversations are missing. What others wrote is in the
         export of the Space (`getSpaceExport`); of a message the person forwarded, only that they did, when the
         original was written, its place if they can read it there (`ExportedForward`), and the details of the copied
         files, which are theirs. What Nacho holds of the sign-in is in it without any secret
@@ -2127,6 +2136,251 @@ paths:
                 $ref: "#/components/schemas/SpaceExport"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listSpaceImports
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [imports]
+      summary: Imports of a Space
+      description: |
+        Owners only: the imports of Slack workspaces into the Space, the latest first, with what became of each of them
+        (specification 3.34). At most one of them has not ended (`uploading`, `checking`, `ready`, `importing`,
+        `cancelling`), and that is always the first.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the imports
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImportList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSpaceImport
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [imports]
+      summary: Start an import
+      description: |
+        Owners only. Registers the export of a Slack workspace: the ZIP file as Slack wrote it, at most `importSize`
+        bytes. The response contains the signed address to which the browser uploads it with `PUT`, directly into the
+        object storage; then follows `putSpaceImportCompletion`. The archive does not count toward the quota of the
+        Space. It is deleted as soon as the import has ended, at the latest after `importArchiveDays`.
+
+        A Space has at most one import that has not ended (`import_running`) and starts at most `importsPerSpaceAndDay`
+        within 24 hours (`rate_limited` with `Retry-After`).
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, import_running, rate_limited, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceImportCreate"
+      responses:
+        "201":
+          description: The import and where its archive goes
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImportUpload"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    get:
+      operationId: getSpaceImport
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [imports]
+      summary: An import
+      description: |
+        Owners only. How far the import is, and what it holds. No event tells that it went on: whoever watches it asks
+        again every few seconds.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The import
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/completion:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    put:
+      operationId: putSpaceImportCompletion
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [imports]
+      summary: Confirm the upload of the archive
+      description: |
+        Owners only. The archive is in the object storage, as large as registered (otherwise `upload_incomplete`). The
+        server now scans what it reads of it and counts what is in it (`checking`); nothing in the Space changes. Then
+        the import is `ready` for the owner to choose, or `failed`. Repeating the confirmation changes nothing and
+        answers with the current state.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, upload_incomplete, internal]
+      responses:
+        "200":
+          description: The import in its current state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/channels:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    get:
+      operationId: listImportChannels
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [imports]
+      summary: Channels of an import
+      description: |
+        Owners only. The public channels of the workspace in the order of the export, from `ready` on; once the import
+        has been started, only the ones that were chosen. `name` is what the channel will be called: its name in the
+        workspace, or with the ending `-slack` where the Space has a channel of that name.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the channels
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportChannelList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/people:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    get:
+      operationId: listImportPeople
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [imports]
+      summary: People of an import
+      description: |
+        Owners only. Who wrote something in the public channels of the workspace, whoever wrote most first, and which
+        member each of them is: the active one whose account has the same email address. Everybody else gets a member of
+        the kind `imported`. The list is there from `ready` until the import has ended.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the people
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportPersonList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/selection:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    put:
+      operationId: putSpaceImportSelection
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [imports]
+      summary: Choose the channels and import them
+      description: |
+        Owners only, once the import is `ready` (otherwise `import_moved_on`). Names the channels to import and what
+        each will be called, and starts to write them (`importing`). A name follows the rules of `createChannel`; one the
+        Space already has, or two channels of the selection share, is `invalid_request` with `taken` at
+        `channels.<index>.name`. A name that is taken until the import has finished gets the ending `-slack`. The Space
+        needs room for all of them (`limit_reached`).
+
+        The channels are new, public and appear together at the end, with the owner who started the import as their only
+        member. Nobody is notified, nothing counts as unread, and no workflow, event subscription or link preview
+        begins. Where the Space has a period for its channels then, in effect or ahead (`Space.retention`), each of them
+        gets one of its own that keeps its messages forever (`Conversation.retention`).
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, import_moved_on, limit_reached, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceImportSelection"
+      responses:
+        "200":
+          description: The import, which now writes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImport"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/cancellation:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ImportId"
+    put:
+      operationId: putSpaceImportCancellation
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [imports]
+      summary: Cancel an import
+      description: |
+        Owners only, as long as the import has not ended (otherwise `import_moved_on`). Everything it has written so far
+        is removed (`cancelling`, then `cancelled`), and so is the archive. Repeating the request changes nothing.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, import_moved_on, internal]
+      responses:
+        "200":
+          description: The import in its current state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceImport"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/audit-events:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -2210,8 +2464,8 @@ paths:
         Active and deactivated members, sorted by name. Removed ones do not appear. `query` narrows to names
         that contain the text, regardless of case: this is how whoever selects or mentions someone searches
         without loading the whole list. `status` and `outside` narrow further, to those that can be selected
-        for a direct message or a channel, `role` to one role, such as the guests. A guest gets themselves and
-        whoever shares a conversation with them.
+        for a direct message or a channel, `inside` to the members of a conversation, `role` to one role, such
+        as the guests. A guest gets themselves and whoever shares a conversation with them.
       x-guest: filtered
       x-error-codes: [unauthenticated, not_found, invalid_request, rate_limited, insufficient_scope, internal]
       parameters:
@@ -2239,6 +2493,14 @@ paths:
           description: |
             Only members who do not belong to this conversation. Whoever may not see the conversation gets
             `not_found`, as with the conversation itself.
+          schema:
+            type: string
+            format: uuid
+        - name: inside
+          in: query
+          description: |
+            Only members who belong to this conversation, such as those a channel can name among whoever may post.
+            Whoever may not see the conversation gets `not_found`.
           schema:
             type: string
             format: uuid
@@ -3291,12 +3553,16 @@ paths:
         was created with. Where the installation switched outbound integrations off, a workflow that is published or
         switched off is saved with a step `web_request` no more (`integrations_off`). The first save with a step
         `web_request` gives the workflow its secret, in `secret` of the answer and nowhere else.
+        Where only certain people may post, a workflow that is published or switched off
+        is saved only by them, for every such channel it is switched on in or a step names to send into
+        (`posting_restricted`).
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - precondition_required
         - precondition_failed
@@ -3394,7 +3660,9 @@ paths:
         channel a condition compares with it does not join. Publishing a workflow the system switched off switches it on again; publishing
         a published one changes nothing. A workflow whose bot was removed from the Space is published no more
         (`workflow_bot_gone`), and neither is one with a step `web_request` where the installation switched outbound
-        integrations off (`integrations_off`). The channels it is switched on in hear `workflows.changed`; the audit
+        integrations off (`integrations_off`). A channel in which only certain people may post, and which the workflow is
+        switched on in or a step names to send into, needs somebody who may post there (`posting_restricted`); the
+        workflow then posts there as well. The channels it is switched on in hear `workflows.changed`; the audit
         log names the hosts the workflow calls, never the path, the query or the secret.
       x-guest: forbidden
       x-error-codes:
@@ -3402,6 +3670,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - workflow_bot_gone
@@ -3507,7 +3776,8 @@ paths:
         archived channel no new one (`conversation_archived`). A workflow is switched on in at most
         `channelsPerWorkflow` channels, a channel has at most `workflowsPerChannel` workflows (`limit_reached`).
         A workflow whose bot was removed from the Space is switched on nowhere new (`workflow_bot_gone`). Switching
-        on what is switched on changes nothing. The channel hears `workflows.changed`. For a workflow with the
+        on what is switched on changes nothing. In a channel in which only certain people may post, only they switch it on
+        (`posting_restricted`); it then posts there as well. The channel hears `workflows.changed`. For a workflow with the
         trigger `webhook` the activation gets an address, and the answer carries it in `url`: the only time it is
         shown.
       x-guest: forbidden
@@ -3516,6 +3786,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - workflow_bot_gone
         - limit_reached
@@ -3562,9 +3833,10 @@ paths:
         For those who may manage bots and see the channel: a new address with a new secret for the trigger `webhook`;
         the previous address no longer starts the workflow. An activation switched on while the workflow had another
         trigger gets its first address so. `not_found` if the workflow is not switched on in the channel, and
-        `invalid_request` if its trigger is not `webhook`. The answer is the only time the new address is shown.
+        `invalid_request` if its trigger is not `webhook`. Where only certain people may post, only they give it one
+        (`posting_restricted`). The answer is the only time the new address is shown.
       x-guest: forbidden
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, posting_restricted, invalid_request, internal]
       responses:
         "200":
           description: The activation with its new address in `url`
@@ -4351,7 +4623,7 @@ paths:
         Space connects one of its own channels to this one (`createSharedChannel`). Its address appears only in
         this response. An open invitation of the channel is revoked by it. Only owners and admins who see the
         channel; not the main channel (`main_channel`), not an archived one (`conversation_archived`), and not one
-        that is shared already (`channel_shared`). Direct messages are not shared this way (`not_found`).
+        that is shared already or in which only certain people may post (`channel_shared`). Direct messages are not shared this way (`not_found`).
       x-guest: forbidden
       x-error-codes:
         [unauthenticated, origin_rejected, not_found, forbidden, main_channel, conversation_archived, channel_shared, internal]
@@ -4627,6 +4899,11 @@ paths:
         A channel shared with another Space is neither archived nor made a default or the main channel while the
         connection lasts (`channel_shared`); the copy a Space created by accepting an invitation stays private
         (`channel_shared`).
+
+        Whoever may rename the channel and belongs to it decides whether only certain people may post there
+        (`postingRestricted`) and whether that goes for replies in threads as well (`repliesRestricted`); a channel
+        shared with another Space cannot be restricted (`channel_shared`). Who may post then: owners and admins, and
+        the members named with `putChannelPoster`.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -4766,10 +5043,17 @@ paths:
       x-scope: "conversations:read"
       tags: [conversations]
       summary: Members of a conversation
-      description: Sorted by name. Visible like the conversation itself.
+      description: |
+        Sorted by name. Visible like the conversation itself. With `posters`, only who may post in the channel while only
+        certain people may: its owners and admins and the members named there, whether or not it is restricted now.
       x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
       parameters:
+        - name: posters
+          in: query
+          description: Only who may post while only certain people may.
+          schema:
+            type: boolean
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -4887,6 +5171,64 @@ paths:
           description: The member no longer belongs to the channel.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MemberId"
+    put:
+      operationId: putChannelPoster
+      x-scope: "conversations:write"
+      tags: [conversations]
+      summary: Name somebody who may post in a channel
+      description: |
+        Names a member of the channel among those who may post there while only certain people may
+        (`Conversation.postingRestricted`), a guest or a bot as well; owners and admins of the Space may post without it. Whoever
+        may rename the channel and belongs to it names, also themselves (`forbidden` otherwise, and in a direct message).
+        The name stays while everybody may post and counts again once the channel is restricted again; it goes when the
+        member leaves the channel. Somebody who does not belong to the channel is `not_found`, an external member
+        `forbidden`, and an archived channel stays as it is (`conversation_archived`). Naming somebody who is named changes
+        nothing. The members of the channel hear `conversation.changed`.
+      x-guest: forbidden
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - insufficient_scope
+        - internal
+      responses:
+        "200":
+          description: The member, who is named now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMember"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteChannelPoster
+      x-scope: "conversations:write"
+      tags: [conversations]
+      summary: Take back the name of somebody who may post in a channel
+      description: |
+        The counterpart of `putChannelPoster`, with its rules. Taking back a name that is not there changes nothing. What
+        the member has posted stays, and they go on editing and deleting it.
+      x-guest: forbidden
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - insufficient_scope
+        - internal
+      responses:
+        "204":
+          description: The member is not named.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -4925,13 +5267,15 @@ paths:
         the webhook may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`; only
         whoever may do that themselves gives it (`forbidden`). A channel has at most `webhooksPerChannel` webhooks
         that are not revoked, and a new bot counts toward `botsPerSpace` (`limit_reached`). An archived channel
-        takes none (`conversation_archived`). The response is the only time the address is shown.
+        takes none (`conversation_archived`), and one in which only certain people may post takes one only from those
+        (`posting_restricted`); what comes through the webhook is posted there. The response is the only time the address is shown.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -5017,10 +5361,10 @@ paths:
       summary: Reissue an incoming webhook
       description: |
         A new address with a new secret; the previous address no longer posts. The webhook keeps its ID, its bot
-        and its permission. A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
+        and its permission. Where only certain people may post, only they reissue it (`posting_restricted`). A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
         the new address is shown.
       x-guest: forbidden
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, webhook_revoked, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, posting_restricted, webhook_revoked, internal]
       responses:
         "200":
           description: The webhook with its new address
@@ -5070,8 +5414,8 @@ paths:
       tags: [workflows]
       summary: Start a workflow by hand
       description: |
-        For every person who may write in the channel (`forbidden` in a public channel one has not joined, and
-        for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
+        For every person who may post in the channel (`posting_restricted` where only others may, `forbidden` in a
+        public channel one has not joined, and for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
         trigger `manual`. `clientId` names the run: the
         same one again returns the run of the first call (200) and starts nothing. The start refuses at once what
         it can check: a workflow that is not switched on in this channel or cannot be started by hand
@@ -5097,6 +5441,7 @@ paths:
         - forbidden
         - invalid_request
         - conversation_archived
+        - posting_restricted
         - workflow_draft
         - workflow_failing
         - workflow_bot_gone
@@ -5285,7 +5630,9 @@ paths:
         second one. Whoever sends has read the conversation up to this message; there is no separate
         `read.updated` for this, the other devices read it from `message.created`. A message with `via` says so
         only where nothing before it was unread. An archived channel accepts no messages
-        (`conversation_archived`).
+        (`conversation_archived`), and one in which only certain people may post takes them only from those
+        (`posting_restricted`, `ConversationMembership.canPost`). What the person had begun to write in the
+        conversation is deleted with it, unless the request says `keepDraft` or forwards a message (`forward`).
 
         A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
         on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
@@ -5304,6 +5651,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -5368,13 +5716,15 @@ paths:
         (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
         (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
         notified if the message is unread for them; whoever it no longer names loses the notification that
-        only the mention gave them.
+        only the mention gave them. A bot also edits only where it may post (`posting_restricted`); a person keeps
+        editing what they wrote before.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - rate_limited
@@ -5472,18 +5822,23 @@ paths:
         the thread and has read it up to that point, unless the reply has `via` and something before it was
         unread; whoever is mentioned in it and belongs to the
         conversation follows it as well, and with the first reply so does whoever wrote the root message. The
-        read state of the conversation stays as it is.
+        read state of the conversation stays as it is. What the person had begun to write in the thread is deleted
+        with it, unless the request says `keepDraft`.
 
         With `alsoInConversation`, the reply also takes a place in the history of the conversation
         (`Message.conversationPlace`): it stays one message, counts as unread there as well, and `<@channel>` and
         `<@here>` address the conversation. The read state of the conversation moves past it where nothing before
         it was unread.
+
+        Where only certain people may post, everybody else may reply only while `Conversation.repliesRestricted` is off,
+        and not with `alsoInConversation` (`posting_restricted`, `ConversationMembership.canReply`).
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - rate_limited
@@ -5871,7 +6226,8 @@ paths:
       tags: [messages]
       summary: Pin a message
       description: |
-        Every member of the conversation pins a message or a reply there. A message that is already pinned
+        Every member of the conversation pins a message or a reply there; where only certain people may post, only they
+        do (`posting_restricted`). A message that is already pinned
         comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
         Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
         (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
@@ -5882,6 +6238,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - limit_reached
         - rate_limited
@@ -5902,7 +6259,7 @@ paths:
       tags: [messages]
       summary: Unpin a message
       description: |
-        Every member of the conversation unpins any pin there, whoever set it. Unpinning a message that is not
+        Whoever may pin there unpins any pin, whoever set it. Unpinning a message that is not
         pinned is no error.
       x-guest: allowed
       x-error-codes:
@@ -5910,6 +6267,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - rate_limited
         - insufficient_scope
@@ -5949,7 +6307,8 @@ paths:
       tags: [conversations]
       summary: Add a link to a conversation
       description: |
-        Every member of the conversation adds a link; it goes after the others. A conversation has at most
+        Every member of the conversation adds a link; where only certain people may post, only they do
+        (`posting_restricted`). It goes after the others. A conversation has at most
         `linksPerConversation` (`limit_reached`), and an archived channel takes none (`conversation_archived`). The
         title is 1 to `linkTitleLength` characters without the whitespace at its ends (`required`, `too_long` on the
         field). The address starts with `https://` or `http://`, names a host, carries no sign-in details and has at
@@ -5962,6 +6321,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -6020,8 +6380,8 @@ paths:
       summary: Change a link of a conversation
       description: |
         Changes what the body names of title, address and emoji, based on the version that was read (`If-Match`), with
-        the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Every member of the
-        conversation changes every link, whoever added it; in an archived channel the links stay as they are
+        the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Whoever may add a link there
+        changes every link, whoever added it; in an archived channel the links stay as they are
         (`conversation_archived`). The conversation hears `conversation-links.changed`.
       x-guest: allowed
       x-error-codes:
@@ -6029,6 +6389,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - precondition_required
         - precondition_failed
@@ -6062,7 +6423,7 @@ paths:
       tags: [conversations]
       summary: Remove a link from a conversation
       description: |
-        Every member of the conversation removes every link, whoever added it; in an archived channel the links stay
+        Whoever may add a link there removes every link, whoever added it; in an archived channel the links stay
         as they are (`conversation_archived`). A link that is gone already is `not_found`. The conversation hears
         `conversation-links.changed`.
       x-guest: allowed
@@ -6071,6 +6432,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - rate_limited
         - insufficient_scope
@@ -6092,7 +6454,8 @@ paths:
       summary: Move a link of a conversation
       description: |
         Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; without
-        a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
+        a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and whoever
+        may add a link there changes it.
         The last change wins: moving takes no `If-Match` and leaves the `ETag` of the link as it is. In an archived
         channel the links stay as they are (`conversation_archived`). The conversation hears
         `conversation-links.changed`.
@@ -6102,6 +6465,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - rate_limited
@@ -6139,7 +6503,8 @@ paths:
         joins with `createCallToken`. A conversation runs one call at a time: while one runs, the answer is that call,
         with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
         name of who started it) tells the members as a message does, in a direct message as a call that rings. Not in an
-        archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); not
+        archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); where only
+        certain people may post, only they start one (`posting_restricted`), and every member joins it; not
         at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
         `message.created`.
       x-guest: allowed
@@ -6148,6 +6513,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - conversation_archived
         - channel_shared
         - calls_off
@@ -6223,13 +6589,15 @@ paths:
         Only whoever wrote the message. The preview stays removed, also when the message is edited and keeps
         the link; the message counts a new revision, and the conversation hears `message.updated`. Removing
         it again changes nothing. A position without a link is `not_found`, as is a deleted message. In an
-        archived channel everything stays as it is (`conversation_archived`).
+        archived channel everything stays as it is (`conversation_archived`). A bot removes one only where it may post
+        (`posting_restricted`), as it edits.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - rate_limited
@@ -6340,13 +6708,15 @@ paths:
         `upload.headers` and exactly the registered size; the file does not pass through the API. Afterwards
         it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
         `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
-        nothing. The server removes whatever is not attached to a message after 24 hours.
+        nothing, and a channel in which the member may not even reply no file of theirs (`posting_restricted`,
+        `ConversationMembership.canReply`). The server removes whatever is not attached to a message after 24 hours.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -7152,10 +7522,13 @@ paths:
         The result is an effect without output, a message (`message`) or a reply that only the person running
         the command sees and that nobody stores (`reply`). `/search` does nothing on the server: it names what
         the client opens the search for (`search`). If the command sends a message, `clientId` applies as when
-        sending: the same call a second time does not create a second one.
+        sending: the same call a second time does not create a second one. If it says something where it was run (`/me`,
+        `/shrug`), what the person had begun to write there is deleted with it, as when sending; the client deletes
+        its draft after every other command.
 
         A custom command of the Space (`source: custom` in the list) needs the right to write in the
-        conversation: `forbidden` without it, `conversation_archived` in an archived channel, `not_found` for a
+        conversation: `forbidden` without it, `conversation_archived` in an archived channel, `posting_restricted` where
+        only certain people may post and the person who runs it is none of them, `not_found` for a
         `threadRootId` that takes no answers; all of that before its system is called. It calls its address
         and waits at most `commandTimeoutSeconds`; its answer decides the result: nothing, `reply`, or `message`,
         posted as the command's bot with the checks of sending as the person who ran it. A call that fails (no
@@ -7169,6 +7542,7 @@ paths:
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - unknown_command
         - command_failed
@@ -7311,20 +7685,22 @@ paths:
         `scheduleMaxDays` ahead (`invalid_request` on the field `sendAt`). Everything that sending checks is
         checked now as well and again at sending: text and files as for `createMessage`, belonging to the
         conversation (`forbidden` in a public channel one has not joined), an archived channel
-        (`conversation_archived`), the permission for `@channel` and `@here` (`forbidden`) and the message
+        (`conversation_archived`), one in which the member may not post (`posting_restricted`), the permission for `@channel` and `@here` (`forbidden`) and the message
         replied to (`not_found`). The files belong to the scheduled message from now on: nobody withdraws them
         after 24 hours, and they cannot be attached to another message. A member has at most
         `scheduledMessagesPerMember` scheduled messages per Space, pending and failed ones together; the next
         one is `limit_reached`. As with sending, `clientId` identifies the message: if the same one arrives a
         second time, the server answers with the stored one (200), and the message it sends later carries it as
         well. The server does not interpret the text: a slash command cannot be scheduled, the client does not
-        offer it. The member hears `scheduled.changed`.
+        offer it. What the member had begun to write there is deleted with it, as when sending. The member hears
+        `scheduled.changed`.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
         - origin_rejected
         - not_found
         - forbidden
+        - posting_restricted
         - invalid_request
         - conversation_archived
         - limit_reached
@@ -7472,6 +7848,193 @@ paths:
       responses:
         "204":
           description: The scheduled message is deleted.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/drafts:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listDrafts
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [messages]
+      summary: One's own drafts
+      description: |
+        What the member has begun to write in the Space and not sent, one draft per conversation and per thread, in the
+        order they were begun. Those of archived channels are among them. Nobody sees those of others, whatever role
+        they hold.
+
+        A draft goes when its message is sent or scheduled (`createMessage`, `createReply`,
+        `createScheduledMessage`), with the member's place in the conversation, and with the channel.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the drafts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/draft:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    put:
+      operationId: putDraft
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [messages]
+      summary: Save the draft of a conversation
+      description: |
+        What the member has begun to write in the composer of the conversation and not sent; nobody else learns of it.
+        The text is stored as the composer has it, with the names in it as `mentions`; a text of nothing but white
+        space is `invalid_request`, an emptied composer deletes its draft. The member hears `drafts.changed` on every
+        device; the same content again changes nothing and tells nobody.
+
+        The later change wins, by when it was made on its device (`ageMs`): where the stored draft was changed later
+        than that, it stays, and the answer holds it instead. A change that goes on from the stored draft (`replaces`)
+        always counts as the later one. An archived channel takes no draft (`conversation_archived`); one in which the
+        member may not post does (`ConversationMembership.canPost`), so that nothing they had begun there is lost. A
+        member has at most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - limit_reached
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftUpdate"
+      responses:
+        "200":
+          description: The draft as it is stored now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteDraft
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [messages]
+      summary: Delete the draft of a conversation
+      description: |
+        One's own, also in an archived channel; without one it is `not_found`. As when saving, a draft that was changed
+        later than the composer was emptied (`ageMs`) and that is not the one it held (`replaces`) stays, and the
+        answer holds it. The member hears `drafts.changed`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, rate_limited, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/DraftAge"
+        - $ref: "#/components/parameters/DraftReplaces"
+      responses:
+        "200":
+          description: The draft that was changed later and stays
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "204":
+          description: The draft is deleted.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/draft:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    put:
+      operationId: putThreadDraft
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [messages]
+      summary: Save the draft of a thread
+      description: |
+        As `putDraft`, for the composer of the thread of `messageId`. A message that takes no replies is `not_found`.
+        The text is stored as the composer has it, with the names in it as `mentions`; a text of nothing but white
+        space is `invalid_request`, an emptied composer deletes its draft. The member hears `drafts.changed` on every
+        device; the same content again changes nothing and tells nobody.
+
+        The later change wins, by when it was made on its device (`ageMs`): where the stored draft was changed later
+        than that, it stays, and the answer holds it instead. A change that goes on from the stored draft (`replaces`)
+        always counts as the later one. An archived channel takes no draft (`conversation_archived`); one in which the
+        member may not reply does (`ConversationMembership.canReply`), so that nothing they had begun there is lost. A
+        member has at most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - limit_reached
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftUpdate"
+      responses:
+        "200":
+          description: The draft as it is stored now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteThreadDraft
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [messages]
+      summary: Delete the draft of a thread
+      description: |
+        One's own, also in an archived channel; without one it is `not_found`. As when saving, a draft that was changed
+        later than the composer was emptied (`ageMs`) and that is not the one it held (`replaces`) stays, and the
+        answer holds it. The member hears `drafts.changed`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, rate_limited, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/DraftAge"
+        - $ref: "#/components/parameters/DraftReplaces"
+      responses:
+        "200":
+          description: The draft that was changed later and stays
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "204":
+          description: The draft is deleted.
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/saved-messages:
@@ -7998,6 +8561,13 @@ components:
       schema:
         type: string
         format: uuid
+    ImportId:
+      name: importId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     CustomEmojiId:
       name: emojiId
       in: path
@@ -8036,6 +8606,23 @@ components:
       name: fileId
       in: path
       required: true
+      schema:
+        type: string
+        format: uuid
+    DraftAge:
+      name: ageMs
+      in: query
+      description: |
+        How many milliseconds ago the composer was emptied, by the clock of its device; without it, just now.
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+        maximum: 31536000000
+    DraftReplaces:
+      name: replaces
+      in: query
+      description: The `version` of the draft the composer held.
       schema:
         type: string
         format: uuid
@@ -9808,6 +10395,13 @@ components:
           description: What the account has scheduled and the server has not sent yet, pending or failed; by time.
           items:
             $ref: "#/components/schemas/ExportedScheduledMessage"
+        drafts:
+          type: array
+          description: |
+            What the account has begun to write and not sent, in the order it was begun. Missing in a file of a server
+            that did not know drafts yet.
+          items:
+            $ref: "#/components/schemas/ExportedDraft"
         savedMessages:
           type: array
           description: |
@@ -9914,6 +10508,25 @@ components:
           type: string
           format: uuid
         pinnedAt:
+          type: string
+          format: date-time
+    ExportedDraft:
+      type: object
+      required: [conversationId, threadRootId, text, filesOnDevice, changedAt]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+        text:
+          type: string
+        filesOnDevice:
+          type: integer
+          description: How many files wait on the device the draft was last saved from; the server never had them.
+        changedAt:
           type: string
           format: date-time
     ExportedOwnLink:
@@ -10059,6 +10672,11 @@ components:
             - $ref: "#/components/schemas/NotificationLevel"
           nullable: true
           description: Empty as long as the default of the conversation applies.
+        namedPoster:
+          type: boolean
+          description: |
+            Whether the channel names the account among those who may post while only certain people may. Missing in a
+            file of a server that did not know it yet.
     ExportedOwnReaction:
       type: object
       required: [messageId, conversationId, emoji, createdAt]
@@ -10450,6 +11068,22 @@ components:
           type: string
           format: date-time
           nullable: true
+        postingRestricted:
+          type: boolean
+          description: |
+            Only certain people may post in the channel. Missing in a file of a server that did not know it yet, as the two
+            fields below.
+        repliesRestricted:
+          type: boolean
+          description: Nobody else may reply in threads either, while only certain people may post.
+        namedPosterIds:
+          type: array
+          description: |
+            The members the channel names among those who may post while only certain people may, whether or not that
+            applies now. Owners and admins may post without being named.
+          items:
+            type: string
+            format: uuid
         memberIds:
           type: array
           items:
@@ -10559,6 +11193,8 @@ components:
         - channel.deleted
         - channel.member_added
         - channel.member_removed
+        - channel.poster_added
+        - channel.poster_removed
         - channel.retention_changed
         - group.created
         - group.updated
@@ -10602,6 +11238,10 @@ components:
         - emoji.removed
         - connection.created
         - connection.ended
+        - import.started
+        - import.finished
+        - import.cancelled
+        - import.failed
     AuditObjectType:
       type: string
       enum: [space, member, invitation, conversation, message, file, group, token, workflow, emoji, connection]
@@ -10677,12 +11317,14 @@ components:
               also `role` and `channels`, how many channels it names.
             - `channel.created`: `kind`, `public` or `private`.
             - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
-              `default`, `main`).
+              `default`, `main`, `postingRestricted`, `repliesRestricted`).
             - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
               `orphaned` if an owner cleaned up a private channel without an active member (3.5).
             - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
               added at once. With `invitation`, a guest joined the channel through that invitation.
             - `channel.member_removed`: `member`.
+            - `channel.poster_added`, `channel.poster_removed`: `member`, who was named to post in the channel while only
+              certain people may, or no longer is.
             - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
             - `group.member_added`, `group.member_removed`: `member`.
             - `message.deleted`: `conversation` and `author`.
@@ -10709,6 +11351,12 @@ components:
               entry holds an address, a path, a query or the secret.
             - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
             - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
+            - `import.started`, `import.finished`, `import.cancelled`, `import.failed`: the target is the Space;
+              `import`, the ID of the import (`getSpaceImport`). `import.started`: `channels`, how many;
+              `import.finished`: `channels`, `messages`, `members` and `standIns`, how many of each, `keptForever`
+              (`true`) if its channels got "keep forever" as a retention of their own, and nobody acted;
+              `import.failed`: `reason` (`SpaceImportFailure`). What ends before its channels were chosen leaves no
+              entry.
         related:
           type: array
           description: The members and objects that `data` names by ID, like the target.
@@ -11020,12 +11668,15 @@ components:
       enum: [active, deactivated, removed]
     MemberKind:
       type: string
-      enum: [person, bot, external]
+      enum: [person, bot, external, imported]
       description: |
         `person` is somebody with an account, `bot` a member without one that a script or a service acts as
         through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
         person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
         author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
+        `imported` stands for somebody of an imported Slack workspace who is no member of the Space (specification
+        3.34): the author of what they wrote there. It has no account and always the status `removed`; clients mark it
+        next to the name. Once the person joins with the same email address, this member becomes a `person`.
     Member:
       type: object
       required: [id, kind, role, status, name, displayName, avatarUrl, spaceAvatar, joinedAt]
@@ -11065,7 +11716,8 @@ components:
           nullable: true
           description: |
             The address of the member's account. Every member of the Space sees it, a guest only in their own
-            entry, a bot's token never. Not set for a bot, a removed member or a deleted account.
+            entry, a bot's token never. Not set for a bot, a removed member or a deleted account. With `kind: imported`,
+            the address the imported workspace had for the person: only owners see it, and only in `getMember`.
         guestUntil:
           type: string
           format: date-time
@@ -12743,7 +13395,7 @@ components:
         startable:
           type: boolean
           description: |
-            Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
+            Whether whoever may post in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
             its bot is in the channel, the channel is not archived, it has no web request step where the
             installation switched outbound integrations off, and this version of the server knows all of it.
         form:
@@ -12774,11 +13426,12 @@ components:
             $ref: "#/components/schemas/ChannelWorkflow"
     WorkflowRunFailure:
       type: string
-      enum: [bot_gone, no_access, archived, mention_not_allowed, recipient_gone, thread_gone, message_gone, invalid_input, invalid, limit_exceeded, request_failed, error]
+      enum: [bot_gone, no_access, archived, posting_restricted, mention_not_allowed, recipient_gone, thread_gone, message_gone, invalid_input, invalid, limit_exceeded, request_failed, error]
       description: |
         Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
         `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
-        conversation was gone. `archived`: the channel was archived. `mention_not_allowed`: the text addresses
+        conversation was gone. `archived`: the channel was archived. `posting_restricted`: only certain people may post in
+        the channel a variable holds, and the bot was none of them. `mention_not_allowed`: the text addresses
         `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
         direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
         message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
@@ -13300,7 +13953,8 @@ components:
           type: string
           description: |
             What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
-            values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), and for a new password
+            values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), `taken` (something else
+            has this name), and for a new password
             `too_common` (on the list of common passwords) or `too_simple` (follows a simple pattern). Clients
             treat an unknown value like `invalid`.
     MemberRef:
@@ -13546,6 +14200,18 @@ components:
             How many messages and replies of the conversation are pinned; the member hears every change with
             `MessageEvent.pin`. Missing in the answers of a pod of an earlier release; a client then shows no
             number.
+        canPost:
+          type: boolean
+          description: |
+            Whether the member may post in the conversation: always, unless only certain people may
+            (`Conversation.postingRestricted`) and the member is none of them. It covers messages, scheduled messages, calls,
+            pins and the links of the conversation. Whether the channel is archived, `archivedAt` says. Missing in the answers
+            of a pod of an earlier release, which lets everybody post.
+        canReply:
+          type: boolean
+          description: |
+            Whether the member may reply in the threads of the conversation, as `canPost` says for posting. Whoever may post
+            may reply. Missing in the answers of a pod of an earlier release.
     Conversation:
       type: object
       required:
@@ -13591,6 +14257,17 @@ components:
           type: string
           format: date-time
           nullable: true
+        postingRestricted:
+          type: boolean
+          description: |
+            Only certain people may post in the channel: owners and admins of the Space, and the members named
+            (`putChannelPoster`). `ConversationMembership.canPost` says whether the requesting member is one of them. Never set
+            in a direct message. Missing in the answers of a pod of an earlier release.
+        repliesRestricted:
+          type: boolean
+          description: |
+            While `postingRestricted` applies, nobody else may reply in threads either; without it, it changes nothing.
+            Missing in the answers of a pod of an earlier release.
         createdBy:
           type: string
           format: uuid
@@ -13943,6 +14620,12 @@ components:
         addExistingMembers:
           type: boolean
           description: "Only together with `default: true`; adds all members of the Space."
+        postingRestricted:
+          type: boolean
+          description: Only certain people may post in the channel.
+        repliesRestricted:
+          type: boolean
+          description: Nobody else may reply in threads either, while only certain people may post.
     DirectConversationOpen:
       type: object
       required: [memberIds]
@@ -13966,6 +14649,12 @@ components:
         joinedAt:
           type: string
           format: date-time
+        namedPoster:
+          type: boolean
+          description: |
+            Whether the channel names the member among those who may post while only certain people may
+            (`putChannelPoster`). Not whether they may post: owners and admins may without being named. Missing in the
+            answers of a pod of an earlier release.
     ConversationMemberList:
       type: object
       required: [items, nextCursor]
@@ -14737,7 +15426,7 @@ components:
         createdBy:
           type: string
           format: uuid
-          description: The member who added the link; every member of the conversation may change it.
+          description: The member who added the link; everybody who may post in the conversation may change it.
         createdAt:
           type: string
           format: date-time
@@ -14852,6 +15541,13 @@ components:
           items:
             type: string
             format: uuid
+        keepDraft:
+          type: boolean
+          description: |
+            Leaves the member's draft in the conversation, or in the thread for a reply, as it is: for a message that is
+            not what the composer holds, such as one that failed and is sent again. Without it the draft goes with the
+            message. A message that forwards another one (`forward`), one with `via` and one of a bot never touch a
+            draft.
     ConversationMessageCreate:
       allOf:
         - $ref: "#/components/schemas/MessageCreate"
@@ -14887,6 +15583,100 @@ components:
           type: string
           maxLength: 10000
           description: May be empty if the message carries files or forwards another one; it is the comment then.
+    DraftMention:
+      type: object
+      description: |
+        A name in the text of a draft that stands for a member, a channel or a group. The composer sends it as the
+        identifier (`Message.body`); until then the text holds the name, with `@` or `#` in front.
+      required: [kind, id, name, at]
+      properties:
+        kind:
+          type: string
+          enum: [member, channel, group]
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The name as it stands in the text, without the sign.
+        at:
+          type: integer
+          minimum: 0
+          maximum: 20000
+          description: Where the sign stands in the text, in UTF-16 units, as JavaScript counts.
+    Draft:
+      type: object
+      description: |
+        What the member has begun to write in a conversation or in a thread and not sent. Only they see it.
+      required: [conversationId, threadRootId, text, mentions, fileCount, version, changedAt]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: For the draft of a thread, the message it replies to.
+        text:
+          type: string
+          description: As it stands in the composer, with names instead of identifiers.
+        mentions:
+          type: array
+          items:
+            $ref: "#/components/schemas/DraftMention"
+        fileCount:
+          type: integer
+          description: How many files wait on the device the draft was last saved from. They never leave it.
+        version:
+          type: string
+          format: uuid
+          description: Names this state of the draft; every change gives it a new one.
+        changedAt:
+          type: string
+          format: date-time
+          description: When the text was changed on its device.
+    DraftList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Draft"
+        nextCursor:
+          type: string
+          nullable: true
+    DraftUpdate:
+      type: object
+      required: [text, mentions, fileCount]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        mentions:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/DraftMention"
+        fileCount:
+          type: integer
+          minimum: 0
+          maximum: 10
+        ageMs:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 31536000000
+          description: |
+            How many milliseconds ago the text was changed, by the clock of its device; without it, just now.
+        replaces:
+          type: string
+          format: uuid
+          description: The `version` of the draft that the text goes on from.
     ScheduledMessageState:
       type: string
       enum: [pending, failed]
@@ -14895,11 +15685,12 @@ components:
         Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
     ScheduledMessageFailure:
       type: string
-      enum: [not_member, no_access, archived, mention_not_allowed, thread_gone, invalid, error]
+      enum: [not_member, no_access, archived, posting_restricted, mention_not_allowed, thread_gone, invalid, error]
       description: |
         Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
         was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
-        archived. `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
+        archived. `posting_restricted`: only certain people may post in the channel, and the member was none of them.
+        `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
         allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
         the checks of sending, for example a file the virus scan blocked. `error`: the server could not send it
         for another reason, after several attempts. A client that does not know a value shows it like `error`.
@@ -15261,6 +16052,267 @@ components:
           $ref: "#/components/schemas/File"
         upload:
           $ref: "#/components/schemas/UploadTarget"
+    SpaceImportCreate:
+      type: object
+      required: [name, size]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Name of the ZIP file.
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1073741824
+          description: Exact size of the archive in bytes; the upload address takes nothing else.
+    SpaceImportUpload:
+      type: object
+      required: [import, upload]
+      properties:
+        import:
+          $ref: "#/components/schemas/SpaceImport"
+        upload:
+          $ref: "#/components/schemas/UploadTarget"
+    SpaceImportStatus:
+      type: string
+      enum: [uploading, checking, ready, importing, cancelling, done, cancelled, failed]
+      x-enum-varnames:
+        - SpaceImportUploading
+        - SpaceImportChecking
+        - SpaceImportReady
+        - SpaceImportImporting
+        - SpaceImportCancelling
+        - SpaceImportDone
+        - SpaceImportCancelled
+        - SpaceImportFailed
+      description: |
+        `uploading`: the archive is awaited. `checking`: the server scans it and counts what is in it. `ready`: the owner
+        chooses. `importing`: the channels are written, hidden from everybody. `cancelling`: what was written is being
+        removed. Ended are `done`, `cancelled` and `failed`; after the last two nothing of the import is left.
+    SpaceImportFailure:
+      type: string
+      enum: [no_export, too_large, infected, expired, error]
+      x-enum-varnames: [SpaceImportNoExport, SpaceImportTooLarge, SpaceImportInfected, SpaceImportExpired, SpaceImportError]
+      description: |
+        Why an import failed: the file is no export of a Slack workspace (`no_export`), is larger inside than the server
+        reads (`too_large`), contains known malware (`infected`), was not finished before its archive was deleted
+        (`expired`), or the server could not go on (`error`). Clients treat an unknown value like `error`.
+    SpaceImport:
+      type: object
+      required: [id, status, failure, fileName, fileSize, startedBy, createdAt, finishedAt, progress, contents]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/SpaceImportStatus"
+        failure:
+          allOf:
+            - $ref: "#/components/schemas/SpaceImportFailure"
+          nullable: true
+          description: Only of a failed import; while it is still `cancelling`, why it will be one.
+        fileName:
+          type: string
+        fileSize:
+          type: integer
+          format: int64
+        startedBy:
+          $ref: "#/components/schemas/MemberRef"
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When it ended.
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: How far `checking` or `importing` is, in percent; 0 before and 100 after.
+        contents:
+          $ref: "#/components/schemas/SpaceImportContents"
+    SpaceImportContents:
+      type: object
+      description: |
+        What the import holds: until the owner has chosen, everything in the export, from then on the channels that were
+        chosen. All zero as long as nothing was counted, and for an import that did not get through.
+      required:
+        - channels
+        - messages
+        - members
+        - standIns
+        - files
+        - leftOut
+        - unreadable
+        - workspaceEmoji
+        - privateConversations
+      properties:
+        channels:
+          type: integer
+        messages:
+          type: integer
+          format: int64
+          description: Messages and replies, as the workspace had them; a long one becomes several.
+        members:
+          type: integer
+          description: How many of those who wrote something are members of the Space.
+        standIns:
+          type: integer
+          description: How many of them get, or got, a member of the kind `imported`.
+        files:
+          type: integer
+          format: int64
+          description: Files that are not imported; their messages name them.
+        leftOut:
+          type: integer
+          format: int64
+          description: Messages of Slack itself, such as who joined, and empty ones. They are left out.
+        unreadable:
+          type: integer
+          format: int64
+          description: Entries of the export that the server could not read.
+        workspaceEmoji:
+          type: integer
+          format: int64
+          description: Reactions with an emoji of the workspace, which are left out.
+        privateConversations:
+          type: integer
+          description: Private channels and direct conversations in the export, which are never imported.
+    SpaceImportList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpaceImport"
+        nextCursor:
+          type: string
+          nullable: true
+    ImportChannel:
+      type: object
+      required:
+        - id
+        - sourceName
+        - name
+        - archived
+        - messages
+        - firstAt
+        - lastAt
+        - files
+        - leftOut
+        - unreadable
+        - workspaceEmoji
+        - conversationId
+      properties:
+        id:
+          type: string
+          description: The ID of the channel in Slack.
+        sourceName:
+          type: string
+          description: Its name in the workspace.
+        name:
+          type: string
+          description: Its name in the Space.
+        archived:
+          type: boolean
+          description: The channel is archived in the workspace, and will be here.
+        messages:
+          type: integer
+        firstAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Time of the first message, null without one.
+        lastAt:
+          type: string
+          format: date-time
+          nullable: true
+        files:
+          type: integer
+        leftOut:
+          type: integer
+        unreadable:
+          type: integer
+        workspaceEmoji:
+          type: integer
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The channel in the Space, once the import is `done`.
+    ImportChannelList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportChannel"
+        nextCursor:
+          type: string
+          nullable: true
+    ImportPerson:
+      type: object
+      required: [id, name, email, bot, messages, member]
+      properties:
+        id:
+          type: string
+          description: The ID of the person or the bot in Slack.
+        name:
+          type: string
+        email:
+          type: string
+          nullable: true
+          description: The address the export has for them, null without one.
+        bot:
+          type: boolean
+        messages:
+          type: integer
+          description: How many messages of the export are theirs.
+        member:
+          allOf:
+            - $ref: "#/components/schemas/MemberRef"
+          nullable: true
+          description: The member who has this address; null for whoever gets a member of the kind `imported`.
+    ImportPersonList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportPerson"
+        nextCursor:
+          type: string
+          nullable: true
+    SpaceImportSelection:
+      type: object
+      required: [channels]
+      properties:
+        channels:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/ImportChannelChoice"
+    ImportChannelChoice:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          maxLength: 64
+          description: The channel in Slack (`ImportChannel.id`).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: What it will be called here.
     Command:
       type: object
       required: [name, usage, description, mentions, source]
@@ -16268,7 +17320,8 @@ components:
         The member belongs to different conversations than before (joined, added, removed, new direct
         message); the client reloads its list and the history it shows in this Space, because it may have
         loaded that before the connection followed the member. Goes to this member on all devices; if all
-        members of the Space join a channel (new main channel), to the whole Space. If a conversation is
+        members of the Space join a channel (new main channel), or the channels of an import from Slack
+        appear, to the whole Space. If a conversation is
         added, this is the last event of the change: the connection hears the new conversation before the
         client learns of it. If one is dropped, it is the first, and the member no longer hears what the
         departure triggers there. Also when an edit changes in how many unread messages a member is
@@ -16376,6 +17429,33 @@ components:
         spaceId:
           type: string
           format: uuid
+    DraftsChangedEvent:
+      type: object
+      description: |
+        One of the member's drafts in the Space is new, has changed or is gone: sent, deleted, or deleted with its
+        channel. The client reloads the list (`listDrafts`) unless it has this `version` already. Never carries the
+        text. Goes only to this member, on all devices. Leaving a conversation takes its drafts along without this
+        event: the client reloads the list with `conversations.changed` as well.
+      required: [type, spaceId, conversationId, threadRootId, version]
+      properties:
+        type:
+          type: string
+          enum: [drafts.changed]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+        version:
+          type: string
+          format: uuid
+          nullable: true
+          description: As in `Draft`; `null` for a draft that is gone.
     SavedChangedEvent:
       type: object
       description: |

@@ -59,6 +59,7 @@ Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet 
 
 - **Aufbewahrung**: [nach wie vielen Tagen Nachrichten gelöscht werden](./retention.md).
 - **Audit-Protokoll**: [wer was geändert hat](./audit-log.md).
+- **Import aus Slack**: [die Channels eines Workspace holen](./import.md).
 - **Export**: [den Space herunterladen](./export-and-deletion.md#einen-space-exportieren).
 - **Gefahrenzone**: [den Space löschen](./export-and-deletion.md#einen-space-löschen).
 

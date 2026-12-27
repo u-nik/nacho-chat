@@ -9,7 +9,7 @@ A webhook is an address for one channel. Whoever sends text to it writes into th
 
 ## Create a webhook
 
-You need the permission to [manage bots](./overview.md#who-may-set-them-up) and to add people to the channel.
+You need the permission to [manage bots](./overview.md#who-may-set-them-up) and to add people to the channel. Where [only certain people may post](../channels/manage.md#let-only-certain-people-post), you have to be one of them; the webhook then posts there without its bot being named.
 
 1. Open the menu of the channel and choose **Webhooks**.
 2. Choose **Create webhook**.
