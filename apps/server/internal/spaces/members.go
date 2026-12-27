@@ -425,6 +425,12 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if err := scope.Queries.UpdateMembership(ctx, next); err != nil {
 			return fmt.Errorf("update member: %w", err)
 		}
+		if next.Status == statusActive && target.Status != statusActive && target.AccountID != nil {
+			err := scope.Queries.ForgetImportedAddress(ctx, dbgen.ForgetImportedAddressParams{SpaceID: spaceID, AccountID: *target.AccountID})
+			if err != nil {
+				return fmt.Errorf("forget whom a stand-in stood for: %w", err)
+			}
+		}
 
 		if next.Role != target.Role {
 			err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{

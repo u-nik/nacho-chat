@@ -595,6 +595,26 @@ func (q *Queries) ForgetImportArchive(ctx context.Context, arg ForgetImportArchi
 	return err
 }
 
+const forgetImportedAddress = `-- name: ForgetImportedAddress :exec
+delete from imported_members i
+using accounts a
+where i.space_id = $1
+  and a.id = $2
+  and i.email = lower(a.email collate "pg_c_utf8")
+`
+
+type ForgetImportedAddressParams struct {
+	SpaceID   uuid.UUID
+	AccountID uuid.UUID
+}
+
+// Whoever has the address is a member again, with messages of their own: the stand-in an import made meanwhile stays the
+// author of its messages, and nobody needs the address any more.
+func (q *Queries) ForgetImportedAddress(ctx context.Context, arg ForgetImportedAddressParams) error {
+	_, err := q.db.Exec(ctx, forgetImportedAddress, arg.SpaceID, arg.AccountID)
+	return err
+}
+
 const getImportedMemberByEmail = `-- name: GetImportedMemberByEmail :one
 select member_id
 from imported_members
@@ -1518,7 +1538,8 @@ func (q *Queries) MoveSpaceImport(ctx context.Context, arg MoveSpaceImportParams
 
 const nameImportChannels = `-- name: NameImportChannels :exec
 update import_channels c
-set name = named.name
+set name = named.name,
+    pins = '[]'
 from (select unnest($3::integer[]) as position, unnest($4::text[]) as name) named
 where c.space_id = $1
   and c.import_id = $2
@@ -1532,6 +1553,7 @@ type NameImportChannelsParams struct {
 	Names     []string
 }
 
+// The names the channels have now. Who pinned what in the workspace is of no use any more.
 func (q *Queries) NameImportChannels(ctx context.Context, arg NameImportChannelsParams) error {
 	_, err := q.db.Exec(ctx, nameImportChannels,
 		arg.SpaceID,
@@ -1539,6 +1561,27 @@ func (q *Queries) NameImportChannels(ctx context.Context, arg NameImportChannels
 		arg.Positions,
 		arg.Names,
 	)
+	return err
+}
+
+const noteImportAuthors = `-- name: NoteImportAuthors :exec
+update import_people
+set wrote = true
+where space_id = $1
+  and import_id = $2
+  and source_id = any ($3::text[])
+  and not wrote
+`
+
+type NoteImportAuthorsParams struct {
+	SpaceID   uuid.UUID
+	ImportID  uuid.UUID
+	SourceIds []string
+}
+
+// Something these people wrote is there: others are only mentioned, or reacted.
+func (q *Queries) NoteImportAuthors(ctx context.Context, arg NoteImportAuthorsParams) error {
+	_, err := q.db.Exec(ctx, noteImportAuthors, arg.SpaceID, arg.ImportID, arg.SourceIds)
 	return err
 }
 
@@ -1601,10 +1644,10 @@ const noteImportResult = `-- name: NoteImportResult :exec
 update space_imports
 set members   = (select count(*) from import_people p
                  join memberships m on m.space_id = p.space_id and m.id = p.member_id and m.kind <> 'imported'
-                 where p.space_id = $1 and p.import_id = $2),
+                 where p.space_id = $1 and p.import_id = $2 and p.wrote),
     stand_ins = (select count(*) from import_people p
                  join memberships m on m.space_id = p.space_id and m.id = p.member_id and m.kind = 'imported'
-                 where p.space_id = $1 and p.import_id = $2)
+                 where p.space_id = $1 and p.import_id = $2 and p.wrote)
 where space_id = $1
   and id = $2
 `
@@ -1614,6 +1657,7 @@ type NoteImportResultParams struct {
 	ID      uuid.UUID
 }
 
+// How many of those who wrote what is there now are members, and how many are not, for the report.
 func (q *Queries) NoteImportResult(ctx context.Context, arg NoteImportResultParams) error {
 	_, err := q.db.Exec(ctx, noteImportResult, arg.SpaceID, arg.ID)
 	return err

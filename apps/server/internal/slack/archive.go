@@ -193,7 +193,8 @@ func Open(from io.ReaderAt, size int64, limits Limits) (*Archive, error) {
 		case !nested && (name == "groups.json" || name == "dms.json" || name == "mpims.json"):
 			a.others = append(a.others, file)
 		case nested && dayFile.MatchString(base):
-			a.days[folder] = append(a.days[folder], File{Day: strings.TrimSuffix(base, ".json"), file: file})
+			key := folderKey(folder)
+			a.days[key] = append(a.days[key], File{Day: strings.TrimSuffix(base, ".json"), file: file})
 		default:
 			continue
 		}
@@ -250,14 +251,18 @@ func (a *Archive) failed(err, meaning error) error {
 	return fmt.Errorf("%w: %w", meaning, err)
 }
 
-// Lists are the files that say who and which channels there are.
+// Lists are the files that say who and which channels and other conversations there are.
 func (a *Archive) Lists() []File {
-	return []File{{file: a.users}, {file: a.channels}}
+	lists := []File{{file: a.users}, {file: a.channels}}
+	for _, file := range a.others {
+		lists = append(lists, File{file: file})
+	}
+	return lists
 }
 
 // Days are the files with what was said in the channel, the oldest first.
 func (a *Archive) Days(channel Channel) []File {
-	return a.days[channel.Folder]
+	return a.days[folderKey(channel.Folder)]
 }
 
 func (a *Archive) limitOf(file File) int64 {

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -71,7 +72,7 @@ func (w *StepWorker) write(ctx context.Context, args StepArgs, until time.Time) 
 	if err != nil {
 		return false, err
 	}
-	run := &writer{StepWorker: w, args: args, archive: archive, started: current.CreatedAt, people: people, at: positionOf(current), channels: map[string]dbgen.ImportChannel{}, until: until}
+	run := &writer{StepWorker: w, args: args, archive: archive, started: current.CreatedAt, people: people, wrote: map[*person]bool{}, at: positionOf(current), channels: map[string]dbgen.ImportChannel{}, until: until}
 	var chosen []dbgen.ImportChannel
 	for _, channel := range all {
 		run.channels[channel.SourceID] = channel
@@ -99,8 +100,10 @@ type writer struct {
 	args    StepArgs
 	archive *slack.Archive
 	// started is when the import began: nothing in the export can be from later.
-	started  time.Time
-	people   *directory
+	started time.Time
+	people  *directory
+	// wrote are those of whom the import has noted that they wrote something.
+	wrote    map[*person]bool
 	channels map[string]dbgen.ImportChannel
 	at       position
 	until    time.Time
@@ -155,6 +158,7 @@ func (r *writer) store(ctx context.Context, channel dbgen.ImportChannel, batch [
 	}
 	drafts := make([]draft, 0, len(batch))
 	written, dropped := int32(0), int32(0)
+	authors := map[*person]bool{}
 	for _, message := range batch {
 		parts, ok := r.drafts(channel, message)
 		drafts = append(drafts, parts...)
@@ -162,6 +166,9 @@ func (r *writer) store(ctx context.Context, channel dbgen.ImportChannel, batch [
 		case message.Gone:
 		case ok:
 			written++
+			if author := r.people.find(message.Author.ID); !r.wrote[author] {
+				authors[author] = true
+			}
 		default:
 			dropped++
 		}
@@ -179,6 +186,15 @@ func (r *writer) store(ctx context.Context, channel dbgen.ImportChannel, batch [
 				return fmt.Errorf("count written messages: %w", err)
 			}
 		}
+		if len(authors) > 0 {
+			noted := dbgen.NoteImportAuthorsParams{SpaceID: r.args.SpaceID, ImportID: r.args.ImportID}
+			for author := range authors {
+				noted.SourceIds = append(noted.SourceIds, author.id)
+			}
+			if err := scope.Queries.NoteImportAuthors(ctx, noted); err != nil {
+				return fmt.Errorf("note who wrote: %w", err)
+			}
+		}
 		if dropped > 0 {
 			err := scope.Queries.CountImportChannelContents(ctx, dbgen.CountImportChannelContentsParams{
 				SpaceID: r.args.SpaceID, ImportID: r.args.ImportID, Position: channel.Position, Messages: -dropped, Unreadable: dropped,
@@ -193,6 +209,7 @@ func (r *writer) store(ctx context.Context, channel dbgen.ImportChannel, batch [
 		return err
 	}
 	r.at = next
+	maps.Copy(r.wrote, authors)
 	return rest(ctx, writeRest*time.Since(began))
 }
 

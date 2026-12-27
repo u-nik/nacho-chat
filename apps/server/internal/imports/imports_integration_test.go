@@ -451,8 +451,8 @@ func TestAnOwnerImportsAWorkspace(t *testing.T) {
 	if keys, _, err := w.Deps.Store.List(t.Context(), chat.ImportArchives(w.space.Id)); err != nil || len(keys) != 0 {
 		t.Errorf("archives = %v, %v", keys, err)
 	}
-	if n := w.Count(t, "select count(*) from import_people"); n != 0 {
-		t.Errorf("%d people of the workspace are still listed", n)
+	if n := w.Count(t, "select count(*) from import_people") + w.Count(t, "select count(*) from import_channels where pins <> '[]'"); n != 0 {
+		t.Errorf("%d people of the workspace, and who pinned what, are still listed", n)
 	}
 }
 
@@ -689,6 +689,31 @@ func TestSomebodyWhoCameBackKeepsTheirMembership(t *testing.T) {
 	}
 }
 
+func TestAReactivatedMemberNeedsNoStandIn(t *testing.T) {
+	t.Parallel()
+	w := newWorkspace(t)
+	carla := w.Join(t, w.anna, w.space, w.Person(t, "carla"))
+	set := func(status openapi.MemberUpdateStatus) {
+		t.Helper()
+		if _, err := w.Spaces.UpdateMember(t.Context(), w.anna.Actor, w.space.Id, carla.Id, openapi.MemberUpdate{Status: &status}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(openapi.MemberUpdateStatusDeactivated)
+	worker := imports.NewStepWorker(w.Imports, nil)
+	id := w.ready(t, worker, slacktest.Pack(t, slacktest.Files(t)))
+	w.choose(t, id, "general")
+	w.steps(t, worker, nil)
+	addresses := "select count(*) from imported_members where email = 'carla@example.com'"
+	if n := w.Count(t, addresses); n != 1 {
+		t.Fatalf("%d stand-ins for the deactivated member", n)
+	}
+	set(openapi.MemberUpdateStatusActive)
+	if n := w.Count(t, addresses); n != 0 {
+		t.Error("the address of the stand-in is still kept")
+	}
+}
+
 func ptr[T any](value T) *T { return &value }
 
 // packed is an archive whose directory claims what a test wants.
@@ -765,6 +790,9 @@ func TestWhatCannotBeImportedChangesNothing(t *testing.T) {
 			}
 			if n := len(w.audited(t)); n != 0 {
 				t.Errorf("the audit log has %d entries about an import that never began", n)
+			}
+			if n := w.Count(t, "select count(*) from river.river_job where kind = 'import_report'"); n != 1 {
+				t.Errorf("%d emails tell the owner, who may have left the page", n)
 			}
 			if _, err := w.Imports.Cancel(t.Context(), w.anna.Principal(), w.space.Id, id); !apptest.Refused(err, apierror.CodeImportMovedOn) {
 				t.Errorf("cancel after the end: %v", err)
@@ -857,6 +885,10 @@ func TestTheChoiceOfTheOwner(t *testing.T) {
 	// A channel that is not part of the import is named, not linked.
 	if history := strings.Join(w.history(t, found["garden-slack"].Id), "\n"); strings.Contains(history, "<#") {
 		t.Errorf("history = %s", history)
+	}
+	// Anna and Ben wrote there. Whom they mention or answer is here as well, and counts for nothing.
+	if contents := w.get(t, id).Contents; contents.Members != 2 || contents.StandIns != 0 || w.Count(t, "select count(*) from memberships where kind = 'imported'") == 0 {
+		t.Errorf("the report names %d members and %d others", contents.Members, contents.StandIns)
 	}
 }
 

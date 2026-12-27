@@ -20,6 +20,9 @@ export function ImportStart({ spaceId }: { spaceId: string }) {
   const [problem, setProblem] = useState<ArchiveProblem | null>(null);
   // The server has not answered yet to the registration of the last file.
   const registering = upload !== null && upload.error === null;
+  // Why the server refused to begin one. What went wrong with an import it had begun is over with that import: it stands
+  // above, or ended without this tab.
+  const refusal = upload !== null && upload.importId === null ? upload.error : null;
   const size = formatFileSize(locale, LIMITS.importSize);
   return (
     <Section title={texts.title} description={texts.text} testId="import-start">
@@ -32,7 +35,7 @@ export function ImportStart({ spaceId }: { spaceId: string }) {
         </ol>
       </div>
       <p>{texts.scope}</p>
-      {upload !== null && upload.error !== null && <ErrorNote error={upload.error} testId="import-start-error" />}
+      {refusal !== null && <ErrorNote error={refusal} testId="import-start-error" />}
       <fieldset
         aria-describedby={`${id}-hint${problem === null ? "" : ` ${id}-error`}`}
         className="flex min-w-0 flex-col gap-2"

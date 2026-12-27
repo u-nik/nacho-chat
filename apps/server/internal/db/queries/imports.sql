@@ -97,13 +97,14 @@ where space_id = @space_id
   and id = @id;
 
 -- name: NoteImportResult :exec
+-- How many of those who wrote what is there now are members, and how many are not, for the report.
 update space_imports
 set members   = (select count(*) from import_people p
                  join memberships m on m.space_id = p.space_id and m.id = p.member_id and m.kind <> 'imported'
-                 where p.space_id = @space_id and p.import_id = @id),
+                 where p.space_id = @space_id and p.import_id = @id and p.wrote),
     stand_ins = (select count(*) from import_people p
                  join memberships m on m.space_id = p.space_id and m.id = p.member_id and m.kind = 'imported'
-                 where p.space_id = @space_id and p.import_id = @id)
+                 where p.space_id = @space_id and p.import_id = @id and p.wrote)
 where space_id = @space_id
   and id = @id;
 
@@ -210,8 +211,10 @@ order by position
 limit @max_rows;
 
 -- name: NameImportChannels :exec
+-- The names the channels have now. Who pinned what in the workspace is of no use any more.
 update import_channels c
-set name = named.name
+set name = named.name,
+    pins = '[]'
 from (select unnest(@positions::integer[]) as position, unnest(@names::text[]) as name) named
 where c.space_id = @space_id
   and c.import_id = @import_id
@@ -273,6 +276,15 @@ where p.space_id = @space_id
   and p.import_id = @import_id
   and p.source_id = known.source_id;
 
+-- name: NoteImportAuthors :exec
+-- Something these people wrote is there: others are only mentioned, or reacted.
+update import_people
+set wrote = true
+where space_id = @space_id
+  and import_id = @import_id
+  and source_id = any (@source_ids::text[])
+  and not wrote;
+
 -- name: GetImportedMemberByEmail :one
 -- The stand-in of an address, for whoever joins with it; accounts have confirmed theirs (specification 3.1).
 select member_id
@@ -306,6 +318,15 @@ where space_id = @space_id
 delete from imported_members
 where space_id = @space_id
   and member_id = @member_id;
+
+-- name: ForgetImportedAddress :exec
+-- Whoever has the address is a member again, with messages of their own: the stand-in an import made meanwhile stays the
+-- author of its messages, and nobody needs the address any more.
+delete from imported_members i
+using accounts a
+where i.space_id = @space_id
+  and a.id = @account_id
+  and i.email = lower(a.email collate "pg_c_utf8");
 
 -- name: ListStandInsToDiscard :many
 -- The stand-ins an import made and nobody has become, for its removal: after its channels, nothing refers to them.

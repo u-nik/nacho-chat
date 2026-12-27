@@ -481,6 +481,7 @@ type ImportPerson struct {
 	Aliases  []string
 	Messages int32
 	MemberID *uuid.UUID
+	Wrote    bool
 }
 
 type ImportedMember struct {

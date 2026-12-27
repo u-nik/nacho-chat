@@ -57,7 +57,7 @@ func TestTheMarkupOfSlackBecomesMarkdown(t *testing.T) {
 		{"person", "<@U1> and <@U2>", `<@anna> and @Ben \*Star\*`},
 		{"person with a name", "<@U9|carla>", "@carla"},
 		{"channel", "in <#C1|general> and <#C9|secret>", "in <#general> and #secret"},
-		{"everybody", "<!channel> <!here> <!everyone>", "<@channel> <@here> <@channel>"},
+		{"everybody", "<!channel> <!here> <!everyone>", "@channel @here @channel"},
 		{"group", "<!subteam^S1|@devs> and <!subteam^S2>", "@devs and @S2"},
 		{"date", "due <!date^1700000000^{date}|Nov 14>", "due Nov 14"},
 		{"mention in code", "```<@U1> and <@U2>```", "```\n@Anna and @Ben *Star*\n```"},
@@ -108,7 +108,7 @@ func TestWhatTheEditorOfSlackMadeBecomesMarkdown(t *testing.T) {
 		{"a style that ends in a word", rich(section(`{"type": "text", "text": "(!)", "style": {"bold": true}}, {"type": "text", "text": "word"}`)), "(!)word"},
 		{"code", rich(section(`{"type": "text", "text": "x := ` + "`a`" + `", "style": {"code": true}}`)), "`` x := `a` ``"},
 		{"link", rich(section(`{"type": "link", "url": "https://example.com", "text": "here"}, {"type": "text", "text": " "}, {"type": "link", "url": "https://example.com/b"}`)), "[here](https://example.com) https://example.com/b"},
-		{"mentions", rich(section(`{"type": "user", "user_id": "U1"}, {"type": "text", "text": " "}, {"type": "channel", "channel_id": "C1"}, {"type": "text", "text": " "}, {"type": "broadcast", "range": "here"}`)), "<@anna> <#general> <@here>"},
+		{"mentions", rich(section(`{"type": "user", "user_id": "U1"}, {"type": "text", "text": " "}, {"type": "channel", "channel_id": "C1"}, {"type": "text", "text": " "}, {"type": "broadcast", "range": "here"}`)), "<@anna> <#general> @here"},
 		{"emoji", rich(section(`{"type": "emoji", "name": "wave", "skin_tone": 2}, {"type": "emoji", "name": "new_one", "unicode": "1f600"}, {"type": "emoji", "name": "party_parrot"}`)), "👋🏻😀:party_parrot:"},
 		{"nested lists", rich(section(`{"type": "text", "text": "plan"}`) + "," + list("ordered", 0, 0, "one", "two") + "," + list("bullet", 1, 0, "a", "b") + "," + list("ordered", 0, 2, "three")), "plan\n1. one\n2. two\n   - a\n   - b\n3. three"},
 		{"list with lines", rich(list("bullet", 0, 0, "one\nmore")), "- one\n  more"},
@@ -140,6 +140,11 @@ func TestHostileTextIsReadInTime(t *testing.T) {
 		_ = rendered(mrkdwn(text))
 		if taken := time.Since(started); taken > 3*time.Second {
 			t.Errorf("%q takes %s", unit, taken)
+		}
+		started = time.Now()
+		_ = (&rawMessage{Text: text}).blocks()
+		if taken := time.Since(started); taken > 3*time.Second {
+			t.Errorf("%q takes %s as the text of a message", unit, taken)
 		}
 	}
 }

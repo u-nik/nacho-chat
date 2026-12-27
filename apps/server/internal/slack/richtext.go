@@ -76,7 +76,11 @@ func namesIn(text string) names {
 		if !ok {
 			return found
 		}
-		inside, _, _ := strings.Cut(after, ">")
+		inside, _, closed := strings.Cut(after, ">")
+		if !closed {
+			// Nor is any later one: looking for its end each time would take the length of the text squared.
+			return found
+		}
 		rest = after
 		if target, label, labelled := strings.Cut(inside, "|"); labelled && len(label) <= 4*validate.MaxNameLength {
 			id := strings.TrimPrefix(strings.TrimLeft(target, "@#!"), "subteam^")

@@ -1,10 +1,9 @@
 // Writes the names Slack gives emoji (apps/server/internal/slack/emoji.txt), which the import of a Slack workspace
-// turns into the emoji (specification 3.34). Run it from apps/web after an update of emojibase-data:
-//
-//     node scripts/slack-emoji.mjs
+// turns into the emoji (specification 3.34), from what emojibase-data knows of them: `npm run slack:generate` writes the
+// file, `--check` (part of `npm run lint`) fails if it no longer matches what the script would write.
 //
 // One name per line: the name, the emoji and, where a skin tone goes behind its first character, an asterisk.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import data from "emojibase-data/en/data.json" with { type: "json" };
 import names from "emojibase-data/en/shortcodes/iamcal.json" with { type: "json" };
 
@@ -27,5 +26,11 @@ for (const entry of data) {
     lines.push(`${name} ${entry.emoji}${takesTone(entry) ? " *" : ""}`);
   }
 }
-writeFileSync(target, `${lines.sort().join("\n")}\n`);
-process.stdout.write(`${lines.length} names\n`);
+const text = `${lines.sort().join("\n")}\n`;
+if (!process.argv.includes("--check")) {
+  writeFileSync(target, text);
+  process.stdout.write(`${lines.length} names\n`);
+} else if (readFileSync(target, "utf8") !== text) {
+  process.stderr.write("Out of date: apps/server/internal/slack/emoji.txt. Run `npm run slack:generate`.\n");
+  process.exitCode = 1;
+}

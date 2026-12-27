@@ -915,13 +915,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		if err != nil {
 			return none, false, fmt.Errorf("restore membership: %w", err)
 		}
-		// They have a membership of their own, with messages of its own. A stand-in an import made meanwhile stays the
-		// author of its messages, and nobody needs the address any more.
-		imported, err := queries.GetImportedMemberByEmail(ctx, dbgen.GetImportedMemberByEmailParams{SpaceID: spaceID, Email: account.Email})
-		if err == nil {
-			err = queries.DeleteImportedMember(ctx, dbgen.DeleteImportedMemberParams{SpaceID: spaceID, MemberID: imported})
-		}
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := queries.ForgetImportedAddress(ctx, dbgen.ForgetImportedAddressParams{SpaceID: spaceID, AccountID: account.ID}); err != nil {
 			return none, false, fmt.Errorf("forget whom a stand-in stood for: %w", err)
 		}
 		for _, standIn := range standIns {

@@ -188,8 +188,8 @@ func failedMail(language, to, space, link string) mail.Message {
 			Subject:  fmt.Sprintf("Der Import in den Space „%s“ ist fehlgeschlagen", space),
 			Greeting: "Hallo,",
 			Paragraphs: []string{
-				fmt.Sprintf("der Import aus Slack in den Space „%s“ ließ sich nicht zu Ende bringen. Was davon schon geschrieben war, ist wieder entfernt; im Space hat sich nichts geändert.", space),
-				"Du kannst ihn mit demselben Export noch einmal starten.",
+				fmt.Sprintf("der Import aus Slack in den Space „%s“ ließ sich nicht zu Ende bringen. Im Space hat sich nichts geändert.", space),
+				"Woran es lag, steht auf der Seite des Imports. Dort kannst du auch einen neuen beginnen.",
 			},
 			Action: &mail.Action{Label: "Zum Import", URL: link},
 			Notes:  []string{"Du bekommst diese Nachricht, weil du den Import gestartet hast."},
@@ -200,8 +200,8 @@ func failedMail(language, to, space, link string) mail.Message {
 		Subject:  fmt.Sprintf("The import into the space “%s” has failed", space),
 		Greeting: "Hello,",
 		Paragraphs: []string{
-			fmt.Sprintf("the import from Slack into the space “%s” could not be finished. What was already written is removed again; nothing in the space has changed.", space),
-			"You can start it once more with the same export.",
+			fmt.Sprintf("the import from Slack into the space “%s” could not be finished. Nothing in the space has changed.", space),
+			"The page of the import says why. You can also begin a new one there.",
 		},
 		Action: &mail.Action{Label: "Open the import", URL: link},
 		Notes:  []string{"You get this message because you started the import."},

@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -91,6 +94,20 @@ func validID(value string) bool {
 		}
 	}
 	return true
+}
+
+// maxFolder is how many bytes the name of a channel may have: far more than the 80 characters Slack allows.
+const maxFolder = 1024
+
+// validFolder reports whether a channel can have this name, which is also that of its folder.
+func validFolder(name string) bool {
+	return name != "" && len(name) <= maxFolder && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
+// folderKey is what a folder and the channel it belongs to have in common, whichever way a program that packed the export
+// again writes an umlaut.
+func folderKey(name string) string {
+	return norm.NFC.String(name)
 }
 
 // shownName returns the first of names that has something to show, as long as the name of a member may be.
@@ -202,11 +219,11 @@ func (a *Archive) Channels() ([]Channel, int, error) {
 	unreadable, err := a.each(File{file: a.channels}, a.limits.Channels, func(raw json.RawMessage) error {
 		entry, ok := entryOf[rawChannel](raw)
 		// Two channels of one name would both have the files of that folder, however large they are together.
-		if !ok || !validID(entry.ID) || entry.Name == "" || seen[entry.ID] || folders[entry.Name] {
+		if !ok || !validID(entry.ID) || !validFolder(entry.Name) || seen[entry.ID] || folders[folderKey(entry.Name)] {
 			invalid++
 			return nil
 		}
-		seen[entry.ID], folders[entry.Name] = true, true
+		seen[entry.ID], folders[folderKey(entry.Name)] = true, true
 		channel := Channel{
 			ID: entry.ID, Folder: entry.Name, Archived: entry.Archived, Created: epoch(entry.Created),
 			Topic: plainText(entry.Topic.Value), Purpose: plainText(entry.Purpose.Value),

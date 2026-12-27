@@ -92,6 +92,24 @@ func TestAnExportIsRead(t *testing.T) {
 	}
 }
 
+// The name of a channel is that of its folder. One that no database takes is left out like any broken entry, and a
+// program that packed the export again may have written an umlaut in two parts.
+func TestNamesOfChannels(t *testing.T) {
+	archive := open(t, slacktest.Pack(t, map[string]string{
+		"users.json": `[]`,
+		"channels.json": `[{"id": "C1", "name": "b\u00fcro"}, {"id": "C2", "name": "gen\u0000eral"}, {"id": "C3", "name": "bu\u0308ro"},
+			{"id": "C4", "name": "` + strings.Repeat("x", maxFolder+1) + `"}]`,
+		"bu\u0308ro/2024-01-01.json": `[{"type": "message", "user": "U1", "ts": "1704100000.000100", "text": "hello"}]`,
+	}), DefaultLimits)
+	channels, unreadable, err := archive.Channels()
+	if err != nil || len(channels) != 1 || unreadable != 3 {
+		t.Fatalf("%d channels, %d unreadable (%v), want 1 and 3", len(channels), unreadable, err)
+	}
+	if days := archive.Days(channels[0]); len(days) != 1 {
+		t.Errorf("%d days of the channel with an umlaut, want 1", len(days))
+	}
+}
+
 func TestAnExportInAFolder(t *testing.T) {
 	files := map[string]string{"__MACOSX/export/channels.json": "x", "../../general/2021-03-04.json": "[]", "/etc/2021-03-04.json": "[]"}
 	for name, content := range slacktest.Files(t) {

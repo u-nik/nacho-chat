@@ -108,6 +108,12 @@ func (s *Service) stop(ctx context.Context, scope *tenant.Scope, current dbgen.S
 		if err := s.forget(ctx, scope, current.ID); err != nil {
 			return current, err
 		}
+		if failure != "" {
+			// Whoever started it was told that they may leave.
+			if err := s.queueReport(ctx, scope, current.ID); err != nil {
+				return current, err
+			}
+		}
 		return s.enter(ctx, scope, current.ID, last, failure)
 	}
 	written, err := writtenChannels(ctx, scope, current.ID)

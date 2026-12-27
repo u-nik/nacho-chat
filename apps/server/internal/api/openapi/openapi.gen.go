@@ -3736,7 +3736,8 @@ type ConversationUpdate struct {
 // ConversationsChangedEvent The member belongs to different conversations than before (joined, added, removed, new direct
 // message); the client reloads its list and the history it shows in this Space, because it may have
 // loaded that before the connection followed the member. Goes to this member on all devices; if all
-// members of the Space join a channel (new main channel), to the whole Space. If a conversation is
+// members of the Space join a channel (new main channel), or the channels of an import from Slack
+// appear, to the whole Space. If a conversation is
 // added, this is the last event of the change: the connection hears the new conversation before the
 // client learns of it. If one is dropped, it is the first, and the member no longer hears what the
 // departure triggers there. Also when an edit changes in how many unread messages a member is

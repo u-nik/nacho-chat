@@ -19,8 +19,9 @@ type MentionKind int
 const (
 	MentionPerson MentionKind = iota
 	MentionChannel
-	// MentionEveryone and MentionPresent address everybody in the channel, and whoever of them is there. The right to do
-	// so is not asked: nobody hears of an imported message.
+	// MentionEveryone and MentionPresent address everybody in the channel, and whoever of them is there. Here they are
+	// words like any other: nobody hears of an imported message, and whoever edits theirs later need not have the right to
+	// address everybody.
 	MentionEveryone
 	MentionPresent
 )
@@ -69,9 +70,9 @@ func (t Text) Render(resolve func(Mention) (token, name string)) string {
 		sign := "@"
 		switch piece.Mention.Kind {
 		case MentionEveryone:
-			token, name = "<@channel>", "channel"
+			name = "channel"
 		case MentionPresent:
-			token, name = "<@here>", "here"
+			name = "here"
 		case MentionChannel:
 			sign = "#"
 			fallthrough

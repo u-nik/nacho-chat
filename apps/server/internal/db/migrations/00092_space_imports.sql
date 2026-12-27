@@ -102,7 +102,8 @@ create table import_channels (
 );
 
 -- The people and bots of the workspace, as long as the import runs: member_id is who they are here, as soon as
--- something of theirs has been written. aliases are the other names messages have for a bot.
+-- something that names them has been written, and wrote says that something they wrote is there. aliases are the other
+-- names messages have for a bot.
 create table import_people (
     space_id  uuid    not null references spaces (id) on delete cascade,
     import_id uuid    not null,
@@ -113,6 +114,7 @@ create table import_people (
     aliases   text[]  not null default '{}',
     messages  integer not null default 0,
     member_id uuid,
+    wrote     boolean not null default false,
     primary key (space_id, import_id, source_id),
     foreign key (space_id, import_id) references space_imports (space_id, id) on delete cascade
 );
