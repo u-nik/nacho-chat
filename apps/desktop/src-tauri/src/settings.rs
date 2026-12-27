@@ -48,11 +48,18 @@ pub struct Settings {
     pub installations: Vec<Installation>,
     #[serde(default = "default_zoom")]
     pub zoom: f64,
+    /// The version the app last named as available without installing it itself: it says so once per version
+    /// (src/update.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told_of_update: Option<String>,
+    /// The version an update is restarting the app into (src/update.rs): the start that follows shows the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarts_into: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { installations: Vec::new(), zoom: default_zoom() }
+        Self { installations: Vec::new(), zoom: default_zoom(), told_of_update: None, restarts_into: None }
     }
 }
 
@@ -131,6 +138,13 @@ impl Settings {
     pub fn forget(&mut self, origin: &Url) {
         let origin = text(origin);
         self.installations.retain(|installation| installation.origin != origin);
+    }
+
+    /// Whether this start of `version` follows an update to it, which the person asked for in front of the window: the
+    /// app then shows its window, also where the system started it hidden before (`--autostart`, which the restart
+    /// repeats). The note goes either way: after an installation that failed, the next start is one like any other.
+    pub fn updated_to(&mut self, version: &str) -> bool {
+        self.restarts_into.take().is_some_and(|into| into == version)
     }
 
     /// The next zoom level in the direction (positive: larger), or 100 % for 0.
@@ -224,6 +238,28 @@ mod tests {
         let settings = Settings::load(&path);
         assert_eq!(settings.installations, [Installation::new(&origin("a.example.com"), None)]);
         assert_eq!(settings.zoom, 1.0);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_start_after_an_update_is_noted_once() {
+        let path = scratch("update");
+        let mut settings = Settings::default();
+        assert!(!settings.updated_to("1.5.0"));
+        settings.restarts_into = Some("1.5.0".to_owned());
+        settings.told_of_update = Some("1.4.0".to_owned());
+        settings.save(&path).unwrap();
+        let mut settings = Settings::load(&path);
+        assert_eq!(settings.told_of_update.as_deref(), Some("1.4.0"));
+        assert!(settings.updated_to("1.5.0"));
+        assert!(!settings.updated_to("1.5.0"));
+        // The installation failed: the app that starts is still the old one, and the note goes.
+        settings.restarts_into = Some("1.5.0".to_owned());
+        assert!(!settings.updated_to("1.4.0"));
+        assert_eq!(settings.restarts_into, None);
+        // Settings from before the app updated itself.
+        fs::write(&path, br#"{"installations":[],"zoom":1.0}"#).unwrap();
+        assert_eq!(Settings::load(&path), Settings::default());
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 

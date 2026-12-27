@@ -33,6 +33,27 @@ pub struct Texts {
     pub maximize: &'static str,
     pub open: &'static str,
     pub unread: fn(i64) -> String,
+    // The app's own updates (src/update.rs): the entry of the menu and the tray in its four states, then the dialogs.
+    pub check_for_updates: &'static str,
+    pub downloading_update: fn(&str) -> String,
+    pub restart_to_update: fn(&str) -> String,
+    pub update_available: fn(&str) -> String,
+    pub update_ready: fn(&str) -> String,
+    pub update_ready_text: &'static str,
+    pub update_ready_notification: &'static str,
+    pub restart_now: &'static str,
+    pub later: &'static str,
+    pub update_exists: fn(&str) -> String,
+    pub update_exists_text: &'static str,
+    pub open_release_page: &'static str,
+    pub up_to_date: &'static str,
+    pub up_to_date_text: fn(&str) -> String,
+    pub check_failed: &'static str,
+    pub check_failed_text: &'static str,
+    pub download_failed: &'static str,
+    pub download_failed_text: &'static str,
+    pub install_failed: &'static str,
+    pub install_failed_text: fn(&str) -> String,
 }
 
 static DE: Texts = Texts {
@@ -67,6 +88,28 @@ static DE: Texts = Texts {
     maximize: "Zoomen",
     open: "Nacho öffnen",
     unread: |count| format!("Nacho – {count} ungelesen"),
+    check_for_updates: "Nach Updates suchen …",
+    downloading_update: |version| format!("Nacho {version} wird geladen …"),
+    restart_to_update: |version| format!("Neu starten und auf {version} aktualisieren"),
+    update_available: |version| format!("Nacho {version} ist verfügbar …"),
+    update_ready: |version| format!("Nacho {version} ist bereit"),
+    update_ready_text: "Nacho jetzt neu starten, um zu aktualisieren? Du bleibst angemeldet.",
+    update_ready_notification: "Starte Nacho neu, um zu aktualisieren.",
+    restart_now: "Jetzt neu starten",
+    later: "Später",
+    update_exists: |version| format!("Nacho {version} ist verfügbar"),
+    update_exists_text: "Diese Installation von Nacho aktualisiert sich nicht selbst. Die neue Version steht auf der Seite des Releases.",
+    open_release_page: "Seite des Releases öffnen",
+    up_to_date: "Nacho ist aktuell",
+    up_to_date_text: |version| format!("Du hast die neueste Version, {version}."),
+    check_failed: "Die Suche nach Updates ist fehlgeschlagen",
+    check_failed_text: "Nacho hat keine Antwort bekommen. Versuche es später noch einmal.",
+    download_failed: "Das Update wurde nicht geladen",
+    download_failed_text: "Nacho versucht es später von selbst noch einmal.",
+    install_failed: "Nacho konnte das Update nicht installieren",
+    install_failed_text: |version| {
+        format!("Lade Nacho {version} von der Seite des Releases und installiere es über diese Version.")
+    },
 };
 
 static EN: Texts = Texts {
@@ -101,10 +144,38 @@ static EN: Texts = Texts {
     maximize: "Zoom",
     open: "Open Nacho",
     unread: |count| format!("Nacho – {count} unread"),
+    check_for_updates: "Check for Updates…",
+    downloading_update: |version| format!("Downloading Nacho {version}…"),
+    restart_to_update: |version| format!("Restart to Update to {version}"),
+    update_available: |version| format!("Nacho {version} Is Available…"),
+    update_ready: |version| format!("Nacho {version} is ready"),
+    update_ready_text: "Restart Nacho now to update? You stay signed in.",
+    update_ready_notification: "Restart Nacho to update.",
+    restart_now: "Restart Now",
+    later: "Later",
+    update_exists: |version| format!("Nacho {version} is available"),
+    update_exists_text: "This installation of Nacho does not update itself. The new version is on the release page.",
+    open_release_page: "Open Release Page",
+    up_to_date: "Nacho is up to date",
+    up_to_date_text: |version| format!("You have the latest version, {version}."),
+    check_failed: "Could not check for updates",
+    check_failed_text: "Nacho got no answer. Try again later.",
+    download_failed: "The update was not downloaded",
+    download_failed_text: "Nacho will try again later by itself.",
+    install_failed: "Nacho could not install the update",
+    install_failed_text: |version| {
+        format!("Download Nacho {version} from the release page and install it over this version.")
+    },
 };
 
 pub fn texts() -> &'static Texts {
     if german(sys_locale::get_locales()) { &DE } else { &EN }
+}
+
+/// The English texts, whatever the language of the machine that runs the tests.
+#[cfg(test)]
+pub fn english() -> &'static Texts {
+    &EN
 }
 
 /// Whether German comes before English among the person's languages; neither counts as English.

@@ -1,0 +1,713 @@
+//! The app's own updates (docs/specification.md 3.16, 5.12): it asks for the latest release, downloads its package in
+//! the background, and installs it with a restart once the person agrees.
+//!
+//! - Only a build of a release looks for updates: its build names the address of `latest.json` in
+//!   `NACHO_DESKTOP_UPDATES` (.github/workflows/desktop-build.yml). Every other build has no entry in the menu and asks
+//!   nobody, or a build under test would replace itself with the latest release.
+//! - Tauri's updater plugin checks, downloads and installs; it accepts only a package signed with the key in
+//!   tauri.conf.json, for the version `latest.json` names. No page reaches it: it is used from here only.
+//! - The macOS app, the NSIS installer and the AppImage install themselves. A package of the system (`.msi`, `.deb`,
+//!   `.rpm`) needs administrator rights and often belongs to somebody else: there the app only says that a new version
+//!   exists and opens the release page.
+//!
+//! The lock on `Updates` is never held while the app calls into a window, the menu or the shell, as for `Shell`.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use tauri::utils::config::BundleType;
+use tauri::utils::platform::bundle_type;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
+use url::Url;
+
+use crate::menu;
+use crate::shell;
+use crate::texts::{Texts, texts};
+
+/// The address of `latest.json`, which a release's build sets; empty in every other build (docs/specification.md 3.16).
+/// Installed apps keep asking there: the address, the format of the file and the key are contracts with them (5.12).
+const ADDRESS: Option<&str> = option_env!("NACHO_DESKTOP_UPDATES");
+/// The app looks a minute after its start, then every six hours: it runs for weeks in the tray.
+const FIRST_CHECK: Duration = Duration::from_secs(60);
+const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+/// For the whole package; the AppImage has about 85 MB.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// What the notification about an update carries, to tell it from a message's (src/shell.rs, notification_clicked).
+pub const NOTIFICATION: &str = "update";
+
+/// What the app knows about a newer version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum State {
+    /// Nothing newer.
+    Current,
+    /// The package of this version is on its way.
+    Downloading(String),
+    /// The package of this version is here and verified: a restart installs it.
+    Ready(String),
+    /// This version exists, and this installation does not install it itself: the release page has it.
+    Available(String),
+}
+
+struct Updates {
+    address: Url,
+    state: State,
+    /// A check or a download is running.
+    busy: bool,
+    /// The downloaded package, with what installs it. It stays in memory: an app that quits downloads it again.
+    package: Option<Package>,
+    /// The version the person was asked to restart for; "Later" asks no more for it while the app runs.
+    asked: Option<String>,
+    /// A question is on the screen.
+    asking: bool,
+    /// A version whose installation failed: the app does not try it again while it runs.
+    failed: Option<String>,
+}
+
+struct Package {
+    update: Update,
+    bytes: Vec<u8>,
+}
+
+/// The entry of the menu and the tray; its text follows the state.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub text: String,
+    pub enabled: bool,
+}
+
+/// What the app asks the person.
+#[derive(Debug, PartialEq, Eq)]
+enum Question {
+    /// The package is ready: restart now?
+    Restart(String),
+    /// A version this installation does not install itself: open the release page?
+    Page(String),
+}
+
+/// Why the app considers asking.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Because {
+    /// The person chose "Check for updates …": the answer comes either way.
+    ByHand,
+    /// The app found something by itself.
+    Found,
+    /// The window came to the front.
+    InFront,
+}
+
+/// What a check found.
+enum Found {
+    Nothing,
+    /// A package this installation installs itself.
+    Package(Box<Update>),
+    /// A higher version without such a package.
+    Version(String),
+}
+
+/// Whether this build looks for updates; the menu and the tray then carry the entry.
+pub fn enabled() -> bool {
+    address(ADDRESS).is_some()
+}
+
+/// The address of `latest.json` a build names. Only `https`, which the updater insists on in a release's build; a debug
+/// build takes `http` as well, for a rehearsal against a folder on the same machine.
+fn address(raw: Option<&str>) -> Option<Url> {
+    let url = Url::parse(raw?.trim()).ok()?;
+    let allowed = url.scheme() == "https" || (cfg!(debug_assertions) && url.scheme() == "http");
+    (allowed && url.host_str().is_some()).then_some(url)
+}
+
+/// Whether the app installs the package of an installation of this kind itself. macOS knows the app bundle only, from
+/// the `.dmg` too; a binary started from its folder has no kind.
+fn installs_itself(bundle: Option<BundleType>) -> bool {
+    matches!(bundle, Some(BundleType::App | BundleType::Dmg | BundleType::Nsis | BundleType::AppImage))
+}
+
+/// The page of the release that `latest.json` belongs to. GitHub serves the file under
+/// `…/releases/latest/download/<file>` or `…/releases/download/<tag>/<file>` and shows the release under
+/// `…/releases/latest` or `…/releases/tag/<tag>`; anywhere else it is the folder of the file.
+fn release_page(address: &Url) -> Url {
+    let segments: Vec<&str> = address.path_segments().map(Iterator::collect).unwrap_or_default();
+    let path = match segments.as_slice() {
+        [before @ .., "releases", "latest", "download", _] => [before, &["releases", "latest"]].concat(),
+        [before @ .., "releases", "download", tag, _] => [before, &["releases", "tag", tag]].concat(),
+        [before @ .., _] => before.to_vec(),
+        [] => Vec::new(),
+    };
+    let mut page = address.clone();
+    page.set_query(None);
+    page.set_fragment(None);
+    page.set_path(&path.join("/"));
+    page
+}
+
+fn entry(state: &State, busy: bool, t: &Texts) -> Entry {
+    match state {
+        State::Current => Entry { text: t.check_for_updates.to_owned(), enabled: !busy },
+        State::Downloading(version) => Entry { text: (t.downloading_update)(version), enabled: false },
+        State::Ready(version) => Entry { text: (t.restart_to_update)(version), enabled: true },
+        State::Available(version) => Entry { text: (t.update_available)(version), enabled: true },
+    }
+}
+
+/// The question that is due: once per version, and only while the person sits in front of the window. `asked` is the
+/// version of the last question about a restart, `told` the version the app last named without installing it, which
+/// the settings keep.
+fn due(state: &State, asked: Option<&str>, told: Option<&str>, in_front: bool) -> Option<Question> {
+    if !in_front {
+        return None;
+    }
+    match state {
+        State::Ready(version) if asked != Some(version) => Some(Question::Restart(version.clone())),
+        State::Available(version) if told != Some(version) => Some(Question::Page(version.clone())),
+        _ => None,
+    }
+}
+
+fn updates(app: &AppHandle) -> Option<MutexGuard<'_, Updates>> {
+    let state = app.try_state::<Mutex<Updates>>()?;
+    Some(state.inner().lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Starts looking for updates, in a build that names where (above).
+pub fn setup(app: &AppHandle) {
+    let Some(address) = address(ADDRESS) else {
+        return;
+    };
+    app.manage(Mutex::new(Updates {
+        address,
+        state: State::Current,
+        busy: false,
+        package: None,
+        asked: None,
+        asking: false,
+        failed: None,
+    }));
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(FIRST_CHECK);
+        loop {
+            tauri::async_runtime::block_on(look(&app, false));
+            std::thread::sleep(INTERVAL);
+        }
+    });
+}
+
+/// The entry of the menu or the tray was chosen: what it does follows the state, like its text.
+pub fn chosen(app: &AppHandle) {
+    let Some(state) = updates(app).map(|updates| updates.state.clone()) else {
+        return;
+    };
+    let app = app.clone();
+    match state {
+        State::Current => {
+            tauri::async_runtime::spawn(async move { look(&app, true).await });
+        }
+        // Not on the main thread: installing waits for it (macOS, where the app is not the person's to replace).
+        State::Ready(_) => {
+            std::thread::spawn(move || restart(&app));
+        }
+        State::Available(_) => open_release_page(&app),
+        State::Downloading(_) => {}
+    }
+}
+
+/// A window of the app came to the front: a question that waited for the person comes now.
+pub fn in_front(app: &AppHandle) {
+    ask(app, Because::InFront);
+}
+
+/// Looks for a newer version and downloads its package. A check the app makes by itself says nothing when it finds
+/// nothing or fails, and tries again with the next one; "Check for updates …" answers either way.
+async fn look(app: &AppHandle, by_hand: bool) {
+    let Some((address, before, failed)) = updates(app).and_then(|mut updates| {
+        if updates.busy {
+            return None;
+        }
+        updates.busy = true;
+        Some((updates.address.clone(), updates.state.clone(), updates.failed.clone()))
+    }) else {
+        return;
+    };
+    refresh(app);
+    let found = find(app, address).await;
+    let t = texts();
+    let update = match found {
+        Ok(Found::Package(update)) if failed.as_deref() != Some(update.version.as_str()) => *update,
+        Ok(found) => {
+            let version = match found {
+                Found::Package(update) => Some(update.version),
+                Found::Version(version) => Some(version),
+                Found::Nothing => None,
+            };
+            let known = finish(app, |updates| after_no_package(updates, version));
+            if known {
+                announce(app, by_hand);
+            } else if by_hand {
+                let version = app.package_info().version.to_string();
+                tell(app, t.up_to_date.to_owned(), (t.up_to_date_text)(&version));
+            }
+            return;
+        }
+        Err(error) => {
+            eprintln!("nacho: no check for updates: {error}");
+            finish(app, |_| ());
+            if by_hand {
+                tell(app, t.check_failed.to_owned(), t.check_failed_text.to_owned());
+            }
+            return;
+        }
+    };
+    let version = update.version.clone();
+    // The package of this version is here already: found again by a later check.
+    if before == State::Ready(version.clone()) {
+        finish(app, |_| ());
+        return;
+    }
+    if let Some(mut updates) = updates(app) {
+        updates.state = State::Downloading(version.clone());
+    }
+    refresh(app);
+    match fetch(update).await {
+        Ok(package) => {
+            finish(app, |updates| {
+                updates.package = Some(package);
+                updates.state = State::Ready(version);
+            });
+            announce(app, by_hand);
+        }
+        // A wrong signature ends here as well: the package is dropped, and what was ready before stays.
+        Err(error) => {
+            eprintln!("nacho: update {version} not downloaded: {error}");
+            finish(app, |updates| updates.state = before);
+            if by_hand {
+                tell(app, t.download_failed.to_owned(), t.download_failed_text.to_owned());
+            }
+        }
+    }
+}
+
+/// A check that answered and found no package to download, only a higher `version` or nothing: the state follows what
+/// the releases say now, and a package that was ready goes. A release that was taken back, by making the one before it
+/// the latest again (README, "Release"), is installed by no app that has not restarted yet. True if a version is left
+/// to tell about.
+fn after_no_package(updates: &mut Updates, version: Option<String>) -> bool {
+    updates.package = None;
+    updates.state = version.map_or(State::Current, State::Available);
+    updates.state != State::Current
+}
+
+/// Ends a check: `change` notes what it came to, and the menu follows.
+fn finish<T>(app: &AppHandle, change: impl FnOnce(&mut Updates) -> T) -> T
+where
+    T: Default,
+{
+    let result = updates(app)
+        .map(|mut updates| {
+            updates.busy = false;
+            change(&mut updates)
+        })
+        .unwrap_or_default();
+    refresh(app);
+    result
+}
+
+/// Asks `latest.json` for a higher version. The plugin reads the entry of this kind of installation
+/// (`darwin-aarch64-app`, `windows-x86_64-nsis`, `linux-x86_64-appimage`), which `latest.json` has only for packages
+/// that install themselves; for any other it reports an error without the version, so the comparison notes it.
+async fn find(app: &AppHandle, address: Url) -> tauri_plugin_updater::Result<Found> {
+    let higher = Arc::new(Mutex::new(None::<String>));
+    let seen = Arc::clone(&higher);
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![address])?
+        .timeout(CHECK_TIMEOUT)
+        // Only a higher version counts, as without a comparison of the app's own: there is no downgrade.
+        .version_comparator(move |current, release| {
+            let newer = release.version > current;
+            if newer {
+                *seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(release.version.to_string());
+            }
+            newer
+        })
+        .build()?;
+    match updater.check().await {
+        Ok(Some(update)) if installs_itself(bundle_type()) => Ok(Found::Package(Box::new(update))),
+        Ok(Some(update)) => Ok(Found::Version(update.version)),
+        Ok(None) => Ok(Found::Nothing),
+        Err(error) => {
+            let version = higher.lock().unwrap_or_else(PoisonError::into_inner).take();
+            match (error, version) {
+                (
+                    tauri_plugin_updater::Error::TargetNotFound(_) | tauri_plugin_updater::Error::TargetsNotFound(_),
+                    Some(version),
+                ) => Ok(Found::Version(version)),
+                (error, _) => Err(error),
+            }
+        }
+    }
+}
+
+/// Downloads the package; the plugin returns it only with a signature of the key in tauri.conf.json.
+async fn fetch(mut update: Update) -> tauri_plugin_updater::Result<Package> {
+    update.timeout = Some(DOWNLOAD_TIMEOUT);
+    let bytes = update.download(|_, _| {}, || {}).await?;
+    Ok(Package { update, bytes })
+}
+
+/// Says what a check found: with a question if the person asked or sits in front of the window, otherwise, for a
+/// package that is ready, with a notification; its click brings the window, and with it the question.
+fn announce(app: &AppHandle, by_hand: bool) {
+    if ask(app, if by_hand { Because::ByHand } else { Because::Found }) {
+        return;
+    }
+    let ready = updates(app).and_then(|updates| match &updates.state {
+        State::Ready(version) if updates.asked.as_ref() != Some(version) => Some(version.clone()),
+        _ => None,
+    });
+    if let Some(version) = ready {
+        let t = texts();
+        let shown = app
+            .notification()
+            .builder()
+            .title((t.update_ready)(&version))
+            .body(t.update_ready_notification)
+            .extra(NOTIFICATION, version)
+            .show();
+        if let Err(error) = shown {
+            eprintln!("nacho: no notification about the update: {error}");
+        }
+    }
+}
+
+/// Asks the question that is due; true if one is on the screen now.
+fn ask(app: &AppHandle, because: Because) -> bool {
+    if app.try_state::<Mutex<Updates>>().is_none() {
+        return false;
+    }
+    let told = shell::told_of_update(app);
+    let in_front = match because {
+        Because::ByHand | Because::InFront => true,
+        Because::Found => shell::attended(app),
+    };
+    let Some(question) = updates(app).and_then(|mut updates| {
+        if updates.asking {
+            return None;
+        }
+        let question = match because {
+            Because::ByHand => due(&updates.state, None, None, true),
+            _ => due(&updates.state, updates.asked.as_deref(), told.as_deref(), in_front),
+        }?;
+        updates.asking = true;
+        if let Question::Restart(version) = &question {
+            updates.asked = Some(version.clone());
+        }
+        Some(question)
+    }) else {
+        return false;
+    };
+    let t = texts();
+    let answered = app.clone();
+    match question {
+        Question::Restart(version) => choose(
+            app,
+            (t.update_ready)(&version),
+            t.update_ready_text.to_owned(),
+            t.restart_now,
+            t.later,
+            move |restart_now| {
+                asked(&answered);
+                if restart_now {
+                    restart(&answered);
+                }
+            },
+        ),
+        Question::Page(version) => {
+            shell::note_told_of_update(app, &version);
+            choose(
+                app,
+                (t.update_exists)(&version),
+                t.update_exists_text.to_owned(),
+                t.open_release_page,
+                t.later,
+                move |open| {
+                    asked(&answered);
+                    if open {
+                        open_release_page(&answered);
+                    }
+                },
+            );
+        }
+    }
+    true
+}
+
+/// The question is answered.
+fn asked(app: &AppHandle) {
+    if let Some(mut updates) = updates(app) {
+        updates.asking = false;
+    }
+}
+
+/// Installs the package and starts the app again; the settings note the version, so that the new start shows the
+/// window (src/shell.rs, setup). On Windows the installer ends the app and starts it; elsewhere the app is replaced
+/// where it lies and restarts itself. Never on the main thread: installing waits for it where macOS asks for an
+/// administrator.
+fn restart(app: &AppHandle) {
+    let Some(package) = updates(app).and_then(|mut updates| updates.package.take()) else {
+        return;
+    };
+    let version = package.update.version.clone();
+    shell::restarts_into(app, Some(&version));
+    // Verifies the signature once more before anything is replaced.
+    let Err(error) = package.update.install(&package.bytes) else {
+        app.restart();
+    };
+    // The app on a read-only volume, or in a folder the person may not write to: the release page has the package.
+    eprintln!("nacho: update {version} not installed: {error}");
+    shell::restarts_into(app, None);
+    shell::note_told_of_update(app, &version);
+    if let Some(mut updates) = updates(app) {
+        updates.failed = Some(version.clone());
+        updates.state = State::Available(version.clone());
+    }
+    refresh(app);
+    let t = texts();
+    let answered = app.clone();
+    choose(
+        app,
+        t.install_failed.to_owned(),
+        (t.install_failed_text)(&version),
+        t.open_release_page,
+        t.later,
+        move |open| {
+            if open {
+                open_release_page(&answered);
+            }
+        },
+    );
+}
+
+fn open_release_page(app: &AppHandle) {
+    if let Some(page) = updates(app).map(|updates| release_page(&updates.address)) {
+        shell::open_in_browser(app, &page);
+    }
+}
+
+fn refresh(app: &AppHandle) {
+    if let Some(entry) = updates(app).map(|updates| entry(&updates.state, updates.busy, texts())) {
+        menu::show_update(app, &entry);
+    }
+}
+
+/// A notice with one button.
+fn tell(app: &AppHandle, title: String, text: String) {
+    dialog(app, title, text, rfd::MessageButtons::Ok, |_| ());
+}
+
+/// A question with two buttons; `then` gets true for the first.
+fn choose(app: &AppHandle, title: String, text: String, yes: &str, no: &str, then: impl FnOnce(bool) + Send + 'static) {
+    dialog(app, title, text, rfd::MessageButtons::OkCancelCustom(yes.to_owned(), no.to_owned()), then);
+}
+
+/// The system's dialog, over the window of the app that is on the screen. It does not block: it starts on the main thread,
+/// and a thread of its own waits for the answer, as Tauri's dialog plugin does with the same library. If it cannot
+/// start, the answer is no.
+fn dialog(
+    app: &AppHandle,
+    title: String,
+    text: String,
+    buttons: rfd::MessageButtons,
+    then: impl FnOnce(bool) + Send + 'static,
+) {
+    let parent = shell::shown_window(app);
+    let first = match &buttons {
+        rfd::MessageButtons::OkCustom(first) | rfd::MessageButtons::OkCancelCustom(first, _) => Some(first.clone()),
+        _ => None,
+    };
+    let then = Arc::new(Mutex::new(Some(then)));
+    let answer = Arc::clone(&then);
+    let started = app.run_on_main_thread(move || {
+        let mut dialog = rfd::AsyncMessageDialog::new()
+            .set_level(rfd::MessageLevel::Info)
+            .set_title(title)
+            .set_description(text)
+            .set_buttons(buttons);
+        if let Some(parent) = &parent {
+            dialog = dialog.set_parent(parent);
+        }
+        let shown = dialog.show();
+        std::thread::spawn(move || {
+            // GTK answers a button of the app's own wording with "Ok" or "Cancel", the others with its text.
+            let yes = match tauri::async_runtime::block_on(shown) {
+                rfd::MessageDialogResult::Ok | rfd::MessageDialogResult::Yes => true,
+                rfd::MessageDialogResult::Custom(text) => Some(text) == first,
+                _ => false,
+            };
+            if let Some(then) = answer.lock().unwrap_or_else(PoisonError::into_inner).take() {
+                then(yes);
+            }
+        });
+    });
+    if let Err(error) = started {
+        eprintln!("nacho: no dialog about the update: {error}");
+        if let Some(then) = then.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            then(false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::texts::english;
+
+    fn url(text: &str) -> Url {
+        Url::parse(text).unwrap()
+    }
+
+    /// Installed apps trust this key alone (docs/specification.md 5.12). Without it the plugin does not start, and
+    /// with it a build signs only when asked to (tauri.updates.conf.json): a local build needs no private key.
+    #[test]
+    fn the_configuration_names_the_key_of_the_updates() {
+        use base64::Engine;
+
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let updater = &config["plugins"]["updater"];
+        let key = updater["pubkey"].as_str().unwrap_or_default();
+        let key = base64::engine::general_purpose::STANDARD.decode(key).unwrap_or_default();
+        let key = String::from_utf8(key).unwrap_or_default();
+        let mut lines = key.lines();
+        assert!(
+            lines.next().is_some_and(|comment| comment.starts_with("untrusted comment:")),
+            "plugins.updater.pubkey is no public key of `tauri signer generate`"
+        );
+        // An Ed25519 key of minisign: two bytes for the algorithm, eight for the key's ID, 32 for the key.
+        let blob =
+            base64::engine::general_purpose::STANDARD.decode(lines.next().unwrap_or_default()).unwrap_or_default();
+        assert_eq!((blob.len(), blob.get(..2)), (42, Some(&b"Ed"[..])));
+        // The signature names the version it was made for: `latest.json` cannot pass an old package off as a new one.
+        assert_eq!(updater["requireSignedVersion"], true);
+        assert!(updater.get("endpoints").is_none(), "the build names the address (NACHO_DESKTOP_UPDATES)");
+        assert!(config["bundle"].get("createUpdaterArtifacts").is_none());
+        let updates: serde_json::Value = serde_json::from_str(include_str!("../tauri.updates.conf.json")).unwrap();
+        assert_eq!(updates, serde_json::json!({ "bundle": { "createUpdaterArtifacts": true } }));
+    }
+
+    #[test]
+    fn only_a_build_that_names_an_address_looks_for_updates() {
+        assert_eq!(address(None), None);
+        assert_eq!(address(Some("")), None);
+        assert_eq!(address(Some("  ")), None);
+        assert_eq!(address(Some("latest.json")), None);
+        assert_eq!(address(Some("file:///tmp/latest.json")), None);
+        assert_eq!(
+            address(Some("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json")),
+            Some(url("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json"))
+        );
+        // A rehearsal against a folder on the same machine, in a debug build only.
+        assert_eq!(address(Some("http://127.0.0.1:8000/latest.json")).is_some(), cfg!(debug_assertions));
+    }
+
+    #[test]
+    fn packages_of_the_system_do_not_install_themselves() {
+        for bundle in [BundleType::App, BundleType::Dmg, BundleType::Nsis, BundleType::AppImage] {
+            assert!(installs_itself(Some(bundle.clone())), "{bundle:?}");
+        }
+        for bundle in [BundleType::Msi, BundleType::Deb, BundleType::Rpm, BundleType::Pacman] {
+            assert!(!installs_itself(Some(bundle.clone())), "{bundle:?}");
+        }
+        // A binary started from its folder.
+        assert!(!installs_itself(None));
+    }
+
+    #[test]
+    fn the_release_page_of_latest_json() {
+        assert_eq!(
+            release_page(&url("https://github.com/u-nik/nacho-chat/releases/latest/download/latest.json")),
+            url("https://github.com/u-nik/nacho-chat/releases/latest")
+        );
+        assert_eq!(
+            release_page(&url("https://github.com/u-nik/nacho-chat/releases/download/v1.5.0-rc.1/latest.json?x=1#y")),
+            url("https://github.com/u-nik/nacho-chat/releases/tag/v1.5.0-rc.1")
+        );
+        assert_eq!(
+            release_page(&url("https://updates.example.com/nacho/latest.json")),
+            url("https://updates.example.com/nacho")
+        );
+        assert_eq!(release_page(&url("https://updates.example.com/latest.json")), url("https://updates.example.com/"));
+        assert_eq!(release_page(&url("https://updates.example.com")), url("https://updates.example.com/"));
+    }
+
+    #[test]
+    fn the_entry_follows_the_state() {
+        let t = english();
+        let version = || "1.5.0".to_owned();
+        assert_eq!(entry(&State::Current, false, t), Entry { text: "Check for Updates…".into(), enabled: true });
+        // While a check runs, a second one cannot start.
+        assert_eq!(entry(&State::Current, true, t), Entry { text: "Check for Updates…".into(), enabled: false });
+        assert_eq!(
+            entry(&State::Downloading(version()), true, t),
+            Entry { text: "Downloading Nacho 1.5.0…".into(), enabled: false }
+        );
+        // A restart stays possible while the app looks for a still newer version.
+        for busy in [false, true] {
+            assert_eq!(
+                entry(&State::Ready(version()), busy, t),
+                Entry { text: "Restart to Update to 1.5.0".into(), enabled: true }
+            );
+            assert_eq!(
+                entry(&State::Available(version()), busy, t),
+                Entry { text: "Nacho 1.5.0 Is Available…".into(), enabled: true }
+            );
+        }
+    }
+
+    #[test]
+    fn a_release_that_was_taken_back_is_offered_no_more() {
+        let mut updates = Updates {
+            address: url("https://updates.example.com/latest.json"),
+            state: State::Ready("1.5.0".into()),
+            busy: true,
+            package: None,
+            asked: Some("1.5.0".into()),
+            asking: false,
+            failed: None,
+        };
+        // The releases name nothing newer any more.
+        assert!(!after_no_package(&mut updates, None));
+        assert_eq!(updates.state, State::Current);
+        // A higher version without a package for this installation: the one that was ready is not the latest.
+        updates.state = State::Ready("1.5.0".into());
+        assert!(after_no_package(&mut updates, Some("1.6.0".into())));
+        assert_eq!(updates.state, State::Available("1.6.0".into()));
+    }
+
+    #[test]
+    fn the_question_comes_once_per_version_and_only_in_front_of_the_window() {
+        let ready = State::Ready("1.5.0".into());
+        let restart = Some(Question::Restart("1.5.0".into()));
+        assert_eq!(due(&ready, None, None, true), restart);
+        // Behind the window, the question waits.
+        assert_eq!(due(&ready, None, None, false), None);
+        // "Later" asks no more for this version, and again for the next one.
+        assert_eq!(due(&ready, Some("1.5.0"), None, true), None);
+        assert_eq!(due(&ready, Some("1.4.0"), None, true), restart);
+        // What the settings keep is about versions the app does not install: it does not silence a restart.
+        assert_eq!(due(&ready, None, Some("1.5.0"), true), restart);
+
+        let available = State::Available("1.5.0".into());
+        let page = Some(Question::Page("1.5.0".into()));
+        assert_eq!(due(&available, None, None, true), page);
+        assert_eq!(due(&available, None, None, false), None);
+        assert_eq!(due(&available, None, Some("1.5.0"), true), None);
+        assert_eq!(due(&available, None, Some("1.4.0"), true), page);
+        assert_eq!(due(&available, Some("1.5.0"), None, true), page);
+
+        assert_eq!(due(&State::Current, None, None, true), None);
+        assert_eq!(due(&State::Downloading("1.5.0".into()), None, None, true), None);
+    }
+}

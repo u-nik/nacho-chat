@@ -28,6 +28,10 @@
       "desktop": {
         "schemes": ["nacho"]
       }
+    },
+    "updater": {
+      "pubkey": "",
+      "requireSignedVersion": true
     }
   }
 }

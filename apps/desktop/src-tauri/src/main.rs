@@ -12,6 +12,7 @@ mod settings;
 mod shell;
 mod signin;
 mod texts;
+mod update;
 
 use tauri::{Manager, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -31,6 +32,8 @@ fn main() {
         .plugin(autostart().build())
         // Without its script: the page of an installation opens its links itself, and the app decides (src/policy.rs).
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
+        // The app's own updates, from Rust only: no capability grants a page its commands (src/update.rs).
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::start_state,
             commands::start_add,
@@ -42,8 +45,8 @@ fn main() {
             commands::desktop_notify,
         ])
         .on_menu_event(|app, event| menu::handle(app, &event))
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 if shell::is_main_label(window.label()) {
                     // The page keeps running: its real-time connection brings the number on the icon and the
                     // notifications.
@@ -53,6 +56,11 @@ fn main() {
                     shell::start_closed(window.app_handle());
                 }
             }
+            // A question about an update that waited for the person (src/update.rs).
+            WindowEvent::Focused(true) if shell::is_main_label(window.label()) || window.label() == shell::START => {
+                shell::soon(window.app_handle(), update::in_front);
+            }
+            _ => {}
         })
         .setup(|app| {
             let handle = app.handle().clone();
@@ -74,6 +82,7 @@ fn main() {
                 }
             })?;
             shell::setup(&handle)?;
+            update::setup(&handle);
             // Links only once the app is set up (src/shell.rs, ready).
             let links = handle.clone();
             app.deep_link().on_open_url(move |event| {

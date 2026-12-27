@@ -2,13 +2,16 @@
 //! own: the page keeps its keyboard shortcuts, which a person can change (apps/web/src/constants/hotkeys.ts), and the
 //! menu only opens the same views.
 
+use std::sync::Mutex;
 use tauri::menu::{AboutMetadata, CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Wry};
+
+use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::shell;
 use crate::texts::texts;
+use crate::update;
 
 const TRAY: &str = "tray";
 const SWITCH: &str = "switch";
@@ -21,6 +24,38 @@ const ZOOM_OUT: &str = "zoom-out";
 const ZOOM_RESET: &str = "zoom-reset";
 const SWITCHER: &str = "switcher";
 const SHORTCUTS: &str = "shortcuts";
+const UPDATE: &str = "update";
+
+/// The entries about the app's own updates, in the menu and in the tray: their text follows what the app knows
+/// (src/update.rs).
+#[derive(Default)]
+struct UpdateEntries(Mutex<Vec<MenuItem<Wry>>>);
+
+/// The entry about updates, in a build that looks for them.
+fn update_entry(app: &AppHandle) -> tauri::Result<Option<MenuItem<Wry>>> {
+    if !update::enabled() {
+        return Ok(None);
+    }
+    let entry = MenuItem::with_id(app, UPDATE, texts().check_for_updates, true, None::<&str>)?;
+    if app.try_state::<UpdateEntries>().is_none() {
+        app.manage(UpdateEntries::default());
+    }
+    let entries = app.state::<UpdateEntries>();
+    entries.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(entry.clone());
+    Ok(Some(entry))
+}
+
+/// Shows what the app knows about its updates in the entries of the menu and the tray.
+pub fn show_update(app: &AppHandle, entry: &update::Entry) {
+    let Some(entries) = app.try_state::<UpdateEntries>() else {
+        return;
+    };
+    let entries = entries.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    for item in entries {
+        let _ = item.set_text(&entry.text);
+        let _ = item.set_enabled(entry.enabled);
+    }
+}
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let t = texts();
@@ -28,6 +63,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let start_at_login = CheckMenuItem::with_id(app, AUTOSTART, t.start_at_login, true, autostart, None::<&str>)?;
     let switch = MenuItem::with_id(app, SWITCH, t.switch_installation, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, t.quit, true, Some("CmdOrCtrl+Q"))?;
+    let update = update_entry(app)?;
     let separator = || PredefinedMenuItem::separator(app);
 
     let edit = Submenu::with_items(
@@ -72,25 +108,29 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             version: Some(app.package_info().version.to_string()),
             ..Default::default()
         };
-        let application = Submenu::with_items(
-            app,
-            "Nacho",
-            true,
-            &[
-                &PredefinedMenuItem::about(app, Some(t.about), Some(about))?,
-                &separator()?,
-                &start_at_login,
-                &switch,
-                &separator()?,
-                &PredefinedMenuItem::services(app, Some(t.services))?,
-                &separator()?,
-                &PredefinedMenuItem::hide(app, Some(t.hide))?,
-                &PredefinedMenuItem::hide_others(app, Some(t.hide_others))?,
-                &PredefinedMenuItem::show_all(app, Some(t.show_all))?,
-                &separator()?,
-                &quit,
-            ],
-        )?;
+        let about = PredefinedMenuItem::about(app, Some(t.about), Some(about))?;
+        let services = PredefinedMenuItem::services(app, Some(t.services))?;
+        let hide = PredefinedMenuItem::hide(app, Some(t.hide))?;
+        let hide_others = PredefinedMenuItem::hide_others(app, Some(t.hide_others))?;
+        let show_all = PredefinedMenuItem::show_all(app, Some(t.show_all))?;
+        let separators = [separator()?, separator()?, separator()?, separator()?];
+        // Below "About", where macOS has it.
+        let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&about];
+        items.extend(update.iter().map(|update| update as &dyn IsMenuItem<Wry>));
+        items.extend([
+            &separators[0] as &dyn IsMenuItem<Wry>,
+            &start_at_login,
+            &switch,
+            &separators[1],
+            &services,
+            &separators[2],
+            &hide,
+            &hide_others,
+            &show_all,
+            &separators[3],
+            &quit,
+        ]);
+        let application = Submenu::with_items(app, "Nacho", true, &items)?;
         let window = Submenu::with_items(
             app,
             t.window,
@@ -104,18 +144,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         )?;
         Menu::with_items(app, &[&application, &edit, &view, &go, &window])
     } else {
-        let file = Submenu::with_items(
-            app,
-            t.file,
-            true,
-            &[
-                &switch,
-                &start_at_login,
-                &separator()?,
-                &PredefinedMenuItem::close_window(app, Some(t.close_window))?,
-                &quit,
-            ],
-        )?;
+        let close_window = PredefinedMenuItem::close_window(app, Some(t.close_window))?;
+        let separator_file = separator()?;
+        let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&switch, &start_at_login];
+        items.extend(update.iter().map(|update| update as &dyn IsMenuItem<Wry>));
+        items.extend([&separator_file as &dyn IsMenuItem<Wry>, &close_window, &quit]);
+        let file = Submenu::with_items(app, t.file, true, &items)?;
         Menu::with_items(app, &[&file, &edit, &view, &go])
     }
 }
@@ -126,6 +160,7 @@ pub fn handle(app: &AppHandle, event: &MenuEvent) {
         SWITCH => shell::soon(app, shell::open_start),
         QUIT => app.exit(0),
         AUTOSTART => toggle_autostart(app),
+        UPDATE => update::chosen(app),
         RELOAD => {
             if let Some(window) = shell::main_window(app) {
                 let _ = window.reload();
@@ -168,15 +203,15 @@ fn find_check(items: &[tauri::menu::MenuItemKind<Wry>]) -> Option<CheckMenuItem<
 
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let t = texts();
-    let menu = Menu::with_items(
-        app,
-        &[
-            &MenuItem::with_id(app, OPEN, t.open, true, None::<&str>)?,
-            &MenuItem::with_id(app, SWITCH, t.switch_installation, true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, QUIT, t.quit, true, None::<&str>)?,
-        ],
-    )?;
+    let open = MenuItem::with_id(app, OPEN, t.open, true, None::<&str>)?;
+    let switch = MenuItem::with_id(app, SWITCH, t.switch_installation, true, None::<&str>)?;
+    let update = update_entry(app)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, QUIT, t.quit, true, None::<&str>)?;
+    let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&open, &switch];
+    items.extend(update.iter().map(|update| update as &dyn IsMenuItem<Wry>));
+    items.extend([&separator as &dyn IsMenuItem<Wry>, &quit]);
+    let menu = Menu::with_items(app, &items)?;
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip("Nacho")
         .menu(&menu)

@@ -1,8 +1,9 @@
 # Publishes a release (docs/specification.md 7.6) when a tag vMAJOR.MINOR.PATCH is pushed: the image server for amd64
 # and arm64 and the chart as an OCI artifact under ghcr.io/u-nik/nacho-chat/, both signed with cosign keyless through
 # the OIDC identity of this workflow, plus the chart's package and the packages of the desktop client for macOS, Windows
-# and Linux (desktop-build.yml, unsigned for the systems until #148), the latter signed with cosign as well. Chart,
-# application and desktop client share the version of the tag. The tag and a draft release with the changelog come from
+# and Linux (desktop-build.yml, unsigned for the systems until #148), the latter signed with cosign as well, and
+# latest.json, where installed desktop apps find the release once it is published (3.16, 5.12). Chart, application and
+# desktop client share the version of the tag. The tag and a draft release with the changelog come from
 # release-please when its pull request is merged (release-please.yml); this workflow attaches its files to that draft. A
 # pre-release tag, pushed by hand, gets a draft of its own. The release on GitHub stays a draft: its notes name the
 # contract steps of the release and the jobs they rely on (7.6), which only a person writes.
@@ -206,7 +207,10 @@ jobs:
           retention-days: 14
 
   # The same packages as for a pull request (desktop.yml), with the version of the tag. Without the cache: what is
-  # signed comes from a build of its own.
+  # signed comes from a build of its own. Unlike those, they look for a newer release, at the address GitHub serves the
+  # latest.json of the latest published release under, pre-releases aside, and they are signed with the key of the
+  # updates (README, "Release"). The address and the key are contracts with installed apps (docs/specification.md 5.12):
+  # they keep asking there, and take nothing that another key signed.
   desktop:
     name: Desktop client
     needs: [version, ci]
@@ -215,6 +219,10 @@ jobs:
     uses: ./.github/workflows/desktop-build.yml
     with:
       version: ${{ needs.version.outputs.version }}
+      updates: ${{ github.server_url }}/${{ github.repository }}/releases/latest/download/latest.json
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
   # The only job that writes to the release: parallel uploads would race for the draft that a pre-release tag creates.
   publish:
@@ -228,6 +236,8 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
+      # For the script and the public key of the updates; before the downloads, which a checkout would clean away.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-chart
@@ -237,6 +247,18 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: dist
+      # What an installed desktop app reads to find this release: the version and, for each kind that installs its
+      # update itself, the address of the package here and its signature. Nothing is written unless every signature is
+      # one of the key in tauri.conf.json for this version; the Tauri CLI only warns when the secret is another key's,
+      # and the apps would then refuse the release without anybody noticing.
+      - name: Write latest.json
+        env:
+          ADDRESS: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+        run: |
+          node .github/scripts/latest-json.mjs dist "$VERSION" "$ADDRESS" apps/desktop/src-tauri/tauri.conf.json
+          cat dist/latest.json
+          # latest.json carries the signatures; the release needs them no second time.
+          rm dist/*.sig
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: ${{ env.COSIGN_VERSION }}
@@ -244,7 +266,7 @@ jobs:
         run: |
           cd dist
           shopt -s nullglob
-          packages=(*.dmg *.exe *.msi *.AppImage *.deb *.rpm)
+          packages=(*.dmg *.app.tar.gz *.exe *.msi *.AppImage *.deb *.rpm)
           if [ "${#packages[@]}" -eq 0 ]; then
             echo "::error::No packages of the desktop client"
             exit 1
@@ -294,6 +316,11 @@ jobs:
           - Windows x64 (`-setup.exe`, and `.msi` for deployment by administrators, except in a pre-release, of which
             WiX makes none): SmartScreen warns about an unknown publisher; "More info" → "Run anyway" installs it.
           - Linux x64 and arm64: AppImage, `.deb` and `.rpm`.
+
+          An installed app finds this release by itself once it is published: the macOS app, the app from the
+          `-setup.exe` and the AppImage download it and install it with a restart they ask for; an app from an `.msi`,
+          `.deb` or `.rpm` says that it exists. `latest.json` and the `.app.tar.gz` are what the apps read for that,
+          nothing to download by hand.
           NOTES
             } > notes.md
             gh release edit "$TAG" --notes-file notes.md

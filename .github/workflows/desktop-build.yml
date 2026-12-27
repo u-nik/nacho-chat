@@ -12,6 +12,12 @@
 #
 # NACHO_DESKTOP_ADDRESS stays unset: these builds serve every installation (#149 adds the hosted service's build).
 #
+# With `updates`, the address of latest.json, the packages look there for a newer release (3.16, 5.12,
+# apps/desktop/src-tauri/src/update.rs), and the kinds that install their update themselves come with a signature of
+# the key of the updates, `<package>.sig`, which .github/scripts/latest-json.mjs puts into that file: the macOS app as
+# an archive of the app bundle next to the .dmg, the NSIS installer and the AppImage. Only release.yml builds so, and
+# passes the key. Every other build asks nobody, or a build under test would replace itself with the latest release.
+#
 # The actions are pinned to commits, with their version as a comment: release.yml signs what this workflow builds.
 name: Desktop client packages
 
@@ -30,6 +36,17 @@ on:
         description: Restore and keep Cargo's registry and target/ per system and architecture
         type: boolean
         default: false
+      updates:
+        description: The address of latest.json, where the packages look for a newer release; empty for packages that ask nobody
+        type: string
+        default: ""
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        description: The private key of the updates (README, "Release"), which signs the packages with `updates`
+        required: false
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        description: The password of that key
+        required: false
 
 permissions:
   contents: read
@@ -126,14 +143,33 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           BUNDLES: ${{ matrix.bundles }}
+          UPDATES: ${{ inputs.updates }}
+          # Only whether it is set.
+          UPDATES_KEY_SET: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         working-directory: apps/desktop
         run: |
+          # Before the long build, not after it: the Tauri CLI signs last.
+          if [ -n "$UPDATES" ]; then
+            if [ "$UPDATES_KEY_SET" != true ]; then
+              echo "::error::The secret TAURI_SIGNING_PRIVATE_KEY is not set: packages that update themselves are signed with the key of the updates (README, \"Release\")"
+              exit 1
+            fi
+            if [ -z "$(node -p 'require("./src-tauri/tauri.conf.json").plugins.updater.pubkey')" ]; then
+              echo "::error::src-tauri/tauri.conf.json names no key of the updates (plugins.updater.pubkey; README, \"Release\")"
+              exit 1
+            fi
+          fi
           # tauri.conf.json takes the version from package.json, and so does the app's user agent (build.rs).
           if [ -n "$VERSION" ]; then
             npm version "$VERSION" --no-git-tag-version --allow-same-version
           fi
           version=$(node -p 'require("./package.json").version')
           kinds=()
+          # The macOS app updates itself from an archive of the app bundle, which the bundler writes only when it is
+          # asked for the bundle as well as for the .dmg.
+          if [[ -n "$UPDATES" && ",$BUNDLES," == *,dmg,* ]]; then
+            kinds+=(app)
+          fi
           for kind in ${BUNDLES//,/ }; do
             if [[ "$kind" == msi && "$version" == *-* ]]; then
               echo "::notice::$version is a pre-release, which WiX cannot make an .msi of: only the NSIS installer"
@@ -146,22 +182,51 @@ jobs:
       # one.
       - name: Remove earlier packages
         run: rm -rf apps/desktop/src-tauri/target/release/bundle apps/desktop/src-tauri/target/*/release/bundle
+      # The key reaches this step only, and only as the variables the Tauri CLI reads it from.
       - name: Build
         env:
           BUNDLES: ${{ steps.packages.outputs.bundles }}
           TARGET: ${{ matrix.target }}
-        run: task desktop:build -- --bundles "$BUNDLES" ${TARGET:+--target "$TARGET"}
+          UPDATES: ${{ inputs.updates }}
+          UPDATES_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATES_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          options=(--bundles "$BUNDLES")
+          if [ -n "$TARGET" ]; then
+            options+=(--target "$TARGET")
+          fi
+          if [ -n "$UPDATES" ]; then
+            # The app is compiled with the address (build.rs), and tauri.updates.conf.json has the CLI write the
+            # update packages and sign them.
+            export NACHO_DESKTOP_UPDATES="$UPDATES"
+            export TAURI_SIGNING_PRIVATE_KEY="$UPDATES_KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$UPDATES_KEY_PASSWORD"
+            options+=(--config src-tauri/tauri.updates.conf.json)
+          fi
+          task desktop:build -- "${options[@]}"
       # Exactly one file of each kind, or the build did not make what the release expects.
       - name: Collect the packages
         env:
           BUNDLES: ${{ steps.packages.outputs.bundles }}
           TARGET: ${{ matrix.target }}
+          UPDATES: ${{ inputs.updates }}
         run: |
           shopt -s nullglob
           bundle="apps/desktop/src-tauri/target/${TARGET:+$TARGET/}release/bundle"
           mkdir dist
           for kind in ${BUNDLES//,/ }; do
+            name=
             case "$kind" in
+              # The archive the macOS app updates itself from. The bundler names it after the app alone, so it takes
+              # the name of the .dmg, which carries the version and the architecture.
+              app)
+                files=("$bundle"/macos/*.app.tar.gz)
+                images=("$bundle"/dmg/*.dmg)
+                if [ "${#images[@]}" -ne 1 ]; then
+                  echo "::error::Expected one dmg package to name the archive of the app after, found ${#images[@]}: ${images[*]}"
+                  exit 1
+                fi
+                name="$(basename "${images[0]}" .dmg).app.tar.gz"
+                ;;
               dmg) files=("$bundle"/dmg/*.dmg) ;;
               nsis) files=("$bundle"/nsis/*-setup.exe) ;;
               msi) files=("$bundle"/msi/*.msi) ;;
@@ -174,7 +239,17 @@ jobs:
               echo "::error::Expected one $kind package, found ${#files[@]}: ${files[*]}"
               exit 1
             fi
-            cp "${files[0]}" dist/
+            name=${name:-$(basename "${files[0]}")}
+            cp "${files[0]}" "dist/$name"
+            # The signature of the key of the updates, for the kinds that install their update themselves; the CLI
+            # signs the packages of the systems as well, which nobody reads.
+            if [[ -n "$UPDATES" && "$kind" =~ ^(app|nsis|appimage)$ ]]; then
+              if [ ! -f "${files[0]}.sig" ]; then
+                echo "::error::The $kind package ${files[0]} has no signature of the updates (.sig)"
+                exit 1
+              fi
+              cp "${files[0]}.sig" "dist/$name.sig"
+            fi
           done
           ls -l dist
           # Out of the cache, which is saved after the job.
