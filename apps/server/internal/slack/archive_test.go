@@ -50,6 +50,14 @@ func TestAnExportIsRead(t *testing.T) {
 	if others, err := archive.Others(); err != nil || others != 1 {
 		t.Errorf("%d private channels (%v), want 1", others, err)
 	}
+	// Whoever reads a file has it scanned first, those that are only counted as well.
+	var lists []string
+	for _, file := range archive.Lists() {
+		lists = append(lists, file.file.Name)
+	}
+	if want := []string{"users.json", "channels.json", "groups.json"}; !slices.Equal(lists, want) {
+		t.Errorf("lists are %v, want %v", lists, want)
+	}
 
 	days := archive.Days(general)
 	if len(days) != 3 || days[0].Day != "2021-03-04" || len(archive.Days(channels[2])) != 0 {

@@ -76,12 +76,15 @@ func namesIn(text string) names {
 		if !ok {
 			return found
 		}
-		inside, _, closed := strings.Cut(after, ">")
-		if !closed {
-			// Nor is any later one: looking for its end each time would take the length of the text squared.
+		// Up to the next bracket, whichever that is: nothing is looked at twice, however many are open.
+		end := strings.IndexAny(after, "<>")
+		if end < 0 {
 			return found
 		}
-		rest = after
+		inside := after[:end]
+		if rest = after[end:]; rest[0] == '<' {
+			continue
+		}
 		if target, label, labelled := strings.Cut(inside, "|"); labelled && len(label) <= 4*validate.MaxNameLength {
 			id := strings.TrimPrefix(strings.TrimLeft(target, "@#!"), "subteam^")
 			if name := shownName(strings.TrimLeft(entities.Replace(label), "@#")); validID(id) && name != "" {

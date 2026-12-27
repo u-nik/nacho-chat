@@ -226,7 +226,9 @@ test("an Owner takes an import back before it starts, and nothing of it is left"
 test("what is no export is turned down with the reason, and only Owners get to the import", async ({
   page,
   newSession,
+  guard,
 }) => {
+  guard.allowConsole(/net::ERR_FAILED/);
   const ben = newPerson();
   await signUp(page, newPerson());
   const space: SpaceSeed = await createSpace(page);
@@ -237,12 +239,24 @@ test("what is no export is turned down with the reason, and only Owners get to t
   await openImports(page);
   await upload(page, textFile("export.json", "{}"));
   await expect(page.getByTestId("import-file-error")).toHaveAttribute("data-problem", "not_zip");
+  // The server hears that the file has arrived, and its answer gets lost: the import goes on without this tab.
+  await page.route(
+    /\/imports\/[^/]+\/completion$/,
+    async (route) => {
+      await route.fetch();
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
   await upload(page, textFile("export.zip", "Das ist kein Archiv."));
   await expect(page.getByTestId("import-failed").locator("[data-failure]")).toHaveAttribute(
     "data-failure",
     "no_export",
     { timeout: JOBS_MS },
   );
+  // Of the lost answer nothing is left where the next one begins.
+  await expect(page.getByTestId("import-start")).toBeVisible();
+  await expect(page.getByTestId("import-start-error")).toHaveCount(0);
 
   // An admin changes the settings but does not import: no way there, and the address says why.
   await openView(page, "members");

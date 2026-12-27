@@ -479,6 +479,9 @@ func (w *StepWorker) finish(ctx context.Context, args StepArgs, at position, cur
 		if err := scope.Queries.NoteImportResult(ctx, dbgen.NoteImportResultParams{SpaceID: args.SpaceID, ID: args.ImportID}); err != nil {
 			return fmt.Errorf("note result of import: %w", err)
 		}
+		if err := scope.Queries.ForgetImportPins(ctx, dbgen.ForgetImportPinsParams{SpaceID: args.SpaceID, ImportID: args.ImportID}); err != nil {
+			return fmt.Errorf("forget pins of import: %w", err)
+		}
 		// What the export says about people is of no use any more; what is left to know of them is with their stand-ins.
 		if err := scope.Queries.DeleteImportPeople(ctx, dbgen.DeleteImportPeopleParams{SpaceID: args.SpaceID, ImportID: args.ImportID}); err != nil {
 			return fmt.Errorf("delete people of import: %w", err)

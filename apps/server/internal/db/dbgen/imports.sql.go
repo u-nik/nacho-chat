@@ -595,9 +595,28 @@ func (q *Queries) ForgetImportArchive(ctx context.Context, arg ForgetImportArchi
 	return err
 }
 
+const forgetImportPins = `-- name: ForgetImportPins :exec
+update import_channels
+set pins = '[]'
+where space_id = $1
+  and import_id = $2
+`
+
+type ForgetImportPinsParams struct {
+	SpaceID  uuid.UUID
+	ImportID uuid.UUID
+}
+
+// Once the messages are pinned, who pinned them in the workspace is of no use any more.
+func (q *Queries) ForgetImportPins(ctx context.Context, arg ForgetImportPinsParams) error {
+	_, err := q.db.Exec(ctx, forgetImportPins, arg.SpaceID, arg.ImportID)
+	return err
+}
+
 const forgetImportedAddress = `-- name: ForgetImportedAddress :exec
-delete from imported_members i
-using accounts a
+update imported_members i
+set email = null
+from accounts a
 where i.space_id = $1
   and a.id = $2
   and i.email = lower(a.email collate "pg_c_utf8")
@@ -609,7 +628,8 @@ type ForgetImportedAddressParams struct {
 }
 
 // Whoever has the address is a member again, with messages of their own: the stand-in an import made meanwhile stays the
-// author of its messages, and nobody needs the address any more.
+// author of its messages, and nobody needs the address any more. The row stays, so that an import which is cancelled
+// finds what it made.
 func (q *Queries) ForgetImportedAddress(ctx context.Context, arg ForgetImportedAddressParams) error {
 	_, err := q.db.Exec(ctx, forgetImportedAddress, arg.SpaceID, arg.AccountID)
 	return err
@@ -1538,8 +1558,7 @@ func (q *Queries) MoveSpaceImport(ctx context.Context, arg MoveSpaceImportParams
 
 const nameImportChannels = `-- name: NameImportChannels :exec
 update import_channels c
-set name = named.name,
-    pins = '[]'
+set name = named.name
 from (select unnest($3::integer[]) as position, unnest($4::text[]) as name) named
 where c.space_id = $1
   and c.import_id = $2
@@ -1553,7 +1572,6 @@ type NameImportChannelsParams struct {
 	Names     []string
 }
 
-// The names the channels have now. Who pinned what in the workspace is of no use any more.
 func (q *Queries) NameImportChannels(ctx context.Context, arg NameImportChannelsParams) error {
 	_, err := q.db.Exec(ctx, nameImportChannels,
 		arg.SpaceID,

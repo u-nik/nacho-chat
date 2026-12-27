@@ -141,10 +141,12 @@ func TestHostileTextIsReadInTime(t *testing.T) {
 		if taken := time.Since(started); taken > 3*time.Second {
 			t.Errorf("%q takes %s", unit, taken)
 		}
-		started = time.Now()
-		_ = (&rawMessage{Text: text}).blocks()
-		if taken := time.Since(started); taken > 3*time.Second {
-			t.Errorf("%q takes %s as the text of a message", unit, taken)
+		for _, end := range []string{"", ">"} {
+			started = time.Now()
+			_ = (&rawMessage{Text: text + end}).blocks()
+			if taken := time.Since(started); taken > 3*time.Second {
+				t.Errorf("%q takes %s as the text of a message that ends with %q", unit, taken, end)
+			}
 		}
 	}
 }

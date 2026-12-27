@@ -211,14 +211,19 @@ order by position
 limit @max_rows;
 
 -- name: NameImportChannels :exec
--- The names the channels have now. Who pinned what in the workspace is of no use any more.
 update import_channels c
-set name = named.name,
-    pins = '[]'
+set name = named.name
 from (select unnest(@positions::integer[]) as position, unnest(@names::text[]) as name) named
 where c.space_id = @space_id
   and c.import_id = @import_id
   and c.position = named.position;
+
+-- name: ForgetImportPins :exec
+-- Once the messages are pinned, who pinned them in the workspace is of no use any more.
+update import_channels
+set pins = '[]'
+where space_id = @space_id
+  and import_id = @import_id;
 
 -- name: ChooseImportChannels :execrows
 update import_channels c
@@ -321,9 +326,11 @@ where space_id = @space_id
 
 -- name: ForgetImportedAddress :exec
 -- Whoever has the address is a member again, with messages of their own: the stand-in an import made meanwhile stays the
--- author of its messages, and nobody needs the address any more.
-delete from imported_members i
-using accounts a
+-- author of its messages, and nobody needs the address any more. The row stays, so that an import which is cancelled
+-- finds what it made.
+update imported_members i
+set email = null
+from accounts a
 where i.space_id = @space_id
   and a.id = @account_id
   and i.email = lower(a.email collate "pg_c_utf8");

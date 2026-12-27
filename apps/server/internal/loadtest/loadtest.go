@@ -159,6 +159,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 	}
 
+	stillImporting := func() error { return nil }
 	if cfg.Import > 0 {
 		cfg.Logf("Importing %d messages into another space", cfg.Import)
 		// Deleting the space ends the import, if it has not ended by then.
@@ -167,7 +168,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			return report, err
 		}
 		defer remove()
-		if err := startImport(ctx, client, owner, other.Id, cfg.Import); err != nil {
+		if stillImporting, err = startImport(ctx, client, owner, other.Id, cfg.Import); err != nil {
 			return report, err
 		}
 	}
@@ -291,6 +292,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	loadCtx, stopLoad := context.WithTimeout(ctx, cfg.Duration)
 	tick(loadCtx, tickers...)
 	stopLoad()
+	if err := stillImporting(); err != nil {
+		firstErr.set(err)
+	}
 	inflight.Wait()
 	cfg.Logf("Waiting for the last deliveries")
 	// The owner hears of no message of its own.

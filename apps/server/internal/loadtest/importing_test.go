@@ -79,7 +79,8 @@ func TestAnImportIsStarted(t *testing.T) {
 		}
 	})
 	mux.HandleFunc("PUT "+one+"/completion", answer(openapi.SpaceImportChecking))
-	mux.HandleFunc("GET "+one, answer(openapi.SpaceImportReady))
+	state := openapi.SpaceImportReady
+	mux.HandleFunc("GET "+one, func(w http.ResponseWriter, r *http.Request) { answer(state)(w, r) })
 	mux.HandleFunc("GET "+one+"/channels", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(openapi.ImportChannelList{Items: []openapi.ImportChannel{{Id: "C1", Name: "a"}, {Id: "C2", Name: "b"}}})
 	})
@@ -94,7 +95,8 @@ func TestAnImportIsStarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := startImport(t.Context(), &api{http: server.Client(), origin: origin}, &person{}, spaceID, 100); err != nil {
+	stillWriting, err := startImport(t.Context(), &api{http: server.Client(), origin: origin}, &person{}, spaceID, 100)
+	if err != nil {
 		t.Fatal(err)
 	}
 	id := "/" + importID.String()
@@ -103,5 +105,14 @@ func TestAnImportIsStarted(t *testing.T) {
 	}
 	if len(selection.Channels) != 2 || selection.Channels[1].Name != "b" {
 		t.Errorf("chosen are %+v", selection.Channels)
+	}
+	// A run that outlasts its import has measured something else.
+	state = openapi.SpaceImportImporting
+	if err := stillWriting(); err != nil {
+		t.Error(err)
+	}
+	state = openapi.SpaceImportDone
+	if err := stillWriting(); err == nil {
+		t.Error("nobody hears that the import has ended")
 	}
 }

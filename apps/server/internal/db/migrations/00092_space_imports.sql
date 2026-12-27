@@ -158,12 +158,13 @@ create policy import_people_delete on import_people for delete using (space_id =
 
 create policy imported_members_select on imported_members for select using (space_id = nacho_space());
 create policy imported_members_insert on imported_members for insert with check (space_id = nacho_space());
+create policy imported_members_update on imported_members for update using (space_id = nacho_space()) with check (space_id = nacho_space());
 create policy imported_members_delete on imported_members for delete using (space_id = nacho_space());
 
 grant select, insert, update on space_imports to nacho_app;
 grant select, insert, update, delete on import_channels to nacho_app;
 grant select, insert, update, delete on import_people to nacho_app;
-grant select, insert, delete on imported_members to nacho_app;
+grant select, insert, update, delete on imported_members to nacho_app;
 
 -- The Spaces with an import that is due for the job that cleans up: an archive older than archives_before, or an import
 -- in which nothing has happened since stuck_before (uploads: since uploads_before). A question across Spaces, answered

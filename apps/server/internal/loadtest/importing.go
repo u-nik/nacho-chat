@@ -81,50 +81,59 @@ func slackExport(messages int) ([]byte, error) {
 }
 
 // startImport imports so many messages into a space, as its owner does in the browser, and returns once they are being
-// written.
-func startImport(ctx context.Context, client *api, owner *person, spaceID uuid.UUID, messages int) error {
+// written. stillWriting then says whether they are.
+func startImport(ctx context.Context, client *api, owner *person, spaceID uuid.UUID, messages int) (stillWriting func() error, err error) {
 	export, err := slackExport(messages)
 	if err != nil {
-		return fmt.Errorf("make export: %w", err)
+		return nil, fmt.Errorf("make export: %w", err)
 	}
 	base := "/api/v1/spaces/" + spaceID.String() + "/imports"
 	var created openapi.SpaceImportUpload
 	if _, err := client.call(ctx, owner, http.MethodPost, base, openapi.SpaceImportCreate{Name: "load.zip", Size: int64(len(export))}, &created); err != nil {
-		return fmt.Errorf("register import: %w", err)
+		return nil, fmt.Errorf("register import: %w", err)
 	}
 	if err := upload(ctx, client.http, created.Upload, export); err != nil {
-		return fmt.Errorf("upload export: %w", err)
+		return nil, fmt.Errorf("upload export: %w", err)
 	}
 	one := base + "/" + created.Import.Id.String()
 	current := created.Import
 	if _, err := client.call(ctx, owner, http.MethodPut, one+"/completion", nil, &current); err != nil {
-		return fmt.Errorf("confirm upload: %w", err)
+		return nil, fmt.Errorf("confirm upload: %w", err)
 	}
 	for deadline := time.Now().Add(importCheck); current.Status != openapi.SpaceImportReady; {
 		if current.Status != openapi.SpaceImportChecking || time.Now().After(deadline) {
-			return fmt.Errorf("the import is %s instead of ready", current.Status)
+			return nil, fmt.Errorf("the import is %s instead of ready", current.Status)
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(time.Second):
 		}
 		if _, err := client.call(ctx, owner, http.MethodGet, one, nil, &current); err != nil {
-			return fmt.Errorf("read import: %w", err)
+			return nil, fmt.Errorf("read import: %w", err)
 		}
 	}
 	var channels openapi.ImportChannelList
 	if _, err := client.call(ctx, owner, http.MethodGet, one+fmt.Sprintf("/channels?limit=%d", importChannels), nil, &channels); err != nil {
-		return fmt.Errorf("read channels of import: %w", err)
+		return nil, fmt.Errorf("read channels of import: %w", err)
 	}
 	var selection openapi.SpaceImportSelection
 	for _, channel := range channels.Items {
 		selection.Channels = append(selection.Channels, openapi.ImportChannelChoice{Id: channel.Id, Name: channel.Name})
 	}
 	if _, err := client.call(ctx, owner, http.MethodPut, one+"/selection", selection, nil); err != nil {
-		return fmt.Errorf("start import: %w", err)
+		return nil, fmt.Errorf("start import: %w", err)
 	}
-	return nil
+	return func() error {
+		var now openapi.SpaceImport
+		if _, err := client.call(ctx, owner, http.MethodGet, one, nil, &now); err != nil {
+			return fmt.Errorf("read import: %w", err)
+		}
+		if now.Status != openapi.SpaceImportImporting {
+			return fmt.Errorf("the import was %s before the load ended: what was measured is not next to one", now.Status)
+		}
+		return nil
+	}, nil
 }
 
 func upload(ctx context.Context, client *http.Client, target openapi.UploadTarget, content []byte) error {

@@ -712,6 +712,32 @@ func TestAReactivatedMemberNeedsNoStandIn(t *testing.T) {
 	if n := w.Count(t, addresses); n != 0 {
 		t.Error("the address of the stand-in is still kept")
 	}
+
+	// While another import still writes: cancelled, it takes away the stand-in that has no address any more.
+	set(openapi.MemberUpdateStatusDeactivated)
+	standIns := "select count(*) from memberships where kind = 'imported'"
+	before := w.Count(t, standIns)
+	short := imports.NewStepWorker(w.Imports, nil).WithBatches(3, 0)
+	id = w.ready(t, short, slacktest.Pack(t, slacktest.Files(t)))
+	w.choose(t, id, "general")
+	w.steps(t, short, func(n int) {
+		if n != 1 {
+			return
+		}
+		if n := w.Count(t, addresses); n != 1 {
+			t.Errorf("%d stand-ins for the member who is deactivated again", n)
+		}
+		set(openapi.MemberUpdateStatusActive)
+		if _, err := w.Imports.Cancel(t.Context(), w.anna.Principal(), w.space.Id, id); err != nil {
+			t.Error(err)
+		}
+	})
+	if ended := w.get(t, id); ended.Status != openapi.SpaceImportCancelled {
+		t.Errorf("the import is %s", ended.Status)
+	}
+	if n := w.Count(t, standIns); n != before {
+		t.Errorf("%d stand-ins are left, before the import there were %d", n, before)
+	}
 }
 
 func ptr[T any](value T) *T { return &value }
