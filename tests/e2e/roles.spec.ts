@@ -343,7 +343,12 @@ test("whoever is no owner any more while the page asks saves nothing, and focus 
   expect(saved).toEqual([]);
 });
 
-test("nobody asks for the roles of a Space that somebody else has just deleted", async ({ page, newSession }) => {
+test("nobody asks for the roles of a Space that somebody else has just deleted", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowLosingAccess();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   await call(page, "PATCH", `/api/v1/spaces/${main.spaceId}/members/${await ownMemberId(bensPage, space)}`, {
     role: "owner",
