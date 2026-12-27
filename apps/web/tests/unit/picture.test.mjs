@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
-import { fitInBox, isOpaque, squareCrop } from "../../src/lib/picture.ts";
+import { animationLimits, fitInBox, isOpaque, squareCrop } from "../../src/lib/picture.ts";
+import { gif } from "./support/gif.mjs";
 
 test("the crop is the center of the image, as wide as its short side", () => {
   assert.deepEqual(squareCrop(900, 300), { left: 300, top: 0, edge: 300, size: LIMITS.pictureSide });
@@ -44,4 +45,24 @@ test("the picture of an emoji fits the box with its proportions; a smaller one k
   assert.deepEqual(fitInBox(10000, 1, 128), { width: 128, height: 1 });
   assert.equal(fitInBox(0, 10, 128), null);
   assert.equal(fitInBox(Number.NaN, 10, 128), null);
+});
+
+test("only a GIF of more than one frame is an animation", () => {
+  assert.equal(animationLimits(gif({ frames: 1, width: 1000 })), null);
+  assert.equal(animationLimits(new Uint8Array(Buffer.from("\x89PNG\r\n\x1a\n and more of it"))), null);
+  assert.deepEqual(animationLimits(gif({ frames: 2 })), []);
+});
+
+test("an animation moves up to each limit, and above it hears which one it is", () => {
+  const { customEmojiBytes: bytes, customEmojiSide: side, customEmojiFrames: frames } = LIMITS;
+  assert.deepEqual(animationLimits(gif({ frames, width: side, height: side, bytes })), []);
+  assert.deepEqual(animationLimits(gif({ bytes: bytes + 1 })), ["bytes"]);
+  assert.deepEqual(animationLimits(gif({ width: side + 1 })), ["side"]);
+  assert.deepEqual(animationLimits(gif({ height: side + 1 })), ["side"]);
+  assert.deepEqual(animationLimits(gif({ frames: frames + 1 })), ["frames"]);
+  assert.deepEqual(animationLimits(gif({ frames: frames * 2, width: side * 2, bytes: bytes * 2 })), [
+    "bytes",
+    "side",
+    "frames",
+  ]);
 });

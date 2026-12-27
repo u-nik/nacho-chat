@@ -183,12 +183,25 @@ on; specification 7.6) before the draft is published.
   private key are the repository secrets `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`. Without them, the
   workflow "Release pull request" fails on every push to `main`.
 - Publishing the draft offers the release to the installed desktop apps, which ask GitHub for the latest published
-  release (specification 3.16, 5.12); a draft and a pre-release reach none. So a pre-release goes first: its packages
-  update an installed app of the release before on each system (`apps/desktop/README.md`, "Rehearsing a release"), and
-  only then is the release pull request merged. If a published release turns out wrong all the same, `gh release edit
+  release (specification 3.16, 5.12); a draft reaches none, and neither does a pre-release that is only published. So a
+  pre-release goes first, in this order:
+  1. Tag the commit as a pre-release of the version that the open release pull request names (`v1.5.0-rc.1` for 1.5.0),
+     so that the release is higher, and publish its draft as a pre-release.
+  2. Rehearse it: its packages update an installed app of the release before on each system (`apps/desktop/README.md`,
+     "Rehearsing a release").
+  3. Offer it to the apps that receive pre-release versions: `task desktop:prerelease -- v1.5.0-rc.1`, with your own
+     `gh`. The task copies its `latest.json` onto the release with the fixed tag `desktop-prerelease`, which these apps
+     ask, and creates that release the first time. The release and its tag stay: installed apps rely on them.
+  4. Merge the release pull request and publish the release, which replaces the pre-release in these apps as well.
+- A pre-release that turns out wrong is taken back by offering the one before with the same task, or with `gh release
+  delete-asset desktop-prerelease latest.json`: an app that has it ready drops it with its next check that gets an
+  answer, and one that installed it waits for the next version. Take it back before you delete its release: as long as
+  the file names a version that cannot be downloaded, these apps get no lower one either.
+- If a published release turns out wrong all the same, `gh release edit
   <tag> --latest` with the last published release that carries a `latest.json` makes that one the latest again until a
   fixed one follows: the apps find the wrong release no more, and one that has it ready drops it with its next check
-  that gets an answer.
+  that gets an answer. Apps that receive pre-release versions then take the pre-release that is still on offer, if they
+  run an older version: take that one back as well if it has the same error.
 - The desktop apps' updates have a key of their own, apart from cosign's: `release.yml` signs the update packages with
   the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and fails without them,
   and an installed app takes only what the key signed whose public half its release carried (`plugins.updater.pubkey` in

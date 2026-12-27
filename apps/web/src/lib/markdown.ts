@@ -1,4 +1,5 @@
 import { type CodeLanguage, codeLanguage } from "./code-language.ts";
+import { type KeywordSet, keywordPlaces, type SpokenWord, wordRows } from "./keywords.ts";
 import { type MentionPart, splitMentions } from "./mentions.ts";
 import { matchPattern, splitMatches } from "./search.ts";
 
@@ -21,7 +22,7 @@ export const MARKDOWN_ELEMENTS = [
   "a",
   // Only for mentions (markMentions): the parser does not read HTML, so no `span` arises from the text of a message.
   "span",
-  // Only for search matches (matchMarker), for the same reason.
+  // Only for search matches (matchMarker) and keywords (keywordMarker), for the same reason.
   "mark",
 ] as const;
 
@@ -155,6 +156,121 @@ export function matchMarker(words: readonly string[]): () => (tree: MarkdownNode
   return () => (tree) => {
     if (pattern !== null) {
       markMatchesIn(tree, pattern);
+    }
+  };
+}
+
+interface PlacedWord extends SpokenWord {
+  node: MarkdownNode;
+}
+
+// The words of a paragraph in rows: code, a mention and an address end one, markup and line breaks do not.
+function rowsOf(paragraph: MarkdownNode): PlacedWord[][] {
+  const rows: PlacedWord[][] = [[]];
+  const read = (node: MarkdownNode) => {
+    if (node.type === "text" && node.value !== undefined) {
+      wordRows(node.value).forEach((words, index) => {
+        const placed = words.map((word) => ({ ...word, node }));
+        if (index === 0) {
+          rows.at(-1)?.push(...placed);
+        } else {
+          rows.push(placed);
+        }
+      });
+    } else if (node.type === "inlineCode" || node.type === "mention") {
+      rows.push([]);
+    } else {
+      node.children?.forEach(read);
+    }
+  };
+  read(paragraph);
+  return rows;
+}
+
+interface MarkedRange {
+  start: number;
+  end: number;
+}
+
+// Where keywords are in the text nodes of a paragraph: a keyword of several words that markup parts is in several.
+function keywordRanges(paragraph: MarkdownNode, keywords: KeywordSet): Map<MarkdownNode, MarkedRange[]> {
+  const ranges = new Map<MarkdownNode, MarkedRange[]>();
+  for (const row of rowsOf(paragraph)) {
+    for (const { from, to } of keywordPlaces(row, keywords)) {
+      const places = new Map<MarkdownNode, MarkedRange>();
+      for (const { node, start, end } of row.slice(from, to + 1)) {
+        places.set(node, { start: places.get(node)?.start ?? start, end });
+      }
+      for (const [node, place] of places) {
+        const known = ranges.get(node) ?? [];
+        const last = known.at(-1);
+        // Two keywords that share a word are marked as one.
+        if (last !== undefined && place.start <= last.end) {
+          last.end = Math.max(last.end, place.end);
+        } else {
+          known.push(place);
+        }
+        ranges.set(node, known);
+      }
+    }
+  }
+  return ranges;
+}
+
+function splitRanges(text: string, ranges: readonly MarkedRange[]): MarkdownNode[] {
+  const nodes: MarkdownNode[] = [];
+  let at = 0;
+  for (const { start, end } of ranges) {
+    if (start > at) {
+      nodes.push({ type: "text", value: text.slice(at, start) });
+    }
+    nodes.push({
+      type: "match",
+      data: { hName: "mark", hProperties: { dataKeyword: "true" } },
+      children: [{ type: "text", value: text.slice(start, end) }],
+    });
+    at = end;
+  }
+  if (at < text.length) {
+    nodes.push({ type: "text", value: text.slice(at) });
+  }
+  return nodes;
+}
+
+function markRangesIn(node: MarkdownNode, ranges: ReadonlyMap<MarkdownNode, readonly MarkedRange[]>): void {
+  if (node.children === undefined) {
+    return;
+  }
+  node.children = node.children.flatMap((child): MarkdownNode[] => {
+    const own = ranges.get(child);
+    if (own !== undefined && child.value !== undefined) {
+      return splitRanges(child.value, own);
+    }
+    markRangesIn(child, ranges);
+    return [child];
+  });
+}
+
+function markKeywordsIn(node: MarkdownNode, keywords: KeywordSet): void {
+  if (node.type !== "paragraph") {
+    node.children?.forEach((child) => {
+      markKeywordsIn(child, keywords);
+    });
+    return;
+  }
+  const ranges = keywordRanges(node, keywords);
+  if (ranges.size > 0) {
+    markRangesIn(node, ranges);
+  }
+}
+
+// remark plugin for the person's keywords (src/lib/keywords.ts): what the server notifies them about becomes elements of
+// its own, which the rendering highlights. Runs after markMentions and before breakLines: a keyword may continue on the
+// next line.
+export function keywordMarker(keywords: KeywordSet): () => (tree: MarkdownNode) => void {
+  return () => (tree) => {
+    if (keywords.size > 0) {
+      markKeywordsIn(tree, keywords);
     }
   };
 }

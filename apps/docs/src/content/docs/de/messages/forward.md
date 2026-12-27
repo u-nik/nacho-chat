@@ -44,7 +44,7 @@ Wird das Original gelöscht, allein oder mit seinem Channel, verliert die Kopie 
 - Dateien werden kopiert und zählen zum [Speicher des Space](./files.md#grenzen). Reicht der Platz nicht für alle, lässt sich die Nachricht nicht weiterleiten.
 - Eine Datei, die noch auf Viren geprüft wird oder blockiert ist, geht nicht mit. Der Block nennt sie und den Grund.
 - Leitest du eine Nachricht weiter, die selbst weitergeleitet wurde, geht ihr Kommentar weiter. Hat sie keinen, geht das Original weiter, mit der Person, die es geschrieben hat.
-- Wer im weitergeleiteten Text erwähnt ist, wird nicht benachrichtigt. Wen du im Kommentar erwähnst, schon.
+- Wer im weitergeleiteten Text erwähnt ist, wird nicht benachrichtigt. Wen du im Kommentar erwähnst, schon. Ebenso bei [Schlüsselwörtern](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden): Nur dein Kommentar zählt.
 - Die [Suche](./search.md) findet den weitergeleiteten Text auch im Ziel.
 - Gelöschte Nachrichten und Anrufe lassen sich nicht weiterleiten. Die Buttons eines Workflows gehen nicht mit.
 

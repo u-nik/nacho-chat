@@ -17,7 +17,11 @@ type Catalog = { [key: string]: Catalog | string | ((...values: never[]) => stri
 function parts(source: string): string[] {
   const quoted = [...source.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map(([, text = ""]) => text);
   const templates = [...source.matchAll(/`((?:[^`\\]|\\.)*)`/g)].flatMap(([, text = ""]) => text.split(/\$\{[^}]*\}/));
-  return [...quoted, ...templates.map((text) => text.replace(/^[\s:]+|[\s:]+$/g, ""))].filter((text) => text !== "");
+  return [...quoted, ...trimmed(templates)].filter((text) => text !== "");
+}
+
+function trimmed(texts: string[]): string[] {
+  return texts.map((text) => text.replace(/^[\s:]+|[\s:]+$/g, ""));
 }
 
 // Every label a page may name.
@@ -26,7 +30,11 @@ function texts(catalog: Catalog): Set<string> {
   const walk = (part: Catalog) => {
     for (const value of Object.values(part)) {
       if (typeof value === "string") {
-        labels.add(value);
+        // Of an ICU message also what stands around its placeholders and in its cases, without their names.
+        const pieces = value.replace(/\{\w+(, \w+)?\}/g, "{}").split(/\{\w+, \w+,|=?\w+ \{(?!\})|[{}]/);
+        for (const label of [value, ...trimmed(pieces)]) {
+          labels.add(label);
+        }
       } else if (typeof value === "function") {
         for (const part of parts(String(value))) {
           labels.add(part);
@@ -91,7 +99,9 @@ function read(locale: Locale, slug: string, labels: Set<string>): Content | null
 const contents = new Map<Locale, Map<string, Content | null>>();
 for (const locale of LOCALES) {
   const catalog: Record<string, Catalog> = await import(new URL(`${locale}.ts`, MESSAGES).href);
-  const labels = texts(catalog[locale] ?? {});
+  // The sections that have moved to JSON, and those that have not (issue 316).
+  const moved: Catalog = JSON.parse(readFileSync(new URL(`${locale}.json`, MESSAGES), "utf8"));
+  const labels = texts({ ...catalog[locale], ...moved });
   contents.set(locale, new Map(PAGES.map((slug) => [slug, read(locale, slug, labels)])));
 }
 

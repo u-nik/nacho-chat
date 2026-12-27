@@ -52,6 +52,7 @@ func (e AccountExportVersion) Valid() bool {
 // Defines values for ActivityKind.
 const (
 	ActivityDirect   ActivityKind = "direct"
+	ActivityKeyword  ActivityKind = "keyword"
 	ActivityMention  ActivityKind = "mention"
 	ActivityMessage  ActivityKind = "message"
 	ActivityReaction ActivityKind = "reaction"
@@ -62,6 +63,8 @@ const (
 func (e ActivityKind) Valid() bool {
 	switch e {
 	case ActivityDirect:
+		return true
+	case ActivityKeyword:
 		return true
 	case ActivityMention:
 		return true
@@ -862,6 +865,21 @@ func (e EventType) Valid() bool {
 	}
 }
 
+// Defines values for ExportedAnimationMediaType.
+const (
+	Imagegif ExportedAnimationMediaType = "image/gif"
+)
+
+// Valid indicates whether the value is a known member of the ExportedAnimationMediaType enum.
+func (e ExportedAnimationMediaType) Valid() bool {
+	switch e {
+	case Imagegif:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportedPictureMediaType.
 const (
 	Imagejpeg ExportedPictureMediaType = "image/jpeg"
@@ -1129,6 +1147,21 @@ func (e InvitedRole) Valid() bool {
 	}
 }
 
+// Defines values for KeywordsChangedEventType.
+const (
+	KeywordsChanged KeywordsChangedEventType = "keywords.changed"
+)
+
+// Valid indicates whether the value is a known member of the KeywordsChangedEventType enum.
+func (e KeywordsChangedEventType) Valid() bool {
+	switch e {
+	case KeywordsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Locale.
 const (
 	LocaleAuto Locale = "auto"
@@ -1357,6 +1390,7 @@ func (e NotificationEventType) Valid() bool {
 // Defines values for NotificationKind.
 const (
 	NotificationKindDirect   NotificationKind = "direct"
+	NotificationKindKeyword  NotificationKind = "keyword"
 	NotificationKindMention  NotificationKind = "mention"
 	NotificationKindMessage  NotificationKind = "message"
 	NotificationKindReminder NotificationKind = "reminder"
@@ -1367,6 +1401,8 @@ const (
 func (e NotificationKind) Valid() bool {
 	switch e {
 	case NotificationKindDirect:
+		return true
+	case NotificationKindKeyword:
 		return true
 	case NotificationKindMention:
 		return true
@@ -2908,8 +2944,9 @@ type ActivityEntry struct {
 	// At When the member was notified, or the time of the latest reaction. The list goes by it.
 	At time.Time `json:"at"`
 
-	// Kind Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
-	// reacted to a message of the member. A reply that mentions the member is a `mention`.
+	// Kind Why an entry of the activity concerns the member: all but `reaction` as in `NotificationKind`; for `reaction`,
+	// others reacted to a message of the member. A reply that mentions the member is a `mention`, and one that says one
+	// of their keywords is a `keyword`, unless they follow its thread. Clients treat a kind they do not know as `message`.
 	Kind ActivityKind `json:"kind"`
 
 	// Message The message that concerns the member, or theirs that others reacted to, as it is now.
@@ -2923,8 +2960,9 @@ type ActivityEntry struct {
 	Unread bool `json:"unread"`
 }
 
-// ActivityKind Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
-// reacted to a message of the member. A reply that mentions the member is a `mention`.
+// ActivityKind Why an entry of the activity concerns the member: all but `reaction` as in `NotificationKind`; for `reaction`,
+// others reacted to a message of the member. A reply that mentions the member is a `mention`, and one that says one
+// of their keywords is a `keyword`, unless they follow its thread. Clients treat a kind they do not know as `message`.
 type ActivityKind string
 
 // ActivityList defines model for ActivityList.
@@ -3828,7 +3866,10 @@ type ConversationMembership struct {
 
 	// MentionCount How many of these messages mention the member, directly, through a group they belonged to when the
 	// message was sent, or with `@channel` and `@here`. Own messages do not count.
-	MentionCount      int64             `json:"mentionCount"`
+	MentionCount int64 `json:"mentionCount"`
+
+	// NotificationLevel What a conversation notifies the member about: every message, only those that mention them or say one of their
+	// keywords (`putKeywords`), or nothing.
 	NotificationLevel NotificationLevel `json:"notificationLevel"`
 
 	// PinCount How many messages and replies of the conversation are pinned; the member hears every change with
@@ -4255,13 +4296,17 @@ type CustomCommandUpdate struct {
 
 // CustomEmoji An emoji of the Space (specification 3.28).
 type CustomEmoji struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// AnimationUrl Where the emoji is as it moves (`getCustomEmojiAnimation`), with the same `v`; `null` for one that stands
+	// still. Missing in the answers of a pod of an earlier release; a client then takes it as `null`.
+	AnimationUrl *string   `json:"animationUrl"`
+	CreatedAt    time.Time `json:"createdAt"`
 
 	// CreatedBy The member who added it; they may remove it.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// ImageUrl Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`.
+	// ImageUrl Where its still picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`; of an animated
+	// emoji its first frame.
 	ImageUrl string `json:"imageUrl"`
 
 	// Name Unique among the emoji the Space has not removed; a message shows it as `:name:`.
@@ -4276,9 +4321,11 @@ type CustomEmojiList struct {
 
 // CustomEmojiRef An emoji of the Space as a message shows it.
 type CustomEmojiRef struct {
-	Id       openapi_types.UUID `json:"id"`
-	ImageUrl string             `json:"imageUrl"`
-	Name     string             `json:"name"`
+	// AnimationUrl As in `CustomEmoji`.
+	AnimationUrl *string            `json:"animationUrl"`
+	Id           openapi_types.UUID `json:"id"`
+	ImageUrl     string             `json:"imageUrl"`
+	Name         string             `json:"name"`
 }
 
 // CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
@@ -4679,6 +4726,16 @@ type ExportedActions struct {
 	State MessageActionsState `json:"state"`
 }
 
+// ExportedAnimation The animation of an emoji as the server stored it.
+type ExportedAnimation struct {
+	// Data The bytes of the animation, Base64-encoded.
+	Data      []byte                     `json:"data"`
+	MediaType ExportedAnimationMediaType `json:"mediaType"`
+}
+
+// ExportedAnimationMediaType defines model for ExportedAnimation.MediaType.
+type ExportedAnimationMediaType string
+
 // ExportedAuditEvent An entry of the audit log; it names members and objects only by their ID.
 type ExportedAuditEvent struct {
 	// Action For example `member.role_changed` or `space.exported`.
@@ -4795,7 +4852,10 @@ type ExportedConversationMembership struct {
 
 // ExportedCustomEmoji defines model for ExportedCustomEmoji.
 type ExportedCustomEmoji struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// Animation The emoji as it moves; `null` for one that stands still. Missing in a file of a server that did not know
+	// animated emoji yet.
+	Animation *ExportedAnimation `json:"animation"`
+	CreatedAt time.Time          `json:"createdAt"`
 
 	// CreatedBy The member who added it.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
@@ -4972,6 +5032,10 @@ type ExportedMembership struct {
 	CustomStatus *CustomStatus `json:"customStatus,omitempty"`
 	DisplayName  string        `json:"displayName"`
 	JoinedAt     time.Time     `json:"joinedAt"`
+
+	// Keywords The words the account wants to hear of in the Space, in its order. Missing in a file of a server that did
+	// not know keywords yet.
+	Keywords *[]string `json:"keywords,omitempty"`
 
 	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
@@ -5923,6 +5987,32 @@ type InvitedSpace struct {
 	Name    string  `json:"name"`
 }
 
+// KeywordList The words a member wants to hear of in a Space. Only they see them.
+type KeywordList struct {
+	// Etag Identifier of the state, for `If-Match` when changing the list.
+	Etag string `json:"etag"`
+
+	// Keywords As the member typed them, in their order.
+	Keywords []string `json:"keywords"`
+}
+
+// KeywordListUpdate defines model for KeywordListUpdate.
+type KeywordListUpdate struct {
+	// Keywords The whole list, at most `keywordsPerMember`. White space around an entry goes, and white space within it
+	// becomes one space.
+	Keywords []string `json:"keywords"`
+}
+
+// KeywordsChangedEvent The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
+// (`getKeywords`). Carries no data. Goes only to this member, on all devices.
+type KeywordsChangedEvent struct {
+	SpaceId openapi_types.UUID       `json:"spaceId"`
+	Type    KeywordsChangedEventType `json:"type"`
+}
+
+// KeywordsChangedEventType defines model for KeywordsChangedEvent.Type.
+type KeywordsChangedEventType string
+
 // LinkPreview What a page says about itself, fetched by the server once (specification 3.20).
 type LinkPreview struct {
 	Description string `json:"description"`
@@ -6467,7 +6557,8 @@ type Notification struct {
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
-	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+	// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+	// says one of their keywords (`keyword`, `putKeywords`).
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 
@@ -6484,7 +6575,7 @@ type Notification struct {
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 
 	// Title Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
-	// that it is one.
+	// that it is one, and for a keyword followed by the keyword.
 	Title string `json:"title"`
 }
 
@@ -6526,7 +6617,8 @@ type NotificationEvent struct {
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
-	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+	// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+	// says one of their keywords (`keyword`, `putKeywords`).
 	Kind      NotificationKind      `json:"kind"`
 	MessageId openapi_types.UUID    `json:"messageId"`
 	SpaceId   openapi_types.UUID    `json:"spaceId"`
@@ -6538,19 +6630,25 @@ type NotificationEventType string
 
 // NotificationKind Why the message concerns the member: a direct message, a message that names the member or addresses
 // everyone, a reply in a thread the member follows, a message in a conversation in which the member
-// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+// says one of their keywords (`keyword`, `putKeywords`).
 type NotificationKind string
 
-// NotificationLevel defines model for NotificationLevel.
+// NotificationLevel What a conversation notifies the member about: every message, only those that mention them or say one of their
+// keywords (`putKeywords`), or nothing.
 type NotificationLevel string
 
 // NotificationLevelState defines model for NotificationLevelState.
 type NotificationLevelState struct {
+	// Level What a conversation notifies the member about: every message, only those that mention them or say one of their
+	// keywords (`putKeywords`), or nothing.
 	Level NotificationLevel `json:"level"`
 }
 
 // NotificationLevelUpdate defines model for NotificationLevelUpdate.
 type NotificationLevelUpdate struct {
+	// Level What a conversation notifies the member about: every message, only those that mention them or say one of their
+	// keywords (`putKeywords`), or nothing.
 	Level NotificationLevel `json:"level"`
 }
 
@@ -6561,7 +6659,8 @@ type NotificationRef struct {
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
-	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+	// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+	// says one of their keywords (`keyword`, `putKeywords`).
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 	SpaceId   openapi_types.UUID `json:"spaceId"`
@@ -7886,7 +7985,7 @@ type Thread struct {
 	LastReadSeq int64 `json:"lastReadSeq"`
 
 	// NoticeSeq For a member who does not follow the thread: the latest reply that notified them through a group
-	// and that they have not read yet, `null` if there is none. Reporting a read state up to it
+	// or a keyword and that they have not read yet, `null` if there is none. Reporting a read state up to it
 	// (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
 	NoticeSeq *int64  `json:"noticeSeq"`
 	Root      Message `json:"root"`
@@ -9554,6 +9653,13 @@ type CreateCustomEmojiParams struct {
 	Name CustomEmojiName `form:"name" json:"name"`
 }
 
+// GetCustomEmojiAnimationParams defines parameters for GetCustomEmojiAnimation.
+type GetCustomEmojiAnimationParams struct {
+	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+	// `iconUrl`). It changes with every new picture.
+	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
+}
+
 // GetCustomEmojiImageParams defines parameters for GetCustomEmojiImage.
 type GetCustomEmojiImageParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -9665,6 +9771,13 @@ type ListMembersParams struct {
 
 // ListMembersParamsStatus defines parameters for ListMembers.
 type ListMembersParamsStatus string
+
+// PutKeywordsParams defines parameters for PutKeywords.
+type PutKeywordsParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
 
 // DeleteMemberParams defines parameters for DeleteMember.
 type DeleteMemberParams struct {
@@ -10037,6 +10150,9 @@ type PutSpaceImportSelectionJSONRequestBody = SpaceImportSelection
 
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = InvitationCreate
+
+// PutKeywordsJSONRequestBody defines body for PutKeywords for application/json ContentType.
+type PutKeywordsJSONRequestBody = KeywordListUpdate
 
 // PutCustomStatusJSONRequestBody defines body for PutCustomStatus for application/json ContentType.
 type PutCustomStatusJSONRequestBody = CustomStatusUpdate
@@ -11157,6 +11273,9 @@ type ServerInterface interface {
 	// GetCustomEmoji An emoji of a Space
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId})
 	GetCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId)
+	// GetCustomEmojiAnimation An emoji as it moves
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/animation)
+	GetCustomEmojiAnimation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiAnimationParams)
 	// GetCustomEmojiImage The picture of an emoji
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/image)
 	GetCustomEmojiImage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiImageParams)
@@ -11250,6 +11369,12 @@ type ServerInterface interface {
 	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMembersParams)
+	// GetKeywords The words one wants to hear of
+	// (GET /api/v1/spaces/{spaceId}/members/me/keywords)
+	GetKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// PutKeywords Set the words one wants to hear of
+	// (PUT /api/v1/spaces/{spaceId}/members/me/keywords)
+	PutKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params PutKeywordsParams)
 	// DeleteCustomStatus Clear the status of one's own in the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/me/status)
 	DeleteCustomStatus(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -17295,6 +17420,57 @@ func (siw *ServerInterfaceWrapper) GetCustomEmoji(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetCustomEmojiAnimation operation middleware
+func (siw *ServerInterfaceWrapper) GetCustomEmojiAnimation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "emojiId" -------------
+	var emojiId CustomEmojiId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "emojiId", r.PathValue("emojiId"), &emojiId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "emojiId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCustomEmojiAnimationParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCustomEmojiAnimation(w, r, spaceId, emojiId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCustomEmojiImage operation middleware
 func (siw *ServerInterfaceWrapper) GetCustomEmojiImage(w http.ResponseWriter, r *http.Request) {
 
@@ -18643,6 +18819,82 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListMembers(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetKeywords operation middleware
+func (siw *ServerInterfaceWrapper) GetKeywords(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetKeywords(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutKeywords operation middleware
+func (siw *ServerInterfaceWrapper) PutKeywords(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutKeywordsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutKeywords(w, r, spaceId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21664,6 +21916,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}", wrapper.DeleteCustomEmoji)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}", wrapper.GetCustomEmoji)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}/image", wrapper.GetCustomEmojiImage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}/animation", wrapper.GetCustomEmojiAnimation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations", wrapper.ListInvitations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations", wrapper.CreateInvitation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations/{invitationId}", wrapper.DeleteInvitation)
@@ -21801,6 +22054,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.DeleteChannelGroupChannel)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.PutChannelGroupChannel)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section}", wrapper.PutSidebarSection)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/me/keywords", wrapper.GetKeywords)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/me/keywords", wrapper.PutKeywords)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/commands", wrapper.ListCommands)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.ListCustomCommands)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.CreateCustomCommand)
@@ -28583,6 +28838,65 @@ func (response GetCustomEmojidefaultJSONResponse) VisitGetCustomEmojiResponse(w 
 	return err
 }
 
+type GetCustomEmojiAnimationRequestObject struct {
+	SpaceId SpaceId       `json:"spaceId"`
+	EmojiId CustomEmojiId `json:"emojiId"`
+	Params  GetCustomEmojiAnimationParams
+}
+
+type GetCustomEmojiAnimationResponseObject interface {
+	VisitGetCustomEmojiAnimationResponse(w http.ResponseWriter) error
+}
+
+type GetCustomEmojiAnimation200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetCustomEmojiAnimation200ImagegifResponse struct {
+	Body          io.Reader
+	Headers       GetCustomEmojiAnimation200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCustomEmojiAnimation200ImagegifResponse) VisitGetCustomEmojiAnimationResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/gif")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCustomEmojiAnimationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetCustomEmojiAnimationdefaultJSONResponse) VisitGetCustomEmojiAnimationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetCustomEmojiImageRequestObject struct {
 	SpaceId SpaceId       `json:"spaceId"`
 	EmojiId CustomEmojiId `json:"emojiId"`
@@ -29954,6 +30268,114 @@ type ListMembersdefaultJSONResponse struct {
 }
 
 func (response ListMembersdefaultJSONResponse) VisitListMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKeywordsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type GetKeywordsResponseObject interface {
+	VisitGetKeywordsResponse(w http.ResponseWriter) error
+}
+
+type GetKeywords200ResponseHeaders struct {
+	ETag string
+}
+
+type GetKeywords200JSONResponse struct {
+	Body    KeywordList
+	Headers GetKeywords200ResponseHeaders
+}
+
+func (response GetKeywords200JSONResponse) VisitGetKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKeywordsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetKeywordsdefaultJSONResponse) VisitGetKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutKeywordsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  PutKeywordsParams
+	Body    *PutKeywordsJSONRequestBody
+}
+
+type PutKeywordsResponseObject interface {
+	VisitPutKeywordsResponse(w http.ResponseWriter) error
+}
+
+type PutKeywords200ResponseHeaders struct {
+	ETag string
+}
+
+type PutKeywords200JSONResponse struct {
+	Body    KeywordList
+	Headers PutKeywords200ResponseHeaders
+}
+
+func (response PutKeywords200JSONResponse) VisitPutKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutKeywordsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutKeywordsdefaultJSONResponse) VisitPutKeywordsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -33295,6 +33717,9 @@ type StrictServerInterface interface {
 	// GetCustomEmoji An emoji of a Space
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId})
 	GetCustomEmoji(ctx context.Context, request GetCustomEmojiRequestObject) (GetCustomEmojiResponseObject, error)
+	// GetCustomEmojiAnimation An emoji as it moves
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/animation)
+	GetCustomEmojiAnimation(ctx context.Context, request GetCustomEmojiAnimationRequestObject) (GetCustomEmojiAnimationResponseObject, error)
 	// GetCustomEmojiImage The picture of an emoji
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/image)
 	GetCustomEmojiImage(ctx context.Context, request GetCustomEmojiImageRequestObject) (GetCustomEmojiImageResponseObject, error)
@@ -33388,6 +33813,12 @@ type StrictServerInterface interface {
 	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(ctx context.Context, request ListMembersRequestObject) (ListMembersResponseObject, error)
+	// GetKeywords The words one wants to hear of
+	// (GET /api/v1/spaces/{spaceId}/members/me/keywords)
+	GetKeywords(ctx context.Context, request GetKeywordsRequestObject) (GetKeywordsResponseObject, error)
+	// PutKeywords Set the words one wants to hear of
+	// (PUT /api/v1/spaces/{spaceId}/members/me/keywords)
+	PutKeywords(ctx context.Context, request PutKeywordsRequestObject) (PutKeywordsResponseObject, error)
 	// DeleteCustomStatus Clear the status of one's own in the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/me/status)
 	DeleteCustomStatus(ctx context.Context, request DeleteCustomStatusRequestObject) (DeleteCustomStatusResponseObject, error)
@@ -38001,6 +38432,34 @@ func (sh *strictHandler) GetCustomEmoji(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// GetCustomEmojiAnimation operation middleware
+func (sh *strictHandler) GetCustomEmojiAnimation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiAnimationParams) {
+	var request GetCustomEmojiAnimationRequestObject
+
+	request.SpaceId = spaceId
+	request.EmojiId = emojiId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCustomEmojiAnimation(ctx, request.(GetCustomEmojiAnimationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCustomEmojiAnimation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCustomEmojiAnimationResponseObject); ok {
+		if err := validResponse.VisitGetCustomEmojiAnimationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetCustomEmojiImage operation middleware
 func (sh *strictHandler) GetCustomEmojiImage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiImageParams) {
 	var request GetCustomEmojiImageRequestObject
@@ -38870,6 +39329,66 @@ func (sh *strictHandler) ListMembers(w http.ResponseWriter, r *http.Request, spa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMembersResponseObject); ok {
 		if err := validResponse.VisitListMembersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetKeywords operation middleware
+func (sh *strictHandler) GetKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request GetKeywordsRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetKeywords(ctx, request.(GetKeywordsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKeywords")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetKeywordsResponseObject); ok {
+		if err := validResponse.VisitGetKeywordsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutKeywords operation middleware
+func (sh *strictHandler) PutKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params PutKeywordsParams) {
+	var request PutKeywordsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	var body PutKeywordsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutKeywords(ctx, request.(PutKeywordsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutKeywords")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutKeywordsResponseObject); ok {
+		if err := validResponse.VisitPutKeywordsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

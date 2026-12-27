@@ -223,6 +223,11 @@ x-limits:
   retentionNoticeDays: 7
   retentionCountMax: 100000
   savedMessagesPerMember: 500
+  # The words a member wants to hear of in a Space: how many, the length of one, and of how many words it is at most.
+  keywordsPerMember: 20
+  keywordMinLength: 2
+  keywordLength: 50
+  keywordWords: 3
   guestChannelsPerInvitation: 20
   channelInvitationDays: 7
   sharedChannelPeoplePerRequest: 100
@@ -230,12 +235,15 @@ x-limits:
   pictureSourceSide: 1024
   pictureSide: 256
   # The emoji of a Space: how many it has that are not removed, the length of a name, and the picture: bytes and the
-  # longest side of what is uploaded, and the box the server fits it into.
+  # longest side of what is uploaded, and the box the server fits it into. An animated GIF is not scaled down: it fits
+  # that box and has at most so many frames, and what the server makes of it at most so many bytes.
   customEmojiPerSpace: 500
   customEmojiNameLength: 32
   customEmojiBytes: 262144
   customEmojiSourceSide: 1024
   customEmojiSide: 128
+  customEmojiFrames: 100
+  customEmojiAnimationBytes: 524288
   searchQueryLength: 200
   # How many hits of a search are ranked by relevance: the latest ones (`searchMessages` with `sort=relevance`).
   rankedSearchResults: 500
@@ -1735,7 +1743,7 @@ paths:
           explode: true
           schema:
             type: array
-            maxItems: 5
+            maxItems: 6
             items:
               $ref: "#/components/schemas/NotificationKind"
       responses:
@@ -2880,13 +2888,16 @@ paths:
       summary: Add an emoji
       description: |
         Owners and admins add emoji, members too while the Space allows it (`settings.membersMayAddEmoji`, on by
-        default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
-        WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
-        and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
-        `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else, also
-        a JPEG with too many scans, is `invalid_request` with `image` in `fields`. A name is unique among the emoji
-        the Space has not removed (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji
-        (`limit_reached`). Every member and guest hears `emoji.changed`.
+        default). The name goes in the query, the picture as the body: a PNG, JPEG, GIF or WebP whose header bounds its
+        decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes` and at most
+        `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into `customEmojiSide` by
+        `customEmojiSide` pixels, with its proportions, and keeps only that. A GIF of more than one frame moves: it has
+        at most `customEmojiSide` pixels per side, because nothing scales it down, and `customEmojiFrames` frames. The
+        server writes it anew as well, repeating without end, keeps it next to the PNG of its first frame and refuses it
+        if it then takes more than `customEmojiAnimationBytes`. Whoever wants such a file as an emoji that stands still
+        sends its first frame alone. Anything else, also a JPEG with too many scans, is `invalid_request` with `image` in
+        `fields`. A name is unique among the emoji the Space has not removed (`emoji_name_taken`). A Space has at most
+        `customEmojiPerSpace` such emoji (`limit_reached`). Every member and guest hears `emoji.changed`.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -2949,8 +2960,8 @@ paths:
       summary: Remove an emoji
       description: |
         Whoever added the emoji removes it, and so do owners and admins. Its name is free again at once. Messages and
-        reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`) until nothing refers
-        to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
+        reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`,
+        `getCustomEmojiAnimation`) until nothing refers to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
         and nobody reacts with it any more.
         Every member and guest hears `emoji.changed`.
       x-guest: forbidden
@@ -2990,6 +3001,39 @@ paths:
                 type: string
           content:
             image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/emoji/{emojiId}/animation:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/CustomEmojiId"
+    get:
+      operationId: getCustomEmojiAnimation
+      x-scope: "spaces:read"
+      tags: [emoji]
+      summary: An emoji as it moves
+      description: |
+        The animation of an emoji that has one (`CustomEmoji.animationUrl`), for whom and for as long as
+        `getCustomEmojiImage` answers with its still picture, and with the same `v`; of an emoji that stands still,
+        `not_found`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: The animation, a GIF that repeats without end
+          headers:
+            Cache-Control:
+              description: As for `getCustomEmojiImage`.
+              required: true
+              schema:
+                type: string
+          content:
+            image/gif:
               schema:
                 type: string
                 format: binary
@@ -5556,11 +5600,11 @@ paths:
       summary: Set what the conversation notifies about
       description: |
         The level applies to the member on all devices: `all` reports every message, `mentions` only what
-        names the member or addresses everyone, `muted` nothing. Replies in threads the member follows are
-        reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
-        channels. A muted conversation does not count toward the unread count of the Space; mentions there
-        still count. Whoever does not belong to the conversation has no level (`forbidden` for a public
-        channel).
+        names the member, addresses everyone or says one of the member's keywords, `muted` nothing. Replies in
+        threads the member follows are reported except with `muted`. Without a setting, `all` applies in direct
+        messages and `mentions` in channels. A muted conversation does not count toward the unread count of the
+        Space; mentions there still count. Whoever does not belong to the conversation has no level (`forbidden`
+        for a public channel).
       x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
       requestBody:
@@ -5720,8 +5764,9 @@ paths:
         (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
         (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
         notified if the message is unread for them; whoever it no longer names loses the notification that
-        only the mention gave them. A bot also edits only where it may post (`posting_restricted`); a person keeps
-        editing what they wrote before.
+        only the mention gave them. So does whoever was notified because of a keyword the text no longer says; a
+        keyword that the edit adds notifies nobody. A bot also edits only where it may post (`posting_restricted`);
+        a person keeps editing what they wrote before.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
@@ -5953,7 +5998,7 @@ paths:
       description: |
         `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
         whoever follows the thread has a read state. For everyone else the call only marks read what notified
-        them there through a group, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
+        them there through a group or a keyword, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
       x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
       requestBody:
@@ -7331,6 +7376,89 @@ paths:
                 $ref: "#/components/schemas/SidebarSection"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/me/keywords:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getKeywords
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [notifications]
+      summary: The words one wants to hear of
+      description: |
+        The member's own keywords in the Space (specification 3.14), in their order. Nobody sees those of others,
+        whatever role they hold. There are at most `keywordsPerMember`: the list does not page.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The keywords
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeywordList"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putKeywords
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [notifications]
+      summary: Set the words one wants to hear of
+      description: |
+        Replaces the member's keywords in the Space with this list; an empty one removes them all. From then on every
+        new message of others that says one of them concerns the member (kind `keyword`) in the conversations they
+        belong to and have not muted, also where they only hear of mentions, and in replies of threads they do not
+        follow.
+
+        A keyword matches whole words, whatever their case, and one of several words those words in a row within a
+        paragraph; code, the addresses of links and mentions do not count. It has `keywordMinLength` to `keywordLength`
+        characters and at most `keywordWords` words, where a word is letters and digits: "e-mail" is two. An entry
+        that breaks this is `invalid_request` on the field `keywords[n]`, counted from 0: `too_short` (also if its
+        words have too few letters and digits), `too_long` (also if its words are longer in the composed form in
+        which they are compared), or `invalid` for one without a word or with too many. More than
+        `keywordsPerMember` entries are `too_long` on `keywords`. Of entries that match the same, the first stays.
+
+        The change needs the `etag` of the list that was read (`If-Match`): without it `precondition_required`,
+        with an outdated one `precondition_failed`. The member hears `keywords.changed`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - rate_limited
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeywordListUpdate"
+      responses:
+        "200":
+          description: The keywords as they are now
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeywordList"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/commands:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -8291,9 +8419,9 @@ paths:
       summary: What concerned the member in the last 30 days
       description: |
         In one list, the latest first: every notification of the member in the Space (a message that mentions them, a
-        reply in a thread they follow, a direct message, a message in a conversation in which they want to hear
-        everything) and the messages of theirs that others reacted to, one entry per message with the time of the latest
-        reaction. The reminders of saved messages are not in it.
+        reply in a thread they follow, a direct message, a message that says one of their keywords, a message in a
+        conversation in which they want to hear everything) and the messages of theirs that others reacted to, one entry
+        per message with the time of the latest reaction. The reminders of saved messages are not in it.
         Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
         or muted. Nobody is notified about a reaction; it appears here alone.
         A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears
@@ -8314,7 +8442,7 @@ paths:
           explode: true
           schema:
             type: array
-            maxItems: 5
+            maxItems: 6
             items:
               $ref: "#/components/schemas/ActivityKind"
         - name: unread
@@ -9720,6 +9848,9 @@ components:
     NotificationLevel:
       type: string
       enum: [all, mentions, muted]
+      description: |
+        What a conversation notifies the member about: every message, only those that mention them or say one of their
+        keywords (`putKeywords`), or nothing.
     NotificationLevelUpdate:
       type: object
       required: [level]
@@ -9734,18 +9865,20 @@ components:
           $ref: "#/components/schemas/NotificationLevel"
     NotificationKind:
       type: string
-      enum: [direct, mention, thread, message, reminder]
+      enum: [direct, mention, thread, message, reminder, keyword]
       description: |
         Why the message concerns the member: a direct message, a message that names the member or addresses
         everyone, a reply in a thread the member follows, a message in a conversation in which the member
-        wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+        wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+        says one of their keywords (`keyword`, `putKeywords`).
     ActivityKind:
       type: string
-      enum: [direct, mention, thread, message, reaction]
-      x-enum-varnames: [ActivityDirect, ActivityMention, ActivityThread, ActivityMessage, ActivityReaction]
+      enum: [direct, mention, thread, message, reaction, keyword]
+      x-enum-varnames: [ActivityDirect, ActivityMention, ActivityThread, ActivityMessage, ActivityReaction, ActivityKeyword]
       description: |
-        Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
-        reacted to a message of the member. A reply that mentions the member is a `mention`.
+        Why an entry of the activity concerns the member: all but `reaction` as in `NotificationKind`; for `reaction`,
+        others reacted to a message of the member. A reply that mentions the member is a `mention`, and one that says one
+        of their keywords is a `keyword`, unless they follow its thread. Clients treat a kind they do not know as `message`.
     ActivityEntry:
       type: object
       required: [kind, at, unread, message, reactions]
@@ -9824,6 +9957,31 @@ components:
         visitedAt:
           type: string
           format: date-time
+    KeywordList:
+      type: object
+      description: The words a member wants to hear of in a Space. Only they see them.
+      required: [keywords, etag]
+      properties:
+        keywords:
+          type: array
+          description: As the member typed them, in their order.
+          items:
+            type: string
+        etag:
+          type: string
+          description: Identifier of the state, for `If-Match` when changing the list.
+    KeywordListUpdate:
+      type: object
+      required: [keywords]
+      properties:
+        keywords:
+          type: array
+          description: |
+            The whole list, at most `keywordsPerMember`. White space around an entry goes, and white space within it
+            becomes one space.
+          maxItems: 20
+          items:
+            type: string
     NotificationRef:
       type: object
       required: [spaceId, conversationId, messageId, kind, createdAt]
@@ -9873,7 +10031,7 @@ components:
           type: string
           description: |
             Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
-            that it is one.
+            that it is one, and for a keyword followed by the keyword.
         body:
           type: string
           description: |
@@ -10203,6 +10361,18 @@ components:
           type: string
           format: byte
           description: The bytes of the picture, Base64-encoded.
+    ExportedAnimation:
+      type: object
+      description: The animation of an emoji as the server stored it.
+      required: [mediaType, data]
+      properties:
+        mediaType:
+          type: string
+          enum: [image/gif]
+        data:
+          type: string
+          format: byte
+          description: The bytes of the animation, Base64-encoded.
     ExportedSession:
       type: object
       description: A sign-in in a browser that is still valid.
@@ -10658,6 +10828,13 @@ components:
           format: date-time
           nullable: true
           description: Up to where the account has seen its activity in the Space (`putActivityVisit`); empty before the first visit.
+        keywords:
+          type: array
+          description: |
+            The words the account wants to hear of in the Space, in its order. Missing in a file of a server that did
+            not know keywords yet.
+          items:
+            type: string
         joinedAt:
           type: string
           format: date-time
@@ -10977,6 +11154,13 @@ components:
           description: Messages carry the emoji as `<:emoji-ID>`; the name is what they show.
         image:
           $ref: "#/components/schemas/ExportedPicture"
+        animation:
+          allOf:
+            - $ref: "#/components/schemas/ExportedAnimation"
+          nullable: true
+          description: |
+            The emoji as it moves; `null` for one that stands still. Missing in a file of a server that did not know
+            animated emoji yet.
         createdBy:
           type: string
           format: uuid
@@ -14707,7 +14891,15 @@ components:
           description: Unique among the emoji the Space has not removed; a message shows it as `:name:`.
         imageUrl:
           type: string
-          description: Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`.
+          description: |
+            Where its still picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`; of an animated
+            emoji its first frame.
+        animationUrl:
+          type: string
+          nullable: true
+          description: |
+            Where the emoji is as it moves (`getCustomEmojiAnimation`), with the same `v`; `null` for one that stands
+            still. Missing in the answers of a pod of an earlier release; a client then takes it as `null`.
         createdBy:
           type: string
           format: uuid
@@ -14738,6 +14930,10 @@ components:
           type: string
         imageUrl:
           type: string
+        animationUrl:
+          type: string
+          nullable: true
+          description: As in `CustomEmoji`.
     GroupRef:
       type: object
       description: A group as a message shows it.
@@ -17082,7 +17278,7 @@ components:
           nullable: true
           description: |
             For a member who does not follow the thread: the latest reply that notified them through a group
-            and that they have not read yet, `null` if there is none. Reporting a read state up to it
+            or a keyword and that they have not read yet, `null` if there is none. Reporting a read state up to it
             (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
     SearchResult:
       type: object
@@ -17536,6 +17732,19 @@ components:
         type:
           type: string
           enum: [saved.changed]
+        spaceId:
+          type: string
+          format: uuid
+    KeywordsChangedEvent:
+      type: object
+      description: |
+        The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
+        (`getKeywords`). Carries no data. Goes only to this member, on all devices.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [keywords.changed]
         spaceId:
           type: string
           format: uuid

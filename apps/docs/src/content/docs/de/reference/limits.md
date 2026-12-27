@@ -20,6 +20,8 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
 | [Gespeicherte Nachrichten](../messages/saved.md) je Person und Space | 500 |
 | Wie weit im Voraus sich eine Erinnerung setzen lässt | 1 Minute bis 120 Tage |
+| [Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) je Person und Space | 20 |
+| Länge eines Schlüsselworts | 2 bis 50 Zeichen, höchstens 3 Wörter |
 | Wie weit die [Aktivität](../messages/activity.md) zurückreicht | 30 Tage |
 | [Frist](../space/retention.md), nach der Nachrichten gelöscht werden | 1 bis 3.650 Tage; eine kürzere gilt nach 7 Tagen |
 | Länge eines Suchbegriffs | 200 Zeichen |
@@ -36,7 +38,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Bild eines in Nacho aufgenommenen Videoclips | 720p, 30 Bilder je Sekunde |
 | Speicher je Space | 5 GB, mit gelöschten Dateien 10 GB |
 | Emoji je Space | 500 |
-| Größe eines Emoji | 256 KiB |
+| Animiertes Emoji | 256 KiB, 128 × 128 Pixel, 100 Einzelbilder |
 
 ## Channels und Direktnachrichten
 

@@ -64,7 +64,7 @@ export function PrivateChannelRetention({ space }: { space: Space }) {
               <Button
                 variant="secondary"
                 size="sm"
-                aria-label={texts.changeOf(channel.name)}
+                aria-label={texts.changeOf({ name: channel.name })}
                 onClick={() => setChanging(channel.id)}
                 data-testid="private-channel-change"
               >
@@ -94,7 +94,7 @@ export function PrivateChannelRetention({ space }: { space: Space }) {
             setChanging(null);
           }
         }}
-        title={texts.dialog(chosen?.name ?? "")}
+        title={texts.dialog({ name: chosen?.name ?? "" })}
         description={messages.retention.channelText}
         testId="private-channel-retention-dialog"
       >

@@ -203,7 +203,8 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
@@ -217,25 +218,26 @@ type GetMemberParams struct {
 }
 
 type GetMemberRow struct {
-	ID                uuid.UUID
-	AccountID         *uuid.UUID
-	Role              string
-	Status            string
-	DisplayName       string
-	CreatedAt         time.Time
-	GuestUntil        *time.Time
-	AccountName       string
-	AccountEmail      string
-	Kind              string
-	AvatarID          *uuid.UUID
-	SpaceAvatar       bool
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
+	ID                  uuid.UUID
+	AccountID           *uuid.UUID
+	Role                string
+	Status              string
+	DisplayName         string
+	CreatedAt           time.Time
+	GuestUntil          *time.Time
+	AccountName         string
+	AccountEmail        string
+	Kind                string
+	AvatarID            *uuid.UUID
+	SpaceAvatar         bool
+	ExternalSpace       *string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
 }
 
 // An account whose deletion has begun shows no address any more, also while the job has yet to take it out
@@ -263,6 +265,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.StatusEmojiID,
 		&i.StatusEmojiName,
 		&i.StatusEmojiImage,
+		&i.StatusEmojiAnimated,
 	)
 	return i, err
 }
@@ -539,6 +542,7 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -593,26 +597,27 @@ type ListMembersParams struct {
 }
 
 type ListMembersRow struct {
-	ID                uuid.UUID
-	AccountID         *uuid.UUID
-	Role              string
-	Status            string
-	DisplayName       string
-	CreatedAt         time.Time
-	GuestUntil        *time.Time
-	AccountName       string
-	AccountEmail      string
-	Kind              string
-	AvatarID          *uuid.UUID
-	SpaceAvatar       bool
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
-	SortName          string
+	ID                  uuid.UUID
+	AccountID           *uuid.UUID
+	Role                string
+	Status              string
+	DisplayName         string
+	CreatedAt           time.Time
+	GuestUntil          *time.Time
+	AccountName         string
+	AccountEmail        string
+	Kind                string
+	AvatarID            *uuid.UUID
+	SpaceAvatar         bool
+	ExternalSpace       *string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
+	SortName            string
 }
 
 // By the name the member appears under; after_name and after_id are the last entry of the previous page.
@@ -668,6 +673,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.StatusEmojiID,
 			&i.StatusEmojiName,
 			&i.StatusEmojiImage,
+			&i.StatusEmojiAnimated,
 			&i.SortName,
 		); err != nil {
 			return nil, err

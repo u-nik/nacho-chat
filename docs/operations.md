@@ -42,15 +42,16 @@ done
 
 The desktop client updates itself from the releases of the repository on GitHub, not from your installation
 (specification 3.16): it asks `github.com` for the latest published release, a minute after its start and every six
-hours, and downloads the package from where GitHub sends it, under `githubusercontent.com`. Nothing about the person or
-your installation goes along. Which version of the app somebody runs does not matter to the installation: the app shows
+hours, and downloads the package from where GitHub sends it, under `githubusercontent.com`. Whoever turns on "Receive
+pre-release versions" in the menu of the app has it ask there for the pre-release on offer as well, and gets a version
+before its release. Nothing about the person or your installation goes along. Which version of the app somebody runs does not matter to the installation: the app shows
 the web client your installation serves.
 
 - An app installed from the `.dmg`, the `-setup.exe` or as an AppImage downloads a new version, checks its signature
   and installs it once the person agrees to a restart. Nothing turns this off.
 - An app installed from the `.msi`, a `.deb` or an `.rpm` installs nothing by itself: it says that a new version exists
   and opens the page of the release. Whoever distributes the app to managed computers takes these packages and decides
-  about the version.
+  about the version. These apps name releases only and have no entry for pre-release versions.
 - Where computers reach neither host, the app finds no update and says so only when asked. It does not read the
   system's proxy settings: behind a proxy it reaches neither.
 - An app of a release from before the updates has no "Check for updates …" in its menu and is replaced by hand, once.
@@ -1572,6 +1573,12 @@ finish (`kubectl rollout status deployment/<name>`) before anybody adds emoji. A
 takes the new daily job `emoji_cleanup` fails it as unknown and logs that; the queue tries it again until a new `worker`
 takes it, and nothing waits for it (specification, section 9).
 
+The release that brings animated emoji (its release notes say "animated emoji of a Space"; specification 3.28) needs the
+same precaution. An `api` pod of the release before keeps only the first frame of an animated GIF: that emoji stands
+still for good and has to be removed and added again. Let the rollout of `api` finish before anybody adds one. An
+animated emoji that was added through a new pod stands still where a pod of the release before answers, at the latest
+until the page is loaded again after the rollout (specification, section 9).
+
 The release that backs up the files every hour (its release notes say "back up files every hour"; specification 7.4,
 v0.98) raises `NachoBackupOverdue` once, if it is rolled out more than about two hours after the last nightly sync: the
 alert measures by the new schedule at once, and the first run comes only at minute 45. The alert ends with that run, or
@@ -1712,6 +1719,12 @@ connections). An installation that sets `worker.database.poolSize` itself adds o
 through the Ingress to the object storage: a controller that limits the size of a request, or the time it may take, needs
 room for them (Requirements). If you go back to the release before while an import runs, it stands still, with its
 channels hidden, and goes on after the next upgrade, or fails once its export is seven days old.
+
+The release that notifies people about keywords of their own (its release notes say "be notified about keywords of one's
+own"; specification 3.14) needs no change of the values. Its migration `00095` creates a table and adds a column to
+`notifications`; it reads nothing and holds that table for a moment only. Until the rollout of `worker` has finished, a
+message that an old pod handles notifies nobody because of a keyword, and that is not made up for later (specification,
+section 9).
 
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers

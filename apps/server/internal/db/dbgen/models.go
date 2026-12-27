@@ -350,6 +350,7 @@ type CustomEmoji struct {
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
 	RemovedAt *time.Time
+	Animation []byte
 }
 
 type CustomEmojiUse struct {
@@ -730,6 +731,15 @@ type Notification struct {
 	CreatedAt      time.Time
 	NotFollowing   bool
 	Reminder       bool
+	Keyword        *string
+}
+
+type NotificationKeyword struct {
+	SpaceID    uuid.UUID
+	MemberID   uuid.UUID
+	Normalized string
+	Keyword    string
+	Position   int16
 }
 
 type OwnConversation struct {

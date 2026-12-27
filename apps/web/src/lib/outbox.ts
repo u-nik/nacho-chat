@@ -41,6 +41,7 @@ export interface OutgoingCustomEmoji {
   id: string;
   name: string;
   imageUrl: string;
+  animationUrl?: string | null;
 }
 
 export function queued(
