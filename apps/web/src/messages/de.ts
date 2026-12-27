@@ -89,10 +89,6 @@ const scheduledMessages = (count: number) =>
 // Wie lange Nachrichten bleiben, und ab wann das gilt; leer, wenn sofort.
 const kept = (count: number | null) => (count === null ? "unbegrenzt" : days(count));
 const fromDay = (date: string) => (date === "" ? "" : `, gültig ab ${date}`);
-const messagesOf = (count: number) => {
-  const amount = new Intl.NumberFormat("de").format(count);
-  return plural.select(count) === "one" ? `${amount} Nachricht` : `${amount} Nachrichten`;
-};
 // Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
 const toSpace = (space: string) => (space === "" ? "einem anderen Space" : `dem Space ${space}`);
 const theSpace = (space: string) => (space === "" ? "Der andere Space" : `Der Space ${space}`);
@@ -194,22 +190,6 @@ export const de = {
   },
   notifications: {
     region: "Benachrichtigungen",
-  },
-  // Im Browser: die Bestätigung, mit der die Desktop-App die Anmeldung dieses Browsers übernimmt (/app-sign-in).
-  appSignIn: {
-    title: "In der App anmelden",
-    question: (email: string) => `Die Nacho-App möchte sich als ${email} anmelden.`,
-    hint: "Bestätige nur, wenn du die Anmeldung eben selbst in der App gestartet hast.",
-    changed:
-      "In diesem Browser ist inzwischen ein anderer Account angemeldet. Prüfe, als wer sich die App anmeldet, und bestätige noch einmal.",
-    confirm: "In der App anmelden",
-    cancel: "Abbrechen",
-    signedOut: "Du bist in diesem Browser nicht angemeldet.",
-    signIn: "Anmelden",
-    done: "Dein Browser fragt gleich, ob er die App öffnen darf. Danach geht es in der App weiter.",
-    open: "App öffnen",
-    stay: "Im Browser weiter",
-    invalid: "Dieser Link gilt nicht. Starte die Anmeldung in der App noch einmal.",
   },
   connectApplication: {
     title: "Anwendung verbinden",
@@ -993,63 +973,6 @@ export const de = {
     submit: "Unterhaltung öffnen",
     submitting: "Wird geöffnet …",
   },
-  // After how many days messages are deleted (specification 3.35).
-  retention: {
-    title: "Aufbewahrung",
-    text: "Nach wie vielen Tagen dieser Space seine Nachrichten löscht, für alle und endgültig. Es zählt, wann eine Nachricht gesendet wurde. Ein Channel kann in seinen Einstellungen eine eigene Frist bekommen.",
-    // What applies to a conversation, for everybody in it; `next`: what follows, and the day it does. null is forever.
-    line: (count: number | null, next: { count: number | null; date: string } | null) => {
-      const now =
-        count === null
-          ? "Nachrichten bleiben unbegrenzt erhalten"
-          : `Nachrichten werden nach ${afterDays(count)} gelöscht`;
-      if (next === null) {
-        return `${now}.`;
-      }
-      const then =
-        next.count === null ? "bleiben sie unbegrenzt erhalten" : `werden sie nach ${afterDays(next.count)} gelöscht`;
-      return `${now}. Ab dem ${next.date} ${then}.`;
-    },
-    channels: "Nachrichten in Channels",
-    directMessages: "Direktnachrichten",
-    ofChannel: "Nachrichten in diesem Channel",
-    channelText: "Statt dessen, was der Space festlegt, kann dieser Channel eine eigene Frist haben.",
-    forever: "Unbegrenzt aufbewahren",
-    after: (count: number) => `Nach ${afterDays(count)} löschen`,
-    asSpace: (count: number | null) =>
-      count === null ? "Wie der Space: unbegrenzt" : `Wie der Space: nach ${afterDays(count)} löschen`,
-    other: "Andere Frist …",
-    days: (label: string) => `${label}: Zahl der Tage`,
-    invalid: (max: string) => `Gib eine Zahl von Tagen zwischen 1 und ${max} ein.`,
-    set: "Frist setzen",
-    saved: "Die Aufbewahrung ist gesetzt",
-    takeBack: "Zurücknehmen",
-    takenBack: "Die Änderung ist zurückgenommen",
-    // What is left of a deleted message for a while: a company has to state it.
-    traces: (fileDays: number, backupDays: number) =>
-      `Die Dateien einer gelöschten Nachricht bleiben noch ${days(fileDays)} im Speicher. Das Backup von Nacho kann eine gelöschte Nachricht noch bis zu ${days(backupDays)} enthalten, und eine Datei ebenso lange, nachdem sie aus dem Speicher entfernt ist. Die genaue Frist kennt, wer diese Installation betreibt.`,
-    confirm: {
-      title: (date: string) => `Ältere Nachrichten ab dem ${date} löschen?`,
-      // `scope` is one of the labels above; `more`: there are more than `amount`.
-      due: (scope: string, count: number, amount: number, more: boolean) => {
-        const goes = `${scope}: alles, was älter ist als ${days(count)}`;
-        if (amount === 0) {
-          return `${goes}, Stand heute keine Nachricht.`;
-        }
-        return `${goes}, Stand heute ${more ? "mehr als " : ""}${messagesOf(amount)}.`;
-      },
-      text: (date: string) =>
-        `Sie verschwinden für alle, mit ihren Dateien und Reaktionen, und niemand kann sie zurückholen. Alle Owner erfahren es per E-Mail. Bis zum ${date} kann jeder von ihnen die Änderung zurücknehmen.`,
-      confirm: "Frist setzen",
-    },
-    privateChannels: {
-      title: "Private Channels, zu denen du nicht gehörst",
-      text: "Du siehst ihren Namen und ihre Frist und nichts von dem, was dort steht.",
-      change: "Ändern …",
-      changeOf: (name: string) => `Aufbewahrung in #${name} ändern`,
-      dialog: (name: string) => `Aufbewahrung in #${name}`,
-    },
-  },
   history: {
     label: (name: string) => `Verlauf: ${name}`,
     empty: {
@@ -1623,58 +1546,6 @@ export const de = {
     noMatch: {
       title: "Keine Datei gefunden",
       text: "Versuche einen anderen Teil des Namens oder zeige alle Dateien.",
-    },
-  },
-  saved: {
-    title: "Gespeichert",
-    description: "Nachrichten in diesem Space, die du für dich gespeichert hast. Niemand sonst sieht das.",
-    due: dueReminders,
-    filter: "Gespeicherte Nachrichten filtern",
-    all: "Alle",
-    onlyDue: "Fällig",
-    empty: {
-      title: "Nichts gespeichert",
-      text: "Mit „Für später speichern“ im Menü einer Nachricht legst du sie hier ab, nur für dich.",
-    },
-    nothingDue: {
-      title: "Nichts fällig",
-      text: "Hier stehen Nachrichten, an die du erinnert wurdest, bis du sie erledigst oder eine neue Zeit setzt.",
-    },
-    save: "Für später speichern",
-    remove: "Aus Gespeichert entfernen",
-    remind: "Erinnern",
-    changeReminder: "Erinnerung ändern",
-    removeReminder: "Erinnerung entfernen",
-    done: "Erledigt",
-    // Die Markierung an einer gespeicherten Nachricht im Verlauf, nur für das Mitglied selbst.
-    mark: {
-      saved: "Für später gespeichert",
-      reminder: (when: string) => `Für später gespeichert, Erinnerung ${when}`,
-      due: (when: string) => `Für später gespeichert, fällig seit ${when}`,
-    },
-    reminder: (when: string) => `Erinnerung ${when}`,
-    dueSince: (when: string) => `Fällig seit ${when}`,
-    times: {
-      inHalfAnHour: "In 30 Minuten",
-      inOneHour: "In einer Stunde",
-      inThreeHours: "In 3 Stunden",
-    },
-    saved: "Für später gespeichert",
-    reminderSet: (when: string) => `Du wirst erinnert: ${when}`,
-    reminderRemoved: "Erinnerung entfernt",
-    reminderUp: "Erinnerung an eine gespeicherte Nachricht",
-    toMessage: "Zur Nachricht",
-    removed: "Aus Gespeichert entfernt",
-    saveFailed: "Die Nachricht wurde nicht gespeichert",
-    reminderFailed: "Die Erinnerung wurde nicht geändert",
-    removeFailed: "Die Nachricht ist weiter gespeichert",
-    changed: "Du hast das inzwischen auf einem anderen Gerät geändert. Sieh nach und versuche es noch einmal.",
-    limit: (max: number) =>
-      `Du hast in diesem Space schon ${max} gespeicherte Nachrichten. Erledige oder entferne zuerst welche.`,
-    dialog: {
-      title: "Erinnern",
-      description: "Wähle, wann du an diese Nachricht erinnert wirst.",
-      submit: "Erinnerung setzen",
     },
   },
   scheduled: {

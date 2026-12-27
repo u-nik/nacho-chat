@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { MESSAGES, writeMessages } from "./scripts/messages.ts";
 import { PRODUCT_NAME } from "./src/constants/app";
 
 // api replaces both markers on every delivery (apps/server/internal/web); as a JSON string, index.html stays valid.
@@ -37,6 +39,21 @@ function devPublicConfig(): Plugin {
           appName: PRODUCT_NAME,
         }),
       ),
+  };
+}
+
+// The texts as modules (scripts/messages.ts); a build writes them before it, for the types. Vite then notices that the
+// module has changed; a mistake in a text shows in the overlay.
+function messages(): Plugin {
+  return {
+    name: "nacho-messages",
+    apply: "serve",
+    configureServer: writeMessages,
+    handleHotUpdate: ({ file }) => {
+      if (file.endsWith(".json") && `${dirname(file)}/` === MESSAGES) {
+        writeMessages();
+      }
+    },
   };
 }
 
@@ -90,6 +107,7 @@ export default defineConfig(({ command }) => {
       react(),
       tailwindcss(),
       devPublicConfig(),
+      messages(),
       sonnerWithoutInlineCss(),
     ],
     resolve: {

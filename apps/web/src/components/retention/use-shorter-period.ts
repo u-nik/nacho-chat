@@ -41,12 +41,13 @@ export function useShorterPeriod(): ShorterPeriods {
     try {
       const counts = await Promise.all(periods.map((period) => period.count()));
       const from = formatDate(locale, new Date(Date.now() + LIMITS.retentionNoticeDays * DAY_MS).toISOString());
-      const due = periods.map(({ scope, days }, index) =>
-        texts.due(scope, days, counts[index]?.messages ?? 0, counts[index]?.more === true),
-      );
+      const due = periods.map(({ scope, days }, index) => {
+        const text = counts[index]?.more === true ? texts.dueMore : texts.due;
+        return text({ scope, days, amount: counts[index]?.messages ?? 0 });
+      });
       return await alert({
-        title: texts.title(from),
-        description: [...due, texts.text(from)].join(" "),
+        title: texts.title({ date: from }),
+        description: [...due, texts.text({ date: from })].join(" "),
         confirm: texts.confirm,
         tone: "danger",
       });

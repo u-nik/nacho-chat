@@ -251,9 +251,18 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Resizable columns come from `src/components/ui/resizable.tsx` with `usePanelLayout`. The library also sets a column's
   `id` as `data-testid`: it therefore ends in `-column` and matches none of our own IDs. Its inline `touch-action:
   pan-y` would turn off pinch-zoom; the wrappers override it (`touch-auto!`), and only the separator keeps the finger.
-- Texts live in `src/messages/<language>.ts` as typed objects; every language must satisfy the same type, otherwise
-  `typecheck` fails. Components contain no hard-coded display texts. `Intl` formats plurals, numbers, dates and lists.
-  No i18n library as long as translations are maintained in the repository.
+- Texts are ICU messages in `src/messages/<language>.json`, with English as the source (`../../docs/specification.md`
+  5.12). `scripts/messages.ts` turns them into typed functions in `src/messages/generated/`, which nobody edits or
+  commits; components get them through `useMessages` alone and contain no hard-coded display texts. A new or changed
+  text goes into `en.json` and `de.json`, never into another language: those come from translators.
+  - One message is a whole sentence. A sentence is never put together from pieces, because another language orders them
+    differently: a condition chooses between two messages (`due`, `dueMore`), a count is a `plural` inside the message,
+    and a word that depends on a case a `select`.
+  - A number is `{max, number}` or a `plural`, never a string the component has formatted. Dates come as text from
+    `src/lib/format.ts`. Inside a `plural`, `#` is the number: a channel is `'#'{name}` there.
+  - Keys consist of letters, digits and underscores; translation tools take a dot as a level.
+  - `de.ts` and `en.ts` hold the sections that have not moved yet (issue 316). They get no new section, and whoever
+    moves one compares every text before and after.
 - Tailwind CSS 4 and `src/globals.css` make up the styling. Icons come from `lucide-react`, notifications from `sonner`,
   validation from `zod`, always as `import * as z from "@/lib/schema"`: the module turns off the eval probe that the
   browser would otherwise report as a CSP violation. Biome forbids the direct import. Motion comes from CSS: the
