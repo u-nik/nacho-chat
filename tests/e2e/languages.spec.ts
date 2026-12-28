@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { createSpace, expectShell, openProfile, signUp } from "./support/app.ts";
+import { createSpace, expectInSpace, expectShell, openProfile, railItem, signOut, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/sign-in.ts";
 
@@ -7,6 +7,7 @@ import { newPerson } from "./support/sign-in.ts";
 // only the one it shows.
 const CHUNK = /\/assets\/(de|en)-[\w-]{8}\.js$/;
 const ENGLISH = /\/assets\/en-[\w-]{8}\.js$/;
+const NOT_LOADED = /dynamically imported module/;
 
 /** Collects the languages whose texts a page asks for. */
 function languagesOf(page: Page): Set<string> {
@@ -31,6 +32,15 @@ async function holdEnglish(page: Page): Promise<() => void> {
     await route.continue();
   });
   return release;
+}
+
+/** Counts how often the page loads from here on. */
+function countDocuments(page: Page): () => number {
+  let documents = 0;
+  page.on("request", (request) => {
+    documents += request.isNavigationRequest() ? 1 : 0;
+  });
+  return () => documents;
 }
 
 /** Chooses English in the profile, which is open, and waits until it is saved. */
@@ -64,26 +74,40 @@ test("another language in the profile appears without a reload, as soon as its t
   await signUp(page, newPerson());
   await openProfile(page);
   const heading = page.getByRole("heading", { level: 1 });
-  let documents = 0;
-  page.on("request", (request) => {
-    documents += request.isNavigationRequest() ? 1 : 0;
-  });
+  const documents = countDocuments(page);
 
   const release = await holdEnglish(page);
   const asked = page.waitForRequest(ENGLISH);
   await chooseEnglish(page);
   await asked;
-  // Until then, everything stays in the language before; the confirmation waits as well.
+  // Until then, everything stays in the language before.
+  await expect(page.getByTestId("toast-profile-saved")).toHaveText("Profil gespeichert");
   await expect(page.getByTestId("profile-unsaved")).toHaveCount(0);
   await expect(heading).toHaveText("Profil");
   await expect(page.getByRole("document")).toHaveAttribute("lang", "de");
-  await expect(page.getByTestId("toast-profile-saved")).toHaveCount(0);
 
   release();
   await expect(heading).toHaveText("Profile");
   await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
   await expect(page.getByTestId("toast-profile-saved")).toHaveText("Profile saved");
-  expect(documents).toBe(0);
+  expect(documents()).toBe(0);
+});
+
+test("no view waits for texts that are on their way", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await openProfile(page);
+  const release = await holdEnglish(page);
+  const asked = page.waitForRequest(ENGLISH);
+  await chooseEnglish(page);
+  await asked;
+
+  await railItem(page, space.slug).click();
+  await expectInSpace(page, space);
+  await expect(page.getByRole("document")).toHaveAttribute("lang", "de");
+
+  release();
+  await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
 });
 
 test("the app never appears in the browser's language first if the profile names another one", async ({ page }) => {
@@ -104,15 +128,21 @@ test("the app never appears in the browser's language first if the profile names
   await expectShell(page, person);
   await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Profile");
+
+  // Without the account, its language goes too.
+  await signOut(page);
+  await expect(page.getByRole("document")).toHaveAttribute("lang", "de");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Du bist abgemeldet");
 });
 
-test("texts that cannot be loaded leave those before, and the next view asks for them again", async ({
+test("texts that cannot be loaded leave the app as it is, and the next view asks for them again", async ({
   page,
   guard,
 }) => {
-  guard.allowConsole(/404|dynamically imported module/);
+  guard.allowStatus(404, ENGLISH);
+  guard.allowConsole(NOT_LOADED);
   await signUp(page, newPerson());
-  await createSpace(page);
+  const space = await createSpace(page);
   await openProfile(page);
   await page.route(ENGLISH, (route) => route.fulfill({ status: 404, body: "" }));
   await chooseEnglish(page);
@@ -121,7 +151,38 @@ test("texts that cannot be loaded leave those before, and the next view asks for
   await expect(page.getByTestId("profile-unsaved")).toHaveCount(0);
   await expect(page.getByRole("document")).toHaveAttribute("lang", "de");
 
+  const again = page.waitForResponse(ENGLISH);
+  await railItem(page, space.slug).click();
+  expect((await again).status()).toBe(404);
+  await expectInSpace(page, space);
+  await expect(page.getByRole("document")).toHaveAttribute("lang", "de");
+
   await page.unroute(ENGLISH);
-  await page.getByTestId("space-rail-item").click();
+  await openProfile(page);
+  await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
+});
+
+test("an app without the texts of the profile's language loads once more by itself, then shows the error", async ({
+  page,
+  guard,
+}) => {
+  guard.allowStatus(404, ENGLISH);
+  guard.allowConsole(NOT_LOADED);
+  const person = newPerson();
+  await signUp(page, person);
+  await openProfile(page);
+  await chooseEnglish(page);
+  await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
+
+  await page.route(ENGLISH, (route) => route.fulfill({ status: 404, body: "" }));
+  const documents = countDocuments(page);
+  await page.reload({ waitUntil: "commit" });
+  await expect(page.getByTestId("error-panel")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toHaveCount(0);
+  expect(documents()).toBe(2);
+
+  await page.unroute(ENGLISH);
+  await page.getByTestId("error-panel").getByRole("button").click();
+  await expectShell(page, person);
   await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
 });

@@ -7,7 +7,7 @@ import { RouteError } from "@/components/layout/route-error";
 import { listenForInstall } from "@/lib/browser-install";
 import { reportClientError, startErrorReporting } from "@/lib/error-reporting";
 import { queryClient } from "@/lib/queries/client";
-import { showMessages } from "@/messages";
+import { startMessages } from "@/messages";
 import { routeTree } from "./routeTree.gen";
 import "./globals.css";
 
@@ -59,7 +59,7 @@ if (!root) {
 
 // Nothing appears before the texts are there, those of the browser's language: the route `_app` waits for the profile's.
 // If they cannot be loaded, the page stays empty, as without this script, and the error goes out as one nobody handles.
-void showMessages(undefined).then(() =>
+void startMessages(undefined).then(() =>
   createRoot(root).render(
     <StrictMode>
       <Providers>
