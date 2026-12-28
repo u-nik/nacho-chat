@@ -9,6 +9,8 @@ interface SettingSwitchProps {
   lock?: string | null;
   // The reason as an identifier, for tests (`data-lock`).
   lockCode?: string | null;
+  // It cannot be operated for a moment: its value is on its way. It keeps the focus, and its caller ignores a click.
+  waiting?: boolean;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   testId: string;
@@ -20,6 +22,7 @@ export function SettingSwitch({
   hint,
   lock = null,
   lockCode = null,
+  waiting = false,
   checked,
   onCheckedChange,
   testId,
@@ -46,6 +49,7 @@ export function SettingSwitch({
         checked={checked}
         onCheckedChange={onCheckedChange}
         disabled={lock !== null}
+        aria-disabled={waiting || undefined}
         data-testid={testId}
       />
     </li>

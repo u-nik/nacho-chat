@@ -126,7 +126,7 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		} else {
 			statuses[row.ID] = customstatus.Row{
 				Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 			}
 		}
 		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar, row.ExternalSpace)

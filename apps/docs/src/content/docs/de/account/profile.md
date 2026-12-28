@@ -20,16 +20,20 @@ Klick unten links auf dein Bild und wähle **Profil**.
 | **Sprache** | Deutsch oder Englisch. **Wie im Browser** folgt deinem Browser. |
 | **Benachrichtigungen** | Siehe [Benachrichtigungen](./notifications.md). |
 | **Arbeitszeit**, **Zeitzone** | Wann Nacho dich benachrichtigen darf: [Deine Arbeitszeit festlegen](./notifications.md#deine-arbeitszeit-festlegen). |
-| **Darstellung** | Hell, dunkel oder wie dein System. |
+| **Darstellung** | Hell, dunkel oder wie dein System, und ob sich animierte Emoji bewegen. |
 | **Anmeldung und Sicherheit** | Siehe [Anmeldung und Sicherheit](./security.md). |
 
 Name, Sprache, Benachrichtigungen und Arbeitszeit gelten nach **Speichern**. Bilder und die Darstellung gelten sofort.
 
 ## Hell oder dunkel
 
-![Die Wahl zwischen System, Hell und Dunkel](../../../../assets/screenshots/de/account/appearance.webp)
+![Die Wahl zwischen System, Hell und Dunkel, darunter der Schalter für animierte Emoji](../../../../assets/screenshots/de/account/appearance.webp)
 
 **System** folgt der Einstellung deines Geräts. Die Wahl gilt auf allen deinen Geräten.
+
+## Emoji, die sich bewegen
+
+Ein Space kann [Emoji haben, die sich bewegen](../space/emoji.md#ein-emoji-hinzufügen-das-sich-bewegt). Schalte unter **Darstellung** den Schalter **Animierte Emoji abspielen** aus, um sie als stehende Bilder zu sehen, auf allen deinen Geräten. Ist dein Gerät auf weniger Bewegung eingestellt, stehen sie dort in jedem Fall still.
 
 ## Ein anderer Name oder ein anderes Bild in einem Space
 

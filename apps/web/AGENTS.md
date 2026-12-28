@@ -145,7 +145,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   and, with the switch on, loads the account's bindings anew. Whatever `useAccountHotkeys` awaits for the account checks
   afterwards that its session still holds.
   A client setting is for what follows the person to every device without meaning anything to the server; a setting
-  the server or other people read belongs on the account or the membership. A key is never deleted and counts against
+  the server or other people read belongs on the account or the membership. One that is a single choice goes through
+  `useClientSetting`. A key is never deleted and counts against
   the account's 20 for good: a changed format keeps its key and reads what is stored there leniently, as
   `sanitizeHotkeys` does.
 - Whoever switches to a conversation by keyboard calls `requestComposerFocus` from `src/lib/composer-focus.ts` first:
@@ -234,7 +235,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - The emoji of a Space come from its list (`customEmojiQueries.list`, `docs/specification.md` 3.28): the picker shows
   them in a tab of their own only where an emoji goes into a message or becomes a reaction (`spaceEmoji`), never for an
   icon or a workflow. A message shows them from `Message.customEmoji` (`CustomEmojiImage`), a reaction through
-  `ReactionEmoji`.
+  `ReactionEmoji`. Only `CustomEmojiImage` decides whether an animated one moves: from "Play animated emoji" (client
+  setting `animated-emoji`, `AnimatedEmojiSettingProvider`) and the system's reduced motion; a place that shows many to
+  choose from, or one next to a name, holds it still with `moving`. Whatever passes such an emoji on by hand passes
+  `animationUrl` on as well: it is optional in the types, and nothing complains about a missing one.
 - Emoji come from `emojibase-data` through `src/lib/emoji.ts`, each with its skin tones. The tone an account prefers is
   `emojiSkinTone` in the profile (`skinToneOf`); only `inSkinTone` applies it, for the picker and for the list after
   `:`. The other tones of one emoji open next to it after a long press, a right click or the shortcut `emoji.skinTones`

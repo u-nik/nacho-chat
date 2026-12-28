@@ -1607,13 +1607,16 @@ export interface paths {
         /**
          * Add an emoji
          * @description Owners and admins add emoji, members too while the Space allows it (`settings.membersMayAddEmoji`, on by
-         *     default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
-         *     WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
-         *     and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
-         *     `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else, also
-         *     a JPEG with too many scans, is `invalid_request` with `image` in `fields`. A name is unique among the emoji
-         *     the Space has not removed (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji
-         *     (`limit_reached`). Every member and guest hears `emoji.changed`.
+         *     default). The name goes in the query, the picture as the body: a PNG, JPEG, GIF or WebP whose header bounds its
+         *     decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes` and at most
+         *     `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into `customEmojiSide` by
+         *     `customEmojiSide` pixels, with its proportions, and keeps only that. A GIF of more than one frame moves: it has
+         *     at most `customEmojiSide` pixels per side, because nothing scales it down, and `customEmojiFrames` frames. The
+         *     server writes it anew as well, repeating without end, keeps it next to the PNG of its first frame and refuses it
+         *     if it then takes more than `customEmojiAnimationBytes`. Whoever wants such a file as an emoji that stands still
+         *     sends its first frame alone. Anything else, also a JPEG with too many scans, is `invalid_request` with `image` in
+         *     `fields`. A name is unique among the emoji the Space has not removed (`emoji_name_taken`). A Space has at most
+         *     `customEmojiPerSpace` such emoji (`limit_reached`). Every member and guest hears `emoji.changed`.
          */
         post: operations["createCustomEmoji"];
         delete?: never;
@@ -1642,8 +1645,8 @@ export interface paths {
         /**
          * Remove an emoji
          * @description Whoever added the emoji removes it, and so do owners and admins. Its name is free again at once. Messages and
-         *     reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`) until nothing refers
-         *     to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
+         *     reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`,
+         *     `getCustomEmojiAnimation`) until nothing refers to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
          *     and nobody reacts with it any more.
          *     Every member and guest hears `emoji.changed`.
          */
@@ -1670,6 +1673,31 @@ export interface paths {
          *     browser may keep it for a year.
          */
         get: operations["getCustomEmojiImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/emoji/{emojiId}/animation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * An emoji as it moves
+         * @description The animation of an emoji that has one (`CustomEmoji.animationUrl`), for whom and for as long as
+         *     `getCustomEmojiImage` answers with its still picture, and with the same `v`; of an emoji that stands still,
+         *     `not_found`.
+         */
+        get: operations["getCustomEmojiAnimation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5968,6 +5996,16 @@ export interface components {
              */
             data: string;
         };
+        /** @description The animation of an emoji as the server stored it. */
+        ExportedAnimation: {
+            /** @enum {string} */
+            mediaType: "image/gif";
+            /**
+             * Format: byte
+             * @description The bytes of the animation, Base64-encoded.
+             */
+            data: string;
+        };
         /** @description A sign-in in a browser that is still valid. */
         ExportedSession: {
             /** @description Through which provider the sign-in went, for example `google`; empty for email and password. */
@@ -6448,6 +6486,11 @@ export interface components {
             /** @description Messages carry the emoji as `<:emoji-ID>`; the name is what they show. */
             name: string;
             image: components["schemas"]["ExportedPicture"];
+            /**
+             * @description The emoji as it moves; `null` for one that stands still. Missing in a file of a server that did not know
+             *     animated emoji yet.
+             */
+            animation?: components["schemas"]["ExportedAnimation"] | null;
             /**
              * Format: uuid
              * @description The member who added it.
@@ -8930,8 +8973,16 @@ export interface components {
             id: string;
             /** @description Unique among the emoji the Space has not removed; a message shows it as `:name:`. */
             name: string;
-            /** @description Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`. */
+            /**
+             * @description Where its still picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`; of an animated
+             *     emoji its first frame.
+             */
             imageUrl: string;
+            /**
+             * @description Where the emoji is as it moves (`getCustomEmojiAnimation`), with the same `v`; `null` for one that stands
+             *     still. Missing in the answers of a pod of an earlier release; a client then takes it as `null`.
+             */
+            animationUrl?: string | null;
             /**
              * Format: uuid
              * @description The member who added it; they may remove it.
@@ -8950,6 +9001,8 @@ export interface components {
             id: string;
             name: string;
             imageUrl: string;
+            /** @description As in `CustomEmoji`. */
+            animationUrl?: string | null;
         };
         /** @description A group as a message shows it. */
         GroupRef: {
@@ -13263,6 +13316,38 @@ export interface operations {
                 };
                 content: {
                     "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCustomEmojiAnimation: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The animation, a GIF that repeats without end */
+            200: {
+                headers: {
+                    /** @description As for `getCustomEmojiImage`. */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/gif": string;
                 };
             };
             default: components["responses"]["Error"];

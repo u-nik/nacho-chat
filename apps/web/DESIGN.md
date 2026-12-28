@@ -412,6 +412,9 @@ A message of one to three emoji and nothing else shows them in `text-emoji`, an 
 picture of 40 px (`isFewEmoji` in `src/lib/large-emoji.ts`). Everywhere else in a text, an emoji has the size of the
 text, and a picture is 20 px.
 
+An animated emoji of the Space moves in messages, in reactions and on the page "Emoji". In a grid or a list to choose
+from, only the entry under the pointer or with the focus moves, and next to a name none does (specification 3.28).
+
 A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
 by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the
 narrow layout leaves out so that the row stays one line; hovered it gets `surface` with an inset border. A reply that
@@ -537,6 +540,8 @@ Tailwind's other radii and shadows are disabled.
   nothing grows or shrinks. Instead of the flash, the permalink's row is normal at once and takes focus, once, when
   the history or the thread opens there (`focusPermalink` in `src/lib/focus.ts`); once focus leaves it, it is an
   ordinary row again.
+- Animated emoji of a Space are pictures and not covered by that rule: `CustomEmojiImage` shows their first frame with
+  `prefers-reduced-motion`, and for whoever switched "Play animated emoji" off.
 - CSS keyframes and transitions are enough as long as nothing has to move when it leaves the page or be measured while
   it moves. Only then `motion` comes in, through `src/components/motion/` and with `useReducedMotion`.
 - Menus, dialogs and sheets close without animation. Toasts bring the motion of `sonner` with them; it is dropped with

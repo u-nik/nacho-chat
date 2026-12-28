@@ -1,5 +1,6 @@
 import { ImagePlus } from "lucide-react";
 import { useId, useRef } from "react";
+import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
 import { FormField } from "@/components/form/form-field";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -11,6 +12,13 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useAddCustomEmojiForm } from "./use-add-custom-emoji-form";
 
+// What an animated GIF may have at most, for the texts.
+const ANIMATION_LIMITS = {
+  kilobytes: LIMITS.customEmojiBytes / 1024,
+  side: LIMITS.customEmojiSide,
+  frames: LIMITS.customEmojiFrames,
+};
+
 // The content of the "Add emoji" dialog; it lives only while the dialog is open. The file input is invisible and takes
 // no focus: the button is what gets operated.
 export function AddCustomEmojiForm({ space }: { space: Space }) {
@@ -18,9 +26,18 @@ export function AddCustomEmojiForm({ space }: { space: Space }) {
   const texts = messages.customEmoji.add;
   const form = useAddCustomEmojiForm(space);
   const inputRef = useRef<HTMLInputElement>(null);
+  const chooseRef = useRef<HTMLButtonElement>(null);
   const pictureId = useId();
   const blocked = form.busy || form.preparing;
-  const imageError = form.errors.image === null ? null : texts.imageErrors[form.errors.image];
+  const imageError =
+    form.errors.image !== null
+      ? { code: form.errors.image, text: texts.imageErrors[form.errors.image] }
+      : form.errors.animation.length > 0
+        ? {
+            code: form.errors.animation.join(" "),
+            text: texts.animationExceeds(form.errors.animation, ANIMATION_LIMITS),
+          }
+        : null;
   const nameError = form.errors.name === null ? null : texts.nameErrors(LIMITS.customEmojiNameLength)[form.errors.name];
   return (
     <form onSubmit={form.submit} noValidate className="flex flex-col gap-6" data-testid="add-emoji-form">
@@ -30,12 +47,15 @@ export function AddCustomEmojiForm({ space }: { space: Space }) {
           <div className="flex flex-wrap items-center gap-4">
             <span className="flex size-16 shrink-0 items-center justify-center rounded-control border border-border bg-surface-raised">
               {form.preview !== null && (
-                <img
-                  src={form.preview}
-                  alt={texts.previewAlt}
-                  className="size-12 object-contain"
-                  data-testid="add-emoji-preview"
-                />
+                <span role="img" aria-label={texts.previewAlt} className="flex" data-testid="add-emoji-preview">
+                  {/* Its tooltip would show a name that is still being typed. */}
+                  <CustomEmojiImage
+                    emoji={{ ...form.preview, id: "", name: form.name }}
+                    size="preview"
+                    decorative
+                    className="pointer-events-none"
+                  />
+                </span>
               )}
             </span>
             <input
@@ -57,6 +77,7 @@ export function AddCustomEmojiForm({ space }: { space: Space }) {
               data-testid="add-emoji-file"
             />
             <Button
+              ref={chooseRef}
               variant="secondary"
               size="sm"
               disabled={blocked}
@@ -68,16 +89,37 @@ export function AddCustomEmojiForm({ space }: { space: Space }) {
             </Button>
           </div>
           <p id={`${pictureId}-hint`} className="text-caption text-muted">
-            {texts.pictureHint(LIMITS.customEmojiSide)}
+            {texts.pictureHint(ANIMATION_LIMITS)}
           </p>
           {imageError !== null && (
             <p
               role="alert"
               className="text-caption text-danger"
               data-testid="add-emoji-image-error"
-              data-code={form.errors.image}
+              data-code={imageError.code}
             >
-              {imageError}
+              {imageError.text}
+            </p>
+          )}
+          {form.offersStill && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={blocked}
+              className="self-start"
+              onClick={() => {
+                form.takeStill();
+                // This button goes with the message above it.
+                chooseRef.current?.focus();
+              }}
+              data-testid="add-emoji-still"
+            >
+              {texts.useStill}
+            </Button>
+          )}
+          {form.tookStill && (
+            <p role="status" className="text-caption text-muted" data-testid="add-emoji-still-note">
+              {texts.stillNote}
             </p>
           )}
         </fieldset>

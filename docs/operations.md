@@ -1563,6 +1563,12 @@ finish (`kubectl rollout status deployment/<name>`) before anybody adds emoji. A
 takes the new daily job `emoji_cleanup` fails it as unknown and logs that; the queue tries it again until a new `worker`
 takes it, and nothing waits for it (specification, section 9).
 
+The release that brings animated emoji (its release notes say "animated emoji of a Space"; specification 3.28) needs the
+same precaution. An `api` pod of the release before keeps only the first frame of an animated GIF: that emoji stands
+still for good and has to be removed and added again. Let the rollout of `api` finish before anybody adds one. An
+animated emoji that was added through a new pod stands still where a pod of the release before answers, at the latest
+until the page is loaded again after the rollout (specification, section 9).
+
 The release that backs up the files every hour (its release notes say "back up files every hour"; specification 7.4,
 v0.98) raises `NachoBackupOverdue` once, if it is rolled out more than about two hours after the last nightly sync: the
 alert measures by the new schedule at once, and the first run comes only at minute 45. The alert ends with that run, or
