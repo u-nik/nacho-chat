@@ -4,8 +4,8 @@
 # the CRDs the chart uses come from the CRDs catalog; kubeconform fetches them, like those of Kubernetes, over the
 # network, both from a fixed commit so that the check stays the same until the commits are moved on; a newer
 # Kubernetes version in KUBERNETES_VERSIONS (Taskfile.yml) needs a commit of the Kubernetes schemas that contains it.
-# Every schema is downloaded once and then stays in dev/.local/kubeconform, which CI keeps between its runs: a run that
-# downloads all of them again fails as soon as GitHub does not deliver one.
+# Every schema is downloaded once and then stays in dev/.local/kubeconform, which CI keeps between its runs, so that the
+# check does not depend on GitHub delivering all of them every time.
 # Usage: chart-validate.sh <helm command> <kubeconform image> <Kubernetes versions...>
 set -euo pipefail
 
@@ -77,13 +77,14 @@ for version in "$@"; do
   for set in "${sets[@]}"; do
     read -r -a args <<<"$set"
     echo "Kubernetes $version: ${args[*]}"
-    # GitHub now and then refuses a schema for a moment, and kubeconform asks three times within one second. What has
-    # arrived stays in the cache, so another run asks only for what is missing.
+    # GitHub now and then refuses a schema for a moment, and kubeconform gives up after three attempts, within a second
+    # if the answer is 429. What has arrived stays in the cache, so another run asks only for what is missing. Once a
+    # value set has failed for good, the others no longer wait: an outage would take longer than the job in CI may.
     for pause in 5 20 0; do
       status=0
       output=$(validate "$version" "${args[@]}") || status=$?
-      if [ "$status" = 0 ] || [ "$pause" = 0 ]; then break; fi
-      grep -q -E '(downloading schema at|parsing schema from) ' <<<"$output" || break
+      if [ "$status" = 0 ] || [ "$pause" = 0 ] || [ "$failed" = 1 ]; then break; fi
+      grep -m 1 -E '(downloading schema at|parsing schema from) ' <<<"$output" >&2 || break
       echo "GitHub did not deliver every schema; once more in $pause seconds." >&2
       sleep "$pause"
     done

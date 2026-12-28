@@ -31,8 +31,8 @@ check() {
     bash "$script" helm kubeconform 1.36.0) >"$root/log" 2>&1 || status=$?
   sets=$(grep -c '^Kubernetes 1.36.0: ' "$root/log" || true)
   runs=$(wc -l <"$root/runs")
-  if [ "$status" != "$4" ] || [ "$((runs - sets))" != "$5" ]; then
-    echo "FAIL: $1: status $status instead of $4, $runs runs for $sets value sets" >&2
+  if [ "$status" != "$4" ] || [ "$((runs - sets))" != "$5" ] || ! grep -q -F -e "$3" "$root/log"; then
+    echo "FAIL: $1: status $status instead of $4, $runs runs for $sets value sets, or the log does not say '$3'" >&2
     sed 's/^/    /' "$root/log" >&2
     exit 1
   fi
@@ -41,7 +41,8 @@ check() {
 refused="failed validation: failed downloading schema at https://raw.githubusercontent.com/a.json: giving up"
 check "everything is valid" 0 "" 0 0
 check "a schema arrives at the third attempt" 2 "$refused" 0 2
-check "a schema never arrives" 3 "$refused" 1 2
+check "a schema of the first value set never arrives" 3 "$refused" 1 2
+check "GitHub delivers nothing" 1000 "$refused" 1 2
 check "a manifest is wrong" 1 "is invalid: problem validating schema. Check JSON formatting: additional properties" 1 0
 check "a schema does not exist" 1 "failed validation: could not find schema for Service" 1 0
-echo "chart-validate.sh: 5 cases as expected."
+echo "chart-validate.sh: 6 cases as expected."
