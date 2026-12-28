@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils";
 const TRACK =
   "contents pointer-fine:pointer-events-none pointer-fine:absolute pointer-fine:-top-5 pointer-fine:right-6 pointer-fine:bottom-0 pointer-fine:block";
 
-// Where the pill stands with room above the message.
-const HOME = "absolute top-0 hidden h-10 w-px scroll-mt-1 pointer-fine:block";
+// Where the pill stands with room above the message, down to the end of a message of one line.
+const HOME = "absolute top-0 hidden h-13 w-px scroll-mt-1 pointer-fine:block";
 
 // A pill: with a mouse floating at the row's top right, half above it, but never cut off at the upper edge of the list
 // (`actions-in-view`); without a mouse next to the text, without a shadow. On a phone only the bare menu button stays.

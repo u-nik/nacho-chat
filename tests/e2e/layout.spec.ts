@@ -270,6 +270,16 @@ test("from the keyboard, the actions of a message out of view bring the message 
     ];
     expect(actions?.y).toBeGreaterThanOrEqual(view?.y ?? Number.NaN);
     expect((row?.y ?? 0) - (actions?.y ?? 0)).toBeCloseTo(20, 1);
+
+    // The other way, to the message right below the view.
+    const next = at(21);
+    await scrollPast(next, -(view?.height ?? Number.NaN));
+    await expect(async () => {
+      await page.keyboard.press("Tab");
+      await expect(next.getByTestId("message-react")).toBeFocused({ timeout: 100 });
+    }).toPass();
+    const below = await next.boundingBox();
+    expect((below?.y ?? Number.NaN) + (below?.height ?? 0)).toBeLessThanOrEqual((view?.y ?? 0) + (view?.height ?? 0));
   }
 });
 
