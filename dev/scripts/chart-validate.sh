@@ -61,18 +61,34 @@ sets=(
 
 cache=dev/.local/kubeconform
 mkdir -p "$cache"
+
+# validate <Kubernetes version> <release> <helm arguments...>
+validate() {
+  local version=$1 release=$2
+  shift 2
+  # shellcheck disable=SC2086 # the helm command is a word list on purpose
+  $helm template "$release" .infra --namespace "$release" --kube-version "$version" "${api_args[@]}" "$@" |
+    docker run --rm -i --user "$(id -u):$(id -g)" --volume "$PWD/$cache:/cache" "$image" \
+      -strict -summary -kubernetes-version "$version" -cache /cache -schema-location "$schemas" -
+}
+
 failed=0
 for version in "$@"; do
   for set in "${sets[@]}"; do
     read -r -a args <<<"$set"
     echo "Kubernetes $version: ${args[*]}"
-    # shellcheck disable=SC2086 # the helm command is a word list on purpose
-    if ! $helm template "${args[0]}" .infra --namespace "${args[0]}" --kube-version "$version" "${api_args[@]}" "${args[@]:1}" |
-      docker run --rm -i --user "$(id -u):$(id -g)" --volume "$PWD/$cache:/cache" "$image" \
-        -strict -summary -kubernetes-version "$version" -cache /cache -schema-location "$schemas" \
-        -; then
-      failed=1
-    fi
+    # GitHub now and then refuses a schema for a moment, and kubeconform asks three times within one second. What has
+    # arrived stays in the cache, so another run asks only for what is missing.
+    for pause in 5 20 0; do
+      status=0
+      output=$(validate "$version" "${args[@]}") || status=$?
+      if [ "$status" = 0 ] || [ "$pause" = 0 ]; then break; fi
+      grep -q -E '(downloading schema at|parsing schema from) ' <<<"$output" || break
+      echo "GitHub did not deliver every schema; once more in $pause seconds." >&2
+      sleep "$pause"
+    done
+    printf '%s\n' "$output"
+    [ "$status" = 0 ] || failed=1
   done
 done
 # kubeconform keeps what it received before it reads it, and never replaces it.
