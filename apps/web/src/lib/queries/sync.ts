@@ -95,7 +95,7 @@ export function forgetList(queryClient: QueryClient, spaceId: string): void {
 }
 
 // A Space's counter is the sum over its conversations; if someone shows their list, the counter follows it. `message`:
-// the list has changed because of a new message (writeUnread).
+// the list has changed because of somebody else's new message (writeUnread).
 function adoptList(
   queryClient: QueryClient,
   spaceId: string,
@@ -514,7 +514,7 @@ export function applyMessage(
   switch (counted.kind) {
     case "listed":
       if (counted.list !== list) {
-        // The person's own message reads what came before it.
+        // The person's own message may have read what came before it: that does not wait.
         adoptList(queryClient, spaceId, counted.list, { message: !own });
       }
       return;

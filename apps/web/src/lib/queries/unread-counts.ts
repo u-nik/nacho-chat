@@ -10,7 +10,8 @@ type UnreadCounts = components["schemas"]["UnreadCounts"];
 // again where only the server knows them.
 
 // Writes the counters by hand. `dataUpdatedAt` goes on saying when the server last answered: countUnread asks for it.
-// `message`: because of a new message. These come in any number, what the person does (reading) does not.
+// `message`: because of somebody else's new message. In a busy Space these do not end, so the request that follows a
+// fetch in flight keeps a distance; any other change is corrected right after it.
 export function writeUnread(
   queryClient: QueryClient,
   counts: QueryKey,
