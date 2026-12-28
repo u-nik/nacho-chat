@@ -2,7 +2,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { UNREAD_CHECK_PACE_MS, UNREAD_OVERLAP_MS, UNREAD_RELOAD_PACE_MS } from "../../constants/chat.ts";
 import type { components } from "../api/schema";
 import { spaceMentions, spaceUnread, withSpaceUnread } from "../conversations.ts";
-import { fetchSettled } from "./changes.ts";
+import { fetchSettled, reloadAfterFetch } from "./changes.ts";
 
 type UnreadCounts = components["schemas"]["UnreadCounts"];
 
@@ -10,15 +10,19 @@ type UnreadCounts = components["schemas"]["UnreadCounts"];
 // again where only the server knows them.
 
 // Writes the counters by hand. `dataUpdatedAt` goes on saying when the server last answered: countUnread asks for it.
+// `message`: because of a new message. These come in any number, what the person does (reading) does not.
 export function writeUnread(
   queryClient: QueryClient,
   counts: QueryKey,
   change: (current: UnreadCounts | undefined) => UnreadCounts | undefined,
+  { message = false }: { message?: boolean } = {},
 ): void {
   const before = queryClient.getQueryState(counts);
   queryClient.setQueryData<UnreadCounts>(counts, change, { updatedAt: before?.dataUpdatedAt ?? 0 });
-  if (before !== undefined && before.fetchStatus !== "idle") {
-    // Its answer overwrites what was just written, perhaps with an older state.
+  // The answer of a fetch in flight overwrites what was just written, perhaps with an older state.
+  if (!message) {
+    reloadAfterFetch(queryClient, counts);
+  } else if (before !== undefined && before.fetchStatus !== "idle") {
     void fetchSettled(queryClient, counts).then(() => checkUnread(queryClient, counts, 0));
   }
 }
@@ -27,8 +31,12 @@ export function writeUnread(
 // include this one already, and nothing in the two says so. Then the server is asked again.
 export function countUnread(queryClient: QueryClient, counts: QueryKey, spaceId: string, mentions: number): void {
   const before = queryClient.getQueryState(counts);
-  writeUnread(queryClient, counts, (current) =>
-    withSpaceUnread(current, spaceId, spaceUnread(current, spaceId) + 1, spaceMentions(current, spaceId) + mentions),
+  writeUnread(
+    queryClient,
+    counts,
+    (current) =>
+      withSpaceUnread(current, spaceId, spaceUnread(current, spaceId) + 1, spaceMentions(current, spaceId) + mentions),
+    { message: true },
   );
   if (before?.fetchStatus === "idle" && Date.now() - before.dataUpdatedAt < UNREAD_OVERLAP_MS) {
     // A message reaches everybody in a channel at the same moment: each browser asks after its own delay.

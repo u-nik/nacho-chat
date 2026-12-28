@@ -94,12 +94,22 @@ export function forgetList(queryClient: QueryClient, spaceId: string): void {
   queryClient.removeQueries({ queryKey: listKey, exact: true, type: "inactive" });
 }
 
-// A Space's counter is the sum over its conversations; if someone shows their list, the counter follows it.
-function adoptList(queryClient: QueryClient, spaceId: string, list: ConversationList): void {
+// A Space's counter is the sum over its conversations; if someone shows their list, the counter follows it. `message`:
+// the list has changed because of a new message (writeUnread).
+function adoptList(
+  queryClient: QueryClient,
+  spaceId: string,
+  list: ConversationList,
+  { message = false }: { message?: boolean } = {},
+): void {
   // Counters first, then the list: if watchMuting reloads the counters along with the list, writeUnread does not take
   // this fetch for an older one, and no later write removes their "stale" mark.
-  writeUnread(queryClient, unreadQueries.counts().queryKey, (counts) =>
-    withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items), mutedTotal(list.items)),
+  writeUnread(
+    queryClient,
+    unreadQueries.counts().queryKey,
+    (counts) =>
+      withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items), mutedTotal(list.items)),
+    { message },
   );
   const listKey = conversationQueries.list(spaceId).queryKey;
   queryClient.setQueryData(listKey, list);
@@ -504,7 +514,8 @@ export function applyMessage(
   switch (counted.kind) {
     case "listed":
       if (counted.list !== list) {
-        adoptList(queryClient, spaceId, counted.list);
+        // The person's own message reads what came before it.
+        adoptList(queryClient, spaceId, counted.list, { message: !own });
       }
       return;
     case "missing":

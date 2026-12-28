@@ -194,6 +194,21 @@ for (const included of [true, false]) {
   });
 }
 
+test("what the person read during a check does not wait for the distance to the next one", async (t) => {
+  t.mock.method(Math, "random", () => 1);
+  const page = await setup(t, 200);
+  page.store();
+  page.hear();
+  // The check is under way, and its answer still counts the message as unread.
+  await page.wait(UNREAD_RELOAD_PACE_MS + 50);
+  assert.equal(page.server.requests, 2);
+  page.server.unread = 0;
+  writeUnread(page.queryClient, COUNTS, () => ({ spaces: [] }));
+  await page.wait(500);
+  assert.deepEqual(page.shown(), { unread: 0, mentions: 0 });
+  assert.equal(page.server.requests, 3);
+});
+
 test("a reload that is due sooner serves the check too", async (t) => {
   const page = await setup(t);
   // The first check is over; the next one keeps its distance.
