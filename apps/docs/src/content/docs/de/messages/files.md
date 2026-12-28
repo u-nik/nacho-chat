@@ -35,7 +35,7 @@ Hat deine Installation einen Virenscanner, wird jede Datei geprüft, bevor sie j
 | **Blockiert** | Die Prüfung hat etwas gefunden. Niemand kann die Datei öffnen, und wer sie gesendet hat, erfährt den Grund. |
 | **Nicht geprüft** | Es gibt keinen Scanner, oder er kann nicht hineinsehen, zum Beispiel weil ein Archiv verschlüsselt ist. Die Datei lässt sich öffnen; tu das nur, wenn du dem Absender vertraust. |
 
-Ein Bild, das nicht geprüft wurde, erscheint als Karte zum Herunterladen, nicht als Bild im Verlauf. Deine Installation kann entscheiden, solche Bilder trotzdem zu zeigen; sie stehen dann in einem Rahmen mit dem Hinweis **Nicht geprüft**. Ein Bild, das davor gesendet wurde, bleibt eine Karte: Sende es noch einmal.
+Ein Bild, das nicht geprüft wurde, erscheint als Karte zum Herunterladen, nicht als Bild im Verlauf. Deine Installation kann entscheiden, solche Bilder trotzdem zu zeigen; sie stehen dann in einem Rahmen mit dem Hinweis **Nicht geprüft**. Ein Bild, das davor gesendet wurde, bleibt eine Karte: Sende es noch einmal, außer es ist zu groß, um überhaupt zu erscheinen ([Grenzen](../reference/limits.md#dateien-und-bilder)).
 
 ## Wer eine Datei öffnen kann
 

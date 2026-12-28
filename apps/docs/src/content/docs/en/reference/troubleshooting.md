@@ -90,7 +90,9 @@ Check your internet connection. As soon as it is back, Nacho connects by itself 
 
 ### A picture appears as a card, not as a picture
 
-Only PNG, JPEG, GIF and WebP pictures are shown in the history. If the card says **Not checked**, nothing has checked the picture for viruses, and such a picture stays a card unless your installation decides to show them: [Files](../messages/files.md#the-check-for-viruses). If other pictures that were not checked do appear, this one was sent before that decision: send it again. Otherwise ask your administrator.
+Only PNG, JPEG, GIF and WebP pictures of up to 25 MB are shown in the history; a larger one, or one with very many pixels, stays a card.
+
+If the card says **Not checked**, nothing has checked the picture for viruses, and such a picture stays a card unless your installation decides to show them: [Files](../messages/files.md#the-check-for-viruses). If other pictures that were not checked do appear, this one may have been sent before that decision: send it again. Otherwise ask your administrator.
 
 ### I cannot record a clip
 
