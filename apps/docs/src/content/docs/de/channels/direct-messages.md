@@ -1,6 +1,6 @@
 ---
 title: Direktnachrichten
-description: Wie du einer Person oder einer kleinen Runde außerhalb von Channels schreibst, wer das sieht und warum die Teilnehmenden immer dieselben bleiben.
+description: Wie du einer Person oder einer kleinen Runde außerhalb von Channels schreibst, alle deine Direktnachrichten in einer Liste durchgehst und wer sie sieht.
 ---
 
 Eine Direktnachricht ist eine private Unterhaltung mit ein bis sieben anderen Personen im selben Space. Niemand sonst sieht sie, auch Owner und Admins nicht. Es gibt zwei Ausnahmen: Wer die Bots des Space verwaltet, kann lesen, was ein Bot in der Unterhaltung liest, und eine [Anwendung](../integrations/ai-assistants.md), die jemand von euch verbunden hat, kann mitlesen; wer sie anbietet, erhält dann, was sie liest.
@@ -17,9 +17,25 @@ Schneller geht es mit <kbd>Mod</kbd>+<kbd>K</kbd> und dem Namen oder mit `/dm @m
 
 Gibt es die Unterhaltung schon, öffnet sie sich wieder: Dieselben Personen haben immer dieselbe Direktnachricht.
 
+## Alle Direktnachrichten in einer Liste
+
+Wähle oben in der Seitenleiste **Direktnachrichten** oder drück <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>D</kbd>. Die Liste steht dann an der Stelle der Seitenleiste und zeigt, was in jeder Unterhaltung zuletzt geschrieben wurde und wann, das Neueste zuerst. Die Unterhaltung, die du auswählst, öffnet sich daneben.
+
+![Die Liste aller Direktnachrichten mit der jeweils letzten Nachricht, daneben die offene Unterhaltung](../../../../assets/screenshots/de/channels/direct-list.webp)
+
+- **Nur Ungelesenes** lässt die Unterhaltungen stehen, in denen etwas ungelesen ist. Eine stumme ist nur dabei, wenn du in einer Nachricht erwähnt wirst.
+- Tipp einen Namen in das Feld oben, um die Liste einzugrenzen. Mehrere Namen finden eine Gruppe. Den Text von Nachrichten findet die [Suche](../messages/search.md).
+- Das Pluszeichen beginnt eine neue Direktnachricht (**Neue Direktnachricht**).
+- Neue Nachrichten ändern die Liste sofort. Solange du auf sie zeigst, bleibt alles an seinem Platz.
+- Mit der Tastatur führen die Pfeiltasten aus dem Feld in die Liste, und <kbd>Enter</kbd> öffnet eine Unterhaltung. <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> wechseln zur vorigen oder nächsten in der Liste.
+- Der Pfeil oben links führt zurück zur Seitenleiste.
+- Auf dem Telefon ist die Liste eine eigene Seite. Die Zurück-Taste führt aus einer Unterhaltung wieder dorthin.
+
+Eine Antwort in einem [Thread](../messages/threads.md) gilt nur dann als letzte Nachricht, wenn sie auch in die Unterhaltung gesendet wurde. Wird die letzte Nachricht gelöscht, zeigt die Liste die davor.
+
 ## Dein Chat mit dir selbst
 
-In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter **Direktnachrichten** mit deinem Namen und „(du)“. Nutze sie für Notizen, Aufgaben, Links und Dateien.
+In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter **Direktnachrichten** und in der Liste aller Direktnachrichten, mit deinem Namen und „(du)“. Nutze sie für Notizen, Aufgaben, Links und Dateien.
 
 - Sie ist von Anfang an da, auch für Gäste. Niemand muss sie erst öffnen.
 - Du kannst sie weder verlassen noch archivieren oder löschen, und niemand kann dazukommen. Einzelne Nachrichten darin löschst du wie überall.

@@ -128,6 +128,13 @@ const (
 	ImportFinished  = "import.finished"
 	ImportCancelled = "import.cancelled"
 	ImportFailed    = "import.failed"
+	// Domains whose addresses may join the space (docs/specification.md 3.36): added, proven, lapsed because the record
+	// had been missing for too long, which nobody does, and removed. The target is the domain; data names it, as it lives
+	// nowhere once it is removed.
+	DomainAdded   = "domain.added"
+	DomainProven  = "domain.proven"
+	DomainLapsed  = "domain.lapsed"
+	DomainRemoved = "domain.removed"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -153,6 +160,7 @@ var Actions = []string{
 	EmojiCreated, EmojiRemoved,
 	ConnectionCreated, ConnectionEnded,
 	ImportStarted, ImportFinished, ImportCancelled, ImportFailed,
+	DomainAdded, DomainProven, DomainLapsed, DomainRemoved,
 }
 
 // Why a connected application lost its access, as an entry of ConnectionEnded tells it under reason. The schema adds
@@ -201,6 +209,7 @@ const (
 	TargetWorkflow     = "workflow"
 	TargetEmoji        = "emoji"
 	TargetConnection   = "connection"
+	TargetDomain       = "domain"
 )
 
 type Event struct {

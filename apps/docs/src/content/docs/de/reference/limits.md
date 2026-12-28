@@ -20,6 +20,8 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
 | [Gespeicherte Nachrichten](../messages/saved.md) je Person und Space | 500 |
 | Wie weit im Voraus sich eine Erinnerung setzen lässt | 1 Minute bis 120 Tage |
+| [Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) je Person und Space | 20 |
+| Länge eines Schlüsselworts | 2 bis 50 Zeichen, höchstens 3 Wörter |
 | Wie weit die [Aktivität](../messages/activity.md) zurückreicht | 30 Tage |
 | [Frist](../space/retention.md), nach der Nachrichten gelöscht werden | 1 bis 3.650 Tage; eine kürzere gilt nach 7 Tagen |
 | Länge eines Suchbegriffs | 200 Zeichen |
@@ -32,9 +34,11 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Dateien je Nachricht | 10 |
 | Größe einer Datei | 100 MB |
 | Dateien je Person und Stunde in einem Space | 200 |
+| Länge eines in Nacho aufgenommenen [Audio- oder Videoclips](../messages/clips.md) | 5 Minuten |
+| Bild eines in Nacho aufgenommenen Videoclips | 720p, 30 Bilder je Sekunde |
 | Speicher je Space | 5 GB, mit gelöschten Dateien 10 GB |
 | Emoji je Space | 500 |
-| Größe eines Emoji | 256 KiB |
+| Animiertes Emoji | 256 KiB, 128 × 128 Pixel, 100 Einzelbilder |
 
 ## Channels und Direktnachrichten
 
@@ -56,6 +60,8 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Wie weit im Voraus eine Pause deiner Benachrichtigungen enden kann | 30 Tage |
 | Text eines [Status](../account/status.md) | 100 Zeichen |
 | Wie weit im Voraus ein Status enden kann | 366 Tage |
+| Titel auf deiner [Profilkarte](../account/profile-card.md) | 100 Zeichen |
+| Telefonnummer auf deiner Profilkarte | 40 Zeichen |
 | Neue Spaces je Account und Tag | 5 |
 | Adresse eines Space | 2 bis 63 Zeichen |
 | Einen gelöschten Space wiederherstellen | innerhalb von 30 Tagen |
@@ -64,6 +70,8 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Gültigkeit eines Einladungslinks | 1 bis 30 Tage, 1 bis 1.000 Personen |
 | Channels je Einladung eines Gasts | 1 bis 20 |
 | [Import aus Slack](../space/import.md) | eine ZIP-Datei bis 1 GB, ein Import zur selben Zeit, 10 je Space und Tag |
+| [Domains](../space/domains.md) je Space | 10 |
+| Tage, die der Eintrag einer Domain fehlen darf | 7 |
 | Gruppen je Space | 200 |
 | Personen je Gruppe | 1.000 |
 | [Rollen eines Space](../space/members-and-roles.md#eigene-rollen) | 50, Name bis 40 Zeichen, Beschreibung bis 250 |

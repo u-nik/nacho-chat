@@ -1,6 +1,7 @@
 import { LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
-import { Avatar } from "@/components/account/avatar";
 import { OutgoingAttachments } from "@/components/files/outgoing-attachments";
+import { MemberName } from "@/components/members/member-name";
+import { MemberPicture } from "@/components/members/member-picture";
 import { Button } from "@/components/ui/button";
 import { describeError } from "@/lib/api/errors";
 import { isChannel } from "@/lib/conversations";
@@ -28,6 +29,7 @@ export function OutgoingMessage({ row, space, conversation, author, onRetry, onD
   const texts = messages.message;
   const { entry, grouped } = row;
   const failure = entry.status === "failed" ? describeError(entry.error, messages.errors) : null;
+  const member = { id: space.membership.memberId, name: author.name, avatarUrl: author.avatarUrl };
   return (
     <div
       className="flex gap-3 px-4 py-1 data-[grouped=false]:pt-3 md:px-6"
@@ -36,16 +38,14 @@ export function OutgoingMessage({ row, space, conversation, author, onRetry, onD
       data-status={entry.status}
       data-grouped={grouped}
     >
-      {grouped ? (
-        <span className="w-10 shrink-0" />
-      ) : (
-        <Avatar id={space.membership.memberId} name={author.name} src={author.avatarUrl} />
-      )}
+      {grouped ? <span className="w-10 shrink-0" /> : <MemberPicture member={member} className="self-start" />}
       <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-1">
         {entry.alsoInConversation && <AlsoSentMark channel={isChannel(conversation)} pending />}
         {(!grouped || failure === null) && (
           <p className="flex min-w-0 items-baseline gap-2">
-            {!grouped && <span className="truncate text-label font-semibold">{author.name}</span>}
+            {!grouped && (
+              <MemberName member={member} touch="row" className="text-label font-semibold" testId="outgoing-author" />
+            )}
             {failure === null && (
               <span role="status" className="flex shrink-0 items-center gap-1 text-caption text-muted">
                 <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />

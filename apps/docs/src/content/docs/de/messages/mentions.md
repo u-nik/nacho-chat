@@ -20,7 +20,7 @@ Eine Erwähnung sorgt dafür, dass eine Nachricht jemanden erreicht: Die Person 
 | `@channel` | alle in der Unterhaltung |
 | `@here` | alle in der Unterhaltung, die gerade verbunden sind |
 
-Eine Erwähnung hängt an der Person, nicht an der Schreibweise: Ändert jemand seinen Namen, steht in älteren Nachrichten der neue.
+Eine Erwähnung hängt an der Person, nicht an der Schreibweise: Ändert jemand seinen Namen, steht in älteren Nachrichten der neue. Ein Klick auf den Namen einer Person öffnet ihre [Profilkarte](../account/profile-card.md).
 
 Erwähnungen, über die du in den letzten 30 Tagen benachrichtigt wurdest, stehen in deiner [Aktivität](./activity.md), außer die Unterhaltung ist stumm.
 

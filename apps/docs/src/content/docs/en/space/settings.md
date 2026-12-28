@@ -24,7 +24,7 @@ Changes apply after **Save**. The picture applies at once.
 
 ## Invitations
 
-**Allow invitation links** is on at first. When it is off, links can neither be created nor used; only [invitations by email](./invitations.md#invite-by-email) work.
+**Allow invitation links** is on at first. When it is off, links can neither be created nor used; [invitations by email](./invitations.md#invite-by-email) and the [domains of the space](./domains.md) still work.
 
 ## Connected applications
 
@@ -47,6 +47,7 @@ The section is missing if the installation has switched off connected applicatio
 ## For owners only
 
 - **Retention**: [after how many days messages are deleted](./retention.md).
+- **Domains**: [let everybody with an address of your company join](./domains.md).
 - **Audit log**: [who changed what](./audit-log.md). A role can allow reading it as well.
 - **Import from Slack**: [bring in the channels of a workspace](./import.md).
 - **Export**: [download the space](./export-and-deletion.md#export-a-space).

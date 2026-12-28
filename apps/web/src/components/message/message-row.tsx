@@ -1,6 +1,5 @@
 import { MessageSquare, SmilePlus, Trash2 } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { Avatar } from "@/components/account/avatar";
 import { CallEntry } from "@/components/call/call-entry";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { MessageAttachments } from "@/components/files/message-attachments";
@@ -11,10 +10,13 @@ import { CustomStatusMark } from "@/components/members/custom-status-mark";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { ImportedMark } from "@/components/members/imported-mark";
+import { MemberName } from "@/components/members/member-name";
+import { MemberPicture } from "@/components/members/member-picture";
 import { Button } from "@/components/ui/button";
 import { isChannel } from "@/lib/conversations";
 import { customEmojiToken } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
+import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { type FieldMentions, NO_MENTIONS } from "@/lib/mentions";
 import { isEditable, type MessageRow as MessageRowData } from "@/lib/messages";
@@ -41,7 +43,7 @@ import { RepliedMark } from "./replied-mark";
 import { SavedMark } from "./saved-mark";
 import { ThreadSummary } from "./thread-summary";
 import type { MessageActionHandlers } from "./use-message-actions";
-import { usePress } from "./use-press";
+import { KEEPS_TAPS, usePress } from "./use-press";
 import { ViaMark } from "./via-mark";
 
 interface MessageRowProps {
@@ -58,6 +60,8 @@ interface MessageRowProps {
   unreadReplies: number;
   // The person's entry for the message among what they saved for later; null if they have not saved it.
   saved: SavedMessageMark | null;
+  // The person's keywords; in their own messages they are not highlighted, because those notify nobody of them.
+  keywords: KeywordSet;
   // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
   // The names in it that stand for someone, and whom it has named so far.
@@ -112,6 +116,7 @@ export const MessageRow = memo(function MessageRow({
   highlighted,
   unreadReplies,
   saved,
+  keywords,
   editText,
   editMentions,
   editBody,
@@ -205,7 +210,7 @@ export const MessageRow = memo(function MessageRow({
   const edited = message.editedAt !== null;
   // A message with a file, or one that forwards another, does without text.
   const text = (
-    <div className="min-w-0">
+    <div className="min-w-0" {...(touched ? KEEPS_TAPS : {})}>
       {message.body !== "" && (
         <MessageBody
           body={message.body}
@@ -214,6 +219,7 @@ export const MessageRow = memo(function MessageRow({
           mentionsAll={message.mentionsAll}
           groupMentions={message.groupMentions}
           customEmoji={message.customEmoji}
+          keywords={message.author.id === ownMemberId ? NO_KEYWORDS : keywords}
           inSentence={message.kind === "action"}
           {...(edited ? { className: FLOWING } : {})}
         />
@@ -255,7 +261,7 @@ export const MessageRow = memo(function MessageRow({
           <MessageTime at={message.createdAt} />
         </span>
       ) : (
-        <Avatar id={message.author.id} name={message.author.name} src={message.author.avatarUrl} />
+        <MemberPicture member={message.author} className="self-start" />
       )}
       <div className="flex min-w-0 max-w-3xl flex-1 flex-col">
         {pin !== null && <PinnedMark pin={pin} />}
@@ -263,9 +269,12 @@ export const MessageRow = memo(function MessageRow({
         {place !== null && openThread === null && <AlsoSentMark channel={isChannel(conversation)} />}
         {!grouped && (
           <p className="flex items-baseline gap-2">
-            <span className="truncate text-label font-semibold" data-testid="message-author">
-              {author}
-            </span>
+            <MemberName
+              member={message.author}
+              touch="row"
+              className="text-label font-semibold"
+              testId="message-author"
+            />
             <CustomStatusMark status={message.author.customStatus} />
             <BotBadge kind={message.author.kind} />
             <GuestMark guest={message.author.guest} />
@@ -305,7 +314,15 @@ export const MessageRow = memo(function MessageRow({
         ) : message.kind === "action" ? (
           // An action (`/me`): the text follows the name, which is bold.
           <div className="flex min-w-0 gap-1 italic" data-testid="message-action">
-            <span className="shrink-0 font-semibold">{author}</span>
+            <MemberName
+              member={message.author}
+              // In the first message of a group, the author stands right above.
+              secondary={!grouped}
+              // The rows around it are close; the picture at the top of the group opens the same card.
+              touch="none"
+              className="shrink-0 font-semibold"
+              testId="message-action-author"
+            />
             {text}
           </div>
         ) : (

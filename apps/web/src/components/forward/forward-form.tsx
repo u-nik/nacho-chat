@@ -4,6 +4,7 @@ import { useConversationName } from "@/components/conversation/use-conversation-
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Notice } from "@/components/layout/notice";
+import { ProfileTriggersContext } from "@/components/members/use-profile-triggers";
 import { ForwardedBlock } from "@/components/message/forwarded-block";
 import { useForwardOrigin } from "@/components/message/use-forward-origin";
 import { Button } from "@/components/ui/button";
@@ -78,7 +79,9 @@ export function ForwardForm({ space, conversation, message }: ForwardFormProps) 
           <h3 id={previewId} className="text-caption text-muted">
             {texts.preview}
           </h3>
-          <ForwardedBlock forwarded={blockOf(message)} space={space} brief />
+          <ProfileTriggersContext value={false}>
+            <ForwardedBlock forwarded={blockOf(message)} space={space} brief />
+          </ProfileTriggersContext>
         </section>
       )}
       {warned && !gone && (

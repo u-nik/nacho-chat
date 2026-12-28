@@ -64,6 +64,7 @@ import {
   $isLineBreakNode,
   $isParagraphNode,
   $isRangeSelection,
+  $isRootNode,
   $isRootOrShadowRoot,
   $isTabNode,
   $isTextNode,
@@ -803,6 +804,18 @@ function $isParagraphLike(node: LexicalNode): boolean {
   return node instanceof ParagraphNode;
 }
 
+// The caret goes behind what was put in, after a space: the one that follows already, or a new one.
+function $goOnBehind(put: LexicalNode, format: number): void {
+  const next = put.getNextSibling();
+  if ($isTextNode(next) && !$isMentionNode(next) && next.getTextContent().startsWith(" ")) {
+    next.select(1, 1);
+    return;
+  }
+  const gap = $createTextNode(" ").setFormat(format & ~CODE);
+  put.insertAfter(gap);
+  gap.select(1, 1);
+}
+
 // Puts what was picked in place of what was typed (in the coordinates of $caretText), with a space after it, and the
 // caret behind that. false: the text at the caret is no longer what was typed.
 export function $insertAtCaret(
@@ -845,14 +858,7 @@ export function $insertAtCaret(
     }
     node.replace(put);
   }
-  const next = put.getNextSibling();
-  if ($isTextNode(next) && !$isMentionNode(next) && next.getTextContent().startsWith(" ")) {
-    next.select(1, 1);
-    return true;
-  }
-  const gap = $createTextNode(" ").setFormat(format & ~CODE);
-  put.insertAfter(gap);
-  gap.select(1, 1);
+  $goOnBehind(put, format);
   return true;
 }
 
@@ -911,15 +917,7 @@ function $replaceAcross(
     return false;
   }
   after.insertNodes([put]);
-  // A space after it, unless one follows already (as in $insertAtCaret).
-  const next = put.getNextSibling();
-  if ($isTextNode(next) && !$isMentionNode(next) && next.getTextContent().startsWith(" ")) {
-    next.select(1, 1);
-    return true;
-  }
-  const gap = $createTextNode(" ").setFormat(format & ~CODE);
-  put.insertAfter(gap);
-  gap.select(1, 1);
+  $goOnBehind(put, format);
   return true;
 }
 
@@ -946,6 +944,40 @@ export function $insertText(text: string, spaced: (before: string) => boolean): 
     return;
   }
   after.insertText(" ");
+}
+
+// Puts a name at the caret in place of what is selected, on its own: with a space before it behind anything else, and one
+// after it. In code a name is text, and behind a link it does not become part of it.
+export function $insertMention(pick: MentionPick): void {
+  const caret = $getSelection();
+  // Emptied while somebody was writing in it, as when a message goes out, a field holds its caret between the blocks.
+  if ($isRangeSelection(caret) && $isRootNode(caret.anchor.getNode())) {
+    $getRoot().selectEnd();
+  }
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) {
+    return;
+  }
+  if ($inCode(selection)) {
+    $insertText(pickText(pick), () => false);
+    return;
+  }
+  if (!selection.isCollapsed()) {
+    selection.removeText();
+  }
+  const link = $ancestor(selection.anchor.getNode(), $isLinkNode);
+  link?.selectNext(0, 0);
+  const at = $getSelection();
+  if (!$isRangeSelection(at)) {
+    return;
+  }
+  const before = $lineBefore(at.anchor);
+  if (before !== "" && !/\s$/u.test(before)) {
+    at.insertText(" ");
+  }
+  const put = $createMentionNode(pick, at.format);
+  $getSelection()?.insertNodes([put]);
+  $goOnBehind(put, at.format);
 }
 
 // --- Formats and blocks ------------------------------------------------------------------------------------------

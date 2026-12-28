@@ -32,6 +32,7 @@ type Account struct {
 	TimeZone         string
 	TimeZoneChosen   bool
 	Quiet            quiet.Rules
+	ShowLocalTime    bool
 }
 
 type AccountAvatar struct {
@@ -350,6 +351,7 @@ type CustomEmoji struct {
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
 	RemovedAt *time.Time
+	Animation []byte
 }
 
 type CustomEmojiUse struct {
@@ -475,6 +477,9 @@ type File struct {
 	OriginalID         *uuid.UUID
 	Arrived            *bool
 	ThumbnailSize      *int64
+	DurationMs         *int64
+	VideoWidth         *int32
+	VideoHeight        *int32
 }
 
 type ImportChannel struct {
@@ -621,6 +626,8 @@ type Membership struct {
 	CustomStatusUntil   *time.Time
 	CustomStatusJob     *int64
 	RoleID              *uuid.UUID
+	Title               string
+	Phone               string
 }
 
 type Mention struct {
@@ -728,6 +735,15 @@ type Notification struct {
 	CreatedAt      time.Time
 	NotFollowing   bool
 	Reminder       bool
+	Keyword        *string
+}
+
+type NotificationKeyword struct {
+	SpaceID    uuid.UUID
+	MemberID   uuid.UUID
+	Normalized string
+	Keyword    string
+	Position   int16
 }
 
 type OwnConversation struct {
@@ -874,6 +890,20 @@ type Space struct {
 	DirectRetentionDays        *int32
 	DirectRetentionBeforeDays  *int32
 	DirectRetentionFrom        *time.Time
+}
+
+type SpaceDomain struct {
+	SpaceID      uuid.UUID
+	ID           uuid.UUID
+	Domain       string
+	Display      string
+	Value        string
+	State        string
+	ProvenAt     *time.Time
+	LastSeenAt   *time.Time
+	MissingSince *time.Time
+	NextCheckAt  *time.Time
+	CreatedAt    time.Time
 }
 
 type SpaceIcon struct {

@@ -1,5 +1,7 @@
-import type { Account, ProfileDraft, Schema } from "../types/index.ts";
+import { LIMITS } from "../constants/limits.ts";
+import type { Account, Member, ProfileDraft, Schema } from "../types/index.ts";
 import { trimSpace } from "./text.ts";
+import { displayNameProblem, memberLineProblem } from "./validation.ts";
 
 // What an account starts with, for one that a pod of an earlier release sent: it names no working hours.
 const NO_HOURS: Schema<"WorkingHours"> = { enabled: false, weekdays: [], from: "", to: "" };
@@ -20,6 +22,8 @@ export function profileDraft(account: Account): ProfileDraft {
     hoursWeekdays: hours.weekdays,
     hoursFrom: hours.from,
     hoursTo: hours.to,
+    // On by default; a pod of an earlier release does not name it, and then the form does not offer it.
+    showLocalTime: account.showLocalTime ?? true,
   };
 }
 
@@ -51,6 +55,7 @@ export function profileUpdate(
     ...(changes.timeZone === undefined || changes.timeZone === "" ? {} : { timeZone: changes.timeZone }),
     ...(zoneless ? { timeZone: browserZone, timeZoneChosen: false } : {}),
     ...(Object.keys(workingHours).length === 0 ? {} : { workingHours }),
+    ...(changes.showLocalTime === undefined ? {} : { showLocalTime: changes.showLocalTime }),
   };
 }
 
@@ -63,4 +68,39 @@ export function automaticZone(
 ): string {
   const kept = account.timeZoneChosen !== true && changes.hoursEnabled !== true;
   return (kept ? account.timeZone : null) ?? browserZone;
+}
+
+// What a person says about themselves in one Space ("Your profile in this space").
+export type MemberProfileField = "displayName" | "title" | "phone";
+
+export function memberProfileDraft(
+  member: Pick<Member, "displayName" | "title" | "phone">,
+): Record<MemberProfileField, string> {
+  return { displayName: member.displayName, title: member.title ?? "", phone: member.phone ?? "" };
+}
+
+// What goes to the server: only what differs from `member`, with which the draft began. What another tab has changed
+// since then stays.
+export function memberProfileUpdate(
+  member: Pick<Member, "displayName" | "title" | "phone">,
+  draft: Record<MemberProfileField, string>,
+): Partial<Record<MemberProfileField, string>> {
+  const displayName = trimSpace(draft.displayName);
+  const title = trimSpace(draft.title);
+  const phone = trimSpace(draft.phone);
+  return {
+    ...(displayName === member.displayName ? {} : { displayName }),
+    ...(title === (member.title ?? "") ? {} : { title }),
+    ...(phone === (member.phone ?? "") ? {} : { phone }),
+  };
+}
+
+export function memberProfileProblems(
+  draft: Record<MemberProfileField, string>,
+): Record<MemberProfileField, "too_long" | null> {
+  return {
+    displayName: displayNameProblem(trimSpace(draft.displayName)),
+    title: memberLineProblem(trimSpace(draft.title), LIMITS.memberTitleLength),
+    phone: memberLineProblem(trimSpace(draft.phone), LIMITS.memberPhoneLength),
+  };
 }

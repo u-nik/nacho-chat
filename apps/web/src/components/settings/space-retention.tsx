@@ -66,7 +66,7 @@ export function SpaceRetention({ spaceId }: { spaceId: string }) {
         </div>
       </form>
       <p className="max-w-prose text-caption text-muted" data-testid="retention-traces">
-        {texts.traces(LIMITS.deletedFileDays, BACKUP_MAX_DAYS)}
+        {texts.traces({ fileDays: LIMITS.deletedFileDays, backupDays: BACKUP_MAX_DAYS })}
       </p>
       <PrivateChannelRetention space={space} />
     </Section>

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { outgoingAttachments } from "@/lib/attachments";
+import { attachmentPlace, outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, type EditLast, isArrowUp, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
 import { encodeCustomEmoji, needsSpaceBefore, usedCustomEmoji } from "@/lib/custom-emoji";
@@ -10,15 +10,18 @@ import {
   copiedMentions,
   encodeMentions,
   insertMention,
+  type MentionPick,
   mentionedGroups,
   mentionedMembers,
   NO_MENTIONS,
+  pickText,
   replacedMentions,
   splitMentions,
   submissionOf,
   trackMentions,
 } from "@/lib/mentions";
 import { type Draft, placeKey } from "@/lib/message-drafts";
+import { openComposer } from "@/lib/open-composers";
 import { canMentionChannel } from "@/lib/permissions";
 import { canPost } from "@/lib/posting";
 import { commandQueries } from "@/lib/queries/commands";
@@ -29,6 +32,7 @@ import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, CustomEmoji, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
+import { type ClipControls, useClip } from "./use-clip";
 import { type ComposerModeSetting, useComposerMode } from "./use-composer-mode";
 import { useDraft } from "./use-draft";
 import { useEnterSends } from "./use-enter-sends";
@@ -52,7 +56,7 @@ interface Composer {
   // Part of the text was copied or cut: pasted, its names mean the same people again.
   copy: (start: number, end: number) => void;
   // What the text area takes over from the suggestion lists, and what the rich-text field does.
-  fieldProps: ReturnType<typeof useSuggestionField>["fieldProps"];
+  fieldProps: ReturnType<typeof useSuggestionField>["fieldProps"] & { onPointerDown: () => void };
   listProps: ListProps;
   onIds: (list: string | null, active: string | null) => void;
   submit: () => void;
@@ -64,11 +68,15 @@ interface Composer {
   insertEmoji: (emoji: string, standAlone?: boolean) => void;
   // The files that go out with the next message.
   attachments: Attachments;
+  // The clip the person records for it.
+  clip: ClipControls;
+  // The clip is what keeps the message from going out. A command takes neither files nor a clip along and does not wait.
+  heldBackByClip: boolean;
   // Files that wait with the text on another device; from here they do not go out.
   filesElsewhere: number;
   // Whether the person is in the composer: nothing written on another device replaces what they are typing.
   setWriting: (writing: boolean) => void;
-  // Nothing empty or too long goes out, and nothing while a file is still uploading.
+  // Nothing empty or too long goes out, and nothing while a file is still uploading or a clip waits for a decision.
   canSend: boolean;
   // Whether the person may use `@channel` and `@here` here.
   broadcast: boolean;
@@ -126,6 +134,7 @@ export function useComposer(
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const [alsoChecked, setAlsoChecked] = useState(false);
   const attachments = useAttachments(spaceId, conversationId, threadRootId);
+  const clip = useClip(attachmentPlace(spaceId, conversationId, threadRootId), attachments);
   const drafts = useDraft(spaceId, conversationId, threadRootId, attachments.items.length);
   const { setLocked } = drafts;
   const { text, mentions } = drafts.draft;
@@ -178,14 +187,15 @@ export function useComposer(
   const commandRunning = command.running || queued;
   const running = commandRunning || scheduler.running;
   useEffect(() => setLocked(running), [setLocked, running]);
-  // A command carries no files: they stay on the field and do not hold it up.
+  // A command carries no files and no clip: they stay on the field and do not hold it up.
   const submission = submissionOf(body);
   const isCommand = submission.kind === "command";
   const alsoOffered = threadRootId !== null && canPost(conversation);
   const alsoInConversation = alsoChecked && alsoOffered && !isCommand;
+  const heldBackByClip = clip.pending && !isCommand;
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
-    : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !running;
+    : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !heldBackByClip && !running;
 
   const mode = useComposerMode();
   const rich = useRichField({
@@ -275,6 +285,32 @@ export function useComposer(
     });
   }, [conversationId, threadRootId, controller, rich.root, rich.failed, mode.mode]);
 
+  // The text area in which somebody has put the caret somewhere. Until then it stands at the start, also before a draft
+  // that is still there from earlier, and even if the area has focus since the conversation opened.
+  const entered = useRef<HTMLTextAreaElement | null>(null);
+  // A name chosen elsewhere, on the profile card of somebody who wrote here. What is on its way no longer changes.
+  const mention = useEffectEvent((pick: MentionPick) => {
+    if (!running) {
+      onWrite();
+      if (controller !== null) {
+        controller.insertMention(pick);
+        command.forget();
+        scheduler.forget();
+      } else {
+        const input = entered.current === inputRef.current ? inputRef.current : null;
+        const at = input?.selectionStart ?? text.length;
+        const glued = /\S$/u.test(text.slice(0, at));
+        const name = pickText(pick);
+        field.place({ start: at, end: input?.selectionEnd ?? at }, glued ? ` ${name}` : name, pick);
+      }
+    }
+    focus();
+  });
+  useEffect(
+    () => openComposer({ place: { conversationId, threadRootId }, mention: (pick) => mention(pick) }),
+    [conversationId, threadRootId],
+  );
+
   // The text stays until the server has accepted the command. If the list did not arrive, the server decides what the
   // arguments mean.
   // In the rich-text field the text is Markdown; arguments that are none go out as the field shows them.
@@ -323,9 +359,10 @@ export function useComposer(
     setAlsoChecked(false);
   };
 
-  // Nothing in it that could be sent or lost: no text, no file. Of a space alone, the rich-text field reports no text, but
-  // it is not empty.
-  const empty = text === "" && attachments.items.length === 0 && (controller === null || rich.view.empty);
+  // Nothing in it that could be sent or lost: no text, no file, no clip. Of a space alone, the rich-text field reports no
+  // text, but it is not empty.
+  const empty =
+    text === "" && attachments.items.length === 0 && !clip.pending && (controller === null || rich.view.empty);
 
   // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
   // list.
@@ -379,7 +416,18 @@ export function useComposer(
         drafts.keep({ text, mentions: copied });
       }
     },
-    fieldProps: field.fieldProps,
+    fieldProps: {
+      ...field.fieldProps,
+      onPointerDown: () => {
+        entered.current = inputRef.current;
+      },
+      onSelect: (event: { currentTarget: HTMLTextAreaElement }) => {
+        if (event.currentTarget.selectionEnd > 0) {
+          entered.current = event.currentTarget;
+        }
+        field.fieldProps.onSelect(event);
+      },
+    },
     listProps: field.listProps,
     onIds: field.onIds,
     submit,
@@ -401,6 +449,8 @@ export function useComposer(
       field.place({ start: at, end: input?.selectionEnd ?? at }, glued ? ` ${emoji}` : emoji, null);
     },
     attachments,
+    clip,
+    heldBackByClip,
     filesElsewhere: drafts.filesElsewhere,
     setWriting: drafts.setWriting,
     canSend,

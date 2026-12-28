@@ -18,14 +18,14 @@ import { useMessages } from "@/messages";
 import type { Space, SpaceRole } from "@/types";
 
 // `role`: the filter is in the URL, where it survives a reload and can be shared: the name of a built-in role or the ID of
-// one of the Space; whatever is no role counts as none. `profile`: "Your profile in this space" is open at its colors,
-// where the Space's header in the sidebar leads.
+// one of the Space; whatever is no role counts as none. `profile`: "Your profile in this space" is open, at its colors,
+// where the Space's header in the sidebar leads, or at what one's own profile card shows, where that card leads.
 const searchSchema = z.object({
   role: z
     .union([z.enum(BUILT_IN_ROLES), z.uuid()])
     .optional()
     .catch(undefined),
-  profile: z.literal("colors").optional().catch(undefined),
+  profile: z.enum(["colors", "details"]).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_app/s/$slug/members")({

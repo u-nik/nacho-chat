@@ -22,6 +22,7 @@ import {
   joinChannel,
   mainChannel,
   messageAt,
+  openConversation,
   railUnread,
   readState,
   searchBodies,
@@ -30,6 +31,7 @@ import {
 import { textFile, type Upload } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { mailWithLinkTo } from "./support/mailbox.ts";
+import { closeProfileCard, profileCard } from "./support/profile.ts";
 import { newPerson } from "./support/sign-in.ts";
 import { workspaceExport } from "./support/workspace.ts";
 
@@ -50,6 +52,17 @@ async function upload(page: Page, archive: Upload): Promise<void> {
 
 function channelRow(page: Page, name: string) {
   return page.locator(`[data-testid="import-channel"][data-channel="${name}"]`);
+}
+
+/** The card of somebody of the workspace is open: a name and the mark, no way to reach them, and no word of leaving. */
+async function expectImportedCard(page: Page, name: string): Promise<void> {
+  const card = profileCard(page);
+  await expect(card.getByTestId("profile-card-content")).toHaveAttribute("data-loaded", "true");
+  await expect(card.getByTestId("profile-card-name")).toHaveText(name);
+  await expect(card.getByTestId("imported-mark")).toBeVisible();
+  for (const other of ["member-role", "profile-inactive", "profile-member-since", "profile-actions"]) {
+    await expect(card.getByTestId(other)).toHaveCount(0);
+  }
 }
 
 /** The channels of the Space, as the person of the page sees them. */
@@ -150,6 +163,11 @@ test("an Owner imports the export of a workspace and finds a message of years ag
   await expect(bodyAt(page, 1)).toHaveText(`Der Leuchtturm ist gestrichen, @${ben.name}`);
   await expect(messageAt(page, 1).getByTestId("message-author")).toHaveText("Finn Lang");
   await expect(messageAt(page, 1).getByTestId("imported-mark")).toBeVisible();
+  // Finn never was here: their card says so, and gives the address only to an owner, who could still invite them (3.3).
+  await messageAt(page, 1).getByTestId("message-author").click();
+  await expectImportedCard(page, "Finn Lang");
+  await expect(profileCard(page).getByTestId("profile-email")).toContainText("finn@example.com");
+  await closeProfileCard(page);
   await expect(messageAt(page, 2).getByTestId("message-author")).toHaveText(ben.name);
   await expect(messageAt(page, 2).getByTestId("imported-mark")).toHaveCount(0);
   await expect(messageAt(page, 2)).toContainText("🎉");
@@ -169,6 +187,11 @@ test("an Owner imports the export of a workspace and finds a message of years ag
   await expect(conversationLink(bensPage, joined.name)).toBeVisible();
   await expect(railUnread(railItem(bensPage, space.slug))).toHaveCount(0);
   expect(await searchBodies(bensPage, main.spaceId, "leuchtturm")).toHaveLength(1);
+  await openConversation(bensPage, joined.name);
+  await messageAt(bensPage, 1).getByTestId("message-author").click();
+  await expectImportedCard(bensPage, "Finn Lang");
+  await expect(profileCard(bensPage).getByTestId("profile-email")).toHaveCount(0);
+  await closeProfileCard(bensPage);
 
   // The email leads back to the report, and the audit log keeps the import.
   const mail = await mailWithLinkTo(anna.email, `${APP_ORIGIN}${spacePath(space.slug, "imports")}`);

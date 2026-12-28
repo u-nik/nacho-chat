@@ -10,14 +10,14 @@ Both are open to owners only and are at the end of the **Settings** of the space
 Choose **Export space**. You get a JSON file with
 
 - settings, emoji, workflows and the audit log,
-- all members with their email addresses, former ones included,
+- all members with their email addresses, former ones included, and the titles and phone numbers of those still in the space,
 - all public channels and the conversations you belong to yourself, with messages, replies, reactions, pins and links.
 
 Not included are
 
 - private channels and direct messages of other people,
 - the content of files; they appear with name, size and a link that works as long as the space exists,
-- deleted messages and channels, scheduled messages, drafts, and what members saved for themselves.
+- deleted messages and channels, scheduled messages, drafts, and what members saved or set for themselves, such as their keywords.
 
 Every export is recorded in the [audit log](./audit-log.md).
 

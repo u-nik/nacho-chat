@@ -21,7 +21,7 @@ Gäste laden Owner, Admins und alle ein, deren [Rolle](./members-and-roles.md#ei
 ## Was ein Gast sieht
 
 - die Channels, zu denen er hinzugefügt wurde, mit ihrem ganzen Verlauf,
-- die Personen in diesen Channels, ohne ihre E-Mail-Adressen, und
+- die Personen in diesen Channels, ohne ihre E-Mail-Adressen und Telefonnummern, und
 - seine Direktnachrichten mit diesen Personen.
 
 Andere Channels, die Liste der Channels, Gruppen, Einladungen und Einstellungen sieht er nicht.

@@ -356,6 +356,31 @@ func (q *Queries) GetOpenInvitation(ctx context.Context, arg GetOpenInvitationPa
 	return i, err
 }
 
+const hasOpenInvitationTo = `-- name: HasOpenInvitationTo :one
+select exists (select 1
+               from invitations
+               where space_id = $1
+                 and kind = 'email'
+                 and lower(email) = lower($2::text collate "pg_c_utf8")
+                 and revoked_at is null
+                 and uses = 0
+                 and expires_at > now()
+                 and (guest_until is null or guest_until > now()))
+`
+
+type HasOpenInvitationToParams struct {
+	SpaceID uuid.UUID
+	Email   string
+}
+
+// Whether the Space has an open invitation to the address, which inviting it again renews (UpsertEmailInvitation).
+func (q *Queries) HasOpenInvitationTo(ctx context.Context, arg HasOpenInvitationToParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOpenInvitationTo, arg.SpaceID, arg.Email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const invitationIsFor = `-- name: InvitationIsFor :one
 select exists (select 1
                from invitations

@@ -94,6 +94,7 @@ func TestPermissionsOfTheBuiltInRoles(t *testing.T) {
 
 var ownerActions = []authz.OwnerAction{
 	authz.DeleteSpace, authz.ExportSpace, authz.CleanUpPrivateChannels, authz.OpenToApps, authz.EditRoles, authz.ImportWorkspace, authz.SetRetention,
+	authz.ManageDomains,
 }
 
 func TestWhatIsLeftToOwners(t *testing.T) {
@@ -312,8 +313,8 @@ func TestADeletedSpaceIsLeftToItsOwners(t *testing.T) {
 	}
 }
 
-// docs/specification.md 3.3: every person in the space sees the addresses of the others, a guest only their
-// own; a bot none at all (3.22).
+// docs/specification.md 3.3: every person in the space sees the addresses and phone numbers of the others, a guest only
+// their own; a bot none at all (3.22).
 func TestEveryPersonInTheSpaceSeesTheAddressesOfTheOthers(t *testing.T) {
 	other := uuid.New()
 	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: true, authz.RoleMember: true, authz.RoleGuest: false} {
@@ -321,13 +322,31 @@ func TestEveryPersonInTheSpaceSeesTheAddressesOfTheOthers(t *testing.T) {
 		if got := actor.SeesEmail(other); got != want {
 			t.Errorf("%s sees the address of somebody else: %t, want %t", role, got, want)
 		}
-		if !actor.SeesEmail(actor.ID) {
-			t.Errorf("%s does not see their own address", role)
+		if got := actor.SeesPhone(other); got != want {
+			t.Errorf("%s sees the phone number of somebody else: %t, want %t", role, got, want)
+		}
+		if !actor.SeesEmail(actor.ID) || !actor.SeesPhone(actor.ID) {
+			t.Errorf("%s does not see their own address or phone number", role)
 		}
 	}
 	bot := authz.Member{ID: uuid.New(), Bot: true}.As(authz.BuiltIn(authz.RoleMember), allowed)
 	if bot.SeesEmail(other) || bot.SeesEmail(bot.ID) {
 		t.Error("a bot sees an address")
+	}
+	if bot.SeesPhone(other) || bot.SeesPhone(bot.ID) {
+		t.Error("a bot sees a phone number")
+	}
+}
+
+// docs/specification.md 3.3: whoever sees a member sees their time zone, as far as the person shows it; a bot sees none.
+func TestEverybodyButABotSeesTimeZones(t *testing.T) {
+	for _, role := range []authz.Role{authz.RoleOwner, authz.RoleAdmin, authz.RoleMember, authz.RoleGuest} {
+		if !member(role).SeesTimeZones() {
+			t.Errorf("%s sees no time zones", role)
+		}
+	}
+	if bot := (authz.Member{ID: uuid.New(), Bot: true}.As(authz.BuiltIn(authz.RoleMember), allowed)); bot.SeesTimeZones() {
+		t.Error("a bot sees time zones")
 	}
 }
 

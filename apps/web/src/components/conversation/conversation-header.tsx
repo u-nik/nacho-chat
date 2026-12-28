@@ -9,6 +9,7 @@ import { BotBadge } from "@/components/members/bot-badge";
 import { CustomStatusMark } from "@/components/members/custom-status-mark";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { MemberName } from "@/components/members/member-name";
 import { MemberPresence } from "@/components/members/member-presence";
 import { NotificationLevelMenu } from "@/components/notifications/notification-level-menu";
 import { Badge } from "@/components/ui/badge";
@@ -67,9 +68,13 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
         <h1 className="flex min-w-0 items-center gap-2 text-title">
           <ConversationIcon kind={conversation.kind} className="size-4 shrink-0" />
           <span className="sr-only">{texts.kinds[conversation.kind]}</span>
-          <span className="truncate" data-testid="conversation-name">
-            {name}
-          </span>
+          {counterpart === undefined ? (
+            <span className="truncate" data-testid="conversation-name">
+              {name}
+            </span>
+          ) : (
+            <MemberName member={counterpart} shown={name} testId="conversation-name" />
+          )}
           {withBot(conversation, space.membership.memberId) && <BotBadge kind="bot" />}
           {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
           {counterpart !== undefined && <GuestMark guest={counterpart.guest} />}

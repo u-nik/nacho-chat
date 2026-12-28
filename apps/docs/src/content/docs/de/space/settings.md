@@ -24,7 +24,7 @@ Owner, Admins und alle, deren [Rolle](./members-and-roles.md#eigene-rollen) **Sp
 
 ## Einladungen
 
-**Einladungslinks erlauben** ist anfangs an. Ausgeschaltet lassen sich Links weder erzeugen noch nutzen; dann gehen nur [Einladungen per E-Mail](./invitations.md#per-e-mail-einladen).
+**Einladungslinks erlauben** ist anfangs an. Ausgeschaltet lassen sich Links weder erzeugen noch nutzen; [Einladungen per E-Mail](./invitations.md#per-e-mail-einladen) und die [Domains des Space](./domains.md) gehen weiterhin.
 
 ## Verbundene Anwendungen
 
@@ -47,6 +47,7 @@ Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet 
 ## Nur für Owner
 
 - **Aufbewahrung**: [nach wie vielen Tagen Nachrichten gelöscht werden](./retention.md).
+- **Domains**: [alle mit einer Adresse eurer Firma beitreten lassen](./domains.md).
 - **Audit-Protokoll**: [wer was geändert hat](./audit-log.md). Auch eine Rolle kann erlauben, es zu lesen.
 - **Import aus Slack**: [die Channels eines Workspace holen](./import.md).
 - **Export**: [den Space herunterladen](./export-and-deletion.md#einen-space-exportieren).

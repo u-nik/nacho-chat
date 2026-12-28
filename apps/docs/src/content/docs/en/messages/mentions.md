@@ -20,7 +20,7 @@ A mention makes sure that a message reaches somebody: they get a notification, a
 | `@channel` | everybody in the conversation |
 | `@here` | everybody in the conversation who is connected at the moment |
 
-Mentions follow the person, not the spelling: if somebody changes their name, older messages show the new one.
+Mentions follow the person, not the spelling: if somebody changes their name, older messages show the new one. A click on the name of a person opens their [profile card](../account/profile-card.md).
 
 The mentions you were notified about in the last 30 days are listed in your [activity](./activity.md), unless the conversation is muted.
 

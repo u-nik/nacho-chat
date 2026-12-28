@@ -99,12 +99,15 @@ const (
 	SetRetention
 	// EditRoles makes, changes and deletes the roles of the space (docs/specification.md 3.3).
 	EditRoles
+	// ManageDomains names the domains whose addresses may join the space, and proves them (docs/specification.md 3.36).
+	// Whoever does lets in people nobody has invited.
+	ManageDomains
 )
 
 // CanAsOwner answers for what is left to the owners.
 func (m Member) CanAsOwner(action OwnerAction) bool {
 	switch action {
-	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, EditRoles:
+	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, EditRoles, ManageDomains:
 		return m.owns()
 	default:
 		return false
@@ -232,6 +235,18 @@ func (m Member) SeesEmail(target uuid.UUID) bool {
 	default:
 		return true
 	}
+}
+
+// SeesPhone answers whether m may see the phone number of the member target: whoever sees the address, since both are
+// ways to reach somebody outside the application (docs/specification.md 3.3).
+func (m Member) SeesPhone(target uuid.UUID) bool {
+	return m.SeesEmail(target)
+}
+
+// SeesTimeZones answers whether m may see in which time zone the members it sees are, as far as they show it. A bot
+// does not: members:read was granted for names and roles, not for where people are (docs/specification.md 3.3, 3.22).
+func (m Member) SeesTimeZones() bool {
+	return !m.Bot
 }
 
 // SeesImportedAddress answers whether m may see the address behind a stand-in of an imported workspace: only owners, who see

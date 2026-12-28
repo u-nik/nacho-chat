@@ -124,6 +124,13 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   header of a direct message the text stands in the line below the name. What its form offers are `secondary` buttons at
   `sm` that wrap, each with emoji, text and, in `caption` and `muted`, how long it lasts; one is pressed while the form
   holds just that.
+- A name or a picture of a person that stands by itself is a button that opens their profile card. The name looks like
+  text and is underlined while a pointer is over it; a picture does not change. The card (`ProfileCard`) is a popover of
+  320 px beside the name, in a narrow window a sheet from the bottom: the picture at 48 px next to the name in
+  `text-heading` with the presence behind it, below it the name of the account in `caption` and `muted`, the title in
+  `text-label` and the badges; then the status of one's own, then the facts as a `dl` (`Fact`), and at the end the
+  actions as buttons at `sm` that wrap, "Message" as the one primary one. What is not known takes no space, and two lines
+  of `LoadingLines` stand for the facts until they are there.
 - A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
   `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
   only makes it quicker to find. A channel the person cannot see is the same badge in `muted`, with a lock. A group's
@@ -255,8 +262,8 @@ so that `cn` does not mistake a role for a text color and drop it in favor of `t
 sync.
 
 The entries of the sidebar are in normal weight: `SIDEBAR_LINK` sets `font-normal` on top of `text-label`. Semibold
-(600) marks what is unread: a conversation's name and "Threads" are `font-semibold` in `foreground` exactly while they
-report something unread, "Activity" while a mention of the person is unread, and "Saved" while a reminder is due (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
+(600) marks what is unread: a conversation's name, "Threads" and "Direct messages" are `font-semibold` in `foreground`
+exactly while they report something unread, "Activity" while a mention of the person is unread, and "Saved" while a reminder is due (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
 conversation reports nothing unread and stays in normal weight. Counters are at 600 as well. A pencil (`Pencil`, 16 px,
 `muted`) marks a conversation in which a draft waits: it is no counter and changes no weight. In Tailwind 4,
 `font-normal` and `font-semibold` replace the role's weight, and `cn` keeps them next to the role, because `TEXT_ROLES`
@@ -299,8 +306,9 @@ On a touch screen (`pointer-coarse:`), whatever can be tapped is at least 44 × 
 sidebar and the Space rail, reaction chips and a thread's summary grow to it; a control that stays drawn smaller (switch,
 checkbox, a link below the second step of the sign-in) gets an invisible area of that size around it with
 `touch-target`; where the areas of two would overlap, one grows only away from the other (`touch-target-up`,
-`touch-target-down`). With a mouse, the sizes above apply
-unchanged.
+`touch-target-down`). The name above a message has only the room of its own row, 32 px: the picture next to it opens the
+same card and takes a finger in full. A mention in a text and the name in front of an action (`/me`) are as high as their
+line, like a link there: any more would cover the lines around them. With a mouse, the sizes above apply unchanged.
 The app shell has fixed dimensions: the Space rail is 64 px wide (`w-16`), the header of sidebar and content at least
 64 px tall (`min-h-16`). A Space's sidebar is 256 px wide and can be dragged between 208 and 416 px; the thread column
 starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The handle between two panels is the
@@ -356,6 +364,13 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   message shows its counterpart's avatar (24 px, one
   letter) with the presence at its corner, a group two avatars of 16 px, one over the other; a counterpart who is no
   longer active is gray (`grayscale`) and dimmed like the name.
+- The list of all direct messages stands in the place of the sidebar's content, on the shell like it. Its header is as
+  tall as the sidebar's (`min-h-16`): the way back (`ArrowLeft`), the heading in `heading` and "+" as `ghost` buttons of
+  40 px; below it the search field (36 px) and the switch "Unread only". An entry has two lines and 8 px padding: the
+  picture at 32 px (a group two of 24 px, the letter only on the front one), the name in `foreground`, 600 with something
+  unread, with the marks of the sidebar and the time in `caption` and `muted` at the right edge; below it one line of the
+  text in `caption` and `muted`, with the counters. Hovered and current it looks like any entry of the sidebar. In the
+  narrow layout it is a page with a bordered list (`rounded-surface`), whose entries have 12 × 16 px padding.
 - Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
   (`sidebar-heading.tsx`), 32 px tall: `caption` at 600 (`font-semibold`) in `muted`, a chevron that points down while
   the list is open, the name; hovered it shows `surface-glass`. The list follows right below it. Collapsed, the heading
@@ -412,6 +427,9 @@ A message of one to three emoji and nothing else shows them in `text-emoji`, an 
 picture of 40 px (`isFewEmoji` in `src/lib/large-emoji.ts`). Everywhere else in a text, an emoji has the size of the
 text, and a picture is 20 px.
 
+An animated emoji of the Space moves in messages, in reactions and on the page "Emoji". In a grid or a list to choose
+from, only the entry under the pointer or with the focus moves, and next to a name none does (specification 3.28).
+
 A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
 by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the
 narrow layout leaves out so that the row stays one line; hovered it gets `surface` with an inset border. A reply that
@@ -436,6 +454,14 @@ slot in `surface`; a blocked one is the same in `danger`. On such a card the lin
 the designs. A message on its way says "sending …" with a spinner in its meta line next to the name; one that failed
 says "Not sent." in `danger`, then its reason in `muted`, with "Try again" as an outline button with `RotateCcw` (the
 variant `outline`: a border in `control`, no surface of its own).
+
+Audio and video play in a `MediaPlayer`, a card as wide as a preview image plus its frame: for a video the picture, as
+large as a preview image of it, with a round play button in its middle until it plays; then the play button (40 px,
+`secondary`), the name in `label` and the buttons of a file card; the position as a `Slider` across the full width; and
+in a last row the time in `caption` with even digits, the speed, the volume and full screen as `ghost` buttons. A
+`Slider` is a 4 px line in `control`, in `foreground` up to its thumb; the browser's own would put a nearly black line
+next to the accent. On a touch screen the volume has no slider: the device has keys for it. One that nothing has scanned
+is tinted like such a file card, with the same icon and words above the position.
 
 "New messages" and "Jump to latest" are one 40 px pill at the bottom center of the history, on `surface` with a border
 and `shadow-raised`: an arrow and the text, and while it counts something new the number as a badge on
@@ -475,9 +501,14 @@ field takes the full width with the buttons in a row below it, Send at its end, 
 (`px-3`). The toolbar would take two rows there: the button "Formatting" shows it. The placeholder names the
 conversation, a channel with its "#"; in the narrow layout it is only "Write a message". In a thread the box
 begins with a row for the next reply: a checkbox and "Also send to", the channel's name at 600; at rest it is there only
-while the checkbox is ticked or has focus. Where the person may not post, a notice in `surface-raised` with a megaphone
-stands in the box's place, as for an archived channel; a megaphone as a `muted` badge after the name in the header marks
-such a channel. Editing a message is the same box with its files inside; below it, the hint
+while the checkbox is ticked or has focus. Two buttons (`iconLg`, `ghost`) next to the paper clip record a clip. What
+is recorded lies above the box, below the files, in a panel with a border: a dot in `danger`, the time and what is left
+of it, "Discard" (`ghost`) and "Stop recording" (`primary`), for a video the camera's picture above them; then the
+player without a frame of its own, with "Attach" (`primary`), "Record again" (`outline`) and "Discard" (`ghost`). A
+screen reader hears what changes there, not the running clock. Until the clip is decided on, a line in `caption` and
+`muted` below the box says why nothing can be sent. Where the person may not post, a notice in `surface-raised` with a
+megaphone stands in the box's place, as for an archived channel; a megaphone as a `muted` badge after the name in the
+header marks such a channel. Editing a message is the same box with its files inside; below it, the hint
 on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
@@ -537,6 +568,8 @@ Tailwind's other radii and shadows are disabled.
   nothing grows or shrinks. Instead of the flash, the permalink's row is normal at once and takes focus, once, when
   the history or the thread opens there (`focusPermalink` in `src/lib/focus.ts`); once focus leaves it, it is an
   ordinary row again.
+- Animated emoji of a Space are pictures and not covered by that rule: `CustomEmojiImage` shows their first frame with
+  `prefers-reduced-motion`, and for whoever switched "Play animated emoji" off.
 - CSS keyframes and transitions are enough as long as nothing has to move when it leaves the page or be measured while
   it moves. Only then `motion` comes in, through `src/components/motion/` and with `useReducedMotion`.
 - Menus, dialogs and sheets close without animation. Toasts bring the motion of `sonner` with them; it is dropped with

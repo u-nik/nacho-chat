@@ -28,6 +28,8 @@ set account_id   = null,
     custom_status_text     = '',
     custom_status_until    = null,
     custom_status_job      = null,
+    title        = '',
+    phone        = '',
     ended_at     = case when status = 'removed' then coalesce(ended_at, updated_at) else clock_timestamp() end,
     updated_at   = now()
 where space_id = $1
@@ -208,12 +210,16 @@ func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembersh
 const getMember = `-- name: GetMember :one
 select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
        m.status, m.display_name, m.created_at, m.guest_until,
-       coalesce(a.name, '') as account_name,
+       (case when a.deleted_at is null or m.display_name = '' then coalesce(a.name, '') else '' end)::text as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        m.external_space,
+       (case when a.deleted_at is null then m.title else '' end)::text as title,
+       (case when a.deleted_at is null then m.phone else '' end)::text as phone,
+       (case when a.deleted_at is null and a.show_local_time then a.time_zone else '' end)::text as time_zone,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join accounts a on a.id = m.account_id
 left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
@@ -228,32 +234,37 @@ type GetMemberParams struct {
 }
 
 type GetMemberRow struct {
-	ID                uuid.UUID
-	AccountID         *uuid.UUID
-	Role              string
-	RoleID            *uuid.UUID
-	RoleName          *string
-	RolePermissions   []string
-	Status            string
-	DisplayName       string
-	CreatedAt         time.Time
-	GuestUntil        *time.Time
-	AccountName       string
-	AccountEmail      string
-	Kind              string
-	AvatarID          *uuid.UUID
-	SpaceAvatar       bool
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
+	ID                  uuid.UUID
+	AccountID           *uuid.UUID
+	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	RolePermissions     []string
+	Status              string
+	DisplayName         string
+	CreatedAt           time.Time
+	GuestUntil          *time.Time
+	AccountName         string
+	AccountEmail        string
+	Kind                string
+	AvatarID            *uuid.UUID
+	SpaceAvatar         bool
+	ExternalSpace       *string
+	Title               string
+	Phone               string
+	TimeZone            string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
 }
 
-// An account whose deletion has begun shows no address any more, also while the job has yet to take it out
-// of the Space (specification 3.3).
+// An account whose deletion has begun shows no address, title or phone number any more, also while the job has yet to
+// take it out of the Space (specification 3.3), and its name only where the member has no other. Its time zone is empty
+// for everybody, the member themselves included, unless the account lets others see its local time (specification 3.1).
 func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
 	row := q.db.QueryRow(ctx, getMember, arg.SpaceID, arg.ID)
 	var i GetMemberRow
@@ -274,12 +285,16 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.AvatarID,
 		&i.SpaceAvatar,
 		&i.ExternalSpace,
+		&i.Title,
+		&i.Phone,
+		&i.TimeZone,
 		&i.CustomStatusEmoji,
 		&i.CustomStatusText,
 		&i.CustomStatusUntil,
 		&i.StatusEmojiID,
 		&i.StatusEmojiName,
 		&i.StatusEmojiImage,
+		&i.StatusEmojiAnimated,
 	)
 	return i, err
 }
@@ -566,12 +581,16 @@ func (q *Queries) ListInvitingMembers(ctx context.Context, arg ListInvitingMembe
 const listMembers = `-- name: ListMembers :many
 select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
        m.status, m.display_name, m.created_at, m.guest_until,
-       coalesce(a.name, '') as account_name,
+       (case when a.deleted_at is null or m.display_name = '' then coalesce(a.name, '') else '' end)::text as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        m.external_space,
+       (case when a.deleted_at is null then m.title else '' end)::text as title,
+       (case when a.deleted_at is null then m.phone else '' end)::text as phone,
+       (case when a.deleted_at is null and a.show_local_time then a.time_zone else '' end)::text as time_zone,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -629,29 +648,33 @@ type ListMembersParams struct {
 }
 
 type ListMembersRow struct {
-	ID                uuid.UUID
-	AccountID         *uuid.UUID
-	Role              string
-	RoleID            *uuid.UUID
-	RoleName          *string
-	RolePermissions   []string
-	Status            string
-	DisplayName       string
-	CreatedAt         time.Time
-	GuestUntil        *time.Time
-	AccountName       string
-	AccountEmail      string
-	Kind              string
-	AvatarID          *uuid.UUID
-	SpaceAvatar       bool
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
-	SortName          string
+	ID                  uuid.UUID
+	AccountID           *uuid.UUID
+	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	RolePermissions     []string
+	Status              string
+	DisplayName         string
+	CreatedAt           time.Time
+	GuestUntil          *time.Time
+	AccountName         string
+	AccountEmail        string
+	Kind                string
+	AvatarID            *uuid.UUID
+	SpaceAvatar         bool
+	ExternalSpace       *string
+	Title               string
+	Phone               string
+	TimeZone            string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
+	SortName            string
 }
 
 // By the name the member appears under; after_name and after_id are the last entry of the previous page.
@@ -662,11 +685,11 @@ type ListMembersRow struct {
 // status, if not empty, only lets through members with this status, role only those with this role, role_id, if set, only
 // those with this role of the Space;
 // outside, if set, only those who do not belong to this conversation, inside only those who do. guest, if set, is a
-// guest who asks:
-// they see only themselves and whoever shares a conversation with them (specification 3.3). The address as
-// in GetMember. An external member stands for somebody of another space in what the two share (specification
-// 3.27): whoever reads (viewer) sees them only where they see a conversation the external member belongs to, a public
-// channel or one of their own. An external member has no account and so no address.
+// guest who asks: they see only themselves and whoever shares a conversation with them (specification 3.3). Account
+// name, address, title, phone number and time zone as in GetMember. An external member stands for somebody of another
+// space in what the two share (specification 3.27): whoever reads (viewer) sees them only where they see a conversation
+// the external member belongs to, a public channel or one of their own. An external member has no account and so no
+// address.
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers,
 		arg.SpaceID,
@@ -706,12 +729,16 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.AvatarID,
 			&i.SpaceAvatar,
 			&i.ExternalSpace,
+			&i.Title,
+			&i.Phone,
+			&i.TimeZone,
 			&i.CustomStatusEmoji,
 			&i.CustomStatusText,
 			&i.CustomStatusUntil,
 			&i.StatusEmojiID,
 			&i.StatusEmojiName,
 			&i.StatusEmojiImage,
+			&i.StatusEmojiAnimated,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -1123,6 +1150,37 @@ func (q *Queries) SetMemberColors(ctx context.Context, arg SetMemberColorsParams
 	return result.RowsAffected(), nil
 }
 
+const setMemberDetails = `-- name: SetMemberDetails :execrows
+update memberships
+set title      = coalesce($1, title),
+    phone      = coalesce($2, phone),
+    updated_at = now()
+where space_id = $3
+  and id = $4
+  and (title <> coalesce($1, title) or phone <> coalesce($2, phone))
+`
+
+type SetMemberDetailsParams struct {
+	Title   *string
+	Phone   *string
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// What the member says about themselves on their profile card (specification 3.3); null leaves a field as it is.
+func (q *Queries) SetMemberDetails(ctx context.Context, arg SetMemberDetailsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMemberDetails,
+		arg.Title,
+		arg.Phone,
+		arg.SpaceID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const sharesConversation = `-- name: SharesConversation :one
 select exists (select 1
                from conversation_members mine
@@ -1166,6 +1224,8 @@ set role         = $1,
     custom_status_text     = case when $3::text = 'removed' then '' else custom_status_text end,
     custom_status_until    = case when $3::text = 'removed' then null else custom_status_until end,
     custom_status_job      = case when $3::text = 'removed' then null else custom_status_job end,
+    title        = case when 'removed' in ($3::text, status) then '' else title end,
+    phone        = case when 'removed' in ($3::text, status) then '' else phone end,
     updated_at   = now()
 where space_id = $6
   and id = $7
@@ -1185,8 +1245,9 @@ type UpdateMembershipParams struct {
 // clock, not of the transaction (now()): that one may have waited for the lock of the Space while somebody else created
 // an invitation, which has to count as older than the end (EndedSinceInvitation). Under that lock the clock gives the
 // order in which members and invitations change.
-// The status of a member's own goes with the membership (specification 3.13). Whoever writes it says which role of the
-// Space the member has from now on, null for none.
+// The status of a member's own goes with the membership (specification 3.13), and so do title and phone (3.3).
+// They go when somebody comes back, too: a pod of a release that does not know them leaves them behind. Whoever writes
+// it says which role of the Space the member has from now on, null for none.
 func (q *Queries) UpdateMembership(ctx context.Context, arg UpdateMembershipParams) error {
 	_, err := q.db.Exec(ctx, updateMembership,
 		arg.Role,

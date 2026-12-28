@@ -52,6 +52,11 @@ type memberRow struct {
 	AvatarID     *uuid.UUID
 	GuestUntil   *time.Time
 	SpaceAvatar  bool
+	// Title and Phone are what the member says about themselves; empty when they say nothing.
+	Title string
+	Phone string
+	// TimeZone is empty as well while the account does not let others see its local time.
+	TimeZone string
 	// ExternalSpace is the name of the other space an external member belongs to (docs/specification.md 3.27).
 	ExternalSpace *string
 	CustomStatus  customstatus.Row
@@ -65,9 +70,15 @@ func memberName(displayName, accountName string) string {
 	return accountName
 }
 
-// memberView shows a member to viewer. The address is a person's, for whom authz lets see it, and no longer
-// for anybody once the member has been removed; the end date of a guest is for those who manage guests and
-// for the guest themselves. A role of the space is for everybody who sees the whole space.
+// Lengths of what a member says about themselves on their profile card, in characters.
+const (
+	MaxMemberTitleLength = 100
+	MaxMemberPhoneLength = 40
+)
+
+// memberView shows a member to viewer. The address and the phone number are a person's, for whom authz lets see
+// them, and no longer for anybody once the member has been removed; the end date of a guest is for those who manage
+// guests and for the guest themselves. A role of the space is for everybody who sees the whole space.
 func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.Member {
 	view := openapi.Member{
 		Id:          row.ID,
@@ -86,6 +97,7 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 		email := row.AccountEmail
 		view.Email = &email
 	}
+	describeMember(&view, viewer, row)
 	if row.GuestUntil != nil && row.Held.Role == authz.RoleGuest && viewer.SeesGuestUntil(row.ID) {
 		until := *row.GuestUntil
 		view.GuestUntil = &until
@@ -99,6 +111,27 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 	}
 	view.CustomStatus = row.CustomStatus.View(spaceID, row.Status == statusActive, time.Now())
 	return view
+}
+
+// describeMember adds what the profile card of a person says beyond name and address (docs/specification.md 3.3): the
+// name of their account next to another one in the space, title, phone number and time zone. A bot, somebody of another
+// space and somebody of an imported workspace have none of it, and of a former member only the name is left.
+func describeMember(view *openapi.Member, viewer authz.Member, row memberRow) {
+	if row.Kind != kindPerson || row.Status == statusRemoved {
+		return
+	}
+	if row.AccountName != "" && row.AccountName != view.Name {
+		view.AccountName = &row.AccountName
+	}
+	if row.Title != "" {
+		view.Title = &row.Title
+	}
+	if row.Phone != "" && viewer.SeesPhone(row.ID) {
+		view.Phone = &row.Phone
+	}
+	if row.TimeZone != "" && row.Status == statusActive && viewer.SeesTimeZones() {
+		view.TimeZone = &row.TimeZone
+	}
 }
 
 func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member, spaceID, memberID uuid.UUID) (openapi.Member, error) {
@@ -122,10 +155,13 @@ func loadMemberWithRole(ctx context.Context, queries *dbgen.Queries, viewer auth
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 		GuestUntil:    row.GuestUntil,
 		SpaceAvatar:   row.SpaceAvatar,
+		Title:         row.Title,
+		Phone:         row.Phone,
+		TimeZone:      row.TimeZone,
 		ExternalSpace: row.ExternalSpace,
 		CustomStatus: customstatus.Row{
 			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 		},
 	})
 	if row.Kind == kindImported && viewer.SeesImportedAddress() {
@@ -241,10 +277,13 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 				CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 				GuestUntil:    row.GuestUntil,
 				SpaceAvatar:   row.SpaceAvatar,
+				Title:         row.Title,
+				Phone:         row.Phone,
+				TimeZone:      row.TimeZone,
 				ExternalSpace: row.ExternalSpace,
 				CustomStatus: customstatus.Row{
 					Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 				},
 			}))
 		}
@@ -332,19 +371,20 @@ func keepAnOwner(ctx context.Context, scope *tenant.Scope) error {
 	return nil
 }
 
-// roleAskedFor returns the role a change gives, nil if it gives none. The caller holds the lock of the space, under which no
-// role of the space changes, and checks with CanSetRole whether the actor may give it. One the space does not have is
-// not_found, but only for whoever may give roles at all: nobody else learns which there are.
-func roleAskedFor(ctx context.Context, scope *tenant.Scope, body openapi.MemberUpdate) (*authz.Held, error) {
+// roleAskedFor returns the role a change gives, a built-in one or the one of the space with roleID; nil if it gives none.
+// The caller holds the lock of the space, under which no role of the space changes, and checks with CanSetRole whether the
+// actor may give it. One the space does not have is not_found, but only for whoever may give roles at all: nobody else
+// learns which there are.
+func roleAskedFor(ctx context.Context, scope *tenant.Scope, role *openapi.Role, roleID *uuid.UUID) (*authz.Held, error) {
 	switch {
-	case body.Role != nil:
-		held := authz.BuiltIn(authz.Role(*body.Role))
+	case role != nil:
+		held := authz.BuiltIn(authz.Role(*role))
 		return &held, nil
-	case body.RoleId != nil:
+	case roleID != nil:
 		if !scope.Member.Can(authz.ManageMembers) {
 			return nil, apierror.Forbidden()
 		}
-		row, err := loadRole(ctx, scope, *body.RoleId)
+		row, err := loadRole(ctx, scope, *roleID)
 		if err != nil {
 			return nil, err
 		}
@@ -392,7 +432,7 @@ func roleChange(from, to authz.Held) map[string]any {
 	return data
 }
 
-// UpdateMember changes role, status, display name, away status or colors of a member. Whoever sends a field
+// UpdateMember changes role, status, display name, title, phone number, away status or colors of a member. Whoever sends a field
 // needs the right to change it, whether or not the value differs from what is stored. A member who becomes a
 // guest leaves the main channel and the groups of the space; a guest who becomes a member joins the default
 // channels. Either way, and on reactivation, the end date of the guest goes.
@@ -403,12 +443,26 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		value := fields.Line("displayName", *body.DisplayName, 0, validate.MaxNameLength)
 		displayName = &value
 	}
+	var title, phone *string
+	if body.Title != nil {
+		value := fields.Line("title", *body.Title, 0, MaxMemberTitleLength)
+		title = &value
+	}
+	if body.Phone != nil {
+		value := fields.Line("phone", *body.Phone, 0, MaxMemberPhoneLength)
+		phone = &value
+	}
 	if body.Role != nil && !authz.Role(*body.Role).Valid() {
 		fields.Add("role", apierror.FieldInvalid)
 	}
-	// A member has one role: whoever sends two leaves open which.
-	if body.Role != nil && body.RoleId != nil {
-		fields.Add("roleId", apierror.FieldInvalid)
+	var roleID *uuid.UUID
+	if body.RoleId.Given() {
+		// A member has one role: whoever sends two leaves open which.
+		if id, err := body.RoleId.RoleID(); err != nil || body.Role != nil {
+			fields.Add("roleId", apierror.FieldInvalid)
+		} else {
+			roleID = &id
+		}
 	}
 	if body.Status != nil && !body.Status.Valid() {
 		fields.Add("status", apierror.FieldInvalid)
@@ -441,7 +495,7 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		if !seen {
 			return apierror.NotFound()
 		}
-		given, err := roleAskedFor(ctx, scope, body)
+		given, err := roleAskedFor(ctx, scope, body.Role, roleID)
 		if err != nil {
 			return err
 		}
@@ -512,6 +566,21 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			}
 			if rows > 0 {
 				// Every tab and device of the account applies them without reloading (docs/specification.md 5.8).
+				membershipsChanged(scope.Outbox, target.AccountID)
+			}
+		}
+		if title != nil || phone != nil {
+			// What the profile card says about somebody comes from them; nobody writes it for others.
+			if target.ID != scope.Member.ID {
+				return apierror.Forbidden()
+			}
+			rows, err := scope.Queries.SetMemberDetails(ctx, dbgen.SetMemberDetailsParams{SpaceID: spaceID, ID: memberID, Title: title, Phone: phone})
+			if err != nil {
+				return fmt.Errorf("set member details: %w", err)
+			}
+			if rows > 0 {
+				// The other tabs of the account show them in its form. Nobody else is told: a card loads the member
+				// when it opens (docs/specification.md 5.8).
 				membershipsChanged(scope.Outbox, target.AccountID)
 			}
 		}

@@ -1,6 +1,6 @@
 import { type PointerEvent, type MouseEvent as ReactMouseEvent, useEffect, useRef } from "react";
 import { LONG_PRESS_MS } from "@/constants/chat";
-import { pressable, stillHolding, tapsOn } from "@/lib/press";
+import { meantBy, pressable, pressedElement, stillHolding, tapsOn } from "@/lib/press";
 
 interface Presses {
   // A finger held on the element; null where holding asks for nothing.
@@ -12,6 +12,10 @@ interface Presses {
 // A layer that a press outside closes, though the click reaches what was pressed: a popover, or the suggestions at the
 // composer, which are none in a narrow window.
 const CLOSING_LAYER = "[data-slot='popover-content'][data-state='open'], [data-closes-outside]";
+
+// For the text in an element with these presses, on a touch screen: something that takes clicks itself keeps the taps on
+// it, where a browser would otherwise move them onto a control close by. What a tap does is up to the element around it.
+export const KEEPS_TAPS = { onClick: () => undefined };
 
 interface PressHandlers {
   onPointerDown: (event: PointerEvent) => void;
@@ -31,6 +35,7 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
   const start = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const held = useRef(false);
   const ignored = useRef(false);
+  const pressed = useRef<Element | null>(null);
   const latest = useRef(onHold);
   useEffect(() => {
     latest.current = onHold;
@@ -46,15 +51,19 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
     onPointerDown: (event) => {
       cancel();
       held.current = false;
+      pressed.current = null;
+      // In a layer the element opened, such as a profile card or a menu: React hands on a press there as well.
+      if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) {
+        return;
+      }
+      const under = pressedElement(event);
+      pressed.current = under;
+      // The finger is on something else, and the browser moved the press here.
+      const beside = under === null || !event.currentTarget.contains(under);
       // A screen reader's activation comes as a mouse too, but without pressure (TalkBack in Chrome); it is a tap.
       const byMouse = event.pointerType === "mouse" && event.pressure > 0;
       ignored.current = byMouse || document.querySelector(CLOSING_LAYER) !== null;
-      if (
-        onHold === null ||
-        event.pointerType !== "touch" ||
-        !(event.target instanceof Element) ||
-        !pressable(event.target)
-      ) {
+      if (onHold === null || event.pointerType !== "touch" || beside || !pressable(under)) {
         return;
       }
       start.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
@@ -76,7 +85,10 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
       }
     },
     onPointerUp: cancel,
-    onPointerCancel: cancel,
+    onPointerCancel: () => {
+      cancel();
+      pressed.current = null;
+    },
     onContextMenu: (event) => {
       // Android reports holding as a context menu as well; it belongs to the long press.
       if (held.current || start.current !== null) {
@@ -86,12 +98,15 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
     onClick: (event) => {
       // Where a click follows the finger lifted from a hold, it belongs to the hold.
       const spent = held.current || ignored.current;
+      // A key clicks without having pressed (`detail` 0).
+      const from = event.detail === 0 ? null : pressed.current;
       held.current = false;
       ignored.current = false;
+      pressed.current = null;
       if (spent || onTap === null || event.defaultPrevented || !(event.target instanceof Element)) {
         return;
       }
-      if (tapsOn(event.currentTarget, event.target)) {
+      if (tapsOn(event.currentTarget, meantBy(event.target, from))) {
         onTap();
       }
     },

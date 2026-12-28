@@ -34,6 +34,7 @@ const (
 	CodeCommandNameTaken         Code = "command_name_taken"
 	CodeConversationArchived     Code = "conversation_archived"
 	CodeDefaultChannel           Code = "default_channel"
+	CodeDomainTaken              Code = "domain_taken"
 	CodeEmojiNameTaken           Code = "emoji_name_taken"
 	CodeFileNotReleased          Code = "file_not_released"
 	CodeForbidden                Code = "forbidden"
@@ -84,7 +85,7 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
+	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeDomainTaken, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeImportMovedOn, CodeImportRunning, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
@@ -225,6 +226,11 @@ func GroupHandleTaken() *Error {
 
 func RoleNameTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeRoleNameTaken, Message: "another role of the space has this name"}
+}
+
+// DomainTaken: the space has this domain already.
+func DomainTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeDomainTaken, Message: "the space has this domain already"}
 }
 
 // DefaultChannel answers what a default channel cannot be: archived, deleted or private.

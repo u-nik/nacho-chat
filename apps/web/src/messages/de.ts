@@ -16,9 +16,11 @@ import type { StatusEnd } from "@/lib/custom-status";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
 import type { ArchiveProblem, ImportNameProblem, LeftOut } from "@/lib/imports";
+import type { KeywordProblem } from "@/lib/keywords";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
+import type { AnimationLimit } from "@/lib/picture";
 import type { PauseChoice } from "@/lib/quiet";
 import type { RoleLock } from "@/lib/roles";
 import type { EndProblem, ScheduleProblem } from "@/lib/scheduling";
@@ -75,6 +77,14 @@ const manyMessages = (count: number) =>
 const reactions = (count: number) => (plural.select(count) === "one" ? `${count} Reaktion` : `${count} Reaktionen`);
 const replies = (count: number) => (plural.select(count) === "one" ? `${count} Antwort` : `${count} Antworten`);
 const files = (count: number) => (plural.select(count) === "one" ? `${count} Datei` : `${count} Dateien`);
+// Wie weit die Uhr einer anderen Person von der eigenen abweicht: „1 Stunde“, „5 Stunden 30 Minuten“.
+const clockDifference = (hours: number, minutes: number) =>
+  [
+    hours === 0 ? null : plural.select(hours) === "one" ? `${hours} Stunde` : `${hours} Stunden`,
+    minutes === 0 ? null : plural.select(minutes) === "one" ? `${minutes} Minute` : `${minutes} Minuten`,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
 // Was mit einem Mitglied geht, das entfernt wird oder den Space verlässt: die privaten Channels, zu denen sonst niemand
 // gehört.
 const deletesPrivateChannels = (count: number) =>
@@ -89,6 +99,13 @@ const revokesInvitations = (count: number) =>
     : `Auch ${count} offene Einladungen und Links dieser Person zurückziehen`;
 const hits = (count: number) => `${count} Treffer`;
 const entries = (count: number) => (plural.select(count) === "one" ? `${count} Eintrag` : `${count} Einträge`);
+// What a GIF may have at most to move as an emoji; the side is in pixels.
+interface EmojiAnimationLimits {
+  kilobytes: number;
+  side: number;
+  frames: number;
+}
+
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
@@ -102,10 +119,6 @@ const scheduledMessages = (count: number) =>
 // Wie lange Nachrichten bleiben, und ab wann das gilt; leer, wenn sofort.
 const kept = (count: number | null) => (count === null ? "unbegrenzt" : days(count));
 const fromDay = (date: string) => (date === "" ? "" : `, gültig ab ${date}`);
-const messagesOf = (count: number) => {
-  const amount = new Intl.NumberFormat("de").format(count);
-  return plural.select(count) === "one" ? `${amount} Nachricht` : `${amount} Nachrichten`;
-};
 // Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
 const toSpace = (space: string) => (space === "" ? "einem anderen Space" : `dem Space ${space}`);
 const theSpace = (space: string) => (space === "" ? "Der andere Space" : `Der Space ${space}`);
@@ -207,22 +220,6 @@ export const de = {
   },
   notifications: {
     region: "Benachrichtigungen",
-  },
-  // Im Browser: die Bestätigung, mit der die Desktop-App die Anmeldung dieses Browsers übernimmt (/app-sign-in).
-  appSignIn: {
-    title: "In der App anmelden",
-    question: (email: string) => `Die Nacho-App möchte sich als ${email} anmelden.`,
-    hint: "Bestätige nur, wenn du die Anmeldung eben selbst in der App gestartet hast.",
-    changed:
-      "In diesem Browser ist inzwischen ein anderer Account angemeldet. Prüfe, als wer sich die App anmeldet, und bestätige noch einmal.",
-    confirm: "In der App anmelden",
-    cancel: "Abbrechen",
-    signedOut: "Du bist in diesem Browser nicht angemeldet.",
-    signIn: "Anmelden",
-    done: "Dein Browser fragt gleich, ob er die App öffnen darf. Danach geht es in der App weiter.",
-    open: "App öffnen",
-    stay: "Im Browser weiter",
-    invalid: "Dieser Link gilt nicht. Starte die Anmeldung in der App noch einmal.",
   },
   connectApplication: {
     title: "Anwendung verbinden",
@@ -474,6 +471,7 @@ export const de = {
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
     action_closed:
       "Diese Buttons nehmen keine Wahl mehr an: Jemand hat schon gewählt, oder sie sind abgelaufen oder geschlossen.",
+    domain_taken: "Diese Domain hat der Space schon.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht. Vielleicht hat sich deine Rolle inzwischen geändert.",
@@ -622,9 +620,9 @@ export const de = {
   start: {
     pageTitle: "Start",
     title: (name: string) => `Willkommen, ${name}`,
-    text: "Du bist noch in keinem Space. Lege einen an oder nimm eine Einladung an.",
+    text: "Du bist noch in keinem Space. Lege einen an oder tritt einem bei, der dich einlädt oder deiner E-Mail-Adresse offensteht.",
     textWithoutCreating:
-      "Du bist noch in keinem Space. Auf dieser Installation legen nur ihre Plattform-Admins Spaces an. Nimm eine Einladung an, um einem beizutreten.",
+      "Du bist noch in keinem Space. Auf dieser Installation legen nur ihre Plattform-Admins Spaces an. Du kannst einem beitreten, der dich einlädt oder deiner E-Mail-Adresse offensteht.",
     create: "Space anlegen",
     invitations: "Offene Einladungen",
   },
@@ -676,6 +674,7 @@ export const de = {
     menu: (name: string) => `${name}, Space-Menü`,
     nav: {
       colors: "Deine Farben in diesem Space",
+      notifications: "Benachrichtigungen",
       members: "Mitglieder",
       groups: "Gruppen",
       emoji: "Emoji",
@@ -1011,63 +1010,6 @@ export const de = {
     submit: "Unterhaltung öffnen",
     submitting: "Wird geöffnet …",
   },
-  // After how many days messages are deleted (specification 3.35).
-  retention: {
-    title: "Aufbewahrung",
-    text: "Nach wie vielen Tagen dieser Space seine Nachrichten löscht, für alle und endgültig. Es zählt, wann eine Nachricht gesendet wurde. Ein Channel kann in seinen Einstellungen eine eigene Frist bekommen.",
-    // What applies to a conversation, for everybody in it; `next`: what follows, and the day it does. null is forever.
-    line: (count: number | null, next: { count: number | null; date: string } | null) => {
-      const now =
-        count === null
-          ? "Nachrichten bleiben unbegrenzt erhalten"
-          : `Nachrichten werden nach ${afterDays(count)} gelöscht`;
-      if (next === null) {
-        return `${now}.`;
-      }
-      const then =
-        next.count === null ? "bleiben sie unbegrenzt erhalten" : `werden sie nach ${afterDays(next.count)} gelöscht`;
-      return `${now}. Ab dem ${next.date} ${then}.`;
-    },
-    channels: "Nachrichten in Channels",
-    directMessages: "Direktnachrichten",
-    ofChannel: "Nachrichten in diesem Channel",
-    channelText: "Statt dessen, was der Space festlegt, kann dieser Channel eine eigene Frist haben.",
-    forever: "Unbegrenzt aufbewahren",
-    after: (count: number) => `Nach ${afterDays(count)} löschen`,
-    asSpace: (count: number | null) =>
-      count === null ? "Wie der Space: unbegrenzt" : `Wie der Space: nach ${afterDays(count)} löschen`,
-    other: "Andere Frist …",
-    days: (label: string) => `${label}: Zahl der Tage`,
-    invalid: (max: string) => `Gib eine Zahl von Tagen zwischen 1 und ${max} ein.`,
-    set: "Frist setzen",
-    saved: "Die Aufbewahrung ist gesetzt",
-    takeBack: "Zurücknehmen",
-    takenBack: "Die Änderung ist zurückgenommen",
-    // What is left of a deleted message for a while: a company has to state it.
-    traces: (fileDays: number, backupDays: number) =>
-      `Die Dateien einer gelöschten Nachricht bleiben noch ${days(fileDays)} im Speicher. Das Backup von Nacho kann eine gelöschte Nachricht noch bis zu ${days(backupDays)} enthalten, und eine Datei ebenso lange, nachdem sie aus dem Speicher entfernt ist. Die genaue Frist kennt, wer diese Installation betreibt.`,
-    confirm: {
-      title: (date: string) => `Ältere Nachrichten ab dem ${date} löschen?`,
-      // `scope` is one of the labels above; `more`: there are more than `amount`.
-      due: (scope: string, count: number, amount: number, more: boolean) => {
-        const goes = `${scope}: alles, was älter ist als ${days(count)}`;
-        if (amount === 0) {
-          return `${goes}, Stand heute keine Nachricht.`;
-        }
-        return `${goes}, Stand heute ${more ? "mehr als " : ""}${messagesOf(amount)}.`;
-      },
-      text: (date: string) =>
-        `Sie verschwinden für alle, mit ihren Dateien und Reaktionen, und niemand kann sie zurückholen. Alle Owner erfahren es per E-Mail. Bis zum ${date} kann jeder von ihnen die Änderung zurücknehmen.`,
-      confirm: "Frist setzen",
-    },
-    privateChannels: {
-      title: "Private Channels, zu denen du nicht gehörst",
-      text: "Du siehst ihren Namen und ihre Frist und nichts von dem, was dort steht.",
-      change: "Ändern …",
-      changeOf: (name: string) => `Aufbewahrung in #${name} ändern`,
-      dialog: (name: string) => `Aufbewahrung in #${name}`,
-    },
-  },
   history: {
     label: (name: string) => `Verlauf: ${name}`,
     empty: {
@@ -1275,6 +1217,70 @@ export const de = {
     },
     editList: "Dateien der Nachricht",
   },
+  clip: {
+    record: { audio: "Audio aufnehmen", video: "Video aufnehmen" },
+    unavailable: {
+      call: "während eines Anrufs nicht möglich",
+      recording: "es läuft schon eine Aufnahme",
+      waiting: "häng zuerst die letzte Aufnahme an oder verwirf sie",
+      full: "an die Nachricht passt keine weitere Datei",
+    },
+    holdsBack: "Senden kannst du, sobald die Aufnahme angehängt oder verworfen ist.",
+    name: { audio: "Audioaufnahme", video: "Videoaufnahme" },
+    asking: {
+      audio: "Erlaube im Browser den Zugriff auf das Mikrofon.",
+      video: "Erlaube im Browser den Zugriff auf Kamera und Mikrofon.",
+    },
+    cancel: "Abbrechen",
+    recording: "Aufnahme läuft",
+    preview: "Bild der Kamera",
+    left: (clock: string) => `noch ${clock}`,
+    leftSoon: (seconds: number) => (seconds >= 60 ? "Noch eine Minute" : `Noch ${seconds} Sekunden`),
+    stop: "Aufnahme beenden",
+    finishing: "Aufnahme wird vorbereitet …",
+    ready: (clock: string) => `Die Aufnahme ist fertig, Länge ${clock}. Du kannst sie anhören, bevor du sie anhängst.`,
+    attach: "Anhängen",
+    again: "Neu aufnehmen",
+    discard: "Verwerfen",
+    ended: {
+      limit: (minutes: number) => `Die Aufnahme ist beendet: Sie dauert höchstens ${minutes} Minuten.`,
+      size: () => "Die Aufnahme ist beendet: Sie hat die größte Dateigröße erreicht.",
+      hidden: () => "Die Aufnahme ist beendet, weil die Seite nicht mehr zu sehen war.",
+      left: () => "Die Aufnahme ist beendet, weil das Eingabefeld nicht mehr zu sehen war.",
+      call: () => "Die Aufnahme ist beendet, weil ein Anruf begonnen hat.",
+      device: () => "Die Aufnahme ist beendet: Mikrofon oder Kamera sind nicht mehr da.",
+    },
+    failed: {
+      denied: {
+        audio: "Kein Zugriff auf das Mikrofon. Erlaube es dieser Seite in den Einstellungen des Browsers.",
+        video: "Kein Zugriff auf Kamera und Mikrofon. Erlaube beides dieser Seite in den Einstellungen des Browsers.",
+      },
+      missing: { audio: "Es ist kein Mikrofon angeschlossen.", video: "Es fehlt eine Kamera oder ein Mikrofon." },
+      busy: {
+        audio: "Das Mikrofon lässt sich nicht einschalten. Vielleicht verwendet es gerade ein anderes Programm.",
+        video:
+          "Kamera oder Mikrofon lassen sich nicht einschalten. Vielleicht verwendet sie gerade ein anderes Programm.",
+      },
+      empty: { audio: "Es wurde nichts aufgenommen.", video: "Es wurde nichts aufgenommen." },
+      unknown: { audio: "Die Aufnahme ist fehlgeschlagen.", video: "Die Aufnahme ist fehlgeschlagen." },
+    },
+    retry: "Erneut versuchen",
+    dismiss: "Hinweis schließen",
+  },
+  player: {
+    play: (name: string) => `${name} abspielen`,
+    pause: (name: string) => `${name} anhalten`,
+    seek: "Position",
+    position: (position: string, duration: string) => `${position} von ${duration}`,
+    speed: (rate: string) => `Geschwindigkeit: ${rate}-fach`,
+    speedShort: (rate: string) => `${rate}×`,
+    mute: "Ton ausschalten",
+    unmute: "Ton einschalten",
+    volume: "Lautstärke",
+    volumeValue: (percent: number) => `${percent} %`,
+    fullscreen: "Vollbild",
+    failed: "Die Datei lässt sich hier nicht abspielen. Prüfe die Verbindung oder lade sie herunter.",
+  },
   emoji: {
     title: "Emoji auswählen",
     search: "Emoji suchen",
@@ -1394,7 +1400,7 @@ export const de = {
   activity: {
     title: "Aktivität",
     description:
-      "Was dich in den letzten 30 Tagen betraf: Erwähnungen, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+      "Was dich in den letzten 30 Tagen betraf: Erwähnungen, Schlüsselwörter, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten.",
     unreadTotal: unreadMentions,
     filter: "Aktivität filtern",
     tabs: { all: "Alle", mentions: "Erwähnungen", threads: "Threads", reactions: "Reaktionen" },
@@ -1402,6 +1408,8 @@ export const de = {
     // Was jemand getan hat, hinter dem Namen.
     mentioned: "hat dich erwähnt",
     mentionedInThread: "hat dich in einem Thread erwähnt",
+    saidKeyword: "hat eines deiner Schlüsselwörter geschrieben",
+    saidKeywordInThread: "hat in einem Thread eines deiner Schlüsselwörter geschrieben",
     replied: "hat in einem Thread geantwortet, dem du folgst",
     wroteToYou: "hat dir geschrieben",
     wrote: "hat geschrieben",
@@ -1416,7 +1424,7 @@ export const de = {
     empty: {
       all: {
         title: "Hier ist noch nichts",
-        text: "Hier stehen Erwähnungen, Antworten in Threads, denen du folgst, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+        text: "Hier stehen Erwähnungen, Nachrichten mit deinen Schlüsselwörtern, Antworten in Threads, denen du folgst, Direktnachrichten und Reaktionen auf deine Nachrichten.",
       },
       mentions: {
         title: "Niemand hat dich erwähnt",
@@ -1435,6 +1443,36 @@ export const de = {
       title: "Nichts Ungelesenes",
       text: "Du hast alles gelesen, was hier steht.",
     },
+  },
+  // The view with all direct messages of a Space (specification 3.6).
+  directs: {
+    title: "Direktnachrichten",
+    description: "Alle deine Direktnachrichten; die mit der neuesten Nachricht steht oben.",
+    back: "Zurück zur Seitenleiste",
+    search: "Direktnachrichten nach Namen durchsuchen",
+    searchPlaceholder: "Name",
+    onlyUnread: "Nur Ungelesenes",
+    failed: "Deine Direktnachrichten konnten nicht geladen werden.",
+    nothingUnread: {
+      title: "Nichts Ungelesenes",
+      text: "Du hast alle deine Direktnachrichten gelesen.",
+    },
+    noMatch: {
+      title: "Niemand gefunden",
+      text: "In deinen Direktnachrichten passt kein Name zur Suche.",
+      textUnread: "In deinen ungelesenen Direktnachrichten passt kein Name zur Suche.",
+    },
+    // Was ein Eintrag sagt, in dem keine Nachricht steht.
+    noMessages: "Keine Nachrichten",
+    ownChat: "Für deine Notizen, Links und Dateien",
+    line: {
+      own: "Du:",
+      by: (name: string) => `${name}:`,
+      forwarded: "Weitergeleitet:",
+    },
+    // Für wen oder was die Seite keinen Namen kennt.
+    unknownMember: "unbekannte Person",
+    unknownGroup: "unbekannte Gruppe",
   },
   threads: {
     title: "Threads",
@@ -1553,11 +1591,17 @@ export const de = {
     delete: "Löschen",
     confirmDelete: {
       title: "Entwurf löschen?",
-      text: "Der Text ist dann auf allen deinen Geräten weg. Das lässt sich nicht rückgängig machen.",
-      textWithFiles: (count: number) =>
-        plural.select(count) === "one"
-          ? "Der Text ist dann auf allen deinen Geräten weg, und die Datei, die hier angehängt ist, auch. Das lässt sich nicht rückgängig machen."
-          : `Der Text ist dann auf allen deinen Geräten weg, und die ${count} Dateien, die hier angehängt sind, auch. Das lässt sich nicht rückgängig machen.`,
+      // `files`: how many are attached to the draft on this device; `clip`: a recording waits there with it.
+      text: (files: number, clip: boolean) => {
+        const attached =
+          plural.select(files) === "one"
+            ? "die Datei, die hier angehängt ist"
+            : `die ${files} Dateien, die hier angehängt sind`;
+        const here = [...(files > 0 ? [attached] : []), ...(clip ? ["die Aufnahme, die hier wartet"] : [])].join(
+          ", und ",
+        );
+        return `Der Text ist dann auf allen deinen Geräten weg${here === "" ? "" : `, und ${here}, auch`}. Das lässt sich nicht rückgängig machen.`;
+      },
       confirm: "Löschen",
     },
     signOut: {
@@ -1641,58 +1685,6 @@ export const de = {
     noMatch: {
       title: "Keine Datei gefunden",
       text: "Versuche einen anderen Teil des Namens oder zeige alle Dateien.",
-    },
-  },
-  saved: {
-    title: "Gespeichert",
-    description: "Nachrichten in diesem Space, die du für dich gespeichert hast. Niemand sonst sieht das.",
-    due: dueReminders,
-    filter: "Gespeicherte Nachrichten filtern",
-    all: "Alle",
-    onlyDue: "Fällig",
-    empty: {
-      title: "Nichts gespeichert",
-      text: "Mit „Für später speichern“ im Menü einer Nachricht legst du sie hier ab, nur für dich.",
-    },
-    nothingDue: {
-      title: "Nichts fällig",
-      text: "Hier stehen Nachrichten, an die du erinnert wurdest, bis du sie erledigst oder eine neue Zeit setzt.",
-    },
-    save: "Für später speichern",
-    remove: "Aus Gespeichert entfernen",
-    remind: "Erinnern",
-    changeReminder: "Erinnerung ändern",
-    removeReminder: "Erinnerung entfernen",
-    done: "Erledigt",
-    // Die Markierung an einer gespeicherten Nachricht im Verlauf, nur für das Mitglied selbst.
-    mark: {
-      saved: "Für später gespeichert",
-      reminder: (when: string) => `Für später gespeichert, Erinnerung ${when}`,
-      due: (when: string) => `Für später gespeichert, fällig seit ${when}`,
-    },
-    reminder: (when: string) => `Erinnerung ${when}`,
-    dueSince: (when: string) => `Fällig seit ${when}`,
-    times: {
-      inHalfAnHour: "In 30 Minuten",
-      inOneHour: "In einer Stunde",
-      inThreeHours: "In 3 Stunden",
-    },
-    saved: "Für später gespeichert",
-    reminderSet: (when: string) => `Du wirst erinnert: ${when}`,
-    reminderRemoved: "Erinnerung entfernt",
-    reminderUp: "Erinnerung an eine gespeicherte Nachricht",
-    toMessage: "Zur Nachricht",
-    removed: "Aus Gespeichert entfernt",
-    saveFailed: "Die Nachricht wurde nicht gespeichert",
-    reminderFailed: "Die Erinnerung wurde nicht geändert",
-    removeFailed: "Die Nachricht ist weiter gespeichert",
-    changed: "Du hast das inzwischen auf einem anderen Gerät geändert. Sieh nach und versuche es noch einmal.",
-    limit: (max: number) =>
-      `Du hast in diesem Space schon ${max} gespeicherte Nachrichten. Erledige oder entferne zuerst welche.`,
-    dialog: {
-      title: "Erinnern",
-      description: "Wähle, wann du an diese Nachricht erinnert wirst.",
-      submit: "Erinnerung setzen",
     },
   },
   scheduled: {
@@ -1994,6 +1986,7 @@ export const de = {
       "conversation.nextUnread": "Nächste ungelesene Konversation",
       "space.markRead": "Alles im Space als gelesen markieren",
       "threads.open": "Threads öffnen",
+      "directs.open": "Direktnachrichten öffnen",
       "search.open": "Suche öffnen",
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
       "files.toggle": "Dateien der Konversation zeigen oder schließen",
@@ -2327,7 +2320,7 @@ export const de = {
     activated: (name: string) => `${name} ist wieder aktiv`,
     removed: "Das Mitglied ist entfernt",
     left: (space: string) => `Du hast ${space} verlassen`,
-    renamed: "Anzeigename gespeichert",
+    renamed: "Dein Profil in diesem Space ist gespeichert",
     roleFailed: "Die Rolle wurde nicht geändert",
     statusFailed: "Der Status wurde nicht geändert",
     removeFailed: "Das Mitglied wurde nicht entfernt",
@@ -2337,6 +2330,11 @@ export const de = {
       description: (space: string) =>
         `So erscheinst du in ${space}. Ohne eigenen Namen oder eigenes Bild hier gelten die aus deinem Profil.`,
       displayName: "Anzeigename",
+      displayNameHint: "Weicht er ab, nennt deine Profilkarte daneben den Namen deines Kontos.",
+      memberTitle: "Titel",
+      memberTitleHint: "Was du hier machst, zum Beispiel „Design, Team Apollo“.",
+      phone: "Telefon",
+      phoneHint: "Wer hier deine E-Mail-Adresse sieht, sieht auch diese Nummer.",
       picture: "Bild",
       pictureHint:
         "Steht nur in diesem Space neben deinem Namen, statt deines Profilbilds. Nacho schneidet es quadratisch zu.",
@@ -2397,6 +2395,33 @@ export const de = {
       },
     },
   },
+  // Die Karte hinter einem Namen und einem Bild (Spezifikation 3.3).
+  profileCard: {
+    // Was der Knopf auf einem Namen oder einem Bild tut.
+    open: (name: string) => `Profil von ${name} anzeigen`,
+    label: (name: string) => `Profil von ${name}`,
+    loading: "Das Profil wird geladen …",
+    hidden: "Mehr siehst du über diese Person nicht.",
+    former: "Nicht mehr in diesem Space",
+    accountName: (name: string) => `Name des Kontos: ${name}`,
+    localTime: "Ortszeit",
+    localTimes: {
+      same: (time: string) => `${time}, dieselbe Zeit wie bei dir`,
+      ahead: (time: string, hours: number, minutes: number) => `${time}, dir ${clockDifference(hours, minutes)} voraus`,
+      behind: (time: string, hours: number, minutes: number) =>
+        `${time}, ${clockDifference(hours, minutes)} hinter dir`,
+    },
+    email: "E-Mail-Adresse",
+    phone: "Telefon",
+    memberSince: "Mitglied seit",
+    message: "Nachricht",
+    mention: "Erwähnen",
+    edit: "Profil bearbeiten",
+    manage: "Mitglied verwalten",
+    copyEmail: "E-Mail-Adresse kopieren",
+    emailCopied: "E-Mail-Adresse kopiert",
+    emailCopyFailed: "Die E-Mail-Adresse wurde nicht kopiert",
+  },
   customEmoji: {
     title: "Emoji",
     description: "Die eigenen Emoji dieses Space: Alle hier verwenden sie in Nachrichten und als Reaktion, mit :name:.",
@@ -2411,8 +2436,21 @@ export const de = {
       change: "Anderes Bild",
       preparing: "Wird gelesen …",
       previewAlt: "Vorschau des Emoji",
-      pictureHint: (side: number) =>
-        `PNG, JPEG, GIF oder WebP. Nacho verkleinert es auf höchstens ${side} × ${side} Pixel; von einer Animation bleibt das erste Bild.`,
+      pictureHint: ({ kilobytes, side, frames }: EmojiAnimationLimits) =>
+        `PNG, JPEG, GIF oder WebP. Nacho verkleinert es auf höchstens ${side} × ${side} Pixel. Ein animiertes GIF bewegt sich weiter, wenn es höchstens ${side} × ${side} Pixel, ${frames} Einzelbilder und ${kilobytes} KB hat.`,
+      animationExceeds: (limits: readonly AnimationLimit[], { kilobytes, side, frames }: EmojiAnimationLimits) =>
+        `Dieses GIF kann sich als Emoji nicht bewegen. Es hat ${list.format(
+          limits.map(
+            (limit) =>
+              ({
+                bytes: `mehr als ${kilobytes} KB`,
+                side: `eine Seite mit mehr als ${side} Pixeln`,
+                frames: `mehr als ${frames} Einzelbilder`,
+              })[limit],
+          ),
+        )}. Du kannst sein erstes Bild als stehendes Emoji hinzufügen.`,
+      useStill: "Erstes Bild verwenden",
+      stillNote: "Dieses Emoji steht still: Nur das erste Bild des GIF wird hinzugefügt.",
       imageErrors: {
         required: "Bitte wähle ein Bild aus.",
         unreadable: "Diese Datei lässt sich nicht als Bild lesen.",
@@ -2684,6 +2722,80 @@ export const de = {
       text: "Die eigenen Emoji dieses Space hinzufügen und entfernen. Wer das darf, bestimmt die Rolle.",
       open: "Emoji verwalten",
     },
+    domains: {
+      title: "Domains",
+      text: "Wer eine bestätigte E-Mail-Adresse unter einer dieser Domains hat, kann diesem Space ohne Einladung als Mitglied beitreten. Nur Owner sehen und ändern das.",
+      list: "Domains dieses Space",
+      standing: {
+        pending: "Nicht nachgewiesen",
+        proven: "Nachgewiesen",
+        missing: "Eintrag fehlt",
+        lapsed: "Abgelaufen",
+      },
+      explain: {
+        pending:
+          "Trage das im DNS der Domain ein, um nachzuweisen, dass sie euch gehört, und prüfe sie dann. Bis dahin lässt die Domain niemanden herein.",
+        proven: "Lass den Eintrag im DNS stehen: Nacho sucht ihn jeden Tag.",
+        unchecked: (since: string) =>
+          `Lass den Eintrag im DNS stehen. Nacho hat ihn zuletzt am ${since} gefunden und konnte ihn seitdem nicht prüfen. Die Domain lässt weiter Leute herein.`,
+        missing: (since: string, lapses: string) =>
+          `Der Eintrag fehlt seit dem ${since}. Ist er bis zum ${lapses} nicht zurück, lässt die Domain niemanden mehr herein.`,
+        lapsed: (count: number) =>
+          `Der Eintrag hat ${days(count)} lang gefehlt, deshalb lässt die Domain niemanden mehr herein. Wer beigetreten ist, bleibt Mitglied. Trage ihn wieder ein und prüfe die Domain dann.`,
+      },
+      record: {
+        type: "Typ",
+        name: "Name",
+        value: "Wert",
+        copyName: "Name kopieren",
+        copyValue: "Wert kopieren",
+        nameCopied: "Name kopiert",
+        valueCopied: "Wert kopiert",
+        copyFailed: "Kopieren hat nicht geklappt. Markiere den Text und kopiere ihn selbst.",
+      },
+      check: "Prüfen",
+      checking: "Wird geprüft …",
+      checkDomain: (domain: string) => `${domain} prüfen`,
+      checkFailed: "Die Domain wurde nicht geprüft",
+      found: (domain: string) => `Der Eintrag von ${domain} ist da`,
+      remarks: {
+        missing:
+          "Der Eintrag wurde nicht gefunden. Bis ein neuer Eintrag überall sichtbar ist, können Stunden vergehen.",
+        no_answer: "Das DNS hat nicht geantwortet. Bitte versuche es später noch einmal.",
+      },
+      add: {
+        open: "Domain hinzufügen",
+        title: "Domain hinzufügen",
+        description: (max: number) =>
+          `Danach bekommst du einen Eintrag für ihr DNS, der nachweist, dass die Domain euch gehört. Ein Space hat höchstens ${max} Domains.`,
+        domain: "Domain",
+        domainHint: "Was in den Adressen hinter dem @ steht. Subdomains gehören nicht dazu.",
+        domainPlaceholder: "example.com",
+        problems: {
+          required: "Bitte gib eine Domain ein.",
+          too_short: "Das ist keine Domain.",
+          too_long: "Diese Domain ist zu lang.",
+          invalid: "Bitte gib eine Domain wie example.com ein.",
+          reserved: "Diese Domain ist reserviert.",
+          not_allowed: "Unter dieser Domain bekommt jeder eine Adresse, deshalb kann sie keinen Space öffnen.",
+          taken: "Diese Domain hat der Space schon.",
+        },
+        limitReached: (max: number) => `Dieser Space hat schon ${max} Domains.`,
+        submit: "Hinzufügen",
+        submitting: "Wird hinzugefügt …",
+      },
+      remove: {
+        open: "Entfernen",
+        domain: (domain: string) => `${domain} entfernen`,
+        failed: "Die Domain wurde nicht entfernt",
+        done: (domain: string) => `${domain} ist entfernt`,
+        confirm: {
+          title: (domain: string) => `${domain} entfernen?`,
+          text: "Über diese Domain kann dann niemand mehr beitreten. Wer beigetreten ist, bleibt Mitglied. Fügst du sie später wieder hinzu, weist du sie mit einem neuen Eintrag erneut nach.",
+          confirm: "Domain entfernen",
+        },
+      },
+    },
     roles: {
       title: "Rollen",
       text: "Was Mitglieder und Gäste in diesem Space dürfen, und Rollen mit eigenen Rechten.",
@@ -2751,6 +2863,7 @@ export const de = {
         emoji: "Emoji",
         applications: "Verbundene Anwendungen",
         imports: "Importe",
+        domains: "Domains",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -2764,6 +2877,7 @@ export const de = {
         emoji: "Alles zu Emoji",
         applications: "Alles zu verbundenen Anwendungen",
         imports: "Alles zu Importen",
+        domains: "Alles zu Domains",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -2833,6 +2947,10 @@ export const de = {
         "import.finished": "Import beendet",
         "import.cancelled": "Import abgebrochen",
         "import.failed": "Import fehlgeschlagen",
+        "domain.added": "Domain hinzugefügt",
+        "domain.proven": "Domain nachgewiesen",
+        "domain.lapsed": "Domain abgelaufen",
+        "domain.removed": "Domain entfernt",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -2910,7 +3028,17 @@ export const de = {
       "space.deleted": ({ actor }) => `${actor} hat den Space gelöscht`,
       "space.restored": ({ actor }) => `${actor} hat den Space wiederhergestellt`,
       "space.exported": ({ actor }) => `${actor} hat den Space exportiert`,
-      "member.joined": ({ target }) => `${target} ist dem Space beigetreten`,
+      "member.joined": ({ target, kind, domain }) => {
+        if (domain !== "") {
+          return `${target} ist dem Space über die Domain ${domain} beigetreten`;
+        }
+        if (kind === "link") {
+          return `${target} ist dem Space über einen Einladungslink beigetreten`;
+        }
+        return kind === "email"
+          ? `${target} ist dem Space über eine Einladung per E-Mail beigetreten`
+          : `${target} ist dem Space beigetreten`;
+      },
       "member.role_changed": ({ actor, target, from, to }) =>
         `${actor} hat die Rolle von ${target} von „${from}“ auf „${to}“ geändert`,
       "member.deactivated": ({ actor, target }) => `${actor} hat ${target} deaktiviert`,
@@ -3088,6 +3216,10 @@ export const de = {
         reason === "expired"
           ? "Der Import aus Slack ist fehlgeschlagen: Er war nicht rechtzeitig fertig"
           : "Der Import aus Slack ist fehlgeschlagen",
+      "domain.added": ({ actor, domain }) => `${actor} hat die Domain ${domain} hinzugefügt`,
+      "domain.proven": ({ actor, domain }) => `${actor} hat die Domain ${domain} nachgewiesen`,
+      "domain.lapsed": ({ domain }) => `Die Domain ${domain} ist abgelaufen, weil ihr Eintrag im DNS gefehlt hat`,
+      "domain.removed": ({ actor, domain }) => `${actor} hat die Domain ${domain} entfernt`,
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
@@ -4798,13 +4930,37 @@ export const de = {
   },
   accountInvitations: {
     title: "Offene Einladungen",
-    description: "Einladungen an deine E-Mail-Adresse.",
+    description: "Einladungen an deine E-Mail-Adresse und Spaces, denen du damit beitreten kannst.",
     empty: "Zurzeit gibt es keine Einladung für dich.",
+    throughDomain: "Offen für deine E-Mail-Adresse",
+    notOffered: "Dieser Space steht deiner E-Mail-Adresse nicht mehr offen.",
     invitedBy: (name: string) => `Eingeladen von ${name}`,
     asGuest: "Als Gast",
     expires: (date: string) => `Gültig bis ${date}`,
     accept: "Beitreten",
     acceptSpace: (space: string) => `${space} beitreten`,
+  },
+  keywords: {
+    title: "Benachrichtigungen",
+    description:
+      "Worüber du in diesem Space benachrichtigt wirst. Wie viel du aus einer Konversation hörst, stellst du in ihr ein.",
+    section: "Schlüsselwörter",
+    sectionText:
+      "Du wirst benachrichtigt, wenn jemand eines davon in einer deiner Konversationen schreibt, auch wo du sonst nur von Erwähnungen hörst, aber nicht in stummen. In den Nachrichten sind sie hervorgehoben. Nur du siehst sie.",
+    label: "Deine Schlüsselwörter",
+    placeholder: "Rechnung\nRelease Notes",
+    hint: (perMember: number, maxWords: number) =>
+      `Eines pro Zeile, höchstens ${perMember}: ein Wort oder bis zu ${maxWords} Wörter hintereinander. Es zählen nur ganze Wörter, groß oder klein geschrieben: „Release“ passt nicht zu „Releases“. Code, Adressen von Links und Erwähnungen zählen nicht.`,
+    tooMany: (perMember: number) => `Höchstens ${perMember} Schlüsselwörter sind möglich.`,
+    problems: (entry: string, rules: { minLength: number; maxLength: number; maxWords: number }) =>
+      ({
+        too_short: `„${entry}“ ist zu kurz: mindestens ${rules.minLength} Buchstaben oder Ziffern.`,
+        too_long: `„${entry}“ ist zu lang: höchstens ${rules.maxLength} Zeichen.`,
+        no_word: `„${entry}“ enthält kein Wort.`,
+        too_many_words: `„${entry}“ hat mehr als ${rules.maxWords} Wörter; ein Bindestrich trennt Wörter.`,
+        refused: `„${entry}“ ist nicht möglich.`,
+      }) satisfies Record<KeywordProblem, string>,
+    saved: "Die Schlüsselwörter sind gespeichert",
   },
   notify: {
     level: {
@@ -4817,15 +4973,16 @@ export const de = {
       } satisfies Record<NotificationLevel, string>,
       hints: {
         all: "Jede neue Nachricht meldet sich.",
-        mentions: "Wenn dich jemand erwähnt, und bei Antworten in Threads, denen du folgst.",
-        muted: "Keine Benachrichtigung, auch nicht bei Erwähnungen. Ungelesenes zählt nicht mit.",
+        mentions:
+          "Wenn dich jemand erwähnt oder eines deiner Schlüsselwörter schreibt, und bei Antworten in Threads, denen du folgst.",
+        muted: "Keine Benachrichtigung, auch nicht bei Erwähnungen und Schlüsselwörtern. Ungelesenes zählt nicht mit.",
       } satisfies Record<NotificationLevel, string>,
       failed: "Die Benachrichtigungen wurden nicht geändert",
       muted: "Stumm",
     },
     profile: {
       title: "Benachrichtigungen",
-      text: "Auf welchen Wegen Nacho dich erreicht. Worüber, legst du an jeder Konversation fest.",
+      text: "Auf welchen Wegen Nacho dich erreicht. Worüber, legst du an jeder Konversation fest, und Schlüsselwörter im Menü jedes Space unter „Benachrichtigungen“.",
       browser: "Im Browser",
       browserHint: "Eine Benachrichtigung, solange Nacho in einem Tab offen ist und du gerade nicht hinsiehst.",
       push: "Web Push",
@@ -4951,6 +5108,11 @@ export const de = {
       en: "English",
     } satisfies Record<LocaleSetting, string>,
     saved: "Profil gespeichert",
+    card: {
+      title: "Profilkarte",
+      localTime: "Anderen meine Ortszeit zeigen",
+      localTimeHint: "Sie ergibt sich aus deiner Zeitzone. Ist das aus, erfährt niemand deine Zeitzone.",
+    },
     picture: "Bild",
     pictureHint: "Steht in allen Spaces neben deinem Namen. Nacho schneidet es quadratisch zu.",
     appearance: {
@@ -4962,6 +5124,12 @@ export const de = {
         dark: "Dunkel",
       } satisfies Record<ColorScheme, string>,
       failed: "Die Darstellung wurde nicht gespeichert.",
+      animatedEmoji: {
+        label: "Animierte Emoji abspielen",
+        hint: "Animierte Emoji deiner Spaces bewegen sich, auf allen deinen Geräten. Wünscht ein Gerät weniger Bewegung, stehen sie dort in jedem Fall still.",
+        unknown: "Diese Einstellung konnte nicht geladen werden. Emoji stehen still.",
+        failed: "Ob animierte Emoji abgespielt werden, wurde nicht gespeichert.",
+      },
     },
     security: {
       title: "Anmeldung und Sicherheit",

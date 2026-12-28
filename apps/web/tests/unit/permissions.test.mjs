@@ -15,6 +15,7 @@ import {
   canExportSpace,
   canImportWorkspace,
   canInvite,
+  canManageDomains,
   canManageGroup,
   canMentionChannel,
   canMentionGroup,
@@ -108,7 +109,7 @@ test("what the server says one may counts, not the role and the settings; withou
   assert.equal(can(standing("admin", ALL_OFF), "space.manage"), true);
 });
 
-test("only owners delete, export and import, set the retention, open to applications and edit roles", () => {
+test("only owners delete, export and import, set the retention, open to applications, edit roles and manage domains", () => {
   for (const check of [
     canDeleteSpace,
     canExportSpace,
@@ -116,6 +117,7 @@ test("only owners delete, export and import, set the retention, open to applicat
     canSetRetention,
     canOpenToApplications,
     canEditRoles,
+    canManageDomains,
   ]) {
     assert.deepEqual(ANY_ROLE.map(check), [true, false, false, false, false], check.name);
   }

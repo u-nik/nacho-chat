@@ -111,6 +111,11 @@ export function canEditRoles(role: Role): boolean {
   return role === "owner";
 }
 
+// The domains whose addresses may join the Space (3.36): owners decide who comes in without being invited.
+export function canManageDomains(role: Role): boolean {
+  return role === "owner";
+}
+
 // Inviting at all: people as members, or guests into channels. Inviting a guest also names the channels the guest gets
 // to see, which is why it is a permission of its own.
 export function canInvite(space: Standing): boolean {

@@ -15,6 +15,7 @@ In der letzten Spalte geht es um [Rollen des Space](../space/members-and-roles.m
 | --- | --- | --- | --- | --- | --- |
 | Die Einstellungen des Space ändern | ja | ja | nein | nein | **Space verwalten** |
 | Den Space für [verbundene Anwendungen](../integrations/ai-assistants.md) öffnen | ja | nein | nein | nein | nein |
+| Die [Domains](../space/domains.md) sehen, hinzufügen und entfernen, deren Adressen beitreten dürfen | ja | nein | nein | nein | nein |
 | Mitglieder einladen | ja | ja | Einstellung | nein | **Mitglieder einladen** |
 | Gäste einladen | ja | ja | nein | nein | **Gäste verwalten** |
 | Ein Mitglied zum Gast machen und einen Gast zum Mitglied | ja | ja | nein | nein | **Mitglieder verwalten** und **Gäste verwalten** |
@@ -29,6 +30,8 @@ In der letzten Spalte geht es um [Rollen des Space](../space/members-and-roles.m
 | Den Space exportieren | ja | nein | nein | nein | nein |
 | Den Space löschen und wiederherstellen | ja | nein | nein | nein | nein |
 | Einen eigenen [Status](../account/status.md) setzen | ja | ja | ja | ja | ja |
+| Die eigene [Profilkarte](../account/profile-card.md) ausfüllen | ja | ja | ja | ja | ja |
+| E-Mail-Adresse und Telefonnummer anderer sehen | ja | ja | ja | nein | ja |
 | Den Space verlassen | ja, außer als letzter Owner | ja | ja | ja | ja |
 
 ## Channels
@@ -65,6 +68,7 @@ Owner, Admins und alle mit **Channels verwalten** haben diese Rechte in öffentl
 | Links einer Unterhaltung hinzufügen, ändern, verschieben und entfernen, auch die anderer | ja | ja | ja | ja | ja |
 | Nachrichten planen | ja | ja | ja | ja | ja |
 | Nachrichten für später speichern, mit Erinnerung | ja | ja | ja | ja | ja |
+| Sich über [eigene Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) benachrichtigen lassen | ja | ja | ja | ja | ja |
 | `@channel` und `@here` verwenden | ja | ja | Einstellung | Einstellung | **@channel und @here verwenden** |
 | Eine Direktnachricht öffnen | mit allen | mit allen | mit allen | mit Personen in ihren Channels | mit allen |
 | Anrufe starten und ihnen beitreten | ja | ja | ja | ja | ja |

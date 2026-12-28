@@ -44,7 +44,7 @@ If the original is deleted, alone or with its channel, the copy loses its text a
 - Files are copied and count toward the [storage of the space](./files.md#limits). If there is not enough room for all of them, the message cannot be forwarded.
 - A file that is still being checked for viruses, or was blocked, is not included. The block names it and says why.
 - If you forward a message that was itself forwarded, its comment is sent on. If it has no comment, the original is, with its first author.
-- People mentioned in the forwarded text are not notified. Those you mention in your comment are.
+- People mentioned in the forwarded text are not notified. Those you mention in your comment are. The same goes for [keywords](../account/notifications.md#be-notified-about-words-of-your-own): only your comment counts.
 - [Search](./search.md) finds the forwarded text in the destination too.
 - Deleted messages and calls cannot be forwarded. The buttons of a workflow are not included.
 

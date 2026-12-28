@@ -11,7 +11,10 @@ export function memberLabel(member: Pick<Member, "name">, fallback: string): str
 
 // The Space a member of the kind `external` belongs to (docs/specification.md 3.27), shown next to their name wherever
 // they appear; null for everybody of this Space. An empty name (a server that left it out) is still another Space.
-export function externalSpaceOf(member: { kind?: Member["kind"]; externalSpace?: string | null }): string | null {
+export function externalSpaceOf(member: {
+  kind?: Member["kind"] | undefined;
+  externalSpace?: string | null | undefined;
+}): string | null {
   return member.kind === "external" ? (member.externalSpace ?? "") : null;
 }
 

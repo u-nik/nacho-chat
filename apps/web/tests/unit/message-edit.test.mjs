@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   closedEdit,
   editedBody,
+  lacksNames,
   pickedEdit,
   startedEdit,
   typedEdit,
@@ -138,6 +139,10 @@ test("names an event left out come from what the client knows, so that an edit s
   const nothing = { member: () => null, group: () => null };
   assert.equal(withKnownNames(message, nothing), message);
   assert.equal(withKnownNames({ ...message, body: "plain" }, known).mentions.length, 1);
+  // Whether there is anything to fill in: somebody or a group the message does not name itself.
+  assert.equal(lacksNames(message), true);
+  assert.equal(lacksNames({ ...message, body: `<@&${crew}>` }), true);
+  assert.equal(lacksNames({ ...message, body: `<@${bo}>, all of you` }), false);
 });
 
 test("an edit shows the space's emoji by name and saves them as the same emoji, also once removed or renamed in between", () => {

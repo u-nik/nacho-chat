@@ -5,7 +5,7 @@ description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und l�
 
 Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels und dort, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen).
 
-![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
+![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, den Knöpfen zum Aufnehmen von Audio und Video, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
 
 ## Eine Nachricht senden
 
@@ -85,7 +85,7 @@ Ein Stift in der Seitenleiste zeigt, in welcher Unterhaltung ein Entwurf wartet.
 ![Die Liste der Entwürfe mit dem Ort, dem Anfang des Textes und den Aktionen zum Weiterschreiben und Löschen](../../../../assets/screenshots/de/messages/drafts.webp)
 
 - **Weiterschreiben** bringt dich zum Feld mit dem Text.
-- **Löschen** entfernt den Entwurf auf allen deinen Geräten, zusammen mit den Dateien, die du auf diesem daran angehängt hast.
+- **Löschen** entfernt den Entwurf auf allen deinen Geräten, zusammen mit den Dateien, die du auf diesem daran angehängt hast, und einer [Aufnahme](./clips.md), die dort wartet.
 
 Auch wenn du das Feld leerst oder die Nachricht sendest, ist der Entwurf weg.
 

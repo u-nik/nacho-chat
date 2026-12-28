@@ -150,7 +150,7 @@ func compare(comparison openapi.WorkflowComparison, held value) (holds, ok bool)
 	if comparison.Value == nil {
 		return false, false
 	}
-	text, wanted := folded(strings.TrimSpace(held.Value)), folded(*comparison.Value)
+	text, wanted := validate.Folded(strings.TrimSpace(held.Value)), validate.Folded(*comparison.Value)
 	switch comparison.Operator {
 	case openapi.CompareEquals:
 		return text == wanted, true

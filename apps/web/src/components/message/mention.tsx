@@ -3,9 +3,12 @@ import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
+import { ProfileTrigger } from "@/components/members/profile-trigger";
 import { MEMBER_REFERENCE_STALE_MS } from "@/constants/chat";
 import { LIMITS } from "@/constants/limits";
+import { memberLabel } from "@/lib/members";
 import { channelLookups } from "@/lib/mentions";
+import type { ProfileSubject } from "@/lib/profile-card";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { groupQueries } from "@/lib/queries/groups";
 import { memberQueries } from "@/lib/queries/members";
@@ -98,22 +101,28 @@ function ChannelReference({ scope, conversationId }: ChannelReferenceProps) {
 
 interface MemberMarkProps {
   scope: MentionScope;
-  member: { id: string; name: string };
+  member: ProfileSubject;
 }
 
+// The name of a member in a text, as a button that opens their profile card. In a selection with the mouse it goes along
+// like the text around it.
 function MemberMark({ scope, member }: MemberMarkProps) {
   const messages = useMessages();
   const own = member.id === scope.ownMemberId;
+  const shown = `@${memberLabel(member, messages.members.deletedAccount)}`;
   return (
-    <span
-      className={cn(MARK, own ? OWN : PLAIN)}
+    <ProfileTrigger
+      member={member}
+      shown={shown}
+      // The border lies within the line, whose height stays the same.
+      className={cn(MARK, own ? OWN : PLAIN, "-my-px max-w-full pointer-fine:select-text")}
       data-testid="mention"
       data-mention="member"
       data-member-id={member.id}
       data-own={own}
     >
-      @{member.name === "" ? messages.members.deletedAccount : member.name}
-    </span>
+      {shown}
+    </ProfileTrigger>
   );
 }
 

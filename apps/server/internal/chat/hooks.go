@@ -263,7 +263,7 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 }
 
 // ForgetMember removes what only the member saw of the space: the threads they followed, the messages they
-// saved with their reminders, their notifications and up to where they had seen their activity, their
+// saved with their reminders, their notifications and keywords, up to where they had seen their activity, their
 // scheduled messages with the files of those, their drafts, their channel groups and their collapsed sections
 // of the sidebar; and it takes them out of its calls. Whoever leaves a single channel loses the threads, saved
 // messages and notifications there (forgetChannel), their drafts there and the channel's place in a group, and
@@ -299,6 +299,9 @@ func (s *Service) ForgetMember(ctx context.Context, change Change, memberID uuid
 	}
 	// Nor are they in a call of the space any more (docs/specification.md 3.29).
 	if err := s.LeaveCalls(ctx, change, memberID); err != nil {
+		return err
+	}
+	if err := forgetKeywords(ctx, change.Queries, change.SpaceID, memberID); err != nil {
 		return err
 	}
 	return forgetChannelGroups(ctx, change.Queries, change.SpaceID, memberID)

@@ -21,6 +21,7 @@ export const SECTIONS: Section[] = [
       "messages/reactions",
       "messages/activity",
       "messages/files",
+      "messages/clips",
       "messages/search",
       "messages/pins",
       "messages/links",
@@ -43,13 +44,21 @@ export const SECTIONS: Section[] = [
   },
   {
     label: { en: "Your account", de: "Dein Account" },
-    pages: ["account/profile", "account/status", "account/notifications", "account/security", "account/data"],
+    pages: [
+      "account/profile",
+      "account/profile-card",
+      "account/status",
+      "account/notifications",
+      "account/security",
+      "account/data",
+    ],
   },
   {
     label: { en: "Manage a space", de: "Einen Space verwalten" },
     pages: [
       "space/members-and-roles",
       "space/invitations",
+      "space/domains",
       "space/guests",
       "space/groups",
       "space/settings",

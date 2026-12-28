@@ -87,3 +87,19 @@ func (s *Server) GetCustomEmojiImage(ctx context.Context, request openapi.GetCus
 		Headers:       openapi.GetCustomEmojiImage200ResponseHeaders{CacheControl: picture.CacheControl(request.Params.V)},
 	}, nil
 }
+
+func (s *Server) GetCustomEmojiAnimation(ctx context.Context, request openapi.GetCustomEmojiAnimationRequestObject) (openapi.GetCustomEmojiAnimationResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	animation, err := s.spaces.CustomEmojiAnimation(ctx, who, request.SpaceId, request.EmojiId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetCustomEmojiAnimation200ImagegifResponse{
+		Body:          bytes.NewReader(animation.Data),
+		ContentLength: int64(len(animation.Data)),
+		Headers:       openapi.GetCustomEmojiAnimation200ResponseHeaders{CacheControl: animation.CacheControl(request.Params.V)},
+	}, nil
+}

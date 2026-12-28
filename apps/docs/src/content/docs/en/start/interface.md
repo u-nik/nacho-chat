@@ -10,10 +10,10 @@ description: What the parts of the window do, how the quick switcher works, what
 | No. | Area | What you do there |
 | --- | --- | --- |
 | 1 | Space rail | Switch between spaces, create a space, open your invitations. |
-| 2 | Sidebar | Open channels and direct messages, search, see your [activity](../messages/activity.md), your threads, your saved messages, your drafts and your scheduled messages. The name of the space at the top opens its menu. |
+| 2 | Sidebar | Open channels and direct messages, search, see your [activity](../messages/activity.md), your threads, [all your direct messages](../channels/direct-messages.md#all-direct-messages-in-one-list) by the last message, your saved messages, your drafts and your scheduled messages. The name of the space at the top opens its menu. |
 | 3 | Header of the conversation | See members and topic, start a call, open pinned messages and files, choose notifications (bell) and open the menu of the conversation. Below it stand the [links](../messages/links.md) of the conversation, if there are any. |
 | 4 | History | Read, react, reply. A thread opens to the right of it. |
-| 5 | Composer | Write, format and send, attach files, insert emoji. |
+| 5 | Composer | Write, format and send, attach files, record clips, insert emoji. |
 | 6 | Account menu | Your profile, the keyboard shortcuts and **Sign out**. |
 
 The sidebar and the column of a thread can be made wider or narrower by dragging their edge.
@@ -22,9 +22,9 @@ The sidebar and the column of a thread can be made wider or narrower by dragging
 
 Click the name of the space at the top of the sidebar.
 
-![The open menu of a space with members, groups, emoji, invitations, integrations, workflows, shared channels, settings, marking everything as read and colors](../../../../assets/screenshots/en/space/menu.webp)
+![The open menu of a space with members, groups, emoji, invitations, integrations, workflows, shared channels, roles, settings, marking everything as read, notifications and colors](../../../../assets/screenshots/en/space/menu.webp)
 
-What it lists depends on your role. Everybody finds **Members** and **Your colors in this space** there; **Invitations**, **Integrations**, **Roles** and **Settings** appear only if you may use them, and **Audit log** if you may read it but not open the settings. **Mark all as read** ([how far it goes](../channels/sidebar.md#mark-everything-as-read)) is there while something in the space is unread.
+What it lists depends on your role. Everybody finds **Members**, **Notifications** and **Your colors in this space** there; **Invitations**, **Integrations**, **Roles** and **Settings** appear only if you may use them, and **Audit log** if you may read it but not open the settings. **Mark all as read** ([how far it goes](../channels/sidebar.md#mark-everything-as-read)) is there while something in the space is unread.
 
 ## Jump anywhere with the quick switcher
 

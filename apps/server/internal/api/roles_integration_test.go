@@ -301,6 +301,18 @@ func TestNobodyGivesMoreThanTheyHave(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPatch, path, object{"role": "admin", "roleId": manager.Id}); !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"roleId: invalid"}) {
 		t.Errorf("two roles at once: status %d, body %q", got.status, got.body)
 	}
+	// null names no role, and is not taken for a change that asks for none.
+	a.giveRole(t, ada, acme, miaMember, covered["nothing"])
+	for _, body := range []object{{"roleId": nil}, {"roleId": nil, "role": "member"}, {"roleId": nil, "displayName": "Mia"}, {"roleId": "none"}} {
+		before := a.fingerprint(t)
+		if got := a.call(t, ada, http.MethodPatch, path, body); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("%v: status %d, body %q", body, got.status, got.body)
+		}
+		if a.fingerprint(t) != before {
+			t.Errorf("%v changed something", body)
+		}
+	}
+	done("the owner takes it", ada, http.MethodPatch, path, object{"role": "member"})
 	foreign := a.newRole(t, ada, globex, "Foreign")
 	for what, role := range map[string]uuid.UUID{"of another space": foreign.Id, "that does not exist": uuid.New()} {
 		for _, who := range []*person{ada, max} {
@@ -471,4 +483,44 @@ func TestAGroupNamesTheRolesOfItsMembers(t *testing.T) {
 	if len(list.Items) != 1 || list.Items[0].Role != openapi.RoleMember || list.Items[0].CustomRole == nil || *list.Items[0].CustomRole != named {
 		t.Errorf("the group has %+v", list.Items)
 	}
+}
+
+// Inviting an address again renews its open invitation, whoever sent it: that takes what sending one again does, not only
+// what the new invitation needs. Otherwise somebody who may only invite guests would make a guest of whom others invited as
+// a member.
+func TestWhoeverInvitesOnlyGuestsRenewsNoInvitation(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, max, kim := a.person(t, "ada"), a.person(t, "max"), a.person(t, "kim")
+	acme := a.space(t, ada, "acme")
+	a.spaceSettings(t, ada, acme, object{"membersMayInvite": false})
+	channel := a.channel(t, ada, acme, "project", nil)
+	a.joinWith(t, ada, acme, max, openapi.GuestsManage)
+	a.joinWith(t, ada, acme, kim, openapi.GuestsManage, openapi.MembersInvite)
+	asGuest := func(who *person, email string) answer {
+		return a.inviteGuest(t, who, acme, email, []uuid.UUID{channel.Id}, nil)
+	}
+
+	invited := a.invite(t, ada, acme, "new@example.com")
+	into[openapi.Invitation](t, asGuest(max, "guest@example.com"), http.StatusCreated)
+	for what, email := range map[string]string{"a member": "new@example.com", "a member, in capitals": "NEW@Example.com", "his own guest": "guest@example.com"} {
+		before := a.fingerprint(t)
+		if got := asGuest(max, email); !got.failed(t, http.StatusForbidden, "forbidden") {
+			t.Errorf("max renews the invitation of %s: status %d, body %q", what, got.status, got.body)
+		}
+		if a.fingerprint(t) != before {
+			t.Errorf("max was refused to renew the invitation of %s, but something changed", what)
+		}
+	}
+	// Whoever may invite members as well renews it, and the address has one invitation as before.
+	if renewed := into[openapi.Invitation](t, asGuest(kim, "new@example.com"), http.StatusCreated); renewed.Id != invited.Id || renewed.Role != openapi.InvitedRoleGuest {
+		t.Errorf("kim's invitation = %+v, want %s renewed for a guest", renewed, invited.Id)
+	}
+	// One that has ended is nobody's any more.
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/invitations/", invited.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("revoke: status %d, body %q", got.status, got.body)
+	}
+	into[openapi.Invitation](t, asGuest(max, "new@example.com"), http.StatusCreated)
+	a.sql(t, "update invitations set expires_at = now() - interval '1 minute' where space_id = $1", acme.Id)
+	into[openapi.Invitation](t, asGuest(max, "new@example.com"), http.StatusCreated)
 }

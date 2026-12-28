@@ -107,6 +107,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   list. `nav-activity` says with `data-unread` that the counter has loaded; a browser test waits for that. An entry has
   the time at which it was reported, a moment after its message: a test that expects an order waits for each entry
   before it causes the next.
+- The list of all direct messages (`src/lib/queries/directs.ts`) holds only what was said last in each; names,
+  participants and counters come from the conversations of the Space (`directEntries` in `src/lib/directs.ts`). It has no
+  event of its own: `applyMessage` writes what it places in a history into it as well (`applyDirect`). `DirectRow` is
+  memoized, because the list shows every direct message at once: what it is given has to stay the same object until it
+  changes. The keyboard shortcuts read the order from the list on screen (`src/lib/directs-in-view.ts`), never from the
+  cache: search, "Unread only" and an order that waits exist only there. The panel registers for them, not the list: it
+  is there also while the list loads or has failed.
 - Whatever is read from the virtualizer or from the DOM (such as "at the end", the visible range, a scroll position) is
   not an effect dependency: React learns nothing about a change there, and the effect would run with the old value or
   not at all. Such values go into React state (`useState`) in the scroll or measure handler and only from there into
@@ -120,6 +127,16 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   object store: the API checks on every request who is asking and then redirects. Files hold up the reload to a new
   build; before that, `dropOrphanedAttachments` (`src/lib/queries/attachments.ts`) discards those on conversations that
   no longer have a composer and aborts their uploads.
+- Only `src/lib/clip-recorder.ts` asks for microphone and camera outside a call, and only after a click
+  (`docs/specification.md` 3.7). It holds the one recording of the tab and lets go of the devices in every way a
+  recording ends; whatever else has to end one calls `endClip` with the reason. The formats, names and reasons are pure
+  functions in `src/lib/clips.ts`; `finishedClip` (`src/lib/clip-file.ts`) adds what a browser leaves out of a
+  recording. A format joins the list there only once a clip of it plays in Chromium, Firefox and WebKit. Clips hold up
+  the reload like files.
+- Audio and video of messages play only in `MediaPlayer` (`src/components/files/`), never through `autoPlay`:
+  `src/lib/playback.ts` knows what plays in the tab and stops it for the next one. The row of the history that plays
+  stays rendered however far it is scrolled away (`withPlayingRow`): taken out of the page, it would fall silent. That
+  holds only as long as the history has its page loaded.
 - An avatar and a Space's icon are shown by `Avatar` and `SpaceIcon` with the address the API gives (`avatarUrl`,
   `iconUrl`); without a picture, or if it does not load, initials or an emoji appear. `preparePicture` from
   `src/lib/picture.ts` first converts a chosen picture to a square; it is sent with `pictureBody` through `$api`.
@@ -145,7 +162,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   and, with the switch on, loads the account's bindings anew. Whatever `useAccountHotkeys` awaits for the account checks
   afterwards that its session still holds.
   A client setting is for what follows the person to every device without meaning anything to the server; a setting
-  the server or other people read belongs on the account or the membership. A key is never deleted and counts against
+  the server or other people read belongs on the account or the membership. One that is a single choice goes through
+  `useClientSetting`. A key is never deleted and counts against
   the account's 20 for good: a changed format keeps its key and reads what is stored there leniently, as
   `sanitizeHotkeys` does.
 - Whoever switches to a conversation by keyboard calls `requestComposerFocus` from `src/lib/composer-focus.ts` first:
@@ -234,7 +252,15 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - The emoji of a Space come from its list (`customEmojiQueries.list`, `docs/specification.md` 3.28): the picker shows
   them in a tab of their own only where an emoji goes into a message or becomes a reaction (`spaceEmoji`), never for an
   icon or a workflow. A message shows them from `Message.customEmoji` (`CustomEmojiImage`), a reaction through
-  `ReactionEmoji`.
+  `ReactionEmoji`. Only `CustomEmojiImage` decides whether an animated one moves: from "Play animated emoji" (client
+  setting `animated-emoji`, `AnimatedEmojiSettingProvider`) and the system's reduced motion; a place that shows many to
+  choose from, or one next to a name, holds it still with `moving`. Whatever passes such an emoji on by hand passes
+  `animationUrl` on as well: it is optional in the types, and nothing complains about a missing one.
+- The keywords of a person (`docs/specification.md` 3.14) are highlighted by `keywordMarker` with the rules in
+  `src/lib/keywords.ts`: what a word is, and that code, addresses and mentions do not count. The server decides with the
+  same rules whom a message notifies (`apps/server/internal/chat/keywords.go`), so both read the cases in
+  `apps/server/internal/chat/testdata/keywords.json`: a rule changes in both places and gets a case there. Components
+  take the set from `useKeywordSet`, never the list from the API.
 - Emoji come from `emojibase-data` through `src/lib/emoji.ts`, each with its skin tones. The tone an account prefers is
   `emojiSkinTone` in the profile (`skinToneOf`); only `inSkinTone` applies it, for the picker and for the list after
   `:`. The other tones of one emoji open next to it after a long press, a right click or the shortcut `emoji.skinTones`
@@ -251,9 +277,20 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Resizable columns come from `src/components/ui/resizable.tsx` with `usePanelLayout`. The library also sets a column's
   `id` as `data-testid`: it therefore ends in `-column` and matches none of our own IDs. Its inline `touch-action:
   pan-y` would turn off pinch-zoom; the wrappers override it (`touch-auto!`), and only the separator keeps the finger.
-- Texts live in `src/messages/<language>.ts` as typed objects; every language must satisfy the same type, otherwise
-  `typecheck` fails. Components contain no hard-coded display texts. `Intl` formats plurals, numbers, dates and lists.
-  No i18n library as long as translations are maintained in the repository.
+- Texts are ICU messages in `src/messages/<language>.json`, with English as the source (`../../docs/specification.md`
+  5.12). `scripts/messages.ts` turns them into typed functions in `src/messages/generated/`, which nobody edits or
+  commits; components get them through `useMessages` alone and contain no hard-coded display texts. A new or changed
+  text goes into `en.json` and `de.json`; the other languages come from translators. If the placeholders of a text
+  change, delete it from the other languages: they show the English one until it is translated again.
+  - One message is a whole sentence. A sentence is never put together from pieces, because another language orders them
+    differently: a condition chooses between two messages (`due`, `dueMore`), a count is a `plural` inside the message,
+    and a word that depends on a case a `select`.
+  - A number is `{max, number}` or a `plural`, never a string the component has formatted. Dates come as text from
+    `src/lib/format.ts`. Inside a `plural`, `#` is the number: a channel is `'#'{name}` there.
+  - An apostrophe is `’`: a straight one right before a placeholder quotes it, and the generator refuses that.
+  - Keys consist of letters, digits and underscores; translation tools take a dot as a level.
+  - `de.ts` and `en.ts` hold the sections that have not moved yet (issue 316). They get no new section, and whoever
+    moves one compares every text before and after.
 - Tailwind CSS 4 and `src/globals.css` make up the styling. Icons come from `lucide-react`, notifications from `sonner`,
   validation from `zod`, always as `import * as z from "@/lib/schema"`: the module turns off the eval probe that the
   browser would otherwise report as a CSP violation. Biome forbids the direct import. Motion comes from CSS: the
@@ -430,20 +467,33 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   a name stands `CustomStatusMark`, a button with a tooltip; inside a link or an option of a list, which hold no control
   of their own, `CustomStatusEmoji` with the words beside it or in the tooltip of the whole entry. The text comes from
   somebody else: it is rendered as text, never through `MessageBody`.
+- The name and the picture of a person are shown through `MemberName` and `MemberPicture`
+  (`src/components/members/`), which open the profile card (`docs/specification.md` 3.3); a mention in a text uses
+  `ProfileTrigger`, which both build on. Inside a link, an option of a list or another button, which hold no control of
+  their own, they stay text and `Avatar`. A second trigger for the same person right next to the first is `secondary`,
+  which takes it out of the Tab order; `focusFirstIn` and `keepFocusIn` pass over such a button. A view that shows
+  names without letting them act, such as a preview, puts `ProfileTriggersContext` with `false` around them. What a
+  card may show is decided by `api`: a field that is missing is left out, never called unknown.
+- A field people write in outside a dialog, for a place in a conversation, registers with `openComposer`
+  (`src/lib/open-composers.ts`), and the view around it names that place with `ComposerPlaceContext`: "Mention" on a
+  profile card finds its composer that way.
 - `Tooltip` (`src/components/ui/tooltip.tsx`) is for what a control says beyond what it shows. It opens on hover and with
   keyboard focus, and its caller opens it on a tap; what it says is in the control's name as well. For a word that names
   an icon, `title` is enough.
 - Nothing depends on hover. On a touch screen, whatever can be tapped is at least 44 px (`pointer-coarse:`, DESIGN.md),
   a message's menu opens with a long press too, and a tap on a message without replies opens its thread (`usePress`; a
-  click of the mouse does not, it selects text). An area of a message with controls of its own carries `data-own-taps`: a
-  disabled button lets its click through to what lies behind it. In the narrow layout react and reply are in that menu.
+  click of the mouse does not, it selects text). Browsers move a tap onto a control close to the finger: what a tap may
+  mean besides that control takes clicks itself (`KEEPS_TAPS`), and `pressedElement` says where the finger is. An area
+  of a message with controls of its own carries `data-own-taps`: a disabled button lets its click through to what lies
+  behind it. In the narrow layout react and reply are in that menu.
   The layout fills the visual viewport (`useVisualViewport` sets `--app-top` and `--app-height` on `<html>`), so that the
   composer stays above the on-screen keyboard; the history and the thread keep their end when it opens.
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)
   holds only what is tied to the device: what it knows of the drafts, which the server has as well
   (`draft:<conversationId>`, in a thread `draft:<conversationId>:<threadRootId>`), the last opened Space (`last-space`)
-  and the last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
-  startup knows before the first response which Space the address shows), column widths (`panels:<group>`, the
+  and the last opened conversation (`last-conversation:<spaceId>`) and direct message (`last-direct:<spaceId>`), the ID
+  for a Space's slug (`space-id:<slug>`: with it, startup knows before the first response which Space the address
+  shows), column widths (`panels:<group>`, the
   sidebar's in pixels under `sidebar-width`), custom keyboard shortcuts (`hotkeys`, also as the copy of the account's)
   and whether the device keeps them with the account (`hotkeys-sync`), whether the bar about notifications has been dismissed (`notification-prompt`), the
   colors applied last (`theme`), which the script in `index.html` applies before the first paint, and the statuses of

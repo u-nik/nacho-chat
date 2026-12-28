@@ -32,6 +32,8 @@ export const HOTKEYS = defineAppHotkeys({
   // Asks first, like the entry in the Space menu.
   "space.markRead": { hotkey: "Mod+Alt+Shift+R", meta: { group: "navigation" } },
   "threads.open": { hotkey: "Mod+Shift+Y", meta: { group: "navigation" } },
+  // Not Mod+Shift+K as in Slack: Firefox opens its web console with that on Windows and Linux.
+  "directs.open": { hotkey: "Mod+Shift+D", meta: { group: "navigation" } },
   "search.open": { hotkey: "Mod+Shift+F", meta: { group: "navigation" } },
   // In the emoji picker, for the emoji that has focus: what a right click offers with a mouse. Not in its search field.
   "emoji.skinTones": { hotkey: "Alt+Enter", meta: { group: "emoji" } },

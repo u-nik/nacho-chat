@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -27,7 +28,8 @@ import (
 
 // The emoji of a space (docs/specification.md 3.28): a name and a picture the server wrote itself. A message carries
 // one as the token <:emoji id>, so that it does not depend on the name (internal/chat), and a reaction is one emoji or
-// one such token. Removing an emoji frees its name; its row stays for what used it until emoji_cleanup deletes it.
+// one such token. Removing an emoji frees its name; its row stays for what used it until emoji_cleanup deletes it. An
+// animated one has its GIF next to the still picture, and only its own route and the export read those bytes.
 
 // Limits of the emoji of a space. Clients read them from x-limits.
 const (
@@ -63,13 +65,14 @@ func checkEmojiName(fields *validate.Fields, name string) string {
 	return name
 }
 
-func customEmojiView(spaceID, id uuid.UUID, name string, imageID, createdBy uuid.UUID, createdAt time.Time) openapi.CustomEmoji {
+func customEmojiView(spaceID, id uuid.UUID, name string, imageID uuid.UUID, animated bool, createdBy uuid.UUID, createdAt time.Time) openapi.CustomEmoji {
 	return openapi.CustomEmoji{
-		Id:        id,
-		Name:      name,
-		ImageUrl:  urls.CustomEmojiImage(spaceID.String(), id.String(), imageID.String()),
-		CreatedBy: createdBy,
-		CreatedAt: createdAt,
+		Id:           id,
+		Name:         name,
+		ImageUrl:     urls.CustomEmojiImage(spaceID.String(), id.String(), imageID.String()),
+		AnimationUrl: urls.CustomEmojiAnimation(spaceID.String(), id.String(), imageID.String(), animated),
+		CreatedBy:    createdBy,
+		CreatedAt:    createdAt,
 	}
 }
 
@@ -121,7 +124,7 @@ func (s *Service) ListCustomEmoji(ctx context.Context, actor Actor, spaceID uuid
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
-			list.Items = append(list.Items, customEmojiView(spaceID, row.ID, row.Name, row.ImageID, row.CreatedBy, row.CreatedAt))
+			list.Items = append(list.Items, customEmojiView(spaceID, row.ID, row.Name, row.ImageID, row.Animated, row.CreatedBy, row.CreatedAt))
 		}
 		if more {
 			list.NextCursor, err = page.Encode(emojiCursor{Name: rows[len(rows)-1].Name})
@@ -142,7 +145,7 @@ func (s *Service) GetCustomEmoji(ctx context.Context, actor Actor, spaceID, emoj
 		if err != nil {
 			return fmt.Errorf("load emoji: %w", err)
 		}
-		view = customEmojiView(spaceID, row.ID, row.Name, row.ImageID, row.CreatedBy, row.CreatedAt)
+		view = customEmojiView(spaceID, row.ID, row.Name, row.ImageID, row.Animated, row.CreatedBy, row.CreatedAt)
 		return nil
 	})
 	return view, err
@@ -172,8 +175,8 @@ func mayAddEmoji(scope *tenant.Scope) error {
 	return nil
 }
 
-// CreateCustomEmoji adds an emoji with the uploaded picture, which the server writes anew as a PNG.
-// Members add emoji while the space lets them.
+// CreateCustomEmoji adds an emoji with the uploaded picture, which the server writes anew as a PNG and, if it is
+// animated, as a GIF as well. Members add emoji while the space lets them.
 func (s *Service) CreateCustomEmoji(ctx context.Context, actor Actor, spaceID uuid.UUID, name string, upload []byte) (openapi.CustomEmoji, error) {
 	fields := &validate.Fields{}
 	name = checkEmojiName(fields, name)
@@ -209,7 +212,7 @@ func (s *Service) CreateCustomEmoji(ctx context.Context, actor Actor, spaceID uu
 		}
 		row, err := scope.Queries.CreateCustomEmoji(ctx, dbgen.CreateCustomEmojiParams{
 			SpaceID: spaceID, ID: id, Name: name, ImageID: picture.ID, MediaType: picture.ContentType, Data: picture.Data,
-			CreatedBy: scope.Member.ID,
+			Animation: picture.Animation, CreatedBy: scope.Member.ID,
 		})
 		if emojiNameTaken(err) {
 			return apierror.EmojiNameTaken()
@@ -221,7 +224,7 @@ func (s *Service) CreateCustomEmoji(ctx context.Context, actor Actor, spaceID uu
 			return err
 		}
 		emojiChanged(scope.Outbox, spaceID)
-		view = customEmojiView(spaceID, row.ID, row.Name, row.ImageID, row.CreatedBy, row.CreatedAt)
+		view = customEmojiView(spaceID, row.ID, row.Name, row.ImageID, row.Animated, row.CreatedBy, row.CreatedAt)
 		return nil
 	})
 	return view, err
@@ -266,6 +269,18 @@ func (s *Service) CustomEmojiImage(ctx context.Context, actor Actor, spaceID, em
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		row, err := scope.Queries.GetCustomEmojiImage(ctx, dbgen.GetCustomEmojiImageParams{SpaceID: spaceID, ID: emojiID})
 		picture, err = pictureOf(row.ImageID, row.MediaType, row.Data, err)
+		return err
+	})
+	return picture, err
+}
+
+// CustomEmojiAnimation returns an emoji as it moves, for whom and for how long CustomEmojiImage returns its picture. One
+// that stands still has none.
+func (s *Service) CustomEmojiAnimation(ctx context.Context, actor Actor, spaceID, emojiID uuid.UUID) (pictures.Picture, error) {
+	var picture pictures.Picture
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		row, err := scope.Queries.GetCustomEmojiAnimation(ctx, dbgen.GetCustomEmojiAnimationParams{SpaceID: spaceID, ID: emojiID})
+		picture, err = pictureOf(row.ImageID, imaging.TypeGIF, row.Animation, err)
 		return err
 	})
 	return picture, err

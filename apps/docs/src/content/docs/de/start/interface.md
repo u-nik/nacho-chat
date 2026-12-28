@@ -10,10 +10,10 @@ description: Was die Bereiche des Fensters tun, wie der Schnellwechsler funktion
 | Nr. | Bereich | Was du dort tust |
 | --- | --- | --- |
 | 1 | Space-Leiste | Zwischen Spaces wechseln, einen Space anlegen, deine Einladungen öffnen. |
-| 2 | Seitenleiste | Channels und Direktnachrichten öffnen, suchen, deine [Aktivität](../messages/activity.md), deine Threads, deine gespeicherten Nachrichten, deine Entwürfe und deine geplanten Nachrichten sehen. Der Name des Space oben öffnet sein Menü. |
+| 2 | Seitenleiste | Channels und Direktnachrichten öffnen, suchen, deine [Aktivität](../messages/activity.md), deine Threads, [alle deine Direktnachrichten](../channels/direct-messages.md#alle-direktnachrichten-in-einer-liste) nach der letzten Nachricht, deine gespeicherten Nachrichten, deine Entwürfe und deine geplanten Nachrichten sehen. Der Name des Space oben öffnet sein Menü. |
 | 3 | Kopfzeile der Unterhaltung | Mitglieder und Thema sehen, einen Anruf starten, angeheftete Nachrichten und Dateien öffnen, Benachrichtigungen wählen (Glocke) und das Menü der Unterhaltung öffnen. Darunter stehen die [Links](../messages/links.md) der Unterhaltung, wenn es welche gibt. |
 | 4 | Verlauf | Lesen, reagieren, antworten. Ein Thread öffnet sich rechts daneben. |
-| 5 | Eingabefeld | Schreiben, formatieren und senden, Dateien anhängen, Emoji einfügen. |
+| 5 | Eingabefeld | Schreiben, formatieren und senden, Dateien anhängen, Clips aufnehmen, Emoji einfügen. |
 | 6 | Account-Menü | Dein Profil, die Tastenkürzel und **Abmelden**. |
 
 Die Seitenleiste und die Spalte eines Threads werden breiter oder schmaler, wenn du an ihrem Rand ziehst.
@@ -22,9 +22,9 @@ Die Seitenleiste und die Spalte eines Threads werden breiter oder schmaler, wenn
 
 Klick oben in der Seitenleiste auf den Namen des Space.
 
-![Das geöffnete Menü eines Space mit Mitgliedern, Gruppen, Emoji, Einladungen, Integrationen, Workflows, geteilten Channels, Einstellungen, dem Markieren als gelesen und Farben](../../../../assets/screenshots/de/space/menu.webp)
+![Das geöffnete Menü eines Space mit Mitgliedern, Gruppen, Emoji, Einladungen, Integrationen, Workflows, geteilten Channels, Rollen, Einstellungen, dem Markieren als gelesen, Benachrichtigungen und Farben](../../../../assets/screenshots/de/space/menu.webp)
 
-Was darin steht, hängt von deiner Rolle ab. **Mitglieder** und **Deine Farben in diesem Space** finden alle; **Einladungen**, **Integrationen**, **Rollen** und **Einstellungen** erscheinen nur, wenn du sie nutzen darfst, und **Audit-Protokoll**, wenn du es lesen, aber die Einstellungen nicht öffnen darfst. **Alles als gelesen markieren** ([wie weit es reicht](../channels/sidebar.md#alles-als-gelesen-markieren)) steht darin, solange im Space etwas ungelesen ist.
+Was darin steht, hängt von deiner Rolle ab. **Mitglieder**, **Benachrichtigungen** und **Deine Farben in diesem Space** finden alle; **Einladungen**, **Integrationen**, **Rollen** und **Einstellungen** erscheinen nur, wenn du sie nutzen darfst, und **Audit-Protokoll**, wenn du es lesen, aber die Einstellungen nicht öffnen darfst. **Alles als gelesen markieren** ([wie weit es reicht](../channels/sidebar.md#alles-als-gelesen-markieren)) steht darin, solange im Space etwas ungelesen ist.
 
 ## Mit dem Schnellwechsler überallhin
 
