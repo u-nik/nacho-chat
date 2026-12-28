@@ -607,6 +607,12 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
     await expectTouchTargets(dialog);
     await expectNoSidewaysScroll(page, "channel-dialog");
   }
+  // They wrap instead of lying over each other: the name of each fits into it.
+  const names = await page
+    .getByTestId("channel-tabs")
+    .getByRole("tab")
+    .evaluateAll((tabs) => tabs.map((tab) => ({ name: tab.dataset.testid, cut: tab.scrollWidth - tab.clientWidth })));
+  expect(names.filter(({ cut }) => cut > 0)).toEqual([]);
   await page.setViewportSize(viewport ?? { width: 390, height: 664 });
   await page.goBack();
   await expect(dialog).toBeHidden();

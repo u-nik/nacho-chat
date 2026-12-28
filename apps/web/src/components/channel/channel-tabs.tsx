@@ -93,6 +93,9 @@ export function ChannelTabs({ space, conversation, initial }: ChannelTabsProps) 
                   triggers.current.set(entry, element);
                 }
               }}
+              // On a touch device a tab has the least width of a finger, which its name may exceed: so that the row wraps
+              // then, it starts from its name.
+              className="pointer-coarse:flex-auto"
               data-autofocus={entry === initial ? "" : undefined}
               data-testid={`channel-tab-${entry}`}
             >
