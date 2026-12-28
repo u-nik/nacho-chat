@@ -273,6 +273,30 @@ test("from the keyboard, the actions of a message out of view bring the message 
   }
 });
 
+test("closing the menu or the emoji of a long message with a key leaves the reading position where it is", async ({
+  page,
+  newSession,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  await postMessages(page, main, [numbered(60, "Zeile").join("\n"), "zwei", "drei", "vier"]);
+  await expect(bodyAt(page, 4)).toHaveText("vier");
+  const scroller = page.getByTestId("history-scroller");
+  const fromEnd = () => scroller.evaluate((node) => Math.round(node.scrollHeight - node.clientHeight - node.scrollTop));
+  await expect.poll(fromEnd).toBe(0);
+  const message = inHistory(page, 1);
+  for (const [button, layer] of [
+    ["message-menu", "message-menu-content"],
+    ["message-react", "emoji-picker"],
+  ] as const) {
+    expect((await wholeActions(page, message, scroller)).list).toBeCloseTo(4, 1);
+    await message.getByTestId(button).click();
+    await expect(page.getByTestId(layer)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(message.getByTestId(button)).toBeFocused();
+    expect(await fromEnd()).toBe(0);
+  }
+});
+
 test("the Space menu holds the administration; the current entry floats; a direct message shows its counterpart", async ({
   page,
   newSession,

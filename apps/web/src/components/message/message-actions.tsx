@@ -4,7 +4,10 @@ import { cn } from "@/lib/utils";
 // Where the pill can be with a mouse: at the row's top right, from 20 px above the row to its end. Without a mouse this
 // is no box, and the pill lies in the row.
 const TRACK =
-  "contents pointer-fine:pointer-events-none pointer-fine:absolute pointer-fine:-top-5 pointer-fine:right-6 pointer-fine:bottom-0 pointer-fine:block pointer-fine:scroll-mt-1";
+  "contents pointer-fine:pointer-events-none pointer-fine:absolute pointer-fine:-top-5 pointer-fine:right-6 pointer-fine:bottom-0 pointer-fine:block";
+
+// Where the pill stands with room above the message.
+const HOME = "absolute top-0 hidden h-10 w-px scroll-mt-1 pointer-fine:block";
 
 // A pill: with a mouse floating at the row's top right, half above it, but never cut off at the upper edge of the list
 // (`actions-in-view`); without a mouse next to the text, without a shadow. On a phone only the bare menu button stays.
@@ -21,12 +24,13 @@ const PILL = cn(
   "max-md:pointer-coarse:absolute max-md:pointer-coarse:top-0 max-md:pointer-coarse:right-1 max-md:pointer-coarse:border-0 max-md:pointer-coarse:bg-transparent max-md:pointer-coarse:p-0",
 );
 
-// The browser scrolls only to the focused button, which would leave the message itself out of view. The events of the
-// menu arrive here too, although it is rendered elsewhere.
+// Tab leads to the message, not only to its buttons, which stay in view without it. Whoever closes a menu or a picker
+// comes from nowhere (`relatedTarget`) and keeps the reading position. The events of the menu arrive here too.
 const SHOWS_MESSAGE = {
-  onFocus: ({ currentTarget, target }: FocusEvent<HTMLElement>) => {
-    if (currentTarget.contains(target) && target.matches(":focus-visible")) {
-      currentTarget.scrollIntoView({ block: "nearest" });
+  onFocus: ({ currentTarget, target, relatedTarget }: FocusEvent<HTMLElement>) => {
+    const arrives = relatedTarget !== null && !currentTarget.contains(relatedTarget) && currentTarget.contains(target);
+    if (arrives && target.matches(":focus-visible")) {
+      currentTarget.lastElementChild?.scrollIntoView({ block: "nearest" });
     }
   },
 };
@@ -38,6 +42,8 @@ export function MessageActions({ children }: { children: ReactNode }) {
       <div className={PILL} data-own-taps data-testid="message-actions">
         {children}
       </div>
+      {/* Last: before the buttons, it would keep a double click beside the text from selecting a word. */}
+      <span aria-hidden="true" className={HOME} />
     </div>
   );
 }

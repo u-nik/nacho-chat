@@ -481,7 +481,7 @@ hidden from screen readers: the text says it. Its line is 24 px tall, whether so
 With a mouse, a message's actions (react, reply, menu) appear only on hover or with focus, as a floating pill
 (`rounded-surface`, `shadow-raised`, 4 px padding) at the top right of its row and halfway above it, so that they cover
 no text; while invisible, they accept no click. They are never cut off: where the row begins too close to the upper edge
-of the list, or above it, they stay 4 px below that edge (`actions-in-view`), over the messages next to it. Without a
+of the list, or above it, they stay 4 px below that edge (`actions-in-view`), over whatever text stands there. Without a
 mouse (`pointer-fine` does not match), they always sit next to the text, in the same pill without its shadow. On a touch
 screen in the narrow layout, only the menu button stays there, at the top right of a row at least 44 px tall; react and
 reply are in the menu, which a long press on the message also opens and which in the narrow layout is a sheet from the
