@@ -22,6 +22,9 @@ export function useFavorite(space: Space, conversation: Conversation): Favorite 
   const favorite = favoriteOf(conversation);
   const path = { spaceId: space.id, conversationId: conversation.id };
   const answered = (next: boolean) => ({
+    // One after the other: the star in the header and the entry in the menu both choose, and a late answer to the first
+    // would otherwise undo what the second has shown.
+    scope: { id: `favorite:${conversation.id}` },
     meta: { errorToast: texts.failed },
     onSuccess: (_data: unknown, variables: { params: { path: typeof path } }) => {
       const { spaceId, conversationId } = variables.params.path;

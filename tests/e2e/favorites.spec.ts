@@ -287,6 +287,44 @@ test("a group keeps the places of its favorites: a channel dropped into it goes 
   await expect(group.getByTestId("channel-group-empty")).toHaveAttribute("data-starred", "true");
 });
 
+test("star and menu choose one after the other: a late answer to the first does not bring the star back", async ({
+  page,
+  newSession,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  await openConversation(page, main.name);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const asked: string[] = [];
+  await page.route(
+    (url) => FAVORITE_PATH.test(url.pathname),
+    async (route) => {
+      const method = route.request().method();
+      asked.push(method);
+      const response = await route.fetch();
+      if (method === "PUT") {
+        await held;
+      }
+      await route.fulfill({ response });
+    },
+  );
+  const star = page.getByTestId("conversation-favorite");
+  await star.click();
+  // What the server tells every tab is here before its answer.
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  await openChannelMenu(page);
+  await page.getByTestId("conversation-menu-favorite").click();
+  await expect(page.getByTestId("conversation-menu-content")).toHaveCount(0);
+  expect(asked).toEqual(["PUT"]);
+  answer();
+  await expect(star).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("favorite-list-section")).toHaveCount(0);
+  expect(asked).toEqual(["PUT", "DELETE"]);
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test("from a server of the previous release there is no star to set, and nothing breaks", async ({
   page,
   newSession,
