@@ -93,7 +93,7 @@ export function useChannelSharing(space: Space, conversation: Conversation, offe
       adoptConversation(queryClient, spaceId, { ...conversation, shared: null });
       reloadChannel();
       reloadLists();
-      toast.success(texts.ended(conversation.name), { testId: "toast-channel-unshared" });
+      toast.success(texts.ended({ name: conversation.name }), { testId: "toast-channel-unshared" });
     },
     onError: () => {
       reloadChannel();
@@ -135,7 +135,12 @@ export function useChannelSharing(space: Space, conversation: Conversation, offe
       }
       const { title, text, confirm } = texts.confirmEnd;
       if (
-        await alert({ title: title(conversation.name, shared.spaceName), description: text, confirm, tone: "danger" })
+        await alert({
+          title: title({ name: conversation.name, space: shared.spaceName }),
+          description: text,
+          confirm,
+          tone: "danger",
+        })
       ) {
         ending.mutate({ params: { path: { spaceId, conversationId } } });
       }

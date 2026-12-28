@@ -13,10 +13,11 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
-import { type ChannelField, canNamePosters, channelRights } from "@/lib/channels";
+import { type ChannelField, canNamePosters, channelLockText, channelRights } from "@/lib/channels";
 import { canSetRetention } from "@/lib/permissions";
 import { adoptConversation, reloadConversation } from "@/lib/queries/sync";
 import { sharingOffer } from "@/lib/shared-channels";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ChannelPosters } from "./channel-posters";
@@ -70,7 +71,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
   // If only the permission for everything is missing, one sentence at the top says so instead of one per field.
   const lockOf = (field: ChannelField) => {
     const lock = locks[field];
-    return lock === null || (readOnly && lock === "right") ? null : settings.lock(field, lock);
+    return lock === null || (readOnly && lock === "right") ? null : channelLockText(settings.lock, field, lock);
   };
   const hintOf = (field: ChannelField, hint: string) => lockOf(field) ?? (locks[field] === null ? hint : undefined);
   // The main channel is a default channel by itself.
@@ -96,7 +97,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           <FormField
             label={texts.name}
             hint={hintOf("name", texts.nameHint)}
-            error={nameError === null ? null : texts.nameErrors(LIMITS.channelNameLength)[nameError]}
+            error={nameError === null ? null : textWith(texts.nameErrors[nameError], { max: LIMITS.channelNameLength })}
             errorCode={nameError}
             testId="channel-settings-name"
           >
@@ -122,7 +123,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
               topicError === null
                 ? null
                 : topicError === "too_long"
-                  ? texts.tooLong(LIMITS.channelTopicLength)
+                  ? texts.tooLong({ max: LIMITS.channelTopicLength })
                   : messages.fieldErrors[topicError]
             }
             errorCode={topicError}
@@ -148,7 +149,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
               descriptionError === null
                 ? null
                 : descriptionError === "too_long"
-                  ? texts.tooLong(LIMITS.channelDescriptionLength)
+                  ? texts.tooLong({ max: LIMITS.channelDescriptionLength })
                   : messages.fieldErrors[descriptionError]
             }
             errorCode={descriptionError}

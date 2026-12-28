@@ -23,10 +23,10 @@ export function CallDock() {
         ? texts.reconnecting
         : speaking !== undefined
           ? speaking.name
-          : texts.people(people.length);
+          : texts.people({ count: people.length });
   return (
     <section
-      aria-label={texts.region(place.title)}
+      aria-label={texts.region({ name: place.title })}
       className="flex shrink-0 items-center gap-3 border-b border-border bg-surface px-4 py-2"
       data-testid="call-dock"
       data-status={status}

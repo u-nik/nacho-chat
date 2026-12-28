@@ -36,7 +36,7 @@ export function LinkFields({ draft, setField, errors, disabled }: LinkFieldsProp
           errors.title === null
             ? null
             : errors.title === "too_long"
-              ? texts.tooLong(LIMITS.linkTitleLength)
+              ? texts.tooLong({ max: LIMITS.linkTitleLength })
               : messages.fieldErrors[errors.title]
         }
         errorCode={errors.title}
@@ -45,7 +45,7 @@ export function LinkFields({ draft, setField, errors, disabled }: LinkFieldsProp
         {(control) => (
           <div className="flex items-center gap-2">
             <EmojiPicker
-              label={draft.emoji === "" ? texts.chooseEmoji : texts.changeEmoji(draft.emoji)}
+              label={draft.emoji === "" ? texts.chooseEmoji : texts.changeEmoji({ emoji: draft.emoji })}
               variant="outline"
               size="iconLg"
               disabled={disabled}
@@ -102,7 +102,7 @@ export function LinkFields({ draft, setField, errors, disabled }: LinkFieldsProp
           errors.url === null
             ? null
             : errors.url === "too_long"
-              ? texts.tooLong(LIMITS.linkUrlLength)
+              ? texts.tooLong({ max: LIMITS.linkUrlLength })
               : errors.url === "required"
                 ? messages.fieldErrors.required
                 : texts.urlInvalid

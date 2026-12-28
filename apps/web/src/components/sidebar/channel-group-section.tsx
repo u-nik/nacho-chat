@@ -103,7 +103,7 @@ export function ChannelGroupSection({
   const confirmDelete = async () => {
     const confirm = groupTexts.deleteConfirm;
     const confirmed = await alert({
-      title: confirm.title(group.name),
+      title: confirm.title({ name: group.name }),
       description: confirm.text,
       confirm: confirm.confirm,
       tone: "danger",
@@ -172,8 +172,8 @@ export function ChannelGroupSection({
             >
               <DropdownMenu>
                 <DropdownMenuTrigger
-                  aria-label={groupTexts.addChannel(group.name)}
-                  title={groupTexts.addChannel(group.name)}
+                  aria-label={groupTexts.addChannel({ name: group.name })}
+                  title={groupTexts.addChannel({ name: group.name })}
                   className={ACTION}
                   data-testid="channel-group-add"
                 >
@@ -181,7 +181,7 @@ export function ChannelGroupSection({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="end"
-                  aria-label={groupTexts.addChannel(group.name)}
+                  aria-label={groupTexts.addChannel({ name: group.name })}
                   className="max-w-xs"
                   data-testid="channel-group-add-content"
                 >
@@ -209,7 +209,7 @@ export function ChannelGroupSection({
               <DropdownMenu>
                 <DropdownMenuTrigger
                   ref={menuButton}
-                  aria-label={groupTexts.actions(group.name)}
+                  aria-label={groupTexts.actions({ name: group.name })}
                   className={ACTION}
                   data-testid="channel-group-menu"
                 >

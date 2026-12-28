@@ -16,7 +16,7 @@ export function ChannelSettingsDialog({ space, conversation, open, onOpenChange 
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={texts.title(conversation.name)}
+      title={texts.title({ name: conversation.name })}
       description={texts.description}
       testId="channel-settings-dialog"
     >

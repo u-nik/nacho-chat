@@ -7,9 +7,11 @@ import { useMessages } from "@/messages";
 export function useScheduleErrorTexts(error: unknown, inThread: boolean): ErrorTexts {
   const texts = useMessages().scheduled;
   return {
-    limit_reached: texts.limit(LIMITS.scheduledMessagesPerMember),
+    limit_reached: texts.limit({ max: LIMITS.scheduledMessagesPerMember }),
     invalid_request:
-      fieldErrorCode(error, "sendAt") === null ? texts.later.failed : texts.picker.bounds(LIMITS.scheduleMaxDays),
+      fieldErrorCode(error, "sendAt") === null
+        ? texts.later.failed
+        : texts.picker.bounds({ days: LIMITS.scheduleMaxDays }),
     ...(inThread && { not_found: texts.later.threadGone }),
   };
 }

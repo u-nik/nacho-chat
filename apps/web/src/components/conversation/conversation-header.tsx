@@ -56,7 +56,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
   const guests = conversation.guestCount ?? 0;
   const counterpart =
     conversation.kind === "dm" ? otherParticipants(conversation, space.membership.memberId)[0] : undefined;
-  usePageTitle(channel ? texts.channelTitle(name) : name, space.name);
+  usePageTitle(channel ? texts.channelTitle({ name }) : name, space.name);
   return (
     <header
       className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-4 py-2 md:px-6"
@@ -102,7 +102,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
           {peer !== undefined && <CustomStatusMark status={peer.customStatus} withText />}
           {counted && (
             <span className="shrink-0" data-testid="conversation-members" data-count={conversation.memberCount}>
-              {texts.members(conversation.memberCount)}
+              {texts.members({ count: conversation.memberCount })}
             </span>
           )}
           {/* "12 members · 2 guests": a server of the previous release does not count guests, there are none. */}
@@ -110,7 +110,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
             <>
               <span aria-hidden="true">·</span>
               <span className="shrink-0" data-testid="conversation-guests" data-count={guests}>
-                {texts.guests(guests)}
+                {texts.guests({ count: guests })}
               </span>
             </>
           )}

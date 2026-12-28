@@ -19,8 +19,9 @@ export function ActivityActors({ members, others }: ActivityActorsProps) {
   const locale = useLocale();
   const names = members.map((member) => memberLabel(member, messages.members.deletedAccount));
   const list = new Intl.ListFormat(locale, { style: "long", type: "conjunction" });
+  const all = others > 0 ? [...names, messages.activity.others({ count: others })] : names;
   let index = 0;
-  return list.formatToParts(others > 0 ? [...names, messages.activity.others(others)] : names).map((part) => {
+  return list.formatToParts(all).map((part) => {
     if (part.type === "literal") {
       return part.value;
     }

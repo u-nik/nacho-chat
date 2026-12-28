@@ -49,8 +49,8 @@ export function EditableAttachments({ attachments, locked, onRemove }: EditableA
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={texts.remove(file.name)}
-                title={texts.remove(file.name)}
+                aria-label={texts.remove({ name: file.name })}
+                title={texts.remove({ name: file.name })}
                 className="shrink-0 text-muted hover:text-foreground"
                 disabled={locked}
                 onClick={() => onRemove(file)}

@@ -71,10 +71,10 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
     threadRootId !== null
       ? messages.thread.composer
       : isChannel(conversation)
-        ? texts.channelLabel(name)
+        ? texts.channelLabel({ name })
         : ownChat
           ? messages.conversation.own.composer
-          : texts.label(name);
+          : texts.label({ name });
   // Whoever goes on writing has seen what the last start of a workflow failed on.
   const composer = useComposer(space, conversation, threadRootId, onEditLast, () => dismissStart());
   const workflow = useStartWorkflow(space, conversation.id);

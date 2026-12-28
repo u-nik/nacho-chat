@@ -23,7 +23,7 @@ const NAMES = {
 };
 const TEXTS = {
   own: "You:",
-  by: (name) => `${name}:`,
+  by: ({ name }) => `${name}:`,
   forwarded: "Forwarded:",
   forwardedMessage: "Forwarded message",
   call: "Call",

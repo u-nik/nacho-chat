@@ -345,7 +345,7 @@ function sideTexts(messages: Messages) {
 function LayerTitle({ space, conversation, side }: { space: Space; conversation: Conversation; side: Side }) {
   const messages = useMessages();
   const name = useConversationName(space)(conversation);
-  usePageTitle(sideTexts(messages)[side].label(name), space.name);
+  usePageTitle(sideTexts(messages)[side].label({ name }), space.name);
   return null;
 }
 

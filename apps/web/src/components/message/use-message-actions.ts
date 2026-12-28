@@ -41,7 +41,7 @@ const FILE_PATH = "/api/v1/spaces/{spaceId}/files/{fileId}";
 function deleteInstead(texts: Messages["files"], file: FileAttachment): Promise<boolean> {
   return alert({
     title: texts.confirmRemoveLast.title,
-    description: texts.confirmRemoveLast.text(file.name),
+    description: texts.confirmRemoveLast.text({ name: file.name }),
     confirm: texts.confirmRemoveLast.confirm,
     tone: "danger",
   });
@@ -303,7 +303,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const { mutate: pin } = $api.useMutation("put", PIN_PATH, {
     meta: {
       errorToast: messages.pins.pinFailed,
-      errorTexts: { limit_reached: messages.pins.limit(LIMITS.pinsPerConversation) },
+      errorTexts: { limit_reached: messages.pins.limit({ max: LIMITS.pinsPerConversation }) },
     },
     onSuccess: (message, variables) => {
       const { path } = variables.params;
@@ -450,7 +450,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           description:
             message.author.id === ownMemberId
               ? texts.confirmDelete.own
-              : texts.confirmDelete.other(memberLabel(message.author, messages.members.deletedAccount)),
+              : texts.confirmDelete.other({ author: memberLabel(message.author, messages.members.deletedAccount) }),
           confirm: texts.confirmDelete.confirm,
           tone: "danger",
         });
@@ -474,8 +474,11 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           title: files.confirmRemove.title,
           description:
             message.author.id === ownMemberId
-              ? files.confirmRemove.own(file.name)
-              : files.confirmRemove.other(file.name, memberLabel(message.author, messages.members.deletedAccount)),
+              ? files.confirmRemove.own({ name: file.name })
+              : files.confirmRemove.other({
+                  name: file.name,
+                  author: memberLabel(message.author, messages.members.deletedAccount),
+                }),
           confirm: files.confirmRemove.confirm,
           tone: "danger",
         });

@@ -36,7 +36,7 @@ export function InvitationProblem({ kind, error }: InvitationProblemProps) {
       </p>
       {requestId !== "" && (
         <p className="text-caption text-muted" data-testid="invitation-problem-reference" data-request-id={requestId}>
-          {messages.errorView.reference(requestId)}
+          {messages.errorView.reference({ requestId })}
         </p>
       )}
       {/* Signed in with the wrong address: signing out is the way to the right one. */}

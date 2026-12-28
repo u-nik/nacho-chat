@@ -36,7 +36,7 @@ export function DraftList({ space }: { space: Space }) {
       {query.isError && <ErrorNote error={query.error} testId="drafts-error" />}
       {drafts.some((entry) => entry.onlyHere === "limit") && (
         <Notice tone="warning" testId="drafts-full">
-          {texts.full(LIMITS.draftsPerMember)}
+          {texts.full({ max: LIMITS.draftsPerMember })}
         </Notice>
       )}
       {drafts.length === 0 ? (

@@ -40,7 +40,9 @@ export function ErrorNote({ error, testId, overrides }: ErrorNoteProps) {
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-label">{description.title}</p>
         {description.requestId !== "" && (
-          <p className="text-caption text-muted">{messages.errorView.reference(description.requestId)}</p>
+          <p className="text-caption text-muted">
+            {messages.errorView.reference({ requestId: description.requestId })}
+          </p>
         )}
       </div>
     </div>

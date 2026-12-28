@@ -43,7 +43,7 @@ export function useRescheduleForm(space: Space, record: ScheduledMessage, gone: 
   const mutation = $api.useMutation("patch", SCHEDULED_MESSAGE_PATH, {
     onSuccess: (saved) => {
       queryClient.setQueryData(listKey, (list) => withScheduled(list, saved));
-      toast.success(texts.rescheduleDialog.saved(formatDue(locale, saved.sendAt, new Date())), {
+      toast.success(texts.rescheduleDialog.saved({ when: formatDue(locale, saved.sendAt, new Date()) }), {
         testId: "toast-scheduled-rescheduled",
       });
       closeDialog();

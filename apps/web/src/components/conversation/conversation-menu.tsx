@@ -85,7 +85,7 @@ export function ConversationMenu({ space, conversation, menu, actions, files }: 
       <DropdownMenu>
         <DropdownMenuTrigger
           ref={trigger}
-          aria-label={texts.label(conversation.name)}
+          aria-label={texts.label({ name: conversation.name })}
           disabled={actions.departing}
           className={buttonVariants({ variant: "ghost", size: "icon" })}
           data-testid="conversation-menu"
@@ -233,7 +233,7 @@ export function ConversationMenu({ space, conversation, menu, actions, files }: 
           open={dialog === "group"}
           onOpenChange={close}
           title={texts.newGroupTitle}
-          description={texts.newGroupText(conversation.name)}
+          description={texts.newGroupText({ name: conversation.name })}
           testId="channel-group-dialog"
           // The entry that opened it sat in the inner menu, which is gone by then.
           fallbackFocus={() => trigger.current}

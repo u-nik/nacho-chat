@@ -99,7 +99,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
         data-testid="channel-members-count"
         data-count={conversation.memberCount}
       >
-        {conversation.isMain ? texts.main : texts.count(conversation.memberCount)}
+        {conversation.isMain ? texts.main : texts.count({ count: conversation.memberCount })}
       </p>
       <ul
         aria-labelledby={`${id}-count`}
@@ -140,8 +140,8 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
                 <Button
                   variant="dangerGhost"
                   size="icon"
-                  aria-label={texts.remove(name)}
-                  title={texts.remove(name)}
+                  aria-label={texts.remove({ name })}
+                  title={texts.remove({ name })}
                   disabled={actions.busy}
                   onClick={() => actions.remove(member)}
                   data-testid="channel-member-remove"

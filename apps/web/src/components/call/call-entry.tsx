@@ -26,7 +26,7 @@ export function CallEntry({ message, space, conversation }: CallEntryProps) {
     return (
       <p className="flex min-h-6 items-center gap-2 text-muted" data-testid="call-entry" data-running="false">
         <PhoneOff aria-hidden="true" className="size-4 shrink-0" />
-        {call === null ? texts.started : texts.summary(callMinutes(call, Date.now()), call.people)}
+        {call === null ? texts.started : texts.summary({ minutes: callMinutes(call, Date.now()), people: call.people })}
       </p>
     );
   }

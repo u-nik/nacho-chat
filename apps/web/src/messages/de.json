@@ -108,5 +108,1675 @@
       "description": "Wähle, wann du an diese Nachricht erinnert wirst.",
       "submit": "Erinnerung setzen"
     }
+  },
+  "common": {
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "save": "Speichern",
+    "saving": "Wird gespeichert …",
+    "loadMore": "Weitere laden",
+    "loadingMore": "Wird geladen …",
+    "home": "Zur Startseite",
+    "optional": "optional",
+    "back": "Zurück",
+    "exporting": "Wird zusammengestellt …",
+    "exportsLimited": "Du hast in kurzer Zeit mehrere Exporte gestartet. Versuche es in ein paar Minuten noch einmal."
+  },
+  "notifications": {
+    "region": "Benachrichtigungen"
+  },
+  "connectApplication": {
+    "title": "Anwendung verbinden",
+    "question": "{name} möchte hier als du handeln, {email}.",
+    "from": "Die Anwendung kommt von",
+    "named": "Der Liste des Betreibers dieser Installation",
+    "back": "Dein Browser geht zurück zu",
+    "device": "Einem Programm auf diesem Gerät ({host})",
+    "deviceWarning": "Die Antwort geht an ein Programm auf diesem Gerät, und jedes Programm hier könnte fragen. Erlaube es nur, wenn du das eben selbst gestartet hast.",
+    "startedByYou": "Erlaube es nur, wenn du das eben selbst in der Anwendung gestartet hast.",
+    "spaces": "Spaces, die sie erreicht",
+    "closed": "Für Anwendungen geschlossen, bis ein Owner ihn öffnet.",
+    "guest": "Du bist hier Gast. Gäste verbinden keine Anwendungen.",
+    "noneOpen": "Keiner deiner Spaces ist für Anwendungen offen.",
+    "write": "Darf auch schreiben",
+    "writeHint": "Nachrichten senden und bearbeiten, reagieren und Direktnachrichten beginnen, in deinem Namen. Andere sehen neben deinem Namen „via“ und den Namen der Anwendung. Was andere schreiben, kann eine Anwendung in die Irre führen: Lass das aus, wenn sie nur lesen muss.",
+    "reads": "Wer {name} anbietet, erhält, was die Anwendung liest. Sie kann alles lesen, was du in den gewählten Spaces siehst, auch private Channels und Direktnachrichten.",
+    "password": "Dein Passwort",
+    "signInAgain": "Deine Anmeldung ist eine Weile her. Melde dich noch einmal an, dann kannst du es erlauben.",
+    "signIn": "Anmelden",
+    "allow": "Erlauben",
+    "refuse": "Nicht erlauben",
+    "ends": "Der Zugriff endet nach 30 Tagen ohne Nutzung, spätestens nach 90 Tagen, wenn du dein Passwort änderst, und jederzeit in deinem Profil unter „Verbundene Anwendungen“.",
+    "signedOut": "Du bist in diesem Browser nicht angemeldet.",
+    "home": "Zur Startseite",
+    "problems": {
+      "request": "Die Anwendung hat eine unvollständige oder ungültige Anfrage geschickt. Beginne dort noch einmal.",
+      "application": "Die Anwendung ließ sich nicht prüfen. Vielleicht sind ihre Angaben gerade nicht erreichbar; versuche es später noch einmal.",
+      "return_address": "Die Anwendung möchte zu einer Adresse zurück, die nicht ihre eigene ist. Es wurde nichts erlaubt.",
+      "expired": "Diese Anfrage gilt nicht mehr. Beginne in der Anwendung noch einmal.",
+      "unavailable": "Das hat nicht geklappt. Bitte versuche es in ein paar Minuten noch einmal.",
+      "wait": "Zu viele Versuche in kurzer Zeit. Warte einen Moment und versuche es dann noch einmal.",
+      "account": "In diesem Browser ist inzwischen ein anderer Account angemeldet. Prüfe, als wer die Anwendung handelt, und entscheide noch einmal.",
+      "password": "Das Passwort stimmt nicht.",
+      "password_required": "Gib dein Passwort ein, um das zu erlauben.",
+      "sign_in": "Deine Anmeldung ist eine Weile her. Melde dich noch einmal an, dann kannst du es erlauben.",
+      "spaces": "Wähle mindestens einen Space, der für Anwendungen offen ist.",
+      "limit": "Du hast so viele Anwendungen verbunden wie möglich. Trenne zuerst eine davon in deinem Profil."
+    }
+  },
+  "signedOut": {
+    "title": "Du bist abgemeldet",
+    "text": "Deine Sitzung ist in allen Tabs dieses Browsers beendet.",
+    "signIn": "Wieder anmelden"
+  },
+  "accountDeleted": {
+    "title": "Dein Account wird gelöscht",
+    "text": "Du bist auf allen Geräten abgemeldet. In wenigen Minuten sind deine Anmeldung, dein Profil und deine Mitgliedschaften entfernt. Was du geschrieben hast, bleibt in den Spaces stehen, als „Gelöschter Nutzer“; nur die Chats mit dir selbst werden gelöscht."
+  },
+  "loginFailed": {
+    "title": "Anmeldung nicht abgeschlossen",
+    "reasons": {
+      "expired": "Die Anmeldung hat zu lange gedauert oder wurde in einem anderen Tab neu begonnen.",
+      "denied": "Die Anmeldung wurde abgebrochen.",
+      "unavailable": "Die Anmeldung ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten noch einmal.",
+      "closed": "Mit dieser E-Mail-Adresse legt hier niemand einen Account an.",
+      "taken": "Diese Anmeldung ist schon mit einem anderen Account bei Nacho verbunden.",
+      "no_address": "Der Anbieter hat keine E-Mail-Adresse genannt, mit der Nacho dich anmelden kann. Erlaube ihm, sie weiterzugeben, oder melde dich anders an.",
+      "deleted": "Dieser Account wird gelöscht. Danach kannst du dich mit derselben E-Mail-Adresse neu registrieren.",
+      "incomplete": "Die Anmeldung wurde nicht abgeschlossen. Landest du nach dem Anmelden wieder hier, nimmt dein Browser das Cookie dieser Seite nicht an."
+    },
+    "retry": "Erneut anmelden",
+    "register": "Neu registrieren"
+  },
+  "signIn": {
+    "title": "Anmelden",
+    "email": "E-Mail-Adresse",
+    "password": "Passwort",
+    "submit": "Anmelden",
+    "submitting": "Wird angemeldet …",
+    "forgot": "Passwort vergessen?",
+    "refused": "Die E-Mail-Adresse oder das Passwort stimmt nicht, oder der Account ist für ein paar Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder über „Passwort vergessen?“ ein neues setzen.",
+    "noAccount": "Noch keinen Account?",
+    "register": "Account anlegen",
+    "passwordSet": "Dein neues Passwort ist gespeichert. Melde dich damit an.",
+    "passwordRules": "Mindestens {min, number} Zeichen, nicht deine E-Mail-Adresse und kein häufiges Passwort.",
+    "passwordErrors": {
+      "too_short": "Das Passwort braucht mindestens {min, number} Zeichen. Leerzeichen am Anfang und Ende zählen nicht.",
+      "too_long": "Das Passwort ist zu lang.",
+      "not_allowed": "Das Passwort darf nicht deine E-Mail-Adresse sein.",
+      "too_common": "Dieses Passwort steht auf Listen häufiger Passwörter. Bitte wähle ein anderes.",
+      "too_simple": "Dieses Passwort ist leicht zu erraten: ein wiederholtes Zeichen, eine Folge wie 1234567890 oder ein Name mit Ziffern."
+    },
+    "code": {
+      "title": "Einmalcode eingeben",
+      "help": "Gib den Code aus deiner Authenticator-App ein. Ohne die App geht auch einer deiner Wiederherstellungscodes.",
+      "label": "Einmalcode",
+      "submit": "Bestätigen",
+      "submitting": "Wird geprüft …",
+      "back": "« Zurück zur Anmeldung",
+      "wrong": "Der Code stimmt nicht, oder der Account ist für einige Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder nachdem du ein neues gesetzt hast.",
+      "usePasskey": "Stattdessen einen Passkey nutzen",
+      "recovery": {
+        "title": "Wiederherstellungscode eingeben",
+        "help": "Ohne deinen Passkey meldest du dich mit einem deiner Wiederherstellungscodes an.",
+        "label": "Wiederherstellungscode"
+      }
+    },
+    "passkey": {
+      "title": "Mit deinem Passkey bestätigen",
+      "help": "Dein Browser fragt dich nach Fingerabdruck, Gesicht, PIN oder deinem Sicherheitsschlüssel.",
+      "submit": "Passkey nutzen",
+      "submitting": "Wartet auf deinen Passkey …",
+      "useCode": "Stattdessen einen Einmalcode nutzen",
+      "useRecoveryCode": "Stattdessen einen Wiederherstellungscode nutzen",
+      "back": "« Zurück zur Anmeldung",
+      "wrong": "Der Passkey wurde nicht angenommen, oder der Account ist für einige Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder nachdem du ein neues gesetzt hast.",
+      "gone": "Dein Account hat hier keinen Passkey mehr. Geh zurück und melde dich neu an.",
+      "problems": {
+        "cancelled": "Der Browser hat keinen Passkey geschickt: Es wurde abgebrochen, hat zu lange gedauert, oder auf diesem Gerät liegt keiner.",
+        "failed": "Der Browser konnte den Passkey nicht nutzen."
+      }
+    },
+    "registration": {
+      "title": "Account anlegen",
+      "help": "Wir schicken dir einen Link, mit dem du deine Adresse bestätigst und dein Passwort festlegst.",
+      "submit": "Link schicken",
+      "submitting": "Wird geschickt …",
+      "haveAccount": "Schon einen Account?",
+      "signIn": "Anmelden",
+      "closed": "Hier legt sich niemand selbst einen Account an: Wer diese Installation betreibt, legt ihn für dich an.",
+      "notAllowed": "Mit dieser E-Mail-Adresse legt sich hier niemand einen Account an.",
+      "captcha": "Prüfung, ob du ein Mensch bist",
+      "captchaPending": "Die Prüfung läuft …",
+      "captchaFailed": "Die Prüfung konnte nicht geladen werden. Bitte lade die Seite neu."
+    },
+    "checkEmail": {
+      "title": "Schau in dein Postfach",
+      "registered": "Wir haben eine E-Mail an {email} geschickt. Öffne den Link darin innerhalb von 30 Minuten, um dein Passwort festzulegen.",
+      "reset": "Gibt es zu {email} einen Account, ist eine E-Mail mit einem Link für ein neues Passwort unterwegs. Er gilt 30 Minuten.",
+      "spam": "Keine E-Mail bekommen? Schau auch im Spam-Ordner nach.",
+      "again": "Erneut senden",
+      "sentAgain": "Die E-Mail ist noch einmal unterwegs.",
+      "other": "Andere Adresse verwenden"
+    },
+    "forgotPage": {
+      "title": "Passwort vergessen",
+      "help": "Gib die E-Mail-Adresse deines Accounts ein. Wir schicken dir einen Link für ein neues Passwort.",
+      "submit": "Link schicken",
+      "submitting": "Wird geschickt …",
+      "back": "Zurück zur Anmeldung"
+    },
+    "newPassword": {
+      "createTitle": "Passwort festlegen",
+      "resetTitle": "Neues Passwort festlegen",
+      "label": "Neues Passwort",
+      "submit": "Passwort speichern",
+      "submitting": "Wird gespeichert …",
+      "resetNote": "Mit dem neuen Passwort endet jede Anmeldung deines Accounts, auch auf deinen anderen Geräten.",
+      "missing": "Dieser Link ist unvollständig. Öffne ihn noch einmal aus der E-Mail.",
+      "requestNew": "Neuen Link anfordern",
+      "registerAgain": "Noch einmal registrieren"
+    },
+    "providers": {
+      "or": "Oder melde dich über einen Anbieter an:",
+      "continueWith": "Weiter mit {name}",
+      "linking": {
+        "account": "Zu {email} gibt es schon einen Account. Um {name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode oder Passkey, falls du so etwas nutzt. Falls nicht, verbindet ihn auch der Link, den wir an diese Adresse geschickt haben, wenn du ihn in diesem Browser öffnest.",
+        "accountLinkOnly": "Zu {email} gibt es schon einen Account. Um {name} damit zu verbinden, öffne in diesem Browser den Link, den wir an diese Adresse geschickt haben.",
+        "confirm": "Wir haben einen Link an {email} geschickt. Öffne ihn in diesem Browser, um die Anmeldung mit {name} abzuschließen."
+      }
+    },
+    "confirmIdentity": {
+      "title": "Anmeldung bestätigen",
+      "existing": "Jemand hat sich über {name} mit der Adresse dieses Accounts angemeldet. Bestätigst du das, öffnet diese Anmeldung bei {name} den Account. Bestätige nur, wenn du das warst.",
+      "created": "Jemand hat sich über {name} mit der Adresse {email} angemeldet. Bestätigst du das, legt Nacho dafür einen Account an, den diese Anmeldung bei {name} öffnet. Bestätige nur, wenn du das warst.",
+      "provider": "Anbieter",
+      "identity": "Dort angemeldet als",
+      "account": "Account bei Nacho",
+      "newAccount": "Neuer Account bei Nacho",
+      "elsewhere": "Diese Anmeldung hat nicht in diesem Browser begonnen",
+      "signedInHere": "Hast du sie nicht selbst in einem anderen Browser begonnen, wähle „Das war ich nicht“.",
+      "signInFirst": "Warst du das, melde dich hier zuerst am Account {email} an, oder öffne den Link in dem Browser, in dem sie begonnen hat.",
+      "noWayIn": "Warst du das, öffne den Link in dem Browser, in dem sie begonnen hat, oder melde dich noch einmal über den Anbieter an.",
+      "otherBrowser": "Warst du das, öffne den Link in dem Browser, in dem sie begonnen hat: Nur dort legt er den Account an. Oder melde dich hier noch einmal über den Anbieter an.",
+      "signedInAs": "Dieser Browser ist an einem anderen Account angemeldet, {email}. Eine Anmeldung hier tritt an dessen Stelle.",
+      "submit": "Bestätigen",
+      "submitting": "Wird bestätigt …",
+      "reject": "Das war ich nicht",
+      "rejecting": "Wird abgelehnt …",
+      "rejected": "Der Link gilt nicht mehr, und er hat nichts verbunden.",
+      "linked": "{name} ist jetzt mit deinem Account verbunden. Melde dich damit an.",
+      "linkedHere": "{name} ist jetzt mit deinem Account verbunden. Ab jetzt kannst du dich damit anmelden.",
+      "continueWith": "Weiter mit {name}",
+      "open": "Nacho öffnen",
+      "missing": "Dieser Link ist unvollständig. Öffne ihn noch einmal aus der E-Mail.",
+      "gone": "Dieser Link gilt nicht mehr: Er wurde schon benutzt oder abgelehnt, seine Zeit ist abgelaufen, oder die Anmeldung gehört inzwischen zu einem anderen Account. Willst du sie noch verbinden, melde dich noch einmal über deinen Anbieter an. Welche Anbieter verbunden sind, zeigen die Einstellungen deines Accounts."
+    },
+    "confirmEmail": {
+      "title": "Neue Adresse bestätigen",
+      "text": "Mit der Bestätigung wird diese Adresse die deines Accounts: für die Anmeldung und für E-Mails von Nacho.",
+      "submit": "Adresse bestätigen",
+      "submitting": "Wird bestätigt …",
+      "done": "Deine neue Adresse gilt ab jetzt. Deine bisherige Adresse hat einen Hinweis darauf bekommen.",
+      "open": "Nacho öffnen",
+      "missing": "Dieser Link ist unvollständig. Öffne ihn noch einmal aus der E-Mail.",
+      "gone": "Dieser Link gilt nicht mehr: Er wurde schon benutzt, seine Zeit ist abgelaufen, oder ein anderer Account nutzt die Adresse inzwischen. In den Einstellungen deines Accounts forderst du einen neuen an."
+    }
+  },
+  "connection": {
+    "closed": "Keine Verbindung. Nacho versucht es erneut."
+  },
+  "errors": {
+    "call_ended": "Dieser Anruf ist beendet. Starte einen neuen, wenn ihr sprechen wollt.",
+    "call_full": "Dieser Anruf ist voll. Erst wenn jemand geht, kannst du dazukommen.",
+    "calls_off": "Diese Installation bietet gerade keine Anrufe an.",
+    "captcha_failed": "Die Prüfung, ob du ein Mensch bist, ist nicht durchgegangen. Bitte versuche es noch einmal.",
+    "challenge_failed": "Die Adresse hat die Challenge nicht beantwortet. Sie muss rechtzeitig mit dem Wert der Challenge antworten.",
+    "channel_has_guests": "Diesem Channel gehören Gäste an. Haupt-Channel wird er erst, wenn sie ihn verlassen haben.",
+    "channel_has_members": "Zu diesem Channel gehört noch ein aktives Mitglied. Er wird von seinen Mitgliedern verwaltet.",
+    "channel_name_taken": "Einen Channel mit diesem Namen gibt es schon.",
+    "channel_shared": "Das verträgt sich nicht mit dem Teilen: Ein mit einem anderen Space geteilter Channel wird weder archiviert noch Standard- oder Haupt-Channel, und in ihm dürfen alle schreiben.",
+    "group_handle_taken": "Eine Gruppe mit diesem Handle gibt es schon.",
+    "role_name_taken": "Eine Rolle mit diesem Namen gibt es schon.",
+    "emoji_name_taken": "Ein Emoji mit diesem Namen gibt es in diesem Space schon.",
+    "command_failed": "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
+    "command_name_taken": "Einen Command mit diesem Namen gibt es schon.",
+    "conversation_archived": "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
+    "action_closed": "Diese Buttons nehmen keine Wahl mehr an: Jemand hat schon gewählt, oder sie sind abgelaufen oder geschlossen.",
+    "domain_taken": "Diese Domain hat der Space schon.",
+    "default_channel": "Das geht nicht, solange der Channel ein Standard-Channel ist.",
+    "file_not_released": "Diese Datei ist noch nicht freigegeben.",
+    "forbidden": "Dafür fehlt dir das Recht. Vielleicht hat sich deine Rolle inzwischen geändert.",
+    "import_moved_on": "Dieser Import ist inzwischen weiter. Die Seite zeigt, wo er steht.",
+    "import_running": "In diesem Space läuft schon ein Import. Erst wenn er zu Ende ist, beginnt ein weiterer.",
+    "insufficient_scope": "Dem Token fehlt dafür die Berechtigung.",
+    "integrations_off": "Diese Installation ruft gerade keine Systeme von euch auf.",
+    "internal": "Auf dem Server ist ein Fehler aufgetreten.",
+    "invalid_credentials": "Die E-Mail-Adresse oder das Passwort stimmt nicht, oder der Account ist für ein paar Minuten gesperrt.",
+    "invalid_request": "Die Eingaben wurden nicht angenommen.",
+    "invitation_gone": "Diese Einladung gilt nicht mehr.",
+    "invitation_not_for_you": "Diese Einladung ist für eine andere E-Mail-Adresse.",
+    "last_owner": "Ein Space braucht mindestens einen Owner. Ernenne zuerst einen weiteren.",
+    "limit_reached": "Eine Grenze ist erreicht. Bitte versuche es später noch einmal.",
+    "link_invalid": "Dieser Link gilt nicht mehr: Er wurde schon benutzt, oder seine Zeit ist abgelaufen.",
+    "link_other_browser": "Diese Anmeldung hat in einem anderen Browser begonnen. Melde dich zuerst an dem Account an, um den es geht.",
+    "main_channel": "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
+    "member_deactivated": "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
+    "membership_ended": "Deine Mitgliedschaft in diesem Space endete, nachdem diese Einladung erstellt wurde. Du brauchst eine neue.",
+    "member_of_other_space": "Die Person ist auch Mitglied des anderen Space und nimmt dort am geteilten Channel teil, nicht hier.",
+    "message_would_be_empty": "Eine Nachricht behält Text oder mindestens eine Datei. Lösche stattdessen die Nachricht.",
+    "name_required": "Bitte gib zuerst deinen Namen an.",
+    "not_found": "Das gibt es nicht oder nicht mehr.",
+    "origin_rejected": "Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte lade die Seite neu.",
+    "posting_restricted": "In diesem Channel dürfen nur bestimmte Personen schreiben, und du gehörst nicht dazu.",
+    "precondition_failed": "Jemand hat das inzwischen geändert. Deine Eingaben sind nicht gespeichert.",
+    "precondition_required": "Der Stand zum Speichern fehlt. Bitte lade die Seite neu.",
+    "rate_limited": "Das war zu viel in kurzer Zeit. Bitte warte einen Moment und versuche es dann noch einmal.",
+    "reauthentication_required": "Melde dich bitte noch einmal an, um das zu ändern.",
+    "last_way_in": "Ohne diese Verbindung könntest du dich nicht mehr anmelden. Verbinde zuerst einen anderen Anbieter.",
+    "sign_in_expired": "Die Anmeldung hat zu lange gedauert. Bitte fang noch einmal an.",
+    "slug_taken": "Diese Adresse ist schon vergeben.",
+    "space_purge_started": "Der Space wird gerade endgültig entfernt und lässt sich nicht mehr wiederherstellen oder exportieren.",
+    "storage_occupied": "Der Speicher dieses Space ist voll, bis gelöschte Dateien endgültig entfernt sind.",
+    "temporarily_unavailable": "Der Server ist gerade stark ausgelastet. Bitte versuche es gleich noch einmal.",
+    "unauthenticated": "Du bist nicht mehr angemeldet.",
+    "unknown_command": "Diesen Command gibt es nicht. /help zeigt alle.",
+    "upload_incomplete": "Die Datei ist nicht vollständig angekommen.",
+    "webhook_revoked": "Dieser Webhook ist widerrufen. Lege einen neuen an.",
+    "workflow_bot_gone": "Der Bot dieses Workflows wurde entfernt. Der Workflow läuft nicht mehr.",
+    "workflow_draft": "Dieser Workflow ist ein Entwurf. Er läuft, sobald er veröffentlicht ist.",
+    "workflow_failing": "Dieser Workflow wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen.",
+    "workflow_newer_version": "Dieser Workflow stammt aus einer neueren Version von Nacho. Er läuft, sobald der Server aktualisiert ist.",
+    "workflow_no_access": "Der Bot dieses Workflows ist nicht mehr in diesem Channel.",
+    "network": "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
+    "timeout": "Der Server hat zu lange nicht geantwortet.",
+    "unknown": "Etwas ist schiefgegangen."
+  },
+  "fieldErrors": {
+    "required": "Bitte ausfüllen.",
+    "too_short": "Das ist zu kurz.",
+    "too_long": "Das ist zu lang.",
+    "invalid": "Das ist so nicht gültig.",
+    "reserved": "Dieser Name ist reserviert.",
+    "not_allowed": "Das ist hier nicht erlaubt."
+  },
+  "errorView": {
+    "retry": "Erneut versuchen",
+    "reference": "Referenz: {requestId}"
+  },
+  "notFound": {
+    "title": "Seite nicht gefunden",
+    "text": "Unter dieser Adresse gibt es nichts.",
+    "home": "Zur Startseite"
+  },
+  "noAccess": {
+    "title": "Kein Zugriff",
+    "settings": "Deine Rolle erlaubt dir nicht, die Einstellungen dieses Space zu ändern.",
+    "roles": "Deine Rolle erlaubt dir nicht, dich um die Rollen dieses Space zu kümmern.",
+    "invitations": "Deine Rolle erlaubt dir nicht, in diesen Space einzuladen.",
+    "channels": "Gäste sehen nur die Channels, denen sie angehören.",
+    "groups": "Gäste sehen die Gruppen eines Space nicht.",
+    "integrations": "Deine Rolle erlaubt dir nicht, die Bots dieses Space zu verwalten.",
+    "workflows": "Deine Rolle erlaubt dir nicht, die Workflows dieses Space zu verwalten.",
+    "auditLog": "Deine Rolle erlaubt dir nicht, das Audit-Protokoll dieses Space zu lesen.",
+    "sharedChannels": "Deine Rolle erlaubt dir nicht, Channels mit anderen Spaces zu teilen.",
+    "emoji": "Gäste verwenden die Emoji eines Space, verwalten sie aber nicht.",
+    "imports": "Einen Workspace aus Slack importieren nur Owner."
+  },
+  "loading": "Wird geladen …",
+  "discard": {
+    "title": "Eingaben verwerfen?",
+    "text": "Deine Eingaben sind noch nicht gespeichert.",
+    "confirm": "Verwerfen",
+    "cancel": "Weiter bearbeiten"
+  },
+  "leavePage": {
+    "title": "Seite verlassen?",
+    "text": "Deine Änderungen sind noch nicht gespeichert.",
+    "confirm": "Verlassen",
+    "cancel": "Bleiben"
+  },
+  "dialogFailed": {
+    "title": "Die Rückfrage konnte nicht angezeigt werden",
+    "text": "Es wurde nichts geändert. Bitte versuche es noch einmal."
+  },
+  "conflict": {
+    "title": "Inzwischen hat jemand anderes gespeichert",
+    "text": "Deine Eingaben stehen noch im Formular, sind aber nicht gespeichert. Entscheide, wie es weitergeht.",
+    "discard": "Neuen Stand laden",
+    "keep": "Meine Änderungen übernehmen"
+  },
+  "form": {
+    "unsaved": "Ungespeicherte Änderungen"
+  },
+  "shell": {
+    "spaces": "Spaces",
+    "createSpace": "Space anlegen",
+    "invitations": "Offene Einladungen",
+    "invitationsWithCount": "Offene Einladungen: {count}",
+    "account": "Konto",
+    "deletedSpace": "{name} (gelöscht)",
+    "invitationsFailed": "Offene Einladungen konnten nicht geladen werden.",
+    "spacesFailed": "Deine Spaces konnten nicht geladen werden.",
+    "navigation": "Navigation",
+    "navigationLabel": "Navigation öffnen",
+    "waiting": {
+      "unread": "{count, plural, one {# ungelesene Nachricht} other {# ungelesene Nachrichten}}",
+      "threads": "{count, plural, one {# Thread mit neuen Antworten} other {# Threads mit neuen Antworten}}",
+      "mentions": "{count, plural, one {# Erwähnung} other {# Erwähnungen}}",
+      "due": "{count, plural, one {# fällige Erinnerung} other {# fällige Erinnerungen}}"
+    }
+  },
+  "accountMenu": {
+    "signedInAs": "Angemeldet als",
+    "profile": "Profil",
+    "signOut": "Abmelden",
+    "signingOut": "Abmelden …",
+    "install": "App installieren"
+  },
+  "nameGate": {
+    "title": "Wie heißt du?",
+    "text": "Unter diesem Namen sehen dich andere in deinen Spaces. Du kannst ihn später im Profil ändern.",
+    "label": "Name",
+    "submit": "Weiter",
+    "signedInAs": "Angemeldet als {email}"
+  },
+  "start": {
+    "pageTitle": "Start",
+    "title": "Willkommen, {name}",
+    "text": "Du bist noch in keinem Space. Lege einen an oder tritt einem bei, der dich einlädt oder deiner E-Mail-Adresse offensteht.",
+    "textWithoutCreating": "Du bist noch in keinem Space. Auf dieser Installation legen nur ihre Plattform-Admins Spaces an. Du kannst einem beitreten, der dich einlädt oder deiner E-Mail-Adresse offensteht.",
+    "create": "Space anlegen",
+    "invitations": "Offene Einladungen"
+  },
+  "createSpace": {
+    "title": "Space anlegen",
+    "description": "Ein Space ist der gemeinsame Ort für ein Team, mit eigenen Mitgliedern und Channels.",
+    "name": "Name",
+    "namePlaceholder": "z. B. Team Nacho",
+    "slug": "Adresse",
+    "slugHint": "Erreichbar unter {path}. Die Adresse lässt sich später nicht ändern.",
+    "slugErrors": {
+      "required": "Bitte gib eine Adresse an.",
+      "too_short": "Mindestens {min, number} Zeichen.",
+      "too_long": "Höchstens {max, number} Zeichen.",
+      "invalid": "Nur Kleinbuchstaben, Ziffern und Bindestriche, kein Bindestrich am Anfang oder Ende.",
+      "reserved": "Diese Adresse ist reserviert. Bitte wähle eine andere.",
+      "not_allowed": "Diese Adresse ist nicht erlaubt.",
+      "taken": "Diese Adresse ist schon vergeben."
+    },
+    "icon": "Icon",
+    "iconHint": "Ein Emoji. Ohne Icon zeigt Nacho die Initialen des Namens.",
+    "iconInvalid": "Bitte nur ein Emoji, ohne Buchstaben, Ziffern oder Leerzeichen.",
+    "pickIcon": "Icon {emoji} wählen",
+    "submit": "Space anlegen",
+    "submitting": "Wird angelegt …",
+    "limitReached": "Mehr Spaces gehen gerade nicht: höchstens {perAccount, number} je Account und {perDay, number} neue in 24 Stunden.",
+    "created": "{name} ist angelegt"
+  },
+  "space": {
+    "notFound": {
+      "title": "Space nicht gefunden",
+      "text": "Diesen Space gibt es nicht, oder du bist dort kein Mitglied."
+    },
+    "deleted": {
+      "badge": "Gelöscht",
+      "title": "{name} ist gelöscht",
+      "text": "Der Space ist für niemanden mehr nutzbar und wird am {date} endgültig entfernt. Bis dahin kann jeder Owner ihn wiederherstellen.",
+      "removing": "Der Space wird gerade endgültig entfernt. Er lässt sich nicht mehr wiederherstellen und nicht mehr exportieren.",
+      "restore": "Wiederherstellen",
+      "restoring": "Wird wiederhergestellt …",
+      "export": "Vorher exportieren",
+      "restored": "{name} ist wiederhergestellt",
+      "limitReached": "Zum Wiederherstellen fehlt ein freier Platz: Ein Account ist in höchstens {perAccount, number} Spaces. Verlasse einen anderen Space und versuche es dann noch einmal."
+    },
+    "menu": "{name}, Space-Menü",
+    "nav": {
+      "colors": "Deine Farben in diesem Space",
+      "notifications": "Benachrichtigungen",
+      "members": "Mitglieder",
+      "groups": "Gruppen",
+      "emoji": "Emoji",
+      "invitations": "Einladungen",
+      "integrations": "Integrationen",
+      "workflows": "Workflows",
+      "sharedChannels": "Geteilte Channels",
+      "roles": "Rollen",
+      "auditLog": "Audit-Protokoll",
+      "settings": "Einstellungen"
+    }
+  },
+  "sidebar": {
+    "channels": "Channels",
+    "directs": "Direktnachrichten",
+    "noChannels": "Du gehörst noch keinem Channel an.",
+    "noDirects": "Noch keine Direktnachrichten.",
+    "unread": "{count, plural, one {# ungelesene Nachricht} other {# ungelesene Nachrichten}}",
+    "mentions": "{count, plural, one {# Erwähnung} other {# Erwähnungen}}",
+    "failed": "Deine Unterhaltungen konnten nicht geladen werden.",
+    "createChannel": "Channel anlegen",
+    "browseChannels": "Channels durchstöbern",
+    "newDirect": "Neue Direktnachricht",
+    "resize": "Breite der Seitenleiste",
+    "newGroup": "Neue Channel-Gruppe",
+    "sectionFailed": "Der Bereich ließ sich nicht ändern",
+    "sectionActions": "Aktionen für {name}",
+    "groups": {
+      "name": "Name der Gruppe",
+      "emoji": "Emoji für den Namen wählen",
+      "create": "Anlegen",
+      "save": "Speichern",
+      "cancel": "Abbrechen",
+      "empty": "Ziehe Channels hierher oder wähle „In Gruppe verschieben“ im Menü eines Channels.",
+      "allGrouped": "Alle deine Channels stehen in Gruppen. Ziehe einen hierher oder wähle „Aus Gruppe entfernen“ in seinem Menü.",
+      "actions": "Aktionen für die Gruppe {name}",
+      "addChannel": "Channel zur Gruppe {name} hinzufügen",
+      "nothingToAdd": "Alle deine Channels stehen schon in dieser Gruppe.",
+      "rename": "Umbenennen",
+      "moveUp": "Nach oben",
+      "moveDown": "Nach unten",
+      "delete": "Gruppe löschen",
+      "deleteConfirm": {
+        "title": "Gruppe {name} löschen?",
+        "text": "Ihre Channels stehen danach wieder unter „Channels“. Du bleibst in ihnen.",
+        "confirm": "Löschen"
+      },
+      "failed": "Die Gruppe ließ sich nicht ändern",
+      "tooLong": "Höchstens {max, number} Zeichen.",
+      "loadFailed": "Deine Channel-Gruppen konnten nicht geladen werden."
+    }
+  },
+  "markRead": {
+    "item": "Als gelesen markieren",
+    "allItem": "Alles als gelesen markieren",
+    "section": {
+      "title": "Alles in „{name}“ als gelesen markieren?",
+      "text": "Alle Unterhaltungen darin gelten dann als gelesen, auch stumme, samt den Threads, denen du dort folgst. Rückgängig machen lässt sich das nicht."
+    },
+    "space": {
+      "title": "Alles in {name} als gelesen markieren?",
+      "text": "Alle Unterhaltungen gelten dann als gelesen, auch stumme, samt allen Threads, denen du folgst, und allen Erwähnungen. Rückgängig machen lässt sich das nicht."
+    },
+    "failed": "Das Markieren als gelesen hat nicht geklappt"
+  },
+  "conversation": {
+    "channelTitle": "#{name}",
+    "kinds": {
+      "public": "Öffentlicher Channel",
+      "private": "Privater Channel",
+      "dm": "Direktnachricht",
+      "group_dm": "Direktnachricht in der Gruppe"
+    },
+    "members": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
+    "guests": "{count, plural, one {# Gast} other {# Gäste}}",
+    "actionsFor": "Aktionen für {name}",
+    "archived": "Archiviert",
+    "inactive": "Nicht mehr alle sind im Space aktiv",
+    "archivedNotice": {
+      "title": "Dieser Channel ist archiviert",
+      "text": "Er lässt sich weiter lesen, nimmt aber keine Nachrichten mehr an."
+    },
+    "posting": {
+      "restricted": "In diesem Channel können nur bestimmte Personen schreiben",
+      "who": "Wer schreiben kann: {names}.",
+      "others": "andere",
+      "reply": "In Threads kannst du antworten.",
+      "draft": "Was du geschrieben hast, ist noch da",
+      "copyDraft": "Text kopieren"
+    },
+    "join": {
+      "title": "Du bist #{name} noch nicht beigetreten",
+      "text": "Tritt bei, um den Verlauf zu lesen und mitzuschreiben.",
+      "submit": "Beitreten",
+      "submitting": "Wird beigetreten …",
+      "failed": "Der Beitritt hat nicht geklappt"
+    },
+    "gone": "Diese Unterhaltung gibt es für dich nicht mehr.",
+    "own": {
+      "name": "{name} (du)",
+      "title": "Dieser Chat gehört nur dir",
+      "text": "Halte hier Notizen und To-dos fest oder leg Links und Dateien ab, die du griffbereit haben willst. Außer dir liest hier niemand mit.",
+      "composer": "Etwas notieren"
+    },
+    "sharedWith": "Geteilt mit {space}"
+  },
+  "channel": {
+    "name": "Name",
+    "nameHint": "Kleinbuchstaben, Ziffern und Bindestriche. Leerzeichen werden zu Bindestrichen.",
+    "nameErrors": {
+      "required": "Bitte gib einen Namen an.",
+      "too_short": "Das ist zu kurz.",
+      "too_long": "Höchstens {max, number} Zeichen.",
+      "invalid": "Nur Kleinbuchstaben, Ziffern und Bindestriche, und nicht nur Bindestriche.",
+      "reserved": "Dieser Name ist reserviert. Bitte wähle einen anderen.",
+      "not_allowed": "Dieser Name ist nicht erlaubt.",
+      "taken": "Einen Channel mit diesem Namen gibt es schon."
+    },
+    "topic": "Thema",
+    "topicHint": "Eine Zeile, die in der Kopfzeile des Channels steht.",
+    "description": "Beschreibung",
+    "descriptionHint": "Wozu der Channel da ist. Das sieht auch, wer noch nicht beigetreten ist.",
+    "tooLong": "Höchstens {max, number} Zeichen.",
+    "private": "Privat",
+    "create": {
+      "title": "Channel anlegen",
+      "description": "Ein Channel bündelt die Unterhaltung zu einem Thema.",
+      "namePlaceholder": "z. B. team-design",
+      "privateHint": "Nur wer hinzugefügt wird, sieht den Channel. Ein privater Channel lässt sich später nicht öffentlich machen.",
+      "submit": "Channel anlegen",
+      "submitting": "Wird angelegt …",
+      "created": "#{name} ist angelegt",
+      "limitReached": "Dieser Space hat schon {perSpace, number} Channels, archivierte mitgezählt. Ein neuer geht erst, wenn einer gelöscht ist."
+    },
+    "browse": {
+      "title": "Channels",
+      "description": "Alle öffentlichen Channels dieses Space.",
+      "search": "Channels suchen",
+      "searchPlaceholder": "Teil des Namens",
+      "empty": "In diesem Space gibt es noch keinen öffentlichen Channel.",
+      "noMatch": "Kein Channel passt zu „{query}“.",
+      "joined": "Beigetreten",
+      "join": "Beitreten",
+      "joining": "Wird beigetreten …",
+      "joinChannel": "#{name} beitreten",
+      "open": "Öffnen",
+      "openChannel": "#{name} öffnen",
+      "leave": "Verlassen",
+      "leaving": "Wird verlassen …",
+      "leaveChannel": "#{name} verlassen"
+    },
+    "menu": {
+      "label": "Aktionen für #{name}",
+      "settings": "Einstellungen",
+      "details": "Details",
+      "members": "Mitglieder",
+      "webhooks": "Webhooks",
+      "workflows": "Workflows",
+      "leave": "Channel verlassen",
+      "leaveMain": "Dem Haupt-Channel gehören alle an. Niemand kann ihn verlassen.",
+      "delete": "Channel löschen",
+      "deleteDefault": "Ein Standard-Channel lässt sich nicht löschen. Nimm ihm zuerst diese Eigenschaft.",
+      "deleteMain": "Der Haupt-Channel lässt sich nicht löschen. Mach zuerst einen anderen zum Haupt-Channel.",
+      "moveToGroup": "In Gruppe verschieben",
+      "newGroup": "Neue Gruppe …",
+      "removeFromGroup": "Aus Gruppe entfernen",
+      "newGroupTitle": "Neue Gruppe",
+      "newGroupText": "Der Channel #{name} kommt in die neue Gruppe. Niemand sonst sieht deine Gruppen."
+    },
+    "settings": {
+      "title": "#{name}",
+      "description": "Angaben und Eigenschaften dieses Channels.",
+      "readOnly": "Du kannst an diesem Channel nichts ändern.",
+      "readOnlyArchived": "Dieser Channel ist archiviert. Zurückholen kann ihn, wer Channels verwalten darf.",
+      "properties": "Eigenschaften",
+      "privateHint": "Nur seine Mitglieder sehen den Channel.",
+      "default": "Standard-Channel",
+      "defaultHint": "Wer dem Space neu beitritt, gehört ihm von selbst an.",
+      "addExistingMembers": "Auch alle jetzigen Mitglieder des Space hinzufügen",
+      "addExistingMembersHint": "Sonst kommen nur dazu, die dem Space künftig beitreten.",
+      "main": "Haupt-Channel",
+      "mainHint": "Ihm gehören alle Mitglieder des Space an, und niemand kann ihn verlassen. Hier öffnet der Space.",
+      "archived": "Archiviert",
+      "archivedHint": "Der Channel bleibt lesbar, nimmt aber keine Nachrichten mehr an.",
+      "posting": "Nur bestimmte Personen dürfen schreiben",
+      "postingHint": "Für Ankündigungen: Alle anderen lesen, reagieren und folgen Threads.",
+      "replies": "Alle dürfen in Threads antworten",
+      "repliesHint": "Sonst antworten dort nur, die auch schreiben dürfen.",
+      "lock": {
+        "right": {
+          "name": "Das ändert nur, wer Channels verwalten darf oder diesen angelegt hat.",
+          "private": "Das ändert nur, wer Channels verwalten darf oder diesen angelegt hat.",
+          "postingRestricted": "Das legt nur fest, wer Channels verwalten darf oder diesen angelegt hat.",
+          "repliesRestricted": "Das legt nur fest, wer Channels verwalten darf oder diesen angelegt hat.",
+          "topic": "Das ändern nur Mitglieder des Channels und wer Channels verwalten darf.",
+          "description": "Das ändern nur Mitglieder des Channels und wer Channels verwalten darf.",
+          "other": "Das legt nur fest, wer Channels verwalten darf."
+        },
+        "member": {
+          "private": "Privat macht einen Channel nur, wer ihm angehört. Tritt vorher bei.",
+          "other": "Wer in einem Channel schreiben darf, legt nur fest, wer ihm angehört. Tritt vorher bei."
+        },
+        "archived": "Das geht nicht, solange der Channel archiviert ist.",
+        "private": {
+          "private": "Ein privater Channel lässt sich nicht wieder öffentlich machen.",
+          "other": "Das geht nur bei einem öffentlichen Channel."
+        },
+        "default": {
+          "archived": "Ein Standard-Channel lässt sich nicht archivieren. Nimm ihm zuerst diese Eigenschaft.",
+          "other": "Ein Standard-Channel bleibt öffentlich. Nimm ihm zuerst diese Eigenschaft."
+        },
+        "main": {
+          "default": "Der Haupt-Channel ist immer ein Standard-Channel.",
+          "main": "Haupt-Channel bleibt er, bis du einen anderen dazu machst.",
+          "archived": "Der Haupt-Channel lässt sich nicht archivieren.",
+          "other": "Der Haupt-Channel bleibt öffentlich."
+        },
+        "guests": "Ein Channel mit Gästen wird erst Haupt-Channel, wenn sie ihn verlassen haben.",
+        "shared": {
+          "archived": "Ein geteilter Channel lässt sich nicht archivieren. Beende zuerst das Teilen.",
+          "main": "Ein geteilter Channel wird nicht Haupt-Channel. Beende zuerst das Teilen.",
+          "postingRestricted": "In einem geteilten Channel dürfen alle schreiben. Beende zuerst das Teilen.",
+          "default": "Ein geteilter Channel wird kein Standard-Channel. Beende zuerst das Teilen.",
+          "other": "Das geht nicht, solange der Channel geteilt ist."
+        },
+        "open": "Das zählt nur, solange nur bestimmte Personen schreiben dürfen."
+      },
+      "saved": "Channel gespeichert",
+      "postingNotSaved": "Wer schreiben darf, wurde nicht gespeichert: Der Server wird gerade aktualisiert. Bitte versuche es gleich noch einmal.",
+      "confirmMain": {
+        "title": "#{name} zum Haupt-Channel machen?",
+        "text": "Alle Mitglieder des Space werden hinzugefügt, und niemand kann den Channel mehr verlassen. Der bisherige Haupt-Channel bleibt ein Standard-Channel.",
+        "confirm": "Zum Haupt-Channel machen"
+      },
+      "confirmPrivate": {
+        "title": "#{name} privat machen?",
+        "text": "Nur die jetzigen Mitglieder sehen den Channel dann noch; neue kommen nur dazu, wenn jemand sie hinzufügt. Das lässt sich nicht zurücknehmen.",
+        "confirm": "Privat machen"
+      }
+    },
+    "posters": {
+      "title": "Wer schreiben darf",
+      "text": "Wer dem Channel angehört und Channels verwalten darf, darf es immer, dazu alle, die hier benannt sind. Das gilt sofort und bleibt gespeichert, solange alle schreiben dürfen.",
+      "textReadOnly": "Wer dem Channel angehört und Channels verwalten darf, und alle, die dafür benannt sind.",
+      "add": "Personen hinzufügen",
+      "remove": "{name} von denen entfernen, die schreiben dürfen",
+      "removeFailed": "Der Name wurde nicht entfernt",
+      "adding": {
+        "title": "Wer darf noch schreiben?",
+        "none": "Dem Channel gehört sonst niemand an.",
+        "already": "Darf schon schreiben.",
+        "submit": "{count, plural, =0 {Hinzufügen} one {# Mitglied hinzufügen} other {# Mitglieder hinzufügen}}",
+        "submitting": "Wird hinzugefügt …",
+        "failed": "Nicht alle wurden hinzugefügt"
+      }
+    },
+    "members": {
+      "title": "Mitglieder von #{name}",
+      "description": "Wer diesem Channel angehört.",
+      "count": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
+      "add": "Hinzufügen",
+      "main": "Dem Haupt-Channel gehören alle Personen des Space an, ein Bot nur, wenn ihn jemand hinzufügt.",
+      "remove": "{name} aus dem Channel entfernen",
+      "removed": "{name} gehört dem Channel nicht mehr an",
+      "removeFailed": "Das Mitglied wurde nicht entfernt",
+      "confirmRemove": {
+        "title": "{name} aus #{channel} entfernen?",
+        "public": "Die Person kann dem Channel wieder beitreten.",
+        "private": "Die Person sieht den Channel danach nicht mehr, bis jemand sie wieder hinzufügt.",
+        "confirm": "Entfernen"
+      },
+      "adding": {
+        "title": "Mitglieder hinzufügen",
+        "none": "Alle aktiven Mitglieder des Space gehören dem Channel schon an.",
+        "submit": {
+          "none": "Hinzufügen",
+          "members": "{members, plural, one {# Mitglied} other {# Mitglieder}} hinzufügen",
+          "groups": "{groups, plural, one {# Gruppe} other {# Gruppen}} hinzufügen",
+          "both": "{members, plural, one {# Mitglied} other {# Mitglieder}} und {groups, plural, one {# Gruppe} other {# Gruppen}} hinzufügen"
+        },
+        "submitting": "Wird hinzugefügt …",
+        "added": "{count, plural, one {# Mitglied} other {# Mitglieder}} hinzugefügt",
+        "failed": "Nicht alle wurden hinzugefügt",
+        "guestLocked": "Gäste fügt nur hinzu, wer Gäste verwalten darf.",
+        "guestsOnly": "Du bist nicht in diesem Channel und kannst daher nur Gäste hinzufügen.",
+        "guestMainLocked": "Der Haupt-Channel hat keine Gäste.",
+        "groups": "Gruppen",
+        "groupsHint": "Ihre aktiven Mitglieder kommen einmal dazu. Spätere Änderungen an der Gruppe ändern am Channel nichts.",
+        "noGroups": "In diesem Space gibt es keine Gruppen."
+      }
+    },
+    "leave": {
+      "confirm": {
+        "title": "#{name} verlassen?",
+        "public": "Du kannst dem Channel jederzeit wieder beitreten.",
+        "private": "Zurück kommst du nur, wenn dich jemand wieder hinzufügt.",
+        "archived": "Der Channel ist archiviert. Beitreten kannst du ihm erst wieder, wenn ihn jemand zurückholt.",
+        "last": "Du bist das letzte Mitglied. Mit dir verschwindet der Channel endgültig, mit allen Nachrichten.",
+        "confirm": "Verlassen"
+      },
+      "done": "Du hast #{name} verlassen",
+      "failed": "Du hast den Channel nicht verlassen"
+    },
+    "delete": {
+      "confirm": {
+        "title": "#{name} löschen?",
+        "text": "#{name} und alle seine Nachrichten sind danach für alle weg. Das ist endgültig und lässt sich nicht zurücknehmen.",
+        "confirm": "Channel löschen"
+      },
+      "done": "#{name} ist gelöscht",
+      "failed": "Der Channel wurde nicht gelöscht"
+    },
+    "sharing": {
+      "title": "Mit einem anderen Space teilen",
+      "text": "Wer in einem anderen Space Channels teilen darf, verbindet über einen Link einen von dessen Channels mit diesem. Der Link gilt einmal und {count, plural, one {# Tag} other {# Tage}} lang. Danach wird, was in einem der beiden Channels gesagt wird, in den anderen kopiert.",
+      "create": "Einladungslink erstellen",
+      "renew": "Neuen Link erstellen",
+      "renewHint": "Ein neuer Link zieht den offenen zurück.",
+      "openInvitations": "Offene Einladung",
+      "openInvitation": "Offener Einladungslink",
+      "validUntil": "Gültig bis {date}.",
+      "revoke": "Zurückziehen",
+      "revoked": "Die Einladung ist zurückgezogen",
+      "revokeFailed": "Die Einladung wurde nicht zurückgezogen",
+      "confirmRevoke": {
+        "title": "Einladung zurückziehen?",
+        "text": "Der Link funktioniert dann nicht mehr. Niemand kann damit noch einen Channel seines Space verbinden.",
+        "confirm": "Zurückziehen"
+      },
+      "titleShared": "Mit einem anderen Space geteilt",
+      "sharedWith": "Geteilt mit {space}",
+      "sharedSince": "Dieser Space hat den Channel am {date} geteilt.",
+      "acceptedSince": "Dieser Space hat die Einladung am {date} angenommen: Der Channel ist seine Kopie.",
+      "end": "Teilen beenden",
+      "endHint": "Beenden kann es in beiden Spaces, wer Channels teilen darf. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde.",
+      "ended": "#{name} ist nicht mehr geteilt",
+      "endFailed": "Das Teilen wurde nicht beendet",
+      "confirmEnd": {
+        "title": "Teilen von #{name} mit {space} beenden?",
+        "text": "Danach wird nichts mehr kopiert. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde; die Personen des anderen Space verlassen ihn, bleiben aber Autoren dessen, was sie geschrieben haben.",
+        "confirm": "Teilen beenden"
+      }
+    }
+  },
+  "memberPicker": {
+    "search": "Personen suchen",
+    "searchPlaceholder": "Name",
+    "options": "Personen",
+    "searching": "Mitglieder werden gesucht …",
+    "noMatch": "Niemand passt zur Suche.",
+    "external": "Gehört zu einem anderen Space und kommt mit dessen geteilten Channels."
+  },
+  "direct": {
+    "title": "Neue Direktnachricht",
+    "description": "Wähle eine oder bis zu {max, number} Personen aus diesem Space.",
+    "none": "Außer dir ist niemand in diesem Space aktiv.",
+    "selected": "{count, number} von {max, number} ausgewählt",
+    "full": "Mehr als {max, number} Personen passen nicht in eine Direktnachricht.",
+    "unavailable": "Mindestens eine der gewählten Personen ist in diesem Space nicht mehr aktiv. Bitte wähle neu.",
+    "externalLocks": {
+      "external": "Mit einer Person eines anderen Space schreibst du nur zu zweit.",
+      "withExternal": "Du hast eine Person eines anderen Space gewählt: Mit ihr schreibst du nur zu zweit."
+    },
+    "submit": "Unterhaltung öffnen",
+    "submitting": "Wird geöffnet …"
+  },
+  "history": {
+    "label": "Verlauf: {name}",
+    "empty": {
+      "title": "Noch keine Nachrichten",
+      "channel": "Schreib die erste Nachricht in #{name}.",
+      "direct": "Schreib die erste Nachricht an {name}.",
+      "expired": "Keine Nachrichten mehr"
+    },
+    "start": "Hier beginnt die Unterhaltung.",
+    "expired": "Ältere Nachrichten wurden gelöscht.",
+    "created": {
+      "by": "#{channel} wurde am {date} von {name} angelegt.",
+      "on": "#{channel} wurde am {date} angelegt.",
+      "bot": "{name} (Bot)"
+    },
+    "loadingOlder": "Ältere Nachrichten werden geladen …",
+    "loadingNewer": "Neuere Nachrichten werden geladen …",
+    "loadFailed": "Der Verlauf konnte nicht weiter geladen werden.",
+    "threadMarksFailed": "Neue Antworten in Threads, denen du folgst, konnten nicht markiert werden.",
+    "newMessages": "{count, plural, one {# neue Nachricht} other {# neue Nachrichten}}",
+    "newMessagesShort": "Neue Nachrichten",
+    "jumpToLatest": "Zur neuesten Nachricht",
+    "unreadDivider": "Neu",
+    "announce": "{author}: {text}"
+  },
+  "message": {
+    "edited": "(bearbeitet)",
+    "label": "Vom Webhook für diese Nachricht angegeben",
+    "via": "via {application}",
+    "viaHint": "Über die verbundene Anwendung {application} geschrieben oder bearbeitet",
+    "deleted": "Nachricht gelöscht",
+    "actionsFor": "Aktionen für die Nachricht von {author}",
+    "copyLink": "Link kopieren",
+    "linkCopied": "Link kopiert",
+    "copyFailed": "Der Link wurde nicht kopiert",
+    "copyRefused": "Der Browser hat den Zugriff auf die Zwischenablage abgelehnt.",
+    "copyText": "Text kopieren",
+    "textCopied": "Text kopiert",
+    "copyTextFailed": "Der Text wurde nicht kopiert",
+    "markUnread": "Als ungelesen markieren",
+    "markUnreadFailed": "Die Nachricht wurde nicht als ungelesen markiert",
+    "edit": "Bearbeiten",
+    "editLabel": "Nachricht bearbeiten",
+    "editHint": "Enter speichert, Umschalt+Enter beginnt eine neue Zeile, Escape bricht ab.",
+    "editHintTouch": "Enter beginnt eine neue Zeile.",
+    "editFailed": "Die Nachricht wurde nicht geändert",
+    "delete": "Löschen …",
+    "deleteFailed": "Die Nachricht wurde nicht gelöscht",
+    "confirmDelete": {
+      "title": "Nachricht löschen?",
+      "own": "Der Text ist sofort für alle weg. Das lässt sich nicht zurücknehmen.",
+      "other": "Du löschst eine Nachricht von {author}. Der Text ist sofort für alle weg. Das lässt sich nicht zurücknehmen.",
+      "confirm": "Löschen"
+    },
+    "sending": "wird gesendet …",
+    "notSent": "Nicht gesendet.",
+    "addReaction": "Reaktion hinzufügen",
+    "retry": "Erneut versuchen",
+    "discard": "Verwerfen",
+    "newTab": "(öffnet in einem neuen Tab)",
+    "unknownChannel": "unbekannter Channel",
+    "hiddenChannel": "privater oder gelöschter Channel",
+    "group": {
+      "label": "Gruppe @{handle}, Mitglieder anzeigen",
+      "memberCount": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
+      "own": "{name} (du)",
+      "loading": "Mitglieder werden geladen …",
+      "empty": "Die Gruppe hat keine Mitglieder.",
+      "more": "und weitere"
+    }
+  },
+  "forward": {
+    "action": "Weiterleiten …",
+    "title": "Nachricht weiterleiten",
+    "description": "Sie geht als Kopie an eine deiner Unterhaltungen oder an eine Person in diesem Space.",
+    "target": {
+      "label": "Wohin",
+      "placeholder": "Channel oder Person suchen",
+      "results": "Ziele",
+      "empty": "Nichts gefunden",
+      "searching": "Wird gesucht …",
+      "groups": {
+        "conversations": "Unterhaltungen",
+        "people": "Personen"
+      },
+      "directFailed": "Die Direktnachricht wurde nicht geöffnet",
+      "chosen": "An",
+      "change": "Ändern",
+      "changeFrom": "Ziel ändern, zurzeit {name}"
+    },
+    "comment": "Dein Kommentar (optional)",
+    "preview": "Weitergeleitet wird",
+    "warning": {
+      "channel": "Die Nachricht stammt aus einer privaten Unterhaltung. Alle in #{name} können sie lesen, jetzt und später.",
+      "direct": "Die Nachricht stammt aus einer privaten Unterhaltung. Alle in der Unterhaltung mit {name} können sie lesen, jetzt und später."
+    },
+    "gone": "Diese Nachricht lässt sich nicht mehr weiterleiten.",
+    "notFound": "Die Nachricht oder das Ziel gibt es für dich nicht mehr.",
+    "send": "Weiterleiten",
+    "sending": "Wird weitergeleitet …",
+    "sent": "Weitergeleitet an {name}",
+    "onlyComment": "Nur dein Kommentar wurde gesendet: Der Server wird gerade aktualisiert. Leite die Nachricht gleich noch einmal weiter.",
+    "show": "Anzeigen",
+    "message": "Weitergeleitete Nachricht",
+    "block": "Weitergeleitete Nachricht von {author}",
+    "originalDeleted": "Das Original wurde gelöscht",
+    "origin": {
+      "channel": "aus #{name}",
+      "direct": "aus der Unterhaltung mit {name}",
+      "own": "aus deinem Chat mit dir selbst",
+      "unnamed": "zum Original"
+    },
+    "place": {
+      "channel": "aus einem anderen Channel",
+      "private": "aus einer privaten Unterhaltung",
+      "other_space": "aus einem anderen Space"
+    },
+    "withheld": {
+      "scanning": "nicht dabei: war noch nicht geprüft",
+      "blocked": "nicht dabei: vom Virenscan gesperrt",
+      "lost": "nicht dabei: konnte nicht kopiert werden"
+    }
+  },
+  "linkPreviews": {
+    "list": "Vorschauen der Links",
+    "label": "Vorschau: {name}",
+    "remove": "Vorschau von {name} entfernen",
+    "removeShort": "Vorschau entfernen",
+    "removeFailed": "Die Vorschau wurde nicht entfernt",
+    "confirmRemove": {
+      "title": "Vorschau entfernen?",
+      "description": "Die Vorschau verschwindet für alle und kommt auch nach dem Bearbeiten nicht zurück. Der Link bleibt im Text.",
+      "confirm": "Entfernen"
+    }
+  },
+  "files": {
+    "attach": "Dateien anhängen",
+    "pending": "Angehängte Dateien",
+    "count": "{count, plural, one {# Datei} other {# Dateien}}",
+    "uploading": "Wird hochgeladen … {percent, number} %",
+    "uploaded": "Hochgeladen",
+    "failed": "Nicht hochgeladen: {reason}",
+    "refusedByStore": "Der Speicher hat die Datei nicht angenommen.",
+    "quota": "Der Speicherplatz dieses Space ist voll.",
+    "occupied": "Gelöschte Dateien belegen noch den Speicher dieses Space. Platz wird frei, sobald sie endgültig entfernt werden, {days, number} Tage nach dem Löschen.",
+    "uploadsPerHour": "Du hast in diesem Space in der letzten Stunde {perHour, number} Dateien angemeldet. Versuche es später noch einmal.",
+    "retry": "Erneut versuchen",
+    "remove": "{name} entfernen",
+    "refused": {
+      "empty": "{name} ist leer und wurde nicht angehängt.",
+      "too_large": "{name} ist größer als {limit} und wurde nicht angehängt.",
+      "too_many": "{name} wurde nicht angehängt: An eine Nachricht passen höchstens {limit, number} Dateien."
+    },
+    "dismiss": "Hinweis schließen",
+    "dropHere": "Dateien hier ablegen",
+    "list": "Dateien",
+    "copying": "Wird kopiert …",
+    "scanning": "Wird geprüft …",
+    "blocked": "Blockiert",
+    "blockedNotice": "„{name}“ ist blockiert",
+    "blockedNoticeUnnamed": "Eine Datei ist blockiert",
+    "blockedNameMissing": "Ihr Name ließ sich nicht laden: {reason}",
+    "blockedReason": "Der Virenscan hat darin Schadsoftware gefunden. Niemand kann die Datei abrufen.",
+    "blockedPending": "Blockiert: Schadsoftware gefunden",
+    "unscanned": "Nicht geprüft",
+    "download": "{name} herunterladen",
+    "open": "{name} in voller Größe öffnen",
+    "actionsFor": "Aktionen für {name}",
+    "removeFile": "Datei entfernen",
+    "removeFailed": "Die Datei wurde nicht entfernt",
+    "confirmRemove": {
+      "title": "Datei entfernen?",
+      "own": "„{name}“ verschwindet sofort für alle aus der Nachricht. Text, übrige Dateien, Antworten und Reaktionen bleiben. Das lässt sich nicht zurücknehmen.",
+      "other": "Du entfernst „{name}“ aus einer Nachricht von {author}. Die Datei verschwindet sofort für alle; Text, übrige Dateien, Antworten und Reaktionen bleiben. Das lässt sich nicht zurücknehmen.",
+      "confirm": "Entfernen"
+    },
+    "confirmRemoveLast": {
+      "title": "Stattdessen die Nachricht löschen?",
+      "text": "„{name}“ ist alles, was die Nachricht enthält, und eine Nachricht behält Text oder mindestens eine Datei. Um nur die Datei zu entfernen, speichere zuerst einen Text; sonst lösche die Nachricht. Das lässt sich nicht zurücknehmen.",
+      "confirm": "Nachricht löschen"
+    },
+    "editList": "Dateien der Nachricht"
+  },
+  "clip": {
+    "record": {
+      "audio": "Audio aufnehmen",
+      "video": "Video aufnehmen"
+    },
+    "unavailable": {
+      "call": "während eines Anrufs nicht möglich",
+      "recording": "es läuft schon eine Aufnahme",
+      "waiting": "häng zuerst die letzte Aufnahme an oder verwirf sie",
+      "full": "an die Nachricht passt keine weitere Datei"
+    },
+    "holdsBack": "Senden kannst du, sobald die Aufnahme angehängt oder verworfen ist.",
+    "name": {
+      "audio": "Audioaufnahme",
+      "video": "Videoaufnahme"
+    },
+    "asking": {
+      "audio": "Erlaube im Browser den Zugriff auf das Mikrofon.",
+      "video": "Erlaube im Browser den Zugriff auf Kamera und Mikrofon."
+    },
+    "cancel": "Abbrechen",
+    "recording": "Aufnahme läuft",
+    "preview": "Bild der Kamera",
+    "left": "noch {clock}",
+    "oneMinuteLeft": "Noch eine Minute",
+    "secondsLeft": "Noch {seconds, number} Sekunden",
+    "stop": "Aufnahme beenden",
+    "finishing": "Aufnahme wird vorbereitet …",
+    "ready": "Die Aufnahme ist fertig, Länge {clock}. Du kannst sie anhören, bevor du sie anhängst.",
+    "attach": "Anhängen",
+    "again": "Neu aufnehmen",
+    "discard": "Verwerfen",
+    "ended": {
+      "limit": "Die Aufnahme ist beendet: Sie dauert höchstens {minutes, number} Minuten.",
+      "size": "Die Aufnahme ist beendet: Sie hat die größte Dateigröße erreicht.",
+      "hidden": "Die Aufnahme ist beendet, weil die Seite nicht mehr zu sehen war.",
+      "left": "Die Aufnahme ist beendet, weil das Eingabefeld nicht mehr zu sehen war.",
+      "call": "Die Aufnahme ist beendet, weil ein Anruf begonnen hat.",
+      "device": "Die Aufnahme ist beendet: Mikrofon oder Kamera sind nicht mehr da."
+    },
+    "failed": {
+      "denied": {
+        "audio": "Kein Zugriff auf das Mikrofon. Erlaube es dieser Seite in den Einstellungen des Browsers.",
+        "video": "Kein Zugriff auf Kamera und Mikrofon. Erlaube beides dieser Seite in den Einstellungen des Browsers."
+      },
+      "missing": {
+        "audio": "Es ist kein Mikrofon angeschlossen.",
+        "video": "Es fehlt eine Kamera oder ein Mikrofon."
+      },
+      "busy": {
+        "audio": "Das Mikrofon lässt sich nicht einschalten. Vielleicht verwendet es gerade ein anderes Programm.",
+        "video": "Kamera oder Mikrofon lassen sich nicht einschalten. Vielleicht verwendet sie gerade ein anderes Programm."
+      },
+      "empty": {
+        "audio": "Es wurde nichts aufgenommen.",
+        "video": "Es wurde nichts aufgenommen."
+      },
+      "unknown": {
+        "audio": "Die Aufnahme ist fehlgeschlagen.",
+        "video": "Die Aufnahme ist fehlgeschlagen."
+      }
+    },
+    "retry": "Erneut versuchen",
+    "dismiss": "Hinweis schließen"
+  },
+  "player": {
+    "play": "{name} abspielen",
+    "pause": "{name} anhalten",
+    "seek": "Position",
+    "position": "{position} von {duration}",
+    "speed": "Geschwindigkeit: {rate}-fach",
+    "speedShort": "{rate}×",
+    "mute": "Ton ausschalten",
+    "unmute": "Ton einschalten",
+    "volume": "Lautstärke",
+    "volumeValue": "{percent, number} %",
+    "fullscreen": "Vollbild",
+    "failed": "Die Datei lässt sich hier nicht abspielen. Prüfe die Verbindung oder lade sie herunter."
+  },
+  "emoji": {
+    "title": "Emoji auswählen",
+    "search": "Emoji suchen",
+    "none": "Kein Emoji gefunden.",
+    "loading": "Emoji werden geladen …",
+    "tabs": {
+      "unicode": "Emoji",
+      "space": "Dieser Space"
+    },
+    "space": {
+      "search": "Emoji dieses Space suchen",
+      "loading": "Emoji dieses Space werden geladen …",
+      "none": "Kein Emoji dieses Space gefunden.",
+      "empty": "Dieser Space hat noch keine eigenen Emoji."
+    },
+    "groups": {
+      "group0": "Smileys und Emotionen",
+      "group1": "Menschen und Körper",
+      "group3": "Tiere und Natur",
+      "group4": "Essen und Trinken",
+      "group5": "Reisen und Orte",
+      "group6": "Aktivitäten",
+      "group7": "Gegenstände",
+      "group8": "Symbole",
+      "group9": "Flaggen"
+    },
+    "skinTone": {
+      "label": "Hautfarbe: {tone}",
+      "title": "Hautfarbe der Emoji",
+      "tones": {
+        "none": "Neutral",
+        "light": "Hell",
+        "medium_light": "Mittelhell",
+        "medium": "Mittel",
+        "medium_dark": "Mitteldunkel",
+        "dark": "Dunkel"
+      },
+      "failed": "Die Hautfarbe wurde nicht gespeichert",
+      "variants": "Hautfarben für {label}",
+      "hint": "Gibt es in mehreren Hautfarben: Ein Rechtsklick zeigt sie.",
+      "hintWithKeys": "Gibt es in mehreren Hautfarben: {keys} oder ein Rechtsklick zeigt sie."
+    }
+  },
+  "messageButtons": {
+    "label": "Buttons der Nachricht",
+    "choose": "{label} wählen",
+    "chose": "{name} hat „{label}“ gewählt",
+    "choseGone": "{name} hat gewählt",
+    "expired": "Diese Buttons sind abgelaufen, ohne dass jemand gewählt hat.",
+    "closed": "Diese Buttons sind nicht mehr offen.",
+    "onlyChoosers": "{count, plural, one {Nur {names} kann wählen.} other {Nur {names} können wählen.}}",
+    "onlyNamed": "Nur die genannten Mitglieder können wählen.",
+    "chooseFailed": "Deine Wahl wurde nicht gespeichert",
+    "filled": "{name} hat das Formular ausgefüllt",
+    "expiredForm": "Dieses Formular ist abgelaufen, bevor es jemand ausgefüllt hat.",
+    "closedForm": "Dieses Formular ist nicht mehr offen.",
+    "onlyFillers": "{count, plural, one {Nur {names} kann es ausfüllen.} other {Nur {names} können es ausfüllen.}}",
+    "onlyNamedFillers": "Nur die genannten Mitglieder können es ausfüllen."
+  },
+  "reactions": {
+    "label": "Reaktionen",
+    "add": "Reagieren",
+    "toggle": "{emoji}, {count, plural, one {# Reaktion} other {# Reaktionen}}",
+    "show": "Reaktionen anzeigen",
+    "title": "Reaktionen",
+    "description": "Wer wie auf die Nachricht reagiert hat.",
+    "empty": "Auf diese Nachricht hat niemand reagiert.",
+    "addFailed": "Die Reaktion wurde nicht gespeichert",
+    "removeFailed": "Die Reaktion wurde nicht entfernt",
+    "limit": "Mehr verschiedene Emoji nimmt eine Nachricht nicht auf."
+  },
+  "thread": {
+    "reply": "Im Thread antworten",
+    "replies": "{count, plural, one {# Antwort} other {# Antworten}}",
+    "unread": "{count, number} neu",
+    "lastReply": "Letzte Antwort {when}",
+    "participants": "Beteiligt: {names}.",
+    "title": "Thread",
+    "label": "Thread in {name}",
+    "close": "Thread schließen",
+    "follow": "Folgen",
+    "following": "Du folgst",
+    "followHint": "Wer folgt, sieht neue Antworten unter „Threads“.",
+    "followFailed": "Das Folgen wurde nicht geändert",
+    "loadOlder": "Ältere Antworten laden",
+    "loadingNewer": "Neuere Antworten werden geladen …",
+    "jumpToLatest": "Zur neuesten Antwort",
+    "loadFailed": "Die Antworten konnten nicht weiter geladen werden.",
+    "none": "Noch keine Antworten.",
+    "composer": "Antwort im Thread",
+    "resize": "Breite der Thread-Spalte",
+    "also": {
+      "sendToChannel": "Auch senden an",
+      "sendDirect": "Auch als Direktnachricht senden",
+      "goesToChannel": "Geht auch an den Channel",
+      "goesDirect": "Geht auch als Direktnachricht",
+      "sentToChannel": "Wurde auch an den Channel gesendet",
+      "sentDirect": "Wurde auch als Direktnachricht gesendet",
+      "replied": "Hat auf einen Thread geantwortet:",
+      "newer": "Neuere Antworten anzeigen"
+    }
+  },
+  "activity": {
+    "title": "Aktivität",
+    "description": "Was dich in den letzten 30 Tagen betraf: Erwähnungen, Schlüsselwörter, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+    "unreadTotal": "{count, plural, one {# ungelesene Erwähnung} other {# ungelesene Erwähnungen}}",
+    "filter": "Aktivität filtern",
+    "tabs": {
+      "all": "Alle",
+      "mentions": "Erwähnungen",
+      "threads": "Threads",
+      "reactions": "Reaktionen"
+    },
+    "onlyUnread": "Nur Ungelesenes",
+    "mentioned": "hat dich erwähnt",
+    "mentionedInThread": "hat dich in einem Thread erwähnt",
+    "saidKeyword": "hat eines deiner Schlüsselwörter geschrieben",
+    "saidKeywordInThread": "hat in einem Thread eines deiner Schlüsselwörter geschrieben",
+    "replied": "hat in einem Thread geantwortet, dem du folgst",
+    "wroteToYou": "hat dir geschrieben",
+    "wrote": "hat geschrieben",
+    "reacted": "{count, plural, one {hat mit {emoji} reagiert} other {haben mit {emoji} reagiert}}",
+    "others": "{count, plural, one {# weitere Person} other {# weitere}}",
+    "unread": "Ungelesen",
+    "new": "Neu",
+    "empty": {
+      "all": {
+        "title": "Hier ist noch nichts",
+        "text": "Hier stehen Erwähnungen, Nachrichten mit deinen Schlüsselwörtern, Antworten in Threads, denen du folgst, Direktnachrichten und Reaktionen auf deine Nachrichten."
+      },
+      "mentions": {
+        "title": "Niemand hat dich erwähnt",
+        "text": "Hier stehen Nachrichten, die dich mit @ erwähnen."
+      },
+      "threads": {
+        "title": "Keine Antworten",
+        "text": "Hier stehen neue Antworten in den Threads, denen du folgst."
+      },
+      "reactions": {
+        "title": "Keine Reaktionen",
+        "text": "Hier stehen deine Nachrichten, auf die andere reagiert haben."
+      }
+    },
+    "nothingUnread": {
+      "title": "Nichts Ungelesenes",
+      "text": "Du hast alles gelesen, was hier steht."
+    }
+  },
+  "directs": {
+    "title": "Direktnachrichten",
+    "description": "Alle deine Direktnachrichten; die mit der neuesten Nachricht steht oben.",
+    "back": "Zurück zur Seitenleiste",
+    "search": "Direktnachrichten nach Namen durchsuchen",
+    "searchPlaceholder": "Name",
+    "onlyUnread": "Nur Ungelesenes",
+    "failed": "Deine Direktnachrichten konnten nicht geladen werden.",
+    "nothingUnread": {
+      "title": "Nichts Ungelesenes",
+      "text": "Du hast alle deine Direktnachrichten gelesen."
+    },
+    "noMatch": {
+      "title": "Niemand gefunden",
+      "text": "In deinen Direktnachrichten passt kein Name zur Suche.",
+      "textUnread": "In deinen ungelesenen Direktnachrichten passt kein Name zur Suche."
+    },
+    "noMessages": "Keine Nachrichten",
+    "ownChat": "Für deine Notizen, Links und Dateien",
+    "line": {
+      "own": "Du:",
+      "by": "{name}:",
+      "forwarded": "Weitergeleitet:"
+    },
+    "unknownMember": "unbekannte Person",
+    "unknownGroup": "unbekannte Gruppe"
+  },
+  "threads": {
+    "title": "Threads",
+    "description": "Die Threads, denen du folgst; der mit der jüngsten Antwort steht oben.",
+    "empty": {
+      "title": "Du folgst noch keinem Thread",
+      "text": "Wer in einem Thread antwortet oder ihm folgt, findet ihn hier wieder."
+    },
+    "unread": "{count, plural, one {# neue Antwort} other {# neue Antworten}}",
+    "unreadTotal": "{count, plural, one {# Thread mit neuen Antworten} other {# Threads mit neuen Antworten}}",
+    "failed": "Die Threads konnten nicht geladen werden."
+  },
+  "call": {
+    "start": "Anruf starten",
+    "join": "Beitreten",
+    "joinCall": "Dem Anruf beitreten",
+    "running": "Anruf läuft",
+    "people": "{count, plural, one {# Person} other {# Personen}}",
+    "started": "hat einen Anruf gestartet",
+    "entry": "Anruf",
+    "summary": "{people, plural, =0 {Anruf, niemand ist beigetreten} one {Anruf, {minutes, plural, =0 {unter einer Minute} one {# Minute} other {# Minuten}}, # Person} other {Anruf, {minutes, plural, =0 {unter einer Minute} one {# Minute} other {# Minuten}}, # Personen}}",
+    "microphoneOn": "Mikrofon ausschalten",
+    "microphoneOff": "Mikrofon einschalten",
+    "cameraOn": "Kamera ausschalten",
+    "cameraOff": "Kamera einschalten",
+    "screenOn": "Bildschirm nicht mehr teilen",
+    "screenOff": "Bildschirm teilen",
+    "devices": "Geräte wählen",
+    "device": {
+      "audioinput": "Mikrofon",
+      "videoinput": "Kamera",
+      "audiooutput": "Lautsprecher"
+    },
+    "defaultDevice": "Standard",
+    "leave": "Anruf verlassen",
+    "open": "Zum Anruf",
+    "audio": "Ton einschalten",
+    "joining": "Verbinde …",
+    "reconnecting": "Verbindung wird wiederhergestellt …",
+    "you": "{name} (du)",
+    "muted": "Mikrofon aus",
+    "sharing": "{name} teilt den Bildschirm",
+    "region": "Anruf in {name}",
+    "ringing": "Anruf mit {name}",
+    "ringingText": "Jemand ruft dich an.",
+    "dismiss": "Später",
+    "startFailed": "Der Anruf wurde nicht gestartet",
+    "joinFailed": "Du bist dem Anruf nicht beigetreten",
+    "problem": {
+      "microphone": "Das Mikrofon lässt sich nicht einschalten. Erlaube es im Browser.",
+      "camera": "Die Kamera lässt sich nicht einschalten. Erlaube sie im Browser.",
+      "screen": "Der Bildschirm lässt sich nicht teilen.",
+      "device": "Dieses Gerät lässt sich nicht verwenden. Vielleicht ist es nicht angeschlossen oder von einer anderen App belegt."
+    },
+    "screenTaken": "{name} teilt gerade den Bildschirm. Es teilt immer nur eine Person.",
+    "end": {
+      "removed": "Du bist nicht mehr in diesem Anruf: Die Konversation gehört dir nicht mehr, oder du bist abgemeldet.",
+      "ended": "Der Anruf ist beendet.",
+      "lost": "Die Verbindung zum Anruf ist abgebrochen."
+    }
+  },
+  "pins": {
+    "title": "Angeheftet",
+    "button": "Angeheftete Nachrichten",
+    "buttonCount": "{count, plural, one {# angeheftete Nachricht} other {# angeheftete Nachrichten}}",
+    "close": "Angeheftete Nachrichten schließen",
+    "label": "Angeheftet in {name}",
+    "resize": "Breite der Spalte mit den angehefteten Nachrichten",
+    "pin": "Anheften",
+    "unpin": "Nicht mehr anheften",
+    "pinnedBy": "Angeheftet von {name}",
+    "pinnedAt": "Angeheftet von {name} {when}",
+    "reply": "Antwort in einem Thread",
+    "empty": {
+      "title": "Noch nichts angeheftet",
+      "text": "Hefte eine Nachricht über ihr Menü an, dann liegt sie hier für alle in der Konversation bereit."
+    },
+    "pinFailed": "Die Nachricht wurde nicht angeheftet",
+    "unpinFailed": "Die Nachricht ist weiter angeheftet",
+    "limit": "Eine Konversation hat höchstens {max, number} angeheftete Nachrichten. Löse zuerst eine davon."
+  },
+  "drafts": {
+    "title": "Entwürfe und Geplantes",
+    "description": "Was du in diesem Space angefangen hast, und deine Nachrichten, die später rausgehen.",
+    "tabs": "Was noch nicht gesendet ist",
+    "tab": "Entwürfe",
+    "count": "{count, plural, one {# Entwurf} other {# Entwürfe}}",
+    "empty": {
+      "title": "Keine Entwürfe",
+      "text": "Was du anfängst und nicht sendest, wartet hier, auf allen deinen Geräten."
+    },
+    "waiting": "Entwurf",
+    "reply": "In einem Thread",
+    "unknownConversation": "Eine Konversation, die du nicht mehr siehst",
+    "archived": "Der Channel ist archiviert. Du kannst den Text kopieren oder den Entwurf löschen.",
+    "restricted": "In diesem Channel können nur bestimmte Personen schreiben. Du kannst den Text kopieren oder den Entwurf löschen.",
+    "onlyHere": "Nur auf diesem Gerät",
+    "full": "Du hast {max, number} Entwürfe in diesem Space, mehr werden nicht gespeichert. Weitere bleiben auf diesem Gerät, bis du welche sendest oder löschst.",
+    "filesElsewhere": "{count, plural, one {# Datei} other {# Dateien}} auf einem anderen Gerät",
+    "open": "Weiterschreiben",
+    "copy": "Text kopieren",
+    "delete": "Löschen",
+    "confirmDelete": {
+      "title": "Entwurf löschen?",
+      "text": {
+        "only": "Der Text ist dann auf allen deinen Geräten weg. Das lässt sich nicht rückgängig machen.",
+        "files": "Der Text ist dann auf allen deinen Geräten weg, und {files, plural, one {die Datei, die hier angehängt ist} other {die # Dateien, die hier angehängt sind}}, auch. Das lässt sich nicht rückgängig machen.",
+        "clip": "Der Text ist dann auf allen deinen Geräten weg, und die Aufnahme, die hier wartet, auch. Das lässt sich nicht rückgängig machen.",
+        "filesAndClip": "Der Text ist dann auf allen deinen Geräten weg, und {files, plural, one {die Datei, die hier angehängt ist} other {die # Dateien, die hier angehängt sind}}, und die Aufnahme, die hier wartet, auch. Das lässt sich nicht rückgängig machen."
+      },
+      "confirm": "Löschen"
+    },
+    "signOut": {
+      "title": "Abmelden, bevor deine Entwürfe gespeichert sind?",
+      "unsaved": "{count, plural, one {# Entwurf ist nur auf diesem Gerät und ließ sich nicht speichern. Mit dem Abmelden wird er gelöscht.} other {# Entwürfe sind nur auf diesem Gerät und ließen sich nicht speichern. Mit dem Abmelden werden sie gelöscht.}}",
+      "deleted": "{count, plural, one {Du hast hier # Entwurf gelöscht, und das ließ sich nicht speichern. Nach der nächsten Anmeldung kann er wieder da sein.} other {Du hast hier # Entwürfe gelöscht, und das ließ sich nicht speichern. Nach der nächsten Anmeldung können sie wieder da sein.}}",
+      "confirm": "Abmelden"
+    }
+  },
+  "conversationLinks": {
+    "label": "Links",
+    "add": "Link hinzufügen",
+    "addDescription": "Der Link steht unter dem Kopf der Konversation, für alle darin.",
+    "title": "Titel",
+    "titlePlaceholder": "Handbuch",
+    "url": "Adresse",
+    "urlPlaceholder": "https://…",
+    "urlInvalid": "Nur gültige Adressen mit https:// oder http://, ohne Benutzername und Passwort.",
+    "tooLong": "Höchstens {max, number} Zeichen.",
+    "chooseEmoji": "Emoji vor dem Titel wählen",
+    "changeEmoji": "Emoji {emoji} ändern",
+    "removeEmoji": "Emoji entfernen",
+    "submit": "Hinzufügen",
+    "submitting": "Wird hinzugefügt …",
+    "added": "„{title}“ steht jetzt unter dem Kopf der Konversation.",
+    "limitReached": "Eine Konversation hat höchstens {max, number} Links. Entferne zuerst einen davon.",
+    "actionsFor": "Aktionen für {title}",
+    "edit": "Bearbeiten",
+    "editTitle": "Link bearbeiten",
+    "editDescription": "Die Änderung gilt für alle in der Konversation.",
+    "saved": "Der Link ist gespeichert.",
+    "gone": "Diesen Link gibt es nicht mehr. Jemand hat ihn entfernt.",
+    "moveLeft": "Nach links",
+    "moveRight": "Nach rechts",
+    "moveFailed": "Der Link wurde nicht verschoben",
+    "remove": "Entfernen",
+    "removeFailed": "Der Link wurde nicht entfernt",
+    "confirmRemove": {
+      "title": "„{title}“ entfernen?",
+      "text": "Der Link verschwindet für alle in der Konversation. Die Seite selbst bleibt, wie sie ist.",
+      "confirm": "Entfernen"
+    },
+    "failed": "Die Links wurden nicht geladen."
+  },
+  "conversationFiles": {
+    "title": "Dateien",
+    "button": "Dateien",
+    "close": "Dateien schließen",
+    "label": "Dateien in {name}",
+    "resize": "Breite der Spalte mit den Dateien",
+    "kinds": {
+      "label": "Welche Dateien",
+      "all": "Alle",
+      "image": "Bilder",
+      "other": "Andere Dateien"
+    },
+    "search": "Dateien nach Namen suchen",
+    "searchPlaceholder": "Name der Datei",
+    "showMessage": "Nachricht mit {name} zeigen",
+    "empty": {
+      "title": "Noch keine Dateien",
+      "text": "Was jemand in dieser Konversation mit einer Nachricht oder Antwort schickt, steht hier."
+    },
+    "noMatch": {
+      "title": "Keine Datei gefunden",
+      "text": "Versuche einen anderen Teil des Namens oder zeige alle Dateien."
+    }
+  },
+  "scheduled": {
+    "title": "Geplant",
+    "count": "{total, plural, one {# geplante Nachricht} other {# geplante Nachrichten}}",
+    "countFailed": "{total, plural, one {# geplante Nachricht} other {# geplante Nachrichten}}, davon {failed, number} nicht gesendet",
+    "empty": {
+      "title": "Nichts geplant",
+      "text": "Halte den Senden-Knopf gedrückt, um eine Nachricht für später zu planen."
+    },
+    "inConversation": "{count, plural, one {# geplante Nachricht} other {# geplante Nachrichten}} in dieser Konversation",
+    "scheduledFor": "Geplant für {when}",
+    "dueAt": "Geplant war {when}",
+    "reply": "Antwort in einem Thread",
+    "replyAndChannel": "Antwort in einem Thread, auch an den Channel",
+    "replyAndDirect": "Antwort in einem Thread, auch als Direktnachricht",
+    "unknownConversation": "Eine Konversation, die du nicht mehr siehst",
+    "notSent": "Nicht gesendet",
+    "failures": {
+      "not_member": "Du warst in diesem Space nicht mehr aktiv.",
+      "no_access": "Du gehörtest der Konversation nicht mehr an.",
+      "archived": "Der Channel wurde archiviert.",
+      "posting_restricted": "Im Channel durften nur noch bestimmte Personen schreiben, und du warst nicht dabei.",
+      "mention_not_allowed": "Du durftest @channel und @here dort nicht mehr verwenden.",
+      "thread_gone": "Die Nachricht, auf die du antwortest, wurde gelöscht.",
+      "invalid": "Text oder Dateien haben die Prüfung beim Senden nicht mehr bestanden, etwa eine Datei, die der Virenscan blockiert hat.",
+      "error": "Der Server konnte sie nicht senden."
+    },
+    "newTime": "Wähle eine neue Zeit, um sie doch noch zu senden.",
+    "files": "Dateien",
+    "edit": "Text bearbeiten",
+    "reschedule": "Zeit ändern",
+    "sendNow": "Jetzt senden",
+    "delete": "Löschen",
+    "editDialog": {
+      "title": "Geplante Nachricht bearbeiten",
+      "description": "Der neue Text geht zur geplanten Zeit raus; die Dateien bleiben, wie sie sind.",
+      "label": "Text",
+      "gone": "Diese Nachricht ist nicht mehr geplant: Sie wurde inzwischen gesendet oder gelöscht.",
+      "saved": "Text gespeichert"
+    },
+    "rescheduleDialog": {
+      "title": "Zeit ändern",
+      "description": "Die Nachricht geht zur neuen Zeit raus.",
+      "submit": "Zeit speichern",
+      "saved": "Jetzt geplant für {when}"
+    },
+    "sending": "Die Nachricht wird jetzt gesendet",
+    "sendNowFailed": "Die Nachricht wurde nicht gesendet",
+    "deleteFailed": "Die geplante Nachricht wurde nicht gelöscht",
+    "confirmDelete": {
+      "title": "Geplante Nachricht löschen?",
+      "text": "Ihr Text und ihre Dateien sind dann weg. Das lässt sich nicht zurücknehmen.",
+      "confirm": "Löschen"
+    },
+    "deleted": "Geplante Nachricht gelöscht",
+    "failedNotice": "Eine geplante Nachricht wurde nicht gesendet",
+    "show": "Anzeigen",
+    "limit": "Du hast in diesem Space schon {max, number} geplante Nachrichten. Sende oder lösche zuerst welche.",
+    "later": {
+      "label": "Später senden",
+      "inOneHour": "In einer Stunde",
+      "tomorrowAt": "Morgen um {time}",
+      "weekdayAt": "{weekday} um {time}",
+      "custom": "Eigene Zeit …",
+      "failed": "Die Nachricht wurde nicht geplant.",
+      "threadGone": "Die Nachricht, auf die du antwortest, gibt es nicht mehr."
+    },
+    "picker": {
+      "title": "Später senden",
+      "description": "Wähle, wann die Nachricht rausgeht.",
+      "date": "Datum",
+      "time": "Uhrzeit",
+      "zone": "In deiner Zeitzone, {zone}.",
+      "submit": "Planen",
+      "submitting": "Wird geplant …",
+      "problems": {
+        "invalid": "Bitte gib Datum und Uhrzeit an.",
+        "too_soon": "Wähle eine Zeit mindestens eine Minute ab jetzt.",
+        "too_late": "Wähle eine Zeit höchstens {days, number} Tage ab jetzt."
+      },
+      "bounds": "Wähle eine Zeit zwischen einer Minute und {days, number} Tagen ab jetzt."
+    }
+  },
+  "search": {
+    "title": "Suche",
+    "description": "Nachrichten und Dateinamen aus den Konversationen, denen du angehörst.",
+    "label": "Wonach suchst du?",
+    "placeholder": "Wörter aus einer Nachricht oder einem Dateinamen",
+    "submit": "Suchen",
+    "tooLong": "Die Suche fasst höchstens {max, number} Zeichen.",
+    "hint": "Alle Wörter müssen vorkommen, in jeder Form ihres Stamms. Ein Text in Anführungszeichen steht als Wortfolge, „or“ zwischen zwei Wörtern lässt eines genügen, ein Minus vor einem Wort schließt es aus.",
+    "filters": {
+      "title": "Suche einengen",
+      "conversation": "Konversation",
+      "anyConversation": "Alle Konversationen",
+      "unknownConversation": "Eine andere Konversation",
+      "author": "Geschrieben von",
+      "anyAuthor": "Allen",
+      "unknownAuthor": "Jemand anderem",
+      "authorsFailed": "Die Mitglieder für „Geschrieben von“ wurden nicht geladen",
+      "authorFailed": "Wer unter „Geschrieben von“ gewählt ist, wurde nicht geladen",
+      "authorSearch": "Verfasser suchen",
+      "authorSearchPlaceholder": "Name",
+      "authorsMore": "Es gibt weitere; das Suchfeld grenzt die Auswahl ein.",
+      "since": "Von",
+      "until": "Bis",
+      "hasFile": "Nur Nachrichten mit Datei",
+      "hasLink": "Nur Nachrichten mit Link",
+      "inThreads": "Nur Antworten in Threads",
+      "reset": "Filter zurücksetzen"
+    },
+    "sort": {
+      "label": "Reihenfolge",
+      "newest": "Neueste",
+      "relevance": "Relevanteste"
+    },
+    "start": {
+      "title": "Noch keine Suche",
+      "text": "Gib oben ein, wonach du suchst, und drücke Enter."
+    },
+    "pending": "Suche läuft …",
+    "empty": {
+      "title": "Nichts gefunden für „{query}“",
+      "text": "Die Suche findet ganze Wörter, keine Wortteile. Prüfe die Schreibweise oder nimm ein Wort heraus.",
+      "filtered": "Die Suche ist eingeengt. Ohne Filter gibt es vielleicht Treffer."
+    },
+    "results": "Treffer",
+    "count": "{count, number} Treffer",
+    "countMore": "{count, number} Treffer, weitere folgen",
+    "mostRelevantOf": "Die relevantesten der neuesten {count, number} Treffer",
+    "open": "Zur Nachricht",
+    "inThread": "Antwort in einem Thread"
+  },
+  "composer": {
+    "label": "Nachricht an {name}",
+    "channelLabel": "Nachricht an #{name}",
+    "placeholderNarrow": "Nachricht schreiben",
+    "hint": "Enter sendet, Umschalt+Enter beginnt eine neue Zeile.",
+    "hintTouch": "Enter beginnt eine neue Zeile, „Senden“ sendet.",
+    "send": "Senden",
+    "sendHold": "Senden, gedrückt halten für später",
+    "sendHoldHint": "Gedrückt halten, um später zu senden.",
+    "sendHoldHintWithKeys": "Gedrückt halten oder {keys} drücken, um später zu senden.",
+    "remaining": "Noch {count, number} Zeichen",
+    "tooLong": "{count, number} Zeichen zu viel",
+    "emoji": "Emoji einfügen",
+    "format": {
+      "toolbar": "Formatierung",
+      "on": "{name} an",
+      "off": "{name} aus",
+      "linkLabel": "Adresse des Links",
+      "linkPlaceholder": "https://…",
+      "linkInvalid": "Nur Adressen mit https://, http:// oder mailto: werden zu Links.",
+      "linkApply": "Übernehmen",
+      "linkRemove": "Link entfernen",
+      "rich": "Formatierter Text",
+      "toMarkdown": "Zum Textfeld mit Markdown wechseln",
+      "toRich": "Zum formatierten Text wechseln",
+      "modeFailed": "Die Wahl des Eingabefelds wurde nicht gespeichert.",
+      "modeUnknown": "Deine Wahl des Eingabefelds ließ sich nicht laden. Es gilt formatierter Text.",
+      "richUnavailable": "Formatierter Text ließ sich nicht laden. Du schreibst im Textfeld mit Markdown."
+    },
+    "suggestions": {
+      "label": {
+        "member": "Mitglieder und Gruppen zum Erwähnen",
+        "channel": "Channels zum Verweisen",
+        "emoji": "Emoji",
+        "command": "Commands",
+        "choice": "Auswahl für den Command"
+      },
+      "heading": {
+        "member": "Mitglieder und Gruppen",
+        "channel": "Channels",
+        "emoji": "Emoji",
+        "command": "Commands",
+        "choice": "Auswahl"
+      },
+      "broadcast": {
+        "channel": "Alle in dieser Konversation",
+        "here": "Alle, die gerade da sind"
+      },
+      "group": "Gruppe {name}",
+      "memberCount": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
+      "commandBot": "Antwortet als {bot}",
+      "commandBotAfter": "antwortet als {bot}",
+      "spaceEmoji": "Dieser Space"
+    },
+    "command": {
+      "onlyYou": "Nur du siehst das.",
+      "dismiss": "Antwort ausblenden",
+      "failed": "Der Command wurde nicht ausgeführt."
+    },
+    "typing": {
+      "one": "{name} tippt …",
+      "two": "{first} und {second} tippen …",
+      "three": "{first}, {second} und {third} tippen …",
+      "several": "Mehrere Personen tippen …"
+    }
+  },
+  "presence": {
+    "status": {
+      "online": "Online",
+      "away": "Abwesend",
+      "offline": "Offline"
+    },
+    "paused": "Benachrichtigungen pausiert",
+    "own": {
+      "menu": "Dein Status in diesem Space: {status}",
+      "setAway": "Als abwesend anzeigen",
+      "setActive": "Als anwesend anzeigen",
+      "active": "Anwesend",
+      "activeHint": "Online, solange du hier etwas tust",
+      "away": "Abwesend",
+      "awayHint": "Bis du es zurücknimmst",
+      "failed": "Der Status wurde nicht geändert"
+    }
+  },
+  "customStatus": {
+    "label": "Status: {status}",
+    "labelUntil": "Status: {status}. {until}",
+    "until": "Bis {at}",
+    "untilMidnight": "Bis Mitternacht",
+    "untilDay": "Bis einschließlich {day}",
+    "set": "Status setzen …",
+    "change": "Status ändern …",
+    "clear": "Status entfernen",
+    "clearFailed": "Der Status wurde nicht entfernt",
+    "title": "Status setzen",
+    "description": "Alle, die dich in {space} sehen, sehen ihn neben deinem Namen.",
+    "text": "Status",
+    "placeholder": "Was ist gerade los?",
+    "pickEmoji": "Emoji für den Status wählen",
+    "offers": "Zuletzt verwendet und vorgeschlagen",
+    "suggestions": {
+      "meeting": "In einer Besprechung",
+      "commuting": "Unterwegs",
+      "sick": "Krank",
+      "vacation": "Im Urlaub",
+      "remote": "Im Homeoffice"
+    },
+    "end": "Dauer",
+    "ends": {
+      "never": "Ohne Ende",
+      "halfHour": "30 Minuten",
+      "hour": "1 Stunde",
+      "fourHours": "4 Stunden",
+      "today": "Heute",
+      "week": "Diese Woche",
+      "custom": "Bis …"
+    },
+    "pause": "Benachrichtigungen pausieren, bis der Status endet",
+    "pauseHint": "In allen deinen Spaces, höchstens {days, number} Tage. Entfernst du den Status, endet die Pause.",
+    "pauseNeedsEnd": "Geht nur mit einem Ende.",
+    "textProblems": {
+      "required": "Gib einen Text ein oder wähle ein Emoji.",
+      "too_long": "Der Text fasst höchstens {max, number} Zeichen.",
+      "invalid": "Der Text darf niemanden erwähnen und keine unsichtbaren Zeichen enthalten.",
+      "emoji": "Dieses Emoji gibt es hier nicht mehr. Wähle ein anderes."
+    },
+    "endProblems": {
+      "invalid": "Bitte gib Datum und Uhrzeit an.",
+      "past": "Wähle eine Zeit, die noch kommt.",
+      "too_late": "Wähle eine Zeit höchstens {days, number} Tage ab jetzt.",
+      "server": "Wähle eine Zeit in den nächsten {days, number} Tagen."
+    }
   }
 }

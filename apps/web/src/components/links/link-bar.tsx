@@ -43,7 +43,7 @@ export function LinkBar({ space, conversation }: LinkBarProps) {
   );
   const confirmRemove = async (link: ConversationLink) => {
     const confirmed = await alert({
-      title: texts.confirmRemove.title(link.title),
+      title: texts.confirmRemove.title({ title: link.title }),
       description: texts.confirmRemove.text,
       confirm: texts.confirmRemove.confirm,
       tone: "danger",

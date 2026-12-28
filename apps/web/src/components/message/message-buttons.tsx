@@ -2,9 +2,10 @@ import { Ban, CircleCheck, Clock, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { keepFocusIn } from "@/lib/focus";
+import { formatList } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { BUTTON_VARIANTS, buttonsOutcome, mayChoose } from "@/lib/message-buttons";
-import { type Messages, useMessages } from "@/messages";
+import { type Messages, useLocale, useMessages } from "@/messages";
 import type { Message, MessageActions, Space } from "@/types";
 import { useMessageButtons } from "./use-message-buttons";
 
@@ -28,11 +29,11 @@ function outcomeText(actions: MessageActions, texts: Messages): string | null {
     case "decided": {
       const name = memberLabel(outcome.member, texts.members.deletedAccount);
       if (form) {
-        return texts.messageButtons.filled(name);
+        return texts.messageButtons.filled({ name });
       }
       return outcome.button === null
-        ? texts.messageButtons.choseGone(name)
-        : texts.messageButtons.chose(name, outcome.button.label);
+        ? texts.messageButtons.choseGone({ name })
+        : texts.messageButtons.chose({ name, label: outcome.button.label });
     }
     case "expired":
       return form ? texts.messageButtons.expiredForm : texts.messageButtons.expired;
@@ -50,6 +51,7 @@ const OUTCOME_ICONS = { decided: CircleCheck, expired: Clock, closed: Ban } as c
 export function MessageButtons({ message, actions, space, archived, onOpenForm }: MessageButtonsProps) {
   const texts = useMessages();
   const words = texts.messageButtons;
+  const locale = useLocale();
   const allowed = mayChoose(actions, space.membership.memberId);
   const { choosing, choose } = useMessageButtons(space.id, message);
   const outcome = outcomeText(actions, texts);
@@ -75,6 +77,7 @@ export function MessageButtons({ message, actions, space, archived, onOpenForm }
   }, [actions.state, outcome]);
 
   const choosers = actions.choosers.members.map((member) => memberLabel(member, texts.members.deletedAccount));
+  const named = { count: choosers.length, names: formatList(locale, choosers) };
   const Icon = actions.state === "open" ? null : OUTCOME_ICONS[actions.state];
   return (
     <fieldset
@@ -121,10 +124,10 @@ export function MessageButtons({ message, actions, space, archived, onOpenForm }
               {form
                 ? choosers.length === 0
                   ? words.onlyNamedFillers
-                  : words.onlyFillers(choosers)
+                  : words.onlyFillers(named)
                 : choosers.length === 0
                   ? words.onlyNamed
-                  : words.onlyChoosers(choosers)}
+                  : words.onlyChoosers(named)}
             </p>
           )}
         </>

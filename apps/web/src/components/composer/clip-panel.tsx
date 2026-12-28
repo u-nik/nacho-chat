@@ -6,6 +6,7 @@ import { CLIP_MAX_MS } from "@/constants/clips";
 import type { ClipState } from "@/lib/clip-recorder";
 import { clipTimeLeft, clipWarning } from "@/lib/clips";
 import { formatClock } from "@/lib/media";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { ClipControls } from "./use-clip";
 
@@ -41,9 +42,14 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
     <>
       {/* Always there, so that a screen reader hears what changes in it: the clock itself would talk without end. */}
       <p role="status" className="sr-only" data-testid="clip-status">
-        {phase === "recording" && (warning === null ? texts.recording : texts.leftSoon(warning / 1000))}
+        {phase === "recording" &&
+          (warning === null
+            ? texts.recording
+            : warning >= 60_000
+              ? texts.oneMinuteLeft
+              : texts.secondsLeft({ seconds: warning / 1000 }))}
         {phase === "finishing" && texts.finishing}
-        {phase === "review" && texts.ready(clock)}
+        {phase === "review" && texts.ready({ clock })}
       </p>
       {state !== null && (
         <fieldset
@@ -79,7 +85,7 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
                 </span>
                 <span className="text-caption text-muted tabular-nums" data-testid="clip-left">
                   {/* A begun second is still left. */}
-                  {texts.left(formatClock(Math.ceil(left / 1000)))}
+                  {texts.left({ clock: formatClock(Math.ceil(left / 1000)) })}
                 </span>
                 <div className="ms-auto flex items-center gap-2">
                   <Button variant="ghost" size="sm" onClick={clip.discard} data-testid="clip-discard">
@@ -104,7 +110,7 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
             <>
               {state.clip.ended !== "stopped" && (
                 <p className="text-caption" data-testid="clip-ended" data-reason={state.clip.ended}>
-                  {texts.ended[state.clip.ended](CLIP_MAX_MS / 60_000)}
+                  {textWith(texts.ended[state.clip.ended], { minutes: CLIP_MAX_MS / 60_000 })}
                 </p>
               )}
               <MediaPlayer

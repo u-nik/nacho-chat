@@ -16,7 +16,7 @@ export function ChannelMembersDialog({ space, conversation, open, onOpenChange }
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={texts.title(conversation.name)}
+      title={texts.title({ name: conversation.name })}
       description={texts.description}
       testId="channel-members-dialog"
     >

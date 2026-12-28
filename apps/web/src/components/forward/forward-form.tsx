@@ -62,7 +62,7 @@ export function ForwardForm({ space, conversation, message }: ForwardFormProps) 
           size="sm"
           className="ml-auto"
           disabled={form.busy}
-          aria-label={texts.target.changeFrom(name)}
+          aria-label={texts.target.changeFrom({ name })}
           onClick={() => setTarget(null)}
           data-testid="forward-change"
         >
@@ -87,7 +87,7 @@ export function ForwardForm({ space, conversation, message }: ForwardFormProps) 
       {warned && !gone && (
         <div id={warningId}>
           <Notice tone="warning" testId="forward-warning">
-            {isChannel(target) ? texts.warning.channel(name) : texts.warning.direct(name)}
+            {isChannel(target) ? texts.warning.channel({ name }) : texts.warning.direct({ name })}
           </Notice>
         </div>
       )}
@@ -96,7 +96,7 @@ export function ForwardForm({ space, conversation, message }: ForwardFormProps) 
           error={form.error}
           overrides={{
             limit_reached: messages.files.quota,
-            storage_occupied: messages.files.occupied(LIMITS.deletedFileDays),
+            storage_occupied: messages.files.occupied({ days: LIMITS.deletedFileDays }),
             not_found: texts.notFound,
           }}
           testId="forward-error"

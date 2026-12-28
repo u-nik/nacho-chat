@@ -41,7 +41,7 @@ export function CallBar({ space, conversation }: CallBarProps) {
     >
       <Phone aria-hidden="true" className="size-4 shrink-0 text-success" />
       <p className="min-w-0 truncate text-label">
-        {texts.running} · {texts.people(call.present.length)}
+        {texts.running} · {texts.people({ count: call.present.length })}
       </p>
       <CallPeople people={call.present} />
       <Button size="sm" className="ms-auto" onClick={() => actions.join(conversation, call.id)} data-testid="call-join">

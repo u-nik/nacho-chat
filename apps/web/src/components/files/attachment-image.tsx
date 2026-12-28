@@ -49,7 +49,7 @@ export function AttachmentImage({ file, url, thumbnail, onRemove }: AttachmentIm
         className="h-auto max-w-full"
       />
       <span className="sr-only">
-        {texts.files.open(file.name)} {texts.message.newTab}
+        {texts.files.open({ name: file.name })} {texts.message.newTab}
       </span>
     </a>
   );

@@ -18,9 +18,9 @@ function endingText(texts: Messages["customStatus"], locale: Locale, ending: Sho
     case "midnight":
       return texts.untilMidnight;
     case "day":
-      return texts.untilDay(formatDay(locale, ending.at, now));
+      return texts.untilDay({ day: formatDay(locale, ending.at, now) });
     case "time":
-      return texts.until(formatUntil(locale, ending.at, now));
+      return texts.until({ at: formatUntil(locale, ending.at, now) });
   }
 }
 
@@ -72,5 +72,10 @@ export function useCustomStatus(status: CustomStatus | null | undefined): Custom
   }
   const emoji = shown.customEmoji === undefined ? shown.emoji : `:${shown.customEmoji.name}:`;
   const until = expiresAt === null ? null : ending(expiresAt);
-  return { status: shown, until, label: texts.label(`${emoji} ${shown.text}`.trim(), until) };
+  const words = `${emoji} ${shown.text}`.trim();
+  return {
+    status: shown,
+    until,
+    label: until === null ? texts.label({ status: words }) : texts.labelUntil({ status: words, until }),
+  };
 }

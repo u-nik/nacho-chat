@@ -26,13 +26,13 @@ export async function tellBlocked(queryClient: QueryClient, event: FileBlockedEv
     } catch (error) {
       // The notice still says that the file is blocked; why its name is missing is stated below it.
       const description = describeError(error, messages.errors);
-      lines.push(messages.files.blockedNameMissing(description.title));
+      lines.push(messages.files.blockedNameMissing({ reason: description.title }));
       if (description.requestId !== "") {
-        lines.push(messages.errorView.reference(description.requestId));
+        lines.push(messages.errorView.reference({ requestId: description.requestId }));
       }
     }
   }
-  toast.error(name === undefined ? messages.files.blockedNoticeUnnamed : messages.files.blockedNotice(name), {
+  toast.error(name === undefined ? messages.files.blockedNoticeUnnamed : messages.files.blockedNotice({ name }), {
     id: `file-blocked-${event.fileId}`,
     description: lines.join("\n"),
     duration: ERROR_TOAST_MS,

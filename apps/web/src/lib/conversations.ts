@@ -1,6 +1,6 @@
 import { UNREAD_BADGE_MAX } from "../constants/chat.ts";
 import type { components } from "./api/schema";
-import { formatCalendarDay } from "./format.ts";
+import { formatCalendarDay, formatList } from "./format.ts";
 
 type Conversation = components["schemas"]["Conversation"];
 type ConversationList = components["schemas"]["ConversationList"];
@@ -29,10 +29,6 @@ export function otherParticipants(
   return others.length > 0 ? others : conversation.participants;
 }
 
-export function listNames(names: readonly string[], locale: string): string {
-  return new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(names);
-}
-
 // The name under which a conversation appears: the channel's, for direct messages the other participants.
 // `deletedAccount` stands for someone whose account is deleted, `own` marks the person's name on their own chat.
 export function conversationName(
@@ -40,7 +36,7 @@ export function conversationName(
   ownMemberId: string,
   locale: string,
   deletedAccount: string,
-  own: (name: string) => string,
+  own: (values: { name: string }) => string,
 ): string {
   if (isChannel(conversation)) {
     return conversation.name;
@@ -48,15 +44,15 @@ export function conversationName(
   const names = otherParticipants(conversation, ownMemberId).map((participant) =>
     participant.name === "" ? deletedAccount : participant.name,
   );
-  const name = listNames(names, locale);
-  return isOwnChat(conversation) ? own(name) : name;
+  const name = formatList(locale, names);
+  return isOwnChat(conversation) ? own({ name }) : name;
 }
 
 interface CreationTexts {
-  by: (channel: string, date: string, name: string) => string;
-  on: (channel: string, date: string) => string;
+  by: (values: { channel: string; date: string; name: string }) => string;
+  on: (values: { channel: string; date: string }) => string;
   // A bot's name, marked as one.
-  bot: (name: string) => string;
+  bot: (values: { name: string }) => string;
 }
 
 // Below the start of a channel (docs/specification.md 3.16): only the day without a creator the reader sees (null).
@@ -72,10 +68,10 @@ export function creationLine(
   }
   const date = formatCalendarDay(locale, conversation.createdAt, now);
   if (creator === null || creator.status === "removed" || creator.name === "") {
-    return texts.on(conversation.name, date);
+    return texts.on({ channel: conversation.name, date });
   }
-  const name = creator.kind === "bot" ? texts.bot(creator.name) : creator.name;
-  return texts.by(conversation.name, date, name);
+  const name = creator.kind === "bot" ? texts.bot({ name: creator.name }) : creator.name;
+  return texts.by({ channel: conversation.name, date, name });
 }
 
 // Who of the others is no longer active in the Space: a message there does not reach that person.

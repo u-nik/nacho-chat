@@ -20,7 +20,7 @@ export function CharacterCounter({ id, remaining, testId }: CharacterCounterProp
       data-testid={testId}
       data-remaining={remaining}
     >
-      {remaining < 0 ? texts.tooLong(-remaining) : texts.remaining(remaining)}
+      {remaining < 0 ? texts.tooLong({ count: -remaining }) : texts.remaining({ count: remaining })}
     </p>
   );
 }

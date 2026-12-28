@@ -200,6 +200,14 @@ export type ChannelField =
 
 export type ChannelLocks = Record<ChannelField, ChannelLock | null>;
 
+// What a reason says, or what it says of a field and of every other.
+type LockTexts = Record<ChannelLock, string | ({ other: string } & { [Field in ChannelField]?: string })>;
+
+export function channelLockText(texts: LockTexts, field: ChannelField, lock: ChannelLock): string {
+  const text = texts[lock];
+  return typeof text === "string" ? text : (text[field] ?? text.other);
+}
+
 // Which fields of the form can be used: according to the person's rights and to what the draft currently requires. This
 // way only what the server accepts can be put together.
 export function channelLocks(rights: ChannelRights, base: ChannelDraft, draft: ChannelDraft): ChannelLocks {

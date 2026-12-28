@@ -1,6 +1,7 @@
 import { LIMITS } from "@/constants/limits";
 import { fieldErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { draftInstant, type ScheduleProblem, scheduleProblem, type TimeDraft } from "@/lib/scheduling";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 
 export interface TimeField<Code extends string = ScheduleProblem | "server"> {
@@ -27,7 +28,10 @@ export function useTimeField(
   const fieldOnly = server && !hasOtherFieldErrors(error, [name]);
   let message: string | null = null;
   if (checked && code !== null) {
-    message = code === "server" ? texts.bounds(LIMITS.scheduleMaxDays) : texts.problems(LIMITS.scheduleMaxDays)[code];
+    message =
+      code === "server"
+        ? texts.bounds({ days: LIMITS.scheduleMaxDays })
+        : textWith(texts.problems[code], { days: LIMITS.scheduleMaxDays });
   }
   return { message, code: checked ? code : null, other: error != null && !fieldOnly ? error : null };
 }

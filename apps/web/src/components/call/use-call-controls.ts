@@ -28,7 +28,8 @@ export function useCallControls(): CallControls {
       if (!(error instanceof CallProblem)) {
         return;
       }
-      const text = error.reason === "screen_taken" ? texts.screenTaken(error.by) : texts.problem[error.reason];
+      const text =
+        error.reason === "screen_taken" ? texts.screenTaken({ name: error.by }) : texts.problem[error.reason];
       toast.warning(text, { duration: ERROR_TOAST_MS, testId: `toast-call-${error.reason}` });
     },
     [texts],

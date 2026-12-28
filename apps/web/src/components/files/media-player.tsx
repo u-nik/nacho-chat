@@ -44,8 +44,11 @@ export function MediaPlayer({
   const locale = useLocale();
   const player = useMediaPlayer(src, durationMs, fileId, notice === null);
   const { position, duration, playing } = player;
-  const toggleLabel = playing ? texts.pause(name) : texts.play(name);
-  const clock = texts.position(formatClock(Math.min(position, duration)), formatClock(duration));
+  const toggleLabel = playing ? texts.pause({ name }) : texts.play({ name });
+  const clock = texts.position({
+    position: formatClock(Math.min(position, duration)),
+    duration: formatClock(duration),
+  });
   const speed = new Intl.NumberFormat(locale).format(player.rate);
   // Fixed before the video has loaded, so that the history does not jump; without its size, 16:9.
   const box = width !== null && height !== null ? previewBox(width, height) : previewBox(1280, 720);
@@ -151,12 +154,12 @@ export function MediaPlayer({
           variant="ghost"
           size="sm"
           className="ms-auto tabular-nums"
-          aria-label={texts.speed(speed)}
-          title={texts.speed(speed)}
+          aria-label={texts.speed({ rate: speed })}
+          title={texts.speed({ rate: speed })}
           onClick={player.changeRate}
           data-testid="media-speed"
         >
-          {texts.speedShort(speed)}
+          {texts.speedShort({ rate: speed })}
         </Button>
         <Button
           variant="ghost"
@@ -171,7 +174,7 @@ export function MediaPlayer({
         {/* A phone or tablet has keys for it, and Safari there takes no volume from a page. */}
         <Slider
           aria-label={texts.volume}
-          aria-valuetext={texts.volumeValue(Math.round((player.muted ? 0 : player.volume) * 100))}
+          aria-valuetext={texts.volumeValue({ percent: Math.round((player.muted ? 0 : player.volume) * 100) })}
           min={0}
           max={1}
           step={0.05}

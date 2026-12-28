@@ -284,7 +284,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   change, delete it from the other languages: they show the English one until it is translated again.
   - One message is a whole sentence. A sentence is never put together from pieces, because another language orders them
     differently: a condition chooses between two messages (`due`, `dueMore`), a count is a `plural` inside the message,
-    and a word that depends on a case a `select`.
+    and a word that depends on a case a `select`. Where a picture stands inside a sentence, `textAround`
+    (`src/lib/texts.ts`) says what comes before and after it.
+  - A group of texts of which only some name a value, such as the limit in `too_long`, is looked up through `textWith`.
   - A number is `{max, number}` or a `plural`, never a string the component has formatted. Dates come as text from
     `src/lib/format.ts`. Inside a `plural`, `#` is the number: a channel is `'#'{name}` there.
   - An apostrophe is `’`: a straight one right before a placeholder quotes it, and the generator refuses that.

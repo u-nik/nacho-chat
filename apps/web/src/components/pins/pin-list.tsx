@@ -108,10 +108,10 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                 </span>
                 {pin !== null && (
                   <span className="text-caption text-muted" data-testid="pin-by" data-pinned-by={pin.by.id}>
-                    {texts.pinnedAt(
-                      memberLabel(pin.by, messages.members.deletedAccount),
-                      formatRecent(locale, pin.at, now),
-                    )}
+                    {texts.pinnedAt({
+                      name: memberLabel(pin.by, messages.members.deletedAccount),
+                      when: formatRecent(locale, pin.at, now),
+                    })}
                   </span>
                 )}
               </Link>

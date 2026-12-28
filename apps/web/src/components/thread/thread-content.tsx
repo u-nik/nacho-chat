@@ -179,7 +179,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
             data-count={replyCount}
           >
             <span className="text-caption font-semibold text-muted">
-              {replyCount === 0 ? texts.none : texts.replies(replyCount)}
+              {replyCount === 0 ? texts.none : texts.replies({ count: replyCount })}
             </span>
             <span aria-hidden="true" className="h-px flex-1 line-fade-out" />
           </div>

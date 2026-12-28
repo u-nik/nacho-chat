@@ -108,8 +108,8 @@ export function ChannelPosters({ space, conversation, editable, unsaved, posters
                     <Button
                       variant="dangerGhost"
                       size="icon"
-                      aria-label={texts.remove(name)}
-                      title={texts.remove(name)}
+                      aria-label={texts.remove({ name })}
+                      title={texts.remove({ name })}
                       disabled={posters.busy}
                       onClick={() => posters.remove(member.id)}
                       data-testid="channel-poster-remove"
@@ -181,7 +181,7 @@ export function ChannelPosters({ space, conversation, editable, unsaved, posters
               onClick={() => void posters.add()}
               data-testid="channel-posters-submit"
             >
-              {posters.adding ? texts.adding.submitting : texts.adding.submit(chosen.length)}
+              {posters.adding ? texts.adding.submitting : texts.adding.submit({ count: chosen.length })}
             </Button>
           </div>
         </div>
