@@ -1854,14 +1854,15 @@ func (s *Service) recordFiles(ctx context.Context, scope *tenant.Scope, source s
 		}
 		file := planned.original
 		if planned.late {
-			_, err := scope.Queries.SetFileImage(ctx, dbgen.SetFileImageParams{
+			// Also on a file that has gone meanwhile, as in the job of the thumbnail; its message shows nothing of it.
+			noted, err := scope.Queries.SetFileImage(ctx, dbgen.SetFileImageParams{
 				SpaceID: spaceID, ID: planned.id, Width: file.Width, Height: file.Height, ThumbnailKey: planned.thumbnail,
 				ThumbnailWidth: file.ThumbnailWidth, ThumbnailHeight: file.ThumbnailHeight, ThumbnailSize: file.ThumbnailSize,
 			})
 			if err != nil && !isNoRows(err) {
 				return fmt.Errorf("record thumbnail of copied file: %w", err)
 			}
-			changed = changed || err == nil
+			changed = changed || (err == nil && noted.DeletedAt == nil)
 		}
 		if planned.attached {
 			continue

@@ -85,74 +85,136 @@ func object(t *testing.T, d *apptest.Domain, key string) []byte {
 	return content
 }
 
-// A picture reaches the other space with its thumbnail also when the thumbnail is made while the picture is being copied:
-// the job that recorded the copy knows of none, and the one the thumbnail queued overtakes it and attaches the file.
-func TestACopiedPictureGetsTheThumbnailMadeMeanwhile(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
-	ada, eve := d.Person(t, "ada"), d.Person(t, "eve")
-	acme, globex := d.Space(t, ada, "acme"), d.Space(t, eve, "globex")
-	launch := d.Channel(t, ada, acme, "launch")
-	there := share(t, d, ada, acme, launch, eve, globex)
+// sentPicture is a picture that ada sent into acme's channel, which globex shares: no job has copied the message, and the
+// picture has no thumbnail yet.
+type sentPicture struct {
+	*apptest.Domain
+	ada, eve     *apptest.Person
+	acme, globex openapi.Space
+	// there is globex's copy of the channel.
+	there openapi.Conversation
+	said  openapi.Message
+	file  uuid.UUID
+	key   string
+}
 
-	said := d.Say(t, ada, acme, launch.Id, "a picture")
-	picture, key := attach(t, d, acme, said, "picture.png", "image/png")
+func sendPicture(t *testing.T) *sentPicture {
+	t.Helper()
+	d := apptest.NewDomain(t)
+	p := &sentPicture{Domain: d, ada: d.Person(t, "ada"), eve: d.Person(t, "eve")}
+	p.acme, p.globex = d.Space(t, p.ada, "acme"), d.Space(t, p.eve, "globex")
+	launch := d.Channel(t, p.ada, p.acme, "launch")
+	p.there = share(t, d, p.ada, p.acme, launch, p.eve, p.globex)
+	p.said = d.Say(t, p.ada, p.acme, launch.Id, "a picture")
+	p.file, p.key = attach(t, d, p.acme, p.said, "picture.png", "image/png")
 	var content bytes.Buffer
 	if err := png.Encode(&content, image.NewNRGBA(image.Rect(0, 0, 40, 30))); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Deps.Store.Put(t.Context(), key, "image/png", content.Bytes()); err != nil {
+	if err := d.Deps.Store.Put(t.Context(), p.key, "image/png", content.Bytes()); err != nil {
 		t.Fatal(err)
 	}
+	return p
+}
 
-	held := &heldStore{Store: d.Deps.Store, meanwhile: func() {
-		if n := d.Count(t, "select count(*) from files where space_id = $1 and original_id = $2 and message_id is null and thumbnail_key is null", globex.Id, picture); n != 1 {
-			t.Fatalf("%d copies are recorded without a thumbnail and not attached, want 1", n)
-		}
-		err := chat.NewFileThumbnailWorker(d.Chat, nil).Work(t.Context(), &river.Job[chat.FileThumbnailArgs]{Args: chat.FileThumbnailArgs{SpaceID: acme.Id, FileID: picture}})
-		if err != nil {
-			t.Fatalf("make the thumbnail: %v", err)
-		}
-		if err := copyMessage(t, d, d.Deps.Store, acme, said.Id); err != nil {
+// makeThumbnail works the job that makes the thumbnail of the picture, once its copy is recorded without one.
+func (p *sentPicture) makeThumbnail(t *testing.T) {
+	t.Helper()
+	if n := p.Count(t, "select count(*) from files where space_id = $1 and original_id = $2 and message_id is null and thumbnail_key is null", p.globex.Id, p.file); n != 1 {
+		t.Fatalf("%d copies are recorded without a thumbnail and not attached, want 1", n)
+	}
+	err := chat.NewFileThumbnailWorker(p.Chat, nil).Work(t.Context(), &river.Job[chat.FileThumbnailArgs]{Args: chat.FileThumbnailArgs{SpaceID: p.acme.Id, FileID: p.file}})
+	if err != nil {
+		t.Fatalf("make the thumbnail: %v", err)
+	}
+}
+
+// copied is the message as globex reads it.
+func (p *sentPicture) copied(t *testing.T) openapi.Message {
+	t.Helper()
+	list, err := p.Chat.ListMessages(t.Context(), p.eve.Principal(), p.globex.Id, p.there.Id, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 {
+		t.Fatalf("globex reads %+v, want the copy of the message alone", list.Items)
+	}
+	return list.Items[0]
+}
+
+// thumbnail is where the thumbnail of a file lies and the size its row counts for it.
+func (p *sentPicture) thumbnail(t *testing.T, file uuid.UUID) (key string, size int) {
+	t.Helper()
+	if err := p.Owner(t).QueryRow(t.Context(), "select thumbnail_key, thumbnail_size from files where id = $1", file).Scan(&key, &size); err != nil {
+		t.Fatal(err)
+	}
+	return key, size
+}
+
+// A picture reaches the other space with its thumbnail also when the thumbnail is made while the picture is being copied:
+// the job that recorded the copy knows of none, and the one the thumbnail queued overtakes it and attaches the file.
+func TestACopiedPictureGetsTheThumbnailMadeMeanwhile(t *testing.T) {
+	t.Parallel()
+	p := sendPicture(t)
+	held := &heldStore{Store: p.Deps.Store, meanwhile: func() {
+		p.makeThumbnail(t)
+		if err := copyMessage(t, p.Domain, p.Deps.Store, p.acme, p.said.Id); err != nil {
 			t.Fatalf("the job the thumbnail queued: %v", err)
 		}
 	}}
-	if err := copyMessage(t, d, held, acme, said.Id); err != nil {
+	if err := copyMessage(t, p.Domain, held, p.acme, p.said.Id); err != nil {
 		t.Fatalf("the job that was held back: %v", err)
 	}
 	if held.meanwhile != nil {
 		t.Fatal("the first job copied no object")
 	}
 
-	original := shown(t, d, ada, acme, said).Attachments[0]
+	original := shown(t, p.Domain, p.ada, p.acme, p.said).Attachments[0]
 	if original.Image == nil || original.Thumbnail == nil {
 		t.Fatalf("the original has no thumbnail: %+v", original)
 	}
-	list, err := d.Chat.ListMessages(t.Context(), eve.Principal(), globex.Id, there.Id, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
+	files := p.copied(t).Attachments
+	if len(files) != 1 {
+		t.Fatalf("the copy carries %+v, want the picture", files)
 	}
-	if len(list.Items) != 1 || len(list.Items[0].Attachments) != 1 {
-		t.Fatalf("globex reads %+v, want the message with its picture", list.Items)
-	}
-	copied := list.Items[0].Attachments[0]
+	copied := files[0]
 	if copied.Status != openapi.Released || copied.Image == nil || *copied.Image != *original.Image {
 		t.Errorf("the copy is %+v, the original %+v", copied, original)
 	}
 	if copied.Thumbnail == nil || copied.Thumbnail.Width != original.Thumbnail.Width || copied.Thumbnail.Height != original.Thumbnail.Height {
 		t.Fatalf("the thumbnail of the copy is %+v, that of the original %+v", copied.Thumbnail, original.Thumbnail)
 	}
-
-	thumbnail := func(file uuid.UUID) (key string, size int) {
-		t.Helper()
-		if err := d.Owner(t).QueryRow(t.Context(), "select thumbnail_key, thumbnail_size from files where id = $1", file).Scan(&key, &size); err != nil {
-			t.Fatal(err)
-		}
-		return key, size
-	}
-	originalKey, originalSize := thumbnail(picture)
-	copiedKey, copiedSize := thumbnail(copied.Id)
-	if copiedKey == originalKey || copiedSize != originalSize || !bytes.Equal(object(t, d, copiedKey), object(t, d, originalKey)) {
+	originalKey, originalSize := p.thumbnail(t, p.file)
+	copiedKey, copiedSize := p.thumbnail(t, copied.Id)
+	if copiedKey == originalKey || copiedSize != originalSize || !bytes.Equal(object(t, p.Domain, copiedKey), object(t, p.Domain, originalKey)) {
 		t.Errorf("the thumbnail of the copy lies at %s with %d bytes, that of the original at %s with %d", copiedKey, copiedSize, originalKey, originalSize)
+	}
+}
+
+// A copy that is withdrawn while its objects are copied, as one that was recorded a day ago, does not join its message,
+// which counts no change for it. Its row names the thumbnail all the same: that leads the cleanup to the object.
+func TestACopyWithdrawnBeforeItsThumbnailArrivesChangesNothing(t *testing.T) {
+	t.Parallel()
+	p := sendPicture(t)
+	if err := copyMessage(t, p.Domain, &failingStore{Store: p.Deps.Store, keys: []string{p.key}}, p.acme, p.said.Id); err == nil {
+		t.Fatal("the first job copied the picture")
+	}
+	p.makeThumbnail(t)
+	before := p.copied(t)
+	held := &heldStore{Store: p.Deps.Store, meanwhile: func() {
+		p.SQL(t, "update files set deleted_at = now() where space_id = $1 and original_id = $2", p.globex.Id, p.file)
+	}}
+	if err := copyMessage(t, p.Domain, held, p.acme, p.said.Id); err != nil {
+		t.Fatalf("the job the thumbnail queued: %v", err)
+	}
+	if after := p.copied(t); after.Revision != before.Revision || len(after.Attachments) != 0 {
+		t.Errorf("the copy went from revision %d to %d and carries %+v", before.Revision, after.Revision, after.Attachments)
+	}
+	var withdrawn uuid.UUID
+	if err := p.Owner(t).QueryRow(t.Context(), "select id from files where space_id = $1 and original_id = $2", p.globex.Id, p.file).Scan(&withdrawn); err != nil {
+		t.Fatal(err)
+	}
+	if key, size := p.thumbnail(t, withdrawn); size == 0 || len(object(t, p.Domain, key)) != size {
+		t.Errorf("the row counts %d bytes for the thumbnail at %s", size, key)
 	}
 }
