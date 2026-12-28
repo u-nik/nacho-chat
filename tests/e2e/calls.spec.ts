@@ -1,10 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
-import { conversationUrl, openView, signOut } from "./support/app.ts";
+import { cancelAlert, confirmAlert, conversationUrl, openView, signOut } from "./support/app.ts";
 import {
   addToChannel,
   conversationLink,
   createChannel,
   expectConversation,
+  openChannelInfo,
   openConversation,
   openDirect,
   ownMemberId,
@@ -123,6 +124,39 @@ test("two people talk in a channel, one shares the screen, and the call ends wit
   await expect(bensPage.getByTestId("call-entry")).toHaveAttribute("data-running", "false");
   await expect(bensPage.getByTestId("call-bar")).toHaveCount(0);
   await expect(page.getByTestId("call-entry")).toContainText("2 Personen");
+});
+
+test("the dialog of a channel starts and joins its call, and makes room for it once its input is settled", async ({
+  page,
+  newSession,
+}) => {
+  test.slow();
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const dialog = page.getByTestId("channel-dialog");
+  await openChannelInfo(page);
+  await page.getByTestId("channel-settings-topic").fill("Noch nicht gespeichert");
+  const start = dialog.getByTestId("call-start");
+  await start.click();
+  await cancelAlert(page);
+  await expect(dialog).toBeVisible();
+  await expect(page.getByTestId("call-stage")).toHaveCount(0);
+  await start.click();
+  await confirmAlert(page);
+  await expect(dialog).toBeHidden();
+  await expectLive(page);
+
+  // Ben joins the one that runs; without input it asks nothing.
+  await openChannelInfo(bensPage);
+  const join = bensPage.getByTestId("channel-dialog").getByTestId("call-start");
+  await expect(join).toHaveAttribute("data-running", "true");
+  await join.click();
+  await expect(bensPage.getByTestId("channel-dialog")).toBeHidden();
+  await expectLive(bensPage);
+  await expect(page.getByTestId("call-tile")).toHaveCount(2, MEDIA);
+  // Whoever is in it is offered no other, there as in the header.
+  await openChannelInfo(bensPage);
+  await expect(bensPage.getByTestId("channel-quick-buttons").getByTestId("notification-level")).toBeVisible();
+  await expect(join).toHaveCount(0);
 });
 
 test("a call in a direct message rings for the other person, who joins from there", async ({ page, newSession }) => {

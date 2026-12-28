@@ -29,11 +29,17 @@ Diese Rechte gelten für Channels, die eine Person sehen kann. Ein privater Chan
 
 ## Die Einstellungen ändern
 
-Öffne das Menü und wähle **Einstellungen**.
+Öffne das Menü und wähle **Einstellungen**, **Mitglieder**, **Webhooks** oder **Workflows**. Alle vier öffnen denselben Dialog, jeder an seinem Tab. Name, Thema und Beschreibung stehen unter **Info**.
 
-![Die Einstellungen eines Channels mit Name, Thema, Beschreibung und Eigenschaften](../../../../assets/screenshots/de/channels/settings.webp)
+![Der Dialog eines Channels unter Info, mit den Knöpfen für Benachrichtigungen und einen Anruf, den Tabs und den Feldern für Name, Thema und Beschreibung](../../../../assets/screenshots/de/channels/info.webp)
 
-Ändere, was du brauchst, und wähle **Speichern**. Links in den Channel gelten auch nach dem Umbenennen weiter.
+Unter **Einstellungen** legst du fest, wer den Channel sieht, wer darin schreiben darf und wie lange er seine Nachrichten behält.
+
+![Der Dialog eines Channels unter Einstellungen, mit seinen Eigenschaften](../../../../assets/screenshots/de/channels/settings.webp)
+
+Ändere, was du brauchst, und wähle **Speichern**. Das speichert **Info** und **Einstellungen** zusammen, und beim Wechsel zwischen den Tabs geht nichts verloren, was du eingegeben hast. Links in den Channel gelten auch nach dem Umbenennen weiter.
+
+Gehörst du dem Channel an, wählst du dort auch, [worüber er dich benachrichtigt](../account/notifications.md#eine-unterhaltung-ändern), und [startest einen Anruf](../messages/calls.md): Die Knöpfe stehen über den Tabs.
 
 ## Personen hinzufügen und entfernen
 
@@ -53,7 +59,7 @@ In einem Channel für Ankündigungen schreiben wenige, und alle lesen. So geht W
 3. Schalte **Alle dürfen in Threads antworten** aus, wenn Rückfragen woanders hingehören.
 4. Wähle **Speichern**.
 
-![Der Teil der Channel-Einstellungen, der nur bestimmte Personen schreiben lässt, mit der Liste, wer es darf](../../../../assets/screenshots/de/channels/posting.webp)
+![Die Einstellungen eines Channels, in dem nur bestimmte Personen schreiben, mit dem Schalter für Antworten in Threads und der Liste, wer schreiben darf](../../../../assets/screenshots/de/channels/posting.webp)
 
 Wer dem Channel angehört und Owner oder Admin ist oder eine Rolle mit **Channels verwalten** hat, darf immer schreiben. Wen du hinzufügst oder entfernst, gilt sofort, ohne zu speichern, und bleibt vermerkt, auch wenn wieder alle schreiben dürfen. Wer den Channel verlässt, steht danach nicht mehr in der Liste.
 

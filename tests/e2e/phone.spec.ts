@@ -593,12 +593,21 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   // A dialog fills the screen, and back closes it.
   await page.getByTestId("conversation-menu").tap();
   await page.getByTestId("conversation-menu-details").tap();
-  const dialog = page.getByTestId("channel-settings-dialog");
+  const dialog = page.getByTestId("channel-dialog");
   await expect(dialog).toBeVisible();
   const viewport = page.viewportSize();
   // Once it has opened: it grows from 97 % (DESIGN.md, Focus and motion).
   await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(viewport?.width);
   await expectLayerEntry(page);
+  // At 320 px as well, every tab of the channel is within a finger's reach, and nothing scrolls sideways.
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const tab of ["info", "members", "settings", "workflows", "webhooks"]) {
+    await page.getByTestId(`channel-tab-${tab}`).tap();
+    await expect(page.getByTestId(`channel-tab-${tab}`)).toHaveAttribute("aria-selected", "true");
+    await expectTouchTargets(dialog);
+    await expectNoSidewaysScroll(page, "channel-dialog");
+  }
+  await page.setViewportSize(viewport ?? { width: 390, height: 664 });
   await page.goBack();
   await expect(dialog).toBeHidden();
   await expectConversation(page, first.mainName);

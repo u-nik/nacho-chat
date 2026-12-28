@@ -116,8 +116,12 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(channelMemberRow(gilsPage, ben)).toBeVisible();
   await expect(channelMemberRow(gilsPage, gil).getByTestId("member-role")).toHaveAttribute("data-role", "guest");
   await expect(channelMemberRow(gilsPage, cleo)).toHaveCount(0);
+  // The dialog has no tab for what a guest does not see.
+  await expect(gilsPage.getByTestId("channel-tab-settings")).toBeVisible();
+  await expect(gilsPage.getByTestId("channel-tab-workflows")).toHaveCount(0);
+  await expect(gilsPage.getByTestId("channel-tab-webhooks")).toHaveCount(0);
   await gilsPage.keyboard.press("Escape");
-  await expect(gilsPage.getByTestId("channel-members-dialog")).toBeHidden();
+  await expect(gilsPage.getByTestId("channel-dialog")).toBeHidden();
 
   // The member list of the Space shows him only those he shares a channel with, and no filter by role.
   await openView(gilsPage, "members");
@@ -210,7 +214,7 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(page.getByTestId("channel-setting-main")).toBeDisabled();
   await expect(page.getByTestId("channel-setting-main-lock")).toHaveAttribute("data-lock", "guests");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
 
   // Anna, who sees the whole Space, filters the member list down to the guests: only Gil remains, with his last day.
   await openView(page, "members");

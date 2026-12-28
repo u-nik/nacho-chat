@@ -17,6 +17,7 @@ import {
   history,
   mainChannel,
   openChannelSettings,
+  openChannelTab,
   openConversation,
   openDirect,
   ownMemberId,
@@ -149,10 +150,11 @@ test("a channel gets a period of its own; a member reads it there and cannot cha
   await expect(page.getByTestId("toast-retention-saved")).toBeVisible();
   await expect(page.getByTestId("channel-retention-state")).toHaveAttribute("data-next-days", "30");
   // The dialog stays open: the channel's other settings are a form of their own.
-  await expect(page.getByTestId("channel-settings-form")).toBeVisible();
+  await expect(page.getByTestId("channel-dialog")).toBeVisible();
 
   await expect(bensPage.getByTestId("history-retention")).toContainText("nach 30 Tagen");
   await openChannelSettings(bensPage);
+  await openChannelTab(bensPage, "settings");
   await expect(bensPage.getByTestId("channel-settings-retention")).toContainText("nach 30 Tagen");
   await expect(bensPage.getByTestId("channel-retention")).toHaveCount(0);
 
@@ -177,12 +179,14 @@ test("a period chosen for a channel stays while its other settings are saved, an
   await expect(period).toHaveValue("forever");
 
   await period.selectOption("90");
+  await openChannelTab(page, "info");
   await page.getByTestId("channel-settings-topic").fill("Alles Wichtige");
   await page.getByTestId("channel-settings-save").click();
   await expect(page.getByTestId("toast-channel-saved")).toBeVisible();
   await expect(page.getByTestId("channel-settings-form")).not.toHaveAttribute("data-unsaved", /.*/);
   await expect(page.getByTestId("channel-settings-topic")).toHaveValue("Alles Wichtige");
   await expect(period).toHaveValue("90");
+  await openChannelTab(page, "settings");
   await page.getByTestId("channel-retention-save").click();
   await confirmAlert(page);
   const state = page.getByTestId("channel-retention-state");
@@ -192,6 +196,7 @@ test("a period chosen for a channel stays while its other settings are saved, an
   await expect(period).toHaveValue("forever");
 
   // With nothing left to decide, saving closes the dialog.
+  await openChannelTab(page, "info");
   await page.getByTestId("channel-settings-topic").fill("Alles");
   await page.getByTestId("channel-settings-save").click();
   await expect(page.getByTestId("channel-settings-form")).toHaveCount(0);

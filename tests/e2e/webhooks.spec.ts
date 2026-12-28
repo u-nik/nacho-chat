@@ -18,7 +18,7 @@ test("a webhook created in the channel's menu posts into the channel as its bot,
 
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-webhooks").click();
-  const dialog = page.getByTestId("channel-webhooks-dialog");
+  const dialog = page.getByTestId("channel-dialog");
   await expect(dialog.getByTestId("webhooks-empty")).toBeVisible();
   // Back from a form with input: the list closes without asking about input that is gone.
   await dialog.getByTestId("webhook-create").click();

@@ -26,14 +26,13 @@ interface ChannelWebhooksProps {
 
 const STATE_BADGES = { active: "accent", inactive: "warning", revoked: "muted" } as const;
 
-// What the list and the address report to the dialog. Rendered with them, never with the form: coming back from the
-// form, it reports again and replaces what the form reported last.
+// What the list and the address report to the dialog; the form reports for itself.
 function WebhooksGuard(guard: FormDialogGuard) {
   useFormDialogGuard(guard);
   return null;
 }
 
-// The content of a channel's "Webhooks" dialog: the list, with replacing an address and revoking, and creating a new
+// The tab "Webhooks" of a channel's dialog: the list, with replacing an address and revoking, and creating a new
 // one. An address appears once, right after it was created or replaced; closing asks first until it is copied.
 export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
   const messages = useMessages();
@@ -102,7 +101,7 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
   }
   const webhooks = query.data.items;
   return (
-    <div className="flex flex-col gap-4" data-testid="channel-webhooks">
+    <div className="flex flex-1 flex-col gap-4" data-testid="channel-webhooks">
       {guard}
       {query.isError && <ErrorNote error={query.error} testId="webhooks-error" />}
       {conversation.archivedAt !== null ? (

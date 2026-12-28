@@ -13,6 +13,21 @@
     "stay": "Continue in the browser",
     "invalid": "This link is not valid. Start the sign-in in the app again."
   },
+  "channelDialog": {
+    "tabs": "Areas of the channel",
+    "info": "Info",
+    "members": "Members",
+    "settings": "Settings",
+    "workflows": "Workflows",
+    "webhooks": "Webhooks",
+    "aboutInfo": "Name, topic and description of this channel.",
+    "aboutSettings": "Properties of this channel, who may post in it and for how long it keeps its messages.",
+    "levels": {
+      "all": "All messages",
+      "mentions": "Mentions only",
+      "muted": "Nothing (muted)"
+    }
+  },
   "retention": {
     "title": "Retention",
     "text": "After how many days this space deletes its messages, for everybody and for good. What counts is when a message was sent. In its settings, a channel can get a period of its own.",

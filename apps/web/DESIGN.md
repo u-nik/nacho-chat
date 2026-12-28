@@ -328,7 +328,15 @@ neither the border nor the corners. The title, the close button and the buttons 
 them the note of a conflict, which says why "Save" is of no use. What a click on "Save" refuses scrolls into view. In a
 window lower than 480 px (`low:`), such as a phone on its side or above its on-screen keyboard, title and buttons scroll
 along with the content. The buttons stick to the lower edge of what contains them: a `DialogFooter` stands at the end of
-the whole content, not in a part of it.
+the whole content, not in a part of it. Where the dialog is higher than its content (`tall`, below), the content
+stretches (`flex-1`), and they stand at the lower edge of the dialog.
+
+The dialog of a channel has tabs (`Tabs`), and `tall` at `FormDialog` keeps it 640 px high from 640 px on, so that the
+tabs stay where they are when somebody changes between them; for the same reason the width of the scrollbar stays free.
+Below the title stand the quick buttons, `secondary` in `sm` with icon and text, and 16 px below them the tabs, with a
+tab's number as `caption` behind its name. Tabs that do not fit into one row wrap (`flex-wrap`); neither they nor the
+page scroll sideways. Both lie in a `DialogTop`, which stays in view while the content scrolls, except below 640 px and
+in a low window, where it would leave the content too little room.
 
 A conversation's links stand in a row of their own between its header and the history, with a border in `border` below
 it and no background: ghost buttons (`sm`, at most `max-w-56`, a longer title is cut) with their emoji or, without one,
