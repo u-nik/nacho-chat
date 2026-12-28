@@ -16,6 +16,7 @@ export type RealtimeEvent =
   | Schemas["SpaceChangedEvent"]
   | Schemas["MemberUpdatedEvent"]
   | Schemas["InvitationsChangedEvent"]
+  | Schemas["DomainsChangedEvent"]
   | Schemas["MembershipsChangedEvent"]
   | Schemas["TypingEvent"]
   | Schemas["PresenceEvent"]
@@ -608,6 +609,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "groups.changed":
     case "commands.changed":
     case "emoji.changed":
+    case "domains.changed":
     case "scheduled.changed":
     case "saved.changed":
     case "channel-groups.changed":
@@ -616,7 +618,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "member.updated":
       return isId(spaceId) && isId(record.memberId) ? { type, spaceId, memberId: record.memberId } : null;
     case "invitations.changed":
-      // Without a Space, the invitations to the person's own address have changed.
+      // Without a Space, what the person's own address lets them join has changed.
       if (spaceId === undefined) {
         return { type };
       }

@@ -68,6 +68,8 @@ These limits are the same for every space. Only the number of people in a call c
 | Invitation link valid for | 1 to 30 days, 1 to 1,000 people |
 | Channels per invitation of a guest | 1 to 20 |
 | [Import from Slack](../space/import.md) | a ZIP file of up to 1 GB, one import at a time, 10 per space and day |
+| [Domains](../space/domains.md) per space | 10 |
+| Days the record of a domain may be missing | 7 |
 | Groups per space | 200 |
 | People per group | 1,000 |
 

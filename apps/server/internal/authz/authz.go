@@ -100,6 +100,9 @@ const (
 	// the member does not belong to included (docs/specification.md 3.35). What it deletes does not come back: owners
 	// only.
 	SetRetention
+	// ManageDomains names the domains whose addresses may join the space, and proves them (docs/specification.md 3.36).
+	// Whoever does lets in people nobody has invited: owners only.
+	ManageDomains
 )
 
 func (m Member) manages() bool {
@@ -111,7 +114,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention:
+	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, ManageDomains:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)

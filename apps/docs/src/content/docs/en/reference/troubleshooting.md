@@ -32,6 +32,14 @@ Enter one of your recovery codes instead of the six digits. If Nacho asks for a 
 
 It has expired, was revoked or is used up. Ask the person who invited you for a new one. “You need a new invitation” means that you were in the space before: an invitation from before you left does not let you back in. If the invitation was sent to another address, sign in with the account of that address.
 
+### I do not see the space of my company
+
+A space that is open to the addresses of your company stands under **Open invitations** in the space rail. If it does not:
+
+1. Check that your account has the [address of your company](../account/security.md#change-your-email-address). An address under a subdomain is another one.
+2. If you were in the space before, you need a new invitation.
+3. Otherwise ask the owners of the space: the domain may not be [proven](../space/domains.md) or may have lapsed.
+
 ## Notifications
 
 ### I get no notifications

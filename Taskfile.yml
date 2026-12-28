@@ -93,8 +93,11 @@ tasks:
       - docker build --quiet -f apps/server/Dockerfile --build-arg BUILD={{.SERVER_BUILD}} -t nacho/server:{{.SERVER_BUILD}} .
       - kind load docker-image --name {{.CLUSTER}} nacho/server:{{.SERVER_BUILD}}
       - task: chart:deps
-      # What only the local cluster needs and the chart does not bring: its Secrets and the mailbox.
+      # What only the local cluster needs and the chart does not bring: its Secrets, the mailbox and the tests' servers.
       - "{{.KUBECTL}} --namespace {{.NAMESPACE}} apply --filename {{.MANIFESTS}}"
+      # The zone of the domains that the browser tests prove, answered by dev/manifests/test-dns.yaml. Here and not in
+      # platform, so that a cluster from before it gets both with the next deploy.
+      - dev/scripts/dns.sh nacho.test=10.96.0.53 {{.KUBECONFIG_FILE}} {{.CONTEXT}}
       - >-
         {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}}
         {{with .PROFILE}}--values {{.}}{{end}} --values dev/values.local.yaml

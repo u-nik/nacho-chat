@@ -13,6 +13,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | --- | --- | --- | --- | --- |
 | Change the settings of the space | yes | yes | no | no |
 | Open the space to [connected applications](../integrations/ai-assistants.md) | yes | no | no | no |
+| See, add and remove the [domains](../space/domains.md) whose addresses may join | yes | no | no | no |
 | Invite members | yes | yes | setting | no |
 | Invite guests | yes | yes | no | no |
 | Turn a member into a guest and a guest into a member | yes | yes | no | no |

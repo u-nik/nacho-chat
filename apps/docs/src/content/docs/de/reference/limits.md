@@ -68,6 +68,8 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Gültigkeit eines Einladungslinks | 1 bis 30 Tage, 1 bis 1.000 Personen |
 | Channels je Einladung eines Gasts | 1 bis 20 |
 | [Import aus Slack](../space/import.md) | eine ZIP-Datei bis 1 GB, ein Import zur selben Zeit, 10 je Space und Tag |
+| [Domains](../space/domains.md) je Space | 10 |
+| Tage, die der Eintrag einer Domain fehlen darf | 7 |
 | Gruppen je Space | 200 |
 | Personen je Gruppe | 1.000 |
 
