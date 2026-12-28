@@ -4,7 +4,14 @@
 @source not "../DESIGN.md";
 
 /* A window too low for a dialog whose title and buttons stay in place, such as a phone on its side. */
-@custom-variant low (@media (height < 30rem));
+@custom-variant low {
+  @media (height < 30rem) {
+    @slot;
+  }
+  :root[data-low] & {
+    @slot;
+  }
+}
 
 /*
  * Nacho's theme. Description of all tokens and roles: DESIGN.md.

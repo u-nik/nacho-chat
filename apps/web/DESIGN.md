@@ -316,19 +316,19 @@ starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. 
 keeps at least 40% of the width next to the sidebar, the conversation at least 30% next to a thread. Content sits in a
 column of at most `max-w-3xl`, a card in `max-w-md`.
 
-A dialog has one of two widths, named by `size` at `DialogContent` and `FormDialog`: `xl` (576 px, `max-w-xl`) if it holds
-a list, several fields or settings, `md` (448 px, `max-w-md`) if it asks for confirmation or has one or two short fields,
-such as the name of a channel group. A confirmation prompt (AlertDialog) is always 448 px wide. The quick switcher is a
-dialog in `max-w-lg` in the upper third of the window; its rows also stand in the dialog "Forward message", in a list of
-its own height below the search field.
+A dialog has one of two widths, named by `size` at `DialogContent` and `FormDialog`: `xl` (576 px, `max-w-xl`) if it
+holds a list, several fields or settings, `md` (448 px, `max-w-md`) if it asks for confirmation or has one or two short
+fields, such as the name of a channel group. A confirmation prompt (AlertDialog) is at most 448 px wide. The quick
+switcher is a dialog in `max-w-lg` in the upper third of the window; its rows also stand in the dialog "Forward
+message", in a list of its own height below the search field.
 
 The box of a dialog has the border and the corners and never scrolls (`overflow-hidden`). Between the title and the
 buttons only the content does (`DialogBody`), 8 px away from the edges, so that a scrollbar that is always shown touches
 neither the border nor the corners. The title, the close button and the buttons (`DialogFooter`) stay in view, and with
 them the note of a conflict, which says why "Save" is of no use. What a click on "Save" refuses scrolls into view. In a
-window lower than 480 px (`low:`), such as a phone on its side, title and buttons scroll along with the content. The
-buttons stick to the lower edge of what contains them: a `DialogFooter` stands at the end of the whole content, not in a
-part of it.
+window lower than 480 px (`low:`), such as a phone on its side or above its on-screen keyboard, title and buttons scroll
+along with the content. The buttons stick to the lower edge of what contains them: a `DialogFooter` stands at the end of
+the whole content, not in a part of it.
 
 A conversation's links stand in a row of their own between its header and the history, with a border in `border` below
 it and no background: ghost buttons (`sm`, at most `max-w-56`, a longer title is cut) with their emoji or, without one,

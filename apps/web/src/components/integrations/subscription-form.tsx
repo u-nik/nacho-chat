@@ -118,6 +118,7 @@ export function SubscriptionForm({ space, bot, subscription }: SubscriptionFormP
           {errors.eventTypes !== null && (
             <p
               id={`${typesId}-error`}
+              role="alert"
               className="text-caption text-danger"
               data-testid="subscription-types-error"
               data-code={errors.eventTypes}

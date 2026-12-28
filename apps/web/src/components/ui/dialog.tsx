@@ -7,6 +7,7 @@ import { buttonVariants } from "./button";
 import { DIALOG_BODY, DIALOG_BOX, DIALOG_FRAME, DIALOG_HEADER } from "./dialog-layout";
 import { HotkeyScope } from "./hotkey-scope";
 import { DialogCloseContext } from "./use-dialog-close";
+import { useFocusInView } from "./use-focus-in-view";
 import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus-origin";
 import { useLayer } from "./use-layer";
 import { useRefusalInView } from "./use-refusal-in-view";
@@ -109,12 +110,19 @@ export function DialogHeader({ className, ...props }: ComponentProps<"div">) {
 export function DialogBody({ className, ...props }: ComponentProps<"div">) {
   const body = useRef<HTMLDivElement>(null);
   useRefusalInView(body);
+  useFocusInView(body);
   return (
     <div
       ref={body}
       data-slot="dialog-body"
       // The buttons at the end of the content bring the distance to the lower edge themselves.
-      className={cn(DIALOG_BODY, "pb-4 has-data-[slot=dialog-footer]:pb-0", className)}
+      className={cn(
+        DIALOG_BODY,
+        "pb-4 has-data-[slot=dialog-footer]:pb-0",
+        // With a note, they cover more of what has the focus.
+        "has-data-note:scroll-pb-80 sm:has-data-note:scroll-pb-60",
+        className,
+      )}
       {...props}
     />
   );
@@ -125,13 +133,15 @@ interface DialogFooterProps extends ComponentProps<"div"> {
   note?: ReactNode;
 }
 
-// The buttons at the end of a form or a list: they stay at the lower edge while what stands above them scrolls.
+// The buttons at the end of a form or a list: they stay at the lower edge while what stands above them scrolls. They
+// begin at least 4 px below it, which is what the focus ring of the last field takes.
 export function DialogFooter({ className, note, children, ...props }: DialogFooterProps) {
   return (
     <div
       data-slot="dialog-footer"
+      data-note={note ? "" : undefined}
       className={cn(
-        "sticky bottom-0 z-10 -mx-1 -mt-4 flex flex-col gap-4 bg-surface px-1 pt-4 pb-4 low:static",
+        "sticky bottom-0 z-10 -mx-1 -mt-3 flex flex-col gap-4 bg-surface px-1 pt-3 pb-4 low:static",
         className,
       )}
       {...props}

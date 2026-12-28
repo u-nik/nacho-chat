@@ -11,7 +11,19 @@ test("the on-screen keyboard takes the lower part: the app ends above it", () =>
     top: 0,
     height: 508,
     keyboard: true,
+    low: false,
   });
+});
+
+test("above the keyboard of a small phone, the app has as little room as in a low window", () => {
+  assert.deepEqual(viewportFrame(667, { height: 380, offsetTop: 0, scale: 1 }), {
+    top: 0,
+    height: 380,
+    keyboard: true,
+    low: true,
+  });
+  // A window that is low by itself is the matter of the media query.
+  assert.equal(viewportFrame(390, { height: 390, offsetTop: 0, scale: 1 })?.low, false);
 });
 
 test("a browser bar that comes and goes is not a keyboard", () => {
@@ -19,6 +31,7 @@ test("a browser bar that comes and goes is not a keyboard", () => {
     top: 0,
     height: 780,
     keyboard: false,
+    low: false,
   });
 });
 
@@ -27,11 +40,13 @@ test("a viewport scrolled down by the browser starts lower and does not reach pa
     top: 300,
     height: 508,
     keyboard: true,
+    low: false,
   });
   assert.deepEqual(viewportFrame(844, { height: 600, offsetTop: 300, scale: 1 }), {
     top: 300,
     height: 544,
     keyboard: true,
+    low: false,
   });
 });
 

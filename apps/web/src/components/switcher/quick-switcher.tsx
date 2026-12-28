@@ -83,7 +83,7 @@ export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
       <DialogContent
         closeLabel={null}
         size="lg"
-        className="top-24 translate-y-0 low:top-6"
+        className="top-24 translate-y-0 sm:low:top-6"
         // While the dialog was open, it held on to focus: now the composer that was switched to gets it.
         onCloseAutoFocus={(event) => {
           if (grantComposerFocus()) {

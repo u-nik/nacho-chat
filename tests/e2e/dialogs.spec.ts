@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { chooseInSubmenu, createSpace, openView, signUp } from "./support/app.ts";
 import {
+  call,
   createChannel,
   expectConversation,
   mainChannel,
@@ -100,6 +101,28 @@ test("in a dialog only the content scrolls: title, close button and Save stay in
   const error = dialog.getByTestId("command-name-input-error");
   await expect(error).toBeInViewport({ ratio: 1 });
   expect((await rectOf(error)).bottom).toBeLessThanOrEqual((await rectOf(save)).top);
+
+  // Refused once more, the field comes back into view, although its error has been there all along.
+  await last.fill("Rechnungen 2");
+  await expect(error).not.toBeInViewport();
+  await save.click();
+  await expect(error).toBeInViewport({ ratio: 1 });
+});
+
+test("the choice that a token lacks comes into view when it is refused", async ({ page }) => {
+  await signUp(page, newPerson());
+  const main = await mainChannel(page, await createSpace(page));
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/bots`, { name: "Helfer" });
+  await openView(page, "integrations");
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await page.getByTestId("bot-card").first().getByTestId("token-create").click();
+  const dialog = page.getByTestId("token-dialog");
+  await dialog.getByTestId("token-name-input").fill("Skript");
+  await dialog.locator('[role="checkbox"][aria-checked="true"]').click();
+  await dialog.getByTestId("token-name-input").focus();
+  const error = dialog.getByTestId("token-scopes-error");
+  await dialog.getByTestId("token-form-submit").click();
+  await expect(error).toBeInViewport({ ratio: 1 });
 });
 
 test("on a phone a dialog fills the window, and in a low window its title and its buttons scroll along", async ({
@@ -123,6 +146,16 @@ test("on a phone a dialog fills the window, and in a low window its title and it
   await save.scrollIntoViewIfNeeded();
   await expect(save).toBeInViewport({ ratio: 1 });
   await expect(dialog.getByRole("heading").first()).not.toBeInViewport();
+
+  // The on-screen keyboard makes the window low while somebody writes: the field stays in view, also when it closes.
+  await page.setViewportSize({ width: 390, height: 740 });
+  const last = dialog.getByTestId("command-bot-name-input");
+  await last.fill("Rechnungen");
+  for (const height of [400, 740]) {
+    await page.setViewportSize({ width: 390, height });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(last).toBeFocused();
+  }
 });
 
 test("a dialog with one short field and a confirmation prompt are narrower, and a prompt stays a card on a phone", async ({
@@ -164,6 +197,10 @@ test("the list of the quick switcher keeps its scrollbar clear of the border and
   const list = await rectOf(page.getByTestId("switcher-list"));
   expect(box.right - list.right).toBeGreaterThanOrEqual(8);
   expect(box.bottom - list.bottom).toBeGreaterThanOrEqual(8);
+
+  // On a phone it fills the window, also above the on-screen keyboard.
+  await page.setViewportSize({ width: 360, height: 400 });
+  await expect.poll(() => rectOf(switcher)).toEqual({ left: 0, top: 0, right: 360, bottom: 400 });
 });
 
 test("in the header of every conversation, 4 px separate the icon from the name", async ({ page, newSession }) => {
