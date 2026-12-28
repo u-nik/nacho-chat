@@ -64,7 +64,10 @@ const SPACE_MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 // The account's unread counts per space.
 const UNREAD_PATH = "/api/v1/account/unread";
 
-/** The menu in the header of a direct message: a link can be added there and it goes into a group; nothing is managed, left or deleted. */
+/**
+ * The menu in the header of a direct message: a link can be added there, and the direct message goes into a group;
+ * nothing is managed, left or deleted.
+ */
 async function expectDirectMenu(page: Page): Promise<void> {
   await page.getByTestId("conversation-menu").click();
   await expect(page.getByTestId("conversation-menu-content").getByRole("menuitem")).toHaveCount(2);
@@ -1482,7 +1485,10 @@ test("the picker for adding pages on with the same filters and shows an error in
   }
 });
 
-test('"Browse channels" pages, says when nothing matches, and shows an error in place', async ({ page, guard }) => {
+test('"Browse channels" pages, says when nothing matches, and shows an error in place', async ({
+  page,
+  guard,
+}) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);

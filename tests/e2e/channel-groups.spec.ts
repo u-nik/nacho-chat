@@ -443,7 +443,10 @@ test("a direct message goes into a group and out of it with the keyboard, a coll
     "public",
     "dm",
   ]);
-  await offered.last().click();
+  // Typing finds it by its name.
+  await page.keyboard.type("e2e");
+  await expect(offered.last()).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(names(customer)).toHaveText([ben.name, `${anna.name} (du)`]);
   await expect(directs.getByTestId("direct-list-empty")).toBeVisible();
   await page.getByTestId("nav-directs").click();

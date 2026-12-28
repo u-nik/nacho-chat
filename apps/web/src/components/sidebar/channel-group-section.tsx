@@ -199,6 +199,8 @@ export function ChannelGroupSection({
                         key={conversation.id}
                         // At the group's end, as when dragged below its last entry.
                         onSelect={() => actions.place(conversation.id, group.id)}
+                        // What typing finds: the picture's letter and the presence come before the name otherwise.
+                        textValue={nameOf(conversation)}
                         data-testid="channel-group-add-item"
                         data-conversation-id={conversation.id}
                         data-kind={conversation.kind}
