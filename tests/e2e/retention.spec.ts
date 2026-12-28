@@ -1,5 +1,6 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
+  apiError,
   cancelAlert,
   confirmAlert,
   createSpace,
@@ -163,6 +164,37 @@ test("a channel gets a period of its own; a member reads it there and cannot cha
   await expect(page.getByTestId("channel-retention-state")).not.toHaveAttribute("data-next-days", /.*/);
   await expect(page.getByTestId("channel-retention-period")).toHaveValue("space");
   await expect(bensPage.getByTestId("channel-settings-retention")).toHaveCount(0);
+});
+
+test("what the server refuses after the prompt comes into view above the buttons of the channel's dialog", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await openConversation(page, (await mainChannel(page, space)).name);
+  guard.allowStatus(500, /\/retention$/);
+  await page.route(/\/conversations\/[^/]+\/retention$/, (route) => route.fulfill(apiError(500, "internal")));
+  await page.setViewportSize({ width: 1000, height: 560 });
+  await openChannelSettings(page);
+  await page.getByTestId("channel-retention-period").selectOption("30");
+  // "Set" stands right above the buttons of the dialog: the error takes its place and pushes it below them.
+  const footer = page.getByTestId("channel-dialog").locator('[data-slot="dialog-footer"]');
+  const gap = async (element: Locator) => {
+    const [above, below] = [await element.boundingBox(), await footer.boundingBox()];
+    return above === null || below === null ? Number.NaN : below.y - (above.y + above.height);
+  };
+  const set = page.getByTestId("channel-retention-save");
+  const body = page.getByTestId("channel-dialog").locator('[data-slot="dialog-body"]');
+  await expect(async () => {
+    await body.evaluate((node, by) => node.scrollBy({ top: 12 - by }), await gap(set));
+    expect(Math.abs((await gap(set)) - 12)).toBeLessThan(1);
+  }).toPass();
+  await set.click();
+  await confirmAlert(page);
+  const error = page.getByTestId("channel-retention-error");
+  await expect(error).toBeVisible();
+  await expect.poll(() => gap(error)).toBeGreaterThanOrEqual(0);
 });
 
 test("a period chosen for a channel stays while its other settings are saved, and taken back it is its own again", async ({
