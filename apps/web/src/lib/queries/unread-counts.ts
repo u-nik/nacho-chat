@@ -2,7 +2,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { UNREAD_CHECK_PACE_MS, UNREAD_OVERLAP_MS, UNREAD_RELOAD_PACE_MS } from "../../constants/chat.ts";
 import type { components } from "../api/schema";
 import { spaceMentions, spaceUnread, withSpaceUnread } from "../conversations.ts";
-import { reloadAfterFetch } from "./changes.ts";
+import { fetchSettled } from "./changes.ts";
 
 type UnreadCounts = components["schemas"]["UnreadCounts"];
 
@@ -15,9 +15,12 @@ export function writeUnread(
   counts: QueryKey,
   change: (current: UnreadCounts | undefined) => UnreadCounts | undefined,
 ): void {
-  const updatedAt = queryClient.getQueryState(counts)?.dataUpdatedAt ?? 0;
-  queryClient.setQueryData<UnreadCounts>(counts, change, { updatedAt });
-  reloadAfterFetch(queryClient, counts);
+  const before = queryClient.getQueryState(counts);
+  queryClient.setQueryData<UnreadCounts>(counts, change, { updatedAt: before?.dataUpdatedAt ?? 0 });
+  if (before !== undefined && before.fetchStatus !== "idle") {
+    // Its answer overwrites what was just written, perhaps with an older state.
+    void fetchSettled(queryClient, counts).then(() => checkUnread(queryClient, counts, 0));
+  }
 }
 
 // Counts a new message in place. The server stores a message before it tells of it: an answer that has just arrived may
@@ -27,41 +30,38 @@ export function countUnread(queryClient: QueryClient, counts: QueryKey, spaceId:
   writeUnread(queryClient, counts, (current) =>
     withSpaceUnread(current, spaceId, spaceUnread(current, spaceId) + 1, spaceMentions(current, spaceId) + mentions),
   );
-  // A fetch in flight is followed by another one as it is (writeUnread).
   if (before?.fetchStatus === "idle" && Date.now() - before.dataUpdatedAt < UNREAD_OVERLAP_MS) {
-    checkUnread(queryClient, counts);
+    // A message reaches everybody in a channel at the same moment: each browser asks after its own delay.
+    checkUnread(queryClient, counts, UNREAD_RELOAD_PACE_MS * (0.5 + Math.random() / 2));
   }
 }
 
-let reload: { due: number; timer: ReturnType<typeof setTimeout> } | null = null;
+// The reload that is due; `check`: it corrects what the page counted itself.
+let pending: { due: number; check: boolean; timer: ReturnType<typeof setTimeout> } | null = null;
 let nextCheckAt = 0;
 
-// The answer to a check may include a message as well that has yet to be heard of, which calls for the next check: in a
-// busy Space they would follow one another without end, so they keep a distance.
-function checkUnread(queryClient: QueryClient, counts: QueryKey): void {
-  const due = Math.max(Date.now() + UNREAD_RELOAD_PACE_MS, nextCheckAt);
-  if (reloadUnreadAt(queryClient, counts, due)) {
-    nextCheckAt = due + UNREAD_CHECK_PACE_MS;
-  }
+// During a check, or right after its answer, the next message may arrive and call for another one: in a busy Space they
+// would follow one another without end, so they keep a distance.
+function checkUnread(queryClient: QueryClient, counts: QueryKey, delay: number): void {
+  reloadAt(queryClient, counts, Math.max(Date.now() + delay, nextCheckAt), true);
 }
 
 // Asks for the counters again shortly, once for everything that arrives until then.
 export function reloadUnreadPaced(queryClient: QueryClient, counts: QueryKey): void {
-  reloadUnreadAt(queryClient, counts, Date.now() + UNREAD_RELOAD_PACE_MS);
+  reloadAt(queryClient, counts, Date.now() + UNREAD_RELOAD_PACE_MS, false);
 }
 
-// Whether the reload is a new one: one that is due earlier serves as well.
-function reloadUnreadAt(queryClient: QueryClient, counts: QueryKey, due: number): boolean {
-  if (reload !== null) {
-    if (reload.due <= due) {
-      return false;
-    }
-    clearTimeout(reload.timer);
-  }
+// One reload serves everybody who waits for one, at the earliest of their times.
+function reloadAt(queryClient: QueryClient, counts: QueryKey, at: number, forCheck: boolean): void {
+  const due = Math.min(at, pending?.due ?? at);
+  const check = forCheck || pending?.check === true;
+  clearTimeout(pending?.timer);
   const timer = setTimeout(() => {
-    reload = null;
+    pending = null;
+    if (check) {
+      nextCheckAt = Date.now() + UNREAD_CHECK_PACE_MS;
+    }
     void queryClient.invalidateQueries({ queryKey: counts, exact: true });
   }, due - Date.now());
-  reload = { due, timer };
-  return true;
+  pending = { due, check, timer };
 }

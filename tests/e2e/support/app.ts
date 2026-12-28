@@ -597,6 +597,17 @@ export function countReads(page: Page, path: RegExp): () => number {
   return () => reads;
 }
 
+/** Counts how often the page has been answered under this path from now on. */
+export function countResponses(page: Page, path: RegExp): () => number {
+  let responses = 0;
+  page.on("requestfinished", (request) => {
+    if (path.test(new URL(request.url()).pathname)) {
+      responses += 1;
+    }
+  });
+  return () => responses;
+}
+
 /** An error response of the API in the uniform format, for tests that play it to the client (`route.fulfill`). */
 export function apiError(
   status: number,

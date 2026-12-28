@@ -6,6 +6,7 @@ import {
   controlEvents,
   conversationUrl,
   countReads,
+  countResponses,
   createSpace,
   expectInSpace,
   expectShell,
@@ -350,22 +351,29 @@ test("a message that the server has counted before the page hears of it counts o
   const elsewhere = await createSpace(bensPage);
   const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
   const messages = await holdEvents(bensPage, "message.created");
+  const starts = countResponses(bensPage, /^\/api\/v1\/bootstrap$/);
   await bensPage.reload();
   await expectInSpace(bensPage, elsewhere);
-  await expect(bensPage.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  // The page asks for the counters at its start and once more after the greeting of the connection. Only then does
+  // nothing else ask for them.
+  await expect.poll(starts).toBeGreaterThanOrEqual(2);
   await expect(rail).toHaveAttribute("data-unread", "0");
 
   // Anna mentions Ben; the event is on its way. When she adds him to a channel, the page asks for the counters, and the
   // answer includes the message.
+  const asksForCounters = () =>
+    bensPage.waitForResponse((response) => UNREAD_PATH.test(new URL(response.url()).pathname));
   await postMessages(page, main, [`<@${bensId}> eins`]);
   await expect.poll(() => messages.waiting()).toBe(1);
   await expect(rail).toHaveAttribute("data-unread", "0");
+  const counted = asksForCounters();
   await addToChannel(page, closed, bensId);
+  await counted;
   await expect(rail).toHaveAttribute("data-unread", "1");
   await expect(rail).toHaveAttribute("data-mentions", "1");
 
   // Only now does the event arrive. The page cannot tell and asks once more.
-  const checked = bensPage.waitForResponse((response) => UNREAD_PATH.test(new URL(response.url()).pathname));
+  const checked = asksForCounters();
   messages.release();
   await checked;
   await expect(rail).toHaveAttribute("data-unread", "1");

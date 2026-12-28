@@ -168,7 +168,7 @@ export const UNREAD_RELOAD_PACE_MS = 1000;
 // For this long after the server has answered with the counters, a message may arrive that the answer includes already.
 // Most arrive within 300 ms (specification 4.1), later where the server is busy.
 export const UNREAD_OVERLAP_MS = 2000;
-// The browser asks again because of such messages at most this often.
+// The browser asks again at most this often because of such messages, and of those that arrive during a request.
 export const UNREAD_CHECK_PACE_MS = 4000;
 
 // This is how long a page waits for the service worker to say whether it showed a notification the page handed it. The

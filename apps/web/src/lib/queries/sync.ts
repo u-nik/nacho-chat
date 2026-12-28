@@ -96,8 +96,8 @@ export function forgetList(queryClient: QueryClient, spaceId: string): void {
 
 // A Space's counter is the sum over its conversations; if someone shows their list, the counter follows it.
 function adoptList(queryClient: QueryClient, spaceId: string, list: ConversationList): void {
-  // Counters first, then the list: if watchMuting reloads the counters along with the list, reloadAfterFetch does not
-  // take this fetch for an older one, and no later write removes their "stale" mark.
+  // Counters first, then the list: if watchMuting reloads the counters along with the list, writeUnread does not take
+  // this fetch for an older one, and no later write removes their "stale" mark.
   writeUnread(queryClient, unreadQueries.counts().queryKey, (counts) =>
     withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items), mutedTotal(list.items)),
   );
