@@ -36,7 +36,7 @@ function recorded() {
   return { went, navigate };
 }
 
-const held = () => heldNavigations.getState().count;
+const held = () => heldNavigations.getState().waiting.length;
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -66,6 +66,9 @@ test("a navigation waits until the step back has arrived, and keeps its order an
   });
   history.arrive();
   assert.equal(own, true);
+  // At once, before the router loads the page the step led to.
+  assert.deepEqual(went, ["/roles", "/broken"]);
+  assert.equal(held(), 0);
   await step;
   assert.equal(steppingBack(), false);
   await first;
@@ -76,6 +79,24 @@ test("a navigation waits until the step back has arrived, and keeps its order an
 
   void navigate({ to: "/members" });
   assert.equal(went.at(-1), "/members");
+});
+
+test("a navigation that another one starts as it goes is not lost", async () => {
+  const history = lateHistory();
+  const went = [];
+  const navigate = afterStepBack(async ({ to }) => {
+    went.push(to);
+    if (to === "/") {
+      await navigate({ to: "/roles" });
+    }
+  });
+  const step = stepBack(history);
+  const done = navigate({ to: "/" });
+  history.arrive();
+  await step;
+  await done;
+  assert.deepEqual(went, ["/", "/roles"]);
+  assert.equal(held(), 0);
 });
 
 test("only a step that leads to another entry is an arrival", async () => {

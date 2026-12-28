@@ -4,12 +4,11 @@ import {
   apiError,
   cancelAlert,
   confirmAlert,
+  confirmBeforeStepBack,
   conversationUrl,
   createSpace,
-  delayStepsBack,
   errorToast,
   expectInSpace,
-  expectStepBack,
   holdResponses,
   muteEvents,
   openView,
@@ -1176,11 +1175,9 @@ test("whoever deletes a channel arrives in the main channel even if the browser 
   await openConversation(page, channel.name);
   // The view still has the channel open when it hears of its end, and asks for it.
   guard.allowStatus(404, CONVERSATION_PATH);
-  await delayStepsBack(page);
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-delete").click();
-  await confirmAlert(page);
-  await expectStepBack(page);
+  await confirmBeforeStepBack(page);
   await expect(page).toHaveURL(conversationUrl(space.slug, main.id));
   await expect(page.getByTestId("toast-channel-deleted")).toContainText(channel.name);
   await expectConversation(page, main.name);

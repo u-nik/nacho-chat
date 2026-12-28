@@ -112,7 +112,7 @@ function SpaceLayout() {
   const loading = useRouterState({
     select: (state) => state.isLoading && state.location.href !== state.resolvedLocation?.href,
   });
-  const held = useStore(heldNavigations, (state) => state.count > 0);
+  const held = useStore(heldNavigations, (state) => state.waiting.length > 0);
   const usableSpaceId = space !== null && space.deletion == null ? space.id : null;
 
   const slug = space?.slug;

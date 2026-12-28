@@ -97,28 +97,40 @@ export async function expectLayersClosed(page: Page): Promise<void> {
 }
 
 /**
- * From now on the browser is late with the client's own steps back over the entry of a closed dialog or drawer, as a
- * busy one is. `data-steps-back` on the document counts those that have arrived. `page.goBack` is not delayed.
+ * Holds the client's own step back over the entry of a closed dialog or drawer until the test releases it, as a busy
+ * browser does; `page.goBack` is not held. The release waits until the step has arrived. The client waits a second for
+ * it at most, so it goes by itself shortly before.
  */
-export async function delayStepsBack(page: Page): Promise<void> {
+async function holdStepBack(page: Page): Promise<() => Promise<void>> {
   await page.evaluate(() => {
     const back = window.history.back.bind(window.history);
-    const { dataset } = document.documentElement;
-    dataset.stepsBack = "0";
     window.history.back = () => {
-      window.setTimeout(() => {
-        window.addEventListener("popstate", () => (dataset.stepsBack = `${Number(dataset.stepsBack) + 1}`), {
+      const go = () => {
+        window.clearTimeout(limit);
+        window.removeEventListener("release-step-back", go);
+        window.addEventListener("popstate", () => (document.documentElement.dataset.stepBack = "arrived"), {
           once: true,
         });
         back();
-      }, 200);
+      };
+      const limit = window.setTimeout(go, 700);
+      window.addEventListener("release-step-back", go);
     };
   });
+  return async () => {
+    // The page gets a moment for what the test has just waited for.
+    await page.evaluate(() => window.setTimeout(() => window.dispatchEvent(new Event("release-step-back")), 50));
+    await expect(page.locator("html")).toHaveAttribute("data-step-back", "arrived");
+  };
 }
 
-/** One of the client's own steps back has arrived since `delayStepsBack`. */
-export async function expectStepBack(page: Page): Promise<void> {
-  await expect(page.locator("html")).toHaveAttribute("data-steps-back", "1");
+/** Confirms the prompt for a deletion that leads to another page, whose answer arrives before the dialog's step back. */
+export async function confirmBeforeStepBack(page: Page): Promise<void> {
+  const release = await holdStepBack(page);
+  const answered = page.waitForResponse((response) => response.request().method() === "DELETE");
+  await confirmAlert(page);
+  await answered;
+  await release();
 }
 
 /** Waits until the view of the space is in place: it is marked in the rail, and its sidebar carries its name. */

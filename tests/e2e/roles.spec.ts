@@ -4,11 +4,10 @@ import {
   addMember,
   allowRole,
   confirmAlert,
+  confirmBeforeStepBack,
   createSpace,
-  delayStepsBack,
   errorToast,
   expectLayerEntry,
-  expectStepBack,
   memberRow,
   muteEvents,
   openRole,
@@ -200,13 +199,20 @@ test("a deleted role leads to the list even if the browser is late with the step
   const space = await createSpace(page);
   const role = await createRole(page, (await mainChannel(page, space)).spaceId, "Redaktion", []);
   await openRole(page, "Redaktion");
-  await delayStepsBack(page);
+  // Whether the page has said that the role no longer exists.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="role-gone"]') !== null) {
+        document.documentElement.dataset.roleGone = "shown";
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await page.getByTestId("role-delete").click();
-  await confirmAlert(page);
-  await expectStepBack(page);
+  await confirmBeforeStepBack(page);
   await expect(page).toHaveURL(new RegExp(`${spacePath(space.slug, "roles")}$`));
   await expect(page.getByTestId("toast-role-deleted")).toBeVisible();
   await expect(page.getByTestId("roles-empty")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-role-gone", "shown");
 
   // Going back closes what is in front first; afterwards it leads to the page before, once.
   await page.keyboard.press("ControlOrMeta+k");

@@ -4,13 +4,12 @@ import {
   apiError,
   cancelAlert,
   confirmAlert,
+  confirmBeforeStepBack,
   createInvitationLink,
   createSpace,
-  delayStepsBack,
   errorToast,
   expectInSpace,
   expectLayersClosed,
-  expectStepBack,
   holdReads,
   invitationRow,
   inviteByEmail,
@@ -244,7 +243,6 @@ test("a member leaves the Space", async ({ page, newSession, guard }) => {
 
   // The Space goes from the list before the page does, all the more so when the browser is late with the step back.
   await expectLayersClosed(bensPage);
-  await delayStepsBack(bensPage);
   await bensPage.evaluate(() => {
     new MutationObserver(() => {
       if (document.querySelector('[data-testid="space-not-found"]') !== null) {
@@ -254,8 +252,7 @@ test("a member leaves the Space", async ({ page, newSession, guard }) => {
   });
   await own.getByTestId("member-menu").click();
   await bensPage.getByTestId("member-leave").click();
-  await confirmAlert(bensPage);
-  await expectStepBack(bensPage);
+  await confirmBeforeStepBack(bensPage);
   await expect(bensPage.getByTestId("toast-space-left")).toBeVisible();
   // The start page is shown, the Space has disappeared from the rail, and "not found" does not flash up.
   await expect(bensPage.getByTestId("start")).toBeVisible();
