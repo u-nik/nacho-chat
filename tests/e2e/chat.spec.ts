@@ -366,6 +366,9 @@ test("a message that the server has counted before the page hears of it counts o
   await postMessages(page, main, [`<@${bensId}> eins`]);
   await expect.poll(() => messages.waiting()).toBe(1);
   await expect(rail).toHaveAttribute("data-unread", "0");
+  // The page takes an event for one that may be late only shortly after the answer: its clock stands still, so that a
+  // slow run does not use that time up. Timers go on.
+  await bensPage.clock.setFixedTime(new Date());
   const counted = asksForCounters();
   await addToChannel(page, closed, bensId);
   await counted;
