@@ -158,6 +158,32 @@ test("on a phone a dialog fills the window, and in a low window its title and it
   }
 });
 
+test("above an on-screen keyboard that leaves the window as it is, a dialog is as in a low window", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await openView(page, "integrations");
+  await page.setViewportSize({ width: 390, height: 664 });
+  const dialog = await openCommandDialog(page);
+  const last = dialog.getByTestId("command-bot-name-input");
+  await last.fill("Rechnungen");
+  expect((await scrollers(dialog)).map((area) => area.slot)).toEqual(["dialog-body"]);
+
+  // Safari on iOS makes only the visual viewport smaller.
+  await page.evaluate(() => {
+    const viewport = window.visualViewport;
+    if (viewport !== null) {
+      Object.defineProperty(viewport, "height", { configurable: true, get: () => 350 });
+      viewport.dispatchEvent(new Event("resize"));
+    }
+  });
+  await expect.poll(() => rectOf(dialog)).toEqual({ left: 0, top: 0, right: 390, bottom: 350 });
+  expect((await scrollers(dialog)).map((area) => area.slot)).toEqual(["dialog-frame"]);
+  await expect.poll(async () => (await rectOf(last)).bottom).toBeLessThanOrEqual(350);
+  await expect(last).toBeFocused();
+});
+
 test("a dialog with one short field and a confirmation prompt are narrower, and a prompt stays a card on a phone", async ({
   page,
 }) => {
