@@ -289,8 +289,13 @@ test("the list of the quick switcher keeps its scrollbar clear of the border and
   // On a tablet it stands in the part that the keyboard leaves, also where the browser has scrolled that part.
   await page.setViewportSize({ width: 1000, height: 740 });
   await expect.poll(async () => (await rectOf(switcher)).top).toBe(96);
-  await showKeyboard(page, { height: 350, offsetTop: 80 });
-  await expect.poll(async () => (await rectOf(switcher)).top).toBe(80 + 24);
+  await showKeyboard(page, { height: 200, offsetTop: 80 });
+  const heights = async () => {
+    const { top, bottom } = await rectOf(switcher);
+    return { top, bottom };
+  };
+  await expect.poll(heights).toEqual({ top: 80 + 24, bottom: 80 + 200 - 24 });
+  await expect(page.getByTestId("switcher-input")).toBeInViewport({ ratio: 1 });
 });
 
 test("in the header of every conversation, 4 px separate the icon from the name", async ({ page, newSession }) => {
