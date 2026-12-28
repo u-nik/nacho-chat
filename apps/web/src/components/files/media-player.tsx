@@ -5,7 +5,7 @@ import { Slider } from "@/components/ui/slider";
 import { previewBox } from "@/lib/files";
 import { formatClock, seekByKey } from "@/lib/media";
 import { cn } from "@/lib/utils";
-import { useLocale, useMessages } from "@/messages";
+import { useMessages } from "@/messages";
 import { useMediaPlayer } from "./use-media-player";
 
 interface MediaPlayerProps {
@@ -41,7 +41,6 @@ export function MediaPlayer({
   toggleRef,
 }: MediaPlayerProps) {
   const texts = useMessages().player;
-  const locale = useLocale();
   const player = useMediaPlayer(src, durationMs, fileId, notice === null);
   const { position, duration, playing } = player;
   const toggleLabel = playing ? texts.pause({ name }) : texts.play({ name });
@@ -49,7 +48,6 @@ export function MediaPlayer({
     position: formatClock(Math.min(position, duration)),
     duration: formatClock(duration),
   });
-  const speed = new Intl.NumberFormat(locale).format(player.rate);
   // Fixed before the video has loaded, so that the history does not jump; without its size, 16:9.
   const box = width !== null && height !== null ? previewBox(width, height) : previewBox(1280, 720);
   return (
@@ -154,12 +152,12 @@ export function MediaPlayer({
           variant="ghost"
           size="sm"
           className="ms-auto tabular-nums"
-          aria-label={texts.speed({ rate: speed })}
-          title={texts.speed({ rate: speed })}
+          aria-label={texts.speed({ rate: player.rate })}
+          title={texts.speed({ rate: player.rate })}
           onClick={player.changeRate}
           data-testid="media-speed"
         >
-          {texts.speedShort({ rate: speed })}
+          {texts.speedShort({ rate: player.rate })}
         </Button>
         <Button
           variant="ghost"
