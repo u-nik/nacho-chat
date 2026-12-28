@@ -9,6 +9,7 @@ import {
   createSpace,
   expectInSpace,
   expectShell,
+  holdEvents,
   holdReads,
   holdResponses,
   loseEvents,
@@ -62,6 +63,7 @@ const MESSAGE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/mess
 const MESSAGE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+$/;
 const CONVERSATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+$/;
 const READ_STATE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/read-state$/;
+const UNREAD_PATH = /^\/api\/v1\/account\/unread$/;
 
 /** Sends through the API and waits until the pages show the last of the messages. */
 async function postAndShow(author: Page, conversation: Conversation, texts: string[], ...views: Page[]): Promise<void> {
@@ -336,6 +338,43 @@ test("unread messages from a channel someone was just added to also count on the
   await expectConversation(bensPage, main.name);
   await expect(conversationLink(bensPage, closed.name)).toHaveAttribute("data-unread", "3");
   await expect(rail).toHaveAttribute("data-unread", "3");
+});
+
+test("a message that the server has counted before the page hears of it counts once on the space the page does not show", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const rail = railItem(bensPage, space.slug);
+  const elsewhere = await createSpace(bensPage);
+  const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
+  const messages = await holdEvents(bensPage, "message.created");
+  await bensPage.reload();
+  await expectInSpace(bensPage, elsewhere);
+  await expect(bensPage.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  await expect(rail).toHaveAttribute("data-unread", "0");
+
+  // Anna mentions Ben; the event is on its way. When she adds him to a channel, the page asks for the counters, and the
+  // answer includes the message.
+  await postMessages(page, main, [`<@${bensId}> eins`]);
+  await expect.poll(() => messages.waiting()).toBe(1);
+  await expect(rail).toHaveAttribute("data-unread", "0");
+  await addToChannel(page, closed, bensId);
+  await expect(rail).toHaveAttribute("data-unread", "1");
+  await expect(rail).toHaveAttribute("data-mentions", "1");
+
+  // Only now does the event arrive. The page cannot tell and asks once more.
+  const checked = bensPage.waitForResponse((response) => UNREAD_PATH.test(new URL(response.url()).pathname));
+  messages.release();
+  await checked;
+  await expect(rail).toHaveAttribute("data-unread", "1");
+  await expect(rail).toHaveAttribute("data-mentions", "1");
+
+  // What it hears of next counts on from there.
+  await postMessages(page, main, [`<@${bensId}> zwei`]);
+  await expect(rail).toHaveAttribute("data-unread", "2");
+  await expect(rail).toHaveAttribute("data-mentions", "2");
 });
 
 test("if someone is added to a channel while the page switches to its space for the first time, the channel then appears in the sidebar", async ({

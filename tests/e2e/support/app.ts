@@ -372,6 +372,42 @@ export async function loseEvents(page: Page, type: string): Promise<void> {
   });
 }
 
+/** Events of one type that are there and that the test still holds back. */
+export interface HeldEvents {
+  /** This many events have not reached the page yet. */
+  waiting: () => number;
+  /** Hands them to the page in their order; from then on, nothing is held back. */
+  release: () => void;
+}
+
+/**
+ * From its next load on, holds back the events of the given type, while all others arrive: as when a response overtakes
+ * the event about what it includes already.
+ */
+export async function holdEvents(page: Page, type: string): Promise<HeldEvents> {
+  const held: (() => void)[] = [];
+  let released = false;
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (!released && typeof message === "string" && (JSON.parse(message) as { type?: string }).type === type) {
+        held.push(() => socket.send(message));
+        return;
+      }
+      socket.send(message);
+    });
+  });
+  return {
+    waiting: () => held.length,
+    release: () => {
+      released = true;
+      for (const send of held.splice(0)) {
+        send();
+      }
+    },
+  };
+}
+
 /** The real-time connection of a page in the hands of the test. */
 export interface EventLine {
   /** Cuts the connection; new attempts of the page fail until `restore` allows them again. */
