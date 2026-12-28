@@ -1,4 +1,12 @@
-import { expect, type Locator, type Page, type Request, type Route, type WebSocketRoute } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+  type Response,
+  type Route,
+  type WebSocketRoute,
+} from "@playwright/test";
 import { chooseComposer, projectComposer } from "./composer.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
 import { type Person, register } from "./sign-in.ts";
@@ -124,10 +132,16 @@ async function holdStepBack(page: Page): Promise<() => Promise<void>> {
   };
 }
 
-/** Confirms the prompt for a deletion that leads to another page, whose answer arrives before the dialog's step back. */
-export async function confirmBeforeStepBack(page: Page): Promise<void> {
+/**
+ * Confirms the prompt for a deletion that leads to another page. The dialog's step back arrives only after the answer to
+ * the deletion, or after the later one that `last` recognizes.
+ */
+export async function confirmBeforeStepBack(
+  page: Page,
+  last: (response: Response) => boolean = (response) => response.request().method() === "DELETE",
+): Promise<void> {
   const release = await holdStepBack(page);
-  const answered = page.waitForResponse((response) => response.request().method() === "DELETE");
+  const answered = page.waitForResponse(last);
   await confirmAlert(page);
   await answered;
   await release();

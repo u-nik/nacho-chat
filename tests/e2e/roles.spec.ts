@@ -208,7 +208,9 @@ test("a deleted role leads to the list even if the browser is late with the step
     }).observe(document.body, { childList: true, subtree: true });
   });
   await page.getByTestId("role-delete").click();
-  await confirmBeforeStepBack(page);
+  await expect(page.getByTestId("alert-dialog")).toBeVisible();
+  // By then the page also knows the roles without this one.
+  await confirmBeforeStepBack(page, (response) => ROLE_LIST_PATH.test(new URL(response.url()).pathname));
   await expect(page).toHaveURL(new RegExp(`${spacePath(space.slug, "roles")}$`));
   await expect(page.getByTestId("toast-role-deleted")).toBeVisible();
   await expect(page.getByTestId("roles-empty")).toBeVisible();
