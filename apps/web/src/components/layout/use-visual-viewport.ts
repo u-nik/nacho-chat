@@ -3,8 +3,8 @@ import { viewportFrame } from "@/lib/viewport";
 
 // Keeps the app shell in the visible part of the window (`--app-top`, `--app-height` in globals.css): when the on-screen
 // keyboard opens, the composer stays above it, and the history keeps its end in view. While the keyboard is open, the
-// html element carries `data-keyboard="open"`: the bottom edge of the device's frame is covered then; and if it leaves as
-// little room as a low window has, `data-low`, for the variant `low`. Placed once in the app shell.
+// html element carries `data-keyboard="open"`: the bottom edge of the device's frame is covered then; and while the
+// visible part is as low as a low window, `data-low`, for the variant `low`. Placed once in the app shell.
 export function useVisualViewport(): void {
   useEffect(() => {
     const root = document.documentElement;

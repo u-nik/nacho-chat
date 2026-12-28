@@ -8,6 +8,13 @@ export function bringRefusalIntoView(refusal: Element): void {
   }
 }
 
+interface Sent {
+  form: HTMLElement;
+  button: HTMLElement | null;
+  // The error that has arrived since.
+  refusal: Element | null;
+}
+
 // The buttons of a dialog stay in view while its content scrolls, so what a click on "Save" refuses can lie outside of
 // what is shown: the first field with an error, or the note about it, comes into view. Only for a form that was sent
 // and is not answered yet; an error that arrives by itself, such as a list that does not reload, moves nothing.
@@ -17,16 +24,18 @@ export function useRefusalInView(body: RefObject<HTMLElement | null>): void {
     if (container === null) {
       return;
     }
-    let sent: { form: HTMLElement; button: HTMLElement | null } | null = null;
+    let sent: Sent | null = null;
     let frame = 0;
+    // The button of a form says so while it is being saved (SubmitButton).
+    const saving = () => sent?.button?.getAttribute("aria-busy") === "true";
     const onSubmit = (event: SubmitEvent) => {
       const form = event.target instanceof HTMLElement ? event.target : null;
-      sent = form && { form, button: event.submitter };
+      sent = form && { form, button: event.submitter, refusal: null };
       window.cancelAnimationFrame(frame);
       // What was refused before and still is adds nothing the observer could see.
       frame = window.requestAnimationFrame(() => {
         const standing = form?.querySelector('[role="alert"]');
-        if (standing) {
+        if (standing && !saving()) {
           bringRefusalIntoView(standing);
         }
       });
@@ -35,8 +44,7 @@ export function useRefusalInView(body: RefObject<HTMLElement | null>): void {
       if (sent === null) {
         return;
       }
-      const { form, button } = sent;
-      if (!form.isConnected) {
+      if (!sent.form.isConnected) {
         sent = null;
         return;
       }
@@ -45,12 +53,19 @@ export function useRefusalInView(body: RefObject<HTMLElement | null>): void {
         added.some((node) => node.contains(alert)),
       );
       if (refusal !== undefined) {
-        sent = null;
+        sent.refusal = refusal;
+      }
+      // While the form is being saved, an error can be about something else: the last one before the answer counts.
+      if (saving()) {
+        return;
+      }
+      if (sent.refusal !== null) {
         window.cancelAnimationFrame(frame);
-        bringRefusalIntoView(refusal);
-      } else if (records.some(({ type, target }) => type === "attributes" && target === button)) {
-        // The button of a form says so while it is being saved (SubmitButton). Without an error at the end, all is well.
-        sent = button?.getAttribute("aria-busy") === "true" ? sent : null;
+        bringRefusalIntoView(sent.refusal);
+        sent = null;
+      } else if (records.some(({ type, target }) => type === "attributes" && target === sent?.button)) {
+        // Saved, without an error.
+        sent = null;
       }
     });
     container.addEventListener("submit", onSubmit);

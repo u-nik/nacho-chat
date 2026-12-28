@@ -11,7 +11,7 @@ export interface ViewportFrame {
   height: number;
   // The on-screen keyboard covers the lower part of the window.
   keyboard: boolean;
-  // It leaves as little room as a low window has.
+  // There is as little room as in a low window, whatever takes it.
   low: boolean;
 }
 
@@ -31,5 +31,5 @@ export function viewportFrame(windowHeight: number, viewport: VisualViewportLike
   const top = Math.max(0, viewport.offsetTop);
   const height = Math.max(0, Math.min(viewport.height, windowHeight - top));
   const keyboard = windowHeight - viewport.height >= KEYBOARD_MIN_PX;
-  return { top, height, keyboard, low: keyboard && height < LOW_PX };
+  return { top, height, keyboard, low: height < LOW_PX };
 }
