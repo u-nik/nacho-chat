@@ -1,6 +1,7 @@
 import type { Schema } from "../types/schema.ts";
 import { botNameProblem } from "./bots.ts";
 import { canAddToChannel, canManageBots } from "./permissions.ts";
+import { canPostAs } from "./posting.ts";
 import { trimSpace } from "./text.ts";
 
 // Incoming webhooks (specification 3.23). The checks mirror the server's and are never stricter.
@@ -9,23 +10,27 @@ type Role = Schema<"Role">;
 type IncomingWebhook = Schema<"IncomingWebhook">;
 
 export interface WebhookRights {
-  // See the webhooks of the channel, replace their addresses, revoke them: whoever may manage bots.
+  // See the webhooks of the channel, revoke them: whoever may manage bots.
   manage: boolean;
-  // Create one: whoever may manage bots and add others to the channel, as long as it is not archived.
+  // Replace the address of one: whoever may also post in the channel (3.5).
+  reissue: boolean;
+  // Create one: whoever may also add others to the channel, as long as it is not archived.
   create: boolean;
 }
 
 export function webhookRights(
   role: Role,
   settings: { membersMayManageBots?: boolean },
-  channel: { kind: Schema<"ConversationKind">; membership: unknown; archivedAt: string | null },
+  channel: Pick<Schema<"Conversation">, "kind" | "membership" | "archivedAt" | "postingRestricted">,
 ): WebhookRights {
   const isChannel = channel.kind === "public" || channel.kind === "private";
   const manage = isChannel && canManageBots(role, settings);
+  const reissue = manage && canPostAs(role, channel);
   return {
     manage,
+    reissue,
     create:
-      manage &&
+      reissue &&
       channel.archivedAt === null &&
       canAddToChannel(role, channel.membership !== null, channel.kind === "public"),
   };

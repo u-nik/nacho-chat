@@ -1,9 +1,9 @@
-import { Download, File as FileIcon, LoaderCircle, ShieldAlert, TriangleAlert } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
+import { File as FileIcon, LoaderCircle, ShieldAlert, TriangleAlert } from "lucide-react";
 import { fileExtension, formatFileSize } from "@/lib/files";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
 import type { FileAttachment } from "@/types";
+import { DownloadLink } from "./download-link";
 import { FileMenu } from "./file-menu";
 
 interface AttachmentCardProps {
@@ -83,20 +83,7 @@ export function AttachmentCard({ file, onRemove }: AttachmentCardProps) {
           )}
         </span>
       </div>
-      {file.url !== null && (
-        // A new tab: if the API answers with an error instead of the file, the application stays where it is.
-        <a
-          href={file.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`${texts.files.download(file.name)} ${texts.message.newTab}`}
-          title={texts.files.download(file.name)}
-          className={cn(buttonVariants({ variant: "secondary", size: "icon" }), "shrink-0")}
-          data-testid="attachment-download"
-        >
-          <Download aria-hidden="true" />
-        </a>
-      )}
+      {file.url !== null && <DownloadLink name={file.name} url={file.url} />}
       {onRemove !== null && <FileMenu file={file} onRemove={onRemove} />}
     </div>
   );

@@ -880,6 +880,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/joinable-spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Spaces that the domain of the account's address opens to it
+         * @description A Space whose owners have proven the domain of the account's email address (`createSpaceDomain`) lets the
+         *     account join without an invitation (`joinSpace`). It is offered to an account that never belonged to it: whoever
+         *     was removed or left, is deactivated or is a guest there comes in only the way they always could. The offers say no
+         *     more than the name and the icon of each Space. They come in the order in which the Spaces were created.
+         *
+         *     They change with the domains of the Spaces and with the address of the account; for the former, the account hears
+         *     `invitations.changed` without a `spaceId`.
+         */
+        get: operations["listJoinableSpaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/joinable-spaces/{spaceId}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The icon of a Space that the domain of the account's address opens to it
+         * @description For whoever `listJoinableSpaces` offers the Space to. `not_found` for everyone else and as long as the Space has no
+         *     picture; then the emoji in `icon` applies or, without it, the initials of the name.
+         */
+        get: operations["getJoinableSpaceIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/unread": {
         parameters: {
             query?: never;
@@ -1172,6 +1221,196 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Imports of a Space
+         * @description Owners only: the imports of Slack workspaces into the Space, the latest first, with what became of each of them
+         *     (specification 3.34). At most one of them has not ended (`uploading`, `checking`, `ready`, `importing`,
+         *     `cancelling`), and that is always the first.
+         */
+        get: operations["listSpaceImports"];
+        put?: never;
+        /**
+         * Start an import
+         * @description Owners only. Registers the export of a Slack workspace: the ZIP file as Slack wrote it, at most `importSize`
+         *     bytes. The response contains the signed address to which the browser uploads it with `PUT`, directly into the
+         *     object storage; then follows `putSpaceImportCompletion`. The archive does not count toward the quota of the
+         *     Space. It is deleted as soon as the import has ended, at the latest after `importArchiveDays`.
+         *
+         *     A Space has at most one import that has not ended (`import_running`) and starts at most `importsPerSpaceAndDay`
+         *     within 24 hours (`rate_limited` with `Retry-After`).
+         */
+        post: operations["createSpaceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * An import
+         * @description Owners only. How far the import is, and what it holds. No event tells that it went on: whoever watches it asks
+         *     again every few seconds.
+         */
+        get: operations["getSpaceImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Confirm the upload of the archive
+         * @description Owners only. The archive is in the object storage, as large as registered (otherwise `upload_incomplete`). The
+         *     server now scans what it reads of it and counts what is in it (`checking`); nothing in the Space changes. Then
+         *     the import is `ready` for the owner to choose, or `failed`. Repeating the confirmation changes nothing and
+         *     answers with the current state.
+         */
+        put: operations["putSpaceImportCompletion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Channels of an import
+         * @description Owners only. The public channels of the workspace in the order of the export, from `ready` on; once the import
+         *     has been started, only the ones that were chosen. `name` is what the channel will be called: its name in the
+         *     workspace, or with the ending `-slack` where the Space has a channel of that name.
+         */
+        get: operations["listImportChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * People of an import
+         * @description Owners only. Who wrote something in the public channels of the workspace, whoever wrote most first, and which
+         *     member each of them is: the active one whose account has the same email address. Everybody else gets a member of
+         *     the kind `imported`. The list is there from `ready` until the import has ended.
+         */
+        get: operations["listImportPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose the channels and import them
+         * @description Owners only, once the import is `ready` (otherwise `import_moved_on`). Names the channels to import and what
+         *     each will be called, and starts to write them (`importing`). A name follows the rules of `createChannel`; one the
+         *     Space already has, or two channels of the selection share, is `invalid_request` with `taken` at
+         *     `channels.<index>.name`. A name that is taken until the import has finished gets the ending `-slack`. The Space
+         *     needs room for all of them (`limit_reached`).
+         *
+         *     The channels are new, public and appear together at the end, with the owner who started the import as their only
+         *     member. Nobody is notified, nothing counts as unread, and no workflow, event subscription or link preview
+         *     begins. Where the Space has a period for its channels then, in effect or ahead (`Space.retention`), each of them
+         *     gets one of its own that keeps its messages forever (`Conversation.retention`).
+         */
+        put: operations["putSpaceImportSelection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/imports/{importId}/cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Cancel an import
+         * @description Owners only, as long as the import has not ended (otherwise `import_moved_on`). Everything it has written so far
+         *     is removed (`cancelling`, then `cancelled`), and so is the archive. Repeating the request changes nothing.
+         */
+        put: operations["putSpaceImportCancellation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/audit-events": {
         parameters: {
             query?: never;
@@ -1221,8 +1460,8 @@ export interface paths {
          * @description Active and deactivated members, sorted by name. Removed ones do not appear. `query` narrows to names
          *     that contain the text, regardless of case: this is how whoever selects or mentions someone searches
          *     without loading the whole list. `status` and `outside` narrow further, to those that can be selected
-         *     for a direct message or a channel, `role` to one role, such as the guests. A guest gets themselves and
-         *     whoever shares a conversation with them.
+         *     for a direct message or a channel, `inside` to the members of a conversation, `role` to one role, such
+         *     as the guests. A guest gets themselves and whoever shares a conversation with them.
          */
         get: operations["listMembers"];
         put?: never;
@@ -1417,13 +1656,16 @@ export interface paths {
         /**
          * Add an emoji
          * @description Owners and admins add emoji, members too while the Space allows it (`settings.membersMayAddEmoji`, on by
-         *     default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
-         *     WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
-         *     and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
-         *     `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else, also
-         *     a JPEG with too many scans, is `invalid_request` with `image` in `fields`. A name is unique among the emoji
-         *     the Space has not removed (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji
-         *     (`limit_reached`). Every member and guest hears `emoji.changed`.
+         *     default). The name goes in the query, the picture as the body: a PNG, JPEG, GIF or WebP whose header bounds its
+         *     decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes` and at most
+         *     `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into `customEmojiSide` by
+         *     `customEmojiSide` pixels, with its proportions, and keeps only that. A GIF of more than one frame moves: it has
+         *     at most `customEmojiSide` pixels per side, because nothing scales it down, and `customEmojiFrames` frames. The
+         *     server writes it anew as well, repeating without end, keeps it next to the PNG of its first frame and refuses it
+         *     if it then takes more than `customEmojiAnimationBytes`. Whoever wants such a file as an emoji that stands still
+         *     sends its first frame alone. Anything else, also a JPEG with too many scans, is `invalid_request` with `image` in
+         *     `fields`. A name is unique among the emoji the Space has not removed (`emoji_name_taken`). A Space has at most
+         *     `customEmojiPerSpace` such emoji (`limit_reached`). Every member and guest hears `emoji.changed`.
          */
         post: operations["createCustomEmoji"];
         delete?: never;
@@ -1452,8 +1694,8 @@ export interface paths {
         /**
          * Remove an emoji
          * @description Whoever added the emoji removes it, and so do owners and admins. Its name is free again at once. Messages and
-         *     reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`) until nothing refers
-         *     to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
+         *     reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`,
+         *     `getCustomEmojiAnimation`) until nothing refers to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
          *     and nobody reacts with it any more.
          *     Every member and guest hears `emoji.changed`.
          */
@@ -1480,6 +1722,31 @@ export interface paths {
          *     browser may keep it for a year.
          */
         get: operations["getCustomEmojiImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/emoji/{emojiId}/animation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * An emoji as it moves
+         * @description The animation of an emoji that has one (`CustomEmoji.animationUrl`), for whom and for as long as
+         *     `getCustomEmojiImage` answers with its still picture, and with the same `v`; of an emoji that stands still,
+         *     `not_found`.
+         */
+        get: operations["getCustomEmojiAnimation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1558,6 +1825,118 @@ export interface paths {
          *     longer valid. An invitation as a guest is sent again only by owners and admins.
          */
         post: operations["createInvitationDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join a Space through the domain of the account's address
+         * @description Makes the account a member of a Space that `listJoinableSpaces` offers it, in its main channel and its default
+         *     channels, as an invitation link does. The server checks the offer again. Whoever is not offered the Space gets
+         *     `not_found`, which does not say why: also a member, and also where there is no such Space. Without a name in the
+         *     profile nobody joins (`name_required`).
+         */
+        post: operations["joinSpace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The domains whose addresses may join the Space
+         * @description Owners only. All of them, the oldest first: a Space has at most `domainsPerSpace`.
+         */
+        get: operations["listSpaceDomains"];
+        put?: never;
+        /**
+         * Add a domain whose addresses may join the Space
+         * @description Owners only. The domain lets nobody in until its owner has put `record` into the DNS and `createSpaceDomainCheck` has
+         *     found it there. It then stands for exactly itself, not for the domains below it. Several Spaces may prove the same
+         *     domain, each with a record of its own. The domain of a public mail provider, such as `gmail.com`, is
+         *     `not_allowed`; one the Space has already is `domain_taken`. The owners hear `domains.changed`.
+         */
+        post: operations["createSpaceDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/domains/{domainId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A domain of the Space
+         * @description Owners only.
+         */
+        get: operations["getSpaceDomain"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove a domain from the Space
+         * @description Owners only. From now on the domain lets nobody in; whoever joined through it stays a member. Added again, it gets
+         *     a new record and has to be proven anew. The owners hear `domains.changed`.
+         */
+        delete: operations["deleteSpaceDomain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/domains/{domainId}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look for the record of a domain now
+         * @description Owners only. The server asks the DNS for the TXT records at `record.name`, for a few seconds at most, and answers
+         *     with what it found and with the domain as it is then. A record that holds `record.value` proves the domain. The
+         *     server looks for the record of a proven domain once a day by itself as well: once it has been missing for
+         *     `domainGraceDays` days, the domain lapses, lets nobody in any more, and all owners get an email. A DNS that gives no
+         *     answer changes nothing.
+         *
+         *     The checks are rate-limited per Space (`rate_limited`). When a domain is proven or lapses, the owners hear
+         *     `domains.changed`, and the accounts it offers the Space to `invitations.changed`.
+         */
+        post: operations["createSpaceDomainCheck"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1811,6 +2190,9 @@ export interface paths {
          *     was created with. Where the installation switched outbound integrations off, a workflow that is published or
          *     switched off is saved with a step `web_request` no more (`integrations_off`). The first save with a step
          *     `web_request` gives the workflow its secret, in `secret` of the answer and nowhere else.
+         *     Where only certain people may post, a workflow that is published or switched off
+         *     is saved only by them, for every such channel it is switched on in or a step names to send into
+         *     (`posting_restricted`).
          */
         put: operations["updateWorkflow"];
         post?: never;
@@ -1875,7 +2257,9 @@ export interface paths {
          *     channel a condition compares with it does not join. Publishing a workflow the system switched off switches it on again; publishing
          *     a published one changes nothing. A workflow whose bot was removed from the Space is published no more
          *     (`workflow_bot_gone`), and neither is one with a step `web_request` where the installation switched outbound
-         *     integrations off (`integrations_off`). The channels it is switched on in hear `workflows.changed`; the audit
+         *     integrations off (`integrations_off`). A channel in which only certain people may post, and which the workflow is
+         *     switched on in or a step names to send into, needs somebody who may post there (`posting_restricted`); the
+         *     workflow then posts there as well. The channels it is switched on in hear `workflows.changed`; the audit
          *     log names the hosts the workflow calls, never the path, the query or the secret.
          */
         put: operations["putWorkflowPublication"];
@@ -1961,7 +2345,8 @@ export interface paths {
          *     archived channel no new one (`conversation_archived`). A workflow is switched on in at most
          *     `channelsPerWorkflow` channels, a channel has at most `workflowsPerChannel` workflows (`limit_reached`).
          *     A workflow whose bot was removed from the Space is switched on nowhere new (`workflow_bot_gone`). Switching
-         *     on what is switched on changes nothing. The channel hears `workflows.changed`. For a workflow with the
+         *     on what is switched on changes nothing. In a channel in which only certain people may post, only they switch it on
+         *     (`posting_restricted`); it then posts there as well. The channel hears `workflows.changed`. For a workflow with the
          *     trigger `webhook` the activation gets an address, and the answer carries it in `url`: the only time it is
          *     shown.
          */
@@ -1996,7 +2381,8 @@ export interface paths {
          * @description For those who may manage bots and see the channel: a new address with a new secret for the trigger `webhook`;
          *     the previous address no longer starts the workflow. An activation switched on while the workflow had another
          *     trigger gets its first address so. `not_found` if the workflow is not switched on in the channel, and
-         *     `invalid_request` if its trigger is not `webhook`. The answer is the only time the new address is shown.
+         *     `invalid_request` if its trigger is not `webhook`. Where only certain people may post, only they give it one
+         *     (`posting_restricted`). The answer is the only time the new address is shown.
          */
         post: operations["createWorkflowChannelAddress"];
         delete?: never;
@@ -2548,7 +2934,7 @@ export interface paths {
          *     Space connects one of its own channels to this one (`createSharedChannel`). Its address appears only in
          *     this response. An open invitation of the channel is revoked by it. Only owners and admins who see the
          *     channel; not the main channel (`main_channel`), not an archived one (`conversation_archived`), and not one
-         *     that is shared already (`channel_shared`). Direct messages are not shared this way (`not_found`).
+         *     that is shared already or in which only certain people may post (`channel_shared`). Direct messages are not shared this way (`not_found`).
          */
         post: operations["createChannelInvitation"];
         delete?: never;
@@ -2673,7 +3059,18 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The member's direct messages with what was said last
+         * @description Every direct message of the member in the Space, the one in which something was said last first, each with the
+         *     newest message of its history that is not deleted. A reply counts only if it was also sent to the conversation
+         *     (`createReply`), and has its position there as its `seq`, as in `listMessages`. A direct message without a
+         *     message stands at the time it was created. Name, participants and read state of a conversation are in
+         *     `listConversations`.
+         *     What is said after the first page was read moves no conversation of the pages that follow: it appears at its new
+         *     place when the list is read again from the start. If the last message of a conversation is deleted between two
+         *     pages, a later page may list the conversation again, with the message before.
+         */
+        get: operations["listDirectConversations"];
         put?: never;
         /**
          * Open a direct message
@@ -2738,6 +3135,11 @@ export interface paths {
          *     A channel shared with another Space is neither archived nor made a default or the main channel while the
          *     connection lasts (`channel_shared`); the copy a Space created by accepting an invitation stays private
          *     (`channel_shared`).
+         *
+         *     Whoever may rename the channel and belongs to it decides whether only certain people may post there
+         *     (`postingRestricted`) and whether that goes for replies in threads as well (`repliesRestricted`); a channel
+         *     shared with another Space cannot be restricted (`channel_shared`). Who may post then: owners and admins, and
+         *     the members named with `putChannelPoster`.
          */
         patch: operations["updateConversation"];
         trace?: never;
@@ -2808,7 +3210,8 @@ export interface paths {
         };
         /**
          * Members of a conversation
-         * @description Sorted by name. Visible like the conversation itself.
+         * @description Sorted by name. Visible like the conversation itself. With `posters`, only who may post in the channel while only
+         *     certain people may: its owners and admins and the members named there, whether or not it is restricted now.
          */
         get: operations["listConversationMembers"];
         put?: never;
@@ -2872,6 +3275,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}/posting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Name somebody who may post in a channel
+         * @description Names a member of the channel among those who may post there while only certain people may
+         *     (`Conversation.postingRestricted`), a guest or a bot as well; owners and admins of the Space may post without it. Whoever
+         *     may rename the channel and belongs to it names, also themselves (`forbidden` otherwise, and in a direct message).
+         *     The name stays while everybody may post and counts again once the channel is restricted again; it goes when the
+         *     member leaves the channel. Somebody who does not belong to the channel is `not_found`, an external member
+         *     `forbidden`, and an archived channel stays as it is (`conversation_archived`). Naming somebody who is named changes
+         *     nothing. The members of the channel hear `conversation.changed`.
+         */
+        put: operations["putChannelPoster"];
+        post?: never;
+        /**
+         * Take back the name of somebody who may post in a channel
+         * @description The counterpart of `putChannelPoster`, with its rules. Taking back a name that is not there changes nothing. What
+         *     the member has posted stays, and they go on editing and deleting it.
+         */
+        delete: operations["deleteChannelPoster"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks": {
         parameters: {
             query?: never;
@@ -2896,7 +3334,8 @@ export interface paths {
          *     the webhook may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`; only
          *     whoever may do that themselves gives it (`forbidden`). A channel has at most `webhooksPerChannel` webhooks
          *     that are not revoked, and a new bot counts toward `botsPerSpace` (`limit_reached`). An archived channel
-         *     takes none (`conversation_archived`). The response is the only time the address is shown.
+         *     takes none (`conversation_archived`), and one in which only certain people may post takes one only from those
+         *     (`posting_restricted`); what comes through the webhook is posted there. The response is the only time the address is shown.
          */
         post: operations["createIncomingWebhook"];
         delete?: never;
@@ -2967,7 +3406,7 @@ export interface paths {
         /**
          * Reissue an incoming webhook
          * @description A new address with a new secret; the previous address no longer posts. The webhook keeps its ID, its bot
-         *     and its permission. A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
+         *     and its permission. Where only certain people may post, only they reissue it (`posting_restricted`). A revoked webhook is not reissued (`webhook_revoked`). The response is the only time
          *     the new address is shown.
          */
         post: operations["createIncomingWebhookAddress"];
@@ -3018,8 +3457,8 @@ export interface paths {
         put?: never;
         /**
          * Start a workflow by hand
-         * @description For every person who may write in the channel (`forbidden` in a public channel one has not joined, and
-         *     for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
+         * @description For every person who may post in the channel (`posting_restricted` where only others may, `forbidden` in a
+         *     public channel one has not joined, and for a guest, who starts no workflow), for a workflow that is published, switched on there and has the
          *     trigger `manual`. `clientId` names the run: the
          *     same one again returns the run of the first call (200) and starts nothing. The start refuses at once what
          *     it can check: a workflow that is not switched on in this channel or cannot be started by hand
@@ -3114,11 +3553,11 @@ export interface paths {
         /**
          * Set what the conversation notifies about
          * @description The level applies to the member on all devices: `all` reports every message, `mentions` only what
-         *     names the member or addresses everyone, `muted` nothing. Replies in threads the member follows are
-         *     reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
-         *     channels. A muted conversation does not count toward the unread count of the Space; mentions there
-         *     still count. Whoever does not belong to the conversation has no level (`forbidden` for a public
-         *     channel).
+         *     names the member, addresses everyone or says one of the member's keywords, `muted` nothing. Replies in
+         *     threads the member follows are reported except with `muted`. Without a setting, `all` applies in direct
+         *     messages and `mentions` in channels. A muted conversation does not count toward the unread count of the
+         *     Space; mentions there still count. Whoever does not belong to the conversation has no level (`forbidden`
+         *     for a public channel).
          */
         put: operations["putNotificationLevel"];
         post?: never;
@@ -3158,8 +3597,9 @@ export interface paths {
          *     second one. Whoever sends has read the conversation up to this message; there is no separate
          *     `read.updated` for this, the other devices read it from `message.created`. A message with `via` says so
          *     only where nothing before it was unread. An archived channel accepts no messages
-         *     (`conversation_archived`). What the person had begun to write in the conversation is deleted with it, unless
-         *     the request says `keepDraft` or forwards a message (`forward`).
+         *     (`conversation_archived`), and one in which only certain people may post takes them only from those
+         *     (`posting_restricted`, `ConversationMembership.canPost`). What the person had begun to write in the
+         *     conversation is deleted with it, unless the request says `keepDraft` or forwards a message (`forward`).
          *
          *     A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
          *     on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
@@ -3215,7 +3655,9 @@ export interface paths {
          *     (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
          *     (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
          *     notified if the message is unread for them; whoever it no longer names loses the notification that
-         *     only the mention gave them.
+         *     only the mention gave them. So does whoever was notified because of a keyword the text no longer says; a
+         *     keyword that the edit adds notifies nobody. A bot also edits only where it may post (`posting_restricted`);
+         *     a person keeps editing what they wrote before.
          */
         patch: operations["updateMessage"];
         trace?: never;
@@ -3253,6 +3695,9 @@ export interface paths {
          *     (`Message.conversationPlace`): it stays one message, counts as unread there as well, and `<@channel>` and
          *     `<@here>` address the conversation. The read state of the conversation moves past it where nothing before
          *     it was unread.
+         *
+         *     Where only certain people may post, everybody else may reply only while `Conversation.repliesRestricted` is off,
+         *     and not with `alsoInConversation` (`posting_restricted`, `ConversationMembership.canReply`).
          */
         post: operations["createReply"];
         delete?: never;
@@ -3332,7 +3777,7 @@ export interface paths {
          * Set the read state in a thread
          * @description `lastReadSeq` is the sequence number of the last read reply, at most `thread.lastReplySeq`. Only
          *     whoever follows the thread has a read state. For everyone else the call only marks read what notified
-         *     them there through a group, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
+         *     them there through a group or a keyword, up to `lastReadSeq` (`thread.noticeSeq`); they still do not follow.
          */
         put: operations["putThreadReadState"];
         post?: never;
@@ -3531,7 +3976,8 @@ export interface paths {
         get?: never;
         /**
          * Pin a message
-         * @description Every member of the conversation pins a message or a reply there. A message that is already pinned
+         * @description Every member of the conversation pins a message or a reply there; where only certain people may post, only they
+         *     do (`posting_restricted`). A message that is already pinned
          *     comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
          *     Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
          *     (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
@@ -3541,7 +3987,7 @@ export interface paths {
         post?: never;
         /**
          * Unpin a message
-         * @description Every member of the conversation unpins any pin there, whoever set it. Unpinning a message that is not
+         * @description Whoever may pin there unpins any pin, whoever set it. Unpinning a message that is not
          *     pinned is no error.
          */
         delete: operations["deletePin"];
@@ -3570,7 +4016,8 @@ export interface paths {
         put?: never;
         /**
          * Add a link to a conversation
-         * @description Every member of the conversation adds a link; it goes after the others. A conversation has at most
+         * @description Every member of the conversation adds a link; where only certain people may post, only they do
+         *     (`posting_restricted`). It goes after the others. A conversation has at most
          *     `linksPerConversation` (`limit_reached`), and an archived channel takes none (`conversation_archived`). The
          *     title is 1 to `linkTitleLength` characters without the whitespace at its ends (`required`, `too_long` on the
          *     field). The address starts with `https://` or `http://`, names a host, carries no sign-in details and has at
@@ -3605,7 +4052,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a link from a conversation
-         * @description Every member of the conversation removes every link, whoever added it; in an archived channel the links stay
+         * @description Whoever may add a link there removes every link, whoever added it; in an archived channel the links stay
          *     as they are (`conversation_archived`). A link that is gone already is `not_found`. The conversation hears
          *     `conversation-links.changed`.
          */
@@ -3615,8 +4062,8 @@ export interface paths {
         /**
          * Change a link of a conversation
          * @description Changes what the body names of title, address and emoji, based on the version that was read (`If-Match`), with
-         *     the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Every member of the
-         *     conversation changes every link, whoever added it; in an archived channel the links stay as they are
+         *     the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Whoever may add a link there
+         *     changes every link, whoever added it; in an archived channel the links stay as they are
          *     (`conversation_archived`). The conversation hears `conversation-links.changed`.
          */
         patch: operations["updateConversationLink"];
@@ -3637,7 +4084,8 @@ export interface paths {
         /**
          * Move a link of a conversation
          * @description Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; without
-         *     a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
+         *     a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and whoever
+         *     may add a link there changes it.
          *     The last change wins: moving takes no `If-Match` and leaves the `ETag` of the link as it is. In an archived
          *     channel the links stay as they are (`conversation_archived`). The conversation hears
          *     `conversation-links.changed`.
@@ -3668,7 +4116,8 @@ export interface paths {
          *     joins with `createCallToken`. A conversation runs one call at a time: while one runs, the answer is that call,
          *     with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
          *     name of who started it) tells the members as a message does, in a direct message as a call that rings. Not in an
-         *     archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); not
+         *     archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); where only
+         *     certain people may post, only they start one (`posting_restricted`), and every member joins it; not
          *     at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
          *     `message.created`.
          */
@@ -3728,7 +4177,8 @@ export interface paths {
          * @description Only whoever wrote the message. The preview stays removed, also when the message is edited and keeps
          *     the link; the message counts a new revision, and the conversation hears `message.updated`. Removing
          *     it again changes nothing. A position without a link is `not_found`, as is a deleted message. In an
-         *     archived channel everything stays as it is (`conversation_archived`).
+         *     archived channel everything stays as it is (`conversation_archived`). A bot removes one only where it may post
+         *     (`posting_restricted`), as it edits.
          */
         delete: operations["deleteLinkPreview"];
         options?: never;
@@ -3796,7 +4246,10 @@ export interface paths {
          *     `upload.headers` and exactly the registered size; the file does not pass through the API. Afterwards
          *     it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
          *     `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
-         *     nothing. The server removes whatever is not attached to a message after 24 hours.
+         *     nothing, and a channel in which the member may not even reply no file of theirs (`posting_restricted`,
+         *     `ConversationMembership.canReply`). The server removes whatever is not attached to a message after 24 hours. For
+         *     audio and video, the client can say how long it plays and how large its picture is (`media`), so that others see
+         *     it before they load anything.
          */
         post: operations["createFile"];
         delete?: never;
@@ -3858,7 +4311,7 @@ export interface paths {
         /**
          * Confirm an upload
          * @description The content is in the object storage. The server checks that it is there and as large as registered
-         *     (otherwise `upload_incomplete`), reads the actual type at the start of the file and hands it over for
+         *     (otherwise `upload_incomplete`), reads the actual type from the content of the file and hands it over for
          *     scanning (`scanning`). Only whoever registered the file. A registration older than one hour has lapsed
          *     and can no longer be confirmed (`upload_incomplete`): for that long it counts toward the quota.
          *     Repeating the confirmation changes nothing and answers with the current state.
@@ -3886,9 +4339,11 @@ export interface paths {
          * @description Redirects to a signed, short-lived address in the object storage, under a different host name than the
          *     application. The address is valid for at least a quarter of an hour; a browser may keep the redirect
          *     for five minutes. Only for cleared files (otherwise `file_not_released`) and only for those who see
-         *     the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP; everything
-         *     else comes as a download with the type `application/octet-stream`. What counts is the type the server
-         *     read, not the name. `variant=thumbnail` is `not_found` as long as there is no thumbnail.
+         *     the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP and plays audio
+         *     and video in MP4 and WebM (`audio/mp4`, `video/mp4`, `audio/webm`, `video/webm`), of which it can load
+         *     parts (`Range`); everything else comes as a download with the type `application/octet-stream`. What
+         *     counts is the type the server read, not the name. `variant=thumbnail` is `not_found` as long as there is
+         *     no thumbnail.
          */
         get: operations["getFileContent"];
         put?: never;
@@ -4141,6 +4596,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/members/me/keywords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The words one wants to hear of
+         * @description The member's own keywords in the Space (specification 3.14), in their order. Nobody sees those of others,
+         *     whatever role they hold. There are at most `keywordsPerMember`: the list does not page.
+         */
+        get: operations["getKeywords"];
+        /**
+         * Set the words one wants to hear of
+         * @description Replaces the member's keywords in the Space with this list; an empty one removes them all. From then on every
+         *     new message of others that says one of them concerns the member (kind `keyword`) in the conversations they
+         *     belong to and have not muted, also where they only hear of mentions, and in replies of threads they do not
+         *     follow.
+         *
+         *     A keyword matches whole words, whatever their case, and one of several words those words in a row within a
+         *     paragraph; code, the addresses of links and mentions do not count. It has `keywordMinLength` to `keywordLength`
+         *     characters and at most `keywordWords` words, where a word is letters and digits: "e-mail" is two. An entry
+         *     that breaks this is `invalid_request` on the field `keywords[n]`, counted from 0: `too_short` (also if its
+         *     words have too few letters and digits), `too_long` (also if its words are longer in the composed form in
+         *     which they are compared), or `invalid` for one without a word or with too many. More than
+         *     `keywordsPerMember` entries are `too_long` on `keywords`. Of entries that match the same, the first stays.
+         *
+         *     The change needs the `etag` of the list that was read (`If-Match`): without it `precondition_required`,
+         *     with an outdated one `precondition_failed`. The member hears `keywords.changed`.
+         */
+        put: operations["putKeywords"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/commands": {
         parameters: {
             query?: never;
@@ -4264,7 +4760,8 @@ export interface paths {
          *     its draft after every other command.
          *
          *     A custom command of the Space (`source: custom` in the list) needs the right to write in the
-         *     conversation: `forbidden` without it, `conversation_archived` in an archived channel, `not_found` for a
+         *     conversation: `forbidden` without it, `conversation_archived` in an archived channel, `posting_restricted` where
+         *     only certain people may post and the person who runs it is none of them, `not_found` for a
          *     `threadRootId` that takes no answers; all of that before its system is called. It calls its address
          *     and waits at most `commandTimeoutSeconds`; its answer decides the result: nothing, `reply`, or `message`,
          *     posted as the command's bot with the checks of sending as the person who ran it. A call that fails (no
@@ -4341,7 +4838,7 @@ export interface paths {
          *     `scheduleMaxDays` ahead (`invalid_request` on the field `sendAt`). Everything that sending checks is
          *     checked now as well and again at sending: text and files as for `createMessage`, belonging to the
          *     conversation (`forbidden` in a public channel one has not joined), an archived channel
-         *     (`conversation_archived`), the permission for `@channel` and `@here` (`forbidden`) and the message
+         *     (`conversation_archived`), one in which the member may not post (`posting_restricted`), the permission for `@channel` and `@here` (`forbidden`) and the message
          *     replied to (`not_found`). The files belong to the scheduled message from now on: nobody withdraws them
          *     after 24 hours, and they cannot be attached to another message. A member has at most
          *     `scheduledMessagesPerMember` scheduled messages per Space, pending and failed ones together; the next
@@ -4464,8 +4961,9 @@ export interface paths {
          *
          *     The later change wins, by when it was made on its device (`ageMs`): where the stored draft was changed later
          *     than that, it stays, and the answer holds it instead. A change that goes on from the stored draft (`replaces`)
-         *     always counts as the later one. An archived channel takes no draft (`conversation_archived`). A member has at
-         *     most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
+         *     always counts as the later one. An archived channel takes no draft (`conversation_archived`); one in which the
+         *     member may not post does (`ConversationMembership.canPost`), so that nothing they had begun there is lost. A
+         *     member has at most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
          */
         put: operations["putDraft"];
         post?: never;
@@ -4502,8 +5000,9 @@ export interface paths {
          *
          *     The later change wins, by when it was made on its device (`ageMs`): where the stored draft was changed later
          *     than that, it stays, and the answer holds it instead. A change that goes on from the stored draft (`replaces`)
-         *     always counts as the later one. An archived channel takes no draft (`conversation_archived`). A member has at
-         *     most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
+         *     always counts as the later one. An archived channel takes no draft (`conversation_archived`); one in which the
+         *     member may not reply does (`ConversationMembership.canReply`), so that nothing they had begun there is lost. A
+         *     member has at most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
          */
         put: operations["putThreadDraft"];
         post?: never;
@@ -4675,9 +5174,9 @@ export interface paths {
         /**
          * What concerned the member in the last 30 days
          * @description In one list, the latest first: every notification of the member in the Space (a message that mentions them, a
-         *     reply in a thread they follow, a direct message, a message in a conversation in which they want to hear
-         *     everything) and the messages of theirs that others reacted to, one entry per message with the time of the latest
-         *     reaction. The reminders of saved messages are not in it.
+         *     reply in a thread they follow, a direct message, a message that says one of their keywords, a message in a
+         *     conversation in which they want to hear everything) and the messages of theirs that others reacted to, one entry
+         *     per message with the time of the latest reaction. The reminders of saved messages are not in it.
          *     Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
          *     or muted. Nobody is notified about a reaction; it appears here alone.
          *     A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears
@@ -5393,7 +5892,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @enum {string} */
+        /**
+         * @description What a conversation notifies the member about: every message, only those that mention them or say one of their
+         *     keywords (`putKeywords`), or nothing.
+         * @enum {string}
+         */
         NotificationLevel: "all" | "mentions" | "muted";
         NotificationLevelUpdate: {
             level: components["schemas"]["NotificationLevel"];
@@ -5404,16 +5907,18 @@ export interface components {
         /**
          * @description Why the message concerns the member: a direct message, a message that names the member or addresses
          *     everyone, a reply in a thread the member follows, a message in a conversation in which the member
-         *     wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+         *     wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+         *     says one of their keywords (`keyword`, `putKeywords`).
          * @enum {string}
          */
-        NotificationKind: "direct" | "mention" | "thread" | "message" | "reminder";
+        NotificationKind: "direct" | "mention" | "thread" | "message" | "reminder" | "keyword";
         /**
-         * @description Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
-         *     reacted to a message of the member. A reply that mentions the member is a `mention`.
+         * @description Why an entry of the activity concerns the member: all but `reaction` as in `NotificationKind`; for `reaction`,
+         *     others reacted to a message of the member. A reply that mentions the member is a `mention`, and one that says one
+         *     of their keywords is a `keyword`, unless they follow its thread. Clients treat a kind they do not know as `message`.
          * @enum {string}
          */
-        ActivityKind: "direct" | "mention" | "thread" | "message" | "reaction";
+        ActivityKind: "direct" | "mention" | "thread" | "message" | "reaction" | "keyword";
         ActivityEntry: {
             kind: components["schemas"]["ActivityKind"];
             /**
@@ -5467,6 +5972,20 @@ export interface components {
             /** Format: date-time */
             visitedAt: string;
         };
+        /** @description The words a member wants to hear of in a Space. Only they see them. */
+        KeywordList: {
+            /** @description As the member typed them, in their order. */
+            keywords: string[];
+            /** @description Identifier of the state, for `If-Match` when changing the list. */
+            etag: string;
+        };
+        KeywordListUpdate: {
+            /**
+             * @description The whole list, at most `keywordsPerMember`. White space around an entry goes, and white space within it
+             *     becomes one space.
+             */
+            keywords: string[];
+        };
         NotificationRef: {
             /** Format: uuid */
             spaceId: string;
@@ -5492,7 +6011,7 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
             /**
              * @description Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
-             *     that it is one.
+             *     that it is one, and for a keyword followed by the keyword.
              */
             title: string;
             /**
@@ -5722,6 +6241,16 @@ export interface components {
             /**
              * Format: byte
              * @description The bytes of the picture, Base64-encoded.
+             */
+            data: string;
+        };
+        /** @description The animation of an emoji as the server stored it. */
+        ExportedAnimation: {
+            /** @enum {string} */
+            mediaType: "image/gif";
+            /**
+             * Format: byte
+             * @description The bytes of the animation, Base64-encoded.
              */
             data: string;
         };
@@ -6006,6 +6535,11 @@ export interface components {
              * @description Up to where the account has seen its activity in the Space (`putActivityVisit`); empty before the first visit.
              */
             activityVisitedAt: string | null;
+            /**
+             * @description The words the account wants to hear of in the Space, in its order. Missing in a file of a server that did
+             *     not know keywords yet.
+             */
+            keywords?: string[];
             /** Format: date-time */
             joinedAt: string;
         };
@@ -6021,6 +6555,11 @@ export interface components {
             lastReadSeq: number;
             /** @description Empty as long as the default of the conversation applies. */
             notificationLevel: components["schemas"]["NotificationLevel"] | null;
+            /**
+             * @description Whether the channel names the account among those who may post while only certain people may. Missing in a
+             *     file of a server that did not know it yet.
+             */
+            namedPoster?: boolean;
         };
         ExportedOwnReaction: {
             /** Format: uuid */
@@ -6205,6 +6744,11 @@ export interface components {
             name: string;
             image: components["schemas"]["ExportedPicture"];
             /**
+             * @description The emoji as it moves; `null` for one that stands still. Missing in a file of a server that did not know
+             *     animated emoji yet.
+             */
+            animation?: components["schemas"]["ExportedAnimation"] | null;
+            /**
              * Format: uuid
              * @description The member who added it.
              */
@@ -6268,6 +6812,18 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             archivedAt: string | null;
+            /**
+             * @description Only certain people may post in the channel. Missing in a file of a server that did not know it yet, as the two
+             *     fields below.
+             */
+            postingRestricted?: boolean;
+            /** @description Nobody else may reply in threads either, while only certain people may post. */
+            repliesRestricted?: boolean;
+            /**
+             * @description The members the channel names among those who may post while only certain people may, whether or not that
+             *     applies now. Owners and admins may post without being named.
+             */
+            namedPosterIds?: string[];
             memberIds: string[];
             /** @description As in `Conversation`. */
             retention?: components["schemas"]["ConversationRetention"] | null;
@@ -6328,9 +6884,9 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "space.retention_changed" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.retention_changed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "space.retention_changed" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.poster_added" | "channel.poster_removed" | "channel.retention_changed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended" | "import.started" | "import.finished" | "import.cancelled" | "import.failed" | "domain.added" | "domain.proven" | "domain.lapsed" | "domain.removed";
         /** @enum {string} */
-        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection";
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection" | "domain";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
         AuditObject: {
             type: components["schemas"]["AuditObjectType"];
@@ -6340,7 +6896,7 @@ export interface components {
              * @description The name as it is now; for an invitation by email that is still open, its address; for a user
              *     group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
              *     for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
-             *     refers to it any more. Empty (`""`)
+             *     refers to it any more; for a domain of the Space, its name, until it is removed. Empty (`""`)
              *     for what has no name of its own: a member whose account was deleted, a direct conversation, a
              *     message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
              *     for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -6376,7 +6932,9 @@ export interface components {
              *       the one in effect until then, `null` each for forever; `from`, when the new one applies, missing if at once.
              *     - `channel.retention_changed`: the same without `of`, and `own`, whether the channel has a period of its own;
              *       without one, `days` is missing.
-             *     - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
+             *     - `member.joined`: `role`, the role the member got, and what let them in: `invitation`, the invitation that
+             *       was used, with its `kind` (`email` or `link`; older entries lack it), or `domain`, the domain of
+             *       their address.
              *     - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
              *       no actor.
              *     - `member.role_changed`: `from` and `to`, the roles.
@@ -6386,12 +6944,14 @@ export interface components {
              *       also `role` and `channels`, how many channels it names.
              *     - `channel.created`: `kind`, `public` or `private`.
              *     - `channel.updated`: `changed`, the fields (`name`, `topic`, `description`, `private`, `archived`,
-             *       `default`, `main`).
+             *       `default`, `main`, `postingRestricted`, `repliesRestricted`).
              *     - `channel.deleted`: `reason` is `empty` if the channel was deleted because no member was left, and
              *       `orphaned` if an owner cleaned up a private channel without an active member (3.5).
              *     - `channel.member_added`: `member`; or `all` and `count` when the active members of the Space were
              *       added at once. With `invitation`, a guest joined the channel through that invitation.
              *     - `channel.member_removed`: `member`.
+             *     - `channel.poster_added`, `channel.poster_removed`: `member`, who was named to post in the channel while only
+             *       certain people may, or no longer is.
              *     - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
              *     - `group.member_added`, `group.member_removed`: `member`.
              *     - `message.deleted`: `conversation` and `author`.
@@ -6418,6 +6978,14 @@ export interface components {
              *       entry holds an address, a path, a query or the secret.
              *     - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
              *     - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
+             *     - `import.started`, `import.finished`, `import.cancelled`, `import.failed`: the target is the Space;
+             *       `import`, the ID of the import (`getSpaceImport`). `import.started`: `channels`, how many;
+             *       `import.finished`: `channels`, `messages`, `members` and `standIns`, how many of each, `keptForever`
+             *       (`true`) if its channels got "keep forever" as a retention of their own, and nobody acted;
+             *       `import.failed`: `reason` (`SpaceImportFailure`). What ends before its channels were chosen leaves no
+             *       entry.
+             *     - `domain.added`, `domain.proven`, `domain.lapsed`, `domain.removed`: the target is the domain; `domain`, its
+             *       name. `domain.lapsed` names no actor: the record had been missing for too long.
              */
             data: {
                 [key: string]: unknown;
@@ -6644,9 +7212,12 @@ export interface components {
          *     through a token (`createBot`). Clients mark a bot as such wherever it appears. `external` stands for a
          *     person or bot of another Space in the conversations this Space shares with it (specification 3.27): the
          *     author of what they wrote there, without an account here; clients show `externalSpace` next to the name.
+         *     `imported` stands for somebody of an imported Slack workspace who is no member of the Space (specification
+         *     3.34): the author of what they wrote there. It has no account and always the status `removed`; clients mark it
+         *     next to the name. Once the person joins with the same email address, this member becomes a `person`.
          * @enum {string}
          */
-        MemberKind: "person" | "bot" | "external";
+        MemberKind: "person" | "bot" | "external" | "imported";
         Member: {
             /** Format: uuid */
             id: string;
@@ -6698,7 +7269,8 @@ export interface components {
             spaceAvatar: boolean;
             /**
              * @description The address of the member's account. Every member of the Space sees it, a guest only in their own
-             *     entry, a bot's token never. Not set for a bot, a removed member or a deleted account.
+             *     entry, a bot's token never. Not set for a bot, a removed member or a deleted account. With `kind: imported`,
+             *     the address the imported workspace had for the person: only owners see it, and only in `getMember`.
              */
             email?: string | null;
             /**
@@ -7868,7 +8440,7 @@ export interface components {
             description: string;
             trigger: components["schemas"]["WorkflowTrigger"];
             /**
-             * @description Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
+             * @description Whether whoever may post in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
              *     its bot is in the channel, the channel is not archived, it has no web request step where the
              *     installation switched outbound integrations off, and this version of the server knows all of it.
              */
@@ -7890,7 +8462,8 @@ export interface components {
         /**
          * @description Why a step failed its run. `bot_gone`: the bot of the workflow was no longer a member of the Space.
          *     `no_access`: the bot did not belong to the conversation the step sends into, reacts in or adds to, or the
-         *     conversation was gone. `archived`: the channel was archived. `mention_not_allowed`: the text addresses
+         *     conversation was gone. `archived`: the channel was archived. `posting_restricted`: only certain people may post in
+         *     the channel a variable holds, and the bot was none of them. `mention_not_allowed`: the text addresses
          *     `@channel`, `@here` or a large group, and the workflow lacks `mentionChannel`. `recipient_gone`: the member a
          *     direct message goes to, or whom a step adds to a channel, was no longer an active member. `thread_gone`: the
          *     message whose thread a reply goes into was gone and took no reply any more. `message_gone`: the message a
@@ -7908,7 +8481,7 @@ export interface components {
          *     value shows it like `error`.
          * @enum {string}
          */
-        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "message_gone" | "invalid_input" | "invalid" | "limit_exceeded" | "request_failed" | "error";
+        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "posting_restricted" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "message_gone" | "invalid_input" | "invalid" | "limit_exceeded" | "request_failed" | "error";
         /** @description One execution of a workflow in one channel. */
         WorkflowRun: {
             /** Format: uuid */
@@ -8169,14 +8742,15 @@ export interface components {
              */
             guestUntil?: string;
         };
-        /** @description What someone sees of a Space they are invited to. */
+        /** @description What someone sees of a Space they are invited to, or that the domain of their address opens to them. */
         InvitedSpace: {
             name: string;
             icon: string;
             /**
              * @description Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
              *     behind a link, `getAccountInvitationIcon` for an invitation to the account's address,
-             *     `getSpaceIcon` for whoever is a member already. Empty without a picture. A picture takes
+             *     `getJoinableSpaceIcon` for a Space the domain of that address opens, `getSpaceIcon` for whoever is a
+             *     member already. Empty without a picture. A picture takes
              *     precedence over the emoji in `icon`.
              */
             iconUrl: string | null;
@@ -8204,6 +8778,87 @@ export interface components {
             items: components["schemas"]["AccountInvitation"][];
             nextCursor: string | null;
         };
+        /** @description A Space that the domain of the account's address opens to it. */
+        JoinableSpace: {
+            /**
+             * Format: uuid
+             * @description The ID of the Space, for `joinSpace`.
+             */
+            id: string;
+            space: components["schemas"]["InvitedSpace"];
+        };
+        JoinableSpaceList: {
+            items: components["schemas"]["JoinableSpace"][];
+            nextCursor: string | null;
+        };
+        /**
+         * @description `pending`: added, and the record has not been found yet. `proven`: whoever has a confirmed address under the domain
+         *     may join. `lapsed`: it was proven, and the record had then been missing for `domainGraceDays` days; found again by
+         *     `createSpaceDomainCheck`, it is proven again.
+         * @enum {string}
+         */
+        SpaceDomainState: "pending" | "proven" | "lapsed";
+        /** @description The record that proves a domain. Everybody can read it in the DNS; it is no secret. */
+        SpaceDomainRecord: {
+            /** @enum {string} */
+            type: "TXT";
+            /** @description The whole name of the record, with the domain in Punycode, such as `_nacho-verification.example.com`. */
+            name: string;
+            /** @description The text of the record, made for this domain of this Space. */
+            value: string;
+        };
+        /** @description A domain whose addresses may join the Space, once it is proven. */
+        SpaceDomain: {
+            /** Format: uuid */
+            id: string;
+            /** @description The domain as people read it, in lower case, such as `example.com` or `münchen.example`. */
+            domain: string;
+            state: components["schemas"]["SpaceDomainState"];
+            record: components["schemas"]["SpaceDomainRecord"];
+            /**
+             * Format: date-time
+             * @description When the domain was proven, the last time if it had lapsed in between; `null` before.
+             */
+            provenAt: string | null;
+            /**
+             * Format: date-time
+             * @description When a check last found the record.
+             */
+            lastSeenAt: string | null;
+            /**
+             * Format: date-time
+             * @description Since when the checks find no record of a domain that was proven; `null` while it is there.
+             */
+            missingSince: string | null;
+            /**
+             * Format: date-time
+             * @description When a proven domain whose record is missing lapses, unless the record comes back.
+             */
+            lapsesAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SpaceDomainList: {
+            items: components["schemas"]["SpaceDomain"][];
+        };
+        SpaceDomainCreate: {
+            /**
+             * @description A domain with at least two labels, such as `example.com`; letters outside ASCII are fine. No address of a page
+             *     or a person, and no IP address.
+             */
+            domain: string;
+        };
+        /**
+         * @description `found`: the record is there. `missing`: the DNS has no such record at the name, or none with the value; after a
+         *     change it can take a while until every server knows it. `no_answer`: the DNS did not answer, which says nothing
+         *     about the record.
+         * @enum {string}
+         */
+        SpaceDomainCheckResult: "found" | "missing" | "no_answer";
+        SpaceDomainCheck: {
+            result: components["schemas"]["SpaceDomainCheckResult"];
+            domain: components["schemas"]["SpaceDomain"];
+        };
         InvitationAcceptance: {
             space: components["schemas"]["Space"];
             member: components["schemas"]["Member"];
@@ -8223,7 +8878,8 @@ export interface components {
             field: string;
             /**
              * @description What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
-             *     values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), and for a new password
+             *     values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), `taken` (something else
+             *     has this name), and for a new password
              *     `too_common` (on the list of common passwords) or `too_simple` (follows a simple pattern). Clients
              *     treat an unknown value like `invalid`.
              */
@@ -8392,6 +9048,18 @@ export interface components {
              *     number.
              */
             pinCount?: number;
+            /**
+             * @description Whether the member may post in the conversation: always, unless only certain people may
+             *     (`Conversation.postingRestricted`) and the member is none of them. It covers messages, scheduled messages, calls,
+             *     pins and the links of the conversation. Whether the channel is archived, `archivedAt` says. Missing in the answers
+             *     of a pod of an earlier release, which lets everybody post.
+             */
+            canPost?: boolean;
+            /**
+             * @description Whether the member may reply in the threads of the conversation, as `canPost` says for posting. Whoever may post
+             *     may reply. Missing in the answers of a pod of an earlier release.
+             */
+            canReply?: boolean;
         };
         Conversation: {
             /** Format: uuid */
@@ -8408,6 +9076,17 @@ export interface components {
             isMain: boolean;
             /** Format: date-time */
             archivedAt: string | null;
+            /**
+             * @description Only certain people may post in the channel: owners and admins of the Space, and the members named
+             *     (`putChannelPoster`). `ConversationMembership.canPost` says whether the requesting member is one of them. Never set
+             *     in a direct message. Missing in the answers of a pod of an earlier release.
+             */
+            postingRestricted?: boolean;
+            /**
+             * @description While `postingRestricted` applies, nobody else may reply in threads either; without it, it changes nothing.
+             *     Missing in the answers of a pod of an earlier release.
+             */
+            repliesRestricted?: boolean;
             /**
              * Format: uuid
              * @description Member ID; empty for the main channel of a Space that predates channels.
@@ -8633,9 +9312,26 @@ export interface components {
             main?: boolean;
             /** @description Only together with `default: true`; adds all members of the Space. */
             addExistingMembers?: boolean;
+            /** @description Only certain people may post in the channel. */
+            postingRestricted?: boolean;
+            /** @description Nobody else may reply in threads either, while only certain people may post. */
+            repliesRestricted?: boolean;
         };
         DirectConversationOpen: {
             memberIds: string[];
+        };
+        DirectConversationEntry: {
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * @description The newest message in the history of the conversation that is not deleted, as `listMessages` has it; `null`
+             *     without one.
+             */
+            lastMessage: components["schemas"]["Message"] | null;
+        };
+        DirectConversationList: {
+            items: components["schemas"]["DirectConversationEntry"][];
+            nextCursor: string | null;
         };
         /** @description A member of a conversation, with their role in the Space. */
         ConversationMember: {
@@ -8643,6 +9339,12 @@ export interface components {
             role: components["schemas"]["Role"];
             /** Format: date-time */
             joinedAt: string;
+            /**
+             * @description Whether the channel names the member among those who may post while only certain people may
+             *     (`putChannelPoster`). Not whether they may post: owners and admins may without being named. Missing in the
+             *     answers of a pod of an earlier release.
+             */
+            namedPoster?: boolean;
         };
         ConversationMemberList: {
             items: components["schemas"]["ConversationMember"][];
@@ -8665,8 +9367,16 @@ export interface components {
             id: string;
             /** @description Unique among the emoji the Space has not removed; a message shows it as `:name:`. */
             name: string;
-            /** @description Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`. */
+            /**
+             * @description Where its still picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`; of an animated
+             *     emoji its first frame.
+             */
             imageUrl: string;
+            /**
+             * @description Where the emoji is as it moves (`getCustomEmojiAnimation`), with the same `v`; `null` for one that stands
+             *     still. Missing in the answers of a pod of an earlier release; a client then takes it as `null`.
+             */
+            animationUrl?: string | null;
             /**
              * Format: uuid
              * @description The member who added it; they may remove it.
@@ -8685,6 +9395,8 @@ export interface components {
             id: string;
             name: string;
             imageUrl: string;
+            /** @description As in `CustomEmoji`. */
+            animationUrl?: string | null;
         };
         /** @description A group as a message shows it. */
         GroupRef: {
@@ -9141,7 +9853,7 @@ export interface components {
             emoji: string | null;
             /**
              * Format: uuid
-             * @description The member who added the link; every member of the conversation may change it.
+             * @description The member who added the link; everybody who may post in the conversation may change it.
              */
             createdBy: string;
             /** Format: date-time */
@@ -9303,13 +10015,14 @@ export interface components {
         /**
          * @description Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
          *     was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
-         *     archived. `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
+         *     archived. `posting_restricted`: only certain people may post in the channel, and the member was none of them.
+         *     `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
          *     allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
          *     the checks of sending, for example a file the virus scan blocked. `error`: the server could not send it
          *     for another reason, after several attempts. A client that does not know a value shows it like `error`.
          * @enum {string}
          */
-        ScheduledMessageFailure: "not_member" | "no_access" | "archived" | "mention_not_allowed" | "thread_gone" | "invalid" | "error";
+        ScheduledMessageFailure: "not_member" | "no_access" | "archived" | "posting_restricted" | "mention_not_allowed" | "thread_gone" | "invalid" | "error";
         /**
          * @description A message that the server sends at `sendAt` as if its author sent it then. Only its author sees it. Once
          *     it is sent, it is gone, and the conversation has the message with the same `clientId`.
@@ -9460,6 +10173,42 @@ export interface components {
             width: number;
             height: number;
         };
+        /**
+         * @description Audio or video that a browser plays in place. `kind` is what the server recognized. The numbers are what the
+         *     client that uploaded the file said (`FileCreate.media`), good for the layout and for nothing else; `null`
+         *     where it said nothing.
+         */
+        FileMedia: {
+            /**
+             * @description `audio`: the file holds only sound.
+             * @enum {string}
+             */
+            kind: "audio" | "video";
+            /**
+             * Format: int64
+             * @description How long it plays, in milliseconds.
+             */
+            durationMs: number | null;
+            /** @description Width of the picture in pixels; `null` for `audio`. */
+            width: number | null;
+            /** @description Height of the picture in pixels; `null` for `audio`. */
+            height: number | null;
+        };
+        /**
+         * @description What the client knows about an audio or video file it uploads. The server checks the bounds and keeps it; it
+         *     shows it only if it recognizes the file as audio or video itself.
+         */
+        FileMediaHint: {
+            /**
+             * Format: int64
+             * @description How long it plays, in milliseconds (`x-limits.mediaDurationMs`).
+             */
+            durationMs?: number;
+            /** @description Width of the picture in pixels (`x-limits.mediaSide`), only together with `height`. */
+            width?: number;
+            /** @description Height of the picture in pixels, only together with `width`. */
+            height?: number;
+        };
         File: {
             /** Format: uuid */
             id: string;
@@ -9470,7 +10219,7 @@ export interface components {
              */
             size: number;
             /**
-             * @description What the server recognized at the start of the file, for example `image/png` or `application/pdf`;
+             * @description What the server recognized in the content of the file, for example `image/png` or `application/pdf`;
              *     `application/octet-stream` as long as it is not uploaded or nothing can be recognized.
              */
             mediaType: string;
@@ -9483,6 +10232,8 @@ export interface components {
             image: components["schemas"]["ImageSize"] | null;
             /** @description The thumbnail of an image, as soon as there is one. */
             thumbnail: components["schemas"]["FileThumbnail"] | null;
+            /** @description Only on a cleared file in one of the audio and video formats that `getFileContent` hands out to be played. */
+            media: components["schemas"]["FileMedia"] | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -9522,6 +10273,7 @@ export interface components {
              * @description Size in bytes, at most 100 MiB.
              */
             size: number;
+            media?: components["schemas"]["FileMediaHint"];
         };
         UploadTarget: {
             /** @description Signed address in the object storage for exactly one `PUT` with exactly the registered size. */
@@ -9539,6 +10291,152 @@ export interface components {
         FileUpload: {
             file: components["schemas"]["File"];
             upload: components["schemas"]["UploadTarget"];
+        };
+        SpaceImportCreate: {
+            /** @description Name of the ZIP file. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Exact size of the archive in bytes; the upload address takes nothing else.
+             */
+            size: number;
+        };
+        SpaceImportUpload: {
+            import: components["schemas"]["SpaceImport"];
+            upload: components["schemas"]["UploadTarget"];
+        };
+        /**
+         * @description `uploading`: the archive is awaited. `checking`: the server scans it and counts what is in it. `ready`: the owner
+         *     chooses. `importing`: the channels are written, hidden from everybody. `cancelling`: what was written is being
+         *     removed. Ended are `done`, `cancelled` and `failed`; after the last two nothing of the import is left.
+         * @enum {string}
+         */
+        SpaceImportStatus: "uploading" | "checking" | "ready" | "importing" | "cancelling" | "done" | "cancelled" | "failed";
+        /**
+         * @description Why an import failed: the file is no export of a Slack workspace (`no_export`), is larger inside than the server
+         *     reads (`too_large`), contains known malware (`infected`), was not finished before its archive was deleted
+         *     (`expired`), or the server could not go on (`error`). Clients treat an unknown value like `error`.
+         * @enum {string}
+         */
+        SpaceImportFailure: "no_export" | "too_large" | "infected" | "expired" | "error";
+        SpaceImport: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["SpaceImportStatus"];
+            /** @description Only of a failed import; while it is still `cancelling`, why it will be one. */
+            failure: components["schemas"]["SpaceImportFailure"] | null;
+            fileName: string;
+            /** Format: int64 */
+            fileSize: number;
+            startedBy: components["schemas"]["MemberRef"];
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it ended.
+             */
+            finishedAt: string | null;
+            /** @description How far `checking` or `importing` is, in percent; 0 before and 100 after. */
+            progress: number;
+            contents: components["schemas"]["SpaceImportContents"];
+        };
+        /**
+         * @description What the import holds: until the owner has chosen, everything in the export, from then on the channels that were
+         *     chosen. All zero as long as nothing was counted, and for an import that did not get through.
+         */
+        SpaceImportContents: {
+            channels: number;
+            /**
+             * Format: int64
+             * @description Messages and replies, as the workspace had them; a long one becomes several.
+             */
+            messages: number;
+            /** @description How many of those who wrote something are members of the Space. */
+            members: number;
+            /** @description How many of them get, or got, a member of the kind `imported`. */
+            standIns: number;
+            /**
+             * Format: int64
+             * @description Files that are not imported; their messages name them.
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description Messages of Slack itself, such as who joined, and empty ones. They are left out.
+             */
+            leftOut: number;
+            /**
+             * Format: int64
+             * @description Entries of the export that the server could not read.
+             */
+            unreadable: number;
+            /**
+             * Format: int64
+             * @description Reactions with an emoji of the workspace, which are left out.
+             */
+            workspaceEmoji: number;
+            /** @description Private channels and direct conversations in the export, which are never imported. */
+            privateConversations: number;
+        };
+        SpaceImportList: {
+            items: components["schemas"]["SpaceImport"][];
+            nextCursor: string | null;
+        };
+        ImportChannel: {
+            /** @description The ID of the channel in Slack. */
+            id: string;
+            /** @description Its name in the workspace. */
+            sourceName: string;
+            /** @description Its name in the Space. */
+            name: string;
+            /** @description The channel is archived in the workspace, and will be here. */
+            archived: boolean;
+            messages: number;
+            /**
+             * Format: date-time
+             * @description Time of the first message, null without one.
+             */
+            firstAt: string | null;
+            /** Format: date-time */
+            lastAt: string | null;
+            files: number;
+            leftOut: number;
+            unreadable: number;
+            workspaceEmoji: number;
+            /**
+             * Format: uuid
+             * @description The channel in the Space, once the import is `done`.
+             */
+            conversationId: string | null;
+        };
+        ImportChannelList: {
+            items: components["schemas"]["ImportChannel"][];
+            nextCursor: string | null;
+        };
+        ImportPerson: {
+            /** @description The ID of the person or the bot in Slack. */
+            id: string;
+            name: string;
+            /** @description The address the export has for them, null without one. */
+            email: string | null;
+            bot: boolean;
+            /** @description How many messages of the export are theirs. */
+            messages: number;
+            /** @description The member who has this address; null for whoever gets a member of the kind `imported`. */
+            member: components["schemas"]["MemberRef"] | null;
+        };
+        ImportPersonList: {
+            items: components["schemas"]["ImportPerson"][];
+            nextCursor: string | null;
+        };
+        SpaceImportSelection: {
+            channels: components["schemas"]["ImportChannelChoice"][];
+        };
+        ImportChannelChoice: {
+            /** @description The channel in Slack (`ImportChannel.id`). */
+            id: string;
+            /** @description What it will be called here. */
+            name: string;
         };
         Command: {
             /** @description The name without the slash, for example `topic`. */
@@ -9989,7 +10887,7 @@ export interface components {
             /**
              * Format: int64
              * @description For a member who does not follow the thread: the latest reply that notified them through a group
-             *     and that they have not read yet, `null` if there is none. Reporting a read state up to it
+             *     or a keyword and that they have not read yet, `null` if there is none. Reporting a read state up to it
              *     (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
              */
             noticeSeq: number | null;
@@ -10218,7 +11116,8 @@ export interface components {
          * @description The member belongs to different conversations than before (joined, added, removed, new direct
          *     message); the client reloads its list and the history it shows in this Space, because it may have
          *     loaded that before the connection followed the member. Goes to this member on all devices; if all
-         *     members of the Space join a channel (new main channel), to the whole Space. If a conversation is
+         *     members of the Space join a channel (new main channel), or the channels of an import from Slack
+         *     appear, to the whole Space. If a conversation is
          *     added, this is the last event of the change: the connection hears the new conversation before the
          *     client learns of it. If one is dropped, it is the first, and the member no longer hears what the
          *     departure triggers there. Also when an edit changes in how many unread messages a member is
@@ -10338,6 +11237,16 @@ export interface components {
             spaceId: string;
         };
         /**
+         * @description The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
+         *     (`getKeywords`). Carries no data. Goes only to this member, on all devices.
+         */
+        KeywordsChangedEvent: {
+            /** @enum {string} */
+            type: "keywords.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
          * @description The virus scan found malware in a file that the member uploaded. Goes only to this member, on all
          *     devices. The file is not available to anyone; if it is attached to a message, that message comes with
          *     the new state of the file as `message.updated`. `getFile` returns the name of the file.
@@ -10412,13 +11321,26 @@ export interface components {
             memberId: string;
         };
         /**
+         * @description A domain whose addresses may join the Space was added, proven or removed, has lapsed, or its record is missing
+         *     or back, also after more than two days without an answer of the DNS (`listSpaceDomains`). Goes only to the
+         *     owners, on their own devices.
+         */
+        DomainsChangedEvent: {
+            /** @enum {string} */
+            type: "domains.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
          * @description An invitation has been created, renewed, accepted or revoked. With `spaceId`, the open invitations
          *     of this Space have changed (`listInvitations`); the event goes to every active member who may see
          *     them (owners, admins, and members where the Space lets them invite), on their own devices, never to
          *     the whole Space. Without `spaceId`, the invitations to the address of the account have changed
          *     (`listAccountInvitations`); the event goes to the account whose address an invitation by e-mail
          *     names, if one exists. An invitation that runs out changes nothing in the database and comes as no
-         *     event: the lists show until when each one is valid.
+         *     event: the lists show until when each one is valid. The same event without `spaceId` says that the Spaces
+         *     the domain of the account's address opens to it have changed (`listJoinableSpaces`): a Space has proven the
+         *     domain, removed it or let it lapse, or the account has joined one.
          */
         InvitationsChangedEvent: {
             /** @enum {string} */
@@ -10613,6 +11535,7 @@ export interface components {
         Section: components["schemas"]["SidebarSectionName"];
         ClientSettingKey: components["schemas"]["ClientSettingKey"];
         InvitationId: string;
+        DomainId: string;
         /** @description The member ID of the bot. */
         BotId: string;
         TokenId: string;
@@ -10626,6 +11549,7 @@ export interface components {
         ConversationId: string;
         LinkId: string;
         GroupId: string;
+        ImportId: string;
         CustomEmojiId: string;
         /**
          * @description The name of the emoji: 2 to `customEmojiNameLength` lowercase letters, digits, `_` and `-`. A message shows it
@@ -11692,6 +12616,66 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listJoinableSpaces: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Spaces the account can join */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinableSpaceList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getJoinableSpaceIcon: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    /**
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getUnread: {
         parameters: {
             query?: never;
@@ -12108,6 +13092,220 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listSpaceImports: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the imports */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImportList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSpaceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceImportCreate"];
+            };
+        };
+        responses: {
+            /** @description The import and where its archive goes */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImportUpload"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSpaceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSpaceImportCompletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import in its current state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listImportChannels: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the channels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportChannelList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listImportPeople: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the people */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPersonList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSpaceImportSelection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceImportSelection"];
+            };
+        };
+        responses: {
+            /** @description The import, which now writes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSpaceImportCancellation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                importId: components["parameters"]["ImportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import in its current state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listAuditEvents: {
         parameters: {
             query?: {
@@ -12165,6 +13363,11 @@ export interface operations {
                  *     `not_found`, as with the conversation itself.
                  */
                 outside?: string;
+                /**
+                 * @description Only members who belong to this conversation, such as those a channel can name among whoever may post.
+                 *     Whoever may not see the conversation gets `not_found`.
+                 */
+                inside?: string;
             };
             header?: never;
             path: {
@@ -12635,6 +13838,38 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getCustomEmojiAnimation: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The animation, a GIF that repeats without end */
+            200: {
+                headers: {
+                    /** @description As for `getCustomEmojiImage`. */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/gif": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listInvitations: {
         parameters: {
             query?: {
@@ -12756,6 +13991,143 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    joinSpace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: components["responses"]["AcceptanceCreated"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listSpaceDomains: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The domains */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDomainList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSpaceDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceDomainCreate"];
+            };
+        };
+        responses: {
+            /** @description The new domain, not proven yet */
+            201: {
+                headers: {
+                    /** @description The address of the domain */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDomain"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSpaceDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The domain */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDomain"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteSpaceDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The domain is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSpaceDomainCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the DNS said, and the domain */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDomainCheck"];
                 };
             };
             default: components["responses"]["Error"];
@@ -14282,6 +15654,34 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listDirectConversations: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the direct messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectConversationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     openDirectConversation: {
         parameters: {
             query?: never;
@@ -14468,6 +15868,8 @@ export interface operations {
     listConversationMembers: {
         parameters: {
             query?: {
+                /** @description Only who may post while only certain people may. */
+                posters?: boolean;
                 /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Maximum number of entries on a page. */
@@ -14570,6 +15972,54 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The member no longer belongs to the channel. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putChannelPoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member, who is named now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMember"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteChannelPoster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                memberId: components["parameters"]["MemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member is not named. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -15839,6 +17289,8 @@ export interface operations {
         parameters: {
             query?: {
                 variant?: components["schemas"]["FileVariant"];
+                /** @description With `true`, the file itself comes as a download in every format. It says nothing about a thumbnail. */
+                download?: boolean;
             };
             header?: never;
             path: {
@@ -16292,6 +17744,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SidebarSection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getKeywords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keywords */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putKeywords: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeywordListUpdate"];
+            };
+        };
+        responses: {
+            /** @description The keywords as they are now */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordList"];
                 };
             };
             default: components["responses"]["Error"];

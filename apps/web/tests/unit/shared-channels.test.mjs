@@ -32,9 +32,11 @@ test("owners and admins invite into an ordinary channel and end a shared one", (
   }
 });
 
-test("the main channel, an archived channel and a direct message are not shared", () => {
+test("the main channel, an archived or restricted channel and a direct message are not shared", () => {
   assert.equal(sharingOffer("owner", { ...CHANNEL, isMain: true }), "absent");
   assert.equal(sharingOffer("owner", { ...CHANNEL, archivedAt: "2026-12-02T00:00:00Z" }), "absent");
+  assert.equal(sharingOffer("owner", { ...CHANNEL, postingRestricted: true }), "absent");
+  assert.equal(sharingOffer("owner", { ...CHANNEL, postingRestricted: false }), "invite");
   assert.equal(sharingOffer("owner", { ...CHANNEL, kind: "dm" }), "absent");
   // A direct message with somebody of another space is shared, but not managed in a channel's settings.
   assert.equal(sharingOffer("owner", { ...CHANNEL, kind: "dm", shared: SHARE }), "absent");

@@ -780,6 +780,29 @@ func (s *Service) InvitationIcon(ctx context.Context, actor Actor, token string)
 	return picture, err
 }
 
+// convertImported makes the stand-in an import made for the address of an account its membership, and reports whether
+// there is one. An account has confirmed its address, so nobody becomes somebody else. Whom the stand-in stood for is
+// known no more afterwards. The caller holds the lock of the space.
+func convertImported(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, account dbgen.LockAccountRow, role authz.Role, guestUntil *time.Time) (uuid.UUID, bool, error) {
+	memberID, err := queries.GetImportedMemberByEmail(ctx, dbgen.GetImportedMemberByEmailParams{SpaceID: spaceID, Email: account.Email})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("look for stand-in of import: %w", err)
+	}
+	converted, err := queries.ConvertImportedMember(ctx, dbgen.ConvertImportedMemberParams{
+		SpaceID: spaceID, ID: memberID, AccountID: &account.ID, Role: string(role), GuestUntil: guestUntil,
+	})
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("turn stand-in of import into membership: %w", err)
+	}
+	if err := queries.DeleteImportedMember(ctx, dbgen.DeleteImportedMemberParams{SpaceID: spaceID, MemberID: memberID}); err != nil {
+		return uuid.Nil, false, fmt.Errorf("forget whom a stand-in stood for: %w", err)
+	}
+	return memberID, converted > 0, nil
+}
+
 // join makes the account a member of the space an invitation leads to. The transaction belongs to the
 // account, holds the lock on it and has entered the space. It reports whether a membership began; somebody
 // who is a member already gets the one they have, and the invitation stays unused.
@@ -872,15 +895,13 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	if viewer.Role == authz.RoleGuest {
 		guestUntil = invitation.GuestUntil
 	}
-	// Somebody who took part in a shared channel from another space as a stand-in here takes part as a member of this
-	// space from now on (docs/specification.md 3.27).
-	standIns, err := chat.StandInsOf(ctx, queries, spaceID, account.ID)
-	if err != nil {
-		return none, false, err
-	}
 	if known {
-		// Somebody who was removed comes back under the member id they had: what they wrote is theirs again. Their
-		// stand-ins make way for that membership.
+		// Somebody who was removed comes back under the member id they had: what they wrote is theirs again. The
+		// stand-ins they had meanwhile make way for that membership (docs/specification.md 3.27).
+		standIns, err := chat.StandInsOf(ctx, queries, spaceID, account.ID)
+		if err != nil {
+			return none, false, err
+		}
 		previous, err := queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: spaceID, ID: membership.ID})
 		if err != nil {
 			return none, false, fmt.Errorf("lock former membership: %w", err)
@@ -892,40 +913,16 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		if err != nil {
 			return none, false, fmt.Errorf("restore membership: %w", err)
 		}
+		if err := queries.ForgetImportedAddress(ctx, dbgen.ForgetImportedAddressParams{SpaceID: spaceID, AccountID: account.ID}); err != nil {
+			return none, false, fmt.Errorf("forget whom a stand-in stood for: %w", err)
+		}
 		for _, standIn := range standIns {
 			if err := s.channels.StandInReturned(ctx, change, standIn, membership.ID); err != nil {
 				return none, false, err
 			}
 		}
-	} else {
-		if len(standIns) > 0 {
-			// The oldest stand-in becomes the membership: what they wrote here keeps its author. Any other makes way for it.
-			viewer.ID = standIns[0].MemberID
-			err = queries.ConvertStandIn(ctx, dbgen.ConvertStandInParams{
-				SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role), GuestUntil: guestUntil,
-			})
-			if err != nil {
-				return none, false, fmt.Errorf("turn stand-in into membership: %w", err)
-			}
-			if err := s.channels.StandInJoined(ctx, change, standIns[0]); err != nil {
-				return none, false, err
-			}
-			for _, standIn := range standIns[1:] {
-				if err := s.channels.StandInReturned(ctx, change, standIn, viewer.ID); err != nil {
-					return none, false, err
-				}
-			}
-		} else {
-			if viewer.ID, err = uuid.NewV7(); err != nil {
-				return none, false, err
-			}
-			err = queries.CreateMembership(ctx, dbgen.CreateMembershipParams{
-				SpaceID: spaceID, ID: viewer.ID, AccountID: &account.ID, Role: string(viewer.Role), GuestUntil: guestUntil,
-			})
-			if err != nil {
-				return none, false, fmt.Errorf("create membership: %w", err)
-			}
-		}
+	} else if viewer.ID, err = s.newMembership(ctx, change, account, viewer.Role, guestUntil); err != nil {
+		return none, false, err
 	}
 	if err := queries.CountInvitationUse(ctx, dbgen.CountInvitationUseParams{SpaceID: spaceID, ID: invitationID}); err != nil {
 		return none, false, fmt.Errorf("count use of invitation: %w", err)
@@ -935,7 +932,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		Actor:      viewer.ID,
 		TargetType: audit.TargetMember,
 		Target:     viewer.ID,
-		Data:       map[string]any{"invitation": invitationID.String(), "role": string(viewer.Role)},
+		Data:       map[string]any{"invitation": invitationID.String(), "kind": invitation.Kind, "role": string(viewer.Role)},
 	})
 	if err != nil {
 		return none, false, err
@@ -966,6 +963,56 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		return none, false, err
 	}
 	return openapi.InvitationAcceptance{Space: spaceView(space, viewer), Member: member}, true, nil
+}
+
+// newMembership gives an account that has never belonged to the space of change a membership there and returns its ID.
+// The caller holds the locks of the account and of the space. Whoever wrote in an imported workspace under the address
+// of the account finds their messages here: their stand-in becomes their membership (docs/specification.md 3.34).
+// Somebody who took part in a shared channel from another space as a stand-in here takes part as a member of this space
+// from now on (3.27).
+func (s *Service) newMembership(ctx context.Context, change chat.Change, account dbgen.LockAccountRow, role authz.Role, guestUntil *time.Time) (uuid.UUID, error) {
+	queries, spaceID := change.Queries, change.SpaceID
+	standIns, err := chat.StandInsOf(ctx, queries, spaceID, account.ID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	memberID, found, err := convertImported(ctx, queries, spaceID, account, role, guestUntil)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	switch {
+	case found:
+		// Every stand-in of a shared channel makes way for it.
+	case len(standIns) > 0:
+		// The oldest stand-in becomes the membership: what they wrote here keeps its author. Any other makes way for it.
+		memberID = standIns[0].MemberID
+		err = queries.ConvertStandIn(ctx, dbgen.ConvertStandInParams{
+			SpaceID: spaceID, ID: memberID, AccountID: &account.ID, Role: string(role), GuestUntil: guestUntil,
+		})
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("turn stand-in into membership: %w", err)
+		}
+		if err := s.channels.StandInJoined(ctx, change, standIns[0]); err != nil {
+			return uuid.Nil, err
+		}
+		standIns = standIns[1:]
+	default:
+		if memberID, err = uuid.NewV7(); err != nil {
+			return uuid.Nil, err
+		}
+		err = queries.CreateMembership(ctx, dbgen.CreateMembershipParams{
+			SpaceID: spaceID, ID: memberID, AccountID: &account.ID, Role: string(role), GuestUntil: guestUntil,
+		})
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("create membership: %w", err)
+		}
+	}
+	for _, standIn := range standIns {
+		if err := s.channels.StandInReturned(ctx, change, standIn, memberID); err != nil {
+			return uuid.Nil, err
+		}
+	}
+	return memberID, nil
 }
 
 func lockAccount(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) (dbgen.LockAccountRow, error) {

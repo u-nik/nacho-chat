@@ -1,14 +1,13 @@
 import { create } from "zustand";
 import {
-  type AttachmentConversation,
   type AttachmentPlace,
-  conversationsWithAttachments,
   type PendingAttachment,
   type PlacedAttachments,
   placesWithBlocked,
   placesWithout,
   readyFiles,
 } from "@/lib/attachments";
+import type { MediaHint } from "@/lib/media";
 
 interface AttachmentStore {
   // Per composer (`AttachmentPlace.key`), what is attached there. A composer without files has no entry.
@@ -43,9 +42,9 @@ export function hasPendingAttachments(): boolean {
   return Object.keys(useAttachmentStore.getState().places).length > 0;
 }
 
-// The conversations that currently have files attached.
-export function attachmentConversations(): AttachmentConversation[] {
-  return conversationsWithAttachments(useAttachmentStore.getState().places);
+// The composers that currently have files attached.
+export function attachmentPlaces(): AttachmentPlace[] {
+  return Object.values(useAttachmentStore.getState().places);
 }
 
 // The file on a composer of this tab that the server knows under this ID.
@@ -73,24 +72,11 @@ export function pendingReadyFiles(): { spaceId: string; fileId: string }[] {
   return readyFiles(useAttachmentStore.getState().places);
 }
 
-// Discards the files of a conversation and its threads and aborts their uploads: the composer they were attached to no
-// longer exists there.
-export function discardAttachments(conversationId: string): void {
-  const { places, dropped } = placesWithout(useAttachmentStore.getState().places, conversationId);
+// Discards the files at these composers (`AttachmentPlace.key`) and aborts their uploads: the composers no longer exist,
+// or their draft was deleted.
+export function discardAttachments(keys: ReadonlySet<string>): void {
+  const { places, dropped } = placesWithout(useAttachmentStore.getState().places, keys);
   for (const entry of dropped) {
-    runningUploads.get(entry.localId)?.abort.abort();
-    runningUploads.delete(entry.localId);
-  }
-  useAttachmentStore.setState({ places });
-}
-
-// The same for one composer: its draft was deleted.
-export function discardAttachmentsAt(key: string): void {
-  const { [key]: dropped, ...places } = useAttachmentStore.getState().places;
-  if (dropped === undefined) {
-    return;
-  }
-  for (const entry of dropped.items) {
     runningUploads.get(entry.localId)?.abort.abort();
     runningUploads.delete(entry.localId);
   }
@@ -99,6 +85,8 @@ export function discardAttachmentsAt(key: string): void {
 
 interface Running {
   content: File;
+  // What is known about an audio or video file; undefined as long as nobody has looked.
+  media: MediaHint | null | undefined;
   abort: AbortController;
 }
 

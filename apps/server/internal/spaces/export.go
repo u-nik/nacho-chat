@@ -39,6 +39,10 @@ const exportPage = 500
 // their own, up to a few hundred kilobytes, and a page is held in memory until it is written.
 const exportMemberPage = 50
 
+// exportEmojiPage is how many emoji a page of the export of a space reads: an animated one brings more than half a
+// megabyte.
+const exportEmojiPage = 20
+
 // exportPartTimeout is what one statement of an export may take, longer than the others of api: a page has to look
 // through what a person wrote in years, and a file that breaks off is of no use.
 const exportPartTimeout = time.Minute
@@ -263,8 +267,8 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		if err != nil {
 			return fmt.Errorf("load membership: %w", err)
 		}
-		// The channel groups and the sections of the sidebar belong to the membership like the colors: here, and not
-		// in the export of the space.
+		// The channel groups, the sections of the sidebar and the keywords belong to the membership like the colors:
+		// here, and not in the export of the space.
 		groups, err := chat.OwnChannelGroups(ctx, scope)
 		if err != nil {
 			return err
@@ -273,14 +277,18 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		if err != nil {
 			return err
 		}
+		keywords, err := chat.OwnKeywords(ctx, scope)
+		if err != nil {
+			return err
+		}
 		membership = openapi.ExportedMembership{
 			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Title: row.Title, Phone: row.Phone,
 			Away: row.Away, JoinedAt: row.CreatedAt,
 			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData), Colors: colorsView(row.Colors), ChannelGroups: groups,
-			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt,
+			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt, Keywords: &keywords,
 			CustomStatus: customstatus.Row{
 				Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 			}.View(space.ID, row.Status == statusActive, s.now()),
 		}
 		rows, err := scope.Queries.ListConversationsForExport(ctx, dbgen.ListConversationsForExportParams{SpaceID: space.ID, MemberID: scope.Member.ID})
@@ -295,7 +303,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 				continue
 			}
 			joined := openapi.ExportedConversationMembership{
-				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, JoinedAt: *row.JoinedAt,
+				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, JoinedAt: *row.JoinedAt, NamedPoster: row.MayPost,
 			}
 			if row.LastReadSeq != nil {
 				joined.LastReadSeq = *row.LastReadSeq
@@ -1066,18 +1074,25 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 	w.Array("conversations")
 	for start := 0; start < len(conversations); start += exportPage {
 		batch := conversations[start:min(start+exportPage, len(conversations))]
-		var members [][]uuid.UUID
+		var members, posters [][]uuid.UUID
 		var pins [][]openapi.ExportedPin
 		var links [][]openapi.ExportedLink
 		err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
-			members, pins = make([][]uuid.UUID, len(batch)), make([][]openapi.ExportedPin, len(batch))
+			members, posters = make([][]uuid.UUID, len(batch)), make([][]uuid.UUID, len(batch))
+			pins = make([][]openapi.ExportedPin, len(batch))
 			links = make([][]openapi.ExportedLink, len(batch))
 			for i, conversation := range batch {
-				ids, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
+				belonging, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
 				if err != nil {
 					return fmt.Errorf("list members of conversation: %w", err)
 				}
-				members[i] = ids
+				members[i], posters[i] = make([]uuid.UUID, 0, len(belonging)), []uuid.UUID{}
+				for _, member := range belonging {
+					members[i] = append(members[i], member.MemberID)
+					if member.MayPost {
+						posters[i] = append(posters[i], member.MemberID)
+					}
+				}
 				rows, err := scope.Queries.ListPinsForExport(ctx, dbgen.ListPinsForExportParams{SpaceID: spaceID, ConversationID: conversation.ID})
 				if err != nil {
 					return fmt.Errorf("list pins of conversation: %w", err)
@@ -1103,14 +1118,11 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 			return err
 		}
 		for i, row := range batch {
-			ids := members[i]
-			if ids == nil {
-				ids = []uuid.UUID{}
-			}
 			w.Value("", openapi.ExportedConversation{
 				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, Topic: row.Topic,
 				Description: row.Description, IsDefault: row.IsDefault, IsMain: row.IsMain, CreatedBy: row.CreatedBy,
-				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids, Pins: pins[i], Links: &links[i],
+				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, PostingRestricted: &row.PostingRestricted,
+				RepliesRestricted: &row.RepliesRestricted, NamedPosterIds: &posters[i], MemberIds: members[i], Pins: pins[i], Links: &links[i],
 				Retention: chat.RetentionView(retention.Exception{
 					Own: row.RetentionOwn, Days: row.RetentionDays,
 					BeforeOwn: row.RetentionBeforeOwn, Before: row.RetentionBeforeDays, From: row.RetentionFrom,
@@ -1168,26 +1180,30 @@ func (s *Service) exportAuditEvents(ctx context.Context, accountID, spaceID uuid
 		func(event openapi.ExportedAuditEvent) any { return event })
 }
 
-// exportCustomEmoji writes the emoji of the space with their pictures, also the removed ones that are still kept: the
-// messages of the file may show them (docs/specification.md 3.28).
+// exportCustomEmoji writes the emoji of the space with their pictures and animations, also the removed ones that are
+// still kept: the messages of the file may show them (docs/specification.md 3.28).
 func (s *Service) exportCustomEmoji(ctx context.Context, accountID, spaceID uuid.UUID, _ []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
-	return exportPages(ctx, s, accountID, spaceID, w, "customEmoji", exportMemberPage,
+	return exportPages(ctx, s, accountID, spaceID, w, "customEmoji", exportEmojiPage,
 		func(scope *tenant.Scope, last *dbgen.ListCustomEmojiForExportRow) ([]dbgen.ListCustomEmojiForExportRow, error) {
 			after := uuid.Nil
 			if last != nil {
 				after = last.ID
 			}
-			rows, err := scope.Queries.ListCustomEmojiForExport(ctx, dbgen.ListCustomEmojiForExportParams{SpaceID: spaceID, After: after, MaxRows: exportMemberPage})
+			rows, err := scope.Queries.ListCustomEmojiForExport(ctx, dbgen.ListCustomEmojiForExportParams{SpaceID: spaceID, After: after, MaxRows: exportEmojiPage})
 			if err != nil {
 				return nil, fmt.Errorf("list emoji: %w", err)
 			}
 			return rows, nil
 		},
 		func(row dbgen.ListCustomEmojiForExportRow) any {
-			return openapi.ExportedCustomEmoji{
+			emoji := openapi.ExportedCustomEmoji{
 				Id: row.ID, Name: row.Name, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, RemovedAt: row.RemovedAt,
 				Image: openapi.ExportedPicture{MediaType: openapi.ExportedPictureMediaType(row.MediaType), Data: row.Data},
 			}
+			if row.Animation != nil {
+				emoji.Animation = &openapi.ExportedAnimation{MediaType: openapi.Imagegif, Data: row.Animation}
+			}
+			return emoji
 		})
 }
 

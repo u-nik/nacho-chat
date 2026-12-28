@@ -34,10 +34,13 @@ const (
 	CodeCommandNameTaken         Code = "command_name_taken"
 	CodeConversationArchived     Code = "conversation_archived"
 	CodeDefaultChannel           Code = "default_channel"
+	CodeDomainTaken              Code = "domain_taken"
 	CodeEmojiNameTaken           Code = "emoji_name_taken"
 	CodeFileNotReleased          Code = "file_not_released"
 	CodeForbidden                Code = "forbidden"
 	CodeGroupHandleTaken         Code = "group_handle_taken"
+	CodeImportMovedOn            Code = "import_moved_on"
+	CodeImportRunning            Code = "import_running"
 	CodeInsufficientScope        Code = "insufficient_scope"
 	CodeIntegrationsOff          Code = "integrations_off"
 	CodeInternal                 Code = "internal"
@@ -58,6 +61,7 @@ const (
 	CodeNameRequired             Code = "name_required"
 	CodeNotFound                 Code = "not_found"
 	CodeOriginRejected           Code = "origin_rejected"
+	CodePostingRestricted        Code = "posting_restricted"
 	CodePreconditionFailed       Code = "precondition_failed"
 	CodePreconditionRequired     Code = "precondition_required"
 	CodeRateLimited              Code = "rate_limited"
@@ -80,11 +84,11 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
-	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
+	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeDomainTaken, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
+	CodeGroupHandleTaken, CodeImportMovedOn, CodeImportRunning, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
+	CodePostingRestricted, CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNewerVersion, CodeWorkflowNoAccess,
 }
@@ -97,6 +101,8 @@ const (
 	FieldInvalid    = "invalid"
 	FieldReserved   = "reserved"
 	FieldNotAllowed = "not_allowed"
+	// Something else of the space has the name.
+	FieldTaken = "taken"
 	// A new password that is on a list of common ones, and one that follows a simple pattern (auth.CheckPassword).
 	FieldTooCommon = "too_common"
 	FieldTooSimple = "too_simple"
@@ -217,6 +223,11 @@ func GroupHandleTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeGroupHandleTaken, Message: "another group of the space has this handle"}
 }
 
+// DomainTaken: the space has this domain already.
+func DomainTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeDomainTaken, Message: "the space has this domain already"}
+}
+
 // DefaultChannel answers what a default channel cannot be: archived, deleted or private.
 func DefaultChannel() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeDefaultChannel, Message: "a default channel stays public and in use"}
@@ -255,6 +266,23 @@ func ActionClosed() *Error {
 // ConversationArchived answers a change to an archived channel or to what is said in it.
 func ConversationArchived() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeConversationArchived, Message: "the channel is archived"}
+}
+
+// PostingRestricted answers whoever writes in a channel in which only certain people may post and is none of them
+// (docs/specification.md 3.5). It has a code of its own beside forbidden: whoever gets it belongs to the channel and goes on
+// reading there.
+func PostingRestricted() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodePostingRestricted, Message: "only certain people may post in the channel"}
+}
+
+// ImportRunning answers the start of an import in a space with one that has not ended (docs/specification.md 3.34).
+func ImportRunning() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeImportRunning, Message: "another import of the space has not ended"}
+}
+
+// ImportMovedOn answers a step of an import that is not where the step belongs.
+func ImportMovedOn() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeImportMovedOn, Message: "the import is in another state"}
 }
 
 // UploadIncomplete answers the confirmation of an upload whose content is not in the object store, or not

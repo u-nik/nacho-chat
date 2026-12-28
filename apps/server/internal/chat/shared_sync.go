@@ -344,9 +344,10 @@ func (w *SharedStartWorker) Work(ctx context.Context, job *river.Job[SharedStart
 		if err != nil {
 			return fmt.Errorf("lock shared channel: %w", err)
 		}
-		// Between the invitation and its acceptance the channel may have been archived, made the main channel or
-		// shared with somebody else, or the space deleted: the other side's copy is then linked to nothing.
-		if scope.Space.DeletedAt != nil || !isChannel(conversation) || conversation.IsMain || conversation.ArchivedAt != nil {
+		// Between the invitation and its acceptance the channel may have been archived, made the main channel, restricted
+		// to certain people who may post or shared with somebody else, or the space deleted: the other side's copy is then
+		// linked to nothing.
+		if scope.Space.DeletedAt != nil || !isChannel(conversation) || conversation.IsMain || conversation.ArchivedAt != nil || conversation.PostingRestricted {
 			refused = true
 			return nil
 		}
@@ -1735,7 +1736,7 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 				SpaceID: peerSpaceID, ID: id, ConversationID: &message.ConversationID, UploaderID: message.AuthorID, Name: file.Name,
 				Size: file.Size, MediaType: file.MediaType, ObjectKey: key, Width: file.Width, Height: file.Height,
 				ThumbnailKey: planned.thumbnail, ThumbnailWidth: file.ThumbnailWidth, ThumbnailHeight: file.ThumbnailHeight, ThumbnailSize: file.ThumbnailSize,
-				OriginalID: &file.ID,
+				DurationMs: file.DurationMs, VideoWidth: file.VideoWidth, VideoHeight: file.VideoHeight, OriginalID: &file.ID,
 			})
 			if err != nil {
 				return fmt.Errorf("record copy of file: %w", err)

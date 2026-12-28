@@ -31,8 +31,13 @@ const (
 	EmojiBytes = 256 << 10
 	// EmojiSourceSide bounds a side of it, as MaxSourceSide does for the picture of an account.
 	EmojiSourceSide = 1024
-	// EmojiSide is the box the server fits the picture of an emoji into.
+	// EmojiSide is the box the server fits the picture of an emoji into. An animation is not scaled down: it has to fit.
 	EmojiSide = 128
+	// EmojiAnimationFrames is how many frames the uploaded picture of an emoji may have.
+	EmojiAnimationFrames = 100
+	// EmojiAnimationBytes is how large an animation may be once the server has written it anew: it packs some files less
+	// tightly than the program that made them.
+	EmojiAnimationBytes = 512 << 10
 )
 
 // field is the name under which the errors of an upload stand: the body is the picture and has no fields.
@@ -116,22 +121,39 @@ func New(ctx context.Context, upload []byte) (Picture, error) {
 	return Picture{ID: uuid.New(), ContentType: contentType, Data: data}, nil
 }
 
+// Emoji is the picture of an emoji of a space as the server keeps it.
+type Emoji struct {
+	// Picture is still, a PNG.
+	Picture
+	// Animation is the GIF that moves, of which Picture is the first frame; nil for an emoji that stands still. The ID of
+	// the picture is its version as well.
+	Animation []byte
+}
+
 // NewEmoji makes the picture of an emoji of a space out of an upload: a PNG that fits into EmojiSide by EmojiSide
-// pixels, written anew. A PNG, JPEG, GIF or WebP is taken, of a GIF its first frame; a WebP only if its header bounds
-// its decoding (docs/specification.md 5.10). Of rights and turns the same holds as for New.
-func NewEmoji(ctx context.Context, upload []byte) (Picture, error) {
-	var data []byte
+// pixels, written anew. A PNG, JPEG, GIF or WebP is taken; a WebP only if its header bounds its decoding
+// (docs/specification.md 5.10). A GIF of more than one frame keeps moving and is written anew as such, if it is within
+// the limits of an animation, and refused otherwise. Of rights and turns the same holds as for New.
+func NewEmoji(ctx context.Context, upload []byte) (Emoji, error) {
+	emoji := Emoji{Picture: Picture{ID: uuid.New(), ContentType: imaging.TypePNG}}
 	err := inTurn(ctx, func() (err error) {
-		data, err = imaging.MakeFittedPNG(http.DetectContentType(upload), upload, EmojiSide, EmojiSourceSide)
+		contentType := http.DetectContentType(upload)
+		if contentType == imaging.TypeGIF && imaging.Animated(upload) {
+			var made imaging.Animation
+			made, err = imaging.MakeAnimation(upload, EmojiSide, EmojiAnimationFrames, EmojiAnimationBytes)
+			emoji.Data, emoji.Animation = made.Still, made.GIF
+			return err
+		}
+		emoji.Data, err = imaging.MakeFittedPNG(contentType, upload, EmojiSide, EmojiSourceSide)
 		return err
 	})
 	if errors.Is(err, imaging.ErrNotAnImage) || errors.Is(err, imaging.ErrTooLarge) {
-		return Picture{}, refused(apierror.FieldInvalid)
+		return Emoji{}, refused(apierror.FieldInvalid)
 	}
 	if err != nil {
-		return Picture{}, err
+		return Emoji{}, err
 	}
-	return Picture{ID: uuid.New(), ContentType: imaging.TypePNG, Data: data}, nil
+	return emoji, nil
 }
 
 // CacheControl says what a browser may do with the picture it asked for as version: keep it if that is

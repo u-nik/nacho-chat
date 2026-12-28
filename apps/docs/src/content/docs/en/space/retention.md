@@ -48,6 +48,8 @@ A channel can keep its messages for a shorter or longer time than the space, or 
 2. Choose a period under **Messages in this channel**, or “As the space” to take back the exception.
 3. Choose **Set period**. The seven days apply here as well.
 
+Channels from an [import](./import.md) into a space that has a period keep their messages forever at first, because those are often years old. To delete them like all others, choose “As the space” in each of these channels.
+
 Channels that you do not belong to and that are private are listed in the settings of the space, below the periods, under **Private channels you do not belong to**. You see their names and their periods there and can change them with **Change …**, but you see nothing of what is written in them.
 
 ## What everybody sees

@@ -18,7 +18,7 @@ Every release publishes the following, all with the version of the release (spec
 |---|---|
 | Chart | `oci://ghcr.io/u-nik/nacho-chat/nacho`; its package is also attached to the release on GitHub, with `SHA256SUMS` |
 | Image `server`, for `linux/amd64` and `linux/arm64` | `ghcr.io/u-nik/nacho-chat/server`; the chart uses the tag of its own version |
-| Desktop client for macOS, Windows and Linux, unsigned for the systems until #148 | Attached to the release on GitHub: `Nacho_<version>_universal.dmg`, `Nacho_<version>_x64-setup.exe` and `Nacho_<version>_x64_en-US.msi` (not for a pre-release), and for x64 and arm64 an AppImage, a `.deb` and an `.rpm`, each with a signature bundle `.sigstore.json`; `SHA256SUMS` names them all (`apps/desktop/README.md`) |
+| Desktop client for macOS, Windows and Linux, unsigned for the systems until #148 | Attached to the release on GitHub: `Nacho_<version>_universal.dmg`, `Nacho_<version>_x64-setup.exe` and `Nacho_<version>_x64_en-US.msi` (not for a pre-release), and for x64 and arm64 an AppImage, a `.deb` and an `.rpm`, each with a signature bundle `.sigstore.json`; `SHA256SUMS` names them all (`apps/desktop/README.md`). `latest.json` and `Nacho_<version>_universal.app.tar.gz` are what installed apps read to update themselves, nothing to install from |
 
 Everything is signed with cosign without a key of its own: the signature names the release workflow of the repository
 for the tag of the release as its identity, and Sigstore's public transparency log records it. Before installing:
@@ -39,6 +39,22 @@ for file in *.dmg *.exe *.msi *.AppImage *.deb *.rpm; do
     --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
 done
 ```
+
+The desktop client updates itself from the releases of the repository on GitHub, not from your installation
+(specification 3.16): it asks `github.com` for the latest published release, a minute after its start and every six
+hours, and downloads the package from where GitHub sends it, under `githubusercontent.com`. Whoever turns on "Receive
+pre-release versions" in the menu of the app has it ask there for the pre-release on offer as well, and gets a version
+before its release. Nothing about the person or your installation goes along. Which version of the app somebody runs does not matter to the installation: the app shows
+the web client your installation serves.
+
+- An app installed from the `.dmg`, the `-setup.exe` or as an AppImage downloads a new version, checks its signature
+  and installs it once the person agrees to a restart. Nothing turns this off.
+- An app installed from the `.msi`, a `.deb` or an `.rpm` installs nothing by itself: it says that a new version exists
+  and opens the page of the release. Whoever distributes the app to managed computers takes these packages and decides
+  about the version. These apps name releases only and have no entry for pre-release versions.
+- Where computers reach neither host, the app finds no update and says so only when asked. It does not read the
+  system's proxy settings: behind a proxy it reaches neither.
+- An app of a release from before the updates has no "Check for updates …" in its menu and is replaced by hand, once.
 
 The chart installs from the registry directly, with Helm or as the source of an ArgoCD application (repository
 `ghcr.io/u-nik/nacho-chat`, chart `nacho`). Its defaults are a minimal setup for a single node; a production
@@ -91,7 +107,7 @@ marked "production profile" apply with it, the others where the environment's va
 | At least four nodes, with the production profile | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
 | Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1, production profile); without it they have no effect | kindnet |
-| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters). Whether it sees the addresses of the browsers decides `api.trustedProxies` (The brake per IP address). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10), and so do the exports of a Slack workspace of up to 1 GiB (3.34): over a line that sends less than 10 Mbit/s, the largest of them need more. Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters), and Traefik adds a header to the answers of the file host (`fileHost.nosniff`, Existing clusters). Whether it sees the addresses of the browsers decides `api.trustedProxies` (The brake per IP address). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
 | A load balancer that passes UDP and TCP on one address, with `calls.enabled` | The media of calls: UDP 7882 and TCP 7881 from the internet to the media server, on the same port numbers (Calls). Without one, the media goes only through TURN over TLS on 443 (`calls.media.service.type: ClusterIP`) | nothing: only TURN |
 | cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the hostnames, where the environment takes them from it | v1.21.3 |
 | CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
@@ -243,10 +259,18 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   and `postgres.sslmode` what the proxy expects.
   `api` and `realtime` also take `serviceAnnotations`.
 - Annotations of the Ingresses: `ingress.annotations` on every one, `ingress.hostAnnotations.app`, `.files` and
-  `.calls` on those of a host name, for example a request size of 100 MiB and a longer timeout only for files, and
-  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/`, and the
-  routes for errors of the web client). With a controller other than Traefik, that is the place for its limit per IP
-  address (`signInRateLimit.enabled: false`).
+  `.calls` on those of a host name, for example a request size of 1 GiB (exports of a Slack workspace; files have at
+  most 100 MB) and a longer timeout only for files, and `ingress.signInAnnotations` on what is reachable before sign-in
+  (the application's `/auth/` and `/hooks/`, and the routes for errors of the web client). With a controller other than
+  Traefik, that is the place for its limit per IP address (`signInRateLimit.enabled: false`).
+- The file host should answer with `X-Content-Type-Options: nosniff`, so that a browser takes a picture, audio or video
+  for nothing else than what Nacho recognized (specification 4.2, 5.10). The chart's object storage does not send it, so
+  the chart adds it on the way: through a Traefik middleware with Ingresses, through the filter
+  `ResponseHeaderModifier` with Gateway API. It does so where `signInRateLimit.enabled` is on, and otherwise with
+  `fileHost.nosniff: true`: for Traefik without that limit, and for another Gateway API implementation that supports the
+  filter. With another Ingress controller, add the header there, for ingress-nginx for example through
+  `ingress.hostAnnotations.files`. Any answer of the file host shows it, also a refusal: `curl -sI
+  https://files.nacho.example/nacho/`, with the name of the bucket (`objectStore.bucket`) at the end.
 - `extraObjects`: further manifests deployed with the chart, as maps or strings, rendered with `tpl`, for example the
   certificates above:
 
@@ -335,12 +359,14 @@ backs it up there; the chart's backup covers only what it runs itself.
   `backup.enabled`, as in the production profile); database backup, point-in-time restore and its rehearsal are up to
   the service.
 - Object storage for files (`objectStore.enabled: false`, `objectStore.external`): any S3 service that addresses buckets
-  by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and
-  allow the application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1).
-  Whoever may write to the bucket can serve scripts on the application's origin through `web/` (specification 4.2): give
-  its key to Nacho alone. For the same reason, `objectStore.external.endpoint` is `https` unless the service runs in the
-  same cluster: whoever can change what `api` reads from it on the way could serve such a script as well. The chart
-  accepts `http`, for a service in the cluster.
+  by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and allow the
+  application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1). Whoever may
+  write to the bucket can serve scripts on the application's origin through `web/` (specification 4.2): give its key to
+  Nacho alone. For the same reason, `objectStore.external.endpoint` is `https` unless the service runs in the same
+  cluster: whoever can change what `api` reads from it on the way could serve such a script as well. The chart accepts
+  `http`, for a service in the cluster. If browsers reach the service under a hostname of its own, past the routes of
+  the chart, have it send `X-Content-Type-Options: nosniff` or put something in front that does (`fileHost.nosniff`
+  above): the chart has no place to add it there.
 
   Watch how full it gets: no metric of Nacho or of the cluster shows it. Set an alert at the service on the size of the
   bucket (AWS S3: `BucketSizeBytes` in CloudWatch, once a day), on the quota of the bucket if it has one, and on the free
@@ -392,8 +418,8 @@ max_connections >=   (api pods + 1)      × (api.database.poolSize + 1)
   the formula. If the pools are often full, leave room for at least one more pod of each role; otherwise requests can fail during
   a rollout because PostgreSQL accepts no more connections.
 
-The production profile needs 3 × 16 + 3 × 9 + 3 × 38 + 20 = 209, and with autoscaling up to six pods each
-7 × 16 + 7 × 9 + 7 × 38 + 20 = 461; the minimal defaults need 130.
+The production profile needs 3 × 16 + 3 × 9 + 3 × 39 + 20 = 212, and with autoscaling up to six pods each
+7 × 16 + 7 × 9 + 7 × 39 + 20 = 468; the minimal defaults need 132.
 
 - **Bundled PostgreSQL:** the chart does this calculation itself and refuses values that do not fit in
   `postgres.maxConnections` (150; 500 in the production profile). Changing it restarts PostgreSQL, instance by instance.
@@ -889,6 +915,23 @@ with the guard when a workflow is saved. The chart needs nothing of its own: `wo
   calls, usually because many systems answer slowly; more pods help.
 - The log names the host and the status of a call, never its path, its query, its data or its answer.
 
+## Domains of a Space
+
+Owners can let everybody with a confirmed address under their domain join a Space without an invitation, once a TXT
+record at `_nacho-verification.<domain>` proves that the domain is theirs (specification 3.36). `api` looks the record
+up when an owner chooses "Check", `worker` once a day for every proven domain. There is nothing to configure and no
+switch; `registration.mode` and `registration.domains` keep deciding who gets an account at all.
+
+- The pods ask the name servers of the cluster, so these have to resolve public names. Where the company network answers
+  for a domain itself (split DNS), the record belongs there: that is the answer the pods get.
+- A lookup that fails changes nothing and is made again an hour later. `worker` then writes "records of domains not
+  looked up" with their number and the IDs of up to ten of them, `api` "record of domain not looked up" with the Space
+  and the ID of the domain; neither names the domain. As long as no answer comes, the domain keeps letting people in:
+  look into IDs that come up for days (table `space_domains`). Once the record was last found more than two days ago,
+  the owners see since when. A name server that answers that a record does not exist although it does is something else:
+  after seven days the domains lapse, and the owners get an email. They prove them again with "Check".
+- The lookups go out on port 53 to the name servers of the cluster only, and never to an address a domain names.
+
 ## Connected applications
 
 People let an application they already use, such as an AI assistant, work in Nacho as them, over the Model Context
@@ -1141,7 +1184,8 @@ Volumes: 20 GiB per PostgreSQL instance, 20 GiB per pod of the object storage an
 to 5 GiB of ephemeral storage per pod. The files of a Space occupy at most twice its quota, deleted ones and thumbnails
 included: 10 GiB with the quota of 5 GiB (specification 3.11). Two Spaces that use all of it fill the 20 GiB of the object
 storage, so size it by the number of Spaces you expect to do so. The pictures of link previews, the copies of files in
-shared channels and the files of the web client come on top.
+shared channels and the files of the web client come on top, and while a Space imports from Slack, its export of up to
+1 GiB (specification 3.34).
 
 A Space at the second bound takes no more uploads until files deleted 30 days ago are removed; its owners see that in
 the settings and cannot speed it up. If it needs room before that, give it a higher quota, which holds from the next
@@ -1546,6 +1590,12 @@ finish (`kubectl rollout status deployment/<name>`) before anybody adds emoji. A
 takes the new daily job `emoji_cleanup` fails it as unknown and logs that; the queue tries it again until a new `worker`
 takes it, and nothing waits for it (specification, section 9).
 
+The release that brings animated emoji (its release notes say "animated emoji of a Space"; specification 3.28) needs the
+same precaution. An `api` pod of the release before keeps only the first frame of an animated GIF: that emoji stands
+still for good and has to be removed and added again. Let the rollout of `api` finish before anybody adds one. An
+animated emoji that was added through a new pod stands still where a pod of the release before answers, at the latest
+until the page is loaded again after the rollout (specification, section 9).
+
 The release that backs up the files every hour (its release notes say "back up files every hour"; specification 7.4,
 v0.98) raises `NachoBackupOverdue` once, if it is rolled out more than about two hours after the last nightly sync: the
 alert measures by the new schedule at once, and the first run comes only at minute 45. The alert ends with that run, or
@@ -1675,6 +1725,24 @@ and for single channels
 `select space_id, name, retention_own, retention_days, retention_from from conversations where retention_own or retention_from is not null`:
 one without a period of its own takes that of its Space from `retention_from` on.
 
+The release that brings the import from Slack (its release notes say "import the public channels of a Slack workspace";
+specification 3.34) runs it in a queue of its own, `imports`, which a `worker` of the release before does not work: an
+import started during the rollout waits for the first new `worker`. The hourly job `import_cleanup` runs in
+`maintenance`, where a `worker` of the release before can take it: it fails the job as unknown and logs that ("Unhandled
+job kind"), and the queue tries it again later. Its migration `00092` adds tables and columns and reads no existing row.
+The default pool of `worker` grows from 36 to 37 connections: with an external PostgreSQL whose `max_connections` was set
+to exactly what the formula gives, raise it by one per `worker` pod, the one a rollout adds included (Database
+connections). An installation that sets `worker.database.poolSize` itself adds one to it. Exports of up to 1 GiB go
+through the Ingress to the object storage: a controller that limits the size of a request, or the time it may take, needs
+room for them (Requirements). If you go back to the release before while an import runs, it stands still, with its
+channels hidden, and goes on after the next upgrade, or fails once its export is seven days old.
+
+The release that notifies people about keywords of their own (its release notes say "be notified about keywords of one's
+own"; specification 3.14) needs no change of the values. Its migration `00095` creates a table and adds a column to
+`notifications`; it reads nothing and holds that table for a moment only. Until the rollout of `worker` has finished, a
+message that an old pod handles notifies nobody because of a keyword, and that is not made up for later (specification,
+section 9).
+
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
 `/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get
@@ -1709,6 +1777,12 @@ having sum(f.size) > 2 * s.file_quota::numeric;
 The sum includes files that were announced and never uploaded; those stop counting within about an hour of the upgrade.
 While the rollout runs, a pod of the release before still takes uploads beyond the bound.
 
+The release that brings audio and video clips (its release notes say "clips"; specification 3.7, 3.11) hands out audio
+and video to be played on the file host, and pictures as before. It therefore wants the header `X-Content-Type-Options:
+nosniff` there. For the chart's own object storage, the chart adds it with Traefik and `signInRateLimit.enabled`;
+otherwise see `fileHost.nosniff` under Existing clusters. An object storage of your own that browsers reach past the
+routes of the chart has to send it itself (External data stores).
+
 From the release on that gives the jobs that clean up a queue of their own (specification v0.96, 5.9), `worker` works them
 in the queue `maintenance`. The upgrade needs nothing. After a rollback to a release before it, nobody works that queue:
 the periodic jobs come again by themselves in `default`, but the removal of a deleted channel and that of the files of a
@@ -1726,6 +1800,15 @@ workflow, and the log names its ID and the kind ("workflow holds what this versi
 rising after a rollout, a pod of the release before is still running, or the installation went back a release: roll
 forward again, or have whoever manages the workflow remove it. Calls from outside to the address of such a workflow get
 `503` and count for the alert `NachoServerErrors`.
+
+The release that lets people join a Space through the domain of their address (issue #270; specification 3.36) needs no
+change of the values. Its migration `00098` builds an index and reads `accounts` once for it, which waits and gives way
+as that of `00069` does. The pods look records up through the name servers of the cluster, so these have to resolve
+public names: Domains of a Space, above. During the rollout, "Domains" in the settings of a Space can show an error with
+"Try again", and a `worker` of the release before lets the new job `space_domain_check` fail as unknown; the next one
+comes ten minutes later. If you go back to that release, no domain lets anybody in and none is checked; whoever has
+joined stays a member. After the next upgrade, a record that was missing before counts as missing all that time
+(specification, section 9).
 
 From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
 to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it
@@ -1896,7 +1979,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoSlowClients | Usually load on `realtime` or poor networks; look at it together with the number of connections |
 | NachoRealtimeFull | The pods hold `realtime.maxConnections` connections and autoscaling adds no more: `kubectl get hpa nacho-realtime`. Raise `autoscaling.realtime.maxReplicas`; a higher limit needs more memory (around 120 KB per connection) |
 | NachoPresenceFailing | Logs of `realtime`, `worker` and `nacho-nats`: the store is in NATS JetStream (5.8) |
-| NachoJobsBehind | Backlog per queue on the dashboard; more `worker` pods help as long as PostgreSQL is not the bottleneck |
+| NachoJobsBehind | Backlog per queue on the dashboard; more `worker` pods help as long as PostgreSQL is not the bottleneck. For the queue `imports`, more Spaces are importing than there are `worker` pods: they take turns, and nothing is wrong as long as their progress goes on |
 | NachoJobsNotCounted | Logs of `worker`; usually it cannot reach the database |
 | NachoJobsDiscarded | What the job was supposed to do is in 5.9. The table `river.river_job` shows the error of the last attempt (`errors` of the rows with `state = 'discarded'`). If `file_scan` fails with `object does not exist`, the object of a file that is waiting for its scan is missing: restore it from the backup (The file storage is lost); the key is in `files.object_key`. Until then the file stays blocked, `file_cleanup` re-enqueues the scan each time it is given up, and the alert goes silent only once the object is back or the message has been deleted |
 | NachoSpaceRemovalOverdue | Which Space, and whether its removal has begun: `select id, purge_at, purge_started_at from spaces where purge_at < now() order by purge_at`. Then its job: `select state, attempt, scheduled_at, errors[cardinality(errors)] from river.river_job where kind = 'space_removal' and args->>'spaceId' = '<id>' order by id desc`. An error there says what holds it up; the job tries again at least every hour by itself, and a job the queue has given up is queued again within the hour. `running` or `available` without an error: the Space is large, and `select count(*) from messages where space_id = '<id>'` falls from one minute to the next. `running` while the number does not fall: the last step, the Space itself, or a `worker` died with it, and the queue takes it up again after eleven minutes. No job at all: `worker` is not running or `space_purge` fails; its log says why. The Space can no longer be restored once `purge_started_at` is set, so there is nothing to save by stopping the job. Never delete the Space by hand: that skips the job that removes its files |
@@ -1953,7 +2036,7 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
 of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069`, `00072`, `00078`, `00079`, `00081`, `00088`,
-`00089` and `00090`) are written so that every statement can run again: what went through before the failure stays. If a
+`00089`, `00090` and `00098`) are written so that every statement can run again: what went through before the failure stays. If a
 release has several migrations, those before the failed one stay, and the next attempt goes on after them. Old pods may
 restart as well: their build ignores versions that it does not know. Only while a migration hangs, a restarted pod waits
 behind it, an old one too; so do not restart any.

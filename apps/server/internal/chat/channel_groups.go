@@ -46,12 +46,12 @@ func ownGroups(scope *tenant.Scope, memberID uuid.UUID) error {
 	return nil
 }
 
-// lockOwnMember puts every change to the member's groups behind the lock of their membership, so that two tabs take
-// turns: a change reads the order of the groups and their channels and writes it back whole. Saving a draft holds it as
-// well, so that nobody who is being removed leaves one behind. The member comes after the channel that a change puts
-// into a group or a draft is in (AGENTS.md), and with for no key update, which holds up nobody who only refers to the
-// member. Whoever left the space or was deactivated while waiting changes nothing, as with the lock of the space
-// (tenant.Scope.Lock).
+// lockOwnMember puts every change to what only the member sees, their groups and their keywords, behind the lock of their
+// membership, so that two tabs take turns: a change reads the order of the groups and their channels, or the list of
+// keywords, and writes it back whole. Saving a draft holds it as well, so that nobody who is being removed leaves one
+// behind. The member comes after the channel that a change puts into a group or a draft is in (AGENTS.md), and with for
+// no key update, which holds up nobody who only refers to the member. Whoever left the space or was deactivated while
+// waiting changes nothing, as with the lock of the space (tenant.Scope.Lock).
 func lockOwnMember(ctx context.Context, scope *tenant.Scope) error {
 	member, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: scope.Space.ID, ID: scope.Member.ID})
 	if isNoRows(err) || (err == nil && member.Status != statusActive) {

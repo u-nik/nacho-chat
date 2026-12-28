@@ -45,7 +45,15 @@ function Marked({ text, query }: { text: string; query: string }) {
 // The circle in place of an avatar, for a group or for everyone.
 const MARK = "flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface-raised";
 
-function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggestion; query: string; spaceId: string }) {
+interface SuggestionContentProps {
+  suggestion: Suggestion;
+  query: string;
+  spaceId: string;
+  // The entry that Enter or Tab inserts, and the pointer is on.
+  active: boolean;
+}
+
+function SuggestionContent({ suggestion, query, spaceId, active }: SuggestionContentProps) {
   const texts = useMessages().composer.suggestions;
   switch (suggestion.kind) {
     case "member":
@@ -125,7 +133,7 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
       return (
         <>
           <span className="flex size-8 shrink-0 items-center justify-center">
-            <CustomEmojiImage emoji={suggestion} size="picker" decorative />
+            <CustomEmojiImage emoji={suggestion} size="picker" decorative moving={active} />
           </span>
           <span className="truncate">
             :<Marked text={suggestion.name} query={query} />:
@@ -217,7 +225,7 @@ export function SuggestionList({
               data-kind={suggestion.kind}
               data-key={key}
             >
-              <SuggestionContent suggestion={suggestion} query={query} spaceId={spaceId} />
+              <SuggestionContent suggestion={suggestion} query={query} spaceId={spaceId} active={key === activeKey} />
             </CommandItem>
           );
         })}

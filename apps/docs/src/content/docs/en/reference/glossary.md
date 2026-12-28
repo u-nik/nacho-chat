@@ -8,7 +8,7 @@ Terms are sorted by the alphabet.
 | Term | Meaning |
 | --- | --- |
 | Account | You, with one sign-in for all spaces of an installation. [Create an account](../start/account.md) |
-| Activity | The list of what concerned you: mentions, replies, direct messages and reactions to your messages. [Activity](../messages/activity.md) |
+| Activity | The list of what concerned you: mentions, your keywords, replies, direct messages and reactions to your messages. [Activity](../messages/activity.md) |
 | Admin | A role that manages members, channels, settings and integrations. [Members and roles](../space/members-and-roles.md) |
 | Audit log | The list of who changed what in a space, visible to owners. [Audit log](../space/audit-log.md) |
 | Bot | A member without an account that a program or a workflow acts as. [Bots](../integrations/bots.md) |
@@ -22,7 +22,9 @@ Terms are sorted by the alphabet.
 | Event subscription | Has Nacho call an address of yours whenever something happens. [Event subscriptions](../integrations/event-subscriptions.md) |
 | Group | Several members under one name, to mention them together. [Groups](../space/groups.md) – not to be confused with the groups in your [sidebar](../channels/sidebar.md) |
 | Guest | A person from outside who sees only the channels chosen for them. [Guests](../space/guests.md) |
+| Imported | The mark on somebody who wrote in a Slack workspace that was imported and does not belong to the space. [Import from Slack](../space/import.md#whose-messages-they-are) |
 | Installation | One Nacho server with its own address, on which there can be many spaces. |
+| Keyword | A word of your own that notifies you when somebody writes it. [Notifications](../account/notifications.md#be-notified-about-words-of-your-own) – not to be confused with the keywords that start a [workflow](../integrations/workflows.md) |
 | Main channel | The channel to which every member belongs and in which the space opens. [Manage a channel](../channels/manage.md#default-channels-and-the-main-channel) |
 | Member | Everybody in a space; also the name of the usual role. [Members and roles](../space/members-and-roles.md) |
 | Mention | A name with `@` in a message that notifies the person. [Mentions](../messages/mentions.md) |

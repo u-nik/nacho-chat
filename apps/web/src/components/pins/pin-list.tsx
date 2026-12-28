@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { EmojiText } from "@/components/emoji/emoji-text";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
@@ -7,11 +7,13 @@ import { LoadingLines } from "@/components/layout/loading-lines";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ImportedMark } from "@/components/members/imported-mark";
 import { MessageLabel } from "@/components/message/message-label";
 import { MessageTime } from "@/components/message/message-time";
 import { ViaMark } from "@/components/message/via-mark";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
+import { keptDirects } from "@/lib/directs";
 import { formatRecent } from "@/lib/format";
 import { said, withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
@@ -35,6 +37,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
   const messages = useMessages();
   const texts = messages.pins;
   const locale = useLocale();
+  const search = useSearch({ strict: false });
   const query = useInfiniteQuery(pinQueries.list(space.id, conversationId));
   // Read only: the sidebar holds the person's conversations; here they name the channels a text refers to.
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
@@ -82,7 +85,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
               <Link
                 to="/s/$slug/c/$conversationId/m/$messageId"
                 params={{ slug: space.slug, conversationId, messageId: message.id }}
-                search={staysOpen ? { pins: true } : {}}
+                search={{ ...keptDirects(search), ...(staysOpen ? { pins: true } : {}) }}
                 className="flex flex-col gap-1 px-6 py-3 hover:bg-surface-raised"
                 data-testid="pin-link"
                 data-message-id={message.id}
@@ -94,6 +97,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                   <BotBadge kind={message.author.kind} />
                   <GuestMark guest={message.author.guest} />
                   <ExternalMark space={externalSpaceOf(message.author)} />
+                  <ImportedMark kind={message.author.kind} />
                   <MessageLabel label={message.label} />
                   <ViaMark via={message.via} />
                   <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />

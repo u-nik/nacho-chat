@@ -25,6 +25,10 @@ func deletionRoute(spaceID uuid.UUID) string {
 	return spaceRoute(spaceID) + "/deletion"
 }
 
+func domainRoute(spaceID, domainID uuid.UUID) string {
+	return spaceRoute(spaceID) + "/domains/" + domainID.String()
+}
+
 func invitationRoute(spaceID, invitationID uuid.UUID) string {
 	return spaceRoute(spaceID) + "/invitations/" + invitationID.String()
 }
@@ -135,7 +139,7 @@ func (s *Server) ListMembers(ctx context.Context, request openapi.ListMembersReq
 	if err != nil {
 		return nil, err
 	}
-	filter := spaces.MemberFilter{Query: request.Params.Query, Status: request.Params.Status, Role: request.Params.Role, Outside: request.Params.Outside}
+	filter := spaces.MemberFilter{Query: request.Params.Query, Status: request.Params.Status, Role: request.Params.Role, Outside: request.Params.Outside, Inside: request.Params.Inside}
 	list, err := s.spaces.ListMembers(ctx, who, request.SpaceId, filter, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err

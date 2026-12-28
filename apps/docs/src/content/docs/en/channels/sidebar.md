@@ -19,7 +19,7 @@ If you belong to many channels, groups of your own keep the sidebar clear, for e
 - Or point at the heading of the group and click the plus sign to pick a channel.
 - Or open the menu of the channel and choose **Move to group**.
 
-**Remove from group** in the same menu puts the channel back under **Channels**. Each channel is in one group at most. Direct messages cannot be sorted into groups.
+**Remove from group** in the same menu puts the channel back under **Channels**. Each channel is in one group at most. Direct messages cannot be sorted into groups; the [list of all direct messages](./direct-messages.md#all-direct-messages-in-one-list) shows them by their last message.
 
 ## Change a group
 
@@ -43,11 +43,11 @@ After a vacation, one step empties the counters. You choose how far it goes:
 
 - For a section and the space, Nacho asks first, because there is no way back.
 - Muted conversations are included, with the messages that mention you, and so are the [threads](../messages/threads.md) you follow there.
-- The mentions in your [activity](../messages/activity.md) no longer count as unread. They stay in the list.
+- The mentions and the messages with your [keywords](../account/notifications.md#be-notified-about-words-of-your-own) in your [activity](../messages/activity.md) no longer count as unread. They stay in the list.
 - What arrives afterwards is unread as usual.
 - Your [reminders](../messages/saved.md#be-reminded) stay.
 - It applies to you alone, on all your devices, and only to the space you have open. Nobody else learns of it.
-- If nothing is unread, the menus do not offer it. For a section only messages count, not new replies in a thread you follow: the menu of the conversation offers it then.
+- If nothing is unread, the menus do not offer it. For a section only messages count, not new replies in a thread you follow: the menu of the conversation offers it then. A reply with one of your keywords in a thread you do not follow does not count at all: open it from your activity.
 
 ## Move with the keyboard
 
@@ -56,7 +56,9 @@ After a vacation, one step empties the counters. You choose how far it goes:
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Previous or next conversation |
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Previous or next conversation with something unread |
 
+In the [list of all direct messages](./direct-messages.md#all-direct-messages-in-one-list), these keys follow that list.
+
 ## Limits
 
 - Up to 50 groups per space.
-- Channels within a group stay in the order you give them. **Channels** is sorted by name.
+- Channels within a group stay in the order you give them. **Channels** and **Direct messages** are sorted by name.

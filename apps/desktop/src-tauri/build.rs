@@ -3,6 +3,8 @@ use std::path::Path;
 fn main() {
     // A build for one installation names its address here (docs/specification.md 3.16).
     println!("cargo:rerun-if-env-changed=NACHO_DESKTOP_ADDRESS");
+    // A build of a release names where the app asks for updates (src/update.rs); every other build asks nobody.
+    println!("cargo:rerun-if-env-changed=NACHO_DESKTOP_UPDATES");
     version();
     let commands = tauri_build::AppManifest::new().commands(&[
         "start_state",

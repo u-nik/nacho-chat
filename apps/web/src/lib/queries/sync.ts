@@ -62,6 +62,7 @@ import { activityQueries, applyActivityMessage, mentionsMayBeGone, reloadActivit
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationFileKeys } from "./conversation-files";
 import { conversationKeys, conversationQueries } from "./conversations";
+import { applyDirect } from "./directs";
 import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
@@ -286,8 +287,9 @@ function applySaved(queryClient: QueryClient, spaceId: string, message: Message)
   }
 }
 
-// A changed message may be one the activity lists: a reaction of somebody else to one of the person's own, or an edit or
-// deletion that took something from it. Neither comes with a notification.
+// A changed message may be one the activity lists: a reaction of somebody else to one of the person's own, an edit or
+// deletion that took something from it, or an edit that names somebody whom a keyword had notified, which makes their
+// notification a mention. None of these comes with a notification.
 function applyActivity(
   queryClient: QueryClient,
   spaceId: string,
@@ -300,7 +302,10 @@ function applyActivity(
   const reactedByOther = change !== undefined && change.memberId !== ownMemberId && message.author.id === ownMemberId;
   const altered = wasAltered(message, before, change !== undefined);
   if (reactedByOther || altered) {
-    reloadActivitySoon(queryClient, spaceId, { mentions: altered && mentionsMayBeGone(queryClient, spaceId) });
+    const named = message.mentions.some((member) => member.id === ownMemberId);
+    reloadActivitySoon(queryClient, spaceId, {
+      mentions: altered && (named || mentionsMayBeGone(queryClient, spaceId)),
+    });
   }
 }
 
@@ -360,7 +365,7 @@ export function adoptThread(queryClient: QueryClient, spaceId: string, thread: T
 }
 
 // The person no longer follows the thread; the response to that carries nothing. What notified them there through a
-// group goes with following (the server marks it read).
+// group or a keyword goes with following (the server marks it read).
 export function dropThreadFollow(
   queryClient: QueryClient,
   spaceId: string,
@@ -469,6 +474,7 @@ export function applyMessage(
     conversation?.lastSeq ?? null,
     conversation?.expiredSeq,
   );
+  applyDirect(queryClient, spaceId, { ...message, seq: placed.seq }, conversation);
   if (created && message.threadRootId !== null) {
     // Another pod's change to the message it answers may have arrived before the reply, which then names its old state.
     const root = cachedMessage(queryClient, spaceId, conversationId, message.threadRootId, null);
@@ -784,6 +790,7 @@ export async function reloadConversation(
   } finally {
     void queryClient.invalidateQueries({ queryKey: conversationQueries.members(spaceId, conversationId).queryKey });
     void queryClient.invalidateQueries({ queryKey: memberKeys.outside(spaceId, conversationId) });
+    void queryClient.invalidateQueries({ queryKey: memberKeys.inside(spaceId, conversationId) });
   }
 }
 

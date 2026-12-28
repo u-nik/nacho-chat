@@ -100,6 +100,15 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   `/auth/app/session` with its form and its answer, the link back into the app, the `build` of `GET /api/version`, the
   file host in the `img-src` of the page's content security policy, and the paths that are no page. A change adds the
   new way next to the old one (specification 5.12); a comment at each names the app's side.
+- The app updates itself from the releases of this repository, and an installed app keeps asking where its release
+  taught it to: the address of `latest.json`, the names and the shape of its entries
+  (`.github/scripts/latest-json.mjs`) and the key of the updates (`plugins.updater.pubkey` in
+  `apps/desktop/src-tauri/tauri.conf.json`) stay as they are. A release signed with another key reaches no installed
+  app, and one that needs a newer system than the release before it is installed by apps that cannot start it: an entry
+  names no version of the system. Both take a release in between (specification 5.12, 7.6). Apps that receive
+  pre-release versions ask the release with the tag `desktop-prerelease` for its `latest.json` as well
+  (`.github/scripts/desktop-prerelease.mjs`): under another tag they would get no pre-release any more, and nobody would
+  notice.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
 - A rule of a domain package (who may, what counts, what goes with what) is tested in that package, without HTTP:
@@ -160,8 +169,9 @@ findings:
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
   the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0 (specification 6):
   permissive, or copyleft limited to its own files such as MPL-2.0; no GPL, AGPL, or SSPL.
-- An unattended agent changes no setting and no ruleset of the repository on GitHub, creates no version tag, approves no
-  workflow run from outside and registers no runner: that is up to the maintainer (`docs/repository.md`).
+- An unattended agent changes no setting and no ruleset of the repository on GitHub, creates no version tag, offers no
+  pre-release to the desktop apps (`task desktop:prerelease`), approves no workflow run from outside and registers no
+  runner: that is up to the maintainer (`docs/repository.md`).
 - No destructive Git commands without explicit request. The local kind cluster and its data are disposable.
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. Only
@@ -203,9 +213,9 @@ findings:
   |---|---|
   | 1 | advisory locks, under which a limit is counted |
   | 2 | the account, then what it signs in with |
-  | 3 | the Space, with its groups |
+  | 3 | the Space, with its domains and groups |
   | 4 | slash commands and their answer addresses |
-  | 5 | conversations, with the links below their header and those to other Spaces; then calls and invitations |
+  | 5 | imports from Slack; conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |
   | 7 | messages, with what belongs to one: reactions, mentions, pins, what it forwards, buttons, previews |
   | 8 | workflows, then their runs |
@@ -253,9 +263,9 @@ findings:
   (`internal/apptest`). What a role cannot do without is missing with an error (`check`); what an installation may leave
   out says at its field what the zero value means. A new option has a test that fails without the line that switches it
   on, and `everythingOn` in the tests of `internal/api` and `cmd/nacho` switches it on.
-- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
-  and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
-  and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
+- The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`, `internal/imports`)
+  check permissions and input and return the types of the API description; the handlers in `internal/api` only translate
+  between HTTP and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
   the other way around. `internal/workflows` calls `internal/chat` to send, react and add people to channels as the bot
   of a workflow and to let the bot into channels, and `internal/spaces` for the bots themselves; neither calls it. For the buttons of a message
   (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
@@ -266,7 +276,11 @@ findings:
   (`chat.SharedMemberShownArgs`, specification 5.14), and the two for what waited for the end of a quiet time that a
   person ends early, the e-mail and the reminders of saved messages (`chat.DigestArgs`, `chat.SavedReminderArgs`, 3.14).
   So does `internal/auth`: the end of a session takes the person out
-  of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29).
+  of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29). `internal/imports` brings a Slack
+  workspace into a Space (specification 3.34, 5.16): `internal/slack` reads the export for it and touches nothing of
+  Nacho, and `internal/chat` writes the channels and messages (`chat.StoreImported`), which is the only way past the
+  entry point of sending. `internal/spaces` turns the stand-in of an import into the membership of whoever joins with its
+  address, without calling `internal/imports`.
   `internal/spaces` calls `internal/accounts` for one thing: the pause of the notifications that a status of one's own
   begins and ends (`accounts.PauseWithStatus`, specification 3.13).
 - Whether the notifications of an account are paused at a moment, and until when, only `internal/quiet` answers
@@ -330,13 +344,14 @@ findings:
 - Exactly one function in the server determines a request's Space, exactly one function builds URLs for emails and
   notifications, exactly one function returns the allowed origins. No code assembles hostnames or `/s/<slug>` by
   hand. The session cookie applies to exactly one hostname, never to a domain (specification 5.13).
-- Objects in object storage are never overwritten and never permanently deleted right away. Only `api` issues
+- Objects in object storage are never overwritten and never permanently deleted right away, except the exports of Slack
+  workspaces under `imports/`: they go for good once their import has ended, and no backup has them. Only `api` issues
   download URLs, only for cleared files, and only after a permission check (specification 5.10, 7.4). The prefix
   `web/` in the bucket belongs to `internal/web` alone: what lies there, `api` serves as scripts of the application
   (specification 4.2, 5.12). No upload URL and no other key is built under it.
 - The server rewrites an image that a request brings along (avatar, a member's picture in a Space, a Space's icon, the
-  picture of an emoji of a Space) before storing it (`imaging.MakeSquare`, for the emoji `imaging.MakeFittedPNG`); what
-  arrived is never stored or served (specification 5.10).
+  picture of an emoji of a Space) before storing it (`imaging.MakeSquare`, for the emoji `imaging.MakeFittedPNG` and, if
+  it moves, `imaging.MakeAnimation`); what arrived is never stored or served (specification 5.10).
 - Of PostgreSQL and object storage, the application uses only what a managed service also offers: no extensions and
   no features of a specific S3 server without prior agreement.
 - Migrations stay short: while one is running, no pod starts. Anything that can take minutes runs as a job.

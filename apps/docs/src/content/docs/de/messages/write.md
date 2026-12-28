@@ -3,9 +3,9 @@ title: Nachrichten schreiben
 description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und löschst, wo Entwürfe bleiben und wie du einen Link zu einer Nachricht kopierst.
 ---
 
-Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels.
+Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels und dort, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen).
 
-![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
+![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, den Knöpfen zum Aufnehmen von Audio und Video, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
 
 ## Eine Nachricht senden
 
@@ -85,7 +85,7 @@ Ein Stift in der Seitenleiste zeigt, in welcher Unterhaltung ein Entwurf wartet.
 ![Die Liste der Entwürfe mit dem Ort, dem Anfang des Textes und den Aktionen zum Weiterschreiben und Löschen](../../../../assets/screenshots/de/messages/drafts.webp)
 
 - **Weiterschreiben** bringt dich zum Feld mit dem Text.
-- **Löschen** entfernt den Entwurf auf allen deinen Geräten, zusammen mit den Dateien, die du auf diesem daran angehängt hast.
+- **Löschen** entfernt den Entwurf auf allen deinen Geräten, zusammen mit den Dateien, die du auf diesem daran angehängt hast, und einer [Aufnahme](./clips.md), die dort wartet.
 
 Auch wenn du das Feld leerst oder die Nachricht sendest, ist der Entwurf weg.
 
@@ -94,7 +94,7 @@ Gut zu wissen:
 - Schreibst du an derselben Stelle auf zwei Geräten, gilt die letzte Änderung. Während du in einem Feld tippst, ersetzt Nacho den Text darin nicht.
 - Angehängte Dateien bleiben auf dem Gerät, auf dem du sie angehängt hast. Auf deinen anderen Geräten steht am Entwurf, dass dort welche warten.
 - Ohne Verbindung bleibt ein Entwurf auf dem Gerät und wird gespeichert, sobald sie wieder da ist. Meldest du dich vorher ab, fragt Nacho erst nach.
-- Ein Entwurf in einem archivierten Channel bleibt in der Liste, zum Kopieren oder Löschen. Verlässt du eine Unterhaltung oder den Space oder wird der Channel gelöscht, werden deine Entwürfe dort gelöscht.
+- Ein Entwurf in einem archivierten Channel bleibt in der Liste, zum Kopieren oder Löschen. Das gilt auch, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) und du nicht dazugehörst. Verlässt du eine Unterhaltung oder den Space oder wird der Channel gelöscht, werden deine Entwürfe dort gelöscht.
 - Nacho speichert bis zu 200 Entwürfe je Person und Space. Weitere bleiben auf dem Gerät und sind mit **Nur auf diesem Gerät** gekennzeichnet.
 
 ## Verwandte Seiten

@@ -217,6 +217,7 @@ function attachment(overrides = {}) {
     url: "/api/v1/spaces/s1/files/f1/content",
     image: { width: 1600, height: 1200 },
     thumbnail: { url: "/api/v1/spaces/s1/files/f1/content?variant=thumbnail", width: 720, height: 540 },
+    media: null,
     createdAt: "2030-03-05T11:59:00Z",
     ...overrides,
   };
@@ -263,6 +264,30 @@ test("a file that cannot be read is dropped; so is a partial preview image, but 
     parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ attachments: "viele" }) })
       ?.message.attachments,
     [],
+  );
+});
+
+test("a clip carries what its player is laid out with; an older server's file has none", () => {
+  const sound = { kind: "audio", durationMs: 4200, width: null, height: null };
+  const picture = { kind: "video", durationMs: null, width: 1280, height: 720 };
+  const { media: _, ...older } = attachment({ id: "f3" });
+  const event = parse({
+    type: "message.created",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({
+      attachments: [
+        attachment({ id: "f1", media: { ...sound, codec: "opus" } }),
+        attachment({ id: "f2", media: picture }),
+        older,
+        attachment({ id: "f4", media: { kind: "film", durationMs: 1 } }),
+        attachment({ id: "f5", media: { kind: "video", durationMs: -1, width: "breit", height: 720 } }),
+      ],
+    }),
+  });
+  assert.deepEqual(
+    event?.message.attachments.map((file) => file.media),
+    [sound, picture, null, null, { kind: "video", durationMs: null, width: null, height: null }],
   );
 });
 
@@ -491,7 +516,7 @@ test("quiet.changed carries nothing: the account loads again", () => {
 test("notification.created names the message and the reason; an unknown reason counts as the most general one", () => {
   const event = { type: "notification.created", spaceId: "s1", conversationId: "c1", messageId: "n1", kind: "mention" };
   assert.deepEqual(parse({ ...event, body: "geheim" }), event);
-  for (const kind of ["mention", "thread", "direct", "message", "reminder"]) {
+  for (const kind of ["mention", "thread", "direct", "message", "reminder", "keyword"]) {
     assert.equal(parse({ ...event, kind }).kind, kind);
   }
   // A newer server knows reasons this tab does not know: it is reported anyway.
@@ -540,9 +565,11 @@ test("events of a Space name it", () => {
     "members.changed",
     "scheduled.changed",
     "saved.changed",
+    "keywords.changed",
     "groups.changed",
     "commands.changed",
     "emoji.changed",
+    "domains.changed",
   ]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });
     assert.equal(parse({ type }), null);
@@ -658,6 +685,13 @@ test("somebody of another space keeps their kind and the name of their space, wh
   assert.equal(ada !== undefined && "externalSpace" in ada, false);
 });
 
+test("somebody of an imported workspace stays marked as such", () => {
+  const imported = { id: "m6", kind: "imported", name: "Finn", avatarUrl: null, status: "removed", guest: false };
+  const named = message({ author: imported });
+  const parsed = parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: named })?.message;
+  assert.deepEqual(parsed?.author, imported);
+});
+
 test("the status of a member comes with them wherever a message names them; what cannot be read leaves them without", () => {
   const ada = { id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", guest: false };
   const authorWith = (customStatus) =>
@@ -670,7 +704,7 @@ test("the status of a member comes with them wherever a message names them; what
   const plain = { emoji: "🌴", text: "On vacation", expiresAt: "2030-03-06T00:00:00Z" };
   assert.deepEqual(authorWith({ ...plain, later: true })?.author, { ...ada, customStatus: plain });
   assert.deepEqual(authorWith(plain)?.mentions, [{ ...ada, customStatus: plain }]);
-  const party = { id: "e1", name: "party", imageUrl: "/party" };
+  const party = { id: "e1", name: "party", imageUrl: "/party", animationUrl: "/party/animation" };
   const own = { emoji: "<:e1>", customEmoji: party, text: "", expiresAt: null };
   assert.deepEqual(authorWith(own)?.author, { ...ada, customStatus: own });
   for (const broken of [undefined, null, "🌴", { text: "On vacation" }, { emoji: "", text: "" }, { emoji: "🌴" }]) {
@@ -721,17 +755,32 @@ test("a message carries its buttons with who may choose and the outcome; what ca
 });
 
 test("a message names the emoji of the space it shows; what cannot be read of them is dropped, not the message", () => {
-  const parrot = { id: "e1", name: "parrot", imageUrl: "/api/v1/spaces/s1/emoji/e1/image?v=i1" };
+  const parrot = {
+    id: "e1",
+    name: "parrot",
+    imageUrl: "/emoji/e1/image?v=i1",
+    animationUrl: "/emoji/e1/animation?v=i1",
+  };
+  const taco = { id: "e5", name: "taco", imageUrl: "/emoji/e5/image?v=i5" };
   const event = parse({
     type: "message.created",
     spaceId: "s1",
     conversationId: "c1",
     message: message({
-      body: "look <:e1>",
-      customEmoji: [{ ...parrot, extra: true }, { id: "e2", name: "" }, { id: "e3", name: "x", imageUrl: 5 }, "e4"],
+      body: "look <:e1> <:e5>",
+      customEmoji: [
+        { ...parrot, extra: true },
+        { id: "e2", name: "" },
+        { id: "e3", name: "x", imageUrl: 5 },
+        "e4",
+        taco,
+        { ...taco, animationUrl: 5 },
+      ],
     }),
   });
-  assert.deepEqual(event?.message.customEmoji, [parrot]);
+  // A server before animated emoji names no animation: the emoji stands still, as it does with null.
+  const still = { ...taco, animationUrl: null };
+  assert.deepEqual(event?.message.customEmoji, [parrot, still, still]);
   assert.deepEqual(
     parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ customEmoji: "none" }) })
       ?.message.customEmoji,
@@ -795,7 +844,7 @@ test("a reply that was also sent to the conversation keeps its place there and w
     body: "Wer kommt? <@m1>",
     mentions: [{ id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", guest: false }],
     groupMentions: [{ id: "g1", handle: "design" }],
-    customEmoji: [{ id: "e1", name: "nacho", imageUrl: "/emoji/e1" }],
+    customEmoji: [{ id: "e1", name: "nacho", imageUrl: "/emoji/e1", animationUrl: null }],
     attachmentCount: 2,
     deletedAt: null,
     revision: 4,
@@ -831,7 +880,15 @@ test("what a message forwards arrives complete, and leaves open where the origin
     url: null,
     image: null,
     thumbnail: null,
+    media: null,
     createdAt: "2030-03-05T12:00:00Z",
+  };
+  const clip = {
+    ...file,
+    id: "f2",
+    name: "demo.mp4",
+    mediaType: "video/mp4",
+    media: { kind: "video", durationMs: 4200, width: 1280, height: 720 },
   };
   const forwarded = {
     author: ada,
@@ -840,8 +897,8 @@ test("what a message forwards arrives complete, and leaves open where the origin
     body: "Der Plan <@m1> <:e1>",
     mentions: [ada],
     groupMentions: [],
-    customEmoji: [{ id: "e1", name: "nacho", imageUrl: "/emoji/e1" }],
-    attachments: [file],
+    customEmoji: [{ id: "e1", name: "nacho", imageUrl: "/emoji/e1", animationUrl: null }],
+    attachments: [file, clip],
     withheld: [{ name: "neu.zip", reason: "scanning" }],
     createdAt: "2030-03-04T09:00:00Z",
     label: { name: "CI", emoji: "🚀" },

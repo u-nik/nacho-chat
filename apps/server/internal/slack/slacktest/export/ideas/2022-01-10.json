@@ -1,0 +1,6 @@
+[
+  {"type": "message", "subtype": "tombstone", "ts": "1641805000.000100", "thread_ts": "1641805000.000100", "user": "USLACKBOT", "text": "This message was deleted.", "hidden": true},
+  {"type": "message", "ts": "1641806000.000100", "thread_ts": "1641805000.000100", "parent_user_id": "USLACKBOT", "user": "U0BEN", "text": "An answer to a message somebody deleted"},
+  {"type": "message", "ts": "1641810000.000100", "thread_ts": "1641800000.000100", "parent_user_id": "U0CARLA", "user": "U0ANNA", "text": "An answer to something that is gone"},
+  {"type": "message", "ts": "1641820000.000200", "user": "U0ANNA", "text": "A quince <@U0DORA> in the garden"}
+]

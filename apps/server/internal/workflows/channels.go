@@ -149,6 +149,10 @@ func (s *Service) Activate(ctx context.Context, who tenant.Principal, spaceID, w
 		if err := channel.Open(); err != nil {
 			return err
 		}
+		// Switched on there, it posts there without a further question (sendStep).
+		if err := chat.CheckPosting(ctx, scope, conversationID); err != nil {
+			return err
+		}
 		// A bot that was removed joins no channel: the workflow runs nowhere any more.
 		if !workflow.botActive {
 			return apierror.WorkflowInactive(apierror.CodeWorkflowBotGone)
@@ -231,6 +235,10 @@ func (s *Service) Readdress(ctx context.Context, who tenant.Principal, spaceID, 
 			return err
 		} else if kind != triggerWebhook {
 			return apierror.InvalidRequest("only a workflow that starts from a webhook has an address")
+		}
+		// Whoever gets the new address starts the workflow with it, which posts in the channel.
+		if err := chat.CheckPosting(ctx, scope, conversationID); err != nil {
+			return err
 		}
 		err = scope.Queries.SetWorkflowChannelAddress(ctx, dbgen.SetWorkflowChannelAddressParams{
 			SpaceID: spaceID, WorkflowID: workflowID, ConversationID: conversationID, SecretHash: hash,

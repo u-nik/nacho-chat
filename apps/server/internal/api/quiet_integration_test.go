@@ -367,6 +367,61 @@ func TestWhatComesDuringAPauseWaitsForTheEmailAlsoAtABrowser(t *testing.T) {
 	}
 }
 
+// A keyword breaks through a pause no more than a mention does (docs/specification.md 3.14): nobody is woken, and the
+// e-mail waits for the end of the pause, for who was at a browser as well as for who was not.
+func TestAKeywordWaitsForTheEndOfAPause(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	members := map[*person]uuid.UUID{}
+	for who, laptop := range map[*person]string{bob: "bob-laptop", cy: "cy-laptop", eve: "eve-laptop"} {
+		members[who] = a.join(t, ada, acme, who, "member").Id
+		into[openapi.PushSubscription](t, a.call(t, who, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.Endpoint(laptop)}), http.StatusOK)
+		a.listen(t, who, acme, "invoice")
+	}
+	a.startWorker(t)
+	general := a.mainChannel(t, ada, acme)
+	earlyIn(chat.DigestDelay, 20*time.Second)
+	// bob is at a browser and cy is not; eve has not paused.
+	a.presence.Set(members[bob], openapi.Online)
+	for _, who := range []*person{bob, cy} {
+		a.settles(t, who, object{"pauseFor": "two_hours"})
+	}
+	root := a.say(t, ada, acme, general.Id, "the invoice is here")
+	reply := into[openapi.Message](t, a.call(t, ada, http.MethodPost, messagePath(acme, general.Id, root.Id)+"/replies",
+		object{"clientId": uuid.New(), "body": "another invoice"}), http.StatusCreated)
+	a.told(t)
+	eventually(t, "the push for eve", func() bool { return a.pushes.Pushed("eve-laptop") > 0 })
+	for _, who := range []*person{bob, cy, eve} {
+		a.hears(t, who, map[uuid.UUID]openapi.NotificationKind{root.Id: openapi.NotificationKindKeyword, reply.Id: openapi.NotificationKindKeyword})
+	}
+	for who, laptop := range map[*person]string{bob: "bob-laptop", cy: "cy-laptop"} {
+		if n := a.count(t, "select count(*) from river.river_job where kind = 'push_wake' and args->>'accountId' = $1", who.id.String()); n != 0 || a.pushes.Pushed(laptop) != 0 {
+			t.Errorf("%s has paused: %d pushes queued, %d sent", who.email, n, a.pushes.Pushed(laptop))
+		}
+		if times := a.digestsDue(t, members[who]); len(times) != 1 || !around(&times[0], 2*time.Hour) {
+			t.Errorf("the e-mail of %s is due at %v, want at the end of the pause", who.email, times)
+		}
+	}
+	if times := a.digestsDue(t, members[eve]); len(times) != 1 || !around(&times[0], chat.DigestDelay) {
+		t.Errorf("the e-mail of eve is due at %v, want after %s", times, chat.DigestDelay)
+	}
+
+	// Once the pause is over, the e-mail says what is still unread, to bob too, who has left the browser by then.
+	a.age(t, acme, "16 minutes")
+	a.presence.Set(members[bob], openapi.Offline)
+	for _, who := range []*person{bob, cy} {
+		a.settles(t, who, object{"pausedUntil": nil})
+		if err := a.digest(t, acme, members[who]); err != nil {
+			t.Fatal(err)
+		}
+		if letter := a.mails(t, who.email, 1)[0]; !strings.Contains(letter.Body, "2 messages with keywords") {
+			t.Errorf("the e-mail to %s does not count the messages with a keyword:\n%s", who.email, letter.Body)
+		}
+	}
+}
+
 // What was read before the end of the pause goes into no e-mail.
 func TestWhatIsReadDuringAPauseIsNotSaidByEmail(t *testing.T) {
 	t.Parallel()

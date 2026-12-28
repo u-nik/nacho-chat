@@ -106,7 +106,7 @@ function AppSignIn() {
                 </p>
               ) : (
                 <>
-                  <p data-testid="app-sign-in-account">{texts.question(account.data.email)}</p>
+                  <p data-testid="app-sign-in-account">{texts.question({ email: account.data.email })}</p>
                   <p className="text-muted">{texts.hint}</p>
                 </>
               )}

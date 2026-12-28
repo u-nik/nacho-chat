@@ -33,7 +33,8 @@ order by lower(s.name collate name_order), s.id;
 select m.id, m.role, m.status, m.display_name, m.title, m.phone, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
        o.data as avatar_data,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
@@ -44,8 +45,8 @@ where m.space_id = @space_id
 -- Every conversation of the Space that is not deleted, with the membership of @member_id in it, if there is
 -- one.
 select c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.created_by, c.created_at,
-       c.archived_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from,
-       cm.joined_at, cm.last_read_seq, cm.notification_level
+       c.archived_at, c.posting_restricted, c.replies_restricted, c.retention_own, c.retention_days, c.retention_before_own,
+       c.retention_before_days, c.retention_from, cm.joined_at, cm.last_read_seq, cm.notification_level, cm.may_post
 from conversations c
 left join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id
 where c.space_id = @space_id
@@ -53,7 +54,8 @@ where c.space_id = @space_id
 order by c.created_at, c.id;
 
 -- name: ListConversationMemberIDs :many
-select member_id
+-- Who belongs to the conversation, and who of them is named to post there.
+select member_id, may_post
 from conversation_members
 where space_id = @space_id
   and conversation_id = @conversation_id

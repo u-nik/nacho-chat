@@ -1,6 +1,7 @@
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import {
   AtSign,
+  Bell,
   Bot,
   CheckCheck,
   ChevronDown,
@@ -27,7 +28,7 @@ import type { Space } from "@/types";
 import { useSpaceUnread } from "./use-space-unread";
 
 // The Space's name opens its menu: the administration, as far as the person's role allows it, marking everything
-// as read, and their own colors.
+// as read, and what is theirs alone: what they hear of, and their colors.
 export function SpaceMenu({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.space.nav;
@@ -124,6 +125,12 @@ export function SpaceMenu({ space }: { space: Space }) {
             {messages.markRead.allItem}
           </DropdownMenuItem>
         )}
+        <DropdownMenuItem asChild>
+          <Link to="/s/$slug/notifications" params={params} data-testid="nav-notifications">
+            <Bell aria-hidden="true" />
+            {texts.notifications}
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link
             to="/s/$slug/members"

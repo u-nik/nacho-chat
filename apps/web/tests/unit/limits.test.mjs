@@ -4,6 +4,7 @@ import test from "node:test";
 import { parse } from "yaml";
 import {
   DIRECT_OTHERS_MAX,
+  DOMAIN_MAX_LENGTH,
   EMAIL_MAX_LENGTH,
   ICON_MAX_LENGTH,
   INVITATION_LINK_DAYS,
@@ -37,6 +38,7 @@ test("slug, icon and email address", () => {
   assert.equal(schemas.SpaceCreate.properties.icon.maxLength, ICON_MAX_LENGTH);
   assert.equal(schemas.SpaceUpdate.properties.icon.maxLength, ICON_MAX_LENGTH);
   assert.equal(schemas.InvitationCreate.properties.email.maxLength, EMAIL_MAX_LENGTH);
+  assert.equal(schemas.SpaceDomainCreate.properties.domain.maxLength, DOMAIN_MAX_LENGTH);
 });
 
 test("invitation links: lifetime, uses and token length", () => {
@@ -111,6 +113,12 @@ test("a step branch: its branches, the name of a branch and the comparisons of a
   assert.equal(conditions.maxItems, LIMITS.conditionsPerStep);
   assert.equal(steps.maxItems, LIMITS.stepsPerWorkflow);
   assert.equal(otherwise.maxItems, LIMITS.stepsPerWorkflow);
+});
+
+test("an import takes an archive of at most the size in the contract, and as many channels as a Space has", () => {
+  assert.equal(schemas.SpaceImportCreate.properties.size.maximum, LIMITS.importSize);
+  assert.equal(schemas.SpaceImportSelection.properties.channels.maxItems, LIMITS.channelsPerSpace);
+  assert.equal(schemas.ImportChannelChoice.properties.name.maxLength, LIMITS.channelNameLength);
 });
 
 test("a period of retention has the same limits for a Space and for a channel", () => {

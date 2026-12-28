@@ -31,7 +31,7 @@ type person struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Kind is empty for a member of the Space.
-	Kind string `json:"kind,omitempty" jsonschema:"bot, guest or external (of another Space); left out for a member of the Space"`
+	Kind string `json:"kind,omitempty" jsonschema:"bot, guest, external (of another Space) or imported (wrote in a Slack workspace whose messages were imported, and is not a member); left out for a member of the Space"`
 }
 
 func personOf(member openapi.MemberRef) person {

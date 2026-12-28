@@ -17,9 +17,11 @@ import {
   archiveChannel,
   bodyAt,
   type Conversation,
+  changeChannel,
   conversationLink,
   createChannel,
   expectConversation,
+  joinChannel,
   mainChannel,
   openConversation,
   ownMemberId,
@@ -29,7 +31,7 @@ import {
 import { expectField } from "./support/composer.ts";
 import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { mainInput, openThread, suggestion, thread, threadInput } from "./support/interaction.ts";
+import { inHistory, mainInput, openThread, suggestion, thread, threadInput } from "./support/interaction.ts";
 import { newPerson, type Person, signIn } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
@@ -374,6 +376,69 @@ test("the overview shows every draft, opens its composer and deletes it", async 
   await expect(page.getByTestId("drafts-empty")).toBeVisible();
   await openConversation(page, main.name);
   await expectField(mainInput(page)).toHaveValue("");
+});
+
+test("where somebody may no longer post, their draft waits on all their devices, to copy or to delete", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const channel = await createChannel(page, space, `neues-${unique()}`);
+  await joinChannel(bensPage, space, channel);
+  await openConversation(page, channel.name);
+  await sendMessage(page, "Wer kommt am Montag?");
+  await openConversation(bensPage, channel.name);
+  const phone = await otherDevice(newSession, ben, space, channel);
+
+  // The channel is restricted before the last keys have reached the server: they still do.
+  await attach(bensPage, [textFile("plan.txt", "Montag")]);
+  await expect(pending(bensPage, "plan.txt")).toBeVisible();
+  await openThread(bensPage, inHistory(bensPage, 1));
+  await threadInput(bensPage).fill("Ich!");
+  await mainInput(bensPage).fill("Noch nicht fertig");
+  await changeChannel(page, channel, { postingRestricted: true });
+  const line = bensPage.getByTestId("conversation").getByTestId("posting-notice");
+  const text = line.getByTestId("posting-notice-text");
+  await expect(text).toHaveValue("Noch nicht fertig");
+  await expect(phone.getByTestId("posting-notice-text")).toHaveValue("Noch nicht fertig", {
+    timeout: ARRIVAL_TIMEOUT_MS,
+  });
+  await expect(phone.getByTestId("draft-files-elsewhere")).toHaveAttribute("data-count", "1", {
+    timeout: ARRIVAL_TIMEOUT_MS,
+  });
+  await expect(line.getByTestId("draft-files-elsewhere")).toHaveCount(0);
+
+  await openConversation(phone, main.name);
+  await expect(pencil(phone, channel.name)).toBeVisible();
+  await expectWaiting(phone, 2);
+  await openDrafts(phone);
+  const row = draftRow(phone, channel);
+  const reply = draftRow(phone, channel, true);
+  await expect(row.getByTestId("draft-closed")).toBeVisible();
+  await expect(row.getByTestId("draft-copy")).toBeVisible();
+  await expect(row.getByTestId("draft-open")).toHaveCount(0);
+  // Replying stays open to everybody until the channel closes that too.
+  await expect(reply.getByTestId("draft-open")).toBeVisible();
+  await changeChannel(page, channel, { repliesRestricted: true });
+  await expect(reply.getByTestId("draft-closed")).toBeVisible();
+  await expect(reply.getByTestId("draft-open")).toHaveCount(0);
+
+  // Allowed to post, Ben goes on writing.
+  await changeChannel(page, channel, { postingRestricted: false });
+  await expect(row.getByTestId("draft-open")).toBeVisible();
+  await expect(row.getByTestId("draft-closed")).toHaveCount(0);
+  await expectField(mainInput(bensPage)).toHaveValue("Noch nicht fertig");
+  await changeChannel(page, channel, { postingRestricted: true });
+  await expect(row.getByTestId("draft-open")).toHaveCount(0);
+
+  // Deleted there, it goes from the line here too, without focus getting lost.
+  await expect(text).toHaveValue("Noch nicht fertig");
+  await line.getByTestId("posting-notice-copy").focus();
+  await row.getByTestId("draft-delete").click();
+  await confirmAlert(phone);
+  await expect(row).toHaveCount(0);
+  await expect(text).toHaveCount(0);
+  await expect(line).toBeFocused();
 });
 
 test("files stay on the device; the others say that some wait there", async ({ page, newSession }) => {

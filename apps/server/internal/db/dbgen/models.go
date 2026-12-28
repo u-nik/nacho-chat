@@ -290,6 +290,10 @@ type Conversation struct {
 	RetentionFrom       *time.Time
 	ExpiredSeq          int64
 	ExpiredBefore       *time.Time
+	Importing           bool
+	ImportedAt          *time.Time
+	PostingRestricted   bool
+	RepliesRestricted   bool
 }
 
 type ConversationLink struct {
@@ -312,6 +316,7 @@ type ConversationMember struct {
 	LastReadSeq       int64
 	JoinedAt          time.Time
 	NotificationLevel *string
+	MayPost           bool
 }
 
 type ConversationPeriod struct {
@@ -346,6 +351,7 @@ type CustomEmoji struct {
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
 	RemovedAt *time.Time
+	Animation []byte
 }
 
 type CustomEmojiUse struct {
@@ -471,6 +477,54 @@ type File struct {
 	OriginalID         *uuid.UUID
 	Arrived            *bool
 	ThumbnailSize      *int64
+	DurationMs         *int64
+	VideoWidth         *int32
+	VideoHeight        *int32
+}
+
+type ImportChannel struct {
+	SpaceID        uuid.UUID
+	ImportID       uuid.UUID
+	Position       int32
+	SourceID       string
+	SourceName     string
+	Name           string
+	Topic          string
+	Description    string
+	Archived       bool
+	CreatedAt      *time.Time
+	Pins           []byte
+	Messages       int32
+	FirstAt        *time.Time
+	LastAt         *time.Time
+	Files          int32
+	LeftOut        int32
+	Unreadable     int32
+	WorkspaceEmoji int32
+	Chosen         bool
+	ConversationID *uuid.UUID
+	Imported       int32
+}
+
+type ImportPerson struct {
+	SpaceID  uuid.UUID
+	ImportID uuid.UUID
+	SourceID string
+	Name     string
+	Email    string
+	Bot      bool
+	Aliases  []string
+	Messages int32
+	MemberID *uuid.UUID
+	Wrote    bool
+}
+
+type ImportedMember struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	ImportID uuid.UUID
+	SourceID string
+	Email    *string
 }
 
 type IncomingWebhook struct {
@@ -680,6 +734,15 @@ type Notification struct {
 	CreatedAt      time.Time
 	NotFollowing   bool
 	Reminder       bool
+	Keyword        *string
+}
+
+type NotificationKeyword struct {
+	SpaceID    uuid.UUID
+	MemberID   uuid.UUID
+	Normalized string
+	Keyword    string
+	Position   int16
 }
 
 type OwnConversation struct {
@@ -828,12 +891,50 @@ type Space struct {
 	DirectRetentionFrom        *time.Time
 }
 
+type SpaceDomain struct {
+	SpaceID      uuid.UUID
+	ID           uuid.UUID
+	Domain       string
+	Display      string
+	Value        string
+	State        string
+	ProvenAt     *time.Time
+	LastSeenAt   *time.Time
+	MissingSince *time.Time
+	NextCheckAt  *time.Time
+	CreatedAt    time.Time
+}
+
 type SpaceIcon struct {
 	SpaceID   uuid.UUID
 	ID        uuid.UUID
 	MediaType string
 	Data      []byte
 	CreatedAt time.Time
+}
+
+type SpaceImport struct {
+	SpaceID              uuid.UUID
+	ID                   uuid.UUID
+	Status               string
+	CreatedBy            uuid.UUID
+	Language             string
+	FileName             string
+	FileSize             int64
+	ObjectKey            *string
+	Failure              *string
+	Listed               bool
+	AtChannel            int32
+	AtDay                int32
+	AtMessage            int32
+	OpenTurns            int32
+	Unreadable           int32
+	PrivateConversations int32
+	Members              int32
+	StandIns             int32
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	FinishedAt           *time.Time
 }
 
 type ThreadSubscription struct {

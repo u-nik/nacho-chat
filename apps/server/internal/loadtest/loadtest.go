@@ -50,6 +50,9 @@ type Config struct {
 	// WorkflowAnswer with one every message contains, so that each starts a run that replies in its thread. Empty
 	// for none.
 	Workflow string
+	// Import is how many messages the import of a Slack workspace writes into another space during the same time
+	// (docs/specification.md 3.34); 0 for none.
+	Import int
 	// Concurrency bounds how many members are signed in, join and connect at once.
 	Concurrency int
 	Logf        func(format string, args ...any)
@@ -105,6 +108,8 @@ func (c Config) validate() error {
 		return errors.New("rate and duration must be positive")
 	case c.MentionEvery > 0 && c.Members-1 > mentionReach:
 		return fmt.Errorf("@channel notifies at most %d members; with more, nobody knows which", mentionReach)
+	case c.Import < 0:
+		return errors.New("an import has no negative number of messages")
 	case c.Concurrency < 1:
 		return errors.New("concurrency must be positive")
 	}
@@ -133,18 +138,11 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	}
 
 	owner := people[0]
-	var space openapi.Space
-	if _, err := client.call(ctx, owner, http.MethodPost, "/api/v1/spaces",
-		openapi.SpaceCreate{Name: fmt.Sprintf("Last %d", stamp), Slug: fmt.Sprintf("last-%d", stamp)}, &space); err != nil {
-		return report, fmt.Errorf("create space: %w", err)
+	space, remove, err := createSpace(ctx, client, owner, fmt.Sprintf("last-%d", stamp), cfg.Logf)
+	if err != nil {
+		return report, err
 	}
-	defer func() {
-		_, err := client.call(context.WithoutCancel(ctx), owner, http.MethodPut, "/api/v1/spaces/"+space.Id.String()+"/deletion",
-			openapi.SpaceDeletionRequest{Slug: space.Slug}, nil)
-		if err != nil {
-			cfg.Logf("Space not deleted: %v", err)
-		}
-	}()
+	defer remove()
 	channel, err := defaultChannel(ctx, client, owner, space.Id)
 	if err != nil {
 		return report, err
@@ -157,6 +155,20 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if cfg.Workflow != "" {
 		cfg.Logf("Switching on a workflow that starts on a keyword (%s)", cfg.Workflow)
 		if err := switchOnWorkflow(ctx, client, owner, space.Id, channel, cfg.Workflow); err != nil {
+			return report, err
+		}
+	}
+
+	stillImporting := func() error { return nil }
+	if cfg.Import > 0 {
+		cfg.Logf("Importing %d messages into another space", cfg.Import)
+		// Deleting the space ends the import, if it has not ended by then.
+		other, remove, err := createSpace(ctx, client, owner, fmt.Sprintf("last-%d-import", stamp), cfg.Logf)
+		if err != nil {
+			return report, err
+		}
+		defer remove()
+		if stillImporting, err = startImport(ctx, client, owner, other.Id, cfg.Import); err != nil {
 			return report, err
 		}
 	}
@@ -280,6 +292,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	loadCtx, stopLoad := context.WithTimeout(ctx, cfg.Duration)
 	tick(loadCtx, tickers...)
 	stopLoad()
+	if err := stillImporting(); err != nil {
+		firstErr.set(err)
+	}
 	inflight.Wait()
 	cfg.Logf("Waiting for the last deliveries")
 	// The owner hears of no message of its own.
@@ -341,6 +356,21 @@ func conversationsPath(space, _ uuid.UUID) string {
 
 func membersPath(space, _ uuid.UUID) string {
 	return "/api/v1/spaces/" + space.String() + "/members?limit=100"
+}
+
+// createSpace creates a space of owner and returns how to delete it again.
+func createSpace(ctx context.Context, client *api, owner *person, slug string, logf func(string, ...any)) (openapi.Space, func(), error) {
+	var space openapi.Space
+	if _, err := client.call(ctx, owner, http.MethodPost, "/api/v1/spaces", openapi.SpaceCreate{Name: slug, Slug: slug}, &space); err != nil {
+		return space, nil, fmt.Errorf("create space: %w", err)
+	}
+	return space, func() {
+		_, err := client.call(context.WithoutCancel(ctx), owner, http.MethodPut, "/api/v1/spaces/"+space.Id.String()+"/deletion",
+			openapi.SpaceDeletionRequest{Slug: space.Slug}, nil)
+		if err != nil {
+			logf("Space %s not deleted: %v", space.Slug, err)
+		}
+	}, nil
 }
 
 func defaultChannel(ctx context.Context, client *api, owner *person, spaceID uuid.UUID) (uuid.UUID, error) {

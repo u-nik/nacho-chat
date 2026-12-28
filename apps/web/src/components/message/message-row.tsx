@@ -9,17 +9,20 @@ import { BotBadge } from "@/components/members/bot-badge";
 import { CustomStatusMark } from "@/components/members/custom-status-mark";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ImportedMark } from "@/components/members/imported-mark";
 import { MemberName } from "@/components/members/member-name";
 import { MemberPicture } from "@/components/members/member-picture";
 import { Button } from "@/components/ui/button";
 import { isChannel } from "@/lib/conversations";
 import { customEmojiToken } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
+import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { type FieldMentions, NO_MENTIONS } from "@/lib/mentions";
 import { isEditable, type MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
+import { canPost, canReply } from "@/lib/posting";
 import { justArrived } from "@/lib/realtime/arrivals";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -57,6 +60,8 @@ interface MessageRowProps {
   unreadReplies: number;
   // The person's entry for the message among what they saved for later; null if they have not saved it.
   saved: SavedMessageMark | null;
+  // The person's keywords; in their own messages they are not highlighted, because those notify nobody of them.
+  keywords: KeywordSet;
   // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
   // The names in it that stand for someone, and whom it has named so far.
@@ -111,6 +116,7 @@ export const MessageRow = memo(function MessageRow({
   highlighted,
   unreadReplies,
   saved,
+  keywords,
   editText,
   editMentions,
   editBody,
@@ -151,7 +157,9 @@ export const MessageRow = memo(function MessageRow({
   // reply. A thread that exists opens through its line: the replies (ThreadSummary), or what a reply answers
   // (RepliedMark). With a mouse, a click stays free for selecting text.
   const touched = coarse && !editing && !deleted;
-  const startsThread = touched && openThread !== null && !archived && message.thread === null && place === null;
+  // Where only certain people may post, whoever may not still reads and reacts, and perhaps replies in threads (3.5).
+  const mayReply = !archived && canReply(conversation);
+  const startsThread = touched && openThread !== null && mayReply && message.thread === null && place === null;
   const press = usePress({
     onHold: touched ? () => setMenuOpen(true) : null,
     onTap: startsThread ? () => openThread(message) : null,
@@ -212,6 +220,7 @@ export const MessageRow = memo(function MessageRow({
           mentionsAll={message.mentionsAll}
           groupMentions={message.groupMentions}
           customEmoji={message.customEmoji}
+          keywords={message.author.id === ownMemberId ? NO_KEYWORDS : keywords}
           inSentence={message.kind === "action"}
           {...(edited ? { className: FLOWING } : {})}
         />
@@ -271,6 +280,7 @@ export const MessageRow = memo(function MessageRow({
             <BotBadge kind={message.author.kind} />
             <GuestMark guest={message.author.guest} />
             <ExternalMark space={externalSpaceOf(message.author)} />
+            <ImportedMark kind={message.author.kind} />
             <MessageLabel label={message.label} />
             <ViaMark via={message.via} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
@@ -372,7 +382,7 @@ export const MessageRow = memo(function MessageRow({
               <SmilePlus aria-hidden="true" />
             </EmojiPicker>
           )}
-          {openThread !== null && !archived && (
+          {openThread !== null && mayReply && (
             <Button
               variant="ghost"
               size="icon"
@@ -390,8 +400,8 @@ export const MessageRow = memo(function MessageRow({
             author={author}
             canEdit={!archived && isEditable(actor, message)}
             canDelete={!archived && canDeleteMessage(actor, message.author.id)}
-            canReply={!archived}
-            canPin={!archived}
+            canReply={mayReply}
+            canPin={!archived && canPost(conversation)}
             mark={saved}
             handlers={handlers}
             triggerRef={menuRef}

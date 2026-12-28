@@ -57,6 +57,8 @@ export type AccountKey =
   | "last-space"
   | `space-id:${string}`
   | `last-conversation:${string}`
+  // The direct message opened last in a Space: the view with all of them opens there (directs.ts).
+  | `last-direct:${string}`
   | `draft:${string}`
   | `panels:${string}`
   // The statuses the person gave themselves in a Space last (custom-status.ts).

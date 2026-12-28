@@ -36,6 +36,7 @@ const (
 	kindPerson   = "person"
 	kindBot      = "bot"
 	kindExternal = "external"
+	kindImported = "imported"
 )
 
 // memberRow is what the queries for one member and for a page of them have in common.
@@ -138,7 +139,7 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 	if err != nil {
 		return openapi.Member{}, fmt.Errorf("load member: %w", err)
 	}
-	return memberView(viewer, spaceID, memberRow{
+	view := memberView(viewer, spaceID, memberRow{
 		ID: row.ID, Kind: row.Kind, Role: row.Role, Status: row.Status, DisplayName: row.DisplayName,
 		CreatedAt: row.CreatedAt, AccountName: row.AccountName, AccountEmail: row.AccountEmail, AvatarID: row.AvatarID,
 		GuestUntil:    row.GuestUntil,
@@ -149,9 +150,18 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 		ExternalSpace: row.ExternalSpace,
 		CustomStatus: customstatus.Row{
 			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 		},
-	}), nil
+	})
+	// Whom a stand-in of an imported workspace stands for is for owners: they see whom they could still invite
+	// (docs/specification.md 3.34).
+	if row.Kind == kindImported && viewer.Role == authz.RoleOwner {
+		view.Email, err = queries.GetImportedMemberEmail(ctx, dbgen.GetImportedMemberEmailParams{SpaceID: spaceID, MemberID: memberID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return openapi.Member{}, fmt.Errorf("load address of stand-in: %w", err)
+		}
+	}
+	return view, nil
 }
 
 type memberCursor struct {
@@ -162,12 +172,13 @@ type memberCursor struct {
 // MemberFilter narrows the member list. Query keeps names that contain the text, whatever the case: whoever
 // picks or mentions somebody searches this way instead of loading the whole list. Status keeps the members
 // with that status, Role those with that role, Outside those who do not belong to that conversation: whom
-// one may still add.
+// one may still add. Inside keeps those who do: whom a channel may name among whoever may post.
 type MemberFilter struct {
 	Query   *string
 	Status  *openapi.ListMembersParamsStatus
 	Role    *openapi.Role
 	Outside *uuid.UUID
+	Inside  *uuid.UUID
 }
 
 // ListMembers returns a page of the active and deactivated members of a space, by name, as filter narrows
@@ -211,8 +222,11 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		list = openapi.MemberList{Items: []openapi.Member{}}
-		if filter.Outside != nil {
-			if err := chat.CheckVisible(ctx, scope, *filter.Outside); err != nil {
+		for _, conversation := range []*uuid.UUID{filter.Outside, filter.Inside} {
+			if conversation == nil {
+				continue
+			}
+			if err := chat.CheckVisible(ctx, scope, *conversation); err != nil {
 				return err
 			}
 		}
@@ -227,6 +241,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 			Guest:     guest,
 			ViewerID:  scope.Member.ID,
 			Outside:   filter.Outside,
+			Inside:    filter.Inside,
 			Search:    search,
 			AfterName: position.Name,
 			AfterID:   position.ID,
@@ -248,7 +263,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 				ExternalSpace: row.ExternalSpace,
 				CustomStatus: customstatus.Row{
 					Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 				},
 			}))
 		}
@@ -488,6 +503,12 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		// answering with it would tell this space about the other spaces of the member.
 		if err := scope.Queries.UpdateMembership(ctx, next); err != nil {
 			return fmt.Errorf("update member: %w", err)
+		}
+		if next.Status == statusActive && target.Status != statusActive && target.AccountID != nil {
+			err := scope.Queries.ForgetImportedAddress(ctx, dbgen.ForgetImportedAddressParams{SpaceID: spaceID, AccountID: *target.AccountID})
+			if err != nil {
+				return fmt.Errorf("forget whom a stand-in stood for: %w", err)
+			}
 		}
 
 		if next.Role != target.Role {

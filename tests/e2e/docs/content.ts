@@ -20,6 +20,7 @@ export interface Content {
     support: { name: string; topic: string; description: string };
     social: { name: string; topic: string; description: string };
     leads: { name: string; topic: string; description: string };
+    news: { name: string; topic: string; description: string };
     archived: { name: string; topic: string; description: string };
   };
   groups: { design: { handle: string; name: string }; support: { handle: string; name: string } };
@@ -42,14 +43,22 @@ export interface Content {
   design: string[];
   designFiles: { text: string; picture: string; others: [string, string] };
   support: string[];
+  /** Announcements in a channel in which only certain people may post, and what somebody asks about the last one. */
+  news: [string, string];
+  newsReply: string;
   direct: string[];
+  /** What Ben and Deniz write to each other and Anna. */
+  group: [string, string];
   /** What Anna writes about the picture she forwards, and about the question from a direct message. */
   forward: { picture: string; question: string };
   search: string;
+  /** What Anna wants to be notified about; the first is in `support`. */
+  keywords: string[];
   scheduled: [string, string];
   /** What Anna has begun to write: to Ben, and in a thread among the designers. */
   drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
+  clip: string;
   offerName: string;
   emojiName: string;
   buildBot: string;
@@ -81,6 +90,8 @@ export interface Content {
   card: { anna: { title: string; phone: string }; deniz: { title: string; phone: string } };
   /** The application Anna has connected, and what it writes for her. */
   assistant: { name: string; text: string };
+  /** The Slack workspace Anna is about to import: how much each channel holds, and from which days. */
+  workspace: { name: string; messages: number; from: string; to: string; files?: number; archived?: boolean }[];
 }
 
 const en: Content = {
@@ -96,6 +107,7 @@ const en: Content = {
     support: { name: "support", topic: "Questions from customers", description: "Whoever is free takes the next one." },
     social: { name: "lunch", topic: "Who eats where?", description: "" },
     leads: { name: "leads", topic: "", description: "Planning among the leads." },
+    news: { name: "studio-news", topic: "What everybody should know", description: "Announcements from the office." },
     archived: { name: "summer-party", topic: "", description: "Planning of last summer's party." },
   },
   groups: {
@@ -145,16 +157,23 @@ const en: Content = {
     "A customer asks whether the invoice can go to a second address.",
     "Yes, under *Billing*, *Recipients*. I'll answer them.",
   ],
+  news: [
+    "The new chairs arrive on Tuesday. Please clear the space around your desk on Monday evening.",
+    "From April on, the studio opens at 8:00. The alarm switches itself off from then on.",
+  ],
+  newsReply: "Does that go for the workshop as well?",
   direct: [
     "Do you have a moment for the offer to Harbor Print?",
     "Sure, right after the meeting. I'll call you.",
     "Great, the draft is in the folder.",
   ],
+  group: ["Who brings the samples to the trade fair?", "I do, they are packed already."],
   forward: {
     picture: "For our portfolio. Which part should we show first?",
     question: "Who can help with the pictures?",
   },
   search: "header",
+  keywords: ["invoice", "landing page", "Harbor Print"],
   scheduled: [
     "Reminder: the texts for the website are due today.",
     "Good morning! The new website goes live at 9:00. Please test the forms once.",
@@ -164,6 +183,7 @@ const en: Content = {
     thread: "The second one. The yellow is easier to read on a phone, and",
   },
   composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up." },
+  clip: "What we agreed with Harbor Print, in a few words:",
   offerName: "offer.pdf",
   emojiName: "nacho",
   buildBot: "Build server",
@@ -198,6 +218,12 @@ const en: Content = {
     name: "Assistant",
     text: "Lunch on Thursday as agreed: 12:30 at the Italian place around the corner, a table for five.",
   },
+  workspace: [
+    { name: "general", messages: 1284, from: "2017-02-06", to: "2026-11-27", files: 38 },
+    { name: "design", messages: 963, from: "2017-02-06", to: "2026-11-26", files: 214 },
+    { name: "customers", messages: 2170, from: "2018-05-14", to: "2026-11-27", files: 57 },
+    { name: "office-move", messages: 146, from: "2019-09-02", to: "2020-01-17", files: 9, archived: true },
+  ],
 };
 
 const de: Content = {
@@ -213,6 +239,7 @@ const de: Content = {
     support: { name: "support", topic: "Fragen von Kunden", description: "Wer Zeit hat, nimmt die nächste." },
     social: { name: "mittagessen", topic: "Wer isst wo?", description: "" },
     leads: { name: "leitung", topic: "", description: "Planung in der Leitung." },
+    news: { name: "studio-news", topic: "Was alle wissen sollten", description: "Ankündigungen aus dem Büro." },
     archived: { name: "sommerfest", topic: "", description: "Planung des letzten Sommerfests." },
   },
   groups: {
@@ -262,13 +289,20 @@ const de: Content = {
     "Eine Kundin fragt, ob die Rechnung an eine zweite Adresse gehen kann.",
     "Ja, unter *Abrechnung*, *Empfänger*. Ich antworte ihr.",
   ],
+  news: [
+    "Die neuen Stühle kommen am Dienstag. Räumt bitte am Montagabend den Platz um euren Tisch frei.",
+    "Ab April öffnet das Studio um 8:00 Uhr. Die Alarmanlage schaltet sich dann von selbst aus.",
+  ],
+  newsReply: "Gilt das auch für die Werkstatt?",
   direct: [
     "Hast du einen Moment für das Angebot an Hafendruck?",
     "Klar, gleich nach der Besprechung. Ich rufe dich an.",
     "Super, der Entwurf liegt im Ordner.",
   ],
+  group: ["Wer bringt die Muster mit zur Messe?", "Ich, sie sind schon eingepackt."],
   forward: { picture: "Für unser Portfolio. Was zeigen wir zuerst?", question: "Wer kann bei den Bildern helfen?" },
   search: "Kopf",
+  keywords: ["Rechnung", "Landingpage", "Hafendruck"],
   scheduled: [
     "Zur Erinnerung: Heute sind die Texte für die Website fällig.",
     "Guten Morgen! Um 9:00 Uhr geht die neue Website online. Bitte testet einmal die Formulare.",
@@ -278,6 +312,7 @@ const de: Content = {
     thread: "Die zweite. Das Gelb liest sich auf dem Telefon besser, und",
   },
   composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite." },
+  clip: "Was wir mit Hafendruck vereinbart haben, in wenigen Worten:",
   offerName: "angebot.pdf",
   emojiName: "nacho",
   buildBot: "Build-Server",
@@ -313,6 +348,12 @@ const de: Content = {
     name: "Assistent",
     text: "Mittagessen am Donnerstag wie besprochen: 12:30 Uhr beim Italiener um die Ecke, Tisch für fünf.",
   },
+  workspace: [
+    { name: "allgemein", messages: 1284, from: "2017-02-06", to: "2026-11-27", files: 38 },
+    { name: "design", messages: 963, from: "2017-02-06", to: "2026-11-26", files: 214 },
+    { name: "kunden", messages: 2170, from: "2018-05-14", to: "2026-11-27", files: 57 },
+    { name: "büroumzug", messages: 146, from: "2019-09-02", to: "2020-01-17", files: 9, archived: true },
+  ],
 };
 
 export const CONTENT: Record<Language, Content> = { en, de };

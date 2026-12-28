@@ -22,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imports"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
@@ -83,6 +84,8 @@ type Dependencies struct {
 	// Outbound is needed also where OutboundIntegrations is off: it checks addresses when they are saved, and reads the
 	// documents of connected applications.
 	Outbound Outbound
+	// DNS looks up the records that prove the domains of a space.
+	DNS spaces.DomainProof
 	// Limits brakes frequent actions.
 	Limits CountedLimits
 	// Metrics takes what the parts of the role count.
@@ -150,6 +153,7 @@ func (d Dependencies) check() error {
 		{"Passwords", d.Passwords != nil},
 		{"Push", d.Push != nil},
 		{"Outbound", d.Outbound != nil},
+		{"DNS", d.DNS != nil},
 		{"Limits", d.Limits != nil},
 		{"Metrics", d.Metrics != nil},
 		{"CallPeople", d.Calls == nil || d.CallPeople > 0},
@@ -196,11 +200,12 @@ type Services struct {
 	Chat      *chat.Service
 	Spaces    *spaces.Service
 	Workflows *workflows.Service
+	Imports   *imports.Service
 }
 
 // NewServices puts the domain packages together, for New and for the integration tests of these packages, which run them
 // without HTTP (internal/apptest). It does not check deps, as New does, and leaves alone what only HTTP needs: WebDir,
-// Passwords, Limits.
+// Passwords.
 func NewServices(deps Dependencies) (*Services, error) {
 	jobs, err := worker.NewInserter(deps.Pool)
 	if err != nil {
@@ -219,6 +224,9 @@ func NewServices(deps Dependencies) (*Services, error) {
 		chatService.UseMedia(deps.Calls, deps.CallPeople)
 	}
 	spaceService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
+	// An owner has the record of a domain looked up at once; worker looks for those of the proven ones every day
+	// (docs/specification.md 3.36).
+	spaceService.Domains(deps.DNS, deps.Limits)
 	// The custom commands of a Space call its systems from api, in the request (docs/specification.md 3.10). The
 	// guard checks their addresses also where the installation switched the calls off.
 	deps.Metrics.MustRegister(deps.Outbound)
@@ -238,6 +246,7 @@ func NewServices(deps Dependencies) (*Services, error) {
 	return &Services{
 		Jobs: jobs, Tenants: tenants, Chat: chatService, Spaces: spaceService, Workflows: workflowService,
 		Accounts: accounts.NewService(deps.Pool, tenants, deps.Push, deps.Installation.SpaceCreation, jobs),
+		Imports:  imports.NewService(tenants, jobs, deps.Store, chatService),
 	}, nil
 }
 
@@ -312,7 +321,7 @@ func New(deps Dependencies) (*Role, error) {
 		clientErrors = clienterrors.NewLog()
 		deps.Metrics.MustRegister(clientErrors)
 	}
-	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(services.Tenants), deps.Public, deps.Limits, deps.TrustedProxies, services.Accounts, services.Spaces, services.Chat, caller, services.Workflows, clientErrors)
+	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(services.Tenants), deps.Public, deps.Limits, deps.TrustedProxies, services.Accounts, services.Spaces, services.Chat, caller, services.Workflows, services.Imports, clientErrors)
 	if deps.ConnectedApplications {
 		// Its tools call the operations of the API in this process, through the guard of the API.
 		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, deps.Public, site.AppName(), deps.Metrics))

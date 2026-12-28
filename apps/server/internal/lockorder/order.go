@@ -69,12 +69,18 @@ var Order = Rules{
 
 		{Table: "spaces"},
 		{Table: "space_icons", Under: "spaces", By: "space_id"},
+		{Table: "space_domains", Under: "spaces", By: "space_id"},
 		{Table: "user_groups", Under: "spaces", By: "space_id"},
 		{Table: "user_group_members", Under: "spaces", By: "space_id"},
 
 		// A command is held while its answer is posted.
 		{Table: "custom_commands"},
 		{Table: "command_responses"},
+
+		// An import holds its row while it writes the channels and what is said in them.
+		{Table: "space_imports"},
+		{Table: "import_channels", Under: "space_imports", By: "import_id"},
+		{Table: "import_people", Under: "space_imports", By: "import_id"},
 
 		// Where something is said. An invitation names channels, so it comes after them.
 		{Table: "conversations"},
@@ -116,9 +122,11 @@ var Order = Rules{
 		{Table: "memberships"},
 		{Table: "member_avatars", Under: "memberships", By: "member_id"},
 		{Table: "external_members", Under: "memberships", By: "member_id"},
+		{Table: "imported_members", Under: "memberships", By: "member_id"},
 		{Table: "channel_groups", Under: "memberships", By: "member_id"},
 		{Table: "channel_group_entries", Under: "memberships", By: "member_id"},
 		{Table: "sidebar_sections", Under: "memberships", By: "member_id"},
+		{Table: "notification_keywords", Under: "memberships", By: "member_id"},
 		{Table: "bots"},
 		{Table: "api_tokens"},
 		{Table: "app_connection_spaces"},
@@ -351,6 +359,18 @@ var ofOurs = []Exception{
 		},
 		Behind: conversation,
 		Reason: "whoever else locks what several members saved from the channel holds it first, as whoever saves from it and the job of a reminder do; a member changes one entry and then waits only for its notification and its job",
+	},
+	{
+		Query: "IndexMessages", Table: "message_search", Behind: Hold{Table: "space_imports", Strength: NoKeyUpdate},
+		Reason: "an import writes the rows of messages it has just stored, which nobody else knows of yet",
+	},
+	{
+		Query: "RemoveStandIns", Table: "memberships", Held: "LockStandInsToDiscard",
+		Reason: "removes the members that statement has locked, all of them and no others",
+	},
+	{
+		Query: "NoteImportedReplies", Table: "messages", Held: "LockImportedRoots",
+		Reason: "changes the messages that statement has locked, all of them and no others",
 	},
 
 	{

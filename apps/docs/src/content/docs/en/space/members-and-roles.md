@@ -55,4 +55,5 @@ Name, picture, role, status and email address, and on the [profile card](../acco
 ## Related
 
 - [Invite people](./invitations.md)
+- [Let colleagues join through your domain](./domains.md)
 - [Groups](./groups.md) address several people with one name.

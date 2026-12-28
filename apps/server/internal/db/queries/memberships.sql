@@ -39,7 +39,8 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        (case when a.deleted_at is null then m.phone else '' end)::text as phone,
        (case when a.deleted_at is null and a.show_local_time then a.time_zone else '' end)::text as time_zone,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
@@ -63,11 +64,12 @@ for no key update;
 -- lower case would search in vain.
 -- The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
 -- status, if not empty, only lets through members with this status, role only those with this role;
--- outside, if set, only those who do not belong to this conversation. guest, if set, is a guest who asks:
--- they see only themselves and whoever shares a conversation with them (specification 3.3). Account name, address,
--- title, phone number and time zone as in GetMember. An external member stands for somebody of another space in what the
--- two share (specification 3.27): whoever reads (viewer) sees them only where they see a conversation the external
--- member belongs to, a public channel or one of their own. An external member has no account and so no address.
+-- outside, if set, only those who do not belong to this conversation, inside only those who do. guest, if set, is a
+-- guest who asks: they see only themselves and whoever shares a conversation with them (specification 3.3). Account
+-- name, address, title, phone number and time zone as in GetMember. An external member stands for somebody of another
+-- space in what the two share (specification 3.27): whoever reads (viewer) sees them only where they see a conversation
+-- the external member belongs to, a public channel or one of their own. An external member has no account and so no
+-- address.
 select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
        (case when a.deleted_at is null or m.display_name = '' then coalesce(a.name, '') else '' end)::text as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
@@ -78,6 +80,7 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        (case when a.deleted_at is null and a.show_local_time then a.time_zone else '' end)::text as time_zone,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -107,6 +110,9 @@ where m.space_id = @space_id
   and (sqlc.narg(outside)::uuid is null
        or not exists (select 1 from conversation_members cm
                       where cm.space_id = m.space_id and cm.conversation_id = sqlc.narg(outside)::uuid and cm.member_id = m.id))
+  and (sqlc.narg(inside)::uuid is null
+       or exists (select 1 from conversation_members cm
+                  where cm.space_id = m.space_id and cm.conversation_id = sqlc.narg(inside)::uuid and cm.member_id = m.id))
   and (@search::text = ''
        or position(lower(sqlc.arg(search)::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)

@@ -5,6 +5,7 @@ import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ImportedMark } from "@/components/members/imported-mark";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { useLocale, useMessages } from "@/messages";
@@ -69,6 +70,7 @@ export function MessageExcerpt({
         <BotBadge kind={message.author.kind} />
         <GuestMark guest={message.author.guest} />
         <ExternalMark space={externalSpaceOf(message.author)} />
+        <ImportedMark kind={message.author.kind} />
         <MessageLabel label={message.label} />
         <ViaMark via={message.via} />
         <time dateTime={message.createdAt} title={formatDateTime(locale, message.createdAt)}>

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SpaceDomains } from "@/components/domains/space-domains";
 import { Area } from "@/components/layout/area";
 import { ContentPage } from "@/components/layout/content-page";
 import { Notice } from "@/components/layout/notice";
@@ -6,6 +7,7 @@ import { DangerZone } from "@/components/settings/danger-zone";
 import { SpaceAuditLog } from "@/components/settings/space-audit-log";
 import { SpaceEmoji } from "@/components/settings/space-emoji";
 import { SpaceExport } from "@/components/settings/space-export";
+import { SpaceImport } from "@/components/settings/space-import";
 import { SpaceRetention } from "@/components/settings/space-retention";
 import { SpaceSettingsForm } from "@/components/settings/space-settings-form";
 import { SpaceStorage } from "@/components/settings/space-storage";
@@ -15,6 +17,8 @@ import {
   canDeleteSpace,
   canEditSpaceSettings,
   canExportSpace,
+  canImportWorkspace,
+  canManageDomains,
   canReadAuditLog,
   canSetRetention,
 } from "@/lib/permissions";
@@ -60,7 +64,9 @@ function Settings() {
             </div>
           </Area>
           <SpaceEmoji slug={space.slug} />
+          {canManageDomains(role) && <SpaceDomains spaceId={space.id} />}
           {canReadAuditLog(role) && <SpaceAuditLog slug={space.slug} />}
+          {canImportWorkspace(role) && <SpaceImport slug={space.slug} />}
           {canExportSpace(role) && <SpaceExport spaceId={space.id} />}
           {canDeleteSpace(role) && <DangerZone space={space} />}
         </>

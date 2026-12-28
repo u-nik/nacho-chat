@@ -345,6 +345,52 @@ func TestADraftGoesWithTheMessageItBecomes(t *testing.T) {
 	wantDrafts(t, d, bob, acme, "after all that Ada sent", "Bob's")
 }
 
+// Where only certain people may post (docs/specification.md 3.5), whoever is none of them loses nothing they had begun:
+// their draft stays and is still saved, a message that is refused takes none along, and once they may post it goes with it.
+func TestADraftStaysWhereItsAuthorMayNotPost(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob)
+	general := d.MainChannel(t, ada, acme)
+	root := d.Say(t, ada, acme, general.Id, "lunch?")
+	send := func() error {
+		_, _, err := d.Chat.CreateMessage(t.Context(), bob.Principal(), acme.Id, general.Id,
+			openapi.ConversationMessageCreate{ClientId: uuid.New(), Body: "hello"})
+		return err
+	}
+	reply := func() error {
+		_, _, err := d.Chat.CreateReply(t.Context(), bob.Principal(), acme.Id, general.Id, root.Id,
+			openapi.ReplyCreate{ClientId: uuid.New(), Body: "yes"})
+		return err
+	}
+
+	begin(t, d, bob, acme, general.Id, nil, "hel")
+	mustRestrict(t, d, ada, acme, general.Id, true, true)
+	wantDrafts(t, d, bob, acme, "after the channel was restricted", "hel")
+	// The last keys before that arrive after it.
+	begin(t, d, bob, acme, general.Id, nil, "hello")
+	begin(t, d, bob, acme, general.Id, &root.Id, "yes")
+	for what, err := range map[string]error{"a message": send(), "a reply": reply()} {
+		if !apptest.Refused(err, apierror.CodePostingRestricted) {
+			t.Errorf("%s of whoever may not post: %v", what, err)
+		}
+	}
+	wantDrafts(t, d, bob, acme, "after what was refused", "hello", "yes")
+
+	mustRestrict(t, d, ada, acme, general.Id, true, false)
+	if err := reply(); err != nil {
+		t.Fatal(err)
+	}
+	wantDrafts(t, d, bob, acme, "after a reply, once everybody may", "hello")
+	name(t, d, ada, acme, general.Id, bobMember.Id)
+	if err := send(); err != nil {
+		t.Fatal(err)
+	}
+	wantDrafts(t, d, bob, acme, "after a message of whoever is named")
+}
+
 func TestADraftEndsWithItsAuthorsPlaceInTheConversation(t *testing.T) {
 	t.Parallel()
 	d := apptest.NewDomain(t)

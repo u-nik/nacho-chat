@@ -21,6 +21,7 @@ import {
   type Message,
   mainChannel,
   messageAt,
+  openDirect,
   ownMemberId,
   postMessages,
   postReply,
@@ -1214,6 +1215,67 @@ test("on a phone, the activity is a page of its own, and its entries lead to the
   await expect(inActivity).toHaveAttribute("data-waiting", "true");
 });
 
+test("on a phone, the direct messages are a page of its own; a conversation opens over it, and back leads there again", async ({
+  page,
+  newSession,
+}) => {
+  // Anna at her desk writes to Ben, who reads it on his phone.
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  const anna = newPerson();
+  await signUp(annasPage, anna);
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  await signUpOnPhone(page, newPerson());
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  const direct = await openDirect(annasPage, space, [await ownMemberId(page, space)]);
+  await postMessages(annasPage, direct, ["Kommst du?"]);
+
+  const entry = (await openDrawer(page)).getByTestId("nav-directs");
+  await expect(entry).toHaveAttribute("data-unread", "1");
+  await entry.tap();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  const view = page.getByTestId("directs");
+  await expect(view).toBeVisible();
+  // The list is not in the drawer as well: there stands the sidebar.
+  await expect((await openDrawer(page)).getByTestId("space-sidebar")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expectLayersClosed(page);
+  const entries = page.getByTestId("directs-entry");
+  await expect(entries).toHaveCount(2);
+  await expect(entries.first()).toHaveAttribute("data-unread", "1");
+  await expect(entries.first().getByTestId("directs-text")).toHaveText("Kommst du?");
+  await expectTouchTargets(view);
+  await expectNoSidewaysScroll(page);
+
+  await page.getByTestId("directs-unread-only").tap();
+  await expect(entries).toHaveCount(1);
+  await entries.tap();
+  await expectConversation(page, anna.name);
+  // Nobody calls up the keyboard of a phone by opening a conversation.
+  await expect(mainInput(page)).not.toBeFocused();
+  await expect.poll(() => readState(page, direct)).toEqual({ lastReadSeq: 1, unreadCount: 0 });
+  await page.goBack();
+  await expect(view).toBeVisible();
+  await expect(page.getByTestId("directs-unread-only")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("directs-empty")).toBeVisible();
+  await page.getByTestId("directs-unread-only").tap();
+  await expect(entries).toHaveCount(2);
+  await expect(entries.first()).toHaveAttribute("data-unread", "0");
+
+  // A name nobody has leads to a new direct message.
+  await page.getByTestId("directs-search").fill("Niemand");
+  await expect(page.getByTestId("directs-no-match")).toBeVisible();
+  await expectTouchTargets(view);
+  await page.getByTestId("directs-no-match-new").tap();
+  await expect(page.getByTestId("new-direct-dialog")).toBeVisible();
+});
+
 test("on a phone, a status is set from the drawer and read with a tap", async ({ page }) => {
   await signUpOnPhone(page, newPerson());
   await createSpaceOnPhone(page);
@@ -1397,6 +1459,8 @@ test("on a phone, a message is forwarded with a finger: the dialog and the copy 
   await signUpOnPhone(page, newPerson());
   const { space } = await createSpaceOnPhone(page);
   const main = await mainChannel(page, space);
+  // An open page would load its lists again for the new channel, and WebKit reports as errors what goto cuts off.
+  await page.goto("about:blank");
   const secret = await createChannel(page, space, "vertragsverhandlungen", { private: true });
   const long = `Der Entwurf liegt unter https://example.com/${"entwurf-".repeat(12)}1`;
   const [original] = await postMessages(page, secret, [long]);

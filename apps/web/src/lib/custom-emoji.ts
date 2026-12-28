@@ -22,6 +22,14 @@ const NAME_CHARS = /^[a-z0-9_-]+$/;
 
 export const EMOJI_NAME_MIN_LENGTH = 2;
 
+// Whether animated emoji move, on all of the person's devices (client setting, specification 3.28): unless the account
+// keeps `false` there.
+export const ANIMATED_EMOJI_SETTING = "animated-emoji";
+
+export function playsAnimatedEmoji(value: unknown): boolean {
+  return value !== false;
+}
+
 export interface EmojiNamed {
   id: string;
   name: string;
@@ -212,7 +220,12 @@ export function emojiSummary<T extends EmojiNamed>(
   limit: number,
   codeOf: CodeOf = codeRanges,
 ): EmojiTextPart<T>[] {
-  const parts = splitEmojiTokens(text, emoji, codeOf).map((part) =>
+  return summaryOf(splitEmojiTokens(text, emoji, codeOf), limit);
+}
+
+// The same for a text that is in pieces already (plain-text.ts).
+export function summaryOf<T>(pieces: readonly EmojiTextPart<T>[], limit: number): EmojiTextPart<T>[] {
+  const parts = pieces.map((part) =>
     part.kind === "text" ? { ...part, text: part.text.replace(/\s+/gu, " ") } : part,
   );
   const first = parts[0];

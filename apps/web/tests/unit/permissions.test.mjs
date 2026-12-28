@@ -13,10 +13,12 @@ import {
   canEditMessage,
   canEditSpaceSettings,
   canExportSpace,
+  canImportWorkspace,
   canInvite,
   canInviteGuests,
   canManageBots,
   canManageChannels,
+  canManageDomains,
   canManageGroup,
   canManageMember,
   canMentionChannel,
@@ -46,8 +48,10 @@ test("owners and admins change the settings, only owners delete, export and set 
   assert.deepEqual(ROLES.map(canEditSpaceSettings), [true, true, false]);
   assert.deepEqual(ROLES.map(canDeleteSpace), [true, false, false]);
   assert.deepEqual(ROLES.map(canExportSpace), [true, false, false]);
+  assert.deepEqual(ROLES.map(canImportWorkspace), [true, false, false]);
   assert.deepEqual(ROLES.map(canReadAuditLog), [true, false, false]);
   assert.deepEqual(ROLES.map(canSetRetention), [true, false, false]);
+  assert.deepEqual([...ROLES, "guest"].map(canManageDomains), [true, false, false, false]);
 });
 
 test("members invite only if the Space allows it", () => {

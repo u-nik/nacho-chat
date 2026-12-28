@@ -42,12 +42,16 @@ func (a *app) clearsStatus(t *testing.T, who *person, space openapi.Space) {
 	}
 }
 
-// shownStatus is a status as a test compares it: the emoji and the text, empty for none.
+// shownStatus is a status as a test compares it: the emoji, whether it moves, and the text, empty for none.
 func shownStatus(status *openapi.CustomStatus) string {
 	if status == nil {
 		return ""
 	}
-	return strings.TrimSpace(status.Emoji + " " + status.Text)
+	emoji := status.Emoji
+	if status.CustomEmoji != nil && status.CustomEmoji.AnimationUrl != nil {
+		emoji += " moving"
+	}
+	return strings.TrimSpace(emoji + " " + status.Text)
 }
 
 // statusEnds runs the job that ends the status of a member, the way worker does when its time has come; then nothing
@@ -85,6 +89,7 @@ func TestAStatusIsShownWhereverTheMemberIsUntilItEnds(t *testing.T) {
 		t.Fatalf("react: status %d, body %q", got.status, got.body)
 	}
 	direct := a.direct(t, ada, acme, member)
+	a.name(t, ada, acme, general.Id, member)
 	l := a.startRealtime(t)
 	adaTab, bobTab, eveTab := l.open(t, ada), l.open(t, bob), l.open(t, eve)
 	heard := func() {
@@ -109,17 +114,22 @@ func TestAStatusIsShownWhereverTheMemberIsUntilItEnds(t *testing.T) {
 				shown["the direct message"] = shownStatus(ref.CustomStatus)
 			}
 		}
-		for _, item := range into[openapi.ConversationMemberList](t, a.call(t, ada, http.MethodGet, conversationPath(acme, general.Id, "/members"), nil), http.StatusOK).Items {
-			if item.Member.Id == member {
-				shown["the members of the channel"] = shownStatus(item.Member.CustomStatus)
+		for place, query := range map[string]string{"the members of the channel": "", "who may post there": "?posters=true"} {
+			for _, item := range into[openapi.ConversationMemberList](t, a.call(t, ada, http.MethodGet, conversationPath(acme, general.Id, "/members")+query, nil), http.StatusOK).Items {
+				if item.Member.Id == member {
+					shown[place] = shownStatus(item.Member.CustomStatus)
+				}
 			}
 		}
+		// Named already, so that this changes nothing.
+		named := into[openapi.ConversationMember](t, a.call(t, ada, http.MethodPut, posterPath(acme, general.Id, member), nil), http.StatusOK)
+		shown["naming who may post"] = shownStatus(named.Member.CustomStatus)
 		return shown
 	}
 	everywhere := func(when, want string) {
 		t.Helper()
 		shown := places()
-		if len(shown) != 5 {
+		if len(shown) != 7 {
 			t.Fatalf("%s: looked at %v", when, shown)
 		}
 		for place, got := range shown {
@@ -186,6 +196,14 @@ func TestAStatusIsShownWhereverTheMemberIsUntilItEnds(t *testing.T) {
 	if due := a.jobsDue(t, "custom_status_end", member); len(due) != 0 || a.statusJob(t, member) != 0 {
 		t.Errorf("a status without an end has jobs at %v", due)
 	}
+	// An emoji of the space brings the address of its animation along to all of these places.
+	party := a.customEmoji(t, ada, acme, "party", moving())
+	for _, b := range []*tab{adaTab, bobTab} {
+		b.hears(t, "emoji.changed")
+	}
+	a.setsStatus(t, bob, acme, object{"emoji": emojiToken(party.Id)})
+	heard()
+	everywhere("with an emoji that moves", emojiToken(party.Id)+" moving")
 	a.clearsStatus(t, bob, acme)
 	heard()
 	everywhere("after clearing", "")
@@ -651,5 +669,11 @@ func TestTheAccountExportNamesTheStatus(t *testing.T) {
 	}
 	if _, raw := exportedWithBody[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme"); strings.Contains(string(raw), "On vacation, really") {
 		t.Error("the export of the space carries the status")
+	}
+	party := a.customEmoji(t, ada, acme, "party", moving())
+	a.setsStatus(t, bob, acme, object{"emoji": emojiToken(party.Id)})
+	own = exported[openapi.AccountExport](t, a, bob, "/api/v1/account/export", "nacho-account")
+	if shown := shownStatus(own.Spaces[0].Membership.CustomStatus); shown != emojiToken(party.Id)+" moving" {
+		t.Errorf("the account export names an emoji that moves as %q", shown)
 	}
 }

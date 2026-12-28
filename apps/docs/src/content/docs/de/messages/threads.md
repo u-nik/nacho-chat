@@ -26,7 +26,7 @@ Geht eine Antwort alle an, klick in das Feld und setz vor dem Senden darüber de
 - Im Channel zählt sie wie jede andere Nachricht: Sie ist dort ungelesen, und `@channel` und `@here` richten sich an den Channel, nicht nur an alle, die dem Thread folgen.
 - Sie bleibt eine einzige Nachricht. Bearbeitest oder löschst du sie, ändert sie sich an beiden Stellen.
 
-Das entscheidest du beim Senden: Nachträglich lässt sich eine Antwort nicht an den Channel senden. Slash-Commands wie `/me` gehen nur in den Thread.
+Das entscheidest du beim Senden: Nachträglich lässt sich eine Antwort nicht an den Channel senden. Der Haken fehlt, wo du antworten, aber [nicht schreiben](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) darfst. Slash-Commands wie `/me` gehen nur in den Thread.
 
 ## Einem Thread folgen
 

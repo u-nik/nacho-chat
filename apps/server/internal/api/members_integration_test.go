@@ -145,6 +145,9 @@ func TestThePickersFindWhomTheyMayOffer(t *testing.T) {
 		"outside=" + secret.Id.String() + "&status=active": {"Dan"},
 		"outside=" + secret.Id.String() + "&query=D":       {"Dan"},
 		"outside=" + open.Id.String() + "&status=active":   {"Bob", "Dan"},
+		"inside=" + secret.Id.String():                     {"Ada", "Bob"},
+		"inside=" + secret.Id.String() + "&query=B":        {"Bob"},
+		"inside=" + open.Id.String() + "&status=active":    {"Ada"},
 	} {
 		if got := list(ada, query); !slices.Equal(got, want) {
 			t.Errorf("%s = %v, want %v", query, got, want)
@@ -171,6 +174,9 @@ func TestThePickersFindWhomTheyMayOffer(t *testing.T) {
 		"private channel of others": {"outside=" + secret.Id.String(), http.StatusNotFound, "not_found"},
 		"unknown conversation":      {"outside=" + uuid.NewString(), http.StatusNotFound, "not_found"},
 		"not an id":                 {"outside=secret", http.StatusBadRequest, "invalid_request"},
+		"members of a private one":  {"inside=" + secret.Id.String(), http.StatusNotFound, "not_found"},
+		"members of an unknown one": {"inside=" + uuid.NewString(), http.StatusNotFound, "not_found"},
+		"members of no id":          {"inside=secret", http.StatusBadRequest, "invalid_request"},
 		"unknown status":            {"status=removed", http.StatusBadRequest, "invalid_request"},
 	} {
 		if got := a.call(t, dan, http.MethodGet, spacePath(acme, "/members?", attempt.query), nil); !got.failed(t, attempt.status, attempt.code) {

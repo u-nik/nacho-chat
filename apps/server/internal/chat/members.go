@@ -24,8 +24,9 @@ type conversationMemberCursor struct {
 	ID   uuid.UUID `json:"i"`
 }
 
-// ListConversationMembers returns a page of the members of a conversation, by name.
-func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, cursor *string, limit *int) (openapi.ConversationMemberList, error) {
+// ListConversationMembers returns a page of the members of a conversation, by name; with posters only those who may post
+// in it while only certain people may (docs/specification.md 3.5), whether or not it is restricted now.
+func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, cursor *string, limit *int, posters bool) (openapi.ConversationMemberList, error) {
 	var list openapi.ConversationMemberList
 	size, err := page.Limit(limit)
 	if err != nil {
@@ -47,6 +48,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 		rows, err := scope.Queries.ListConversationMembers(ctx, dbgen.ListConversationMembersParams{
 			SpaceID:        spaceID,
 			ConversationID: conversationID,
+			PostersOnly:    posters,
 			AfterName:      position.Name,
 			AfterID:        position.ID,
 			MaxRows:        int32(size + 1),
@@ -60,10 +62,11 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 			list.Items = append(list.Items, openapi.ConversationMember{
 				Member: withStatus(ref, spaceID, customstatus.Row{
 					Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 				}),
-				Role:     openapi.Role(row.Role),
-				JoinedAt: row.JoinedAt,
+				Role:        openapi.Role(row.Role),
+				JoinedAt:    row.JoinedAt,
+				NamedPoster: &row.MayPost,
 			})
 		}
 		if more {
@@ -128,7 +131,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		result.Member = memberRef(spaceID, target.ID, target.Kind, target.Name, target.Status, target.Role, target.AvatarID, target.ExternalSpace)
 		result.Member = withStatus(result.Member, spaceID, customstatus.Row{
 			Emoji: target.CustomStatusEmoji, Text: target.CustomStatusText, Until: target.CustomStatusUntil,
-			EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage,
+			EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage, EmojiAnimated: target.StatusEmojiAnimated,
 		})
 		result.Role = openapi.Role(target.Role)
 
@@ -139,7 +142,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			}
 		}
 		if existing != nil {
-			result.JoinedAt = existing.JoinedAt
+			result.JoinedAt, result.NamedPoster = existing.JoinedAt, &existing.MayPost
 			return nil
 		}
 		if err := mayJoinShared(ctx, scope, conversationID, target); err != nil {
@@ -169,7 +172,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		if joined == nil {
 			return errors.New("member is missing from the conversation it was added to")
 		}
-		result.JoinedAt = joined.JoinedAt
+		result.JoinedAt, result.NamedPoster = joined.JoinedAt, &joined.MayPost
 		if err := s.sharedMembersChanged(ctx, scope.Tx, scope.Queries, spaceID, conversationID); err != nil {
 			return err
 		}

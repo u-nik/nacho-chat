@@ -310,7 +310,13 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
             {texts.invalid}
           </Notice>
         )}
-        {editor.saveError !== null && <ErrorNote error={editor.saveError} testId="workflow-save-error" />}
+        {editor.saveError !== null && (
+          <ErrorNote
+            error={editor.saveError}
+            testId="workflow-save-error"
+            overrides={{ posting_restricted: texts.postingRestricted }}
+          />
+        )}
         <div className="flex flex-wrap items-center gap-4">
           <SubmitButton
             busy={editor.saving}

@@ -1,6 +1,6 @@
 ---
 title: Spaces
-description: How to create a space, join one through an invitation, switch between several and leave one again.
+description: How to create a space, join one through an invitation or your email address, switch between several and leave one again.
 ---
 
 A space holds everything a team shares: members, channels, files, emoji and settings. You see your spaces in the rail at the left edge of the window.
@@ -17,16 +17,18 @@ Everybody with a confirmed email address can create spaces, unless the installat
 4. Pick an emoji as **Icon** if you like. A picture can follow in the [settings](../space/settings.md).
 5. Choose **Create space**.
 
-The new space has one channel, the main channel, to which everybody belongs.
+The new space has one channel, the main channel, to which everybody belongs. If your team comes from Slack, you can bring its [public channels with their history](../space/import.md) along.
 
 ## Join a space
 
-You need an invitation.
+Usually you need an invitation.
 
 - By email: open the link in the email and sign in with the address the invitation was sent to. Other addresses cannot use it.
 - By link: open the link you were given, sign in and choose **Join**.
 
 Invitations by email that you have not accepted yet are also listed in Nacho: choose **Open invitations** in the space rail.
+
+Spaces that are open to everybody with an address of your company stand there as well, and on the start page. For those you need no invitation: choose **Join**. How a space opens itself that way is in [Let colleagues join through your domain](../space/domains.md).
 
 As a member you belong to the default channels right away and find more under **Browse channels**. As a guest you see the channels named in your invitation.
 

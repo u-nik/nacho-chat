@@ -90,6 +90,8 @@ var nothingThere = map[string]string{
 	"deletePrivateChannel":        "no private channel",
 	"getAccountInvitationIcon":    "no invitation of the owner",
 	"acceptAccountInvitation":     "no invitation of the owner",
+	"getJoinableSpaceIcon":        "the owner is a member already",
+	"joinSpace":                   "the owner is a member already",
 	"getAccountAvatar":            "no picture of the owner",
 	"getSpaceDeletion":            "no deletion under way",
 	"getApplicationRequest":       "no application asks",
@@ -241,7 +243,7 @@ func TestEveryOptionLeftOutIsOff(t *testing.T) {
 		*deps = api.Dependencies{
 			Pool: deps.Pool, Bus: deps.Bus, Store: storage.New(testenv.NewBucket(t)), Box: deps.Box, Public: deps.Public,
 			WebDir: deps.WebDir, Installation: deps.Installation, Passwords: deps.Passwords, Push: deps.Push,
-			Outbound: deps.Outbound, Limits: deps.Limits, Metrics: registry, Providers: deps.Providers,
+			Outbound: deps.Outbound, Limits: deps.Limits, Metrics: registry, Providers: deps.Providers, DNS: deps.DNS,
 		}
 	})
 	want := web.PublicConfig{Registration: true, AppName: "Nacho", Providers: []web.SignInProvider{{ID: testProvider, Name: "Test"}}}

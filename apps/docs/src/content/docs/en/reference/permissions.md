@@ -13,6 +13,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | --- | --- | --- | --- | --- |
 | Change the settings of the space | yes | yes | no | no |
 | Open the space to [connected applications](../integrations/ai-assistants.md) | yes | no | no | no |
+| See, add and remove the [domains](../space/domains.md) whose addresses may join | yes | no | no | no |
 | Invite members | yes | yes | setting | no |
 | Invite guests | yes | yes | no | no |
 | Turn a member into a guest and a guest into a member | yes | yes | no | no |
@@ -21,6 +22,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Appoint and demote owners | yes | no | no | no |
 | Set after how many days [messages are deleted](../space/retention.md), in the space or in one channel | yes | no | no | no |
 | Read the audit log | yes | no | no | no |
+| [Import a Slack workspace](../space/import.md) | yes | no | no | no |
 | Export the space | yes | no | no | no |
 | Delete and restore the space | yes | no | no | no |
 | Set a [status](../account/status.md) of their own | yes | yes | yes | yes |
@@ -37,6 +39,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Change topic and description | yes | yes | in their channels | no |
 | Rename | yes | yes | channels they created | no |
 | Make private | in their channels | in their channels | channels they created and belong to | no |
+| Let [only certain people post](../channels/manage.md#let-only-certain-people-post), and name them | in their channels | in their channels | channels they created and belong to | no |
 | Add members | yes | yes | in their channels | no |
 | Add guests | yes | yes | no | no |
 | Remove people | yes | yes | no | no |
@@ -61,10 +64,13 @@ Owners and admins have these rights in public channels and in the private channe
 | Add, change, move and remove links of a conversation, those of others too | yes | yes | yes | yes |
 | Schedule messages | yes | yes | yes | yes |
 | Save messages for later, with a reminder | yes | yes | yes | yes |
+| Be notified about [keywords of your own](../account/notifications.md#be-notified-about-words-of-your-own) | yes | yes | yes | yes |
 | Use `@channel` and `@here` | yes | yes | setting | setting |
 | Open a direct message | with anyone | with anyone | with anyone | with people in their channels |
 | Start and join calls | yes | yes | yes | yes |
 | Use the built-in commands | yes | yes | yes | yes |
+
+In a channel where [only certain people may post](../channels/manage.md#let-only-certain-people-post), members and guests need their name on its list to write, forward or schedule messages there, start a call or a workflow, pin or change links. Reading, reacting, joining a call and changing their own messages stay open to them, and replying in threads unless the channel restricts that too.
 
 ## Groups, emoji and integrations
 

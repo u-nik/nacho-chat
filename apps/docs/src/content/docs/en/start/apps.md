@@ -50,4 +50,29 @@ Good to know:
 - The app can remember several installations and shows one at a time.
 - “Start at login” in the menu of the app lets it start with your computer, with its window hidden.
 - Links that begin with `nacho://` open in the app.
-- [Calls](../messages/calls.md) are not available in the desktop app. Join them in the browser.
+- [Calls](../messages/calls.md) and [recording clips](../messages/clips.md) are not available in the desktop app. Use the browser for them. Clips play in the app.
+
+### Updates
+
+The desktop app looks for a new version by itself, shortly after it starts and a few times a day. “Check for Updates…” in the menu of the app and in the menu of its icon in the menu bar or notification area looks right away.
+
+- On macOS, on Windows after an installation with the setup program, and as an AppImage on Linux, the app downloads the new version in the background and then asks “Restart Nacho now to update?”. “Restart Now” installs it, and you stay signed in. With “Later” you keep working: the entry in the menu then reads “Restart to Update to …”, and the app asks again after its next start.
+- While the window of the app is closed or behind other windows, a notification tells you that the new version is ready. The app asks once you come back to the window, and it never restarts by itself.
+- Installed from an `.msi`, a `.deb` or an `.rpm` package, the app does not update itself. It tells you that a new version is available and opens the page with the packages. On a computer that your organization manages, the administrators install the new version.
+
+The app asks GitHub for new versions, not your installation, and sends nothing about you along.
+
+If the menu has no “Check for Updates…”, your app is from before it could update itself. Install the current package over it once.
+
+#### Pre-release versions
+
+“Receive Pre-release Versions” in the menu of the app gets you new versions before everybody else. They may have errors, and they help to find those before the release.
+
+1. Choose “Receive Pre-release Versions” in the menu “Nacho” on macOS, in “File” on Windows and Linux.
+2. Confirm with “Turn On”. The app looks for a new version right away.
+
+From then on the app takes the newest version it is offered, whether it is a pre-release or a release, and asks before it restarts as usual. You recognize a pre-release by an addition such as “-rc” in its version.
+
+- There is no way back to an older version. If you turn the entry off, a pre-release that is not installed yet is dropped. If your app already runs one, it stays on it until a release with a higher version is out.
+- The app reports no errors by itself. If something goes wrong, tell us in the [issues on GitHub](https://github.com/u-nik/nacho-chat/issues).
+- An app from an `.msi`, a `.deb` or an `.rpm` package gets releases only and does not have the entry.

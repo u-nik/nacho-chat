@@ -208,7 +208,8 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        (case when a.deleted_at is null then m.phone else '' end)::text as phone,
        (case when a.deleted_at is null and a.show_local_time then a.time_zone else '' end)::text as time_zone,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
@@ -222,28 +223,29 @@ type GetMemberParams struct {
 }
 
 type GetMemberRow struct {
-	ID                uuid.UUID
-	AccountID         *uuid.UUID
-	Role              string
-	Status            string
-	DisplayName       string
-	CreatedAt         time.Time
-	GuestUntil        *time.Time
-	AccountName       string
-	AccountEmail      string
-	Kind              string
-	AvatarID          *uuid.UUID
-	SpaceAvatar       bool
-	ExternalSpace     *string
-	Title             string
-	Phone             string
-	TimeZone          string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
+	ID                  uuid.UUID
+	AccountID           *uuid.UUID
+	Role                string
+	Status              string
+	DisplayName         string
+	CreatedAt           time.Time
+	GuestUntil          *time.Time
+	AccountName         string
+	AccountEmail        string
+	Kind                string
+	AvatarID            *uuid.UUID
+	SpaceAvatar         bool
+	ExternalSpace       *string
+	Title               string
+	Phone               string
+	TimeZone            string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
 }
 
 // An account whose deletion has begun shows no address, title or phone number any more, also while the job has yet to
@@ -275,6 +277,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.StatusEmojiID,
 		&i.StatusEmojiName,
 		&i.StatusEmojiImage,
+		&i.StatusEmojiAnimated,
 	)
 	return i, err
 }
@@ -554,6 +557,7 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        (case when a.deleted_at is null and a.show_local_time then a.time_zone else '' end)::text as time_zone,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
@@ -583,11 +587,14 @@ where m.space_id = $1
   and ($6::uuid is null
        or not exists (select 1 from conversation_members cm
                       where cm.space_id = m.space_id and cm.conversation_id = $6::uuid and cm.member_id = m.id))
-  and ($7::text = ''
-       or position(lower($7::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($8::text, $9::uuid)
+  and ($7::uuid is null
+       or exists (select 1 from conversation_members cm
+                  where cm.space_id = m.space_id and cm.conversation_id = $7::uuid and cm.member_id = m.id))
+  and ($8::text = ''
+       or position(lower($8::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($9::text, $10::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
-limit $10
+limit $11
 `
 
 type ListMembersParams struct {
@@ -597,6 +604,7 @@ type ListMembersParams struct {
 	Status    string
 	Role      string
 	Outside   *uuid.UUID
+	Inside    *uuid.UUID
 	Search    string
 	AfterName string
 	AfterID   uuid.UUID
@@ -604,29 +612,30 @@ type ListMembersParams struct {
 }
 
 type ListMembersRow struct {
-	ID                uuid.UUID
-	AccountID         *uuid.UUID
-	Role              string
-	Status            string
-	DisplayName       string
-	CreatedAt         time.Time
-	GuestUntil        *time.Time
-	AccountName       string
-	AccountEmail      string
-	Kind              string
-	AvatarID          *uuid.UUID
-	SpaceAvatar       bool
-	ExternalSpace     *string
-	Title             string
-	Phone             string
-	TimeZone          string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
-	SortName          string
+	ID                  uuid.UUID
+	AccountID           *uuid.UUID
+	Role                string
+	Status              string
+	DisplayName         string
+	CreatedAt           time.Time
+	GuestUntil          *time.Time
+	AccountName         string
+	AccountEmail        string
+	Kind                string
+	AvatarID            *uuid.UUID
+	SpaceAvatar         bool
+	ExternalSpace       *string
+	Title               string
+	Phone               string
+	TimeZone            string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
+	SortName            string
 }
 
 // By the name the member appears under; after_name and after_id are the last entry of the previous page.
@@ -635,11 +644,12 @@ type ListMembersRow struct {
 // lower case would search in vain.
 // The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
 // status, if not empty, only lets through members with this status, role only those with this role;
-// outside, if set, only those who do not belong to this conversation. guest, if set, is a guest who asks:
-// they see only themselves and whoever shares a conversation with them (specification 3.3). Account name, address,
-// title, phone number and time zone as in GetMember. An external member stands for somebody of another space in what the
-// two share (specification 3.27): whoever reads (viewer) sees them only where they see a conversation the external
-// member belongs to, a public channel or one of their own. An external member has no account and so no address.
+// outside, if set, only those who do not belong to this conversation, inside only those who do. guest, if set, is a
+// guest who asks: they see only themselves and whoever shares a conversation with them (specification 3.3). Account
+// name, address, title, phone number and time zone as in GetMember. An external member stands for somebody of another
+// space in what the two share (specification 3.27): whoever reads (viewer) sees them only where they see a conversation
+// the external member belongs to, a public channel or one of their own. An external member has no account and so no
+// address.
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers,
 		arg.SpaceID,
@@ -648,6 +658,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 		arg.Status,
 		arg.Role,
 		arg.Outside,
+		arg.Inside,
 		arg.Search,
 		arg.AfterName,
 		arg.AfterID,
@@ -683,6 +694,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.StatusEmojiID,
 			&i.StatusEmojiName,
 			&i.StatusEmojiImage,
+			&i.StatusEmojiAnimated,
 			&i.SortName,
 		); err != nil {
 			return nil, err

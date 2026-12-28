@@ -200,27 +200,29 @@ func guestCounts(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID,
 	return counts, nil
 }
 
-// conversationView shows a conversation to one member: own is their membership in it, nil without one,
+// conversationView shows a conversation to one member, viewer: own is their membership in it, nil without one,
 // mentions in how many of the messages they have not read they are mentioned, pins how many of its messages
 // are pinned. Only members see the last two. guests is how many guests belong to it.
-func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions, pins int64, guests int) openapi.Conversation {
+func conversationView(viewer authz.Member, conversation dbgen.Conversation, own *dbgen.GetConversationMemberRow, participants []openapi.MemberRef, mentions, pins int64, guests int) openapi.Conversation {
 	view := openapi.Conversation{
-		Id:           conversation.ID,
-		Etag:         etag.Of(conversation.Version),
-		Kind:         openapi.ConversationKind(conversation.Kind),
-		Topic:        conversation.Topic,
-		Description:  conversation.Description,
-		IsDefault:    conversation.IsDefault,
-		IsMain:       conversation.IsMain,
-		ArchivedAt:   conversation.ArchivedAt,
-		CreatedBy:    conversation.CreatedBy,
-		MemberCount:  int(conversation.MemberCount),
-		GuestCount:   guests,
-		Participants: []openapi.MemberRef{},
-		LastSeq:      conversation.LastSeq,
-		ExpiredSeq:   &conversation.ExpiredSeq,
-		Retention:    RetentionView(retention.ExceptionOf(conversation), time.Now()),
-		CreatedAt:    conversation.CreatedAt,
+		Id:                conversation.ID,
+		Etag:              etag.Of(conversation.Version),
+		Kind:              openapi.ConversationKind(conversation.Kind),
+		Topic:             conversation.Topic,
+		Description:       conversation.Description,
+		IsDefault:         conversation.IsDefault,
+		IsMain:            conversation.IsMain,
+		ArchivedAt:        conversation.ArchivedAt,
+		PostingRestricted: &conversation.PostingRestricted,
+		RepliesRestricted: &conversation.RepliesRestricted,
+		CreatedBy:         conversation.CreatedBy,
+		MemberCount:       int(conversation.MemberCount),
+		GuestCount:        guests,
+		Participants:      []openapi.MemberRef{},
+		LastSeq:           conversation.LastSeq,
+		ExpiredSeq:        &conversation.ExpiredSeq,
+		Retention:         RetentionView(retention.ExceptionOf(conversation), time.Now()),
+		CreatedAt:         conversation.CreatedAt,
 	}
 	if conversation.Name != nil {
 		view.Name = *conversation.Name
@@ -230,9 +232,13 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 	}
 	if own != nil {
 		pinCount := int(pins)
+		posting := postingOf(conversation, own.MayPost)
+		canPost, canReply := viewer.CanPost(posting), viewer.CanReply(posting)
 		readSeq := readUpTo(own.LastReadSeq, conversation.ExpiredSeq)
 		view.Membership = &openapi.ConversationMembership{
 			PinCount:          &pinCount,
+			CanPost:           &canPost,
+			CanReply:          &canReply,
 			JoinedAt:          own.JoinedAt,
 			LastReadSeq:       readSeq,
 			UnreadCount:       unread(conversation.LastSeq, readSeq),
@@ -326,7 +332,7 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		ref := memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace)
 		found[row.ConversationID] = append(found[row.ConversationID], withStatus(ref, spaceID, customstatus.Row{
 			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 		}))
 	}
 	return found, nil
@@ -352,7 +358,7 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 	if err != nil {
 		return openapi.Conversation{}, err
 	}
-	views := []openapi.Conversation{conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID], guests[conversation.ID])}
+	views := []openapi.Conversation{conversationView(scope.Member, conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID], guests[conversation.ID])}
 	if err := annotateShared(ctx, scope.Queries, scope.Space.ID, views); err != nil {
 		return openapi.Conversation{}, err
 	}

@@ -10,9 +10,10 @@ var operationScopes = map[string]openapi.Scope{
 	"GetSpace":     openapi.SpacesRead,
 	"GetSpaceIcon": openapi.SpacesRead,
 	// The emoji of the space, so that a bot shows and uses them; adding and removing them is for people.
-	"ListCustomEmoji":     openapi.SpacesRead,
-	"GetCustomEmoji":      openapi.SpacesRead,
-	"GetCustomEmojiImage": openapi.SpacesRead,
+	"ListCustomEmoji":         openapi.SpacesRead,
+	"GetCustomEmoji":          openapi.SpacesRead,
+	"GetCustomEmojiImage":     openapi.SpacesRead,
+	"GetCustomEmojiAnimation": openapi.SpacesRead,
 
 	"ListMembers":     openapi.MembersRead,
 	"GetMember":       openapi.MembersRead,
@@ -36,6 +37,8 @@ var operationScopes = map[string]openapi.Scope{
 	"PutConversationMember":    openapi.ConversationsWrite,
 	"AddConversationMembers":   openapi.ConversationsWrite,
 	"DeleteConversationMember": openapi.ConversationsWrite,
+	"PutChannelPoster":         openapi.ConversationsWrite,
+	"DeleteChannelPoster":      openapi.ConversationsWrite,
 	// The links below a conversation's header belong to it like its topic.
 	"CreateConversationLink":      openapi.ConversationsWrite,
 	"UpdateConversationLink":      openapi.ConversationsWrite,

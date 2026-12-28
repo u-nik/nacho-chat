@@ -21,6 +21,8 @@ interface MemberPickerProps {
   space: Space;
   // Only those who do not belong to this conversation yet.
   outside?: string;
+  // Only those who belong to this conversation.
+  inside?: string;
   // The person themselves can be chosen too (a group); otherwise they are left out.
   withSelf?: boolean;
   // Whoever is known to be chosen already elsewhere (a group's loaded members) is not offered.
@@ -46,6 +48,7 @@ interface MemberPickerProps {
 export function MemberPicker({
   space,
   outside,
+  inside,
   withSelf = false,
   excluded,
   selected,
@@ -66,7 +69,10 @@ export function MemberPicker({
   const waiting = asked !== query;
   const id = useId();
   const found = useInfiniteQuery({
-    ...memberQueries.choices(space.id, asked, outside),
+    ...memberQueries.choices(space.id, asked, {
+      ...(outside === undefined ? {} : { outside }),
+      ...(inside === undefined ? {} : { inside }),
+    }),
     // While typing continues, the previous matches stay, as far as they still match, until the new ones are there.
     placeholderData: keepPreviousData,
   });

@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { alert } from "@/lib/alertdialog";
-import { discardAttachmentsAt, useAttachmentStore } from "@/lib/attachment-store";
+import { discardAttachments, useAttachmentStore } from "@/lib/attachment-store";
+import { discardClip, hasPendingClip } from "@/lib/clip-recorder";
 import type { ShownDraft } from "@/lib/draft-sync";
 import { useMessages } from "@/messages";
 import { useDraftSync } from "./use-draft-sync";
@@ -10,8 +11,8 @@ interface DraftActions {
   remove: (entry: ShownDraft) => Promise<void>;
 }
 
-// Copying and deleting, on the rows of the drafts. A deleted one is gone at once, with the files attached to it here;
-// the server follows, also after an interruption.
+// Copying and deleting, on the rows of the drafts. A deleted one is gone at once, with the files attached to it here and
+// the clip that waits with it; the server follows, also after an interruption.
 export function useDraftActions(): DraftActions {
   const messages = useMessages();
   const sync = useDraftSync();
@@ -30,11 +31,12 @@ export function useDraftActions(): DraftActions {
         .then(() => toast.success(texts.textCopied, { testId: "toast-text-copied" }), refused);
     },
     remove: async (entry) => {
-      const { title, text, textWithFiles, confirm } = messages.drafts.confirmDelete;
+      const { title, text, confirm } = messages.drafts.confirmDelete;
       const files = useAttachmentStore.getState().places[entry.key]?.items.length ?? 0;
-      const description = files > 0 ? textWithFiles(files) : text;
+      const description = text(files, hasPendingClip(entry.key));
       if (await alert({ title, description, confirm, tone: "danger" })) {
-        discardAttachmentsAt(entry.key);
+        discardAttachments(new Set([entry.key]));
+        discardClip(entry.key);
         sync.erase(entry);
       }
     },

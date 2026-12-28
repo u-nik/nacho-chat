@@ -22,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imports"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
@@ -129,6 +130,8 @@ type Dependencies struct {
 	// that is ready.
 	Events tenant.Publisher
 	Store  chat.Store
+	// Archives is where the exports of imported workspaces lie, in the same object store.
+	Archives imports.Store
 	// Marks are the marks of deleted accounts in the object store, which outlive a rebuild of the database.
 	Marks spaces.MarkStore
 	// WebAssets are the files of the builds of the web client in the object store; the old ones go.
@@ -142,6 +145,8 @@ type Dependencies struct {
 	// Sandbox makes the previews of the images whose header does not bound what decoding takes, in a
 	// process of its own; nil, and such an image stays without a preview.
 	Sandbox chat.Sandbox
+	// DNS looks up the records that prove the domains of the spaces.
+	DNS spaces.DomainProof
 	// Installation says who may register, which the e-mail of an invitation tells.
 	Installation installation.Settings
 	// Previews calls the pages of links for their previews; nil where the installation has switched link
@@ -215,6 +220,9 @@ const (
 	// callWorkers is how many jobs of calls a pod works at once (chat.QueueCalls): each asks the media server inside the
 	// cluster once or a few times, and waits at most five seconds for it.
 	callWorkers = 10
+	// importWorkers is how many jobs of imports a pod works at once (imports.Queue): an import writes for minutes or hours,
+	// and what people wait for goes first. Several imports take turns.
+	importWorkers = 1
 	// signInWorkers is how many emails of the sign-in a pod sends at once (auth.QueueSignIn).
 	signInWorkers = 4
 )
@@ -237,6 +245,7 @@ func queues() map[string]river.QueueConfig {
 		spaces.QueueWebhooks:    {MaxWorkers: webhookWorkers},
 		chat.QueueCalls:         {MaxWorkers: callWorkers},
 		auth.QueueSignIn:        {MaxWorkers: signInWorkers},
+		imports.Queue:           {MaxWorkers: importWorkers},
 	}
 }
 
@@ -304,6 +313,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*Client, error) {
 		periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
 		periodic(spaces.EmojiCleanupInterval, spaces.EmojiCleanupArgs{}),
 		periodic(spaces.GuestExpiryInterval, spaces.GuestExpiryArgs{}),
+		periodic(spaces.DomainCheckInterval, spaces.DomainCheckArgs{}),
 		periodic(spaces.CommandResponseCleanupInterval, spaces.CommandResponseCleanupArgs{}),
 		periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),
 		periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
@@ -314,6 +324,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*Client, error) {
 		periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
 		periodic(web.AssetCleanupInterval, web.AssetCleanupArgs{}),
 		periodic(workflows.RunCleanupInterval, workflows.RunCleanupArgs{}),
+		periodic(imports.CleanupInterval, imports.CleanupArgs{}),
 	})
 }
 
@@ -353,6 +364,7 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 		chatService.UseMedia(deps.Calls, deps.CallPeople)
 	}
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
+	spacesService.Domains(deps.DNS, nil)
 	// What a job changes in a conversation, such as a scheduled message that goes out or a step of a workflow,
 	// reaches the bots that subscribed to it, as what api changes does (docs/specification.md 3.26).
 	spacesService.EventSubscriptions(deps.Integrations, deps.Integrations != nil)
@@ -410,6 +422,9 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 		return nil, err
 	}
 	if err := add(set, spaces.NewCustomStatusEndWorker(tenants)); err != nil {
+		return nil, err
+	}
+	if err := add(set, spaces.NewDomainCheckWorker(spacesService)); err != nil {
 		return nil, err
 	}
 	if err := add(set, spaces.NewCommandResponseCleanupWorker(tenants)); err != nil {
@@ -494,6 +509,17 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 		return nil, err
 	}
 	if err := add(set, chat.NewForwardsSweepWorker(chatService)); err != nil {
+		return nil, err
+	}
+	// The import of a Slack workspace (docs/specification.md 3.34).
+	importService := imports.NewService(tenants, jobs, deps.Archives, chatService)
+	if err := add(set, imports.NewStepWorker(importService, deps.Scanner)); err != nil {
+		return nil, err
+	}
+	if err := add(set, imports.NewReportWorker(importService, deps.Public, deps.Mail)); err != nil {
+		return nil, err
+	}
+	if err := add(set, imports.NewCleanupWorker(importService)); err != nil {
 		return nil, err
 	}
 	if err := add(set, chat.NewRetentionWorker(chatService)); err != nil {

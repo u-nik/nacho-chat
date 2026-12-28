@@ -76,13 +76,15 @@ export function useSavedActions(spaceId: string): SavedActions {
       } else if (remindAt === null) {
         toast.success(texts.reminderRemoved, { testId: "toast-reminder-removed" });
       } else {
-        toast.success(texts.reminderSet(formatDue(locale, remindAt, new Date())), { testId: "toast-reminder-set" });
+        toast.success(texts.reminderSet({ when: formatDue(locale, remindAt, new Date()) }), {
+          testId: "toast-reminder-set",
+        });
       }
     },
     onError: (error, { remindAt }) => {
       const texts = messages.saved;
       reportMutationError(remindAt === undefined ? texts.saveFailed : texts.reminderFailed, error, {
-        limit_reached: texts.limit(LIMITS.savedMessagesPerMember),
+        limit_reached: texts.limit({ max: LIMITS.savedMessagesPerMember }),
         precondition_failed: texts.changed,
         // The entry came from another device, and this one does not know it yet.
         precondition_required: texts.changed,

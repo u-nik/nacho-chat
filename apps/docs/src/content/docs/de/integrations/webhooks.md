@@ -9,7 +9,7 @@ Ein Webhook ist eine Adresse für einen Channel. Wer Text an sie schickt, schrei
 
 ## Einen Webhook anlegen
 
-Du brauchst das Recht, [Bots zu verwalten](./overview.md#wer-sie-einrichten-darf), und musst Personen zum Channel hinzufügen dürfen.
+Du brauchst das Recht, [Bots zu verwalten](./overview.md#wer-sie-einrichten-darf), und musst Personen zum Channel hinzufügen dürfen. Wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), musst du dazugehören; der Webhook schreibt dann dort, ohne dass sein Bot benannt ist.
 
 1. Öffne das Menü des Channels und wähle **Webhooks**.
 2. Wähle **Webhook anlegen**.

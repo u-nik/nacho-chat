@@ -25,6 +25,11 @@ export function canExportSpace(role: Role): boolean {
   return role === "owner";
 }
 
+// Importing a Slack workspace (3.34) brings in whole channels and shows the addresses of people who are not here.
+export function canImportWorkspace(role: Role): boolean {
+  return role === "owner";
+}
+
 // Opening the Space to connected applications (3.30), or closing it: what everybody writes there then goes to providers
 // that members choose, and the owners answer for the Space.
 export function canOpenToApplications(role: Role): boolean {
@@ -34,6 +39,11 @@ export function canOpenToApplications(role: Role): boolean {
 // After how many days the Space, or a channel of it, deletes messages (3.35): nobody can take that back, and the owners
 // answer for what a company has to keep or to delete.
 export function canSetRetention(role: Role): boolean {
+  return role === "owner";
+}
+
+// The domains whose addresses may join the Space (3.36): owners decide who comes in without being invited.
+export function canManageDomains(role: Role): boolean {
   return role === "owner";
 }
 

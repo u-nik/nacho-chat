@@ -1,8 +1,9 @@
 # Publishes a release (docs/specification.md 7.6) when a tag vMAJOR.MINOR.PATCH is pushed: the image server for amd64
 # and arm64 and the chart as an OCI artifact under ghcr.io/u-nik/nacho-chat/, both signed with cosign keyless through
 # the OIDC identity of this workflow, plus the chart's package and the packages of the desktop client for macOS, Windows
-# and Linux (desktop-build.yml, unsigned for the systems until #148), the latter signed with cosign as well. Chart,
-# application and desktop client share the version of the tag. The tag and a draft release with the changelog come from
+# and Linux (desktop-build.yml, unsigned for the systems until #148), the latter signed with cosign as well, and
+# latest.json, where installed desktop apps find the release once it is published (3.16, 5.12). Chart, application and
+# desktop client share the version of the tag. The tag and a draft release with the changelog come from
 # release-please when its pull request is merged (release-please.yml); this workflow attaches its files to that draft. A
 # pre-release tag, pushed by hand, gets a draft of its own. The release on GitHub stays a draft: its notes name the
 # contract steps of the release and the jobs they rely on (7.6), which only a person writes.
@@ -46,7 +47,14 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Only whether it is set.
+          UPDATES_KEY_SET: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
+          # Before anything is built or pushed: the job "updates" signs the desktop client's updates with this key.
+          if [ "$UPDATES_KEY_SET" != true ]; then
+            echo "::error::The secret TAURI_SIGNING_PRIVATE_KEY is not set: the desktop client's updates are signed with the key of the updates (README, \"Release\")"
+            exit 1
+          fi
           # Semantic versioning, optionally with a pre-release such as 1.2.0-rc.1; no build metadata, which OCI
           # tags cannot carry.
           if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -206,7 +214,9 @@ jobs:
           retention-days: 14
 
   # The same packages as for a pull request (desktop.yml), with the version of the tag. Without the cache: what is
-  # signed comes from a build of its own.
+  # signed comes from a build of its own. Unlike those, they look for a newer release, at the address GitHub serves the
+  # latest.json of the latest published release under, pre-releases aside. The address is a contract with installed
+  # apps (docs/specification.md 5.12): they keep asking there.
   desktop:
     name: Desktop client
     needs: [version, ci]
@@ -215,11 +225,64 @@ jobs:
     uses: ./.github/workflows/desktop-build.yml
     with:
       version: ${{ needs.version.outputs.version }}
+      updates: ${{ github.server_url }}/${{ github.repository }}/releases/latest/download/latest.json
+
+  # The key of the updates (README, "Release") signs the packages that install their update themselves. Installed apps
+  # take nothing that another key signed, and the key cannot be taken back from them (docs/specification.md 5.12): so
+  # it signs in a job of its own, on a runner that holds nothing but the tag's sources, the Tauri CLI from the lock
+  # file, installed without running a script, and the packages as files. Nothing the builds ran comes near it. The
+  # signature says who released a package, not that the build made the right one.
+  updates:
+    name: Sign the desktop updates
+    needs: [version, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist
+      - name: Install the Tauri CLI
+        run: |
+          (cd apps/desktop && npm ci --ignore-scripts)
+          # When this job is repeated, the signatures of the attempt before come with the packages: they go first.
+          rm -f dist/*.sig
+          # One package of each kind that installs its update itself, or the builds did not make what a release needs.
+          node .github/scripts/latest-json.mjs packages dist > packages.txt
+          cat packages.txt
+      # Nothing runs here but the Tauri CLI. The version goes into the signature: an app refuses a package that
+      # latest.json announces as another version.
+      - name: Sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        working-directory: apps/desktop
+        run: |
+          mkdir ../../signatures
+          while read -r package; do
+            npx tauri signer sign --app-version "$VERSION" "../../dist/$package"
+            mv "../../dist/$package.sig" ../../signatures/
+          done < ../../packages.txt
+      # Under a name the last job collects with the packages.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-signatures
+          path: signatures/
+          if-no-files-found: error
+          # A repeated job replaces what the attempt before uploaded.
+          overwrite: true
+          retention-days: 14
 
   # The only job that writes to the release: parallel uploads would race for the draft that a pre-release tag creates.
   publish:
     name: Draft release
-    needs: [version, chart, desktop]
+    needs: [version, chart, desktop, updates]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -228,6 +291,8 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
+      # For the script and the public key of the updates; before the downloads, which a checkout would clean away.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-chart
@@ -237,6 +302,18 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: dist
+      # What an installed desktop app reads to find this release: the version and, for each kind that installs its
+      # update itself, the address of the package here and its signature (the job "updates"). Nothing is written unless
+      # every signature is one of the key in tauri.conf.json for this version: the secret may be another key's, and the
+      # apps would then refuse the release without anybody noticing.
+      - name: Write latest.json
+        env:
+          ADDRESS: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+        run: |
+          node .github/scripts/latest-json.mjs write dist "$VERSION" "$ADDRESS" apps/desktop/src-tauri/tauri.conf.json
+          cat dist/latest.json
+          # latest.json carries the signatures; the release needs them no second time.
+          rm dist/*.sig
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: ${{ env.COSIGN_VERSION }}
@@ -244,7 +321,7 @@ jobs:
         run: |
           cd dist
           shopt -s nullglob
-          packages=(*.dmg *.exe *.msi *.AppImage *.deb *.rpm)
+          packages=(*.dmg *.app.tar.gz *.exe *.msi *.AppImage *.deb *.rpm)
           if [ "${#packages[@]}" -eq 0 ]; then
             echo "::error::No packages of the desktop client"
             exit 1
@@ -294,6 +371,12 @@ jobs:
           - Windows x64 (`-setup.exe`, and `.msi` for deployment by administrators, except in a pre-release, of which
             WiX makes none): SmartScreen warns about an unknown publisher; "More info" → "Run anyway" installs it.
           - Linux x64 and arm64: AppImage, `.deb` and `.rpm`.
+
+          An installed app finds this release by itself once it is published: the macOS app, the app from the
+          `-setup.exe` and the AppImage download it and install it with a restart they ask for; an app from an `.msi`,
+          `.deb` or `.rpm` says that it exists. An app without "Check for updates …" in its menu is from before the
+          apps looked for updates and is replaced by hand, once. `latest.json` and the `.app.tar.gz` are what the
+          apps read, nothing to download by hand.
           NOTES
             } > notes.md
             gh release edit "$TAG" --notes-file notes.md

@@ -20,6 +20,8 @@ These limits are the same for every space. Only the number of people in a call c
 | How far ahead a message can be scheduled | 1 minute to 120 days |
 | [Saved messages](../messages/saved.md) per person and space | 500 |
 | How far ahead a reminder can be set | 1 minute to 120 days |
+| [Keywords](../account/notifications.md#be-notified-about-words-of-your-own) per person and space | 20 |
+| Length of a keyword | 2 to 50 characters, up to 3 words |
 | How far back the [activity](../messages/activity.md) goes | 30 days |
 | [Period](../space/retention.md) after which messages are deleted | 1 to 3,650 days; a shorter one applies after 7 days |
 | Length of a search term | 200 characters |
@@ -32,9 +34,11 @@ These limits are the same for every space. Only the number of people in a call c
 | Files per message | 10 |
 | Size of a file | 100 MB |
 | Files per person and hour in a space | 200 |
+| Length of an [audio or video clip](../messages/clips.md) recorded in Nacho | 5 minutes |
+| Picture of a video clip recorded in Nacho | 720p, 30 pictures per second |
 | Storage per space | 5 GB, with deleted files 10 GB |
 | Emoji per space | 500 |
-| Size of an emoji | 256 KiB |
+| Animated emoji | 256 KiB, 128 × 128 pixels, 100 frames |
 
 ## Channels and direct messages
 
@@ -65,6 +69,9 @@ These limits are the same for every space. Only the number of people in a call c
 | Invitation by email valid for | 7 days |
 | Invitation link valid for | 1 to 30 days, 1 to 1,000 people |
 | Channels per invitation of a guest | 1 to 20 |
+| [Import from Slack](../space/import.md) | a ZIP file of up to 1 GB, one import at a time, 10 per space and day |
+| [Domains](../space/domains.md) per space | 10 |
+| Days the record of a domain may be missing | 7 |
 | Groups per space | 200 |
 | People per group | 1,000 |
 

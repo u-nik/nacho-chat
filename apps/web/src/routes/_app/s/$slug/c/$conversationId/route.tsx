@@ -14,9 +14,8 @@ import { toast } from "sonner";
 import { CallBar } from "@/components/call/call-bar";
 import { CallStage } from "@/components/call/call-stage";
 import { useChannelActions } from "@/components/channel/use-channel-actions";
-import { Composer } from "@/components/composer/composer";
+import { ComposerArea } from "@/components/composer/composer-area";
 import { ComposerPlaceContext } from "@/components/composer/composer-place";
-import { ArchivedNotice } from "@/components/conversation/archived-notice";
 import type { ColumnControl } from "@/components/conversation/column-control";
 import { ConversationFailed } from "@/components/conversation/conversation-failed";
 import { ConversationHeader } from "@/components/conversation/conversation-header";
@@ -42,6 +41,8 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { HOTKEYS } from "@/constants/hotkeys";
 import { useCallStore } from "@/lib/call-session";
 import type { EditLast } from "@/lib/composer";
+import { isChannel } from "@/lib/conversations";
+import { DIRECTS_VIEWS, keptDirects } from "@/lib/directs";
 import { conversationQueries, loadConversation } from "@/lib/queries/conversations";
 import { loadDrafts } from "@/lib/queries/drafts";
 import { useFocusSignal } from "@/lib/realtime/use-typing";
@@ -51,12 +52,14 @@ import type { Conversation, Message, Space } from "@/types";
 
 // The open thread is in the URL: it survives a reload and can be shared. `reply` is the reply in it at which it opens.
 // Whatever is not an ID there counts as not given. `pins` and `files` open the column with the pinned messages or the
-// files in the same place, unless a thread is open.
+// files in the same place, unless a thread is open. `directs` keeps the list of all direct messages in the sidebar's place
+// (3.6).
 const searchSchema = z.object({
   thread: z.uuid().optional().catch(undefined),
   reply: z.uuid().optional().catch(undefined),
   pins: z.boolean().optional().catch(undefined),
   files: z.boolean().optional().catch(undefined),
+  directs: z.enum(DIRECTS_VIEWS).optional().catch(undefined),
 });
 
 // A conversation: header, links, history and composer, with a thread, the pinned messages or the files to the right when
@@ -130,16 +133,18 @@ function ConversationRoute() {
   // The column comes and goes, the URL below it stays: on a permalink the linked message would otherwise be dropped,
   // and the history would reopen at another spot.
   const showSide = useCallback(
-    (search: SideSearch, history: Pick<NavigateOptions, "replace" | "state">) =>
-      messageId === undefined
+    (sideSearch: SideSearch, history: Pick<NavigateOptions, "replace" | "state">) => {
+      const search = { ...keptDirects(router.state.location.search), ...sideSearch };
+      return messageId === undefined
         ? navigate({ search, ...history })
         : navigate({
             to: "/s/$slug/c/$conversationId/m/$messageId",
             params: (now) => ({ ...now, messageId }),
             search,
             ...history,
-          }),
-    [navigate, messageId],
+          });
+    },
+    [navigate, messageId, router],
   );
   // A column opened from the conversation gets an entry of its own: going back closes it. What opens while one is open
   // takes its place.
@@ -367,7 +372,7 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins, files }:
   const editLast = useRef<EditLast>(null);
   // The names in it can go into its composer (the profile card).
   const place = useMemo(() => ({ conversationId, threadRootId: null }), [conversationId]);
-  useLastConversation(space.id, conversationId, member);
+  useLastConversation(space.id, conversationId, member, member && !isChannel(state.conversation));
 
   // The open conversation no longer exists for the person: back to the Space's overview, with a word about it.
   useEffect(() => {
@@ -409,15 +414,11 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins, files }:
         />
       </Area>
       <Area>
-        {conversation.archivedAt !== null ? (
-          <ArchivedNotice />
-        ) : (
-          <Composer
-            space={space}
-            conversation={conversation}
-            onEditLast={(returnFocus) => editLast.current?.(returnFocus) ?? false}
-          />
-        )}
+        <ComposerArea
+          space={space}
+          conversation={conversation}
+          onEditLast={(returnFocus) => editLast.current?.(returnFocus) ?? false}
+        />
       </Area>
     </ComposerPlaceContext>
   );

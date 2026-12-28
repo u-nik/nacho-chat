@@ -1,12 +1,12 @@
 import { ArrowDown, Bell, Check, LoaderCircle } from "lucide-react";
 import { useMemo } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
-import { Composer } from "@/components/composer/composer";
+import { ComposerArea } from "@/components/composer/composer-area";
 import { ComposerPlaceContext } from "@/components/composer/composer-place";
 import { useSendMessage } from "@/components/composer/use-send-message";
-import { ArchivedNotice } from "@/components/conversation/archived-notice";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { ForwardDialog } from "@/components/forward/forward-dialog";
+import { useKeywordSet } from "@/components/keywords/use-keyword-set";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
@@ -90,6 +90,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
   });
   const outgoing = useSendMessage(space.id, conversation.id, rootId);
   const savedMarks = useSavedMarks(space.id);
+  const keywords = useKeywordSet(space.id);
   const rootRow = useMemo<MessageRowData>(
     () => ({
       kind: "message",
@@ -130,6 +131,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     // The thread itself shows what is new in it; a reply has no thread of its own.
     unreadReplies: 0,
     saved: savedMarks.get(messageId) ?? null,
+    keywords,
     editText: actions.edit?.messageId === messageId ? actions.edit.text : null,
     editMentions: actions.edit?.messageId === messageId ? actions.edit.mentions : null,
     editBody: actions.edit?.messageId === messageId ? actions.editBody : null,
@@ -278,11 +280,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
         </div>
       )}
       <Area>
-        {archived ? (
-          <ArchivedNotice />
-        ) : (
-          <Composer space={space} conversation={conversation} threadRootId={rootId} onEditLast={editLast} />
-        )}
+        <ComposerArea space={space} conversation={conversation} threadRootId={rootId} onEditLast={editLast} />
       </Area>
       <ReactionsDialog
         spaceId={space.id}

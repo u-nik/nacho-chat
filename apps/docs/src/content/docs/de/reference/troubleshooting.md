@@ -32,6 +32,14 @@ Gib statt der sechs Ziffern einen deiner Wiederherstellungscodes ein. Fragt Nach
 
 Sie ist abgelaufen, wurde zurückgezogen oder ist aufgebraucht. Bitte die Person, die dich eingeladen hat, um eine neue. „Du brauchst eine neue Einladung“ heißt, dass du schon einmal im Space warst: Eine Einladung aus der Zeit davor lässt dich nicht wieder hinein. Ging die Einladung an eine andere Adresse, melde dich mit dem Account dieser Adresse an.
 
+### Ich sehe den Space meiner Firma nicht
+
+Ein Space, der den Adressen deiner Firma offen steht, steht unter **Offene Einladungen** in der Space-Leiste. Wenn nicht:
+
+1. Sieh nach, ob dein Account die [Adresse deiner Firma](../account/security.md#die-e-mail-adresse-ändern) hat. Eine Adresse unter einer Subdomain ist eine andere.
+2. Warst du schon einmal in dem Space, brauchst du eine neue Einladung.
+3. Frag sonst die Owner des Space: Vielleicht ist die Domain nicht [nachgewiesen](../space/domains.md) oder abgelaufen.
+
 ## Benachrichtigungen
 
 ### Ich bekomme keine Benachrichtigungen
@@ -50,6 +58,10 @@ Stell lebhafte Channels über die Glocke auf **Nur Erwähnungen** oder stumm: [E
 - Erscheint er nicht, ist er privat. Jemand, der ihm angehört, muss dich hinzufügen.
 - Gäste sehen nur die Channels, zu denen sie hinzugefügt wurden.
 - Bist du im richtigen Space? Ein Channel gehört zu genau einem.
+
+### In einem Channel fehlt das Eingabefeld
+
+Der Channel ist archiviert, oder in ihm dürfen [nur bestimmte Personen schreiben](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen). Die Zeile an seiner Stelle sagt, was davon zutrifft und wer schreiben darf. Frag eine dieser Personen, oder antworte in einem Thread, wenn der Channel das erlaubt.
 
 ### Ein Menüpunkt ist gesperrt
 
@@ -76,6 +88,10 @@ Prüfe deine Internetverbindung. Sobald sie wieder da ist, verbindet sich Nacho 
 - „Gelöschte Dateien belegen noch den Speicher dieses Space“: Hier hilft nur Abwarten. [Warum](../messages/files.md#grenzen)
 - Ist sie da, lässt sich aber nicht öffnen, läuft die Virenprüfung noch oder hat sie gesperrt: [Dateien](../messages/files.md#die-prüfung-auf-viren).
 
+### Ich kann keinen Clip aufnehmen
+
+Der Browser muss das Mikrofon erlauben, für ein Video auch die Kamera, und während eines Anrufs lässt sich nichts aufnehmen: [Wenn das Aufnehmen nicht klappt](../messages/clips.md#wenn-das-aufnehmen-nicht-klappt).
+
 ### Die Suche findet eine Nachricht nicht
 
 Die Suche kennt ganze Wörter, keine Wortteile, und nur Unterhaltungen, denen du angehörst: [Was durchsucht wird](../messages/search.md#was-durchsucht-wird).
@@ -99,7 +115,7 @@ Sie steht unter **Entwürfe und Geplantes** mit dem Grund: [Wenn eine Nachricht 
 
 ### Es gibt kein Telefonsymbol
 
-Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App, oder der Channel ist archiviert oder mit einem anderen Space geteilt.
+Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App, der Channel ist archiviert oder mit einem anderen Space geteilt, oder dort dürfen nur bestimmte Personen einen starten.
 
 ## Integrationen
 

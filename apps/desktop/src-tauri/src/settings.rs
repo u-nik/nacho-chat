@@ -1,5 +1,6 @@
-//! What the app remembers between starts: the installations the person has added, the one used last first, and the
-//! zoom. A JSON file in the app's config directory; a file that cannot be read counts as empty.
+//! What the app remembers between starts: the installations the person has added, the one used last first, the
+//! zoom, whether it receives pre-release versions, and two notes about its own updates. A JSON file in the app's config
+//! directory; a file that cannot be read counts as empty.
 
 use std::fs;
 use std::io;
@@ -48,11 +49,28 @@ pub struct Settings {
     pub installations: Vec<Installation>,
     #[serde(default = "default_zoom")]
     pub zoom: f64,
+    /// The version the app last named as available without installing it itself: it says so once per version
+    /// (src/update.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told_of_update: Option<String>,
+    /// The version an update is about to install (src/update.rs). The start that follows takes the note and knows
+    /// from it whether the installation happened (src/shell.rs, setup).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarts_into: Option<String>,
+    /// The person receives pre-release versions (src/update.rs). Left out while it is off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prereleases: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { installations: Vec::new(), zoom: default_zoom() }
+        Self {
+            installations: Vec::new(),
+            zoom: default_zoom(),
+            told_of_update: None,
+            restarts_into: None,
+            prereleases: false,
+        }
     }
 }
 
@@ -224,6 +242,40 @@ mod tests {
         let settings = Settings::load(&path);
         assert_eq!(settings.installations, [Installation::new(&origin("a.example.com"), None)]);
         assert_eq!(settings.zoom, 1.0);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn the_notes_about_updates_are_kept_and_left_out_when_empty() {
+        let path = scratch("update");
+        let settings = Settings {
+            restarts_into: Some("1.5.0".to_owned()),
+            told_of_update: Some("1.4.0".to_owned()),
+            ..Settings::default()
+        };
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), settings);
+        // Without the notes, the file is the one of an app from before the updates.
+        Settings::default().save(&path).unwrap();
+        let file = fs::read_to_string(&path).unwrap();
+        assert!(!file.contains("restarts_into") && !file.contains("told_of_update"), "{file}");
+        // Settings from before the app updated itself.
+        fs::write(&path, br#"{"installations":[],"zoom":1.0}"#).unwrap();
+        assert_eq!(Settings::load(&path), Settings::default());
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn the_choice_of_pre_releases_is_kept_and_left_out_while_it_is_off() {
+        let path = scratch("prereleases");
+        let settings = Settings { prereleases: true, ..Settings::default() };
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), settings);
+        // Off, the file is the one of an app from before the switch, and such a file reads as off.
+        Settings::default().save(&path).unwrap();
+        let file = fs::read_to_string(&path).unwrap();
+        assert!(!file.contains("prereleases"), "{file}");
+        assert!(!Settings::load(&path).prereleases);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 

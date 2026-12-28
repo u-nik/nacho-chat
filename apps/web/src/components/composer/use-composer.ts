@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { outgoingAttachments } from "@/lib/attachments";
+import { attachmentPlace, outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, type EditLast, isArrowUp, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
 import { encodeCustomEmoji, needsSpaceBefore, usedCustomEmoji } from "@/lib/custom-emoji";
@@ -23,6 +23,7 @@ import {
 import { type Draft, placeKey } from "@/lib/message-drafts";
 import { openComposer } from "@/lib/open-composers";
 import { canMentionChannel } from "@/lib/permissions";
+import { canPost } from "@/lib/posting";
 import { commandQueries } from "@/lib/queries/commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
@@ -31,6 +32,7 @@ import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, CustomEmoji, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
+import { type ClipControls, useClip } from "./use-clip";
 import { type ComposerModeSetting, useComposerMode } from "./use-composer-mode";
 import { useDraft } from "./use-draft";
 import { useEnterSends } from "./use-enter-sends";
@@ -66,16 +68,22 @@ interface Composer {
   insertEmoji: (emoji: string, standAlone?: boolean) => void;
   // The files that go out with the next message.
   attachments: Attachments;
+  // The clip the person records for it.
+  clip: ClipControls;
+  // The clip is what keeps the message from going out. A command takes neither files nor a clip along and does not wait.
+  heldBackByClip: boolean;
   // Files that wait with the text on another device; from here they do not go out.
   filesElsewhere: number;
   // Whether the person is in the composer: nothing written on another device replaces what they are typing.
   setWriting: (writing: boolean) => void;
-  // Nothing empty or too long goes out, and nothing while a file is still uploading.
+  // Nothing empty or too long goes out, and nothing while a file is still uploading or a clip waits for a decision.
   canSend: boolean;
   // Whether the person may use `@channel` and `@here` here.
   broadcast: boolean;
   // A thread's composer: whether the next reply goes to the conversation as well. Chosen anew for each one.
   also: {
+    // Not where only certain people may post and the person may only reply (3.5).
+    offered: boolean;
     checked: boolean;
     // A command answers only where it was typed.
     disabled: boolean;
@@ -126,6 +134,7 @@ export function useComposer(
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const [alsoChecked, setAlsoChecked] = useState(false);
   const attachments = useAttachments(spaceId, conversationId, threadRootId);
+  const clip = useClip(attachmentPlace(spaceId, conversationId, threadRootId), attachments);
   const drafts = useDraft(spaceId, conversationId, threadRootId, attachments.items.length);
   const { setLocked } = drafts;
   const { text, mentions } = drafts.draft;
@@ -178,13 +187,15 @@ export function useComposer(
   const commandRunning = command.running || queued;
   const running = commandRunning || scheduler.running;
   useEffect(() => setLocked(running), [setLocked, running]);
-  // A command carries no files: they stay on the field and do not hold it up.
+  // A command carries no files and no clip: they stay on the field and do not hold it up.
   const submission = submissionOf(body);
   const isCommand = submission.kind === "command";
-  const alsoInConversation = alsoChecked && threadRootId !== null && !isCommand;
+  const alsoOffered = threadRootId !== null && canPost(conversation);
+  const alsoInConversation = alsoChecked && alsoOffered && !isCommand;
+  const heldBackByClip = clip.pending && !isCommand;
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
-    : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !running;
+    : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !heldBackByClip && !running;
 
   const mode = useComposerMode();
   const rich = useRichField({
@@ -348,9 +359,10 @@ export function useComposer(
     setAlsoChecked(false);
   };
 
-  // Nothing in it that could be sent or lost: no text, no file. Of a space alone, the rich-text field reports no text, but
-  // it is not empty.
-  const empty = text === "" && attachments.items.length === 0 && (controller === null || rich.view.empty);
+  // Nothing in it that could be sent or lost: no text, no file, no clip. Of a space alone, the rich-text field reports no
+  // text, but it is not empty.
+  const empty =
+    text === "" && attachments.items.length === 0 && !clip.pending && (controller === null || rich.view.empty);
 
   // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
   // list.
@@ -437,11 +449,14 @@ export function useComposer(
       field.place({ start: at, end: input?.selectionEnd ?? at }, glued ? ` ${emoji}` : emoji, null);
     },
     attachments,
+    clip,
+    heldBackByClip,
     filesElsewhere: drafts.filesElsewhere,
     setWriting: drafts.setWriting,
     canSend,
     broadcast,
     also: {
+      offered: alsoOffered,
       checked: alsoInConversation,
       disabled: running || isCommand,
       change: setAlsoChecked,

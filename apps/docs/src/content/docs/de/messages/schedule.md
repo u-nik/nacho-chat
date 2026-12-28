@@ -34,6 +34,7 @@ Häufige Gründe:
 
 - Du gehörst nicht mehr zur Unterhaltung.
 - Der Channel wurde archiviert.
+- Im Channel dürfen jetzt nur bestimmte Personen schreiben, und du gehörst nicht dazu.
 - Du darfst dort `@channel` nicht mehr verwenden.
 - Die Nachricht, auf die du antwortest, wurde gelöscht.
 - Die Prüfung auf Viren hat eine Datei blockiert.

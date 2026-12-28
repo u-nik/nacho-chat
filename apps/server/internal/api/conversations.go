@@ -107,6 +107,18 @@ func (s *Server) CreateChannel(ctx context.Context, request openapi.CreateChanne
 	}, nil
 }
 
+func (s *Server) ListDirectConversations(ctx context.Context, request openapi.ListDirectConversationsRequestObject) (openapi.ListDirectConversationsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListDirectConversations(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListDirectConversations200JSONResponse(list), nil
+}
+
 func (s *Server) OpenDirectConversation(ctx context.Context, request openapi.OpenDirectConversationRequestObject) (openapi.OpenDirectConversationResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {
@@ -203,7 +215,8 @@ func (s *Server) ListConversationMembers(ctx context.Context, request openapi.Li
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.chat.ListConversationMembers(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Params.Cursor, request.Params.Limit)
+	posters := request.Params.Posters != nil && *request.Params.Posters
+	list, err := s.chat.ListConversationMembers(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.Params.Cursor, request.Params.Limit, posters)
 	if err != nil {
 		return nil, err
 	}
@@ -234,6 +247,29 @@ func (s *Server) DeleteConversationMember(ctx context.Context, request openapi.D
 		return nil, err
 	}
 	return openapi.DeleteConversationMember204Response{}, nil
+}
+
+func (s *Server) PutChannelPoster(ctx context.Context, request openapi.PutChannelPosterRequestObject) (openapi.PutChannelPosterResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	member, err := s.chat.AddChannelPoster(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MemberId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutChannelPoster200JSONResponse(member), nil
+}
+
+func (s *Server) DeleteChannelPoster(ctx context.Context, request openapi.DeleteChannelPosterRequestObject) (openapi.DeleteChannelPosterResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.RemoveChannelPoster(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MemberId); err != nil {
+		return nil, err
+	}
+	return openapi.DeleteChannelPoster204Response{}, nil
 }
 
 func (s *Server) PutReadState(ctx context.Context, request openapi.PutReadStateRequestObject) (openapi.PutReadStateResponseObject, error) {

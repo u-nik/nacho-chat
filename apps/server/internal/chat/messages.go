@@ -126,7 +126,7 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		} else {
 			statuses[row.ID] = customstatus.Row{
 				Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 			}
 		}
 		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar, row.ExternalSpace)
@@ -416,13 +416,19 @@ func (s *Service) readPage(ctx context.Context, scope *tenant.Scope, from stream
 		return nil, err
 	}
 	if from.rootID == nil {
-		for i, view := range views {
-			if view.ConversationPlace != nil {
-				views[i].Seq = view.ConversationPlace.Seq
-			}
-		}
+		placeInHistory(views)
 	}
 	return views, nil
+}
+
+// placeInHistory gives replies that were also sent to their conversation the sequence number they have there, as its
+// history shows them.
+func placeInHistory(views []openapi.Message) {
+	for i, view := range views {
+		if view.ConversationPlace != nil {
+			views[i].Seq = view.ConversationPlace.Seq
+		}
+	}
 }
 
 // ListMessages returns a page of what was said in a conversation, in the order it was said: the latest
@@ -469,6 +475,10 @@ type Post struct {
 	// MentionChannel, when set, decides instead of the sender's role whether the message may address everybody at
 	// once: an incoming webhook carries this permission itself.
 	MentionChannel *bool
+	// Admitted says that whoever may post in the channel let the message in when they set up what sends it: an incoming
+	// webhook, or a workflow that is switched on in the channel or names it (CheckPosting). Its bot then posts there
+	// without being named (docs/specification.md 3.5).
+	Admitted bool
 	// Actions are the buttons the message carries, nil for none. Only a bot sends them; in this release only the bot
 	// of a workflow (docs/specification.md 3.7, 3.25).
 	Actions *Actions
@@ -672,6 +682,11 @@ type prepared struct {
 	unread bool
 }
 
+// isReply reports whether the post stays in a thread: one that also goes to the conversation is a message there.
+func (p Post) isReply() bool {
+	return p.ThreadRootID != nil && !p.AlsoInConversation
+}
+
 func (p Post) labelName() *string {
 	if p.Label == nil {
 		return nil
@@ -846,6 +861,11 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	post.named = named
 	if conversation.ArchivedAt != nil {
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureArchived, apierror.ConversationArchived())
+	}
+	if !post.Admitted {
+		if err := checkPosting(ctx, scope, conversation, post.isReply()); err != nil {
+			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailurePostingRestricted, err)
+		}
 	}
 	var taken *forwarding
 	if post.Forward != nil {
@@ -1143,6 +1163,9 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
+		if err := checkEditing(ctx, scope, conversation, message); err != nil {
+			return err
+		}
 		if text == "" {
 			files, err := scope.Queries.CountAttachments(ctx, dbgen.CountAttachmentsParams{SpaceID: spaceID, MessageID: &messageID})
 			if err != nil {
@@ -1183,24 +1206,29 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 }
 
 // renotify settles what an edit changes about notifications (docs/specification.md 3.14): whom it no
-// longer names or addresses loses the notification only the mention gave them, whom it names anew is
-// notified by a job after the commit. <@channel> and <@here> added by an edit notify nobody.
+// longer names or addresses loses the notification only the mention gave them, and so does who was notified by a word
+// the text no longer says; whom it names anew is notified by a job after the commit. <@channel>, <@here> and words
+// added by an edit notify nobody.
 func (s *Service) renotify(ctx context.Context, scope *tenant.Scope, message dbgen.Message, before, after mentioned) error {
-	if len(without(before.members, after.members)) > 0 || (before.everyone && !after.everyone) {
-		// The array goes to the query: an empty one must not be null.
-		named := append([]uuid.UUID{}, after.members...)
-		err := scope.Queries.ForgetMentionNotifications(ctx, dbgen.ForgetMentionNotificationsParams{
-			SpaceID: message.SpaceID, MessageID: message.ID, Everyone: after.everyone, NamedIds: named,
-		})
-		if err != nil {
-			return fmt.Errorf("forget notifications of dropped mentions: %w", err)
-		}
+	phrases := phrasesIn(message.Body)
+	gone, err := noLongerSaid(ctx, scope, message, phrases)
+	if err != nil {
+		return err
+	}
+	err = scope.Queries.SettleNotificationsAfterEdit(ctx, dbgen.SettleNotificationsAfterEditParams{
+		SpaceID: message.SpaceID, MessageID: message.ID, Everyone: after.everyone,
+		// The arrays go to the query: an empty one must not be null.
+		NamedIds: append([]uuid.UUID{}, after.members...), Phrases: phrases, Gone: gone,
+		MentionsDropped: len(without(before.members, after.members)) > 0 || (before.everyone && !after.everyone),
+	})
+	if err != nil {
+		return fmt.Errorf("settle notifications of an edited message: %w", err)
 	}
 	added := without(after.members, before.members)
 	if len(added) == 0 {
 		return nil
 	}
-	_, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyNamedArgs{SpaceID: message.SpaceID, MessageID: message.ID, MemberIDs: added}, nil)
+	_, err = s.jobs.InsertTx(ctx, scope.Tx, NotifyNamedArgs{SpaceID: message.SpaceID, MessageID: message.ID, MemberIDs: added}, nil)
 	if err != nil {
 		return fmt.Errorf("queue notifications of new mentions: %w", err)
 	}

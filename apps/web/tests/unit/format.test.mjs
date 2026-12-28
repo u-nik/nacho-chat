@@ -6,7 +6,9 @@ import {
   formatDate,
   formatDateTime,
   formatDay,
+  formatPeriod,
   formatRecent,
+  formatRecentShort,
   formatTime,
   formatUntil,
 } from "../../src/lib/format.ts";
@@ -20,6 +22,14 @@ test("a date appears in the language of the UI", () => {
 
 test("an unreadable value stays visible", () => {
   assert.equal(formatDate("de", "bald"), "bald");
+});
+
+test("a period names both days in short, and a single day once", () => {
+  const [first, last] = ["2017-02-06T12:00:00Z", "2026-11-27T12:00:00Z"];
+  assert.match(formatPeriod("de", first, last), /^06\.02\.2017\s–\s27\.11\.2026$/);
+  assert.match(formatPeriod("en", first, last), /^Feb 6, 2017\s–\sNov 27, 2026$/);
+  assert.equal(formatPeriod("en", first, first), "Feb 6, 2017");
+  assert.equal(formatPeriod("de", "bald", last), `bald – ${last}`);
 });
 
 test("a member without a name gets the fallback text", () => {
@@ -81,6 +91,17 @@ test("what happened today shows only the time, anything older also the day", () 
   // The year is only included if it is not the current one.
   assert.equal(formatRecent("de", lastYear, now), `3. Nov. 2029, ${formatTime("de", lastYear)}`);
   assert.equal(formatRecent("de", "bald", now), "bald");
+});
+
+test("in short, when something last happened is either the time or the day", () => {
+  const now = new Date(2030, 2, 5, 18, 0);
+  const today = new Date(2030, 2, 5, 9, 30).toISOString();
+  const earlier = new Date(2030, 1, 20, 14, 5).toISOString();
+  const lastYear = new Date(2029, 10, 3, 8, 0).toISOString();
+  assert.equal(formatRecentShort("de", today, now), formatTime("de", today));
+  assert.equal(formatRecentShort("en", earlier, now), "Feb 20");
+  assert.equal(formatRecentShort("de", lastYear, now), "3. Nov. 2029");
+  assert.equal(formatRecentShort("de", "bald", now), "bald");
 });
 
 test("until when something lasts: today only the time, tomorrow in words, later with the date", () => {

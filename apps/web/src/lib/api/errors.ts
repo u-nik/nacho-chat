@@ -38,10 +38,14 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   command_name_taken: { tone: "warning", retryable: false },
   conversation_archived: { tone: "warning", retryable: false },
   default_channel: { tone: "warning", retryable: false },
+  domain_taken: { tone: "warning", retryable: false },
   file_not_released: { tone: "warning", retryable: false },
   forbidden: { tone: "warning", retryable: false },
   group_handle_taken: { tone: "warning", retryable: false },
   emoji_name_taken: { tone: "warning", retryable: false },
+  // Another tab or another owner took the import a step further; the page shows its state once it has reloaded.
+  import_moved_on: { tone: "warning", retryable: false },
+  import_running: { tone: "warning", retryable: false },
   // Only a bot's token gets it; the web client signs in with a session.
   insufficient_scope: { tone: "error", retryable: false },
   integrations_off: { tone: "warning", retryable: false },
@@ -68,6 +72,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },
+  // Only certain people may post in the channel, and the person is none of them.
+  posting_restricted: { tone: "warning", retryable: false },
   precondition_failed: { tone: "warning", retryable: false },
   precondition_required: { tone: "error", retryable: false },
   // The rate limit releases again after seconds: a fetch may try again after its pause.

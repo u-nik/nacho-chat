@@ -617,7 +617,7 @@ func (s *Service) sendStep(ctx context.Context, spaceID uuid.UUID, next due) (ac
 	message, _, err := s.channels.Send(ctx, tenant.Bot(next.botID), spaceID, conversationID, chat.Post{
 		// From the run and the step: an attempt that comes again finds the message of the one before.
 		ClientID: clientIDOf(next), Body: text, ThreadRootID: thread, Label: &next.label,
-		MentionChannel: &next.mentionChannel, Actions: actions,
+		MentionChannel: &next.mentionChannel, Actions: actions, Admitted: admitted(next, *to, conversationID),
 	})
 	if failure, err = failureOf(err); err != nil || failure != "" {
 		return acted{failure: failure}, err
@@ -626,6 +626,13 @@ func (s *Service) sendStep(ctx context.Context, spaceID uuid.UUID, next due) (ac
 		return acted{}, nil
 	}
 	return acted{waitFor: message.Id}, nil
+}
+
+// admitted reports whether whoever may post in the channel let the workflow post there (chat.CheckPosting): into the
+// channel it is switched on in, and into one a step names (mayPostWhere). A channel that a variable holds was chosen by
+// nobody who sets up the workflow: its bot posts there only as any member does.
+func admitted(next due, to openapi.WorkflowDestination, conversationID uuid.UUID) bool {
+	return conversationID == next.conversationID || to.Kind == openapi.WorkflowDestinationKindChannel
 }
 
 // formText is the text of the message of a form: its title in bold and its introduction, both inserted as text
@@ -986,6 +993,8 @@ func failureOf(err error) (openapi.WorkflowRunFailure, error) {
 			return openapi.WorkflowRunFailureNoAccess, nil
 		case openapi.ScheduledMessageFailureArchived:
 			return openapi.WorkflowRunFailureArchived, nil
+		case openapi.ScheduledMessageFailurePostingRestricted:
+			return openapi.WorkflowRunFailurePostingRestricted, nil
 		case openapi.ScheduledMessageFailureMentionNotAllowed:
 			return openapi.WorkflowRunFailureMentionNotAllowed, nil
 		case openapi.ScheduledMessageFailureThreadGone:

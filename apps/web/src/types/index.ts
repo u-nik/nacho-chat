@@ -7,6 +7,7 @@ export type {
   ClientSettingKey,
   ColorScheme,
   EmojiSkinTone,
+  JoinableSpace,
   LocaleSetting,
   OneTimeCodeSetup,
   Passkey,
@@ -57,6 +58,14 @@ export type {
   UploadTarget,
 } from "./file";
 export type { Group, GroupDraft, GroupList, GroupMember, GroupMemberList, GroupRef } from "./group";
+export type {
+  ImportChannel,
+  ImportPerson,
+  SpaceImport,
+  SpaceImportContents,
+  SpaceImportFailure,
+  SpaceImportStatus,
+} from "./import";
 export type { Invitation, InvitationKind, InvitationPreview, InvitedRole } from "./invitation";
 export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member";
 export type {
@@ -65,6 +74,7 @@ export type {
   Command,
   CommandReply,
   CommandResult,
+  DirectConversationList,
   ForwardedMessage,
   LinkPreview,
   MemberReaction,
@@ -93,7 +103,13 @@ export type {
   Thread,
   ThreadList,
 } from "./message";
-export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
+export type {
+  KeywordList,
+  NotificationChannels,
+  NotificationKind,
+  NotificationLevel,
+  NotificationRef,
+} from "./notification";
 export type {
   ConversationRetention,
   ConversationRetentionState,
@@ -109,6 +125,8 @@ export type {
   Role,
   SearchLanguage,
   Space,
+  SpaceDomain,
+  SpaceDomainCheck,
   SpaceList,
   SpaceSettings,
   SpaceSettingsDraft,

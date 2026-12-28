@@ -15,7 +15,8 @@ import (
 // package's.
 
 // CheckWritable is not_found unless the acting member sees the conversation, forbidden unless they belong to it,
-// and conversation_archived for an archived channel: whoever may not write there runs no custom command there.
+// conversation_archived for an archived channel, and posting_restricted where only others may post: whoever may not write
+// there runs no custom command there.
 // With threadRootID, the thread must take answers too, as sending checks: a message of the conversation that is no
 // answer itself, and not deleted unless it has answers already. The system behind the command is called only once
 // all of this holds.
@@ -26,6 +27,9 @@ func CheckWritable(ctx context.Context, scope *tenant.Scope, conversationID uuid
 	}
 	if conversation.ArchivedAt != nil {
 		return apierror.ConversationArchived()
+	}
+	if err := checkPosting(ctx, scope, conversation, threadRootID != nil); err != nil {
+		return err
 	}
 	if threadRootID == nil {
 		return nil
