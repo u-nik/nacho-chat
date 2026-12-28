@@ -1,0 +1,22 @@
+[
+  { "name": "the same language", "offered": ["en", "de"], "wanted": ["de"], "gets": "de" },
+  { "name": "case does not matter", "offered": ["en", "de"], "wanted": ["DE-at"], "gets": "de" },
+  { "name": "another region", "offered": ["en", "de"], "wanted": ["de-AT"], "gets": "de" },
+  { "name": "the first that is there", "offered": ["en", "de"], "wanted": ["fr-FR", "de-CH", "en"], "gets": "de" },
+  { "name": "English before German", "offered": ["en", "de"], "wanted": ["en-US", "de"], "gets": "en" },
+  { "name": "none that is there", "offered": ["en", "de"], "wanted": ["fr", "it"], "gets": "en" },
+  { "name": "no wish", "offered": ["en", "de"], "wanted": [], "gets": "en" },
+  { "name": "any language", "offered": ["en", "de"], "wanted": ["*"], "gets": "en" },
+  { "name": "what is no language says nothing", "offered": ["en", "de"], "wanted": ["*", "", "x-de", "und", "de"], "gets": "de" },
+  { "name": "Taiwan reads the traditional script", "offered": ["en", "zh-Hans", "zh-Hant"], "wanted": ["zh-TW"], "gets": "zh-Hant" },
+  { "name": "and so does Hong Kong", "offered": ["en", "zh-Hans", "zh-Hant"], "wanted": ["zh-HK"], "gets": "zh-Hant" },
+  { "name": "China reads the simplified one", "offered": ["en", "zh-Hant", "zh-Hans"], "wanted": ["zh-CN"], "gets": "zh-Hans" },
+  { "name": "as does Chinese without a region", "offered": ["en", "zh-Hant", "zh-Hans"], "wanted": ["zh"], "gets": "zh-Hans" },
+  { "name": "another script is another text", "offered": ["en", "zh-Hans"], "wanted": ["zh-TW"], "gets": "en" },
+  { "name": "unless the browser names it as well", "offered": ["en", "zh-Hans"], "wanted": ["zh-TW", "zh", "en"], "gets": "zh-Hans" },
+  { "name": "Portugal reads Brazil's before English", "offered": ["en", "pt-BR"], "wanted": ["pt-PT", "en"], "gets": "pt-BR" },
+  { "name": "and its own before Brazil's", "offered": ["en", "pt-BR", "pt-PT"], "wanted": ["pt-PT"], "gets": "pt-PT" },
+  { "name": "Portuguese without a region is Brazil's", "offered": ["en", "pt-PT", "pt-BR"], "wanted": ["pt"], "gets": "pt-BR" },
+  { "name": "Canada reads French", "offered": ["en", "fr"], "wanted": ["fr-CA", "en-CA"], "gets": "fr" },
+  { "name": "a language that only begins like another", "offered": ["en", "de"], "wanted": ["den", "dea"], "gets": "en" }
+]

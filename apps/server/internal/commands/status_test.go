@@ -41,7 +41,7 @@ func TestAStatusIsAnEmojiATextOrBoth(t *testing.T) {
 		t.Errorf("/status without a status: %v", err)
 	}
 	status, _ := find("status")
-	for _, language := range []string{locale.German, locale.English} {
+	for _, language := range locale.Languages {
 		if choices := status.offers(language); choices == nil || len(*choices) != 1 || (*choices)[0].Value != clearStatus || (*choices)[0].Label == "" {
 			t.Errorf("/status offers %v in %q", choices, language)
 		}

@@ -1,0 +1,322 @@
+{
+  "shown": [
+    {
+      "name": "placeholders",
+      "files": { "en": { "saved": { "title": "Saved", "by": "By {name}, {name}" } } },
+      "says": [
+        ["en", "saved.title", {}, "Saved"],
+        ["en", "saved.by", { "name": "Ada" }, "By Ada, Ada"]
+      ]
+    },
+    {
+      "name": "numbers and plural forms follow the language",
+      "files": {
+        "en": { "a": "{n, plural, =0 {none} one {# day} other {# days}}", "b": "At most {n, number}" },
+        "de": { "a": "{n, plural, =0 {keine} one {# Tag} other {# Tage}}", "b": "Höchstens {n}" },
+        "pl": { "a": "{n, plural, =0 {brak} one {# dzień} few {# dni} many {# dni!} other {# dnia}}" },
+        "ar": { "a": "{n, plural, zero {zero} one {one} two {two} few {few} many {many} other {other}}" },
+        "fr": { "a": "{n, plural, one {un} many {de jours} other {jours}}" }
+      },
+      "says": [
+        ["en", "a", { "n": 0 }, "none"],
+        ["en", "a", { "n": 1 }, "1 day"],
+        ["en", "a", { "n": 2 }, "2 days"],
+        ["en", "a", { "n": 1204 }, "1,204 days"],
+        ["de", "a", { "n": 0 }, "keine"],
+        ["de", "a", { "n": 1 }, "1 Tag"],
+        ["de", "a", { "n": 1204 }, "1.204 Tage"],
+        ["de", "b", { "n": 1204 }, "Höchstens 1.204"],
+        ["pl", "a", { "n": 0 }, "brak"],
+        ["pl", "a", { "n": 1 }, "1 dzień"],
+        ["pl", "a", { "n": 2 }, "2 dni"],
+        ["pl", "a", { "n": 5 }, "5 dni!"],
+        ["pl", "a", { "n": 12 }, "12 dni!"],
+        ["pl", "a", { "n": 22 }, "22 dni"],
+        ["pl", "a", { "n": 1204 }, "1204 dni"],
+        ["ar", "a", { "n": 0 }, "zero"],
+        ["ar", "a", { "n": 1 }, "one"],
+        ["ar", "a", { "n": 2 }, "two"],
+        ["ar", "a", { "n": 3 }, "few"],
+        ["ar", "a", { "n": 110 }, "few"],
+        ["ar", "a", { "n": 11 }, "many"],
+        ["ar", "a", { "n": 100 }, "other"],
+        ["fr", "a", { "n": 0 }, "un"],
+        ["fr", "a", { "n": 2 }, "jours"],
+        ["fr", "a", { "n": 1000000 }, "de jours"]
+      ]
+    },
+    {
+      "name": "cases, ordinals and placeholders inside of them",
+      "files": {
+        "en": {
+          "by": "{who, select, you {You, {name}} other {{name}}} came {n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}",
+          "in": "{n, plural, one {{who, select, you {# of yours} other {one}}} other {{who, select, you {yours} other {#}}}}"
+        },
+        "de": {
+          "by": "{who, select, you {Du, {name}} other {{name}}} kam als {n, selectordinal, other {#.}}",
+          "in": "{n, plural, one {{who, select, other {einer}}} other {{who, select, other {'#' #}}}}"
+        }
+      },
+      "says": [
+        ["en", "by", { "who": "you", "name": "Ada", "n": 2 }, "You, Ada came 2nd"],
+        ["en", "by", { "who": "other", "name": "Ada", "n": 11 }, "Ada came 11th"],
+        ["en", "by", { "who": "other", "name": "Ada", "n": 21 }, "Ada came 21st"],
+        ["de", "by", { "who": "you", "name": "Ada", "n": 2 }, "Du, Ada kam als 2."],
+        ["en", "in", { "who": "you", "n": 1 }, "# of yours"],
+        ["en", "in", { "who": "other", "n": 3 }, "#"],
+        ["de", "in", { "who": "you", "n": 1 }, "einer"],
+        ["de", "in", { "who": "you", "n": 3 }, "'#' #"]
+      ]
+    },
+    {
+      "name": "a case the translation leaves out is other",
+      "files": {
+        "en": { "a": "{k, select, constructor {C} other {O}}" },
+        "fr": { "a": "{k, select, other {Autre}}" }
+      },
+      "says": [
+        ["en", "a", { "k": "constructor" }, "C"],
+        ["fr", "a", { "k": "constructor" }, "Autre"]
+      ]
+    },
+    {
+      "name": "a language may be incomplete and then shows English, with its plural forms and numbers",
+      "files": {
+        "en": { "a": "Saved", "b": "{n, plural, one {# day} other {# days}}", "c": { "d": "Done" } },
+        "pl": { "b": "", "c": { "d": "Gotowe", "old": "Stare" } }
+      },
+      "says": [
+        ["pl", "a", {}, "Saved"],
+        ["pl", "b", { "n": 1 }, "1 day"],
+        ["pl", "b", { "n": 22 }, "22 days"],
+        ["pl", "b", { "n": 1204 }, "1,204 days"],
+        ["pl", "c.d", {}, "Gotowe"]
+      ]
+    },
+    {
+      "name": "an apostrophe does not swallow a placeholder",
+      "files": {
+        "en": { "a": "{name} {n, plural, one {#} other {#}}" },
+        "fr": { "a": "l’{name} l''{name} aujourd'hui {n, plural, one {'#'{name} #} other {#}}" }
+      },
+      "says": [["fr", "a", { "name": "Ada", "n": 1 }, "l’Ada l'Ada aujourd'hui #Ada 1"]]
+    },
+    {
+      "name": "a text stays a text, whatever stands in it",
+      "files": {
+        "en": { "a": "A", "b": "{name}" },
+        "fr": {
+          "a": "\"); alert(1); (\" $'{name}' ` \\ '{it''s}' '}' } #\n\u2028 </script> it's",
+          "b": "\"); alert(1); (\" $'{name}' ` \\ '{it''s}' '}' } #\n\u2028 </script> it's {name}"
+        }
+      },
+      "says": [
+        ["fr", "a", {}, "\"); alert(1); (\" ${name} ` \\ {it's} } } #\n\u2028 </script> it's"],
+        ["fr", "b", { "name": "{Ada} '#" }, "\"); alert(1); (\" ${name} ` \\ {it's} } } #\n\u2028 </script> it's {Ada} '#"]
+      ]
+    },
+    {
+      "name": "a translation may write the name of a number, leave out a case and a form for millions, or do without forms",
+      "files": {
+        "en": {
+          "a": "{name} {n, number} {kind, select, bot {b} other {o}}",
+          "b": "{n, plural, one {# day} other {# days}}"
+        },
+        "fr": { "a": "{name} {n} {kind, select, other {o}}", "b": "{n, plural, one {# jour} other {# jours}}" },
+        "ja": { "b": "{n, plural, other {#日}}" }
+      },
+      "says": [
+        ["fr", "a", { "name": "Ada", "n": 3, "kind": "bot" }, "Ada 3 o"],
+        ["ja", "b", { "n": 1 }, "1日"]
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "name": "German is complete and has nothing else",
+      "files": { "en": { "a": "A", "b": "B" }, "de": { "b": "", "c": "C" } },
+      "problems": ["de.json: a is missing", "de.json: b is missing", "de.json: c is not in en.json"]
+    },
+    {
+      "name": "a translation takes every placeholder of the source",
+      "files": {
+        "en": { "a": "{name} {n, number} {kind, select, bot {b} other {o}}" },
+        "fr": { "a": "{name} {n, number}" }
+      },
+      "problems": ["fr.json: a lacks the placeholder {kind}"]
+    },
+    {
+      "name": "and no other",
+      "files": { "en": { "a": "{name}" }, "fr": { "a": "{name} {nom}" } },
+      "problems": ["fr.json: a has the placeholder {nom}, which the English text does not have"]
+    },
+    {
+      "name": "it does not show what only selects",
+      "files": { "en": { "a": "{kind, select, bot {b} other {o}}" }, "fr": { "a": "{kind}" } },
+      "problems": ["fr.json: a shows {kind} itself, which only selects between cases"]
+    },
+    {
+      "name": "nor inside of a case",
+      "files": {
+        "en": { "a": "{kind, select, bot {b} other {o}}" },
+        "fr": { "a": "{kind, select, bot {{kind}} other {o}}" }
+      },
+      "problems": ["fr.json: a shows {kind} itself, which only selects between cases"]
+    },
+    {
+      "name": "a text is no number",
+      "files": { "en": { "a": "{name}" }, "fr": { "a": "{name, number}" } },
+      "problems": ["fr.json: a uses {name} as a number, which it is not in the English text"]
+    },
+    {
+      "name": "a case the source does not know",
+      "files": {
+        "en": { "a": "{kind, select, bot {b} other {o}}" },
+        "fr": { "a": "{kind, select, robot {r} other {o}}" }
+      },
+      "problems": ["fr.json: a selects {kind} by \"robot\", which the English text does not know"]
+    },
+    {
+      "name": "a text selects nothing",
+      "files": { "en": { "a": "{name}" }, "fr": { "a": "{name, select, other {o}}" } },
+      "problems": ["fr.json: a selects {name} by \"other\", which the English text does not know"]
+    },
+    {
+      "name": "a plural form that is missing",
+      "files": {
+        "en": { "a": "{n, plural, one {# day} other {# days}}" },
+        "pl": { "a": "{n, plural, one {# dzień} other {# dni}}" }
+      },
+      "problems": ["pl.json: a lacks the plural form \"many\", \"few\" of {n}"]
+    },
+    {
+      "name": "the six forms of Arabic",
+      "files": {
+        "en": { "a": "{n, plural, one {day} other {days}}" },
+        "ar": { "a": "{n, plural, zero {z} one {o} two {t} few {f} other {r}}" }
+      },
+      "problems": ["ar.json: a lacks the plural form \"many\" of {n}"]
+    },
+    {
+      "name": "a plural form the language does not have",
+      "files": {
+        "en": { "a": "{n, plural, one {# day} other {# days}}" },
+        "fr": { "a": "{n, plural, zero {rien} one {# jour} other {# jours}}" }
+      },
+      "problems": ["fr.json: a has the plural form \"zero\", which the language does not use (\"=0\" is for 0)"]
+    },
+    {
+      "name": "a number that is a case as well",
+      "files": { "en": { "x": { "a": "{n, number} {n, select, other {o}}" } } },
+      "problems": ["en.json: x.a uses {n} as a number and as a case"]
+    },
+    {
+      "name": "the source shows what it selects by",
+      "files": { "en": { "x": { "a": "{n} {n, select, a {A} other {o}}" } } },
+      "problems": ["en.json: x.a shows {n} itself, which only selects between cases"]
+    },
+    {
+      "name": "a case whose name is no word",
+      "files": { "en": { "x": { "a": "{n, select, __proto__ {A} other {o}}" } } },
+      "problems": ["en.json: x.a has a case of {n} whose name is no word"]
+    },
+    {
+      "name": "a placeholder without a name",
+      "files": { "en": { "x": { "a": "{0}" } } },
+      "problems": ["en.json: x.a needs a name for its placeholder {0}"]
+    },
+    {
+      "name": "an empty source",
+      "files": { "en": { "x": { "a": "" } } },
+      "problems": ["en.json: x.a is empty"]
+    },
+    {
+      "name": "a brace that does not close",
+      "files": { "en": { "x": { "a": "{n" } } },
+      "problems": ["en.json: x.a is no valid ICU message ("]
+    },
+    {
+      "name": "a brace with nothing in it",
+      "files": { "en": { "x": { "a": "{}" } } },
+      "problems": ["en.json: x.a is no valid ICU message ("]
+    },
+    {
+      "name": "a case that does not close",
+      "files": { "en": { "x": { "a": "{n, plural, other {#" } } },
+      "problems": ["en.json: x.a is no valid ICU message ("]
+    },
+    {
+      "name": "a case without a message",
+      "files": { "en": { "x": { "a": "{n, plural, one other {#}}" } } },
+      "problems": ["en.json: x.a is no valid ICU message ("]
+    },
+    {
+      "name": "the same case twice",
+      "files": { "en": { "x": { "a": "{n, plural, one {#} one {#} other {#}}" } } },
+      "problems": ["en.json: x.a is no valid ICU message ("]
+    },
+    {
+      "name": "a plural without other",
+      "files": { "en": { "x": { "a": "{n, plural, one {#}}" } } },
+      "problems": ["en.json: x.a is no valid ICU message ("]
+    },
+    {
+      "name": "a format there is not",
+      "files": { "en": { "x": { "a": "{n, spellout}" } } },
+      "problems": ["en.json: x.a is no valid ICU message ("]
+    },
+    {
+      "name": "a date",
+      "files": { "en": { "x": { "a": "{d, date, medium}" } } },
+      "problems": ["en.json: x.a "]
+    },
+    {
+      "name": "a style",
+      "files": { "en": { "x": { "a": "{n, number, ::percent}" } } },
+      "problems": ["en.json: x.a "]
+    },
+    {
+      "name": "an offset",
+      "files": { "en": { "x": { "a": "{n, plural, offset:1 one {#} other {#}}" } } },
+      "problems": ["en.json: x.a "]
+    },
+    {
+      "name": "a list instead of a text",
+      "files": { "en": { "x": { "a": ["a"] } }, "de": {} },
+      "problems": ["en.json: x.a is neither a text nor a group of texts"]
+    },
+    {
+      "name": "nothing instead of a text",
+      "files": { "en": { "x": { "a": null } }, "de": {} },
+      "problems": ["en.json: x.a is neither a text nor a group of texts"]
+    },
+    {
+      "name": "a dot in a key",
+      "files": { "en": { "a.b": "A" }, "de": {} },
+      "problems": ["en.json: a.b has a key with something else than letters, digits and underscores"]
+    },
+    {
+      "name": "a file that BCP 47 names otherwise",
+      "files": { "en": { "a": "A" }, "zh_Hant": {} },
+      "problems": ["zh_Hant.json: is not named after a language"]
+    },
+    {
+      "name": "a file named after nothing",
+      "files": { "en": { "a": "A" }, "not a language": {} },
+      "problems": ["not a language.json: is not named after a language"]
+    },
+    {
+      "name": "a straight apostrophe right before a placeholder",
+      "files": { "en": { "a": "{name}" }, "fr": { "a": "l'{name} et l'{name}" } },
+      "problems": ["fr.json: a has a straight apostrophe right before a placeholder"]
+    },
+    {
+      "name": "and before the number of a plural",
+      "files": {
+        "en": { "a": "{n, plural, one {#} other {#}}" },
+        "fr": { "a": "{n, plural, one {moins d'# jusqu'à} other {#}}" }
+      },
+      "problems": ["fr.json: a has a straight apostrophe right before a placeholder"]
+    }
+  ]
+}
