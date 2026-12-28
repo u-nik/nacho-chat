@@ -44,4 +44,4 @@ Ein Command kann nur, was du ohnehin darfst. `/archive` zum Beispiel funktionier
 
 ## Commands deines Space
 
-Owner und Admins, und Mitglieder, wenn der Space es erlaubt, können Commands hinzufügen, die ein anderes System aufrufen, etwa `/ticket` oder `/deploy`. Sie stehen in derselben Liste, zusammen mit dem Bot, der antwortet. Wie du sie einrichtest: [Eigene Commands](../integrations/custom-commands.md). Gäste können nur die eingebauten verwenden.
+Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Integrationen verwalten** erlaubt, können Commands hinzufügen, die ein anderes System aufrufen, etwa `/ticket` oder `/deploy`. Sie stehen in derselben Liste, zusammen mit dem Bot, der antwortet. Wie du sie einrichtest: [Eigene Commands](../integrations/custom-commands.md). Gäste können nur die eingebauten verwenden.

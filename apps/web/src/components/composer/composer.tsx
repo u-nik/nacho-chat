@@ -80,8 +80,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
   const workflow = useStartWorkflow(space, conversation.id);
   const formStart = useStartWorkflow(space, conversation.id);
   // Workflows start in a channel the person belongs to, not in a thread or a direct message, and not for a guest (3.25).
-  const offersWorkflows =
-    threadRootId === null && channelWorkflowRights(space.membership.role, space.settings, conversation).see;
+  const offersWorkflows = threadRootId === null && channelWorkflowRights(space, conversation).see;
   const startable = useStartableWorkflows(space, conversation.id, offersWorkflows);
   // A workflow that begins with a form starts from its dialog.
   const [formFor, setFormFor] = useState<ChannelWorkflow | null>(null);

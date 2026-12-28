@@ -6,7 +6,7 @@ import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { Notice } from "@/components/layout/notice";
 import { useSpace } from "@/components/space/use-active-space";
 import { auditRequest } from "@/lib/audit";
-import { canReadAuditLog } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { auditQueries } from "@/lib/queries/audit";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import * as z from "@/lib/schema";
@@ -32,7 +32,7 @@ export const Route = createFileRoute("/_app/s/$slug/audit-log")({
   loader: async ({ context, params, deps, preload }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     // The log loads when it opens, not when the pointer passes its link: it would load twice then.
-    if (!preload && space !== null && space.deletion == null && canReadAuditLog(space.membership.role)) {
+    if (!preload && space !== null && space.deletion == null && can(space, "audit.read")) {
       // Not awaited: on another filter the old entries stay in view until the new ones are there.
       void context.queryClient.prefetchInfiniteQuery(auditQueries.list(space.id, deps));
     }
@@ -46,7 +46,7 @@ function AuditLogRoute() {
   const space = useSpace();
   return (
     <ContentPage title={texts.title} description={texts.description} testId="audit-log" context={space.name}>
-      {canReadAuditLog(space.membership.role) ? (
+      {can(space, "audit.read") ? (
         <div className="flex flex-col gap-6">
           <AuditFilters space={space} />
           <FocusKeeper testId="audit-region">

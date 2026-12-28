@@ -153,8 +153,13 @@ test("without private channels or without a number, the confirmation stays as it
   assert.equal(withConsequence("Remove?", undefined, deletes), "Remove?");
 });
 
-test("the offer to revoke the invitations of somebody who is removed starts out checked for owners and admins", () => {
-  assert.deepEqual(["owner", "admin", "member", "guest"].map(revokesInvitationsAtFirst), [true, true, false, false]);
+test("the offer to revoke the invitations of somebody who is removed starts out checked if they managed the Space", () => {
+  assert.equal(revokesInvitationsAtFirst(["space.manage"]), true);
+  assert.equal(revokesInvitationsAtFirst(["members.manage", "members.invite"]), true);
+  assert.equal(revokesInvitationsAtFirst(["members.invite", "guests.manage"]), false);
+  assert.equal(revokesInvitationsAtFirst([]), false);
+  // What a role of the Space that is not loaded allows, nobody can say.
+  assert.equal(revokesInvitationsAtFirst(null), false);
 });
 
 test("somebody of another space carries the name of their space; everybody of this one none", () => {

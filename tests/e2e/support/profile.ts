@@ -1,4 +1,3 @@
-import { AxeBuilder } from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { call } from "./chat.ts";
 
@@ -43,14 +42,4 @@ export async function changeAccount(page: Page, changes: Record<string, unknown>
     .not.toBeNull();
   const { etag } = await call<{ etag: string }>(page, "GET", "/api/v1/account");
   await call(page, "PATCH", "/api/v1/account", changes, etag);
-}
-
-/** No finding of axe within the element: names, roles, contrasts. */
-export async function expectAccessible(page: Page, selector: string): Promise<void> {
-  // A layer that is still fading in has other contrasts than the one that stands.
-  await page.locator(selector).evaluate(async (element) => {
-    await Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished));
-  });
-  const { violations } = await new AxeBuilder({ page }).include(selector).analyze();
-  expect(violations.map(({ id, nodes }) => ({ id, at: nodes.map((node) => node.html) }))).toEqual([]);
 }

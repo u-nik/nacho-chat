@@ -5,7 +5,7 @@ import { FormDialog } from "@/components/form/form-dialog";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Button } from "@/components/ui/button";
-import { canAddEmoji, canRemoveEmoji } from "@/lib/permissions";
+import { can, canRemoveEmoji } from "@/lib/permissions";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -22,7 +22,7 @@ export function CustomEmojiList({ space }: { space: Space }) {
   const actions = useCustomEmojiActions(space);
   const [adding, setAdding] = useState(false);
   const area = useRef<HTMLDivElement>(null);
-  const mayAdd = canAddEmoji(space.membership.role, space.settings);
+  const mayAdd = can(space, "emoji.add");
   const emoji = query.data?.items ?? [];
 
   return (
@@ -59,7 +59,7 @@ export function CustomEmojiList({ space }: { space: Space }) {
                 <CustomEmojiRow
                   key={entry.id}
                   emoji={entry}
-                  removable={canRemoveEmoji(space.membership, entry.createdBy)}
+                  removable={canRemoveEmoji(space, entry.createdBy)}
                   busy={actions.busy}
                   onRemove={() => actions.remove(entry)}
                 />

@@ -8,8 +8,10 @@ import {
   Link2,
   Mail,
   Palette,
+  ScrollText,
   SlidersHorizontal,
   Smile,
+  Tag,
   Users,
   Workflow,
 } from "lucide-react";
@@ -21,8 +23,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { canEditSpaceSettings, canInvite, canManageBots, canShareChannels, seesWholeSpace } from "@/lib/permissions";
-import { canManageWorkflows } from "@/lib/workflows";
+import { can, canInvite, seesWholeSpace } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useSpaceUnread } from "./use-space-unread";
@@ -77,7 +78,7 @@ export function SpaceMenu({ space }: { space: Space }) {
             </Link>
           </DropdownMenuItem>
         )}
-        {canInvite(role, space.settings) && (
+        {canInvite(space) && (
           <DropdownMenuItem asChild>
             <Link to="/s/$slug/invitations" params={params} data-testid="nav-invitations">
               <Mail aria-hidden="true" />
@@ -85,7 +86,7 @@ export function SpaceMenu({ space }: { space: Space }) {
             </Link>
           </DropdownMenuItem>
         )}
-        {canManageBots(role, space.settings) && (
+        {can(space, "integrations.manage") && (
           <DropdownMenuItem asChild>
             <Link to="/s/$slug/integrations" params={params} data-testid="nav-integrations">
               <Bot aria-hidden="true" />
@@ -93,7 +94,7 @@ export function SpaceMenu({ space }: { space: Space }) {
             </Link>
           </DropdownMenuItem>
         )}
-        {canManageWorkflows(role, space.settings) && (
+        {can(space, "integrations.manage") && (
           <DropdownMenuItem asChild>
             <Link to="/s/$slug/workflows" params={params} data-testid="nav-workflows">
               <Workflow aria-hidden="true" />
@@ -101,8 +102,8 @@ export function SpaceMenu({ space }: { space: Space }) {
             </Link>
           </DropdownMenuItem>
         )}
-        {/* Channels shared with other Spaces (3.27): owners and admins share, accept and end them. */}
-        {canShareChannels(role) && (
+        {/* Channels shared with other Spaces (3.27): whoever may shares, accepts and ends them. */}
+        {can(space, "channels.share") && (
           <DropdownMenuItem asChild>
             <Link to="/s/$slug/shared-channels" params={params} data-testid="nav-shared-channels">
               <Link2 aria-hidden="true" />
@@ -110,7 +111,24 @@ export function SpaceMenu({ space }: { space: Space }) {
             </Link>
           </DropdownMenuItem>
         )}
-        {canEditSpaceSettings(role) && (
+        {can(space, "space.manage") && (
+          <DropdownMenuItem asChild>
+            <Link to="/s/$slug/roles" params={params} data-testid="nav-roles">
+              <Tag aria-hidden="true" />
+              {texts.roles}
+            </Link>
+          </DropdownMenuItem>
+        )}
+        {/* Whoever looks after the Space finds the audit log in its settings. */}
+        {can(space, "audit.read") && !can(space, "space.manage") && (
+          <DropdownMenuItem asChild>
+            <Link to="/s/$slug/audit-log" params={params} data-testid="nav-audit-log">
+              <ScrollText aria-hidden="true" />
+              {texts.auditLog}
+            </Link>
+          </DropdownMenuItem>
+        )}
+        {can(space, "space.manage") && (
           <DropdownMenuItem asChild>
             <Link to="/s/$slug/settings" params={params} data-testid="nav-settings">
               <SlidersHorizontal aria-hidden="true" />

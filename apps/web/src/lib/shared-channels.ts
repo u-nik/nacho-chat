@@ -1,34 +1,34 @@
 import { LIMITS } from "../constants/limits.ts";
 import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
-import { canShareChannels } from "./permissions.ts";
+import { can, type Standing } from "./permissions.ts";
 import { trimSpace } from "./text.ts";
 
 type Schemas = components["schemas"];
 type Conversation = Schemas["Conversation"];
-type Role = Schemas["Role"];
 type Space = Schemas["Space"];
 
-// Channels shared between two Spaces (docs/specification.md 3.27). Only owners and admins invite, accept and end.
+// Channels shared between two Spaces (docs/specification.md 3.27). Only whoever may share channels invites, accepts and
+// ends.
 
-// The copy a Space got by accepting an invitation, not the channel that was shared: only owners and admins add people
-// there, and it stays private.
+// The copy a Space got by accepting an invitation, not the channel that was shared: only whoever may share channels
+// adds people there, and it stays private.
 export function isSharedCopy(conversation: Partial<Pick<Conversation, "shared">>): boolean {
   return conversation.shared?.origin === false;
 }
 
 // What a channel's settings offer about sharing. `invite`: the channel is not shared, an invitation link connects it;
-// `shared`: the connection, which either Space can end; `absent`: nothing, for whoever is no owner or admin, a direct
+// `shared`: the connection, which either Space can end; `absent`: nothing, for whoever may not share channels, a direct
 // message, the main channel, an archived one or one in which only certain people may post, and with a server of the
 // previous release, which does not share (`shared` missing).
 export type SharingOffer = "invite" | "shared" | "absent";
 
 export function sharingOffer(
-  role: Role,
+  space: Standing,
   conversation: Pick<Conversation, "kind" | "isMain" | "archivedAt"> &
     Partial<Pick<Conversation, "shared" | "postingRestricted">>,
 ): SharingOffer {
-  if (!canShareChannels(role) || !isChannel(conversation) || conversation.shared === undefined) {
+  if (!can(space, "channels.share") || !isChannel(conversation) || conversation.shared === undefined) {
     return "absent";
   }
   if (conversation.shared !== null) {
@@ -38,12 +38,13 @@ export function sharingOffer(
   return closed ? "absent" : "invite";
 }
 
-// The Spaces in which the person may accept an invitation into a channel: those they own or administer and that are not
-// being deleted, by name. Whether one of them is the inviting Space itself only the server knows (`invitation_gone`).
+// The Spaces in which the person may accept an invitation into a channel: those where they may share channels and
+// that are not being deleted, by name. Whether one of them is the inviting Space itself only the server knows
+// (`invitation_gone`).
 export function acceptingSpaces(spaces: readonly Space[], locale: string): Space[] {
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
   return spaces
-    .filter((space) => canShareChannels(space.membership.role) && space.deletion == null)
+    .filter((space) => can(space, "channels.share") && space.deletion == null)
     .sort((left, right) => collator.compare(left.name, right.name));
 }
 

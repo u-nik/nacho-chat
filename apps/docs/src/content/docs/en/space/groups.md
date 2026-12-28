@@ -7,7 +7,7 @@ A group mentions everybody who belongs to it with one name, for example `@design
 
 ![The page with the groups of the space, their members and the button to create one](../../../../assets/screenshots/en/space/groups.webp)
 
-Every member finds the groups in the menu behind the name of the space under **Groups**. Owners and admins create and change them. With the setting **Members may create groups**, members can create groups as well and manage their own.
+Every member finds the groups in the menu behind the name of the space under **Groups**. Owners and admins create and change them. Whoever's [role](./members-and-roles.md#roles-of-your-own) allows **Create groups** can create groups as well and manage their own, and with **Manage groups of others** all of them.
 
 ## Create a group
 

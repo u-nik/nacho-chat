@@ -1,5 +1,14 @@
 import type { Page } from "@playwright/test";
-import { cancelAlert, confirmAlert, createSpace, memberRow, openView, roleOption, signUp } from "./support/app.ts";
+import {
+  cancelAlert,
+  confirmAlert,
+  createSpace,
+  memberRow,
+  muteEvents,
+  openView,
+  roleOption,
+  signUp,
+} from "./support/app.ts";
 import {
   bodies,
   call,
@@ -100,7 +109,12 @@ test("a period can be any number of days up to ten years, for direct messages to
   await expect(page.getByTestId("retention-directMessages-state")).toHaveAttribute("data-next-days", "14");
   await expect(page.getByTestId("retention-channels-state")).not.toHaveAttribute("data-next-days", /.*/);
 
-  // Taken back in another tab: what this one still knows overwrites nothing, and no number stays behind here.
+  // Taken back in another tab, which this one does not hear of: what it still knows overwrites nothing, and no number
+  // stays behind here.
+  const settled = await muteEvents(page);
+  await page.reload();
+  await expect(days).toHaveValue("14");
+  await settled();
   const elsewhere = await page.context().newPage();
   await elsewhere.goto(page.url());
   await expect(elsewhere.getByTestId("retention-directMessages-days")).toHaveValue("14");

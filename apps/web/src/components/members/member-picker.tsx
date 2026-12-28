@@ -35,7 +35,7 @@ interface MemberPickerProps {
   // What appears when, without a search, nobody is available to choose.
   none: string;
   noneTestId: string;
-  // Why someone cannot be chosen, such as a guest whom only owners and admins add; null if they can.
+  // Why someone cannot be chosen, such as a guest whom only whoever manages guests adds; null if they can.
   lockOf?: (member: Member) => string | null;
   // Somebody of another Space (3.27) can be chosen: only for a direct message. Elsewhere they come and go with the
   // shared channels and belong to no group.
@@ -169,7 +169,7 @@ export function MemberPicker({
                     </span>
                     <BotBadge kind={member.kind} />
                     <ExternalMark space={externalSpaceOf(member)} />
-                    {member.kind !== "external" && <RoleBadge role={member.role} />}
+                    {member.kind !== "external" && <RoleBadge role={member.role} customRole={member.customRole} />}
                   </label>
                 </li>
               );

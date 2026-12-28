@@ -6,9 +6,9 @@ import { Section } from "@/components/layout/section";
 import { useSpace } from "@/components/space/use-active-space";
 import { WorkflowList } from "@/components/workflows/workflow-list";
 import { LIMITS } from "@/constants/limits";
+import { can } from "@/lib/permissions";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { canManageWorkflows } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/workflows")({
@@ -19,7 +19,7 @@ export const Route = createFileRoute("/_app/s/$slug/workflows")({
       return;
     }
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && canManageWorkflows(space.membership.role, space.settings)) {
+    if (space !== null && space.deletion == null && can(space, "integrations.manage")) {
       await context.queryClient.prefetchInfiniteQuery(workflowQueries.list(space.id));
     }
   },
@@ -33,7 +33,7 @@ function Workflows() {
   const texts = messages.workflows;
   return (
     <ContentPage title={texts.title} description={texts.description} testId="workflows" context={space.name}>
-      {canManageWorkflows(space.membership.role, space.settings) ? (
+      {can(space, "integrations.manage") ? (
         <Section title={texts.title} description={texts.text(LIMITS.workflowsPerSpace)}>
           <FocusKeeper testId="workflows-region">
             <WorkflowList space={space} />

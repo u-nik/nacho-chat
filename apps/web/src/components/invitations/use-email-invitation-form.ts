@@ -7,7 +7,7 @@ import { type FieldErrorCode, fieldErrorCode, hasOtherFieldErrors } from "@/lib/
 import { emailInvitation, type GuestChannel, guestUntilProblem, storedAsAsked } from "@/lib/invitations";
 import { prependListItem } from "@/lib/lists";
 import { toggleSelected } from "@/lib/participants";
-import { canInviteGuests } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { trimSpace } from "@/lib/text";
@@ -15,11 +15,13 @@ import { emailProblem } from "@/lib/validation";
 import { useMessages } from "@/messages";
 import type { InvitedRole, Space } from "@/types";
 
+const INVITED_ROLES = ["member", "guest"] as const satisfies readonly InvitedRole[];
+
 interface EmailInvitationForm {
   email: string;
   setEmail: (email: string) => void;
-  // Owners and admins choose whether the person joins as a member or as a guest; for everybody else it is a member.
-  guestsAllowed: boolean;
+  // What the person may invite somebody as: a member, a guest or, with both permissions, whichever they choose.
+  roles: readonly InvitedRole[];
   role: InvitedRole;
   setRole: (role: InvitedRole) => void;
   // With `role: guest`: the channels the guest joins, and the last day as a guest (YYYY-MM-DD, empty for none).
@@ -33,7 +35,7 @@ interface EmailInvitationForm {
   roleError: FieldErrorCode | null;
   channelsError: FieldErrorCode | null;
   untilError: FieldErrorCode | null;
-  // The person chose to invite a guest and may no longer do so: nothing goes out until they choose again.
+  // The form was filled in for a guest, whom the person may no longer invite: nothing goes out until they send again.
   guestsLost: boolean;
   error: unknown;
 }
@@ -42,19 +44,26 @@ interface EmailInvitationForm {
 export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   const messages = useMessages();
   const queryClient = useQueryClient();
-  const guestsAllowed = canInviteGuests(space.membership.role);
+  const guestsAllowed = can(space, "guests.manage");
+  const membersAllowed = can(space, "members.invite");
   const [email, setEmail] = useState("");
-  const [chosenRole, setRole] = useState<InvitedRole>("member");
+  // What the form is filled in for, whether the person chose it or may invite nobody else.
+  const [filledFor, setRole] = useState<InvitedRole>("member");
   const [channels, setChannels] = useState<GuestChannel[]>([]);
   const [until, setUntil] = useState("");
   const [checked, setChecked] = useState(false);
   // Set when a guest draft was refused because the person may no longer invite guests: it stays until they act again.
   const [lostNotice, setLostNotice] = useState(false);
-  // Whoever lost the right in the meantime invites a member again, but not without being told: what they filled in
-  // was for a guest.
-  const role = guestsAllowed ? chosenRole : "member";
+  const roles = INVITED_ROLES.filter((invited) => (invited === "guest" ? guestsAllowed : membersAllowed));
+  // The permissions can change while the form is open. An invitation for a member becomes one for a guest by itself: it
+  // does not go out without channels. The other way round it stays one for a guest, also once the person may invite
+  // members as well. Whoever may invite only members by then does so, but not without being told (submit).
+  if (filledFor === "member" && !membersAllowed && guestsAllowed) {
+    setRole("guest");
+  }
+  const guestsLost = filledFor === "guest" && !guestsAllowed;
+  const role = guestsLost ? "member" : filledFor;
   const guest = role === "guest";
-  const guestsLost = chosenRole === "guest" && !guestsAllowed;
 
   const listed = () => void queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey });
   // An invitation a pod of the previous release stored as one for a member, although a guest was asked for, is taken
@@ -107,7 +116,7 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
     guestUntil: fieldErrorCode(mutation.error, "guestUntil"),
   };
   // The fields the form shows right now; an error the server names for any other field belongs above the whole form.
-  const shown = ["email", ...(guestsAllowed ? ["role"] : []), ...(guest ? ["channelIds", "guestUntil"] : [])];
+  const shown = ["email", ...(roles.length > 1 ? ["role"] : []), ...(guest ? ["channelIds", "guestUntil"] : [])];
   const atField = shown.some((field) => fieldErrorCode(mutation.error, field) !== null);
   const fieldOnly = atField && !hasOtherFieldErrors(mutation.error, shown);
 
@@ -125,7 +134,7 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
   return {
     email,
     setEmail: edit(setEmail),
-    guestsAllowed,
+    roles,
     role,
     setRole: edit(setRole),
     channels,
@@ -156,7 +165,7 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
     },
     busy: mutation.isPending || takeBack.isPending,
     fieldError: checked ? (local.email ?? server.email) : null,
-    roleError: checked && guestsAllowed ? server.role : null,
+    roleError: checked && roles.length > 1 ? server.role : null,
     channelsError: checked && guest ? (local.channelIds ?? server.channelIds) : null,
     untilError: checked && guest ? (local.guestUntil ?? server.guestUntil) : null,
     guestsLost: lostNotice,

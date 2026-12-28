@@ -50,7 +50,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
   const inactive = inactiveParticipants(conversation, space.membership.memberId);
   const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
   const peer = directPeer(conversation, space.membership.memberId);
-  const menu = channelMenu(space.membership, conversation);
+  const menu = channelMenu(space, conversation);
   const counted = conversation.kind !== "dm";
   const topic = conversation.topic !== "";
   const guests = conversation.guestCount ?? 0;

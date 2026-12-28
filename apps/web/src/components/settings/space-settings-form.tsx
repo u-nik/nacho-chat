@@ -1,13 +1,11 @@
-import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
-import { SubmitButton } from "@/components/form/submit-button";
-import { ErrorNote } from "@/components/layout/error-note";
+import { SaveBar } from "@/components/form/save-bar";
 import { Section } from "@/components/layout/section";
 import { SpaceIcon } from "@/components/space/space-icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
-import { APPLICATION_SWITCHES, MESSAGE_SWITCHES, RIGHT_SWITCHES, SEARCH_LANGUAGES } from "@/constants/space";
+import { APPLICATION_SWITCHES, INVITATION_SWITCHES, MESSAGE_SWITCHES, SEARCH_LANGUAGES } from "@/constants/space";
 import { publicConfig } from "@/lib/public-config";
 import { useMessages } from "@/messages";
 import { SettingSwitches } from "./setting-switches";
@@ -79,9 +77,9 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
             )}
           </FormField>
         </Section>
-        <Section title={texts.rights}>
+        <Section title={texts.invitations}>
           <SettingSwitches
-            keys={RIGHT_SWITCHES}
+            keys={INVITATION_SWITCHES}
             values={form.draft}
             onChange={(key, checked) => form.setField(key, checked)}
           />
@@ -132,26 +130,7 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
           </FormField>
         </Section>
       </fieldset>
-      <div className="flex flex-col gap-4">
-        {/* The conflict shows after the click on "Save"; the notice therefore sits there and not at the top of the
-            form. */}
-        {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
-        {error !== null && <ErrorNote error={error} testId="settings-error" />}
-        <div className="flex flex-wrap items-center gap-4">
-          <SubmitButton
-            busy={busy}
-            disabled={!form.dirty || form.outdated}
-            label={messages.common.save}
-            busyLabel={messages.common.saving}
-            data-testid="settings-save"
-          />
-          {form.dirty && (
-            <p role="status" className="text-caption text-muted" data-testid="settings-unsaved">
-              {messages.form.unsaved}
-            </p>
-          )}
-        </div>
-      </div>
+      <SaveBar form={form} busy={busy} error={error} testId="settings" />
     </form>
   );
 }

@@ -8,11 +8,9 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { EMAIL_MAX_LENGTH, LIMITS } from "@/constants/limits";
 import { calendarDay } from "@/lib/invitations";
 import { useMessages } from "@/messages";
-import type { InvitedRole, Space } from "@/types";
+import type { Space } from "@/types";
 import { GuestChannelPicker } from "./guest-channel-picker";
 import { useEmailInvitationForm } from "./use-email-invitation-form";
-
-const INVITED_ROLES = ["member", "guest"] as const satisfies readonly InvitedRole[];
 
 export function EmailInvitationForm({ space }: { space: Space }) {
   const messages = useMessages();
@@ -51,7 +49,7 @@ export function EmailInvitationForm({ space }: { space: Space }) {
           />
         )}
       </FormField>
-      {form.guestsAllowed && (
+      {form.roles.length > 1 && (
         <FormField
           label={texts.role}
           hint={texts.roleHint}
@@ -66,7 +64,7 @@ export function EmailInvitationForm({ space }: { space: Space }) {
                 value={form.role}
                 onChange={(event) => {
                   // The value comes back as text; only one of the offered roles is accepted.
-                  const next = INVITED_ROLES.find((role) => role === event.target.value);
+                  const next = form.roles.find((role) => role === event.target.value);
                   if (next !== undefined) {
                     form.setRole(next);
                   }
@@ -74,7 +72,7 @@ export function EmailInvitationForm({ space }: { space: Space }) {
                 disabled={form.busy}
                 data-testid="invite-role"
               >
-                {INVITED_ROLES.map((role) => (
+                {form.roles.map((role) => (
                   <option key={role} value={role}>
                     {messages.roles[role]}
                   </option>

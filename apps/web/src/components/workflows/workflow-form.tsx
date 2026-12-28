@@ -50,7 +50,7 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
   const zones = useMemo(() => timeZoneOptions(Intl.supportedValuesOf("timeZone"), draft.timeZone), [draft.timeZone]);
   const names = useStepNames(space, draft.steps);
   // Only who may address everybody in a channel lets a workflow do it; leaving it set needs no right (3.25).
-  const mayMention = canMentionChannel(space.membership.role, space.settings, "public");
+  const mayMention = canMentionChannel(space, "public");
   const fieldText = (code: FieldErrorCode | null, max: number) =>
     code === null ? null : code === "too_long" ? texts.about.tooLong(max) : messages.fieldErrors[code];
   const nameError = problemAt(problems, "name");

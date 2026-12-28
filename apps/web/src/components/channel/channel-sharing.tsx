@@ -16,8 +16,8 @@ interface ChannelSharingProps {
   sharing: Sharing;
 }
 
-// "Share with another space" in a channel's settings, for owners and admins (3.27): while the channel is not shared,
-// its open invitation and a new link; while it is, with whom and since when, and the end of it.
+// "Share with another space" in a channel's settings, for whoever shares channels (3.27): while the channel is not
+// shared, its open invitation and a new link; while it is, with whom and since when, and the end of it.
 export function ChannelSharing({ conversation, offer, sharing }: ChannelSharingProps) {
   const messages = useMessages();
   const locale = useLocale();

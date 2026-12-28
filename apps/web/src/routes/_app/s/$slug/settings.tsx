@@ -9,17 +9,17 @@ import { SpaceEmoji } from "@/components/settings/space-emoji";
 import { SpaceExport } from "@/components/settings/space-export";
 import { SpaceImport } from "@/components/settings/space-import";
 import { SpaceRetention } from "@/components/settings/space-retention";
+import { SpaceRoles } from "@/components/settings/space-roles";
 import { SpaceSettingsForm } from "@/components/settings/space-settings-form";
 import { SpaceStorage } from "@/components/settings/space-storage";
 import { SpaceUsage } from "@/components/settings/space-usage";
 import { useSpace } from "@/components/space/use-active-space";
 import {
+  can,
   canDeleteSpace,
-  canEditSpaceSettings,
   canExportSpace,
   canImportWorkspace,
   canManageDomains,
-  canReadAuditLog,
   canSetRetention,
 } from "@/lib/permissions";
 import { loadSpaceBySlug, spaceQueries } from "@/lib/queries/spaces";
@@ -28,7 +28,7 @@ import { useMessages } from "@/messages";
 export const Route = createFileRoute("/_app/s/$slug/settings")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && canEditSpaceSettings(space.membership.role)) {
+    if (space !== null && space.deletion == null && can(space, "space.manage")) {
       // The form needs data and ETag from one response; an error appears in its area.
       await context.queryClient.prefetchQuery(spaceQueries.detail(space.id));
     }
@@ -47,7 +47,7 @@ function Settings() {
       testId="settings"
       context={space.name}
     >
-      {canEditSpaceSettings(role) ? (
+      {can(space, "space.manage") ? (
         <>
           <Area
             pending={
@@ -63,9 +63,10 @@ function Settings() {
               {canSetRetention(role) && <SpaceRetention spaceId={space.id} />}
             </div>
           </Area>
+          <SpaceRoles slug={space.slug} />
           <SpaceEmoji slug={space.slug} />
           {canManageDomains(role) && <SpaceDomains spaceId={space.id} />}
-          {canReadAuditLog(role) && <SpaceAuditLog slug={space.slug} />}
+          {can(space, "audit.read") && <SpaceAuditLog slug={space.slug} />}
           {canImportWorkspace(role) && <SpaceImport slug={space.slug} />}
           {canExportSpace(role) && <SpaceExport spaceId={space.id} />}
           {canDeleteSpace(role) && <DangerZone space={space} />}

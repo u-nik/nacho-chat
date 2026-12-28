@@ -80,6 +80,13 @@ test("handle, name and description of a group have the same length limits when c
   }
 });
 
+test("name and description of a role have the same length limits when creating and updating", () => {
+  for (const schema of [schemas.SpaceRoleCreate, schemas.SpaceRoleUpdate]) {
+    assert.equal(schema.properties.name.maxLength, LIMITS.roleNameLength);
+    assert.equal(schema.properties.description.maxLength, LIMITS.roleDescriptionLength);
+  }
+});
+
 test("a direct message names the others: one fewer than the participants it may have", () => {
   const { memberIds } = schemas.DirectConversationOpen.properties;
   assert.equal(memberIds.minItems, 1);

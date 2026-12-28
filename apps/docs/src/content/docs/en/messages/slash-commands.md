@@ -44,4 +44,4 @@ A command can do only what you may do anyway. `/archive`, for example, works onl
 
 ## Commands of your space
 
-Owners and admins, and members if the space allows it, can add commands that call another system, such as `/ticket` or `/deploy`. They appear in the same list, together with the bot that answers. How to set them up: [Custom commands](../integrations/custom-commands.md). Guests can use the built-in commands only.
+Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Manage integrations** can add commands that call another system, such as `/ticket` or `/deploy`. They appear in the same list, together with the bot that answers. How to set them up: [Custom commands](../integrations/custom-commands.md). Guests can use the built-in commands only.

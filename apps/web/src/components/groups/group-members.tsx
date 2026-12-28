@@ -128,7 +128,7 @@ export function GroupMembers({ space, group, manages }: GroupMembersProps) {
           data-testid="group-member-list"
           data-complete={!query.hasNextPage}
         >
-          {members.map(({ member, role }) => {
+          {members.map(({ member, role, customRole }) => {
             const name = memberLabel(member, messages.members.deletedAccount);
             const self = member.id === ownId;
             return (
@@ -154,7 +154,7 @@ export function GroupMembers({ space, group, manages }: GroupMembersProps) {
                     {messages.members.status[member.status]}
                   </Badge>
                 )}
-                <RoleBadge role={role} />
+                <RoleBadge role={role} customRole={customRole} />
                 {manages && (
                   <Button
                     variant="dangerGhost"

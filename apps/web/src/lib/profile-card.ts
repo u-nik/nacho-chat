@@ -1,5 +1,6 @@
-import type { Schema } from "../types/index.ts";
-import { canManageMember, type MemberActor } from "./permissions.ts";
+import type { Schema, SpaceRole } from "../types/index.ts";
+import type { Standing } from "./permissions.ts";
+import { canManageMember, type HeldRole } from "./roles.ts";
 
 // What is known of a member where their name or picture stands: a reference on a message, an entry of a list, or no more
 // than ID and name. The card shows it at once and loads the rest (docs/specification.md 3.3).
@@ -21,14 +22,16 @@ export interface ProfileActions {
   manage: boolean;
 }
 
-// What the card offers. `role` is missing until the member is loaded; `composer`: one is open where the card opened.
+// What the card offers. `held`, the role of the member, is missing until they are loaded; `roles`: those of the Space, as
+// far as they are loaded; `composer`: one is open where the card opened.
 // Nobody writes to or mentions somebody who is not active, and bots and people of other Spaces are managed elsewhere.
 export function profileActions(
-  actor: MemberActor,
-  member: Pick<ProfileSubject, "id" | "kind" | "status"> & { role?: Schema<"Role"> | undefined },
+  space: Standing,
+  member: Pick<ProfileSubject, "id" | "kind" | "status"> & { held?: HeldRole | undefined },
+  roles: readonly SpaceRole[] | undefined,
   composer: boolean,
 ): ProfileActions {
-  if (member.id === actor.memberId) {
+  if (member.id === space.membership.memberId) {
     return { message: false, mention: false, edit: true, manage: false };
   }
   const active = member.status === "active";
@@ -38,7 +41,7 @@ export function profileActions(
     mention: active && composer,
     edit: false,
     manage:
-      person && member.status !== "removed" && member.role !== undefined && canManageMember(actor.role, member.role),
+      person && member.status !== "removed" && member.held !== undefined && canManageMember(space, member.held, roles),
   };
 }
 

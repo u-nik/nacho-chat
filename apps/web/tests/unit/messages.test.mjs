@@ -35,6 +35,7 @@ import {
 } from "../../src/lib/messages.ts";
 import { queued } from "../../src/lib/outbox.ts";
 import { withOwnChange } from "../../src/lib/reactions.ts";
+import { standing } from "./support/standing.mjs";
 
 const ADA = { id: "m-ada", name: "Ada", status: "active" };
 const BEN = { id: "m-ben", name: "Ben", status: "active" };
@@ -190,7 +191,7 @@ test("a message is found by its ID, name and picture by the member's last messag
   assert.equal(lastAuthor(historyMessages(data), "m-cy"), null);
 });
 
-const AS_ADA = { memberId: ADA.id, role: "member" };
+const AS_ADA = standing("member", {}, ADA.id);
 
 function editRows(messages, outgoing = []) {
   return historyRows(messages, outgoing, { unreadAfterSeq: null, ownMemberId: ADA.id });
@@ -200,7 +201,7 @@ test("one's own message can be edited, except a deleted one and the entry of a c
   assert.equal(isEditable(AS_ADA, message(1)), true);
   assert.equal(isEditable(AS_ADA, message(1, { kind: "action" })), true);
   assert.equal(isEditable(AS_ADA, message(1, { author: BEN })), false);
-  assert.equal(isEditable({ memberId: ADA.id, role: "owner" }, message(1, { author: BEN })), false);
+  assert.equal(isEditable(standing("owner", {}, ADA.id), message(1, { author: BEN })), false);
   assert.equal(isEditable(AS_ADA, message(1, { deletedAt: at(1) })), false);
   assert.equal(isEditable(AS_ADA, message(1, { kind: "call" })), false);
 });

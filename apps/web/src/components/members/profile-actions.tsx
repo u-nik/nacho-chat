@@ -1,30 +1,39 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { AtSign, MessageSquare, Pencil, UserRoundCog } from "lucide-react";
 import { useComposerHere } from "@/components/composer/composer-place";
 import { useDirectWith } from "@/components/direct/use-direct-with";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { grantComposerFocus } from "@/lib/composer-focus";
+import { can } from "@/lib/permissions";
 import { type ProfileSubject, profileActions } from "@/lib/profile-card";
+import { roleQueries } from "@/lib/queries/roles";
+import type { HeldRole } from "@/lib/roles";
 import { useMessages } from "@/messages";
-import type { Role, Space } from "@/types";
+import type { Space } from "@/types";
 
 interface ProfileActionsProps {
   space: Space;
   member: ProfileSubject;
-  // Missing until the member is loaded.
-  role: Role | undefined;
+  // The role they have; missing until the member is loaded.
+  held: HeldRole | undefined;
   inMemberList: boolean;
   // Closes the card and the dialog around it; `then` runs once both are gone.
   onLeave: (then?: () => void) => void;
 }
 
 // What the profile card leads to: writing to the person, naming them where one is writing, and for oneself and whoever
-// manages members, the member list.
-export function ProfileActions({ space, member, role, inMemberList, onLeave }: ProfileActionsProps) {
+// may manage them, the member list.
+export function ProfileActions({ space, member, held, inMemberList, onLeave }: ProfileActionsProps) {
   const texts = useMessages().profileCard;
   const composer = useComposerHere();
   const direct = useDirectWith(space, () => onLeave(grantComposerFocus));
-  const actions = profileActions(space.membership, { ...member, role }, composer !== null);
+  // What a role of the Space allows, its list says: whether the person may manage whoever has it.
+  const { data: roles } = useQuery({
+    ...roleQueries.list(space.id),
+    enabled: held?.customRole != null && can(space, "members.manage"),
+  });
+  const actions = profileActions(space, { ...member, held }, roles?.items, composer !== null);
   const manage = actions.manage && !inMemberList;
   if (!actions.message && !actions.mention && !actions.edit && !manage) {
     return null;

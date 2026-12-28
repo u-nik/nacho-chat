@@ -41,7 +41,7 @@ Exactly the people who can read the conversation it was sent in. A copied addres
 
 ## Remove a file
 
-Open the menu with the three dots on the file and choose **Remove file**. The text and the other files stay. The person who sent it can do this, and so can owners and admins. If the message has neither text nor another file, delete the message instead. A single file of a [forwarded message](./forward.md) cannot be removed.
+Open the menu with the three dots on the file and choose **Remove file**. The text and the other files stay. The person who sent it can do this, and so can everybody who may [delete messages of others](../reference/permissions.md#messages). If the message has neither text nor another file, delete the message instead. A single file of a [forwarded message](./forward.md) cannot be removed.
 
 Deleting a message deletes its files too.
 
@@ -55,7 +55,7 @@ Deleting a message deletes its files too.
 | Storage of a space | 5 GB |
 | Storage of a space, deleted files included | 10 GB |
 
-When the 5 GB are full, nobody can upload until files or messages are deleted. A deleted file makes room there at once, but Nacho keeps it for another 30 days. If all files together, those included, reach the 10 GB, uploads work again only as old files are removed for good. Owners and admins see both under **Storage** in the [settings](../space/settings.md#storage).
+When the 5 GB are full, nobody can upload until files or messages are deleted. A deleted file makes room there at once, but Nacho keeps it for another 30 days. If all files together, those included, reach the 10 GB, uploads work again only as old files are removed for good. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Manage the space** see both under **Storage** in the [settings](../space/settings.md#storage).
 
 ## Related
 

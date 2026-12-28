@@ -82,7 +82,7 @@ export function ProfileDetails({ subject, inMemberList, onLeave }: ProfileDetail
             <ExternalMark space={externalSpaceOf(member)} />
             <ImportedMark kind={member.kind} />
             {facts !== null && facts.kind === "person" ? (
-              <RoleBadge role={facts.role} customRole={facts.customRole} />
+              <RoleBadge role={facts.role} customRole={facts.customRole} full />
             ) : (
               !former && <GuestMark guest={member.guest} />
             )}
@@ -149,13 +149,7 @@ export function ProfileDetails({ subject, inMemberList, onLeave }: ProfileDetail
         </div>
       )}
       {!hidden && (
-        <ProfileActions
-          space={space}
-          member={member}
-          role={details?.role}
-          inMemberList={inMemberList}
-          onLeave={onLeave}
-        />
+        <ProfileActions space={space} member={member} held={details} inMemberList={inMemberList} onLeave={onLeave} />
       )}
     </div>
   );

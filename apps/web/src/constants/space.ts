@@ -5,17 +5,8 @@ export const SPACE_ICON_SUGGESTIONS = ["🌮", "🚀", "💬", "🏡", "🎨", "
 
 type SwitchKey = keyof components["schemas"]["SpaceSettings"];
 
-// The switches about what members may do, in the order of the form.
-export const RIGHT_SWITCHES = [
-  "membersMayInvite",
-  "invitationLinksEnabled",
-  "membersMayCreateChannels",
-  "membersMayMentionChannel",
-  "guestsMayMentionChannel",
-  "membersMayManageGroups",
-  "membersMayAddEmoji",
-  "membersMayManageBots",
-] as const satisfies readonly SwitchKey[];
+// The switch about how people get in. What members and guests may is on the page of their role (constants/roles.ts).
+export const INVITATION_SWITCHES = ["invitationLinksEnabled"] as const satisfies readonly SwitchKey[];
 
 // The switches about what messages show; the form leaves them out where the installation does not offer them.
 export const MESSAGE_SWITCHES = ["linkPreviews"] as const satisfies readonly SwitchKey[];
@@ -24,7 +15,7 @@ export const MESSAGE_SWITCHES = ["linkPreviews"] as const satisfies readonly Swi
 export const APPLICATION_SWITCHES = ["membersMayConnectApps"] as const satisfies readonly SwitchKey[];
 
 // Every switch the form saves.
-export const SETTING_SWITCHES = [...RIGHT_SWITCHES, ...MESSAGE_SWITCHES, ...APPLICATION_SWITCHES] as const;
+export const SETTING_SWITCHES = [...INVITATION_SWITCHES, ...MESSAGE_SWITCHES, ...APPLICATION_SWITCHES] as const;
 
 export type SettingSwitch = (typeof SETTING_SWITCHES)[number];
 

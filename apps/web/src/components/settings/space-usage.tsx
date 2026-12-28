@@ -3,8 +3,8 @@ import { Section } from "@/components/layout/section";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { useLocale, useMessages } from "@/messages";
 
-// How many active members and guests the Space has. Only `getSpace` says so, and only to owners and admins; without
-// the numbers (a server of the previous release) the section stays away.
+// How many active members and guests the Space has. Only `getSpace` says so, and only to whoever manages the Space;
+// without the numbers (a server of the previous release) the section stays away.
 export function SpaceUsage({ spaceId }: { spaceId: string }) {
   const messages = useMessages();
   const locale = useLocale();

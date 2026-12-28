@@ -38,7 +38,7 @@ What a person has not filled in is missing. If somebody has left the space, the 
 
 - **Message** opens your direct message with the person.
 - **Mention** puts the name into the message you are writing. It appears where you can write, not in the list of members.
-- **Manage member** leads to the [list of members](../space/members-and-roles.md). Only owners and admins see it.
+- **Manage member** leads to the [list of members](../space/members-and-roles.md). Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Manage members** see it with the people they may manage.
 - On your own card, **Edit profile** opens your profile in this space.
 
 ## Fill in your own card

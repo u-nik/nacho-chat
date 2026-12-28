@@ -62,7 +62,7 @@ Deine letzte Nachricht korrigierst du ohne Maus: Drück <kbd>↑</kbd> im leeren
 
 Ein Space kann außerdem alle Nachrichten nach einer Zahl von Tagen löschen: [Aufbewahrung](../space/retention.md).
 
-Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channel lässt sich nichts ändern oder löschen. Owner und Admins können Nachrichten anderer löschen; das steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
+Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channel lässt sich nichts ändern oder löschen. Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Nachrichten anderer löschen** erlaubt, können das; es steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
 
 ## Auf eine Nachricht verweisen
 
@@ -74,7 +74,7 @@ Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channe
 
 ## Vorschauen für Links
 
-Zu den ersten drei Links einer Nachricht zeigt Nacho eine Karte mit Titel, Beschreibung und Bild der Seite. Willst du das bei einer deiner Nachrichten nicht, wähle an der Karte **Vorschau entfernen**. Owner und Admins können Vorschauen für den ganzen Space abschalten. Nachrichten, die über eine [verbundene Anwendung](../integrations/ai-assistants.md) geschrieben wurden, bekommen keine.
+Zu den ersten drei Links einer Nachricht zeigt Nacho eine Karte mit Titel, Beschreibung und Bild der Seite. Willst du das bei einer deiner Nachrichten nicht, wähle an der Karte **Vorschau entfernen**. In den [Einstellungen](../space/settings.md#nachrichten) lassen sich Vorschauen für den ganzen Space abschalten. Nachrichten, die über eine [verbundene Anwendung](../integrations/ai-assistants.md) geschrieben wurden, bekommen keine.
 
 ## Entwürfe
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { canPost, canPostAs, canReply, hasComposer, namedPosters } from "../../src/lib/posting.ts";
+import { allowed, standing } from "./support/standing.mjs";
 
 const channel = (membership, archivedAt = null) => ({ membership, archivedAt });
 const EVERYBODY = channel({ canPost: true, canReply: true });
@@ -15,27 +16,32 @@ test("the server says for each reader whether they may post and reply", () => {
   assert.equal(canReply(channel({ canPost: true, canReply: false })), true);
 });
 
-test("a server of the previous release restricts nothing, and outside a conversation the role decides", () => {
+test("a server of the previous release restricts nothing, and outside a conversation the permissions decide", () => {
   assert.deepEqual([canPost(channel({})), canReply(channel({}))], [true, true]);
   assert.deepEqual([canPost(channel(null)), canReply(channel(null))], [true, true]);
 });
 
-test("in a channel the person looks at from outside, only their role lets them post where not everybody may", () => {
+test("in a channel the person looks at from outside, only their permissions let them post where not everybody may", () => {
   const open = { membership: null, postingRestricted: false };
   const restricted = { membership: null, postingRestricted: true };
   assert.deepEqual(
-    ["owner", "admin", "member"].map((role) => [canPostAs(role, open), canPostAs(role, restricted)]),
+    ["owner", "admin", "member"].map((role) => [
+      canPostAs(standing(role), open),
+      canPostAs(standing(role), restricted),
+    ]),
     [
       [true, true],
       [true, true],
       [true, false],
     ],
   );
+  assert.equal(canPostAs(allowed(["channels.manage"]), restricted), true);
+  assert.equal(canPostAs(allowed(["channels.create"]), restricted), false);
   // A server of the previous release restricts nothing.
-  assert.equal(canPostAs("member", { membership: null }), true);
+  assert.equal(canPostAs(standing("member"), { membership: null }), true);
   // Inside, the server has said it already.
-  assert.equal(canPostAs("member", { membership: { canPost: true }, postingRestricted: true }), true);
-  assert.equal(canPostAs("member", { membership: { canPost: false }, postingRestricted: true }), false);
+  assert.equal(canPostAs(standing("member"), { membership: { canPost: true }, postingRestricted: true }), true);
+  assert.equal(canPostAs(standing("member"), { membership: { canPost: false }, postingRestricted: true }), false);
 });
 
 test("a conversation and its threads have a composer of their own, each for whoever may write there", () => {

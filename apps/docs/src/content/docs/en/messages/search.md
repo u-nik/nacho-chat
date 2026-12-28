@@ -48,7 +48,7 @@ You can combine all of them. **Reset filters** clears them and keeps the order. 
 - Whole words and their forms, not parts of words: “board” does not find “dashboard”.
 - Mentions are not text. To find messages of a person, use **Written by**.
 
-A query has at most 200 characters. The forms of words follow the search language of the space, German or English; owners and admins choose it in the [settings](../space/settings.md).
+A query has at most 200 characters. The forms of words follow the search language of the space, German or English. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Manage the space** choose it in the [settings](../space/settings.md).
 
 ## Looking for a channel or person?
 

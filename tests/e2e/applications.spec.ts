@@ -339,7 +339,7 @@ test("only an owner opens a space to applications: an admin sees the switch lock
   await openView(bensPage, "settings");
   await expect(bensPage.getByTestId("setting-membersMayConnectApps")).toBeDisabled();
   await expect(bensPage.getByTestId("setting-membersMayConnectApps-lock")).toHaveAttribute("data-lock", "owner");
-  await expect(bensPage.getByTestId("setting-membersMayInvite")).toBeEnabled();
+  await expect(bensPage.getByTestId("setting-invitationLinksEnabled")).toBeEnabled();
 });
 
 applicationTest(

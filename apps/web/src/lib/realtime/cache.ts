@@ -30,6 +30,7 @@ import { keywordKeys } from "@/lib/queries/keywords";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
 import { applyExpiry } from "@/lib/queries/retention";
+import { roleQueries } from "@/lib/queries/roles";
 import { reloadSaved } from "@/lib/queries/saved";
 import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
 import { sharedChannelKeys } from "@/lib/queries/shared-channels";
@@ -241,6 +242,8 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
 // The list reloads spread out.
 function membersChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: memberQueries.list(spaceId).queryKey });
+  // The roles say how many people have each.
+  void queryClient.invalidateQueries({ queryKey: roleQueries.list(spaceId).queryKey, exact: true });
   // A bot is a member: whoever has the bots of the Space open sees one come, go or change. A workflow whose bot was
   // removed can start nowhere any more: what the channels offer reloads, where it is shown after its own delay.
   void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(spaceId) });
@@ -268,6 +271,18 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
     // A public channel someone is looking at without belonging to it is in no list.
     void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
   });
+}
+
+// Name, icon and settings of a Space, its roles, or its deletion. What the person may themselves comes with the list of
+// Spaces; the roles and what an open form of the Space shows (its settings, what members and guests may) load once the
+// list says that the Space is still there: a deleted one is delivered to hardly anybody.
+async function spaceChanged(queryClient: QueryClient, spaceId: string): Promise<void> {
+  await queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
+  const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
+  if (spaces?.items.some((space) => space.id === spaceId && space.deletion == null)) {
+    void queryClient.invalidateQueries({ queryKey: roleQueries.list(spaceId).queryKey, exact: true });
+    void queryClient.invalidateQueries({ queryKey: spaceQueries.detail(spaceId).queryKey, exact: true });
+  }
 }
 
 // The person belongs to other Spaces than before, or their role or away state in one has changed. A guest who becomes
@@ -519,7 +534,7 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       void queryClient.invalidateQueries({ queryKey: domainQueries.list(event.spaceId).queryKey, exact: true });
       return;
     case "space.changed":
-      void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
+      void spaceChanged(queryClient, event.spaceId);
       return;
     case "memberships.changed":
       membershipsChanged(queryClient);

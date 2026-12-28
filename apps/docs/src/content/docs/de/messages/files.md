@@ -41,7 +41,7 @@ Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurd
 
 ## Eine Datei entfernen
 
-Öffne das Menü mit den drei Punkten an der Datei und wähle **Datei entfernen**. Der Text und die anderen Dateien bleiben. Das kann, wer die Datei gesendet hat, außerdem Owner und Admins. Hat die Nachricht weder Text noch eine andere Datei, lösche stattdessen die Nachricht. Aus einer [weitergeleiteten Nachricht](./forward.md) lässt sich keine einzelne Datei entfernen.
+Öffne das Menü mit den drei Punkten an der Datei und wähle **Datei entfernen**. Der Text und die anderen Dateien bleiben. Das kann, wer die Datei gesendet hat, und wer [Nachrichten anderer löschen](../reference/permissions.md#nachrichten) darf. Hat die Nachricht weder Text noch eine andere Datei, lösche stattdessen die Nachricht. Aus einer [weitergeleiteten Nachricht](./forward.md) lässt sich keine einzelne Datei entfernen.
 
 Mit einer Nachricht werden auch ihre Dateien gelöscht.
 
@@ -55,7 +55,7 @@ Mit einer Nachricht werden auch ihre Dateien gelöscht.
 | Speicher eines Space | 5 GB |
 | Speicher eines Space mit gelöschten Dateien | 10 GB |
 
-Sind die 5 GB voll, kann niemand mehr hochladen, bis Dateien oder Nachrichten gelöscht sind. Eine gelöschte Datei macht dort sofort Platz, Nacho bewahrt sie aber noch 30 Tage auf. Erreichen alle Dateien zusammen, auch diese, die 10 GB, geht das Hochladen erst wieder, wenn alte Dateien endgültig entfernt sind. Owner und Admins sehen beides unter **Speicher** in den [Einstellungen](../space/settings.md#speicher).
+Sind die 5 GB voll, kann niemand mehr hochladen, bis Dateien oder Nachrichten gelöscht sind. Eine gelöschte Datei macht dort sofort Platz, Nacho bewahrt sie aber noch 30 Tage auf. Erreichen alle Dateien zusammen, auch diese, die 10 GB, geht das Hochladen erst wieder, wenn alte Dateien endgültig entfernt sind. Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Space verwalten** erlaubt, sehen beides unter **Speicher** in den [Einstellungen](../space/settings.md#speicher).
 
 ## Verwandte Seiten
 

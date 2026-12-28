@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { addMember, cancelAlert, confirmAlert, type SpaceSeed, openView, signUp } from "./support/app.ts";
+import { addMember, allowRole, cancelAlert, confirmAlert, type SpaceSeed, openView, signUp } from "./support/app.ts";
 import {
   addToChannel,
   bodyAt,
@@ -244,7 +244,7 @@ test('"Add" in a channel takes in the active members of a group once, without a 
   await expect(conversationLink(bensPage, channel.name)).toBeVisible();
 });
 
-test("with the switch in the settings, members create groups and manage the ones they created", async ({
+test("once their role allows it, members create groups and manage the ones they created", async ({
   page,
   newSession,
 }) => {
@@ -255,10 +255,7 @@ test("with the switch in the settings, members create groups and manage the ones
   await expect(bensPage.getByTestId("group-create")).toHaveCount(0);
 
   // Anna allows it; Ben's page follows without a reload.
-  await openView(page, "settings");
-  await page.getByTestId("setting-membersMayManageGroups").click();
-  await page.getByTestId("settings-save").click();
-  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await allowRole(page, "member", "groups.create");
   await bensPage.getByTestId("group-create").click();
   await bensPage.getByTestId("group-handle-input").fill("kaffee");
   await bensPage.getByTestId("group-name-input").fill("Kaffeerunde");

@@ -44,7 +44,7 @@ function AddressGuard(guard: FormDialogGuard) {
 export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps) {
   const messages = useMessages();
   const texts = messages.workflows.channelDialog;
-  const rights = channelWorkflowRights(space.membership.role, space.settings, conversation);
+  const rights = channelWorkflowRights(space, conversation);
   // Where only certain people may post, only they have the composer from which one starts.
   const posting = canPost(conversation);
   const query = useQuery(workflowQueries.inChannel(space.id, conversation.id));

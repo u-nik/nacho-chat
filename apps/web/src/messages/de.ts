@@ -1,6 +1,7 @@
 import type { AuditGroup } from "@/constants/audit";
 import type { StatusSuggestionKind } from "@/constants/custom-status";
 import type { HotkeyGroup, HotkeyId } from "@/constants/hotkeys";
+import type { OwnerOnly, PermissionGroup } from "@/constants/roles";
 import type { ThemePresetId } from "@/constants/themes";
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
 import type { RefusalReason } from "@/lib/attachments";
@@ -21,6 +22,7 @@ import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
 import type { AnimationLimit } from "@/lib/picture";
 import type { PauseChoice } from "@/lib/quiet";
+import type { RoleLock } from "@/lib/roles";
 import type { EndProblem, ScheduleProblem } from "@/lib/scheduling";
 import type {
   AuditAction,
@@ -30,6 +32,7 @@ import type {
   LocaleSetting,
   MemberStatus,
   NotificationLevel,
+  Permission,
   PresenceStatus,
   Role,
   ScheduledFailure,
@@ -39,6 +42,13 @@ import type {
   ThemeColors,
   WorkflowTriggerVariableType,
 } from "@/types";
+
+// Was eine Berechtigung einer Rolle erlaubt, und wo nötig ein Hinweis, was sie damit öffnet.
+interface PermissionText {
+  label: string;
+  hint: string;
+  note?: string;
+}
 
 const plural = new Intl.PluralRules("de");
 // Zahlen, die groß werden können, mit Tausenderpunkt.
@@ -52,6 +62,7 @@ const mentions = (count: number) => (plural.select(count) === "one" ? `${count} 
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
 // Wer weg ist, mit der Rolle des Space, die für die Person galt; `role` ist leer bei einer Rolle, die jeder Space hat.
 const withRole = (name: string, role: string) => (role === "" ? name : `${name} mit der Rolle „${role}“`);
+const people = (count: number) => (plural.select(count) === "one" ? `${count} Person` : `${count} Personen`);
 const guests = (count: number) => (plural.select(count) === "one" ? `${count} Gast` : `${count} Gäste`);
 const channels = (count: number) => (plural.select(count) === "one" ? `${count} Channel` : `${count} Channels`);
 const groups = (count: number) => (plural.select(count) === "one" ? `${count} Gruppe` : `${count} Gruppen`);
@@ -140,14 +151,14 @@ function channelLock(field: ChannelField, lock: ChannelLock): string {
   switch (lock) {
     case "right":
       if (field === "name" || field === "private") {
-        return "Das ändern Owner, Admins und wer den Channel angelegt hat.";
+        return "Das ändert nur, wer Channels verwalten darf oder diesen angelegt hat.";
       }
       if (field === "postingRestricted" || field === "repliesRestricted") {
-        return "Das legen Owner, Admins und wer den Channel angelegt hat fest.";
+        return "Das legt nur fest, wer Channels verwalten darf oder diesen angelegt hat.";
       }
       return field === "topic" || field === "description"
-        ? "Das ändern die Mitglieder des Channels sowie Owner und Admins."
-        : "Das legen Owner und Admins fest.";
+        ? "Das ändern nur Mitglieder des Channels und wer Channels verwalten darf."
+        : "Das legt nur fest, wer Channels verwalten darf.";
     case "member":
       return field === "private"
         ? "Privat macht einen Channel nur, wer ihm angehört. Tritt vorher bei."
@@ -463,7 +474,7 @@ export const de = {
     domain_taken: "Diese Domain hat der Space schon.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
-    forbidden: "Dafür fehlt dir das Recht.",
+    forbidden: "Dafür fehlt dir das Recht. Vielleicht hat sich deine Rolle inzwischen geändert.",
     import_moved_on: "Dieser Import ist inzwischen weiter. Die Seite zeigt, wo er steht.",
     import_running: "In diesem Space läuft schon ein Import. Erst wenn er zu Ende ist, beginnt ein weiterer.",
     insufficient_scope: "Dem Token fehlt dafür die Berechtigung.",
@@ -535,14 +546,15 @@ export const de = {
   },
   noAccess: {
     title: "Kein Zugriff",
-    settings: "Die Einstellungen eines Space ändern nur Owner und Admins.",
-    invitations: "In diesem Space laden nur Owner und Admins ein.",
+    settings: "Deine Rolle erlaubt dir nicht, die Einstellungen dieses Space zu ändern.",
+    roles: "Deine Rolle erlaubt dir nicht, dich um die Rollen dieses Space zu kümmern.",
+    invitations: "Deine Rolle erlaubt dir nicht, in diesen Space einzuladen.",
     channels: "Gäste sehen nur die Channels, denen sie angehören.",
     groups: "Gäste sehen die Gruppen eines Space nicht.",
-    integrations: "Die Bots dieses Space verwalten nur Owner und Admins.",
-    workflows: "Die Workflows dieses Space verwalten nur Owner und Admins.",
-    auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
-    sharedChannels: "Die geteilten Channels eines Space verwalten nur Owner und Admins.",
+    integrations: "Deine Rolle erlaubt dir nicht, die Bots dieses Space zu verwalten.",
+    workflows: "Deine Rolle erlaubt dir nicht, die Workflows dieses Space zu verwalten.",
+    auditLog: "Deine Rolle erlaubt dir nicht, das Audit-Protokoll dieses Space zu lesen.",
+    sharedChannels: "Deine Rolle erlaubt dir nicht, Channels mit anderen Spaces zu teilen.",
     emoji: "Gäste verwenden die Emoji eines Space, verwalten sie aber nicht.",
     imports: "Einen Workspace aus Slack importieren nur Owner.",
   },
@@ -670,6 +682,8 @@ export const de = {
       integrations: "Integrationen",
       workflows: "Workflows",
       sharedChannels: "Geteilte Channels",
+      roles: "Rollen",
+      auditLog: "Audit-Protokoll",
       settings: "Einstellungen",
     },
   },
@@ -839,7 +853,7 @@ export const de = {
       title: (name: string) => `#${name}`,
       description: "Angaben und Eigenschaften dieses Channels.",
       readOnly: "Du kannst an diesem Channel nichts ändern.",
-      readOnlyArchived: "Dieser Channel ist archiviert. Zurückholen können ihn Owner und Admins.",
+      readOnlyArchived: "Dieser Channel ist archiviert. Zurückholen kann ihn, wer Channels verwalten darf.",
       properties: "Eigenschaften",
       privateHint: "Nur seine Mitglieder sehen den Channel.",
       default: "Standard-Channel",
@@ -871,8 +885,8 @@ export const de = {
     },
     posters: {
       title: "Wer schreiben darf",
-      text: "Owner und Admins, die dem Channel angehören, dürfen es immer, dazu alle, die hier benannt sind. Das gilt sofort und bleibt gespeichert, solange alle schreiben dürfen.",
-      textReadOnly: "Owner und Admins, die dem Channel angehören, und wen sie benannt haben.",
+      text: "Wer dem Channel angehört und Channels verwalten darf, darf es immer, dazu alle, die hier benannt sind. Das gilt sofort und bleibt gespeichert, solange alle schreiben dürfen.",
+      textReadOnly: "Wer dem Channel angehört und Channels verwalten darf, und alle, die dafür benannt sind.",
       add: "Personen hinzufügen",
       remove: (name: string) => `${name} von denen entfernen, die schreiben dürfen`,
       removeFailed: "Der Name wurde nicht entfernt",
@@ -908,7 +922,8 @@ export const de = {
         submitting: "Wird hinzugefügt …",
         added: (count: number) => `${members(count)} hinzugefügt`,
         failed: "Nicht alle wurden hinzugefügt",
-        guestLocked: "Gäste fügen nur Owner und Admins hinzu.",
+        guestLocked: "Gäste fügt nur hinzu, wer Gäste verwalten darf.",
+        guestsOnly: "Du bist nicht in diesem Channel und kannst daher nur Gäste hinzufügen.",
         guestMainLocked: "Der Haupt-Channel hat keine Gäste.",
         groups: "Gruppen",
         groupsHint:
@@ -941,7 +956,7 @@ export const de = {
     sharing: {
       title: "Mit einem anderen Space teilen",
       text: (count: number) =>
-        `Owner oder Admins eines anderen Space verbinden über einen Link einen ihrer Channels mit diesem. Der Link gilt einmal und ${days(count)} lang. Danach wird, was in einem der beiden Channels gesagt wird, in den anderen kopiert.`,
+        `Wer in einem anderen Space Channels teilen darf, verbindet über einen Link einen von dessen Channels mit diesem. Der Link gilt einmal und ${days(count)} lang. Danach wird, was in einem der beiden Channels gesagt wird, in den anderen kopiert.`,
       create: "Einladungslink erstellen",
       renew: "Neuen Link erstellen",
       renewHint: "Ein neuer Link zieht den offenen zurück.",
@@ -963,7 +978,7 @@ export const de = {
         `Dieser Space hat die Einladung am ${date} angenommen: Der Channel ist seine Kopie.`,
       end: "Teilen beenden",
       endHint:
-        "Owner und Admins beider Spaces können es beenden. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde.",
+        "Beenden kann es in beiden Spaces, wer Channels teilen darf. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde.",
       ended: (name: string) => `#${name} ist nicht mehr geteilt`,
       endFailed: "Das Teilen wurde nicht beendet",
       confirmEnd: {
@@ -2048,16 +2063,197 @@ export const de = {
     member: "Mitglied",
     guest: "Gast",
   } satisfies Record<Role, string>,
+  // Was eine Rolle erlauben kann (3.3), im Editor der Rollen; `note` sagt, was damit außerdem möglich wird.
+  permissions: {
+    groups: {
+      space: "Space und Mitglieder",
+      channels: "Channels",
+      messages: "Nachrichten",
+      groups: "Gruppen und Emoji",
+      integrations: "Integrationen",
+    } satisfies Record<PermissionGroup, string>,
+    texts: {
+      "space.manage": {
+        label: "Space verwalten",
+        hint: "Name, Icon und Einstellungen des Space ändern und sehen, wie viele Mitglieder er hat und wie viel Speicher er belegt.",
+      },
+      "members.manage": {
+        label: "Mitglieder verwalten",
+        hint: "Rollen vergeben, Mitglieder deaktivieren, wieder aktivieren und entfernen. Nie einen Owner und niemanden, dessen Rolle mehr erlaubt als die eigene.",
+        note: "Wer das darf, kann alle übrigen Rechte der eigenen Rolle weitergeben.",
+      },
+      "members.invite": {
+        label: "Mitglieder einladen",
+        hint: "Personen per E-Mail oder mit einem Link einladen und die Einladungen des Space sehen, erneuern und zurückziehen.",
+      },
+      "guests.manage": {
+        label: "Gäste verwalten",
+        hint: "Gäste einladen, sie zu Channels hinzufügen und sehen, wann ihre Mitgliedschaft endet. Zusammen mit „Mitglieder verwalten“: ein Mitglied zum Gast machen und einen Gast zum Mitglied.",
+      },
+      "audit.read": {
+        label: "Audit-Protokoll lesen",
+        hint: "Sehen, wer in diesem Space was geändert hat und wann.",
+      },
+      "channels.create": {
+        label: "Channels anlegen",
+        hint: "Öffentliche und private Channels anlegen.",
+      },
+      "channels.manage": {
+        label: "Channels verwalten",
+        hint: "Channels umbenennen, archivieren und löschen, Standard-Channels und den Haupt-Channel festlegen, Personen hinzufügen und entfernen und dort schreiben, wo es nur bestimmte Personen dürfen. Private Channels nur als eines ihrer Mitglieder.",
+      },
+      "channels.share": {
+        label: "Channels mit anderen Spaces teilen",
+        hint: "Einen anderen Space in einen Channel einladen, eine solche Einladung annehmen und die Verbindung beenden.",
+      },
+      "channels.mention_all": {
+        label: "@channel und @here verwenden",
+        hint: "Einen ganzen Channel oder eine Gruppe mit mehr als 50 Mitgliedern erwähnen. In Direktnachrichten darf es jede Person.",
+      },
+      "messages.moderate": {
+        label: "Nachrichten anderer löschen",
+        hint: "Löschen, was andere geschrieben haben, und ihre Dateien entfernen, in den Konversationen, denen man angehört.",
+      },
+      "groups.create": {
+        label: "Gruppen anlegen",
+        hint: "Gruppen anlegen und die selbst angelegten ändern und löschen.",
+      },
+      "groups.manage": {
+        label: "Gruppen anderer verwalten",
+        hint: "Jede Gruppe des Space ändern und löschen und festlegen, wer ihr angehört.",
+      },
+      "emoji.add": {
+        label: "Emoji hinzufügen",
+        hint: "Dem Space Emoji hinzufügen. Wer ein Emoji hinzugefügt hat, entfernt es in jedem Fall wieder.",
+      },
+      "emoji.manage": {
+        label: "Emoji anderer entfernen",
+        hint: "Jedes Emoji des Space entfernen.",
+      },
+      "integrations.manage": {
+        label: "Integrationen verwalten",
+        hint: "Bots mit ihren Tokens und Webhooks, Commands, Event-Abonnements und Workflows anlegen, ändern und entfernen.",
+        note: "Ein Bot liest und schreibt in jedem Channel, zu dem er hinzugefügt wird, auch in privaten. Wer das darf, kann einem fremden System Zugang zu dem geben, was dort gesagt wird.",
+      },
+    } satisfies Record<Permission, PermissionText> as Record<Permission, PermissionText>,
+  },
+  roleEditor: {
+    title: "Rollen",
+    description: "Wer in diesem Space was darf.",
+    builtIn: {
+      title: "Feste Rollen",
+      text: "Diese vier hat jeder Space. Sie lassen sich weder umbenennen noch löschen.",
+      hints: {
+        owner: "Darf alles, auch was nur Owner dürfen.",
+        admin: "Hat alle Rechte, außer das Audit-Protokoll zu lesen.",
+        member: "Was jedes Mitglied darf. Einen Teil davon legst du hier fest.",
+        guest: "Sieht nur die eigenen Konversationen und wer darin ist.",
+      } satisfies Record<Role, string>,
+    },
+    own: {
+      title: "Rollen dieses Space",
+      text: (max: number) =>
+        `Bis zu ${max} Rollen zusätzlich zu den festen. Jede Person hat genau eine Rolle, und was die nicht erlaubt, darf sie nicht, auch wenn alle Mitglieder es dürfen.`,
+      empty: "Dieser Space hat noch keine eigenen Rollen.",
+      readOnly: "Anlegen, ändern und löschen können sie nur Owner.",
+    },
+    people,
+    nobody: "Niemand",
+    create: "Neue Rolle",
+    // Die Seite einer Rolle, auch die einer neuen.
+    page: {
+      description: "Was diese Rolle in diesem Space erlaubt.",
+      descriptionNew: "Eine Rolle dieses Space mit eigenen Rechten.",
+      pending: "Rolle wird geladen …",
+      back: "Alle Rollen",
+      gone: "Diese Rolle gibt es nicht mehr.",
+      showMembers: (count: number) => `${people(count)} mit dieser Rolle anzeigen`,
+      nobody: "Diese Rolle hat niemand.",
+      give: "In der Mitgliederliste vergeben",
+      about: "Über die Rolle",
+      name: "Name",
+      nameHint: "Alle im Space sehen ihn, zum Beispiel „Moderation“.",
+      // `taken`: der Server meldet den Namen als vergeben (`role_name_taken`).
+      nameErrors: (max: number): Record<FieldErrorCode | "taken", string> => ({
+        required: "Bitte fülle dieses Feld aus.",
+        too_short: "Bitte fülle dieses Feld aus.",
+        too_long: `Höchstens ${max} Zeichen.`,
+        invalid: "Dieser Name enthält unzulässige Zeichen.",
+        reserved: "So heißt eine feste Rolle. Bitte wähle einen anderen Namen.",
+        not_allowed: "Dieser Name ist nicht zulässig.",
+        taken: "Eine Rolle mit diesem Namen gibt es schon.",
+      }),
+      descriptionLabel: "Beschreibung",
+      tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+      from: "Beginnen mit den Rechten von",
+      fromHint: "Die neue Rolle ist eine Kopie: Was sich an der anderen später ändert, erreicht sie nicht.",
+      permissions: "Rechte",
+      permissionsText: "Was ausgeschaltet ist, darf niemand mit dieser Rolle, auch wenn alle Mitglieder es dürfen.",
+      permissionsMember: "Was alle mit der Rolle Mitglied dürfen. Die Rollen dieses Space haben eigene Rechte.",
+      permissionsGuest: "Was Gäste dürfen, außer in ihren eigenen Konversationen mitzumachen.",
+      guestsLock: "Das gilt erst, wenn auch Mitglieder @channel und @here verwenden dürfen.",
+      readOnly: "Die Rollen eines Space ändern nur Owner. Du siehst, was diese hier erlaubt.",
+      fixed: {
+        owner: "Owner haben alle Rechte. Das kann niemand ändern.",
+        admin: "Was Admins dürfen, steht fest. Für weniger lege eine Rolle an, die mit ihren Rechten beginnt.",
+      },
+      switchLock: "Du kannst nur umschalten, was deine eigene Rolle erlaubt.",
+      saved: (name: string) => `Die Rolle ${name} ist gespeichert`,
+    },
+    new: {
+      title: "Neue Rolle",
+      submit: "Rolle anlegen",
+      submitting: "Wird angelegt …",
+      created: (name: string) => `Die Rolle ${name} ist angelegt`,
+      limitReached: (max: number) => `Dieser Space hat schon ${max} eigene Rollen. Lösche zuerst eine.`,
+    },
+    confirmTake: {
+      title: (name: string) => `${name} Rechte entziehen?`,
+      text: (count: number, permissions: readonly string[]) =>
+        `Das betrifft ${people(count)}. Ab sofort nicht mehr erlaubt: ${list.format(permissions)}.`,
+      confirm: "Entziehen und speichern",
+    },
+    delete: {
+      action: "Rolle löschen",
+      title: (name: string) => `Rolle ${name} löschen?`,
+      text: (count: number) =>
+        count === 0
+          ? "Diese Rolle hat niemand. Zurückholen lässt sie sich nicht."
+          : `Das betrifft ${people(count)}. Wer die Rolle hat, ist danach einfaches Mitglied und darf nur noch, was alle Mitglieder dürfen. Zurückholen lässt sich die Rolle nicht.`,
+      confirm: "Rolle löschen",
+      done: (name: string) => `Die Rolle ${name} ist gelöscht`,
+      failed: "Die Rolle wurde nicht gelöscht",
+    },
+    saveFailed: "Die Rolle wurde nicht gespeichert",
+    duplicate: "Duplizieren",
+    ownersOnly: {
+      title: "Nur Owner",
+      text: "Nichts davon erlaubt eine Rolle. Wer es tun soll, muss Owner sein.",
+      items: {
+        deleteSpace: "Den Space löschen und wiederherstellen",
+        exportSpace: "Den Space exportieren",
+        importWorkspace: "Einen Workspace aus Slack importieren",
+        retention: "Festlegen, wie lange Nachrichten aufbewahrt werden",
+        cleanUpPrivateChannels: "Private Channels aufräumen, denen man nicht angehört",
+        openToApplications: "Den Space für verbundene Anwendungen öffnen",
+        appointOwners: "Owner ernennen und herabstufen",
+        editRoles: "Rollen anlegen, ändern und löschen",
+      } satisfies Record<OwnerOnly, string>,
+    },
+  },
   members: {
     title: "Mitglieder",
     description: "Wer zu diesem Space gehört und welche Rolle die Person hat.",
     descriptionGuest: "Wer mit dir in einer Konversation ist.",
     filter: {
-      label: "Anzeigen",
-      all: "Alle",
-      guests: "Nur Gäste",
+      label: "Rolle",
+      all: "Alle Rollen",
+      builtIn: "Feste Rollen",
+      own: "Rollen dieses Space",
     },
     noGuests: "In diesem Space gibt es keine Gäste.",
+    nobody: "Diese Rolle hat niemand.",
+    rolesFailed: "Die Rollen dieses Space konnten nicht geladen werden.",
     guestUntil: (date: string) => `Gast bis ${date}`,
     you: "Du",
     bot: "Bot",
@@ -2076,6 +2272,12 @@ export const de = {
     } satisfies Record<MemberStatus, string>,
     actionsFor: (name: string) => `Aktionen für ${name}`,
     role: "Rolle",
+    // Warum sich eine Rolle im Menü der Mitgliederliste nicht vergeben lässt.
+    roleLocks: {
+      owners: "Owner ernennen nur Owner.",
+      guests: "Wer Gast ist, ändert nur, wer Gäste verwalten darf.",
+      beyond: "Erlaubt mehr als deine eigene Rolle.",
+    } satisfies Record<RoleLock, string>,
     deactivate: "Deaktivieren",
     activate: "Wieder aktivieren",
     remove: "Aus dem Space entfernen",
@@ -2470,51 +2672,22 @@ export const de = {
     slugHint: "Die Adresse steht seit dem Anlegen fest.",
     picture: "Bild als Icon",
     pictureHint: "Hat Vorrang vor dem Emoji. Nacho schneidet es quadratisch zu.",
-    rights: "Rechte der Mitglieder und Gäste",
+    invitations: "Einladungen",
     messages: "Nachrichten",
     switches: {
-      membersMayInvite: {
-        label: "Mitglieder dürfen einladen",
-        hint: "Sonst laden nur Owner und Admins ein.",
-      },
       invitationLinksEnabled: {
         label: "Einladungslinks erlauben",
         hint: "Abgeschaltet lassen sich Einladungslinks weder erzeugen noch annehmen.",
-      },
-      membersMayCreateChannels: {
-        label: "Mitglieder dürfen Channels anlegen",
-        hint: "Sonst legen nur Owner und Admins Channels an.",
-      },
-      membersMayMentionChannel: {
-        label: "Mitglieder dürfen @channel und @here verwenden",
-        hint: "Sonst erwähnen nur Owner und Admins einen ganzen Channel oder eine Gruppe mit mehr als 50 Mitgliedern. In Direktnachrichten darf es jede Person.",
-      },
-      membersMayManageGroups: {
-        label: "Mitglieder dürfen Gruppen anlegen",
-        hint: "Sie verwalten dann die Gruppen, die sie angelegt haben. Sonst legen nur Owner und Admins Gruppen an.",
-      },
-      membersMayAddEmoji: {
-        label: "Mitglieder dürfen Emoji hinzufügen",
-        hint: "Sonst fügen nur Owner und Admins Emoji hinzu. Wer ein Emoji hinzugefügt hat, entfernt es in jedem Fall wieder.",
       },
       linkPreviews: {
         label: "Vorschauen für Links",
         hint: "Nacho ruft die Seite hinter den ersten drei Links einer Nachricht auf und zeigt Titel, Beschreibung und Bild darunter.",
       },
-      membersMayManageBots: {
-        label: "Mitglieder dürfen Bots verwalten",
-        hint: "Sonst legen nur Owner und Admins Bots an, entfernen sie und geben ihnen Tokens.",
-      },
       membersMayConnectApps: {
         label: "Diesen Space für Anwendungen öffnen",
-        hint: "Mitglieder, Admins und Owner dürfen dann eine Anwendung verbinden. Wer sie anbietet, erhält, was sie liest: alles, was ihre Person hier sieht, auch private Channels und Direktnachrichten. Solange das aus ist, erreicht keine Anwendung diesen Space.",
-      },
-      guestsMayMentionChannel: {
-        label: "Gäste dürfen @channel und @here verwenden",
-        hint: "Nur zusammen mit dem Schalter für Mitglieder. In Direktnachrichten darf es jede Person.",
+        hint: "Alle außer Gästen dürfen dann eine Anwendung verbinden. Wer sie anbietet, erhält, was sie liest: alles, was ihre Person hier sieht, auch private Channels und Direktnachrichten. Solange das aus ist, erreicht keine Anwendung diesen Space.",
       },
     },
-    guestsMentionLock: "Das gilt erst, wenn auch Mitglieder @channel und @here verwenden dürfen.",
     applications: {
       title: "Verbundene Anwendungen",
       text: "Eine Anwendung, etwa ein KI-Assistent, die hier als das Mitglied handelt, das sie verbunden hat.",
@@ -2546,7 +2719,7 @@ export const de = {
     saved: "Einstellungen gespeichert",
     emoji: {
       title: "Emoji",
-      text: "Die eigenen Emoji dieses Space hinzufügen und entfernen. Ob Mitglieder Emoji hinzufügen dürfen, stellst du oben bei den Rechten ein.",
+      text: "Die eigenen Emoji dieses Space hinzufügen und entfernen. Wer das darf, bestimmt die Rolle.",
       open: "Emoji verwalten",
     },
     domains: {
@@ -2622,6 +2795,11 @@ export const de = {
           confirm: "Domain entfernen",
         },
       },
+    },
+    roles: {
+      title: "Rollen",
+      text: "Was Mitglieder und Gäste in diesem Space dürfen, und Rollen mit eigenen Rechten.",
+      open: "Rollen öffnen",
     },
     auditLog: {
       title: "Audit-Protokoll",
@@ -2820,7 +2998,7 @@ export const de = {
       handle: "Handle",
       topic: "Thema",
       description: "Beschreibung",
-      permissions: "Berechtigungen",
+      permissions: "Rechte",
       private: "Sichtbarkeit",
       archived: "Archivierung",
       postingRestricted: "wer schreiben darf",
@@ -2872,10 +3050,13 @@ export const de = {
           ? `${withRole(target, spaceRole)} hat den Space verlassen, weil das Konto gelöscht wurde`
           : `${withRole(target, spaceRole)} hat den Space verlassen`,
       "role.created": ({ actor, spaceRole }) => `${actor} hat die Rolle „${spaceRole}“ angelegt`,
-      "role.updated": ({ actor, spaceRole, changed }) =>
-        changed === ""
-          ? `${actor} hat die Rolle „${spaceRole}“ geändert`
-          : `${actor} hat die Rolle „${spaceRole}“ geändert: ${changed}`,
+      "role.updated": ({ actor, spaceRole, changed, added, removed }) => {
+        const sentence = `${actor} hat die Rolle „${spaceRole}“ geändert`;
+        const permissions = [added === "" ? null : `neu: ${added}`, removed === "" ? null : `nicht mehr: ${removed}`]
+          .filter((part) => part !== null)
+          .join("; ");
+        return `${sentence}${changed === "" ? "" : `: ${changed}`}${permissions === "" ? "" : ` (${permissions})`}`;
+      },
       "role.deleted": ({ actor, spaceRole, holders }) =>
         holders === 0
           ? `${actor} hat die Rolle „${spaceRole}“ gelöscht`
@@ -4645,9 +4826,9 @@ export const de = {
     form: "Einladung annehmen",
     space: "Dein Space",
     spaceChoose: "Space wählen",
-    spaceHint: "Annehmen können nur Spaces, deren Owner oder Admin du bist.",
+    spaceHint: "Annehmen können nur Spaces, in denen du Channels teilen darfst.",
     noSpace:
-      "Du bist in keinem Space Owner oder Admin. Schick den Link an Owner oder Admins deines Space: Sie nehmen die Einladung an.",
+      "Du darfst in keinem deiner Spaces Channels teilen. Schick den Link an jemanden, der es darf, etwa einen Owner deines Space.",
     name: "Name in deinem Space",
     people: "Wer außer dir beitritt",
     peopleHint: (max: number) =>
@@ -4702,11 +4883,11 @@ export const de = {
       },
       deactivated: {
         title: "Deine Mitgliedschaft ist deaktiviert",
-        text: "Ein Admin hat deine Mitgliedschaft in diesem Space deaktiviert. Wende dich an die Admins des Space.",
+        text: "Deine Mitgliedschaft in diesem Space wurde deaktiviert. Wende dich an jemanden, der dort die Mitglieder verwaltet.",
       },
       ended: {
         title: "Du brauchst eine neue Einladung",
-        text: "Deine Mitgliedschaft in diesem Space endete, nachdem diese Einladung erstellt wurde. Bitte die Admins des Space um eine neue.",
+        text: "Deine Mitgliedschaft in diesem Space endete, nachdem diese Einladung erstellt wurde. Bitte jemanden aus dem Space um eine neue.",
       },
       notFound: {
         title: "Einladung nicht gefunden",

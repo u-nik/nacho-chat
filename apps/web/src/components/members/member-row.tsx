@@ -3,9 +3,9 @@ import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/format";
 import { guestLastDay } from "@/lib/invitations";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
-import { hasMemberActions, memberActions } from "@/lib/permissions";
+import { hasMemberActions, memberActions } from "@/lib/roles";
 import { useLocale, useMessages } from "@/messages";
-import type { Member, Space } from "@/types";
+import type { Member, Space, SpaceRole } from "@/types";
 import { CustomStatusMark } from "./custom-status-mark";
 import { ExternalMark } from "./external-mark";
 import { MemberMenu } from "./member-menu";
@@ -18,17 +18,19 @@ import type { MemberActionHandlers } from "./use-member-actions";
 interface MemberRowProps {
   space: Space;
   member: Member;
+  // The roles of the Space, as far as they are loaded.
+  roles: readonly SpaceRole[] | undefined;
   handlers: MemberActionHandlers;
   onRename: (member: Member) => void;
 }
 
-export function MemberRow({ space, member, handlers, onRename }: MemberRowProps) {
+export function MemberRow({ space, member, roles, handlers, onRename }: MemberRowProps) {
   const messages = useMessages();
   const locale = useLocale();
   const texts = messages.members;
   const self = member.id === space.membership.memberId;
   const name = memberLabel(member, texts.deletedAccount);
-  const allowed = memberActions(space.membership, member);
+  const allowed = memberActions(space, member, roles);
   return (
     <li
       className="flex items-center gap-3 px-4 py-3"
@@ -57,7 +59,7 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
             {member.email}
           </p>
         )}
-        {/* Only owners, admins and the guest themselves learn when a guest's membership ends. */}
+        {/* Only whoever manages guests and the guest themselves learn when a guest's membership ends. */}
         {member.role === "guest" && member.guestUntil != null && (
           <p
             className="truncate text-caption text-muted"
@@ -75,7 +77,7 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
         </Badge>
       )}
       {/* Somebody of another Space holds no role here: their Space's name says who they are. */}
-      {member.kind !== "external" && <RoleBadge role={member.role} />}
+      {member.kind !== "external" && <RoleBadge role={member.role} customRole={member.customRole} />}
       <div className="flex size-8 shrink-0 items-center justify-center">
         {hasMemberActions(allowed) && (
           <MemberMenu

@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
-import { apiError, createSpace, memberRow, openProfile, openView, signUp } from "./support/app.ts";
+import { expectAccessible } from "./support/accessibility.ts";
+import { addMember, apiError, createSpace, memberRow, openProfile, openView, signUp } from "./support/app.ts";
 import {
   call,
   channelMemberRow,
@@ -21,14 +22,7 @@ import { type ComposerMode, chooseComposer, expectField, expectFieldMode } from 
 import { expect, test } from "./support/fixtures.ts";
 import { addToGroup, createGroup, groupRow } from "./support/groups.ts";
 import { inHistory, mainInput, openThread, react, reaction, switcherItem, threadInput } from "./support/interaction.ts";
-import {
-  changeAccount,
-  closeProfileCard,
-  expectAccessible,
-  expectProfileCard,
-  profileCard,
-  setOwnCard,
-} from "./support/profile.ts";
+import { changeAccount, closeProfileCard, expectProfileCard, profileCard, setOwnCard } from "./support/profile.ts";
 import { newPerson } from "./support/sign-in.ts";
 
 // The profile card behind every name and picture (docs/specification.md 3.3).
@@ -299,6 +293,8 @@ test("a role of the Space stands on the card by the name the Space gave it", asy
   const card = await expectProfileCard(page, bensId);
   const badge = card.getByTestId("member-role");
   await expect(badge).toHaveText(name);
+  // All of it, where the lists cut it off.
+  expect(await badge.getByText(name).evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   await expect(badge).toHaveAttribute("data-role", "member");
   expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   await expectAccessible(page, CARD);
@@ -309,6 +305,49 @@ test("a role of the Space stands on the card by the name the Space gave it", asy
   await author.click();
   await expectProfileCard(page, bensId);
   await expect(badge).toHaveText("Mitglied");
+});
+
+test("whoever manages members by a role of the Space finds the way there, as far as the role reaches", async ({
+  page,
+  newSession,
+}) => {
+  test.slow();
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const cleo = newPerson();
+  const cleosPage = await newSession();
+  await signUp(cleosPage, cleo);
+  await addMember(page, cleosPage, space);
+  const inSpace = `/api/v1/spaces/${main.spaceId}`;
+  /** Makes a role of the Space and gives it to a member. */
+  const giveNewRole = async (memberId: string, name: string, permissions: string[]) => {
+    const role = await call<{ id: string }>(page, "POST", `${inSpace}/roles`, { name, permissions });
+    await call(page, "PATCH", `${inSpace}/members/${memberId}`, { roleId: role.id });
+  };
+  const annasId = await ownMemberId(page, space);
+  const cleosId = await ownMemberId(cleosPage, space);
+  await giveNewRole(await ownMemberId(bensPage, space), "Verwaltung", ["members.manage", "channels.create"]);
+  await giveNewRole(cleosId, "Support", ["channels.create"]);
+  await postMessages(page, main, ["Guten Morgen"]);
+  await postMessages(cleosPage, main, ["Morgen"]);
+  await bensPage.reload();
+
+  const manage = profileCard(bensPage).getByTestId("profile-manage");
+  await messageAt(bensPage, 1).getByTestId("message-author").click();
+  await expectProfileCard(bensPage, annasId);
+  await expect(manage).toHaveCount(0);
+  await closeProfileCard(bensPage);
+  await messageAt(bensPage, 2).getByTestId("message-author").click();
+  await expectProfileCard(bensPage, cleosId);
+  await expect(manage).toBeVisible();
+  await closeProfileCard(bensPage);
+
+  // A role that allows more than Ben's own is beyond him, and so is whoever has it.
+  await giveNewRole(cleosId, "Technik", ["integrations.manage"]);
+  const roles = bensPage.waitForResponse((response) => response.url().endsWith(`${inSpace}/roles`) && response.ok());
+  await messageAt(bensPage, 2).getByTestId("message-author").click();
+  await expect((await expectProfileCard(bensPage, cleosId)).getByTestId("member-role")).toHaveText("Technik");
+  await roles;
+  await expect(manage).toHaveCount(0);
 });
 
 test("a bot and somebody of another space have a card with what is known of them", async ({ page, newSession }) => {

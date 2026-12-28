@@ -24,6 +24,7 @@ export interface Content {
     archived: { name: string; topic: string; description: string };
   };
   groups: { design: { handle: string; name: string }; support: { handle: string; name: string } };
+  roles: { moderator: { name: string; description: string }; office: { name: string; description: string } };
   sidebarGroup: string;
   main: string[];
   website: {
@@ -113,6 +114,10 @@ const en: Content = {
   groups: {
     design: { handle: "design-team", name: "Design team" },
     support: { handle: "on-call", name: "On call" },
+  },
+  roles: {
+    moderator: { name: "Moderator", description: "Keeps the channels tidy." },
+    office: { name: "Front desk", description: "Invites new people and looks after the guests." },
   },
   sidebarGroup: "Projects",
   main: [
@@ -245,6 +250,10 @@ const de: Content = {
   groups: {
     design: { handle: "design-team", name: "Design-Team" },
     support: { handle: "bereitschaft", name: "Bereitschaft" },
+  },
+  roles: {
+    moderator: { name: "Moderation", description: "Hält die Channels in Ordnung." },
+    office: { name: "Empfang", description: "Lädt neue Personen ein und kümmert sich um die Gäste." },
   },
   sidebarGroup: "Projekte",
   main: [

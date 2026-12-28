@@ -42,6 +42,7 @@ import { Route as AppSSlugIntegrationsRouteImport } from './routes/_app/s/$slug/
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
 import { Route as AppSSlugNotificationsRouteImport } from './routes/_app/s/$slug/notifications'
+import { Route as AppSSlugRolesRouteImport } from './routes/_app/s/$slug/roles'
 import { Route as AppSSlugSavedRouteImport } from './routes/_app/s/$slug/saved'
 import { Route as AppSSlugScheduledRouteImport } from './routes/_app/s/$slug/scheduled'
 import { Route as AppSSlugSearchRouteImport } from './routes/_app/s/$slug/search'
@@ -50,6 +51,8 @@ import { Route as AppSSlugSharedChannelsRouteImport } from './routes/_app/s/$slu
 import { Route as AppSSlugThreadsRouteImport } from './routes/_app/s/$slug/threads'
 import { Route as AppSSlugWorkflowsRouteImport } from './routes/_app/s/$slug/workflows'
 import { Route as AppSSlugCConversationIdRouteRouteImport } from './routes/_app/s/$slug/c/$conversationId/route'
+import { Route as AppSSlugRolesRoleIdRouteImport } from './routes/_app/s/$slug/roles_.$roleId'
+import { Route as AppSSlugRolesNewRouteImport } from './routes/_app/s/$slug/roles_.new'
 import { Route as AppSSlugWorkflowsWorkflowIdRouteImport } from './routes/_app/s/$slug/workflows_.$workflowId'
 import { Route as AppSSlugCConversationIdIndexRouteImport } from './routes/_app/s/$slug/c/$conversationId/index'
 import { Route as AppSSlugCConversationIdMMessageIdRouteImport } from './routes/_app/s/$slug/c/$conversationId/m/$messageId'
@@ -219,6 +222,11 @@ const AppSSlugNotificationsRoute = AppSSlugNotificationsRouteImport.update({
   path: '/notifications',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugRolesRoute = AppSSlugRolesRouteImport.update({
+  id: '/roles',
+  path: '/roles',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugSavedRoute = AppSSlugSavedRouteImport.update({
   id: '/saved',
   path: '/saved',
@@ -260,6 +268,16 @@ const AppSSlugCConversationIdRouteRoute =
     path: '/c/$conversationId',
     getParentRoute: () => AppSSlugRouteRoute,
   } as any)
+const AppSSlugRolesRoleIdRoute = AppSSlugRolesRoleIdRouteImport.update({
+  id: '/roles_/$roleId',
+  path: '/roles/$roleId',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugRolesNewRoute = AppSSlugRolesNewRouteImport.update({
+  id: '/roles_/new',
+  path: '/roles/new',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugWorkflowsWorkflowIdRoute =
   AppSSlugWorkflowsWorkflowIdRouteImport.update({
     id: '/workflows_/$workflowId',
@@ -311,6 +329,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
   '/s/$slug/notifications': typeof AppSSlugNotificationsRoute
+  '/s/$slug/roles': typeof AppSSlugRolesRoute
   '/s/$slug/saved': typeof AppSSlugSavedRoute
   '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
@@ -320,6 +339,8 @@ export interface FileRoutesByFullPath {
   '/s/$slug/workflows': typeof AppSSlugWorkflowsRoute
   '/s/$slug/': typeof AppSSlugIndexRoute
   '/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdRouteRouteWithChildren
+  '/s/$slug/roles/$roleId': typeof AppSSlugRolesRoleIdRoute
+  '/s/$slug/roles/new': typeof AppSSlugRolesNewRoute
   '/s/$slug/workflows/$workflowId': typeof AppSSlugWorkflowsWorkflowIdRoute
   '/s/$slug/c/$conversationId/': typeof AppSSlugCConversationIdIndexRoute
   '/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
@@ -355,6 +376,7 @@ export interface FileRoutesByTo {
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
   '/s/$slug/notifications': typeof AppSSlugNotificationsRoute
+  '/s/$slug/roles': typeof AppSSlugRolesRoute
   '/s/$slug/saved': typeof AppSSlugSavedRoute
   '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
@@ -363,6 +385,8 @@ export interface FileRoutesByTo {
   '/s/$slug/threads': typeof AppSSlugThreadsRoute
   '/s/$slug/workflows': typeof AppSSlugWorkflowsRoute
   '/s/$slug': typeof AppSSlugIndexRoute
+  '/s/$slug/roles/$roleId': typeof AppSSlugRolesRoleIdRoute
+  '/s/$slug/roles/new': typeof AppSSlugRolesNewRoute
   '/s/$slug/workflows/$workflowId': typeof AppSSlugWorkflowsWorkflowIdRoute
   '/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdIndexRoute
   '/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
@@ -401,6 +425,7 @@ export interface FileRoutesById {
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
   '/_app/s/$slug/notifications': typeof AppSSlugNotificationsRoute
+  '/_app/s/$slug/roles': typeof AppSSlugRolesRoute
   '/_app/s/$slug/saved': typeof AppSSlugSavedRoute
   '/_app/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/_app/s/$slug/search': typeof AppSSlugSearchRoute
@@ -410,6 +435,8 @@ export interface FileRoutesById {
   '/_app/s/$slug/workflows': typeof AppSSlugWorkflowsRoute
   '/_app/s/$slug/': typeof AppSSlugIndexRoute
   '/_app/s/$slug/c/$conversationId': typeof AppSSlugCConversationIdRouteRouteWithChildren
+  '/_app/s/$slug/roles_/$roleId': typeof AppSSlugRolesRoleIdRoute
+  '/_app/s/$slug/roles_/new': typeof AppSSlugRolesNewRoute
   '/_app/s/$slug/workflows_/$workflowId': typeof AppSSlugWorkflowsWorkflowIdRoute
   '/_app/s/$slug/c/$conversationId/': typeof AppSSlugCConversationIdIndexRoute
   '/_app/s/$slug/c/$conversationId/m/$messageId': typeof AppSSlugCConversationIdMMessageIdRoute
@@ -448,6 +475,7 @@ export interface FileRouteTypes {
     | '/s/$slug/invitations'
     | '/s/$slug/members'
     | '/s/$slug/notifications'
+    | '/s/$slug/roles'
     | '/s/$slug/saved'
     | '/s/$slug/scheduled'
     | '/s/$slug/search'
@@ -457,6 +485,8 @@ export interface FileRouteTypes {
     | '/s/$slug/workflows'
     | '/s/$slug/'
     | '/s/$slug/c/$conversationId'
+    | '/s/$slug/roles/$roleId'
+    | '/s/$slug/roles/new'
     | '/s/$slug/workflows/$workflowId'
     | '/s/$slug/c/$conversationId/'
     | '/s/$slug/c/$conversationId/m/$messageId'
@@ -492,6 +522,7 @@ export interface FileRouteTypes {
     | '/s/$slug/invitations'
     | '/s/$slug/members'
     | '/s/$slug/notifications'
+    | '/s/$slug/roles'
     | '/s/$slug/saved'
     | '/s/$slug/scheduled'
     | '/s/$slug/search'
@@ -500,6 +531,8 @@ export interface FileRouteTypes {
     | '/s/$slug/threads'
     | '/s/$slug/workflows'
     | '/s/$slug'
+    | '/s/$slug/roles/$roleId'
+    | '/s/$slug/roles/new'
     | '/s/$slug/workflows/$workflowId'
     | '/s/$slug/c/$conversationId'
     | '/s/$slug/c/$conversationId/m/$messageId'
@@ -537,6 +570,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/invitations'
     | '/_app/s/$slug/members'
     | '/_app/s/$slug/notifications'
+    | '/_app/s/$slug/roles'
     | '/_app/s/$slug/saved'
     | '/_app/s/$slug/scheduled'
     | '/_app/s/$slug/search'
@@ -546,6 +580,8 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/workflows'
     | '/_app/s/$slug/'
     | '/_app/s/$slug/c/$conversationId'
+    | '/_app/s/$slug/roles_/$roleId'
+    | '/_app/s/$slug/roles_/new'
     | '/_app/s/$slug/workflows_/$workflowId'
     | '/_app/s/$slug/c/$conversationId/'
     | '/_app/s/$slug/c/$conversationId/m/$messageId'
@@ -802,6 +838,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugNotificationsRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/roles': {
+      id: '/_app/s/$slug/roles'
+      path: '/roles'
+      fullPath: '/s/$slug/roles'
+      preLoaderRoute: typeof AppSSlugRolesRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/saved': {
       id: '/_app/s/$slug/saved'
       path: '/saved'
@@ -858,6 +901,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugCConversationIdRouteRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/roles_/$roleId': {
+      id: '/_app/s/$slug/roles_/$roleId'
+      path: '/roles/$roleId'
+      fullPath: '/s/$slug/roles/$roleId'
+      preLoaderRoute: typeof AppSSlugRolesRoleIdRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/roles_/new': {
+      id: '/_app/s/$slug/roles_/new'
+      path: '/roles/new'
+      fullPath: '/s/$slug/roles/new'
+      preLoaderRoute: typeof AppSSlugRolesNewRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/workflows_/$workflowId': {
       id: '/_app/s/$slug/workflows_/$workflowId'
       path: '/workflows/$workflowId'
@@ -912,6 +969,7 @@ interface AppSSlugRouteRouteChildren {
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
   AppSSlugNotificationsRoute: typeof AppSSlugNotificationsRoute
+  AppSSlugRolesRoute: typeof AppSSlugRolesRoute
   AppSSlugSavedRoute: typeof AppSSlugSavedRoute
   AppSSlugScheduledRoute: typeof AppSSlugScheduledRoute
   AppSSlugSearchRoute: typeof AppSSlugSearchRoute
@@ -921,6 +979,8 @@ interface AppSSlugRouteRouteChildren {
   AppSSlugWorkflowsRoute: typeof AppSSlugWorkflowsRoute
   AppSSlugIndexRoute: typeof AppSSlugIndexRoute
   AppSSlugCConversationIdRouteRoute: typeof AppSSlugCConversationIdRouteRouteWithChildren
+  AppSSlugRolesRoleIdRoute: typeof AppSSlugRolesRoleIdRoute
+  AppSSlugRolesNewRoute: typeof AppSSlugRolesNewRoute
   AppSSlugWorkflowsWorkflowIdRoute: typeof AppSSlugWorkflowsWorkflowIdRoute
 }
 
@@ -937,6 +997,7 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
   AppSSlugMembersRoute: AppSSlugMembersRoute,
   AppSSlugNotificationsRoute: AppSSlugNotificationsRoute,
+  AppSSlugRolesRoute: AppSSlugRolesRoute,
   AppSSlugSavedRoute: AppSSlugSavedRoute,
   AppSSlugScheduledRoute: AppSSlugScheduledRoute,
   AppSSlugSearchRoute: AppSSlugSearchRoute,
@@ -947,6 +1008,8 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugIndexRoute: AppSSlugIndexRoute,
   AppSSlugCConversationIdRouteRoute:
     AppSSlugCConversationIdRouteRouteWithChildren,
+  AppSSlugRolesRoleIdRoute: AppSSlugRolesRoleIdRoute,
+  AppSSlugRolesNewRoute: AppSSlugRolesNewRoute,
   AppSSlugWorkflowsWorkflowIdRoute: AppSSlugWorkflowsWorkflowIdRoute,
 }
 

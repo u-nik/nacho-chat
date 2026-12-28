@@ -3,7 +3,7 @@ import type { components } from "./api/schema";
 import { said } from "./forwarding.ts";
 import { sameCustomStatus } from "./members.ts";
 import type { OutgoingMessage } from "./outbox.ts";
-import { canEditMessage, type MessageActor } from "./permissions.ts";
+import { canEditMessage, type Standing } from "./permissions.ts";
 import { emojiKey } from "./reactions.ts";
 
 type Message = components["schemas"]["Message"];
@@ -184,8 +184,8 @@ export function lastAuthor(messages: readonly Message[], memberId: string): Mess
 
 // Whether the person can edit the message as long as its channel is not archived: not a deleted one, and not the entry of
 // a call, which the server writes (3.29).
-export function isEditable(actor: MessageActor, message: Message): boolean {
-  return message.deletedAt === null && message.kind !== "call" && canEditMessage(actor, message.author.id);
+export function isEditable(space: Standing, message: Message): boolean {
+  return message.deletedAt === null && message.kind !== "call" && canEditMessage(space, message.author.id);
 }
 
 // The message as the conversation's history holds it: a reply that was also sent there (`conversationPlace`) has a place of
@@ -517,19 +517,19 @@ export function historyRows(
 // which keeps what was typed there, otherwise the person's latest that they can edit. null: there is none; the message
 // of the open edit is not loaded, and what was typed there would be lost; or a newer one is still on its way, and the
 // key would open the one before it.
-export function messageToEdit(rows: readonly HistoryRow[], actor: MessageActor, openId: string | null): Message | null {
+export function messageToEdit(rows: readonly HistoryRow[], space: Standing, openId: string | null): Message | null {
   const loaded = rows.flatMap((row) => (row.kind === "message" ? [row.message] : []));
   const open = openId === null ? null : loaded.find((message) => message.id === openId);
   if (open === undefined) {
     return null;
   }
   // Deleted in the meantime, it can no longer be edited, and its field is gone.
-  if (open !== null && isEditable(actor, open)) {
+  if (open !== null && isEditable(space, open)) {
     return open;
   }
   return rows.some((row) => row.kind === "outgoing" && row.entry.status === "sending")
     ? null
-    : (loaded.findLast((message) => isEditable(actor, message)) ?? null);
+    : (loaded.findLast((message) => isEditable(space, message)) ?? null);
 }
 
 export interface OpeningRow {

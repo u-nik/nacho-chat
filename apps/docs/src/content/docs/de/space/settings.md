@@ -1,9 +1,9 @@
 ---
 title: Einstellungen eines Space
-description: Alle Einstellungen, die Owner und Admins ändern können, von Speicher, Name und Icon über die Rechte der Mitglieder und Gäste und verbundene Anwendungen bis zu Vorschauen für Links und der Sprache der Suche.
+description: Alle Einstellungen eines Space und wer sie ändern kann, von Speicher, Name und Icon über Einladungslinks und verbundene Anwendungen bis zu Vorschauen für Links und der Sprache der Suche.
 ---
 
-Owner und Admins öffnen das Menü hinter dem Namen des Space und wählen **Einstellungen**. Einige Abschnitte am Ende der Seite sehen nur Owner.
+Owner, Admins und alle, deren [Rolle](./members-and-roles.md#eigene-rollen) **Space verwalten** erlaubt, öffnen das Menü hinter dem Namen des Space und wählen **Einstellungen**. Einige Abschnitte am Ende der Seite sehen nur Owner.
 
 ![Die Einstellungen eines Space mit der Zahl der Mitglieder, dem Speicher, Name und Icon](../../../../assets/screenshots/de/space/settings.webp)
 
@@ -22,24 +22,9 @@ Owner und Admins öffnen das Menü hinter dem Namen des Space und wählen **Eins
 | **Bild als Icon** | Hat Vorrang vor dem Emoji. |
 | **Adresse** | Steht seit dem Anlegen fest. |
 
-## Rechte der Mitglieder und Gäste
+## Einladungen
 
-Owner und Admins dürfen das alles ohnehin. Die Schalter entscheiden, ob auch Mitglieder es dürfen.
-
-| Schalter | Anfangs | Was er erlaubt |
-| --- | --- | --- |
-| **Mitglieder dürfen einladen** | aus | Neue Mitglieder per E-Mail und mit einem Link einladen und offene Einladungen sehen. Gäste laden weiterhin nur Owner und Admins ein. |
-| **Einladungslinks erlauben** | an | Ausgeschaltet lassen sich Links weder erzeugen noch nutzen. Einladungen per E-Mail und die [Domains des Space](./domains.md) gehen weiterhin. |
-| **Mitglieder dürfen Channels anlegen** | an | Öffentliche und private Channels anlegen. |
-| **Mitglieder dürfen @channel und @here verwenden** | an | Einen ganzen Channel oder eine Gruppe mit mehr als 50 Personen ansprechen. |
-| **Mitglieder dürfen Gruppen anlegen** | aus | Gruppen anlegen und die eigenen verwalten. |
-| **Mitglieder dürfen Emoji hinzufügen** | an | Emoji hinzufügen. Wer eines hinzugefügt hat, kann es immer entfernen. |
-| **Mitglieder dürfen Bots verwalten** | aus | Bots, Tokens, Webhooks, Commands, Abonnements und Workflows verwalten. |
-| **Gäste dürfen @channel und @here verwenden** | aus | Wirkt nur, wenn es auch Mitglieder dürfen. |
-
-:::note
-**Mitglieder dürfen Bots verwalten** ist ein weitreichendes Recht: Ein Bot kann jeden Channel lesen, zu dem er hinzugefügt wird, und weitergeben, was dort steht. Lass es aus, solange Mitglieder es nicht wirklich brauchen.
-:::
+**Einladungslinks erlauben** ist anfangs an. Ausgeschaltet lassen sich Links weder erzeugen noch nutzen; [Einladungen per E-Mail](./invitations.md#per-e-mail-einladen) und die [Domains des Space](./domains.md) gehen weiterhin.
 
 ## Verbundene Anwendungen
 
@@ -55,11 +40,15 @@ Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet 
 
 **Suchsprache** ist Deutsch oder Englisch und bestimmt, welche Formen eines Worts die Suche erkennt. Nach einer Änderung dauert es einen Moment, bis ältere Nachrichten so gefunden werden.
 
+## Rollen
+
+**Rollen öffnen** führt zu der Seite, auf der steht, [was Mitglieder und Gäste dürfen](./members-and-roles.md#was-mitglieder-und-gäste-dürfen), und zu den Rollen des Space.
+
 ## Nur für Owner
 
 - **Aufbewahrung**: [nach wie vielen Tagen Nachrichten gelöscht werden](./retention.md).
 - **Domains**: [alle mit einer Adresse eurer Firma beitreten lassen](./domains.md).
-- **Audit-Protokoll**: [wer was geändert hat](./audit-log.md).
+- **Audit-Protokoll**: [wer was geändert hat](./audit-log.md). Auch eine Rolle kann erlauben, es zu lesen.
 - **Import aus Slack**: [die Channels eines Workspace holen](./import.md).
 - **Export**: [den Space herunterladen](./export-and-deletion.md#einen-space-exportieren).
 - **Gefahrenzone**: [den Space löschen](./export-and-deletion.md#einen-space-löschen).

@@ -102,7 +102,7 @@ export function useCreateWorkflowForm(space: Space, copyOf?: Workflow, copyName?
       // The record the answer carries is in the cache; the editor's loader still asks for the current one.
       queryClient.setQueryData(workflowQueries.detail(space.id, workflow.id).queryKey, workflow);
       void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
-      // A new bot is in the list of bots and in the member list.
+      // A new bot is in the list of bots and among the members a selection offers.
       void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(space.id) });
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
       await navigate({

@@ -38,7 +38,7 @@ Was eine Person nicht ausgefüllt hat, fehlt. Hat jemand den Space verlassen, ze
 
 - **Nachricht** öffnet deine Direktnachricht mit der Person.
 - **Erwähnen** setzt den Namen in die Nachricht, die du gerade schreibst. Es erscheint dort, wo du schreiben kannst, nicht in der Mitgliederliste.
-- **Mitglied verwalten** führt zur [Mitgliederliste](../space/members-and-roles.md). Nur Owner und Admins sehen es.
+- **Mitglied verwalten** führt zur [Mitgliederliste](../space/members-and-roles.md). Das sehen Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Mitglieder verwalten** erlaubt, bei den Personen, die sie verwalten dürfen.
 - Auf deiner eigenen Karte öffnet **Profil bearbeiten** dein Profil in diesem Space.
 
 ## Deine eigene Karte ausfüllen

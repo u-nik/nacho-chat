@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { confirmAlert, openProfile, openView } from "./support/app.ts";
+import { confirmAlert, openProfile, openView, takeFromRole } from "./support/app.ts";
 import {
   call,
   clickOnMessage,
@@ -206,15 +206,12 @@ test("whoever added an emoji removes it: what used it keeps it, and only owners 
   await expect(bensPage.getByTestId("space-emoji-none")).toBeVisible();
   await bensPage.keyboard.press("Escape");
 
-  // Anna turns the switch off: Ben's Emoji page no longer offers to add one, without a reload. The settings lead to the
-  // Emoji page as well.
+  // Anna takes the permission away from members: Ben's Emoji page no longer offers to add one, without a reload. The
+  // settings lead to the Emoji page as well.
   await openView(page, "settings");
   await page.getByTestId("space-emoji-link").click();
   await expect(page.getByTestId("emoji")).toBeVisible();
-  await openView(page, "settings");
-  await page.getByTestId("setting-membersMayAddEmoji").click();
-  await page.getByTestId("settings-save").click();
-  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await takeFromRole(page, "member", "emoji.add");
   await openView(bensPage, "emoji");
   await expect(bensPage.getByTestId("emoji-empty")).toBeVisible();
   await expect(bensPage.getByTestId("emoji-add")).toHaveCount(0);

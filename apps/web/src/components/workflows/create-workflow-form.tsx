@@ -185,7 +185,7 @@ export function CreateWorkflowForm({ space, copyOf, copyName }: CreateWorkflowFo
           </FormField>
         )}
       </fieldset>
-      {copyOf?.mentionChannel === true && !canMentionChannel(space.membership.role, space.settings, "public") && (
+      {copyOf?.mentionChannel === true && !canMentionChannel(space, "public") && (
         <p className="text-caption text-muted" data-testid="duplicate-workflow-no-mention-channel">
           {messages.workflows.duplicate.noMentionChannel}
         </p>

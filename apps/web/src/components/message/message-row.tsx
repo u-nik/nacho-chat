@@ -131,13 +131,12 @@ export const MessageRow = memo(function MessageRow({
   const ownMemberId = space.membership.memberId;
   const author = memberLabel(message.author, messages.members.deletedAccount);
   const deleted = message.deletedAt !== null;
-  const actor = { memberId: ownMemberId, role: space.membership.role };
   const menuRef = useRef<HTMLButtonElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   // A message that arrived live a moment ago rises in, once: a row that renders again later stays put.
   const [live] = useState(() => justArrived(message.id));
   const { openThread } = handlers;
-  const removable = !deleted && !archived && canRemoveFile(actor, message.author.id);
+  const removable = !deleted && !archived && canRemoveFile(space, message.author.id);
 
   // A removed file takes its button along: focus stays in the message instead of falling to the start of the page. It
   // begins anew with each edit and after it: where the focus goes then is said below, and the field that went with the
@@ -398,8 +397,8 @@ export const MessageRow = memo(function MessageRow({
           <MessageMenu
             message={message}
             author={author}
-            canEdit={!archived && isEditable(actor, message)}
-            canDelete={!archived && canDeleteMessage(actor, message.author.id)}
+            canEdit={!archived && isEditable(space, message)}
+            canDelete={!archived && canDeleteMessage(space, message.author.id)}
             canReply={mayReply}
             canPin={!archived && canPost(conversation)}
             mark={saved}

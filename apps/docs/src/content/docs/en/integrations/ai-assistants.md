@@ -73,7 +73,7 @@ A message it sends or edits for you carries “via” and the name of the applic
 
 Otherwise it is your message: it notifies others, and you can edit and delete it. Only new links in it get no preview.
 
-An application never makes you appear online. Nobody sees that an application reads. Only owners find in the audit log who connected which one.
+An application never makes you appear online. Nobody sees that an application reads. Who connected which one is found only by those who may read the [audit log](../space/audit-log.md).
 
 ## See and end connections
 

@@ -7,8 +7,8 @@ const CHANNEL_INVITATIONS_PATH =
   "/api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations" satisfies keyof paths;
 const SHARED_PATH = "/api/v1/spaces/{spaceId}/shared-channels" satisfies keyof paths;
 
-// Channels shared between two Spaces (docs/specification.md 3.27), for owners and admins. A Space shares few channels:
-// neither list pages.
+// Channels shared between two Spaces (docs/specification.md 3.27), for whoever shares channels. A Space shares few: neither
+// list pages.
 export const sharedChannelQueries = {
   // The channels this Space shares with another one, by name.
   list: (spaceId: string) => queryOptions($api.queryOptions("get", SHARED_PATH, { params: { path: { spaceId } } })),

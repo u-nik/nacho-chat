@@ -1,12 +1,13 @@
 import { MutationCache, QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ERROR_TOAST_MS } from "@/constants/app";
-import { describeError, type ErrorTexts, isRetryable } from "@/lib/api/errors";
+import { describeError, type ErrorTexts, hasErrorCode, isRetryable } from "@/lib/api/errors";
 import { messagesFor } from "@/messages";
 import { accountQueries } from "./account";
 import { reloadActivitySoon } from "./activity";
 import { conversationKeys } from "./conversations";
 import { watchMuting } from "./muting";
+import { spaceQueries } from "./spaces";
 import { spaceOfKey } from "./sync";
 import { unreadQueries } from "./unread";
 
@@ -40,6 +41,11 @@ export function reportMutationError(title: string, error: unknown, texts?: Error
 export const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({
     onError: (error, _variables, _context, mutation) => {
+      // What the person may has changed since the page last heard of it: the list of Spaces carries it, and whatever is
+      // no longer theirs to do goes away.
+      if (hasErrorCode(error, "forbidden")) {
+        void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
+      }
       const title = mutation.meta?.errorToast;
       if (title !== undefined) {
         reportMutationError(title, error, mutation.meta?.errorTexts);

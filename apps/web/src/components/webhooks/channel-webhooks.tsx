@@ -62,7 +62,7 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
   const actions = useWebhookActions(space, conversation, show);
   const guard = <WebhooksGuard dirty={created !== null && !confirmed} busy={actions.busy} />;
 
-  const rights = webhookRights(space.membership.role, space.settings, conversation);
+  const rights = webhookRights(space, conversation);
 
   if (created !== null) {
     return (

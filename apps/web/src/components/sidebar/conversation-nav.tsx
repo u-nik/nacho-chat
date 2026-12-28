@@ -19,7 +19,7 @@ import { SECTION_UNREAD_SETTLE_MS } from "@/constants/chat";
 import { LIMITS } from "@/constants/limits";
 import { groupChannels, groupOf } from "@/lib/channel-groups";
 import { conversationSections, hasUnread, mentionTotal, unreadTotal } from "@/lib/conversations";
-import { canCreateChannel, seesWholeSpace } from "@/lib/permissions";
+import { can, seesWholeSpace } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { useLasting } from "@/lib/use-lasting";
 import { cn } from "@/lib/utils";
@@ -216,7 +216,7 @@ export function ConversationNav({ space }: { space: Space }) {
     }
   };
   const full = groups.length >= LIMITS.channelGroupsPerMember;
-  const mayCreateChannel = canCreateChannel(space.membership.role, space.settings);
+  const mayCreateChannel = can(space, "channels.create");
   if (groupActions.loading) {
     // The channels wait for their groups instead of jumping into them; the lines stay as they were (SpaceSidebar).
     return <LoadingLines label={messages.loading} testId="channel-groups-pending" rows={4} avatar="sm" lines={1} />;

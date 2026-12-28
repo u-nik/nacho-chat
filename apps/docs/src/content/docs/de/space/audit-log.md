@@ -1,15 +1,15 @@
 ---
 title: Audit-Protokoll
-description: Wo Owner sehen, wer Mitglieder, Rollen, Channels, Einstellungen und Integrationen geändert hat, und was nicht im Protokoll steht.
+description: Wo steht, wer Mitglieder, Rollen, Channels, Einstellungen und Integrationen geändert hat, und was nicht im Protokoll steht.
 ---
 
-Das Audit-Protokoll hält Änderungen am Space fest: wer was getan hat und wann. Lesen können es nur Owner.
+Das Audit-Protokoll hält Änderungen am Space fest: wer was getan hat und wann. Lesen können es Owner und alle, deren [Rolle](./members-and-roles.md#eigene-rollen) **Audit-Protokoll lesen** erlaubt.
 
 ![Das Audit-Protokoll mit Filtern und den neuesten Einträgen](../../../../assets/screenshots/de/space/audit-log.webp)
 
 ## Das Protokoll öffnen
 
-Öffne die **Einstellungen** des Space und wähle **Audit-Protokoll öffnen**. Die neuesten Einträge stehen oben. **Aktualisieren** lädt, was seitdem geschehen ist.
+Öffne die **Einstellungen** des Space und wähle **Audit-Protokoll öffnen**. Darfst du die Einstellungen nicht ändern, findest du **Audit-Protokoll** im Menü hinter dem Namen des Space. Die neuesten Einträge stehen oben. **Aktualisieren** lädt, was seitdem geschehen ist.
 
 ## Das Protokoll einengen
 
@@ -23,6 +23,7 @@ Das Audit-Protokoll hält Änderungen am Space fest: wer was getan hat und wann.
 | --- | --- |
 | Space | Einstellungen und [Aufbewahrung](./retention.md) geändert, exportiert, gelöscht, wiederhergestellt |
 | Mitglieder | beigetreten (mit einer Einladung per E-Mail, einem Link oder über eine Domain), Rolle geändert, deaktiviert, entfernt, gegangen |
+| Rollen | angelegt, mit den neuen und entzogenen Rechten geändert, gelöscht |
 | Einladungen | gesendet, erneut gesendet, zurückgezogen |
 | [Domains](./domains.md) | hinzugefügt, nachgewiesen, abgelaufen, entfernt |
 | Channels | angelegt, archiviert, gelöscht, geteilt; Aufbewahrung geändert; Personen hinzugefügt und entfernt; wer schreiben darf |

@@ -6,7 +6,7 @@ import type { CustomEmoji } from "@/types";
 
 interface CustomEmojiRowProps {
   emoji: CustomEmoji;
-  // Whether the person may remove it: whoever added it, owners and admins.
+  // Whether the person may remove it: whoever added it, and whoever manages the emoji.
   removable: boolean;
   busy: boolean;
   onRemove: () => void;

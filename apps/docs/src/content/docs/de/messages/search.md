@@ -48,7 +48,7 @@ Du kannst alle kombinieren. **Filter zurücksetzen** leert sie und lässt die Re
 - Ganze Wörter und ihre Formen, keine Wortteile: „Brett“ findet nicht „Schwarzbrett“.
 - Erwähnungen sind kein Text. Um Nachrichten einer Person zu finden, nimm **Geschrieben von**.
 
-Eine Suche hat höchstens 200 Zeichen. Die Wortformen richten sich nach der Suchsprache des Space, Deutsch oder Englisch; Owner und Admins wählen sie in den [Einstellungen](../space/settings.md).
+Eine Suche hat höchstens 200 Zeichen. Die Wortformen richten sich nach der Suchsprache des Space, Deutsch oder Englisch. Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Space verwalten** erlaubt, wählen sie in den [Einstellungen](../space/settings.md).
 
 ## Du suchst einen Channel oder eine Person?
 

@@ -29,7 +29,7 @@ Spaces are separate from each other. What is said in one cannot be found in anot
 
 1. [Create an account](./account.md), then [create a space](./spaces.md).
 2. [Create the first channels](../channels/channels.md). A channel per project or subject works better than one for everything.
-3. Decide in the [settings](../space/settings.md) what members may do, such as inviting others.
+3. Decide [what members may do](../space/members-and-roles.md#what-members-and-guests-may), such as inviting others.
 4. [Invite your team](../space/invitations.md) by email or with a link, or let everybody with an address of your company [join through your domain](../space/domains.md).
 5. Bring people from outside in as [guests](../space/guests.md), who only see the channels you choose.
 6. Make somebody else an owner as well, so that the space does not depend on one person: [Members and roles](../space/members-and-roles.md).
@@ -40,5 +40,7 @@ Spaces are separate from each other. What is said in one cannot be found in anot
 - **Admin** manages members, channels, settings and integrations.
 - **Member** takes part in everything public and in the private channels they were added to.
 - **Guest** sees only the channels they were invited to.
+
+Besides these, a space can have [roles of its own](../space/members-and-roles.md#roles-of-your-own).
 
 The exact rights are listed under [Permissions](../reference/permissions.md).

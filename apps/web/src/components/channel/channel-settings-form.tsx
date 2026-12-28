@@ -34,14 +34,14 @@ interface ChannelSettingsFormProps {
 }
 
 // The content of a channel's dialog: its details and properties, who may post where only certain people may (3.5), for
-// how long it keeps its messages (3.35), and for owners and admins sharing it with another Space (3.27). Whoever may not
-// change anything only sees them. The names, retention and sharing stay outside the form: their fields and buttons
-// neither submit it nor take part in saving.
+// how long it keeps its messages (3.35), and for whoever shares channels sharing it with another Space (3.27). Whoever
+// may not change anything only sees them. The names, retention and sharing stay outside the form: their fields and
+// buttons neither submit it nor take part in saving.
 export function ChannelSettingsForm({ space, conversation }: ChannelSettingsFormProps) {
   const messages = useMessages();
   const texts = messages.channel;
   const settings = texts.settings;
-  const offer = sharingOffer(space.membership.role, conversation);
+  const offer = sharingOffer(space, conversation);
   const sharing = useChannelSharing(space, conversation, offer);
   const posters = useChannelPosters(space, conversation);
   const ticked = posters.chosen !== null && posters.chosen.length > 0;
@@ -61,7 +61,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
     );
   const formId = useId();
   const { draft } = form;
-  const editable = canNamePosters(channelRights(space.membership, conversation), conversation);
+  const editable = canNamePosters(channelRights(space, conversation), conversation);
   // Whoever is ticked goes with the choice: neither "Save" nor closing the dialog is about people nobody sees any more.
   if (posters.chosen !== null && !(editable && draft.postingRestricted)) {
     posters.choose(null);

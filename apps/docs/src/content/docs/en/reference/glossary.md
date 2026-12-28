@@ -10,7 +10,7 @@ Terms are sorted by the alphabet.
 | Account | You, with one sign-in for all spaces of an installation. [Create an account](../start/account.md) |
 | Activity | The list of what concerned you: mentions, your keywords, replies, direct messages and reactions to your messages. [Activity](../messages/activity.md) |
 | Admin | A role that manages members, channels, settings and integrations. [Members and roles](../space/members-and-roles.md) |
-| Audit log | The list of who changed what in a space, visible to owners. [Audit log](../space/audit-log.md) |
+| Audit log | The list of who changed what in a space, visible to owners and to roles that allow it. [Audit log](../space/audit-log.md) |
 | Bot | A member without an account that a program or a workflow acts as. [Bots](../integrations/bots.md) |
 | Channel | A conversation about one topic, public or private. [Channels](../channels/channels.md) |
 | Command | A shortcut that begins with a slash, such as `/join`. [Slash commands](../messages/slash-commands.md) |

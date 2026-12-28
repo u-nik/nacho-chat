@@ -8,8 +8,8 @@ import { useLocale, useMessages } from "@/messages";
 
 // What the files of the Space take up: those in use against the quota, the deleted ones that stay in the object storage
 // until they are removed for good, with when that is, and all of them against what the Space may occupy. Like the
-// counts of `SpaceUsage`, only owners and admins get it; without it (a server of the previous release) the section
-// stays away.
+// counts of `SpaceUsage`, only whoever manages the Space gets it; without it (a server of the previous release) the
+// section stays away.
 export function SpaceStorage({ spaceId }: { spaceId: string }) {
   const messages = useMessages();
   const locale = useLocale();

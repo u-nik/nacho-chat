@@ -28,6 +28,7 @@ function words(messages) {
     directConversation: texts.directConversation,
     roles: messages.roles,
     fields: texts.fields,
+    permissions: messages.permissions.texts,
     list: texts.list,
     date: (iso) => iso.slice(0, 10),
     actions: texts.actions,
@@ -94,6 +95,28 @@ test("a role of the Space goes by the name it had at the time", () => {
   assert.equal(auditSentence(made, words(en)), "Ada created the role Moderator");
   const changed = event("role.updated", { target: ROLE, data: { name: "Host", changed: ["name", "permissions"] } });
   assert.equal(auditSentence(changed, words(en)), "Ada changed the role Host: name and permissions");
+  // Which permissions, by the names the editor gives them.
+  const switched = event("role.updated", {
+    target: ROLE,
+    data: {
+      name: "Host",
+      changed: ["permissions"],
+      added: ["channels.manage", "messages.moderate"],
+      removed: ["members.invite"],
+    },
+  });
+  assert.equal(
+    auditSentence(switched, words(en)),
+    "Ada changed the role Host: permissions (new: Manage channels and Delete messages of others; no longer: Invite members)",
+  );
+  const widened = event("role.updated", {
+    target: ROLE,
+    data: { name: "Host", changed: ["permissions"], added: ["channels.manage"], removed: [] },
+  });
+  assert.equal(
+    auditSentence(widened, words(de)),
+    `Ada hat die Rolle „Host“ geändert: Rechte (neu: ${de.permissions.texts["channels.manage"].label})`,
+  );
   const gone = (members) => event("role.deleted", { target: { ...ROLE, name: null }, data: { name: "Host", members } });
   assert.equal(auditSentence(gone(0), words(en)), "Ada deleted the role Host");
   assert.equal(auditSentence(gone(1), words(en)), "Ada deleted the role Host, which 1 member had");
