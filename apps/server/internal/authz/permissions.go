@@ -133,34 +133,3 @@ func (s Settings) ofMembers() set {
 	}
 	return setOf(some...)
 }
-
-// resolve is the one place that says what a role may do in a space with these settings. A role nobody gives has nothing.
-func resolve(role Role, settings Settings) set {
-	switch role {
-	case RoleOwner:
-		return everything
-	case RoleAdmin:
-		return ofAdmins
-	case RoleMember:
-		return settings.ofMembers()
-	case RoleGuest:
-		if settings.GuestsMayMentionChannel {
-			return settings.ofMembers() & setOf(MentionAll)
-		}
-		return 0
-	default:
-		return 0
-	}
-}
-
-// RolesWith returns the roles that have the permission in a space with these settings: for a query that looks for the
-// members who have it, so that no query repeats the rule.
-func RolesWith(permission Permission, settings Settings) []string {
-	roles := []string{}
-	for _, role := range []Role{RoleOwner, RoleAdmin, RoleMember, RoleGuest} {
-		if resolve(role, settings).has(permission) {
-			roles = append(roles, string(role))
-		}
-	}
-	return roles
-}

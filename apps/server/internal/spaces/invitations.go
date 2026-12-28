@@ -362,7 +362,17 @@ func (s *Service) CreateInvitation(ctx context.Context, actor Actor, spaceID uui
 		}
 
 		// An open invitation to the same address is renewed instead of joined by a second one: the old link
-		// stops working and the new one goes out, with what this one gives.
+		// stops working and the new one goes out, with what this one gives. Whoever sent it, that takes what sending one
+		// again does (ResendInvitation).
+		if !scope.Member.Can(authz.InviteMembers) {
+			open, err := scope.Queries.HasOpenInvitationTo(ctx, dbgen.HasOpenInvitationToParams{SpaceID: spaceID, Email: email})
+			if err != nil {
+				return fmt.Errorf("look for open invitation to address: %w", err)
+			}
+			if open {
+				return apierror.Forbidden()
+			}
+		}
 		invitation, err := scope.Queries.UpsertEmailInvitation(ctx, dbgen.UpsertEmailInvitationParams{
 			SpaceID:       spaceID,
 			ID:            invitationID,
@@ -514,15 +524,13 @@ func (s *Service) RevokeInvitation(ctx context.Context, actor Actor, spaceID, in
 	})
 }
 
-// openInvitationsOf counts, for whoever may both remove the member and revoke invitations, the open invitations
-// the member created: what RemoveMember withdraws if asked to. For anybody else, and for a member who is gone
-// already, it is nil.
-func openInvitationsOf(ctx context.Context, scope *tenant.Scope, member openapi.Member) (*int, error) {
-	if member.Status == openapi.MemberStatusRemoved || !scope.Member.CanRemove(member.Id, authz.Role(member.Role)) ||
-		!scope.Member.Can(authz.InviteMembers) {
+// openInvitationsOf counts, for whoever may revoke invitations and remove the member, who has the role held, the open
+// invitations the member created: what RemoveMember withdraws if asked to. For anybody else it is nil.
+func openInvitationsOf(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID, held authz.Held) (*int, error) {
+	if !scope.Member.Can(authz.InviteMembers) || !scope.Member.CanRemove(memberID, held) {
 		return nil, nil
 	}
-	count, err := scope.Queries.CountOpenInvitationsOf(ctx, dbgen.CountOpenInvitationsOfParams{SpaceID: scope.Space.ID, CreatedBy: member.Id})
+	count, err := scope.Queries.CountOpenInvitationsOf(ctx, dbgen.CountOpenInvitationsOfParams{SpaceID: scope.Space.ID, CreatedBy: memberID})
 	if err != nil {
 		return nil, fmt.Errorf("count open invitations of member: %w", err)
 	}
@@ -840,7 +848,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 
 	viewer := authz.Member{
 		ID: membership.ID, SpaceID: spaceID, AccountID: account.ID, Away: membership.Away, Colors: membership.Colors,
-	}.As(authz.Role(membership.Role), tenant.SettingsOf(space))
+	}.As(authz.Stored(membership.Role, membership.RoleID, membership.RoleName, membership.RolePermissions), tenant.SettingsOf(space))
 	if known && membership.Status == statusActive {
 		if space.DeletedAt != nil {
 			return none, false, apierror.InvitationGone()
@@ -885,8 +893,8 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	}
 
 	// The invitation gives the role, a guest also the end date; whoever was removed and comes back gets
-	// what the invitation says, not what they had.
-	viewer = viewer.As(authz.Role(invitation.Role), tenant.SettingsOf(space))
+	// what the invitation says, not what they had: no role of the space either.
+	viewer = viewer.As(authz.BuiltIn(authz.Role(invitation.Role)), tenant.SettingsOf(space))
 	var guestUntil *time.Time
 	if viewer.Role() == authz.RoleGuest {
 		guestUntil = invitation.GuestUntil

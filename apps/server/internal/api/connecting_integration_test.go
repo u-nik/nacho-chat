@@ -626,6 +626,12 @@ func (a *app) atOnce(t *testing.T, n int, form url.Values) (granted int) {
 // request waits for the account, the transaction does change and ends.
 func (a *app) whileHeld(t *testing.T, account uuid.UUID, change string, request func() answer) answer {
 	t.Helper()
+	return a.whileLocked(t, "accounts", account, request, change, account)
+}
+
+// whileLocked is whileHeld for a row of any table, with a change that names what it is about.
+func (a *app) whileLocked(t *testing.T, table string, id uuid.UUID, request func() answer, change string, args ...any) answer {
+	t.Helper()
 	ctx := context.Background()
 	holder := a.database.Owner(t)
 	tx, err := holder.Begin(ctx)
@@ -633,7 +639,7 @@ func (a *app) whileHeld(t *testing.T, account uuid.UUID, change string, request 
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, "select id from accounts where id = $1 for no key update", account); err != nil {
+	if _, err := tx.Exec(ctx, "select id from "+table+" where id = $1 for no key update", id); err != nil {
 		t.Fatal(err)
 	}
 	var pid int32
@@ -642,10 +648,10 @@ func (a *app) whileHeld(t *testing.T, account uuid.UUID, change string, request 
 	}
 	done := make(chan answer, 1)
 	go func() { done <- request() }()
-	eventually(t, "the request waiting for the account", func() bool {
+	eventually(t, "the request waiting for "+table, func() bool {
 		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
 	})
-	if _, err := tx.Exec(ctx, change, account); err != nil {
+	if _, err := tx.Exec(ctx, change, args...); err != nil {
 		t.Fatalf("%s: %v", change, err)
 	}
 	if err := tx.Commit(ctx); err != nil {

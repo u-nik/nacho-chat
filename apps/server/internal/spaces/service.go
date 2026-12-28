@@ -175,7 +175,8 @@ const maxInvitationAudience = 10000
 // lets members invite is the current one.
 func invitationsChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, space dbgen.Space, emails ...*string) error {
 	members, err := queries.ListInvitingMembers(ctx, dbgen.ListInvitingMembersParams{
-		SpaceID: space.ID, Roles: authz.RolesWith(authz.InviteMembers, tenant.SettingsOf(space)), MaxRows: maxInvitationAudience,
+		SpaceID: space.ID, MaxRows: maxInvitationAudience,
+		Roles: authz.RolesWith(authz.InviteMembers, tenant.SettingsOf(space)), Permission: string(authz.InviteMembers),
 	})
 	if err != nil {
 		return fmt.Errorf("list members who see invitations: %w", err)
@@ -307,11 +308,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 // permissionsView is what the member may beyond what everybody in the space may: the browser shows by it what is offered
 // to them, and never works it out from the role.
 func permissionsView(member authz.Member) *[]openapi.Permission {
-	permissions := member.Permissions()
-	views := make([]openapi.Permission, 0, len(permissions))
-	for _, permission := range permissions {
-		views = append(views, openapi.Permission(permission))
-	}
+	views := permissionViews(member.Permissions())
 	return &views
 }
 

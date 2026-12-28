@@ -50,6 +50,8 @@ const unread = (count: number) =>
   plural.select(count) === "one" ? `${count} ungelesene Nachricht` : `${count} ungelesene Nachrichten`;
 const mentions = (count: number) => (plural.select(count) === "one" ? `${count} Erwähnung` : `${count} Erwähnungen`);
 const members = (count: number) => (plural.select(count) === "one" ? `${count} Mitglied` : `${count} Mitglieder`);
+// Wer weg ist, mit der Rolle des Space, die für die Person galt; `role` ist leer bei einer Rolle, die jeder Space hat.
+const withRole = (name: string, role: string) => (role === "" ? name : `${name} mit der Rolle „${role}“`);
 const guests = (count: number) => (plural.select(count) === "one" ? `${count} Gast` : `${count} Gäste`);
 const channels = (count: number) => (plural.select(count) === "one" ? `${count} Channel` : `${count} Channels`);
 const groups = (count: number) => (plural.select(count) === "one" ? `${count} Gruppe` : `${count} Gruppen`);
@@ -442,6 +444,7 @@ export const de = {
     channel_shared:
       "Das verträgt sich nicht mit dem Teilen: Ein mit einem anderen Space geteilter Channel wird weder archiviert noch Standard- oder Haupt-Channel, und in ihm dürfen alle schreiben.",
     group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
+    role_name_taken: "Eine Rolle mit diesem Namen gibt es schon.",
     emoji_name_taken: "Ein Emoji mit diesem Namen gibt es in diesem Space schon.",
     command_failed:
       "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
@@ -2632,7 +2635,7 @@ export const de = {
       customActions: (count: number) => `${count} ausgewählte Aktionen`,
       groups: {
         space: "Space",
-        members: "Mitglieder",
+        members: "Mitglieder und Rollen",
         invitations: "Einladungen",
         channels: "Channels",
         groups: "Gruppen",
@@ -2646,7 +2649,7 @@ export const de = {
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
-        members: "Alles zu Mitgliedern",
+        members: "Alles zu Mitgliedern und Rollen",
         invitations: "Alles zu Einladungen",
         channels: "Alles zu Channels",
         groups: "Alles zu Gruppen",
@@ -2671,6 +2674,9 @@ export const de = {
         "member.reactivated": "Wieder aktiviert",
         "member.removed": "Aus dem Space entfernt",
         "member.left": "Space verlassen",
+        "role.created": "Rolle angelegt",
+        "role.updated": "Rolle bearbeitet",
+        "role.deleted": "Rolle gelöscht",
         "invitation.created": "Eingeladen",
         "invitation.renewed": "Einladung erneut gesendet",
         "invitation.revoked": "Einladung zurückgezogen",
@@ -2774,6 +2780,7 @@ export const de = {
       handle: "Handle",
       topic: "Thema",
       description: "Beschreibung",
+      permissions: "Berechtigungen",
       private: "Sichtbarkeit",
       archived: "Archivierung",
       postingRestricted: "wer schreiben darf",
@@ -2818,11 +2825,21 @@ export const de = {
         `${actor} hat die Rolle von ${target} von „${from}“ auf „${to}“ geändert`,
       "member.deactivated": ({ actor, target }) => `${actor} hat ${target} deaktiviert`,
       "member.reactivated": ({ actor, target }) => `${actor} hat ${target} wieder aktiviert`,
-      "member.removed": ({ actor, target }) => `${actor} hat ${target} aus dem Space entfernt`,
-      "member.left": ({ target, reason }) =>
+      "member.removed": ({ actor, target, spaceRole }) =>
+        `${actor} hat ${withRole(target, spaceRole)} aus dem Space entfernt`,
+      "member.left": ({ target, spaceRole, reason }) =>
         reason === "account_deleted"
-          ? `${target} hat den Space verlassen, weil das Konto gelöscht wurde`
-          : `${target} hat den Space verlassen`,
+          ? `${withRole(target, spaceRole)} hat den Space verlassen, weil das Konto gelöscht wurde`
+          : `${withRole(target, spaceRole)} hat den Space verlassen`,
+      "role.created": ({ actor, spaceRole }) => `${actor} hat die Rolle „${spaceRole}“ angelegt`,
+      "role.updated": ({ actor, spaceRole, changed }) =>
+        changed === ""
+          ? `${actor} hat die Rolle „${spaceRole}“ geändert`
+          : `${actor} hat die Rolle „${spaceRole}“ geändert: ${changed}`,
+      "role.deleted": ({ actor, spaceRole, holders }) =>
+        holders === 0
+          ? `${actor} hat die Rolle „${spaceRole}“ gelöscht`
+          : `${actor} hat die Rolle „${spaceRole}“ gelöscht, die für ${members(holders)} galt`,
       "invitation.created": ({ actor, kind, invitee }) => {
         if (kind === "link") {
           return `${actor} hat einen Einladungslink erzeugt`;

@@ -829,8 +829,9 @@ func (w *EventSubscriptionNoticeWorker) Work(ctx context.Context, job *river.Job
 		})
 		for _, recipient := range found {
 			// Whoever created it hears of it only while they may still manage bots: not as a guest, nor once the
-			// Space took the right from members (docs/specification.md 3.26).
-			if !(authz.Member{}).As(authz.Role(recipient.Role), tenant.SettingsOf(scope.Space)).Can(authz.ManageIntegrations) {
+			// Space took the right from members or from their role (docs/specification.md 3.26).
+			held := authz.Stored(recipient.Role, recipient.RoleID, recipient.RoleName, recipient.RolePermissions)
+			if !(authz.Member{}).As(held, tenant.SettingsOf(scope.Space)).Can(authz.ManageIntegrations) {
 				continue
 			}
 			recipients = append(recipients, noticeRecipient{member: recipient.ID, language: locale.Resolve(recipient.Locale, "")})

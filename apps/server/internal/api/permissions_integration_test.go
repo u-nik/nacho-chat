@@ -3,9 +3,11 @@
 package api_test
 
 import (
+	"fmt"
 	"image/color"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,8 +54,19 @@ func (a *app) refreshed(t *testing.T, w world) world {
 	t.Helper()
 	w.space = into[openapi.Space](t, a.call(t, w.owner, http.MethodGet, spacePath(w.space), nil), http.StatusOK)
 	w.channel = a.conversation(t, w.owner, w.space, w.channel.Id)
-	w.subscription = into[openapi.EventSubscription](t, a.call(t, w.owner, http.MethodGet, subscriptionPath(w.space, w.bot.Id, w.subscription.Id, ""), nil), http.StatusOK)
+	w.role = unlessGone(t, a.call(t, w.owner, http.MethodGet, rolePath(w.space, w.role.Id), nil), w.role)
+	w.subscription = unlessGone(t, a.call(t, w.owner, http.MethodGet, subscriptionPath(w.space, w.bot.Id, w.subscription.Id, ""), nil), w.subscription)
 	return w
+}
+
+// unlessGone is what an answer has, or what is known of it if another operation has deleted it by now: nothing that is still
+// to come is aimed at it then.
+func unlessGone[T any](t *testing.T, got answer, known T) T {
+	t.Helper()
+	if got.status == http.StatusNotFound {
+		return known
+	}
+	return into[T](t, got, http.StatusOK)
 }
 
 // takeAll sends every one of operations as who, who may do all of them, and fails the test for each that answers as if they
@@ -95,13 +108,11 @@ func meets(op api.Operation, permissions []openapi.Permission, owner bool) bool 
 	return true
 }
 
-// checkDeclared sends every operation of a space that declares a permission, or that it is for owners, as who. Whoever lacks
-// it is refused with forbidden and changes nothing; whoever has it is not refused for who they are. It returns the
-// operations of either kind.
-func (a *app) checkDeclared(t *testing.T, w world, who *person, member uuid.UUID, permissions []openapi.Permission, owner bool) (refused, let []string) {
+// refuses sends every operation of a space that declares a permission, or that it is for owners, as who, if they lack what
+// it needs: it is refused with forbidden and changes nothing. It returns how many there were, and the operations who may do.
+func (a *app) refuses(t *testing.T, w world, who *person, member uuid.UUID, permissions []openapi.Permission, owner bool) (refused int, allowed []api.Operation) {
 	t.Helper()
 	w = a.refreshed(t, w)
-	var allowed []api.Operation
 	before := a.fingerprint(t)
 	for _, op := range api.LoadDescription(t).Operations {
 		if !strings.Contains(op.Path, "{spaceId}") || op.Permission.Is(forAll) || op.Permission.Is(conditional) {
@@ -109,10 +120,9 @@ func (a *app) checkDeclared(t *testing.T, w world, who *person, member uuid.UUID
 		}
 		if meets(op, permissions, owner) {
 			allowed = append(allowed, op)
-			let = append(let, op.ID)
 			continue
 		}
-		refused = append(refused, op.ID)
+		refused++
 		if got := a.send(t, who.client, w, op, w.space.Id, member, a.writing()); !got.failed(t, http.StatusForbidden, "forbidden") {
 			t.Errorf("%s needs %v, but answers %s, who has %v: status %d, body %q", op.ID, op.Permission, who.name, permissions, got.status, got.body)
 		}
@@ -120,8 +130,7 @@ func (a *app) checkDeclared(t *testing.T, w world, who *person, member uuid.UUID
 	if after := a.fingerprint(t); after != before {
 		t.Errorf("what %s was refused changed something in the database", who.name)
 	}
-	a.takeAll(t, w, who, member, allowed)
-	return refused, let
+	return refused, allowed
 }
 
 // The matrix of docs/specification.md 3.3 over all operations, as x-permission declares them, for each of the built-in roles:
@@ -147,13 +156,45 @@ func TestEveryOperationAsksForThePermissionItDeclares(t *testing.T) {
 			member := a.join(t, w.owner, w.space, who, tc.role).Id
 			a.spaceSettings(t, w.owner, w.space, tc.settings)
 			permissions := a.permissionsOf(t, who, w.space)
-			refused, let := a.checkDeclared(t, w, who, member, permissions, tc.role == "owner")
-			if len(refused)+len(let) < 70 {
-				t.Errorf("only %d operations declare a permission; the description lost some or the test does not find them", len(refused)+len(let))
+			refused, may := a.refuses(t, w, who, member, permissions, tc.role == "owner")
+			if refused+len(may) < 70 {
+				t.Errorf("only %d operations declare a permission; the description lost some or the test does not find them", refused+len(may))
 			}
-			if tc.role == "owner" && len(refused) > 0 {
-				t.Errorf("an owner lacks what %v need", refused)
+			if tc.role == "owner" && refused > 0 {
+				t.Errorf("an owner lacks what %d operations need", refused)
 			}
+			a.takeAll(t, w, who, member, may)
+		})
+	}
+}
+
+// The same for each permission by itself, which no built-in role tells apart: somebody with a role that allows only this one
+// does what needs it and nothing else, and somebody with a role that allows everything but this one is refused exactly
+// there. What the space allows everybody with the role Member makes no difference to either.
+func TestEveryPermissionOpensWhatDeclaresItAndNothingElse(t *testing.T) {
+	t.Parallel()
+	for _, permission := range allPermissions() {
+		t.Run(string(permission), func(t *testing.T) {
+			t.Parallel()
+			a := newApp(t)
+			w := a.world(t)
+			a.spaceSettings(t, w.owner, w.space, openToMembers)
+			solo, rest := a.person(t, "solo"), a.person(t, "rest")
+			others := allBut(permission)
+			soloMember := a.joinWith(t, w.owner, w.space, solo, permission)
+			restMember := a.joinWith(t, w.owner, w.space, rest, others...)
+			if got := a.permissionsOf(t, solo, w.space); !slices.Equal(got, []openapi.Permission{permission}) {
+				t.Fatalf("solo has %v", got)
+			}
+			if got := a.permissionsOf(t, rest, w.space); !slices.Equal(got, others) {
+				t.Fatalf("rest has %v", got)
+			}
+			a.refuses(t, w, rest, restMember, others, false)
+			_, may := a.refuses(t, w, solo, soloMember, []openapi.Permission{permission}, false)
+			if len(may) == 0 && !slices.ContainsFunc(dependents, func(tc dependent) bool { return slices.Contains(tc.needs, permission) }) {
+				t.Error("nothing needs this permission")
+			}
+			a.takeAll(t, w, solo, soloMember, may)
 		})
 	}
 }
@@ -212,6 +253,8 @@ type dependent struct {
 	others func(t *testing.T, s stage) aim
 	// own makes something of who themselves, or something that takes no permission; nil where nothing is one's own.
 	own func(t *testing.T, s stage) aim
+	// keeping is what it still takes aimed at one's own: whoever made it could then, and may have lost it since.
+	keeping []openapi.Permission
 }
 
 // stage is where a case plays: who acts is a member of the main channel of the world, and so is the owner.
@@ -310,12 +353,12 @@ var dependents = []dependent{
 	{
 		op: "updateGroup", needs: []openapi.Permission{openapi.GroupsManage},
 		others: func(t *testing.T, s stage) aim { return s.changedGroup(t, s.w.owner) },
-		own:    func(t *testing.T, s stage) aim { return s.changedGroup(t, s.who) },
+		own:    func(t *testing.T, s stage) aim { return s.changedGroup(t, s.who) }, keeping: []openapi.Permission{openapi.GroupsCreate},
 	},
 	{
 		op: "deleteGroup", needs: []openapi.Permission{openapi.GroupsManage},
 		others: func(t *testing.T, s stage) aim { return s.atGroup(t, s.w.owner, http.MethodDelete) },
-		own:    func(t *testing.T, s stage) aim { return s.atGroup(t, s.who, http.MethodDelete) },
+		own:    func(t *testing.T, s stage) aim { return s.atGroup(t, s.who, http.MethodDelete) }, keeping: []openapi.Permission{openapi.GroupsCreate},
 	},
 	{
 		op: "putGroupMember", needs: []openapi.Permission{openapi.GroupsManage},
@@ -325,11 +368,12 @@ var dependents = []dependent{
 		own: func(t *testing.T, s stage) aim {
 			return s.atGroup(t, s.who, http.MethodPut, "/members/", s.w.member.String())
 		},
+		keeping: []openapi.Permission{openapi.GroupsCreate},
 	},
 	{
 		op: "deleteGroupMember", needs: []openapi.Permission{openapi.GroupsManage},
 		others: func(t *testing.T, s stage) aim { return s.outOfGroup(t, s.w.owner) },
-		own:    func(t *testing.T, s stage) aim { return s.outOfGroup(t, s.who) },
+		own:    func(t *testing.T, s stage) aim { return s.outOfGroup(t, s.who) }, keeping: []openapi.Permission{openapi.GroupsCreate},
 	},
 	{
 		op: "deleteCustomEmoji", needs: []openapi.Permission{openapi.EmojiManage},
@@ -634,6 +678,75 @@ func TestWhatDependsOnTheObjectAsksForThePermissionOnlyForOthers(t *testing.T) {
 		play.n += "x"
 		if got := a.take(t, sam, tc.others(t, play)); got.status >= 300 {
 			t.Errorf("%s by somebody with %v: status %d, body %q", name, tc.needs, got.status, got.body)
+		}
+	}
+}
+
+// The same for each permission by itself, in a space that allows its members everything: a role that allows only what a case
+// needs is enough, one that allows everything but one of these is not, and one that allows nothing any more is for what is
+// one's own, except where the case says what it still takes.
+func TestWhatDependsOnTheObjectNeedsExactlyWhatItsCaseSays(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	w := a.world(t)
+	a.spaceSettings(t, w.owner, w.space, openToMembers)
+	w = a.refreshed(t, w)
+	type somebody struct {
+		*person
+		member uuid.UUID
+	}
+	// ira makes what is one's own, and has lost everything by the time it is about that.
+	ira := a.person(t, "ira")
+	makerMember := a.joinWith(t, w.owner, w.space, ira, allPermissions()...)
+	a.addTo(t, w.owner, w.space, w.channel.Id, makerMember)
+	known := map[string]somebody{}
+	with := func(permissions ...openapi.Permission) somebody {
+		key := fmt.Sprint(permissions)
+		if _, ok := known[key]; !ok {
+			who := a.person(t, "q"+strconv.Itoa(len(known)))
+			known[key] = somebody{person: who, member: a.joinWith(t, w.owner, w.space, who, permissions...)}
+			a.addTo(t, w.owner, w.space, w.channel.Id, known[key].member)
+		}
+		return known[key]
+	}
+	for i, tc := range dependents {
+		name := strings.TrimSpace(tc.op + " " + tc.what)
+		play := stage{app: a, w: w, n: "d" + string(rune('a'+i/26)) + string(rune('a'+i%26))}
+		as := func(who somebody, suffix string) stage {
+			next := play
+			next.who, next.member, next.n = who.person, who.member, play.n+suffix
+			return next
+		}
+		for j, needed := range tc.needs {
+			who := with(allBut(needed)...)
+			others := tc.others(t, as(who, "l"+strconv.Itoa(j)))
+			before := a.fingerprint(t)
+			if got := a.take(t, who.person, others); !refusedFor(t, got) {
+				t.Errorf("%s by somebody with everything but %s: status %d, body %q", name, needed, got.status, got.body)
+			}
+			if a.fingerprint(t) != before {
+				t.Errorf("%s by somebody with everything but %s changed something in the database", name, needed)
+			}
+		}
+		who := with(tc.needs...)
+		if got := a.take(t, who.person, tc.others(t, as(who, "h"))); got.status >= 300 {
+			t.Errorf("%s by somebody with only %v: status %d, body %q", name, tc.needs, got.status, got.body)
+		}
+		if tc.own == nil {
+			continue
+		}
+		maker := a.member(t, w.owner, w.space, makerMember)
+		a.allow(t, w.owner, w.space, maker.CustomRole.Id, allPermissions()...)
+		own := tc.own(t, as(somebody{person: ira, member: makerMember}, "o"))
+		a.allow(t, w.owner, w.space, maker.CustomRole.Id)
+		if len(tc.keeping) > 0 {
+			if got := a.take(t, ira, own); !refusedFor(t, got) {
+				t.Errorf("%s aimed at one's own, by somebody who has lost %v: status %d, body %q", name, tc.keeping, got.status, got.body)
+			}
+			a.allow(t, w.owner, w.space, maker.CustomRole.Id, tc.keeping...)
+		}
+		if got := a.take(t, ira, own); got.status >= 300 {
+			t.Errorf("%s aimed at one's own, by somebody with only %v: status %d, body %q", name, tc.keeping, got.status, got.body)
 		}
 	}
 }

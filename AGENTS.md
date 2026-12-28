@@ -213,7 +213,7 @@ findings:
   |---|---|
   | 1 | advisory locks, under which a limit is counted |
   | 2 | the account, then what it signs in with |
-  | 3 | the Space, with its domains and groups |
+  | 3 | the Space, with its domains, groups and roles |
   | 4 | slash commands and their answer addresses |
   | 5 | imports from Slack; conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |
@@ -393,16 +393,17 @@ findings:
   `filtered` (answered, with only what the guest sees) or `forbidden`. No handler asks for the role: `internal/authz`
   answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the
   queries in `memberships.sql` that spell it out for lists). A test goes through every operation as a guest, so a new
-  operation is decided when it enters the description; what the Space has built for itself (groups, bots, webhooks, its
-  own commands, workflows) is closed to guests; its emoji are the exception, which guests use like everybody but add and
-  remove none. An event about a message is built for everybody in the conversation,
-  never from what a guest gets back (specification 3.3, 5.4, 5.8).
+  operation is decided when it enters the description; what the Space has built for itself (groups, roles, bots, webhooks,
+  its own commands, workflows) is closed to guests; its emoji are the exception, which guests use like everybody but add
+  and remove none. An event about a message is built for everybody in the conversation, never from what a guest gets back
+  (specification 3.3, 5.4, 5.8).
 - Every operation bound to a Space declares with `x-permission` what it needs: one or more permissions of
   `internal/authz`, `owner`, `none`, or `conditional` where it depends on what it is aimed at. The description fails the
   build without it, and tests go through every operation as somebody who has it and as somebody who has not; a
   conditional one needs a case in `permissions_integration_test.go`. A new right is a permission there and in the API
-  description, never a comparison with a role: `Member.As` resolves what a role allows, a query gets its roles from
-  `authz.RolesWith` (specification 3.3, 5.4).
+  description, never a comparison with a role: `Member.As` resolves what a role allows. A query that looks for whoever
+  has a permission gets the built-in roles from `authz.RolesWith` and the permission itself, which it asks of whoever has
+  a role of the Space (`ListInvitingMembers`): `role` alone is `member` for them (specification 3.3, 5.4).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or an
   identity provider appear only in the log under the `requestId`, never in a response.

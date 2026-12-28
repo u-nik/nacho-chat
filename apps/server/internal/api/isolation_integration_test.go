@@ -50,6 +50,8 @@ type world struct {
 	command openapi.CustomCommand
 	// group has the member in it.
 	group openapi.Group
+	// role is a role the space made for itself, which nobody has.
+	role openapi.SpaceRole
 	// channelGroup is a channel group of the member with the main channel in it.
 	channelGroup uuid.UUID
 	// subscription tells the bot what happens, at receiver; delivery is a call it made.
@@ -99,6 +101,7 @@ func (a *app) world(t *testing.T) world {
 	current := into[openapi.Space](t, a.setPicture(t, ada, spacePath(acme, "/icon"), picture), http.StatusOK)
 	group := a.group(t, ada, acme, "crew", nil)
 	a.addToGroup(t, ada, acme, group.Id, member.Id)
+	role := a.newRole(t, ada, acme, "Moderator", openapi.MessagesModerate)
 	bot := a.bot(t, ada, acme, "Deploy")
 	bot = into[openapi.Bot](t, a.setPicture(t, ada, botPath(acme, bot.Id, "/picture"), picture), http.StatusOK)
 	a.addTo(t, ada, acme, channel.Id, bot.Id)
@@ -125,7 +128,7 @@ func (a *app) world(t *testing.T) world {
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
 		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, link: link, domain: domain.Id,
 		keywords: a.listen(t, ada, acme, "invoice"),
-		imported: imported.Id,
+		imported: imported.Id, role: role,
 	}
 }
 
@@ -183,6 +186,9 @@ func (w world) bodies() map[string]struct {
 		"putMemberAvatar":     {picture: w.picture},
 		"putCustomStatus":     {body: object{"emoji": "🌴", "text": "planted", "expiresAt": time.Now().Add(time.Hour)}},
 		"createGroup":         {body: object{"handle": "planted", "name": "Planted"}},
+		"createRole":          {body: object{"name": "Planted", "permissions": []string{"messages.moderate"}}},
+		"updateRole":          {body: object{"name": "Taken over"}, header: ifMatch(w.role.Etag)},
+		"deleteRole":          {header: ifMatch(w.role.Etag)},
 		"updateGroup":         {body: object{"name": "Taken over"}, header: ifMatch(w.group.Etag)},
 
 		"createChannel":            {body: object{"name": "planted"}},
@@ -267,6 +273,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{linkId}", w.link.Id.String(),
 		"{scheduledMessageId}", w.scheduled.String(),
 		"{groupId}", w.group.Id.String(),
+		"{roleId}", w.role.Id.String(),
 		"{emoji}", "%F0%9F%91%8D",
 		"{botId}", w.bot.Id.String(),
 		"{tokenId}", w.botToken.String(),
@@ -354,6 +361,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'forwarded message ' || t::text from message_forwards t
 			union all select 'search ' || t::text from message_search t
 			union all select 'notification ' || t::text from notifications t
+			union all select 'role ' || t::text from space_roles t
 			union all select 'group ' || t::text from user_groups t
 			union all select 'group member ' || t::text from user_group_members t
 			union all select 'channel group ' || t::text from channel_groups t

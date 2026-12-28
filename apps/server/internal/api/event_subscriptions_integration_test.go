@@ -1143,20 +1143,25 @@ func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
 }
 
 // Whoever created a subscription hears that it was disabled only while they may still manage bots: not once they have
-// become a guest, nor once the Space has taken the right from members. The owners hear it all the same
+// become a guest, nor once the Space has taken the right from members or from their role. The owners hear it all the same
 // (docs/specification.md 3.26).
 func TestTheNoticeGoesToTheCreatorOnlyWhileTheyMayManageBots(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	ada, mia, sam := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "sam")
+	max, nora := a.person(t, "max"), a.person(t, "nora")
 	acme := a.space(t, ada, "acme")
 	miaMember := a.join(t, ada, acme, mia, "member")
 	a.join(t, ada, acme, sam, "member")
+	a.joinWith(t, ada, acme, max, openapi.IntegrationsManage)
+	noraMember := a.joinWith(t, ada, acme, nora, openapi.IntegrationsManage)
 	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": true})
 	bot := a.bot(t, ada, acme, "Watcher")
 	receiver := a.eventReceiver(t)
 	byMia := a.subscribe(t, mia, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
 	bySam := a.subscribe(t, sam, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+	byMax := a.subscribe(t, max, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
+	byNora := a.subscribe(t, nora, acme, bot.Id, object{"url": receiver.url, "eventTypes": []string{"message.created"}}).Subscription
 	a.startWorker(t)
 	// disable disables a subscription as worker does, with the job of the notice, and waits until the notice is out.
 	disable := func(subscription uuid.UUID, sent int) {
@@ -1177,9 +1182,13 @@ func TestTheNoticeGoesToTheCreatorOnlyWhileTheyMayManageBots(t *testing.T) {
 		t.Fatalf("make mia a guest: status %d, body %q", got.status, got.body)
 	}
 	disable(byMia.Id, 1)
-	// Members may no longer manage bots, so Sam may not either.
+	// Nor may Nora with her role any more, while members may.
+	a.allow(t, ada, acme, a.member(t, ada, acme, noraMember).CustomRole.Id, openapi.MessagesModerate)
+	disable(byNora.Id, 2)
+	// Members may no longer manage bots, so Sam may not either. Max may by his role.
 	a.spaceSettings(t, ada, acme, object{"membersMayManageBots": false})
-	disable(bySam.Id, 2)
+	disable(bySam.Id, 3)
+	disable(byMax.Id, 4)
 	notices := func(who *person) int {
 		n := 0
 		for _, conversation := range a.conversations(t, who, acme) {
@@ -1189,10 +1198,13 @@ func TestTheNoticeGoesToTheCreatorOnlyWhileTheyMayManageBots(t *testing.T) {
 		}
 		return n
 	}
-	if n := notices(ada); n != 2 {
-		t.Errorf("the owner got %d notices, want 2", n)
+	if n := notices(ada); n != 4 {
+		t.Errorf("the owner got %d notices, want 4", n)
 	}
-	for _, who := range []*person{mia, sam} {
+	if n := notices(max); n != 1 {
+		t.Errorf("max, who may manage bots by his role, got %d notices, want 1", n)
+	}
+	for _, who := range []*person{mia, sam, nora} {
 		if n := notices(who); n != 0 {
 			t.Errorf("%s, who may no longer manage bots, got %d notices", who.name, n)
 		}

@@ -546,7 +546,7 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 }
 
 const getMemberRef = `-- name: GetMemberRef :one
-select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select m.id, m.status, m.role, m.role_id, sr.name as role_name, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
@@ -554,6 +554,7 @@ select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as ava
 from memberships m
 left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where m.space_id = $1
   and m.id = $2
 `
@@ -567,6 +568,8 @@ type GetMemberRefRow struct {
 	ID                  uuid.UUID
 	Status              string
 	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
 	Kind                string
 	AvatarID            *uuid.UUID
 	Name                string
@@ -587,6 +590,8 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 		&i.ID,
 		&i.Status,
 		&i.Role,
+		&i.RoleID,
+		&i.RoleName,
 		&i.Kind,
 		&i.AvatarID,
 		&i.Name,
@@ -730,7 +735,7 @@ func (q *Queries) ListConversationIDsOfMember(ctx context.Context, arg ListConve
 }
 
 const listConversationMembers = `-- name: ListConversationMembers :many
-select m.id, m.status, m.role, cm.joined_at, cm.may_post, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select m.id, m.status, m.role, m.role_id, sr.name as role_name, cm.joined_at, cm.may_post, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
@@ -740,28 +745,34 @@ from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where cm.space_id = $1
   and cm.conversation_id = $2
-  and (not $3::boolean or cm.may_post or m.role = any ($4::text[]))
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($5::text, $6::uuid)
+  and (not $3::boolean or cm.may_post
+       or case when m.role = 'member' and m.role_id is not null then $4::text = any (sr.permissions)
+               else m.role = any ($5::text[]) end)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($6::text, $7::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
-limit $7
+limit $8
 `
 
 type ListConversationMembersParams struct {
-	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
-	PostersOnly    bool
-	PostingRoles   []string
-	AfterName      string
-	AfterID        uuid.UUID
-	MaxRows        int32
+	SpaceID           uuid.UUID
+	ConversationID    uuid.UUID
+	PostersOnly       bool
+	PostingPermission string
+	PostingRoles      []string
+	AfterName         string
+	AfterID           uuid.UUID
+	MaxRows           int32
 }
 
 type ListConversationMembersRow struct {
 	ID                  uuid.UUID
 	Status              string
 	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
 	JoinedAt            time.Time
 	MayPost             bool
 	Kind                string
@@ -778,14 +789,16 @@ type ListConversationMembersRow struct {
 	SortName            string
 }
 
-// The members of a conversation by the name they appear under, with their role in the Space. may_post says who is named to
+// The members of a conversation by the name they appear under, with their role in the Space, and the name of the one the
+// Space made. may_post says who is named to
 // post there; posters_only narrows the list to those and to whoever may post without being named: everybody with one of
-// these roles (authz.Member.CanPost, authz.RolesWith).
+// these built-in roles, and whoever has a role of the Space with the permission (authz.Member.CanPost, authz.RolesWith).
 func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversationMembersParams) ([]ListConversationMembersRow, error) {
 	rows, err := q.db.Query(ctx, listConversationMembers,
 		arg.SpaceID,
 		arg.ConversationID,
 		arg.PostersOnly,
+		arg.PostingPermission,
 		arg.PostingRoles,
 		arg.AfterName,
 		arg.AfterID,
@@ -802,6 +815,8 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.ID,
 			&i.Status,
 			&i.Role,
+			&i.RoleID,
+			&i.RoleName,
 			&i.JoinedAt,
 			&i.MayPost,
 			&i.Kind,

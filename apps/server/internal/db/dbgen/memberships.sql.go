@@ -17,6 +17,7 @@ const anonymizeMembership = `-- name: AnonymizeMembership :exec
 update memberships
 set account_id   = null,
     role         = 'member',
+    role_id      = null,
     status       = 'removed',
     display_name = '',
     away         = false,
@@ -165,11 +166,12 @@ func (q *Queries) GetActiveBotMembership(ctx context.Context, arg GetActiveBotMe
 }
 
 const getActiveMembership = `-- name: GetActiveMembership :one
-select id, role, away, colors
-from memberships
-where space_id = $1
-  and account_id = $2
-  and status = 'active'
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions, m.away, m.colors
+from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
+where m.space_id = $1
+  and m.account_id = $2
+  and m.status = 'active'
 `
 
 type GetActiveMembershipParams struct {
@@ -178,18 +180,25 @@ type GetActiveMembershipParams struct {
 }
 
 type GetActiveMembershipRow struct {
-	ID     uuid.UUID
-	Role   string
-	Away   bool
-	Colors *string
+	ID              uuid.UUID
+	Role            string
+	RoleID          *uuid.UUID
+	RoleName        *string
+	RolePermissions []string
+	Away            bool
+	Colors          *string
 }
 
+// With the role of the Space the member has, if any (authz.Stored).
 func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembershipParams) (GetActiveMembershipRow, error) {
 	row := q.db.QueryRow(ctx, getActiveMembership, arg.SpaceID, arg.AccountID)
 	var i GetActiveMembershipRow
 	err := row.Scan(
 		&i.ID,
 		&i.Role,
+		&i.RoleID,
+		&i.RoleName,
+		&i.RolePermissions,
 		&i.Away,
 		&i.Colors,
 	)
@@ -197,7 +206,8 @@ func (q *Queries) GetActiveMembership(ctx context.Context, arg GetActiveMembersh
 }
 
 const getMember = `-- name: GetMember :one
-select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
+select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
@@ -207,6 +217,7 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join accounts a on a.id = m.account_id
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = $1
   and m.id = $2
@@ -221,6 +232,9 @@ type GetMemberRow struct {
 	ID                  uuid.UUID
 	AccountID           *uuid.UUID
 	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	RolePermissions     []string
 	Status              string
 	DisplayName         string
 	CreatedAt           time.Time
@@ -249,6 +263,9 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.ID,
 		&i.AccountID,
 		&i.Role,
+		&i.RoleID,
+		&i.RoleName,
+		&i.RolePermissions,
 		&i.Status,
 		&i.DisplayName,
 		&i.CreatedAt,
@@ -271,11 +288,12 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 }
 
 const getMembershipOfAccount = `-- name: GetMembershipOfAccount :one
-select id, role, status, away, colors
-from memberships
-where space_id = $1
-  and account_id = $2
-for no key update
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions, m.status, m.away, m.colors
+from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
+where m.space_id = $1
+  and m.account_id = $2
+for no key update of m
 `
 
 type GetMembershipOfAccountParams struct {
@@ -284,11 +302,14 @@ type GetMembershipOfAccountParams struct {
 }
 
 type GetMembershipOfAccountRow struct {
-	ID     uuid.UUID
-	Role   string
-	Status string
-	Away   bool
-	Colors *string
+	ID              uuid.UUID
+	Role            string
+	RoleID          *uuid.UUID
+	RoleName        *string
+	RolePermissions []string
+	Status          string
+	Away            bool
+	Colors          *string
 }
 
 // Locked like LockMember: rows that refer to the member do not wait for it.
@@ -298,6 +319,9 @@ func (q *Queries) GetMembershipOfAccount(ctx context.Context, arg GetMembershipO
 	err := row.Scan(
 		&i.ID,
 		&i.Role,
+		&i.RoleID,
+		&i.RoleName,
+		&i.RolePermissions,
 		&i.Status,
 		&i.Away,
 		&i.Colors,
@@ -497,25 +521,33 @@ func (q *Queries) ListGuestsSharingWith(ctx context.Context, arg ListGuestsShari
 }
 
 const listInvitingMembers = `-- name: ListInvitingMembers :many
-select id
-from memberships
-where space_id = $1
-  and status = 'active'
-  and role = any ($2::text[])
-order by id
-limit $3
+select m.id
+from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
+where m.space_id = $1
+  and m.status = 'active'
+  and case when m.role = 'member' and m.role_id is not null then $2::text = any (sr.permissions)
+           else m.role = any ($3::text[]) end
+order by m.id
+limit $4
 `
 
 type ListInvitingMembersParams struct {
-	SpaceID uuid.UUID
-	Roles   []string
-	MaxRows int32
+	SpaceID    uuid.UUID
+	Permission string
+	Roles      []string
+	MaxRows    int32
 }
 
-// The active members who may see the invitations of a Space and invite: those with one of the roles that may
-// (authz.RolesWith).
+// The active members who may see the invitations of a Space and invite: those with one of the built-in roles that may
+// (authz.RolesWith), and those whose role of the Space has the permission.
 func (q *Queries) ListInvitingMembers(ctx context.Context, arg ListInvitingMembersParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listInvitingMembers, arg.SpaceID, arg.Roles, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listInvitingMembers,
+		arg.SpaceID,
+		arg.Permission,
+		arg.Roles,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -535,7 +567,8 @@ func (q *Queries) ListInvitingMembers(ctx context.Context, arg ListInvitingMembe
 }
 
 const listMembers = `-- name: ListMembers :many
-select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
+select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.status, m.display_name, m.created_at, m.guest_until,
        coalesce(a.name, '') as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
@@ -546,6 +579,7 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = $1
   and m.status in ('active', 'deactivated')
@@ -561,6 +595,7 @@ where m.space_id = $1
                                       and mine.member_id = $3))))
   and ($4::text = '' or m.status = $4::text)
   and ($5::text = '' or m.role = $5::text)
+  and ($6::uuid is null or (m.role = 'member' and m.role_id = $6::uuid))
   and ($2::uuid is null
        or m.id = $2::uuid
        or exists (select 1
@@ -569,17 +604,17 @@ where m.space_id = $1
                   join conversation_members theirs
                     on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
                   where mine.space_id = m.space_id and mine.member_id = $2::uuid and theirs.member_id = m.id))
-  and ($6::uuid is null
-       or not exists (select 1 from conversation_members cm
-                      where cm.space_id = m.space_id and cm.conversation_id = $6::uuid and cm.member_id = m.id))
   and ($7::uuid is null
+       or not exists (select 1 from conversation_members cm
+                      where cm.space_id = m.space_id and cm.conversation_id = $7::uuid and cm.member_id = m.id))
+  and ($8::uuid is null
        or exists (select 1 from conversation_members cm
-                  where cm.space_id = m.space_id and cm.conversation_id = $7::uuid and cm.member_id = m.id))
-  and ($8::text = ''
-       or position(lower($8::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($9::text, $10::uuid)
+                  where cm.space_id = m.space_id and cm.conversation_id = $8::uuid and cm.member_id = m.id))
+  and ($9::text = ''
+       or position(lower($9::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($10::text, $11::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
-limit $11
+limit $12
 `
 
 type ListMembersParams struct {
@@ -588,6 +623,7 @@ type ListMembersParams struct {
 	ViewerID  uuid.UUID
 	Status    string
 	Role      string
+	RoleID    *uuid.UUID
 	Outside   *uuid.UUID
 	Inside    *uuid.UUID
 	Search    string
@@ -600,6 +636,9 @@ type ListMembersRow struct {
 	ID                  uuid.UUID
 	AccountID           *uuid.UUID
 	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	RolePermissions     []string
 	Status              string
 	DisplayName         string
 	CreatedAt           time.Time
@@ -625,7 +664,8 @@ type ListMembersRow struct {
 // the database ("C" with CloudNativePG) an upper-case umlaut would stay upper-case, and whoever types it in
 // lower case would search in vain.
 // The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
-// status, if not empty, only lets through members with this status, role only those with this role;
+// status, if not empty, only lets through members with this status, role only those with this role, role_id, if set, only
+// those with this role of the Space;
 // outside, if set, only those who do not belong to this conversation, inside only those who do. guest, if set, is a
 // guest who asks:
 // they see only themselves and whoever shares a conversation with them (specification 3.3). The address as
@@ -639,6 +679,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 		arg.ViewerID,
 		arg.Status,
 		arg.Role,
+		arg.RoleID,
 		arg.Outside,
 		arg.Inside,
 		arg.Search,
@@ -657,6 +698,9 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.ID,
 			&i.AccountID,
 			&i.Role,
+			&i.RoleID,
+			&i.RoleName,
+			&i.RolePermissions,
 			&i.Status,
 			&i.DisplayName,
 			&i.CreatedAt,
@@ -953,12 +997,14 @@ func (q *Queries) LockCustomStatus(ctx context.Context, arg LockCustomStatusPara
 }
 
 const lockMember = `-- name: LockMember :one
-select id, account_id, role, status, display_name, guest_until, avatar_id, kind,
-       (custom_status_emoji <> '')::boolean as has_custom_status
-from memberships
-where space_id = $1
-  and id = $2
-for no key update
+select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.status, m.display_name, m.guest_until, m.avatar_id, m.kind,
+       (m.custom_status_emoji <> '')::boolean as has_custom_status
+from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
+where m.space_id = $1
+  and m.id = $2
+for no key update of m
 `
 
 type LockMemberParams struct {
@@ -970,6 +1016,9 @@ type LockMemberRow struct {
 	ID              uuid.UUID
 	AccountID       *uuid.UUID
 	Role            string
+	RoleID          *uuid.UUID
+	RoleName        *string
+	RolePermissions []string
 	Status          string
 	DisplayName     string
 	GuestUntil      *time.Time
@@ -987,6 +1036,9 @@ func (q *Queries) LockMember(ctx context.Context, arg LockMemberParams) (LockMem
 		&i.ID,
 		&i.AccountID,
 		&i.Role,
+		&i.RoleID,
+		&i.RoleName,
+		&i.RolePermissions,
 		&i.Status,
 		&i.DisplayName,
 		&i.GuestUntil,
@@ -1106,26 +1158,28 @@ func (q *Queries) SharesConversation(ctx context.Context, arg SharesConversation
 const updateMembership = `-- name: UpdateMembership :exec
 update memberships
 set role         = $1,
-    status       = $2::text,
-    display_name = $3,
-    guest_until  = $4,
+    role_id      = $2,
+    status       = $3::text,
+    display_name = $4,
+    guest_until  = $5,
     ended_at     = case
-                       when $2::text <> 'removed' then null
+                       when $3::text <> 'removed' then null
                        when status = 'removed' then ended_at
                        else clock_timestamp()
                    end,
-    custom_status_emoji    = case when $2::text = 'removed' then '' else custom_status_emoji end,
-    custom_status_emoji_id = case when $2::text = 'removed' then null else custom_status_emoji_id end,
-    custom_status_text     = case when $2::text = 'removed' then '' else custom_status_text end,
-    custom_status_until    = case when $2::text = 'removed' then null else custom_status_until end,
-    custom_status_job      = case when $2::text = 'removed' then null else custom_status_job end,
+    custom_status_emoji    = case when $3::text = 'removed' then '' else custom_status_emoji end,
+    custom_status_emoji_id = case when $3::text = 'removed' then null else custom_status_emoji_id end,
+    custom_status_text     = case when $3::text = 'removed' then '' else custom_status_text end,
+    custom_status_until    = case when $3::text = 'removed' then null else custom_status_until end,
+    custom_status_job      = case when $3::text = 'removed' then null else custom_status_job end,
     updated_at   = now()
-where space_id = $5
-  and id = $6
+where space_id = $6
+  and id = $7
 `
 
 type UpdateMembershipParams struct {
 	Role        string
+	RoleID      *uuid.UUID
 	Status      string
 	DisplayName string
 	GuestUntil  *time.Time
@@ -1137,10 +1191,12 @@ type UpdateMembershipParams struct {
 // clock, not of the transaction (now()): that one may have waited for the lock of the Space while somebody else created
 // an invitation, which has to count as older than the end (EndedSinceInvitation). Under that lock the clock gives the
 // order in which members and invitations change.
-// The status of a member's own goes with the membership (specification 3.13).
+// The status of a member's own goes with the membership (specification 3.13). Whoever writes it says which role of the
+// Space the member has from now on, null for none.
 func (q *Queries) UpdateMembership(ctx context.Context, arg UpdateMembershipParams) error {
 	_, err := q.db.Exec(ctx, updateMembership,
 		arg.Role,
+		arg.RoleID,
 		arg.Status,
 		arg.DisplayName,
 		arg.GuestUntil,

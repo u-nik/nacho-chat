@@ -69,7 +69,7 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 			}
 			member := authz.Member{
 				ID: row.MemberID, SpaceID: row.Space.ID, AccountID: actor.AccountID, Away: row.MemberAway, Colors: row.MemberColors,
-			}.As(authz.Role(row.MemberRole), tenant.SettingsOf(row.Space))
+			}.As(authz.Stored(row.MemberRole, row.RoleID, row.RoleName, row.RolePermissions), tenant.SettingsOf(row.Space))
 			list.Items = append(list.Items, spaceView(row.Space, member))
 		}
 		if more {
@@ -177,7 +177,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 		}
 		membershipsChanged(work.Outbox, &actor.AccountID)
 		owner := authz.Member{ID: memberID, SpaceID: spaceID, AccountID: actor.AccountID}
-		view = spaceView(space, owner.As(authz.RoleOwner, tenant.SettingsOf(space)))
+		view = spaceView(space, owner.As(authz.BuiltIn(authz.RoleOwner), tenant.SettingsOf(space)))
 		return nil
 	})
 	return view, err
@@ -314,6 +314,11 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		}
 		if err != nil {
 			return fmt.Errorf("update space: %w", err)
+		}
+		// Nor does anybody give all members, or take from them, what their own role does not allow: the refusal takes the
+		// change back.
+		if !scope.Member.CanSwitch(tenant.SettingsOf(scope.Space), tenant.SettingsOf(space)) {
+			return apierror.Forbidden()
 		}
 		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
 			Action:     audit.SpaceUpdated,

@@ -192,9 +192,10 @@ func TestTheRoutesOfMembersDoNotReachABot(t *testing.T) {
 	bot := a.bot(t, ada, acme, "Deploy")
 
 	for name, change := range map[string]object{
-		"role":   {"role": "admin"},
-		"status": {"status": "deactivated"},
-		"name":   {"displayName": "Renamed"},
+		"role":     {"role": "admin"},
+		"own role": {"roleId": a.newRole(t, ada, acme, "Keeper").Id},
+		"status":   {"status": "deactivated"},
+		"name":     {"displayName": "Renamed"},
 	} {
 		if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bot.Id), change); !got.failed(t, http.StatusForbidden, "forbidden") {
 			t.Errorf("change the %s of a bot as a member: status %d, body %q", name, got.status, got.body)

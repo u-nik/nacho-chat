@@ -46,13 +46,14 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 			return err
 		}
 		rows, err := scope.Queries.ListConversationMembers(ctx, dbgen.ListConversationMembersParams{
-			SpaceID:        spaceID,
-			ConversationID: conversationID,
-			PostersOnly:    posters,
-			PostingRoles:   authz.RolesWith(authz.ManageChannels, tenant.SettingsOf(scope.Space)),
-			AfterName:      position.Name,
-			AfterID:        position.ID,
-			MaxRows:        int32(size + 1),
+			SpaceID:           spaceID,
+			ConversationID:    conversationID,
+			PostersOnly:       posters,
+			PostingRoles:      authz.RolesWith(authz.ManageChannels, tenant.SettingsOf(scope.Space)),
+			PostingPermission: string(authz.ManageChannels),
+			AfterName:         position.Name,
+			AfterID:           position.ID,
+			MaxRows:           int32(size + 1),
 		})
 		if err != nil {
 			return fmt.Errorf("list members of conversation: %w", err)
@@ -66,6 +67,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 				}),
 				Role:        openapi.Role(row.Role),
+				CustomRole:  customRole(scope, row.Role, row.RoleID, row.RoleName),
 				JoinedAt:    row.JoinedAt,
 				NamedPoster: &row.MayPost,
 			})
@@ -144,6 +146,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 			EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage, EmojiAnimated: target.StatusEmojiAnimated,
 		})
 		result.Role = openapi.Role(target.Role)
+		result.CustomRole = customRole(scope, target.Role, target.RoleID, target.RoleName)
 
 		existing := own
 		if !self {

@@ -503,7 +503,7 @@ func (s *Service) Join(ctx context.Context, actor Actor, spaceID uuid.UUID) (ope
 		if err := checkMembershipLimit(ctx, queries); err != nil {
 			return err
 		}
-		viewer := authz.Member{SpaceID: spaceID, AccountID: account.ID}.As(authz.RoleMember, tenant.SettingsOf(space))
+		viewer := authz.Member{SpaceID: spaceID, AccountID: account.ID}.As(authz.BuiltIn(authz.RoleMember), tenant.SettingsOf(space))
 		if viewer.ID, err = s.newMembership(ctx, change, account, viewer.Role(), nil); err != nil {
 			return err
 		}

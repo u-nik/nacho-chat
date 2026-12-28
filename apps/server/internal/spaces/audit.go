@@ -321,6 +321,15 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetGroup), Id: row.ID, Name: named(row.Handle)})
 		}
 	}
+	if len(wanted[audit.TargetRole]) > 0 {
+		rows, err := queries.ListAuditRoles(ctx, dbgen.ListAuditRolesParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetRole])})
+		if err != nil {
+			return nil, fmt.Errorf("list roles of the audit log: %w", err)
+		}
+		for _, row := range rows {
+			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetRole), Id: row.ID, Name: named(row.Name)})
+		}
+	}
 	if len(wanted[audit.TargetToken]) > 0 {
 		rows, err := queries.ListAuditTokens(ctx, dbgen.ListAuditTokensParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetToken])})
 		if err != nil {
@@ -331,7 +340,7 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 		}
 	}
 	if len(wanted[audit.TargetWorkflow]) > 0 {
-		// Every workflow shows itself to whoever manages bots; the log is the owners'.
+		// Every workflow shows itself to whoever manages bots, and by its name to whoever may read what the log says of it.
 		rows, err := queries.ListAuditWorkflows(ctx, dbgen.ListAuditWorkflowsParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetWorkflow])})
 		if err != nil {
 			return nil, fmt.Errorf("list workflows of the audit log: %w", err)
