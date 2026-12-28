@@ -31,7 +31,7 @@ export function LinkBar({ space, conversation }: LinkBarProps) {
   const [editing, setEditing] = useState<ConversationLink | null>(null);
   const region = useRef<HTMLElement>(null);
   const drop = useListDrop(
-    LINK_TYPE,
+    [LINK_TYPE],
     "row",
     links.map((link) => link.id),
     (linkId, position) => {

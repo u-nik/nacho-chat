@@ -378,9 +378,11 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   or while one of their menus is open, and always without a mouse (`pointer-fine` does not match); with a mouse they
   share one place with the counters at the right edge, so that the counters line up with those of the entries (8 px from
   the edge) and the actions take their place when they show. Without a mouse the counters stand before the actions. A
-  section's buttons always show, with "…" before them once something in it stays unread. Dragging a channel over a
-  group or "Channels" tints it with `surface-glass`, and a 2 px line in `accent` marks where the channel goes, between
-  two entries or before the text of an empty group.
+  section's buttons always show, with "…" before them once something in it stays unread. Dragging a channel or a
+  direct message over a group or over its own section tints that with `surface-glass`, and a 2 px line in `accent` marks
+  where it goes in a group, between two entries or before the text of an empty one. The other section shows nothing.
+- In a group, channels and direct messages stand in one list, each entry as in its own section: a channel with its icon,
+  a direct message with its picture. The menu behind a group's "+" shows them the same way.
 - The form for a new group is a card (`surface`, a border in `border`, `rounded-surface`, 8 px padding) with a button for
   an emoji, a 32 px field and Cancel and Create. An empty group's hint sits in a box with a dashed border in `control`
   (`rounded-control`).

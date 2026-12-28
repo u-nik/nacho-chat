@@ -3521,14 +3521,14 @@ type ChannelCreate struct {
 	Topic   *string `json:"topic,omitempty"`
 }
 
-// ChannelGroup A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
-// membership: nobody else sees it.
+// ChannelGroup A group a member sorts their channels and direct messages into in the sidebar (specification 3.24). It belongs
+// to the membership: nobody else sees it.
 type ChannelGroup struct {
 	// Collapsed Whether the sidebar shows the group collapsed, on every device of the member.
 	Collapsed bool `json:"collapsed"`
 
-	// ConversationIds The channels in the group, in the member's order: only channels the member belongs to, and none that
-	// is deleted. Leaving a channel takes it out.
+	// ConversationIds The channels and direct messages in the group, in the member's order: only conversations the member belongs
+	// to, and none that is deleted. Leaving a channel takes it out.
 	ConversationIds []openapi_types.UUID `json:"conversationIds"`
 	Id              openapi_types.UUID   `json:"id"`
 
@@ -3538,15 +3538,15 @@ type ChannelGroup struct {
 
 // ChannelGroupCreate defines model for ChannelGroupCreate.
 type ChannelGroupCreate struct {
-	// ConversationId A channel to put into the new group at once, out of any group it was in.
+	// ConversationId A channel or a direct message to put into the new group at once, out of any group it was in.
 	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
 	Name           string              `json:"name"`
 }
 
 // ChannelGroupEntry defines model for ChannelGroupEntry.
 type ChannelGroupEntry struct {
-	// Position The channel's place in the group, counted from 0, as the group is without it; without, or beyond the end,
-	// it goes last.
+	// Position The conversation's place in the group, counted from 0, as the group is without it; without, or beyond the
+	// end, it goes last.
 	Position *int `json:"position,omitempty"`
 }
 
@@ -3570,8 +3570,8 @@ type ChannelGroupUpdate struct {
 }
 
 // ChannelGroupsChangedEvent The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
-// or deleted, a channel went into a group or out of one, or a section of the sidebar was collapsed or
-// expanded (`putSidebarSection`). The client reloads them (`listChannelGroups`).
+// or deleted, a channel or a direct message went into a group or out of one, or a section of the sidebar was
+// collapsed or expanded (`putSidebarSection`). The client reloads them (`listChannelGroups`).
 // Goes only to this member, on all devices. Leaving a channel takes it out of its group without this event:
 // the client reloads the groups with `conversations.changed` as well.
 type ChannelGroupsChangedEvent struct {
@@ -5254,7 +5254,7 @@ type ExportedMembership struct {
 	Avatar *ExportedPicture `json:"avatar"`
 	Away   bool             `json:"away"`
 
-	// ChannelGroups The groups the account sorts its channels into in the Space, in its order.
+	// ChannelGroups The groups the account sorts its channels and direct messages into in the Space, in its order.
 	ChannelGroups []ChannelGroup `json:"channelGroups"`
 
 	// Colors The colors of one's own in the Space; empty without.
@@ -7873,12 +7873,12 @@ type SidebarSection struct {
 	Collapsed bool `json:"collapsed"`
 
 	// Section A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
-	// messages".
+	// messages", the direct messages in none.
 	Section SidebarSectionName `json:"section"`
 }
 
 // SidebarSectionName A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
-// messages".
+// messages", the direct messages in none.
 type SidebarSectionName string
 
 // SidebarSectionUpdate defines model for SidebarSectionUpdate.
@@ -9793,7 +9793,7 @@ type RunId = openapi_types.UUID
 type ScheduledMessageId = openapi_types.UUID
 
 // Section A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
-// messages".
+// messages", the direct messages in none.
 type Section = SidebarSectionName
 
 // SpaceId defines model for SpaceId.
@@ -11989,10 +11989,10 @@ type ServerInterface interface {
 	// UpdateChannelGroup Rename, collapse or move a channel group
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
 	UpdateChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId)
-	// DeleteChannelGroupChannel Take a channel out of a channel group
+	// DeleteChannelGroupChannel Take a channel or a direct message out of a channel group
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	DeleteChannelGroupChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId, conversationId ConversationId)
-	// PutChannelGroupChannel Put a channel into a channel group
+	// PutChannelGroupChannel Put a channel or a direct message into a channel group
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	PutChannelGroupChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId, conversationId ConversationId)
 	// PutSidebarSection Collapse or expand a section of the sidebar
@@ -35683,10 +35683,10 @@ type StrictServerInterface interface {
 	// UpdateChannelGroup Rename, collapse or move a channel group
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
 	UpdateChannelGroup(ctx context.Context, request UpdateChannelGroupRequestObject) (UpdateChannelGroupResponseObject, error)
-	// DeleteChannelGroupChannel Take a channel out of a channel group
+	// DeleteChannelGroupChannel Take a channel or a direct message out of a channel group
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	DeleteChannelGroupChannel(ctx context.Context, request DeleteChannelGroupChannelRequestObject) (DeleteChannelGroupChannelResponseObject, error)
-	// PutChannelGroupChannel Put a channel into a channel group
+	// PutChannelGroupChannel Put a channel or a direct message into a channel group
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	PutChannelGroupChannel(ctx context.Context, request PutChannelGroupChannelRequestObject) (PutChannelGroupChannelResponseObject, error)
 	// PutSidebarSection Collapse or expand a section of the sidebar

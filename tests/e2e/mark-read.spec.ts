@@ -158,7 +158,7 @@ test("a group and a section of the sidebar are marked as read for themselves; if
   const rail = railItem(bensPage, space.slug);
   await expectRail(rail, 4, 1, 0);
 
-  // The group: only its channels.
+  // The group: only what is in it.
   await bensPage.getByTestId("channel-group-menu").click();
   await bensPage.getByTestId("channel-group-mark-read").click();
   await confirmAlert(bensPage);
@@ -426,7 +426,7 @@ test("a mention that only the activity counts goes with the Space, at once, and 
   await expect(entry).toHaveCount(0);
 });
 
-test("a direct message is marked as read from its menu, also when its links do not load", async ({
+test("a direct message is marked as read from its menu, also when neither its links nor the groups load", async ({
   page,
   newSession,
   guard,
@@ -452,8 +452,15 @@ test("a direct message is marked as read from its menu, also when its links do n
   await expect(bensPage.getByTestId("conversation-menu-mark-read")).toHaveCount(0);
   await bensPage.keyboard.press("Escape");
 
-  // Without the links, the menu is there only for this entry: the button goes with it, and focus stays in the header.
+  // Without the links and the groups, the menu is there only for this entry: the button goes with it, and focus stays in
+  // the header.
   guard.allowStatus(500, LINKS_PATH);
+  const groupsPath = /\/members\/[^/]+\/channel-groups$/;
+  guard.allowStatus(404, groupsPath);
+  await bensPage.route(
+    (url) => groupsPath.test(url.pathname),
+    (route) => route.fulfill(apiError(404, "not_found")),
+  );
   await bensPage.route(
     (url) => LINKS_PATH.test(url.pathname),
     (route) => route.fulfill(apiError(500, "internal")),
