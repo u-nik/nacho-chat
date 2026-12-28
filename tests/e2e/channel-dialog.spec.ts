@@ -171,41 +171,48 @@ test("a refused field leads back to it from another tab, whether the check or th
   await expectChannelTab(page, "settings");
 });
 
-test("whoever has gone on to another tab while the form is saved is led back when that fails", async ({
-  page,
-  newSession,
-  guard,
-}) => {
-  const { space } = await spaceWithTwo(page, newSession);
-  const channel = await createChannel(page, space, `langsam-${unique()}`);
-  await openConversation(page, channel.name);
-  await openChannelInfo(page);
-  await page.getByTestId("channel-settings-topic").fill("Kommt nicht an");
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => {
-    answer = resolve;
+// In a low window the buttons and the note above them scroll along with the content.
+for (const [where, height] of [
+  ["", 720],
+  [", in a low window too", 390],
+] as const) {
+  test(`whoever has gone on to another tab while the form is saved is led back when that fails${where}`, async ({
+    page,
+    newSession,
+    guard,
+  }) => {
+    const { space } = await spaceWithTwo(page, newSession);
+    const channel = await createChannel(page, space, `langsam-${unique()}`);
+    await openConversation(page, channel.name);
+    await page.setViewportSize({ width: 1280, height });
+    await openChannelInfo(page);
+    await page.getByTestId("channel-settings-topic").fill("Kommt nicht an");
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    guard.allowStatus(500, CONVERSATION_PATH);
+    await page.route(`**/api/v1/spaces/*/conversations/${channel.id}`, async (route) => {
+      if (route.request().method() !== "PATCH") {
+        await route.fallback();
+        return;
+      }
+      await held;
+      await route.fulfill(apiError(500, "internal"));
+    });
+    await page.getByTestId("channel-settings-save").click();
+    await openChannelTab(page, "members");
+    await expect(page.getByTestId("channel-member-list")).toBeVisible();
+    answer();
+    await expectChannelTab(page, "settings");
+    await expect(page.getByTestId("channel-tab-settings")).toBeFocused();
+    await expect(page.getByTestId("channel-settings-error")).toBeInViewport({ ratio: 1 });
+    // Nothing is lost, and nothing leads anywhere any more.
+    await openChannelTab(page, "members");
+    await openChannelTab(page, "info");
+    await expect(page.getByTestId("channel-settings-topic")).toHaveValue("Kommt nicht an");
   });
-  guard.allowStatus(500, CONVERSATION_PATH);
-  await page.route(`**/api/v1/spaces/*/conversations/${channel.id}`, async (route) => {
-    if (route.request().method() !== "PATCH") {
-      await route.fallback();
-      return;
-    }
-    await held;
-    await route.fulfill(apiError(500, "internal"));
-  });
-  await page.getByTestId("channel-settings-save").click();
-  await openChannelTab(page, "members");
-  await expect(page.getByTestId("channel-member-list")).toBeVisible();
-  answer();
-  await expectChannelTab(page, "settings");
-  await expect(page.getByTestId("channel-tab-settings")).toBeFocused();
-  await expect(page.getByTestId("channel-settings-error")).toBeInViewport({ ratio: 1 });
-  // Nothing is lost, and nothing leads anywhere any more.
-  await openChannelTab(page, "members");
-  await openChannelTab(page, "info");
-  await expect(page.getByTestId("channel-settings-topic")).toHaveValue("Kommt nicht an");
-});
+}
 
 test("the conflict of the form shows on both of its tabs", async ({ page, newSession }) => {
   const { space, bensPage } = await spaceWithTwo(page, newSession);

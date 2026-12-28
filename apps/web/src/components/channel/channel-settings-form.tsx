@@ -13,6 +13,7 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { bringRefusalIntoView } from "@/components/ui/use-refusal-in-view";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
 import type { ChannelTab } from "@/lib/channel-dialog";
 import { type ChannelField, canNamePosters, channelRights } from "@/lib/channels";
@@ -82,6 +83,7 @@ export function ChannelSettingsForm({ space, conversation, tab, onTab }: Channel
   // focus. While the form is still being saved, the field cannot take it. What else has gone wrong stands on both, and
   // whoever has gone on to a third tab meanwhile is led back to it.
   const fields = useRef<Partial<Record<ChannelTextField, HTMLElement | null>>>({});
+  const note = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (refused === null || busy) {
       return;
@@ -89,6 +91,10 @@ export function ChannelSettingsForm({ space, conversation, tab, onTab }: Channel
     if (refused === "form") {
       if (tab !== "info" && tab !== "settings") {
         onTab("settings");
+        return;
+      }
+      if (note.current !== null) {
+        bringRefusalIntoView(note.current);
       }
       clearRefused();
       return;
@@ -324,10 +330,10 @@ export function ChannelSettingsForm({ space, conversation, tab, onTab }: Channel
       <DialogFooter
         note={
           (error !== null || form.outdated) && (
-            <>
+            <div ref={note} className="flex flex-col gap-4">
               {error !== null && <ErrorNote error={error} testId="channel-settings-error" />}
               {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
-            </>
+            </div>
           )
         }
       >
