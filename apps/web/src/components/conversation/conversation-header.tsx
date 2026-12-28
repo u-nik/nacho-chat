@@ -22,6 +22,7 @@ import type { ColumnControl } from "./column-control";
 import { ConversationIcon } from "./conversation-icon";
 import { ConversationMenu } from "./conversation-menu";
 import { DirectMenu } from "./direct-menu";
+import { FavoriteButton } from "./favorite-button";
 import { FilesButton } from "./files-button";
 import { PinsButton } from "./pins-button";
 import { RestrictedMark } from "./restricted-mark";
@@ -36,9 +37,10 @@ interface ConversationHeaderProps {
   files: ColumnControl;
 }
 
-// A conversation's header: name, member count, how many of them are guests, and topic, what is special about it, for its
-// members the pinned messages, the files and the notification level, and the menu. In a narrow window the menu opens the
-// files. A direct message shows the status the counterpart gave themselves. It sets the window title.
+// A conversation's header: for its members the star of a favorite, name, member count, how many of them are guests, and
+// topic, what is special about it, for its members the pinned messages, the files and the notification level, and the
+// menu. In a narrow window the menu holds the star and opens the files. A direct message shows the status the
+// counterpart gave themselves. It sets the window title.
 export function ConversationHeader({ space, conversation, actions, pins, files }: ConversationHeaderProps) {
   const messages = useMessages();
   const texts = messages.conversation;
@@ -64,6 +66,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
       data-kind={conversation.kind}
     >
       <DrawerButton />
+      {wide && <FavoriteButton space={space} conversation={conversation} />}
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h1 className="flex min-w-0 items-center gap-2 text-title">
           <ConversationIcon kind={conversation.kind} className="size-4 shrink-0" />

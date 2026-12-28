@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { alert } from "@/lib/alertdialog";
-import { dropMark, type GroupView } from "@/lib/channel-groups";
+import { dropMark, type GroupView, placeInGroup } from "@/lib/channel-groups";
 import { hasUnread } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -42,6 +42,9 @@ interface ChannelGroupSectionProps {
   nameOf: (conversation: Conversation) => string;
   // The person's channels, by name: the "+" offers those that are not in this group.
   channels: readonly Conversation[];
+  // Those that "Favorites" shows instead. They keep their place in the group, and the "+" does not offer them: added
+  // here they would still not show here.
+  starred: readonly Conversation[];
   // Where focus goes if the group is deleted elsewhere while the question whether to mark it as read is open.
   fallbackFocus: () => HTMLElement | null;
 }
@@ -57,6 +60,7 @@ export function ChannelGroupSection({
   actions,
   nameOf,
   channels: own,
+  starred,
   fallbackFocus,
 }: ChannelGroupSectionProps) {
   const messages = useMessages();
@@ -76,7 +80,9 @@ export function ChannelGroupSection({
   const shownAt = useRef(index);
   const wasRenaming = useRef(false);
   const ids = channels.map((channel) => channel.id);
-  const drop = useChannelDrop(ids, (conversationId, position) => actions.place(conversationId, group.id, position));
+  const drop = useChannelDrop(ids, (conversationId, position) =>
+    actions.place(conversationId, group.id, placeInGroup(group, ids, conversationId, position)),
+  );
   const collapsed = group.collapsed;
   // Not while one of its channels is open, for the same reason as there (ConversationLink).
   const reading = useParams({
@@ -84,6 +90,7 @@ export function ChannelGroupSection({
     select: (params) => params.conversationId !== undefined && ids.includes(params.conversationId),
   });
   const addable = own.filter((channel) => !ids.includes(channel.id));
+  const holds = (channel: Conversation) => group.conversationIds.includes(channel.id);
   useEffect(() => {
     // Leaving the form, focus goes back to the group's header.
     if (!renaming && wasRenaming.current) {
@@ -187,7 +194,7 @@ export function ChannelGroupSection({
                 >
                   {addable.length === 0 ? (
                     <DropdownMenuItem disabled data-testid="channel-group-add-none">
-                      {groupTexts.nothingToAdd}
+                      {starred.every(holds) ? groupTexts.nothingToAdd : messages.favorites.elsewhere.toAdd}
                     </DropdownMenuItem>
                   ) : (
                     addable.map((channel) => (
@@ -304,8 +311,9 @@ export function ChannelGroupSection({
             )}
             data-drop={drop.insertion === null ? undefined : "before"}
             data-testid="channel-group-empty"
+            data-starred={starred.some(holds)}
           >
-            {groupTexts.empty}
+            {starred.some(holds) ? messages.favorites.elsewhere.group : groupTexts.empty}
           </p>
         ) : (
           <ul className="flex flex-col" data-testid="channel-group-list">

@@ -36,7 +36,8 @@ export interface GroupedChannels {
 
 // The channels of the sidebar with the person's groups (specification 3.24): the groups first, in their order, each
 // with its channels in theirs, then the channels in no group. A group names only channels the person belongs to; one
-// the list does not know (left, or not loaded yet) is left out, and a channel shows in one group at most.
+// that `channels` lacks (left, not loaded yet, or shown in "Favorites") is left out, and a channel shows in one group
+// at most.
 export function groupChannels(groups: readonly ChannelGroup[], channels: readonly Conversation[]): GroupedChannels {
   const byId = new Map(channels.map((channel) => [channel.id, channel]));
   const placed = new Set<string>();
@@ -59,10 +60,13 @@ export function groupChannels(groups: readonly ChannelGroup[], channels: readonl
   return { groups: views, channels: channels.filter((channel) => !placed.has(channel.id)) };
 }
 
-// Whether the person has collapsed "Channels" or "Direct messages" (specification 3.24). A server of the previous
-// release does not say (`sections` missing): then both are open.
-export function sectionCollapsed(sections: readonly SidebarSection[] | undefined, name: SidebarSectionName): boolean {
-  return sections?.some((entry) => entry.section === name && entry.collapsed) ?? false;
+// Whether the person has collapsed "Favorites", "Channels" or "Direct messages" (specification 3.24). null: the server
+// does not name the section, as one of the previous release does not; then it is open and stays so.
+export function sectionState(
+  sections: readonly SidebarSection[] | undefined,
+  name: SidebarSectionName,
+): boolean | null {
+  return sections?.find((entry) => entry.section === name)?.collapsed ?? null;
 }
 
 // The sections with one of them collapsed or expanded, the others as they were.
@@ -78,6 +82,7 @@ export function withSection(
 // The order in which the shortcuts move through the sidebar: as it is shown. The conversations of a collapsed group or
 // section are skipped, unless the step goes only to what is unread, or the person stands in one of them.
 export function sidebarOrder(
+  favorites: readonly Conversation[],
   grouped: GroupedChannels,
   directs: readonly Conversation[],
   currentId: string | null,
@@ -87,10 +92,13 @@ export function sidebarOrder(
   const shown = (conversations: readonly Conversation[], collapsed: boolean) =>
     collapsed && !unreadOnly ? conversations.filter((conversation) => conversation.id === currentId) : conversations;
   const inGroups = grouped.groups.flatMap((view) => shown(view.channels, view.group.collapsed));
+  const inSection = (conversations: readonly Conversation[], name: SidebarSectionName) =>
+    shown(conversations, sectionState(sections, name) === true);
   return [
+    ...inSection(favorites, "favorites"),
     ...inGroups,
-    ...shown(grouped.channels, sectionCollapsed(sections, "channels")),
-    ...shown(directs, sectionCollapsed(sections, "directs")),
+    ...inSection(grouped.channels, "channels"),
+    ...inSection(directs, "directs"),
   ];
 }
 
@@ -151,6 +159,20 @@ export function moveGroup(groups: readonly ChannelGroup[], groupId: string, posi
 export function dropPosition(ids: readonly string[], draggedId: string, insertion: number): number {
   const from = ids.indexOf(draggedId);
   return from >= 0 && from < insertion ? insertion - 1 : insertion;
+}
+
+// The place in the whole group for a channel that goes to `position` among those shown there, both counted without it.
+// A group also holds the channels that "Favorites" shows meanwhile: the dropped one goes right before the shown channel
+// below the gap, or to the group's end.
+export function placeInGroup(
+  group: Pick<ChannelGroup, "conversationIds">,
+  shownIds: readonly string[],
+  conversationId: string,
+  position: number,
+): number {
+  const others = group.conversationIds.filter((id) => id !== conversationId);
+  const next = shownIds.filter((id) => id !== conversationId)[position];
+  return next === undefined ? others.length : others.indexOf(next);
 }
 
 // Where the insertion line of a list that takes a dropped channel shows at the entry at `index` of `count`: above it

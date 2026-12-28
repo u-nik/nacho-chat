@@ -207,10 +207,10 @@ func (s *Service) MemberLeaving(ctx context.Context, change Change, memberID uui
 
 // MemberLeft takes somebody who leaves the space or is removed from it out of its channels; MemberLeaving
 // has locked them. Direct conversations keep their participants: what was said between people stays
-// between them, and whoever comes back finds it. A private channel that is empty now is deleted
-// (RemoveConversationMember), unless it already is and waits for its purge: it goes once, with whoever
-// deleted it on record. Nobody is told channel by channel, as in MemberJoined. Threads the member
-// followed and their notifications go (ForgetMember).
+// between them, and whoever comes back finds it, but not the star they gave it. A private channel that is
+// empty now is deleted (RemoveConversationMember), unless it already is and waits for its purge: it goes
+// once, with whoever deleted it on record. Nobody is told channel by channel, as in MemberJoined. Threads
+// the member followed and their notifications go (ForgetMember).
 func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.UUID) error {
 	if err := s.ForgetMember(ctx, change, memberID); err != nil {
 		return err

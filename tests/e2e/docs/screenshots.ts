@@ -11,6 +11,7 @@ import {
 } from "../support/chat.ts";
 import { attachClip, clipPanel, player } from "../support/clips.ts";
 import { holdSend } from "../support/interaction.ts";
+import { addFavorite } from "../support/sidebar.ts";
 import { openStatusForm, statusIn, statusOffer } from "../support/status.ts";
 import { askForAccess } from "./application.ts";
 import { PEOPLE } from "./content.ts";
@@ -463,6 +464,18 @@ picture("channels/sidebar", async (stage) => {
   await group.getByTestId("channel-group-menu").click();
   await expect(page.getByTestId("channel-group-menu-content")).toBeVisible();
   return { parts: [page.getByTestId("space-sidebar")], padding: 0 };
+});
+
+picture("channels/favorites", async (stage) => {
+  const { demo } = stage;
+  // Ben's favorites stay: no other picture shows his sidebar.
+  const page = await stage.as("ben");
+  await addFavorite(page, demo.channels.design);
+  await addFavorite(page, await openDirect(page, demo.space, [demo.members.anna]));
+  await openChannel(page, stage, demo.channels.design);
+  await expect(page.getByTestId("favorite-list").getByTestId("conversation-link")).toHaveCount(2);
+  await expect(page.getByTestId("conversation-favorite")).toHaveAttribute("aria-pressed", "true");
+  return { page };
 });
 
 picture("channels/mark-read", async (stage) => {

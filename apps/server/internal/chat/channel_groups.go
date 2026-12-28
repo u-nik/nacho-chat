@@ -48,10 +48,10 @@ func ownGroups(scope *tenant.Scope, memberID uuid.UUID) error {
 
 // lockOwnMember puts every change to what only the member sees, their groups and their keywords, behind the lock of their
 // membership, so that two tabs take turns: a change reads the order of the groups and their channels, or the list of
-// keywords, and writes it back whole. Saving a draft holds it as well, so that nobody who is being removed leaves one
-// behind. The member comes after the channel that a change puts into a group or a draft is in (AGENTS.md), and with for
-// no key update, which holds up nobody who only refers to the member. Whoever left the space or was deactivated while
-// waiting changes nothing, as with the lock of the space (tenant.Scope.Lock).
+// keywords, and writes it back whole. Saving a draft and giving a star hold it as well, so that nobody who is being
+// removed leaves one behind. The member comes after the channel that a change puts into a group or a draft is in
+// (AGENTS.md), and with for no key update, which holds up nobody who only refers to the member. Whoever left the space
+// or was deactivated while waiting changes nothing, as with the lock of the space (tenant.Scope.Lock).
 func lockOwnMember(ctx context.Context, scope *tenant.Scope) error {
 	member, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: scope.Space.ID, ID: scope.Member.ID})
 	if isNoRows(err) || (err == nil && member.Status != statusActive) {
@@ -240,10 +240,11 @@ func putChannel(ctx context.Context, scope *tenant.Scope, groupID, conversationI
 	return true, nil
 }
 
-// sidebarSections are the sections of the sidebar below the groups, in the order the sidebar shows them.
-var sidebarSections = []openapi.SidebarSectionName{openapi.Channels, openapi.Directs}
+// sidebarSections are the sections of the sidebar besides the groups, in the order the sidebar shows them: the
+// favorites above the groups, the other two below.
+var sidebarSections = []openapi.SidebarSectionName{openapi.Favorites, openapi.Channels, openapi.Directs}
 
-// OwnSidebarSections returns whether the acting member's sidebar shows each of its sections collapsed, both of them
+// OwnSidebarSections returns whether the acting member's sidebar shows each of its sections collapsed, all of them
 // in the sidebar's order: for the list of groups and for the information an account is owed. A section without a
 // row is expanded.
 func OwnSidebarSections(ctx context.Context, scope *tenant.Scope) ([]openapi.SidebarSection, error) {
@@ -264,7 +265,7 @@ func OwnSidebarSections(ctx context.Context, scope *tenant.Scope) ([]openapi.Sid
 	return views, nil
 }
 
-// ListChannelGroups returns the member's groups in their order, and whether the sections below them are collapsed.
+// ListChannelGroups returns the member's groups in their order, and whether the sections besides them are collapsed.
 // At most MaxChannelGroupsPerMember: no pages.
 func (s *Service) ListChannelGroups(ctx context.Context, accountID, spaceID, memberID uuid.UUID) (openapi.ChannelGroupList, error) {
 	list := openapi.ChannelGroupList{Items: []openapi.ChannelGroup{}}
@@ -286,12 +287,12 @@ func (s *Service) ListChannelGroups(ctx context.Context, accountID, spaceID, mem
 	return list, err
 }
 
-// PutSidebarSection collapses or expands a section of the member's sidebar below their groups, as UpdateChannelGroup
+// PutSidebarSection collapses or expands a section of the member's sidebar besides their groups, as UpdateChannelGroup
 // does a group, behind the same lock and with the same event. The same state again is no change, and nobody hears of
 // it.
 func (s *Service) PutSidebarSection(ctx context.Context, accountID, spaceID, memberID uuid.UUID, section openapi.SidebarSectionName, body openapi.SidebarSectionUpdate) (openapi.SidebarSection, error) {
 	if !section.Valid() {
-		return openapi.SidebarSection{}, apierror.InvalidRequest("a section of the sidebar is channels or directs")
+		return openapi.SidebarSection{}, apierror.InvalidRequest("a section of the sidebar is favorites, channels or directs")
 	}
 	if body.Collapsed == nil {
 		return openapi.SidebarSection{}, apierror.InvalidRequest("collapsed is true or false")
@@ -571,7 +572,7 @@ func (s *Service) DeleteChannelGroupChannel(ctx context.Context, accountID, spac
 }
 
 // forgetChannelGroups deletes the groups of a member who leaves the space, with their entries, and the state of the
-// sections below them: they belong to the membership, like its colors, and a new membership starts without them.
+// sections besides them: they belong to the membership, like its colors, and a new membership starts without them.
 // Deactivating keeps them.
 func forgetChannelGroups(ctx context.Context, queries *dbgen.Queries, spaceID, memberID uuid.UUID) error {
 	if err := queries.DeleteChannelGroupsOfMember(ctx, dbgen.DeleteChannelGroupsOfMemberParams{SpaceID: spaceID, MemberID: memberID}); err != nil {

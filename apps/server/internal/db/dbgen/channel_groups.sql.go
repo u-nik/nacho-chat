@@ -319,7 +319,8 @@ type ListSidebarSectionsOfMemberRow struct {
 	Collapsed bool
 }
 
-// Whether the member's sidebar shows "Channels" and "Direct messages" collapsed; a section without a row is expanded.
+// Whether the member's sidebar shows "Favorites", "Channels" and "Direct messages" collapsed; a section without a row is
+// expanded.
 func (q *Queries) ListSidebarSectionsOfMember(ctx context.Context, arg ListSidebarSectionsOfMemberParams) ([]ListSidebarSectionsOfMemberRow, error) {
 	rows, err := q.db.Query(ctx, listSidebarSectionsOfMember, arg.SpaceID, arg.MemberID)
 	if err != nil {

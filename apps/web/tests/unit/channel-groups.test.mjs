@@ -10,8 +10,9 @@ import {
   groupOf,
   moveGroup,
   placeChannel,
+  placeInGroup,
   releaseChannel,
-  sectionCollapsed,
+  sectionState,
   sidebarOrder,
   withCreatedGroup,
   withLeadingEmoji,
@@ -91,9 +92,9 @@ test("the shortcuts skip the channels of a collapsed group, except the current o
   const channels = [channel("a"), channel("b", { unread: 1 }), channel("c"), channel("d")];
   const grouped = groupChannels([group("closed", ["a", "b"], true), group("open", ["c"])], channels);
   const directs = [{ ...channel("dm"), kind: "dm" }];
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, false, undefined)), ["c", "d", "dm"]);
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, "b", false, undefined)), ["b", "c", "d", "dm"]);
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, true, undefined)), ["a", "b", "c", "d", "dm"]);
+  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, false, undefined)), ["c", "d", "dm"]);
+  assert.deepEqual(ids(sidebarOrder([], grouped, directs, "b", false, undefined)), ["b", "c", "d", "dm"]);
+  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, true, undefined)), ["a", "b", "c", "d", "dm"]);
 });
 
 test("the shortcuts skip a collapsed section the same way", () => {
@@ -107,26 +108,43 @@ test("the shortcuts skip a collapsed section the same way", () => {
     { section: "channels", collapsed: true },
     { section: "directs", collapsed: false },
   ];
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, false, channelsClosed)), ["a", "dm", "dm2"]);
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, "c", false, channelsClosed)), ["a", "c", "dm", "dm2"]);
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, true, channelsClosed)), ["a", "b", "c", "dm", "dm2"]);
+  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, false, channelsClosed)), ["a", "dm", "dm2"]);
+  assert.deepEqual(ids(sidebarOrder([], grouped, directs, "c", false, channelsClosed)), ["a", "c", "dm", "dm2"]);
+  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, true, channelsClosed)), ["a", "b", "c", "dm", "dm2"]);
   const directsClosed = [{ section: "directs", collapsed: true }];
-  assert.deepEqual(ids(sidebarOrder(grouped, directs, null, false, directsClosed)), ["a", "b", "c"]);
+  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, false, directsClosed)), ["a", "b", "c"]);
 });
 
-test("a section is open unless the server says it is collapsed", () => {
-  // A server of the previous release leaves the sections out.
-  assert.equal(sectionCollapsed(undefined, "channels"), false);
-  assert.equal(sectionCollapsed([], "directs"), false);
+test("the favorites come first for the shortcuts, unless their section is collapsed", () => {
+  const favorites = [channel("star", { unread: 1 }), { ...channel("star-dm"), kind: "dm" }];
+  const grouped = groupChannels([group("open", ["star", "a"])], [channel("a"), channel("b")]);
+  const directs = [{ ...channel("dm"), kind: "dm" }];
+  const order = (currentId, unreadOnly, sections) =>
+    ids(sidebarOrder(favorites, grouped, directs, currentId, unreadOnly, sections));
+  assert.deepEqual(order(null, false, undefined), ["star", "star-dm", "a", "b", "dm"]);
+  const closed = [
+    { section: "favorites", collapsed: true },
+    { section: "channels", collapsed: false },
+    { section: "directs", collapsed: false },
+  ];
+  assert.deepEqual(order(null, false, closed), ["a", "b", "dm"]);
+  assert.deepEqual(order("star-dm", false, closed), ["star-dm", "a", "b", "dm"]);
+  assert.deepEqual(order(null, true, closed), ["star", "star-dm", "a", "b", "dm"]);
+});
+
+test("a section says whether it is collapsed, and one the server does not name says nothing", () => {
+  // A server of the previous release leaves the sections out, or the one it does not know yet.
+  assert.equal(sectionState(undefined, "channels"), null);
   const sections = [
     { section: "channels", collapsed: false },
     { section: "directs", collapsed: true },
   ];
-  assert.equal(sectionCollapsed(sections, "channels"), false);
-  assert.equal(sectionCollapsed(sections, "directs"), true);
+  assert.equal(sectionState(sections, "favorites"), null);
+  assert.equal(sectionState(sections, "channels"), false);
+  assert.equal(sectionState(sections, "directs"), true);
   const toggled = withSection(sections, "channels", true);
-  assert.equal(sectionCollapsed(toggled, "channels"), true);
-  assert.equal(sectionCollapsed(toggled, "directs"), true);
+  assert.equal(sectionState(toggled, "channels"), true);
+  assert.equal(sectionState(toggled, "directs"), true);
   assert.equal(toggled.length, 2);
   assert.deepEqual(withSection(undefined, "directs", true), [{ section: "directs", collapsed: true }]);
 });
@@ -135,7 +153,7 @@ test("collapsing a section changes the list's sections and keeps its groups, and
   const list = { items: [group("a", ["x"])], sections: [{ section: "channels", collapsed: false }] };
   const collapsed = expectedList(list, { kind: "section", section: "channels", collapsed: true });
   assert.deepEqual(collapsed.items, list.items);
-  assert.equal(sectionCollapsed(collapsed.sections, "channels"), true);
+  assert.equal(sectionState(collapsed.sections, "channels"), true);
   const renamed = expectedList(list, { kind: "update", groupId: "a", name: "A" });
   assert.deepEqual(renamed.sections, list.sections);
   assert.equal(renamed.items[0].name, "A");
@@ -196,6 +214,24 @@ test("a drop counts its place in the list without the dragged channel", () => {
   assert.equal(dropPosition(list, "a", 3), 2);
   assert.equal(dropPosition(list, "a", 1), 0);
   assert.equal(dropPosition(list, "c", 0), 0);
+});
+
+test("a drop into a group keeps the places of the channels that are shown among the favorites", () => {
+  // "f" and "g" are favorites: the sidebar shows only a, b and c here.
+  const whole = group("one", ["f", "a", "g", "b", "c"]);
+  const shown = ["a", "b", "c"];
+  const placed = (id, position) =>
+    placeChannel([whole], id, "one", placeInGroup(whole, shown, id, position))[0].conversationIds;
+  assert.deepEqual(placed("x", 0), ["f", "x", "a", "g", "b", "c"]);
+  assert.deepEqual(placed("x", 1), ["f", "a", "g", "x", "b", "c"]);
+  assert.deepEqual(placed("x", 3), ["f", "a", "g", "b", "c", "x"]);
+  // Within the group, the place counts without the channel itself.
+  assert.deepEqual(placed("c", 0), ["f", "c", "a", "g", "b"]);
+  assert.deepEqual(placed("a", 1), ["f", "g", "b", "a", "c"]);
+  assert.deepEqual(placed("a", 2), ["f", "g", "b", "c", "a"]);
+  // With nothing shown, whatever comes in goes to the end; without favorites, the place is the one shown.
+  assert.equal(placeInGroup(whole, [], "x", 0), 5);
+  assert.equal(placeInGroup(group("two", shown), shown, "x", 2), 2);
 });
 
 test("the insertion line shows above the entry after the gap, and below the last entry for the gap at the end", () => {

@@ -48,6 +48,7 @@ In every space there is a direct message that only you are in. It stands under *
 - A direct message notifies about every message by default, a channel only about mentions. The bell in the header changes that.
 - Everybody in it may use `@channel` and `@here`.
 - If somebody leaves the space, the conversation stays for the others.
+- The ones you need most often can stand at the top of your sidebar, as [favorites](./sidebar.md#mark-favorites).
 - Guests can write to the people they share a channel with.
 - Two people who share several spaces have a separate direct message in each.
 

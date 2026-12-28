@@ -48,6 +48,7 @@ In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter
 - Eine Direktnachricht benachrichtigt von Haus aus bei jeder Nachricht, ein Channel nur bei Erwähnungen. Die Glocke in der Kopfzeile ändert das.
 - Alle darin dürfen `@channel` und `@here` verwenden.
 - Verlässt jemand den Space, bleibt die Unterhaltung für die anderen.
+- Die, die du am häufigsten brauchst, können als [Favoriten](./sidebar.md#favoriten-markieren) oben in deiner Seitenleiste stehen.
 - Gäste können den Personen schreiben, mit denen sie einen Channel teilen.
 - Zwei Personen, die mehrere Spaces gemeinsam haben, haben in jedem eine eigene Direktnachricht.
 

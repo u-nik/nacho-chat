@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
 import { fieldErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
-import { type ChannelGroupChange, expectedList, sectionCollapsed, withCreatedGroup } from "@/lib/channel-groups";
+import { type ChannelGroupChange, expectedList, sectionState, withCreatedGroup } from "@/lib/channel-groups";
 import { channelGroupKeys, channelGroupQueries } from "@/lib/queries/channel-groups";
 import { reportMutationError } from "@/lib/queries/client";
 import { useMessages } from "@/messages";
@@ -26,10 +26,10 @@ export interface ChannelGroups {
   loading: boolean;
   // Loading failed, other than at an older server: the sidebar says so and offers to try again.
   failed: boolean;
-  // Which of "Channels" and "Direct messages" are collapsed; null where they cannot be collapsed: while the groups
-  // load, when they could not be loaded, and where the server does not know the sections yet (a pod of the previous
-  // release leaves them out of the list). Then both stay open.
-  sections: Record<SidebarSectionName, boolean> | null;
+  // Which of "Favorites", "Channels" and "Direct messages" are collapsed; null where one cannot be collapsed: while the
+  // groups load, when they could not be loaded, and where the server does not know the section yet (a pod of the
+  // previous release leaves it out of the list). Then it stays open.
+  sections: Record<SidebarSectionName, boolean | null>;
   retry: () => void;
   create: (name: string, conversationId?: string) => Promise<SaveResult>;
   rename: (group: ChannelGroup, name: string) => Promise<SaveResult>;
@@ -144,13 +144,11 @@ export function useChannelGroups(space: Space): ChannelGroups {
     groups: data?.items ?? null,
     loading: list.isPending && list.failureCount === 0 && !retrying,
     failed: list.isError || retrying,
-    sections:
-      data?.sections === undefined
-        ? null
-        : {
-            channels: sectionCollapsed(data.sections, "channels"),
-            directs: sectionCollapsed(data.sections, "directs"),
-          },
+    sections: {
+      favorites: sectionState(data?.sections, "favorites"),
+      channels: sectionState(data?.sections, "channels"),
+      directs: sectionState(data?.sections, "directs"),
+    },
     retry: () => void list.refetch(),
     create: (name, conversationId) =>
       run({ kind: "create", name, ...(conversationId === undefined ? {} : { conversationId }) }),
@@ -162,6 +160,6 @@ export function useChannelGroups(space: Space): ChannelGroups {
       void run({ kind: "place", conversationId, groupId, ...(position === undefined ? {} : { position }) }),
     release: (conversationId, groupId) => void run({ kind: "release", conversationId, groupId }),
     toggleSection: (section) =>
-      void run({ kind: "section", section, collapsed: !sectionCollapsed(data?.sections, section) }),
+      void run({ kind: "section", section, collapsed: sectionState(data?.sections, section) !== true }),
   };
 }

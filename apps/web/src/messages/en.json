@@ -108,5 +108,18 @@
       "description": "Pick when you want to be reminded of this message.",
       "submit": "Set reminder"
     }
+  },
+  "favorites": {
+    "title": "Favorites",
+    "button": "Favorite",
+    "add": "Add to favorites",
+    "remove": "Remove from favorites",
+    "failed": "The favorite could not be changed",
+    "elsewhere": {
+      "channels": "All your channels are in “Favorites” or in a group.",
+      "directs": "All your direct messages are in “Favorites”.",
+      "group": "The channels of this group are in “Favorites”.",
+      "toAdd": "All your other channels are in “Favorites”."
+    }
   }
 }

@@ -99,7 +99,7 @@ where space_id = @space_id
 -- name: ListConversationsOfMember :many
 -- The conversations the member belongs to, with their read state; after_id is the last entry of the previous
 -- page.
-select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post
+select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post, cm.favorite
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = @space_id
@@ -173,7 +173,7 @@ limit @max_rows;
 -- All public channels of a Space by name, including archived ones; with the read state where the member
 -- belongs. A non-empty `channel_ids` narrows them to those IDs, `joined_only` to those the member belongs
 -- to (a bot's view).
-select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post
+select sqlc.embed(c), cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post, cm.favorite
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id
@@ -188,7 +188,7 @@ order by c.name collate name_order, c.id
 limit @max_rows;
 
 -- name: GetConversationMember :one
-select last_read_seq, joined_at, notification_level, may_post
+select last_read_seq, joined_at, notification_level, may_post, favorite
 from conversation_members
 where space_id = @space_id
   and conversation_id = @conversation_id
@@ -220,6 +220,14 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id
   and may_post <> @may_post;
+
+-- name: SetFavorite :execrows
+-- Gives the conversation the member's star, or takes it back.
+update conversation_members
+set favorite = @favorite
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and member_id = @member_id;
 
 -- name: ListPostingRestrictedAmong :many
 -- For each of the given channels in which only certain people may post: whether the member is named there.
@@ -258,18 +266,31 @@ order by id
 for update;
 
 -- name: RemoveMemberFromChannels :many
--- Whoever leaves the Space leaves their channels; direct messages keep their participants.
+-- Whoever leaves the Space leaves their channels; direct messages keep their participants, but not the star the member
+-- gave them. Both in one statement, which locks the rows in one order before it writes any.
+with held as (
+    select cm.conversation_id, c.kind
+    from conversation_members cm
+    join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+    where cm.space_id = @space_id
+      and cm.member_id = @member_id
+      and (c.kind in ('public', 'private') or cm.favorite)
+    order by cm.conversation_id
+    for update of cm),
+unstarred as (
+    update conversation_members u
+    set favorite = false
+    from held h
+    where u.space_id = @space_id
+      and u.member_id = @member_id
+      and u.conversation_id = h.conversation_id
+      and h.kind not in ('public', 'private'))
 delete from conversation_members d
+using held h
 where d.space_id = @space_id
   and d.member_id = @member_id
-  and d.conversation_id in (select cm.conversation_id
-                            from conversation_members cm
-                            join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
-                            where cm.space_id = @space_id
-                              and cm.member_id = @member_id
-                              and c.kind in ('public', 'private')
-                            order by cm.conversation_id
-                            for update of cm)
+  and d.conversation_id = h.conversation_id
+  and h.kind in ('public', 'private')
 returning d.conversation_id;
 
 -- name: DecrementConversationMemberCounts :many

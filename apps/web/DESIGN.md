@@ -318,6 +318,12 @@ column of at most `max-w-3xl`, a card or a dialog in `max-w-md`; the shortcuts d
 and two buttons, in `max-w-xl`. The quick switcher is a dialog in `max-w-lg` in the upper third of the window; its rows
 also stand in the dialog "Forward message", in a list of its own height below the search field.
 
+The star of a favorite is the first thing in a conversation's header, before the icon and the name: a `ghost` button of
+32 px (`Star`, 16 px, `muted`), moved 8 px to the left like the button of the drawer, so that the star itself stands at
+the header's edge. For a favorite it is filled and in `foreground`; the shape says it, not a color of its own. In the
+narrow layout the header has no star: "Add to favorites" (`Star`) and "Remove from favorites" (`StarOff`) are in the
+conversation's menu, in every layout.
+
 A conversation's links stand in a row of their own between its header and the history, with a border in `border` below
 it and no background: ghost buttons (`sm`, at most `max-w-56`, a longer title is cut) with their emoji or, without one,
 `Link` in `muted`, side by side without a gap. The row scrolls sideways inside itself; the button "Add link" (`Plus`)
@@ -371,7 +377,10 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   unread, with the marks of the sidebar and the time in `caption` and `muted` at the right edge; below it one line of the
   text in `caption` and `muted`, with the counters. Hovered and current it looks like any entry of the sidebar. In the
   narrow layout it is a page with a bordered list (`rounded-surface`), whose entries have 12 × 16 px padding.
-- Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
+- The favorites stand above the channel groups as a section of their own, only while there is one. Channels and direct
+  messages are one list there, each entry with its own icon or picture; nothing marks it as a favorite, the section says
+  so.
+- Channel groups of one's own and the sections "Favorites", "Channels" and "Direct messages" share one heading
   (`sidebar-heading.tsx`), 32 px tall: `caption` at 600 (`font-semibold`) in `muted`, a chevron that points down while
   the list is open, the name; hovered it shows `surface-glass`. The list follows right below it. Collapsed, the heading
   shows the sum of what the list holds as counters. A group's actions ("+" and "…") show on hover, with keyboard focus
@@ -381,6 +390,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   section's buttons always show, with "…" before them once something in it stays unread. Dragging a channel over a
   group or "Channels" tints it with `surface-glass`, and a 2 px line in `accent` marks where the channel goes, between
   two entries or before the text of an empty group.
+- A group whose channels are all among the favorites keeps its box, and the box says so, like an empty "Channels" or
+  "Direct messages".
 - The form for a new group is a card (`surface`, a border in `border`, `rounded-surface`, 8 px padding) with a button for
   an emoji, a 32 px field and Cancel and Create. An empty group's hint sits in a box with a dashed border in `control`
   (`rounded-control`).

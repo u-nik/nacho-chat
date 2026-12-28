@@ -4,6 +4,7 @@ import { CreateLinkDialog } from "@/components/links/create-link-dialog";
 import { useConversationLinks } from "@/components/links/use-conversation-links";
 import { buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { favoriteOf } from "@/lib/conversations";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { type ColumnControl, useColumnButton } from "./column-control";
@@ -25,9 +26,9 @@ export function DirectMenu({ space, conversation, name, files }: DirectMenuProps
   const trigger = useColumnButton(files);
   const { writable } = useConversationLinks(space, conversation);
   const unread = useConversationUnread(space, conversation);
-  // Without the links, which a pod of the previous release does not know, there is none to add: beside the header's
-  // button for the files, only what is unread gives the menu an entry then.
-  if (files === null && !writable && !unread) {
+  // A pod of an earlier release may know neither stars nor links: beside the header's button for the files, only what is
+  // unread gives the menu an entry then.
+  if (files === null && favoriteOf(conversation) === null && !writable && !unread) {
     return null;
   }
   return (
