@@ -483,8 +483,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Nothing depends on hover. On a touch screen, whatever can be tapped is at least 44 px (`pointer-coarse:`, DESIGN.md),
   a message's menu opens with a long press too, and a tap on a message without replies opens its thread (`usePress`; a
   click of the mouse does not, it selects text). Browsers move a tap onto a control close to the finger: what a tap may
-  mean besides that control takes clicks itself (`KEEPS_TAPS`), and `pressedElement` says where the finger is. An area of a message with controls of its own carries `data-own-taps`: a
-  disabled button lets its click through to what lies behind it. In the narrow layout react and reply are in that menu.
+  mean besides that control takes clicks itself (`KEEPS_TAPS`), and `pressedElement` says where the finger is. An area
+  of a message with controls of its own carries `data-own-taps`: a disabled button lets its click through to what lies
+  behind it. In the narrow layout react and reply are in that menu.
   The layout fills the visual viewport (`useVisualViewport` sets `--app-top` and `--app-height` on `<html>`), so that the
   composer stays above the on-screen keyboard; the history and the thread keep their end when it opens.
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)

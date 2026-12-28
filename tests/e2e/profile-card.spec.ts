@@ -20,15 +20,7 @@ import {
 import { type ComposerMode, chooseComposer, expectField, expectFieldMode } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { addToGroup, createGroup, groupRow } from "./support/groups.ts";
-import {
-  inHistory,
-  mainInput,
-  openThread,
-  react,
-  reaction,
-  switcherItem,
-  threadInput,
-} from "./support/interaction.ts";
+import { inHistory, mainInput, openThread, react, reaction, switcherItem, threadInput } from "./support/interaction.ts";
 import {
   changeAccount,
   closeProfileCard,
@@ -79,7 +71,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(card.getByTestId("profile-card-name")).toHaveText(ben.name);
       await expect(card.getByTestId("profile-title")).toHaveText("Design, Team Apollo");
       await expect(card.getByTestId("member-role")).toHaveAttribute("data-role", "member");
-      await expect(card.getByTestId("profile-local-time")).toHaveText(/^\d{2}:\d{2}, dir [34] Stunden 30 Minuten voraus$/);
+      await expect(card.getByTestId("profile-local-time")).toHaveText(
+        /^\d{2}:\d{2}, dir [34] Stunden 30 Minuten voraus$/,
+      );
       await expect(card.getByTestId("profile-email")).toContainText(ben.email);
       await expect(card.getByTestId("profile-phone")).toContainText("+49 170 1234567");
       await expect(card.getByTestId("profile-member-since")).toBeVisible();
@@ -289,6 +283,32 @@ test("whoever is deactivated or gone has a card without a way to reach them", as
     await expect(card.getByTestId(`profile-${fact}`)).toHaveCount(0);
   }
   await expectAccessible(page, CARD);
+});
+
+test("a role of the Space stands on the card by the name the Space gave it", async ({ page, newSession }) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  await postMessages(bensPage, main, ["Guten Morgen"]);
+  // As long as a name can be: it has to fit onto the card.
+  const name = "Redaktion und Moderation der Community".padEnd(40, "!");
+  const inSpace = `/api/v1/spaces/${main.spaceId}`;
+  const role = await call<{ id: string }>(page, "POST", `${inSpace}/roles`, { name, permissions: ["members.invite"] });
+  await call(page, "PATCH", `${inSpace}/members/${bensId}`, { roleId: role.id });
+  const author = messageAt(page, 1).getByTestId("message-author");
+  await author.click();
+  const card = await expectProfileCard(page, bensId);
+  const badge = card.getByTestId("member-role");
+  await expect(badge).toHaveText(name);
+  await expect(badge).toHaveAttribute("data-role", "member");
+  expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expectAccessible(page, CARD);
+  await closeProfileCard(page);
+
+  // Without it, Ben is a member like any other.
+  await call(page, "PATCH", `${inSpace}/members/${bensId}`, { role: "member" });
+  await author.click();
+  await expectProfileCard(page, bensId);
+  await expect(badge).toHaveText("Mitglied");
 });
 
 test("a bot and somebody of another space have a card with what is known of them", async ({ page, newSession }) => {

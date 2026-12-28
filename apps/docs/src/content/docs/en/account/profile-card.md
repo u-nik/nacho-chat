@@ -12,6 +12,7 @@ Click the name or the picture
 - on a message or a reply,
 - in a [mention](../messages/mentions.md) in a text,
 - in the list of members and in the members of a channel or a group,
+- under [**Who may post**](../channels/manage.md#let-only-certain-people-post) in the details of a channel,
 - in the list of who reacted to a message, or
 - at the top of a direct message.
 
@@ -25,13 +26,13 @@ With the keyboard, move to the name with <kbd>Tab</kbd> and press <kbd>Enter</kb
 | --- | --- |
 | Name and picture | As the person set them for this space. If their account has another name, it stands below. |
 | Title | What the person does, in their own words. |
-| Role | Owner, admin, member or guest. A bot is marked as one, and somebody of another space with the name of that space. |
+| Role | Owner, admin, member or guest, or a role your space made itself, by its name. A bot is marked as one, and somebody of another space with the name of that space. |
 | Status | Whether the person is online, and the [status](./status.md) they set. |
 | **Local time** | What time it is for them, and how far that is from your time. |
 | **Email address**, **Phone** | How to reach them outside Nacho. The button next to the address copies it. |
 | **Member since** | When they joined the space. |
 
-What a person has not filled in is missing. If somebody has left the space, the card shows only their name and **No longer in this space**.
+What a person has not filled in is missing. If somebody has left the space, the card shows only their name and **No longer in this space**. Somebody whose messages came with an [import from Slack](../space/import.md#whose-messages-they-are) and who does not belong to the space has a card with their name and **Imported**; owners also see the email address there, to invite them.
 
 ## What you can do from it
 
@@ -60,4 +61,5 @@ Your local time follows from the time zone in your [profile](./profile.md). To k
 - [Guests](../space/guests.md) see the cards of the people in their channels, without email address and phone number.
 - People of another space in a [shared channel](../channels/shared-channels.md) see only your name, your picture and the name of your space.
 - [Bots](../integrations/overview.md) see your title, but neither your email address nor your phone number or time zone.
+- If your account has another name than you have in this space, everybody who sees your card sees both, guests and bots included. People of another space see only the name you have here.
 - Nobody sees on the card which other spaces you belong to.

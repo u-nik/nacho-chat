@@ -1810,6 +1810,13 @@ comes ten minutes later. If you go back to that release, no domain lets anybody 
 joined stays a member. After the next upgrade, a record that was missing before counts as missing all that time
 (specification, section 9).
 
+The release that brings the profile card (issue #259; specification 3.3) needs no change of the values. Its migration
+`00100` adds two columns to `memberships` and one to `accounts`; it reads neither table and holds each for a moment only.
+From then on the members of a Space see each other's local time, which follows from the time zone of the account:
+whoever does not want that switches it off in their profile ("Show others my local time"). Whoever runs the installation
+may want to tell people so before the upgrade. During the rollout, a pod of the release before accepts a title, a phone
+number and that switch without keeping them, and shows none of them (specification, section 9).
+
 From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
 to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it
 before the upgrade. The pods of the data stores restart once, although their images stay the same, PostgreSQL's included.
@@ -2036,9 +2043,9 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
 of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069`, `00072`, `00078`, `00079`, `00081`, `00088`,
-`00089`, `00090` and `00098`) are written so that every statement can run again: what went through before the failure stays. If a
-release has several migrations, those before the failed one stay, and the next attempt goes on after them. Old pods may
-restart as well: their build ignores versions that it does not know. Only while a migration hangs, a restarted pod waits
+`00089`, `00090`, `00098` and `00100`) are written so that every statement can run again: what went through before the
+failure stays. If a release has several migrations, those before the failed one stay, and the next attempt goes on after
+them. Old pods may restart as well: their build ignores versions that it does not know. Only while a migration hangs, a restarted pod waits
 behind it, an old one too; so do not restart any.
 
 **Decision.**

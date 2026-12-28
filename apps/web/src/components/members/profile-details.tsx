@@ -18,6 +18,7 @@ import { CopyEmail } from "./copy-email";
 import { CustomStatusEmoji } from "./custom-status-emoji";
 import { ExternalMark } from "./external-mark";
 import { GuestMark } from "./guest-mark";
+import { ImportedMark } from "./imported-mark";
 import { MemberPresence } from "./member-presence";
 import { ProfileActions } from "./profile-actions";
 import { RoleBadge } from "./role-badge";
@@ -46,7 +47,9 @@ export function ProfileDetails({ subject, inMemberList, onLeave }: ProfileDetail
   const details = hidden ? undefined : query.data;
   const member: ProfileSubject = details ?? subject;
   const own = member.id === space.membership.memberId;
-  const former = member.status === "removed";
+  // Somebody of an imported workspace never was a member here, and so has not left either (3.34).
+  const imported = member.kind === "imported";
+  const former = member.status === "removed" && !imported;
   const external = member.kind === "external";
   const status = useCustomStatus(former || external ? undefined : member.customStatus);
   const localTime = useLocalTime(details?.timeZone, own);
@@ -77,8 +80,9 @@ export function ProfileDetails({ subject, inMemberList, onLeave }: ProfileDetail
             {own && <Badge variant="accent">{messages.members.you}</Badge>}
             <BotBadge kind={member.kind} />
             <ExternalMark space={externalSpaceOf(member)} />
+            <ImportedMark kind={member.kind} />
             {facts !== null && facts.kind === "person" ? (
-              <RoleBadge role={facts.role} />
+              <RoleBadge role={facts.role} customRole={facts.customRole} />
             ) : (
               !former && <GuestMark guest={member.guest} />
             )}
@@ -103,7 +107,7 @@ export function ProfileDetails({ subject, inMemberList, onLeave }: ProfileDetail
           </span>
         </p>
       )}
-      {facts !== null && (
+      {facts !== null && (!imported || facts.email != null) && (
         <dl className="flex flex-col gap-2">
           {localTime !== null && (
             <Fact term={texts.localTime} testId="profile-local-time">
@@ -123,9 +127,11 @@ export function ProfileDetails({ subject, inMemberList, onLeave }: ProfileDetail
               {facts.phone}
             </Fact>
           )}
-          <Fact term={texts.memberSince} testId="profile-member-since">
-            {formatDate(locale, facts.joinedAt)}
-          </Fact>
+          {!imported && (
+            <Fact term={texts.memberSince} testId="profile-member-since">
+              {formatDate(locale, facts.joinedAt)}
+            </Fact>
+          )}
         </dl>
       )}
       {query.isPending && !former && <LoadingLines label={texts.loading} testId="profile-pending" rows={2} />}

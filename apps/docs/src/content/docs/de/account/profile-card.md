@@ -12,6 +12,7 @@ Klick auf den Namen oder das Bild
 - an einer Nachricht oder Antwort,
 - in einer [Erwähnung](../messages/mentions.md) im Text,
 - in der Mitgliederliste und bei den Mitgliedern eines Channels oder einer Gruppe,
+- unter [**Wer schreiben darf**](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) in den Details eines Channels,
 - in der Liste, wer auf eine Nachricht reagiert hat, oder
 - ganz oben in einer Direktnachricht.
 
@@ -25,13 +26,13 @@ Mit der Tastatur gehst du mit <kbd>Tab</kbd> zum Namen und drückst <kbd>Enter</
 | --- | --- |
 | Name und Bild | Wie die Person sie für diesen Space festgelegt hat. Heißt ihr Account anders, steht dieser Name darunter. |
 | Titel | Was die Person macht, in ihren eigenen Worten. |
-| Rolle | Owner, Admin, Mitglied oder Gast. Ein Bot ist als solcher markiert, und jemand aus einem anderen Space mit dem Namen dieses Space. |
+| Rolle | Owner, Admin, Mitglied oder Gast, oder eine Rolle, die dein Space selbst angelegt hat, mit ihrem Namen. Ein Bot ist als solcher markiert, und jemand aus einem anderen Space mit dem Namen dieses Space. |
 | Status | Ob die Person online ist, und der [Status](./status.md), den sie gesetzt hat. |
 | **Ortszeit** | Wie spät es bei der Person ist und wie weit das von deiner Zeit abweicht. |
 | **E-Mail-Adresse**, **Telefon** | Wie du sie außerhalb von Nacho erreichst. Der Button neben der Adresse kopiert sie. |
 | **Mitglied seit** | Seit wann sie zum Space gehört. |
 
-Was eine Person nicht ausgefüllt hat, fehlt. Hat jemand den Space verlassen, zeigt die Karte nur den Namen und **Nicht mehr in diesem Space**.
+Was eine Person nicht ausgefüllt hat, fehlt. Hat jemand den Space verlassen, zeigt die Karte nur den Namen und **Nicht mehr in diesem Space**. Wessen Nachrichten mit einem [Import aus Slack](../space/import.md#wem-die-nachrichten-gehören) kamen und wer nicht zum Space gehört, hat eine Karte mit dem Namen und **Importiert**; Owner sehen dort auch die E-Mail-Adresse, um die Person einzuladen.
 
 ## Was du von dort aus tun kannst
 
@@ -60,4 +61,5 @@ Deine Ortszeit ergibt sich aus der Zeitzone in deinem [Profil](./profile.md). Wi
 - [Gäste](../space/guests.md) sehen die Karten der Personen in ihren Channels, ohne E-Mail-Adresse und Telefonnummer.
 - Personen eines anderen Space in einem [geteilten Channel](../channels/shared-channels.md) sehen nur deinen Namen, dein Bild und den Namen deines Space.
 - [Bots](../integrations/overview.md) sehen deinen Titel, aber weder deine E-Mail-Adresse noch deine Telefonnummer oder Zeitzone.
+- Heißt dein Account anders als du in diesem Space, sehen alle beide Namen, die deine Karte sehen, auch Gäste und Bots. Personen eines anderen Space sehen nur den Namen, den du hier hast.
 - Niemand sieht auf der Karte, welchen anderen Spaces du angehörst.

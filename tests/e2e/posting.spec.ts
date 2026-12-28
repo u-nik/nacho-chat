@@ -4,6 +4,7 @@ import {
   bodyAt,
   changeChannel,
   createChannel,
+  expectConversation,
   joinChannel,
   memberOption,
   messageAt,
@@ -30,6 +31,7 @@ import {
   threadInput,
 } from "./support/interaction.ts";
 import type { Person } from "./support/person.ts";
+import { closeProfileCard, profileCard } from "./support/profile.ts";
 import { unique } from "./support/unique.ts";
 
 // Channels for announcements (docs/specification.md 3.5): only certain people post, everybody reads, reacts and, unless
@@ -94,6 +96,11 @@ test("in a channel for announcements everybody reads, reacts and replies, and wh
   }
   await expect(notice(page)).toHaveCount(0);
   await expect(mainInput(page)).toBeVisible();
+  // There is nowhere to mention anybody, but writing to whoever posts still is (3.3).
+  await messageAt(bensPage, 1).getByTestId("message-author").click();
+  await expect(profileCard(bensPage).getByTestId("profile-message")).toBeVisible();
+  await expect(profileCard(bensPage).getByTestId("profile-mention")).toHaveCount(0);
+  await closeProfileCard(bensPage);
 
   // He reacts and replies, but neither pins nor sends his reply to the channel as well.
   await react(bensPage, inHistory(bensPage, 1), "rakete", "🚀");
@@ -129,7 +136,14 @@ test("in a channel for announcements everybody reads, reacts and replies, and wh
   await expect(posterRow(bensPage, anna)).toBeVisible();
   await expect(bensPage.getByTestId("channel-posters")).toHaveAttribute("data-editable", "false");
   await expect(bensPage.getByTestId("channel-posters-add")).toHaveCount(0);
-  await bensPage.getByTestId("channel-settings-close").click();
+  // Whom to ask is one click away: the card leads to the direct message, and the details close behind it.
+  await posterRow(bensPage, anna).getByTestId("channel-poster-name").click();
+  await profileCard(bensPage).getByTestId("profile-message").click();
+  await expectConversation(bensPage, anna.name);
+  await expect(bensPage.getByTestId("channel-settings-dialog")).toHaveCount(0);
+  await openConversation(bensPage, channel.name);
+  await inHistory(bensPage, 1).getByTestId("thread-summary").click();
+  await expect(thread(bensPage).getByTestId("posting-notice")).toBeVisible();
 
   // Anna names him: that holds at once, without saving.
   await openChannelSettings(page);
@@ -138,6 +152,17 @@ test("in a channel for announcements everybody reads, reacts and replies, and wh
   await memberOption(page, ben).click();
   await page.getByTestId("channel-posters-submit").click();
   await expect(posterRow(page, ben)).toHaveAttribute("data-named", "true");
+  // Next to input that is not saved, the names lead nowhere.
+  const topic = page.getByTestId("channel-settings-topic");
+  const named = posterRow(page, ben)
+    .getByRole("button", { name: ben.name })
+    .and(page.getByTestId("channel-poster-name"));
+  await expect(named).toBeVisible();
+  await topic.fill("Nur Ansagen");
+  await expect(named).toHaveCount(0);
+  await expect(posterRow(page, ben).getByTestId("channel-poster-name")).toHaveText(ben.name);
+  await topic.fill("");
+  await expect(named).toBeVisible();
   await expect(mainInput(bensPage)).toBeVisible();
   await expect(threadInput(bensPage)).toBeVisible();
   await expect(notice(bensPage)).toHaveCount(0);
