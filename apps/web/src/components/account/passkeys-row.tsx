@@ -77,7 +77,7 @@ export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: Passkeys
         onOpenChange={(open) => setDialog(open ? "add" : null)}
         title={texts.add.title}
         description={firstFactor ? texts.add.textFirst : texts.add.text}
-        size="md"
+        size="xl"
         testId="passkey-add-dialog"
       >
         <PasskeyAddForm hasPassword={hasPassword} onDone={() => setDialog(null)} />

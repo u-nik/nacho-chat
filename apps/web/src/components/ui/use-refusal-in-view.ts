@@ -8,6 +8,9 @@ export function bringRefusalIntoView(refusal: Element): void {
   }
 }
 
+// Between a prompt that a form asks before it is saved and the request, its button is not busy for a moment.
+const SAVED_AFTER_MS = 100;
+
 interface Sent {
   form: HTMLElement;
   button: HTMLElement | null;
@@ -26,11 +29,13 @@ export function useRefusalInView(body: RefObject<HTMLElement | null>): void {
     }
     let sent: Sent | null = null;
     let frame = 0;
+    let saved = 0;
     // The button of a form says so while it is being saved (SubmitButton).
     const saving = () => sent?.button?.getAttribute("aria-busy") === "true";
     const onSubmit = (event: SubmitEvent) => {
       const form = event.target instanceof HTMLElement ? event.target : null;
       sent = form && { form, button: event.submitter, refusal: null };
+      window.clearTimeout(saved);
       window.cancelAnimationFrame(frame);
       // What was refused before and still is adds nothing the observer could see.
       frame = window.requestAnimationFrame(() => {
@@ -64,14 +69,19 @@ export function useRefusalInView(body: RefObject<HTMLElement | null>): void {
         bringRefusalIntoView(sent.refusal);
         sent = null;
       } else if (records.some(({ type, target }) => type === "attributes" && target === sent?.button)) {
-        // Saved, without an error.
-        sent = null;
+        window.clearTimeout(saved);
+        saved = window.setTimeout(() => {
+          if (!saving()) {
+            sent = null;
+          }
+        }, SAVED_AFTER_MS);
       }
     });
     container.addEventListener("submit", onSubmit);
     observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy"] });
     return () => {
       container.removeEventListener("submit", onSubmit);
+      window.clearTimeout(saved);
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };

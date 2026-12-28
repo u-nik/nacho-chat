@@ -168,7 +168,7 @@ test("what the server refuses comes into view, also when something else has fail
     await route.fulfill(apiError(422, "validation_failed", [{ field: "name", code: "reserved" }]));
   });
   await openView(page, "integrations");
-  await expect(page.getByTestId("command-create")).toBeVisible();
+  await expect(page.getByTestId("error-panel")).toBeVisible();
   await page.setViewportSize({ width: 1000, height: 560 });
   const list = held();
   bots = list.released;
