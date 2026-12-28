@@ -397,6 +397,12 @@ findings:
   own commands, workflows) is closed to guests; its emoji are the exception, which guests use like everybody but add and
   remove none. An event about a message is built for everybody in the conversation,
   never from what a guest gets back (specification 3.3, 5.4, 5.8).
+- Every operation bound to a Space declares with `x-permission` what it needs: one or more permissions of
+  `internal/authz`, `owner`, `none`, or `conditional` where it depends on what it is aimed at. The description fails the
+  build without it, and tests go through every operation as somebody who has it and as somebody who has not; a
+  conditional one needs a case in `permissions_integration_test.go`. A new right is a permission there and in the API
+  description, never a comparison with a role: `Member.As` resolves what a role allows, a query gets its roles from
+  `authz.RolesWith` (specification 3.3, 5.4).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or an
   identity provider appear only in the log under the `requestId`, never in a response.

@@ -189,7 +189,7 @@ func (s *Service) CreateWebhook(ctx context.Context, actor Actor, spaceID, conve
 			return err
 		}
 		// Only whoever may address everybody at once lets a webhook do it.
-		if mentionChannel && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+		if mentionChannel && !scope.Member.Can(authz.MentionAll) {
 			return apierror.Forbidden()
 		}
 		if err := channel.Open(); err != nil {

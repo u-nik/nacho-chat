@@ -114,8 +114,8 @@ func (s *Scope) Emit(subject string, payload any) {
 }
 
 // Lock puts the transaction in a row with everything else that changes members, roles and invitations of
-// the space, and reads again what was read before the wait: the space and the role of who acts. Somebody
-// who lost the membership or a role in the meantime acts with what is left of it. Every such change takes
+// the space, and reads again what was read before the wait: the space, and the role of who acts with what it
+// allows. Somebody who lost the membership or a role in the meantime acts with what is left of it. Every such change takes
 // this lock before it locks a member or an invitation, so that two of them never wait for each other.
 func (s *Scope) Lock(ctx context.Context) error {
 	space, err := s.Queries.LockSpace(ctx, s.Space.ID)
@@ -136,9 +136,9 @@ func (s *Scope) Lock(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("check membership: %w", err)
 	}
-	s.Member.Role = authz.Role(membership.Role)
 	s.Member.Away = membership.Away
 	s.Member.Colors = membership.Colors
+	s.Member = s.Member.As(authz.Role(membership.Role), SettingsOf(space))
 	if !admits(space, s.Member, s.access) || !s.open() {
 		return apierror.NotFound()
 	}
@@ -148,20 +148,20 @@ func (s *Scope) Lock(ctx context.Context) error {
 // open reports whether the space lets in the way the principal comes: everybody but an application, and an
 // application while the space allows it to the person who connected it.
 func (s *Scope) open() bool {
-	return s.who.Connection == uuid.Nil || (s.Space.DeletedAt == nil && s.Member.Can(authz.ConnectApps, s.Settings()))
+	return s.who.Connection == uuid.Nil || (s.Space.DeletedAt == nil && s.Member.CanConnectApps())
 }
 
-// Settings returns what the space allows its plain members and its guests.
-func (s *Scope) Settings() authz.Settings {
+// SettingsOf returns what a space allows its plain members and its guests.
+func SettingsOf(space dbgen.Space) authz.Settings {
 	return authz.Settings{
-		MembersMayInvite:         s.Space.MembersMayInvite,
-		MembersMayCreateChannels: s.Space.MembersMayCreateChannels,
-		MembersMayMentionChannel: s.Space.MembersMayMentionChannel,
-		GuestsMayMentionChannel:  s.Space.GuestsMayMentionChannel,
-		MembersMayManageBots:     s.Space.MembersMayManageBots,
-		MembersMayManageGroups:   s.Space.MembersMayManageGroups,
-		MembersMayAddEmoji:       s.Space.MembersMayAddEmoji,
-		MembersMayConnectApps:    s.Space.MembersMayConnectApps,
+		MembersMayInvite:         space.MembersMayInvite,
+		MembersMayCreateChannels: space.MembersMayCreateChannels,
+		MembersMayMentionChannel: space.MembersMayMentionChannel,
+		GuestsMayMentionChannel:  space.GuestsMayMentionChannel,
+		MembersMayManageBots:     space.MembersMayManageBots,
+		MembersMayManageGroups:   space.MembersMayManageGroups,
+		MembersMayAddEmoji:       space.MembersMayAddEmoji,
+		MembersMayConnectApps:    space.MembersMayConnectApps,
 	}
 }
 
@@ -339,8 +339,8 @@ func (a *Account) Reaches(ctx context.Context, who Principal) (func(spaceID uuid
 	}
 	reached := make(map[uuid.UUID]bool, len(rows))
 	for _, row := range rows {
-		member := authz.Member{Role: authz.Role(row.MemberRole)}
-		reached[row.ID] = member.Can(authz.ConnectApps, authz.Settings{MembersMayConnectApps: row.MembersMayConnectApps})
+		settings := authz.Settings{MembersMayConnectApps: row.MembersMayConnectApps}
+		reached[row.ID] = authz.Member{}.As(authz.Role(row.MemberRole), settings).CanConnectApps()
 	}
 	return func(spaceID uuid.UUID) bool { return reached[spaceID] }, nil
 }
@@ -417,9 +417,9 @@ func (t *Tenants) InSpace(ctx context.Context, who Principal, spaceID uuid.UUID,
 			return fmt.Errorf("load space: %w", err)
 		}
 		member := authz.Member{
-			ID: membership.ID, SpaceID: spaceID, AccountID: who.AccountID, Role: authz.Role(membership.Role),
+			ID: membership.ID, SpaceID: spaceID, AccountID: who.AccountID,
 			Away: membership.Away, Bot: who.IsBot(), Colors: membership.Colors,
-		}
+		}.As(authz.Role(membership.Role), SettingsOf(space))
 		scope := &Scope{
 			Tx: tx, Queries: queries, Member: member, Space: space, Outbox: outbox, Via: membership.Application, access: access, who: who,
 		}

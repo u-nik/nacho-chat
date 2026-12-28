@@ -60,7 +60,7 @@ func (s *Service) PutRetention(ctx context.Context, actor Actor, spaceID uuid.UU
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.SetRetention, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.SetRetention) {
 			return apierror.Forbidden()
 		}
 		if scope.Space.Version != version {

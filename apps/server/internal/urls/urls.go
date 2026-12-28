@@ -130,7 +130,7 @@ func (p *Public) Invitation(token string) string {
 	return p.Absolute(invitationPrefix + url.PathEscape(token))
 }
 
-// ChannelInvitation is the address behind which an owner or admin of another space accepts the invitation into a
+// ChannelInvitation is the address behind which somebody of another space accepts the invitation into a
 // shared channel with this token (docs/specification.md 3.27).
 func (p *Public) ChannelInvitation(token string) string {
 	return p.Absolute(channelInvitationPrefix + url.PathEscape(token))

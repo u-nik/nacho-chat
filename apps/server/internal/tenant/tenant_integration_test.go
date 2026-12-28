@@ -1147,10 +1147,10 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 	}
 
 	member, err := enter(w.ada, w.acme, tenant.Live)
-	if err != nil || member.ID != w.adaInAcme || member.Role != authz.RoleOwner || member.AccountID != w.ada || member.SpaceID != w.acme {
+	if err != nil || member.ID != w.adaInAcme || member.Role() != authz.RoleOwner || member.AccountID != w.ada || member.SpaceID != w.acme {
 		t.Fatalf("ada in acme: %+v, %v", member, err)
 	}
-	if member, err := enter(w.ada, w.globex, tenant.Live); err != nil || member.ID != w.adaInGlobex || member.Role != authz.RoleMember {
+	if member, err := enter(w.ada, w.globex, tenant.Live); err != nil || member.ID != w.adaInGlobex || member.Role() != authz.RoleMember {
 		t.Errorf("ada in globex: %+v, %v", member, err)
 	}
 	for name, attempt := range map[string]struct{ account, space uuid.UUID }{
@@ -1275,8 +1275,22 @@ func TestLockReadsAgainWhoActs(t *testing.T) {
 				return "update memberships set role = 'member' where space_id = $1 and id = $2", []any{w.acme, w.adaInAcme}
 			},
 			check: func(t *testing.T, scope *tenant.Scope, err error) {
-				if err != nil || scope.Member.Role != authz.RoleMember {
-					t.Errorf("role after the lock = %q, %v; want member", scope.Member.Role, err)
+				if err != nil || scope.Member.Role() != authz.RoleMember {
+					t.Errorf("role after the lock = %q, %v; want member", scope.Member.Role(), err)
+				}
+				if got := scope.Member.Permissions(); !slices.Equal(got, []authz.Permission{authz.CreateChannels, authz.MentionAll, authz.AddEmoji}) {
+					t.Errorf("permissions after the lock = %v, want those of a member", got)
+				}
+			},
+		},
+		"demoted in the meantime, and the space takes a right from its members": {
+			meantime: func(w *world) (string, []any) {
+				return `with narrowed as (update spaces set members_may_create_channels = false where id = $1)
+					update memberships set role = 'member' where space_id = $1 and id = $2`, []any{w.acme, w.adaInAcme}
+			},
+			check: func(t *testing.T, scope *tenant.Scope, err error) {
+				if err != nil || scope.Member.Can(authz.CreateChannels) || !scope.Member.Can(authz.MentionAll) {
+					t.Errorf("permissions after the lock = %v, %v; want them without channels.create", scope.Member.Permissions(), err)
 				}
 			},
 		},
@@ -1867,7 +1881,7 @@ func TestABotActsInItsSpaceAndNowhereElse(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	err := w.tenants.InSpace(ctx, tenant.Bot(w.botInAcme), w.acme, tenant.Live, func(scope *tenant.Scope) error {
-		if scope.Member.ID != w.botInAcme || !scope.Member.Bot || scope.Member.Role != authz.RoleMember || scope.Member.AccountID != uuid.Nil {
+		if scope.Member.ID != w.botInAcme || !scope.Member.Bot || scope.Member.Role() != authz.RoleMember || scope.Member.AccountID != uuid.Nil {
 			t.Errorf("the bot acts as %+v", scope.Member)
 		}
 		var account *uuid.UUID

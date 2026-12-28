@@ -156,7 +156,7 @@ func (s *Service) ListDomains(ctx context.Context, actor Actor, spaceID uuid.UUI
 	var list openapi.SpaceDomainList
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		list = openapi.SpaceDomainList{Items: []openapi.SpaceDomain{}}
-		if !scope.Member.Can(authz.ManageDomains, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.ManageDomains) {
 			return apierror.Forbidden()
 		}
 		domains, err := scope.Queries.ListSpaceDomains(ctx, spaceID)
@@ -182,7 +182,7 @@ func (s *Service) GetDomain(ctx context.Context, actor Actor, spaceID, domainID 
 
 func (s *Service) readDomain(ctx context.Context, actor Actor, spaceID, domainID uuid.UUID) (domain dbgen.SpaceDomain, err error) {
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if !scope.Member.Can(authz.ManageDomains, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.ManageDomains) {
 			return apierror.Forbidden()
 		}
 		domain, err = getDomain(ctx, scope, domainID)
@@ -212,7 +212,7 @@ func (s *Service) AddDomain(ctx context.Context, actor Actor, spaceID uuid.UUID,
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.ManageDomains, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.ManageDomains) {
 			return apierror.Forbidden()
 		}
 		domains, err := scope.Queries.ListSpaceDomains(ctx, spaceID)
@@ -248,7 +248,7 @@ func (s *Service) RemoveDomain(ctx context.Context, actor Actor, spaceID, domain
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.ManageDomains, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.ManageDomains) {
 			return apierror.Forbidden()
 		}
 		domain, err := scope.Queries.DeleteSpaceDomain(ctx, dbgen.DeleteSpaceDomainParams{SpaceID: spaceID, ID: domainID})
@@ -301,7 +301,7 @@ func (s *Service) CheckDomain(ctx context.Context, actor Actor, spaceID, domainI
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.ManageDomains, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.ManageDomains) {
 			return apierror.Forbidden()
 		}
 		domain, err := getDomain(ctx, scope, domainID)
@@ -503,8 +503,8 @@ func (s *Service) Join(ctx context.Context, actor Actor, spaceID uuid.UUID) (ope
 		if err := checkMembershipLimit(ctx, queries); err != nil {
 			return err
 		}
-		viewer := authz.Member{SpaceID: spaceID, AccountID: account.ID, Role: authz.RoleMember}
-		if viewer.ID, err = s.newMembership(ctx, change, account, viewer.Role, nil); err != nil {
+		viewer := authz.Member{SpaceID: spaceID, AccountID: account.ID}.As(authz.RoleMember, tenant.SettingsOf(space))
+		if viewer.ID, err = s.newMembership(ctx, change, account, viewer.Role(), nil); err != nil {
 			return err
 		}
 		err = audit.Record(ctx, queries, spaceID, audit.Event{
@@ -512,7 +512,7 @@ func (s *Service) Join(ctx context.Context, actor Actor, spaceID uuid.UUID) (ope
 			Actor:      viewer.ID,
 			TargetType: audit.TargetMember,
 			Target:     viewer.ID,
-			Data:       map[string]any{"domain": domain, "role": string(viewer.Role)},
+			Data:       map[string]any{"domain": domain, "role": string(viewer.Role())},
 		})
 		if err != nil {
 			return err

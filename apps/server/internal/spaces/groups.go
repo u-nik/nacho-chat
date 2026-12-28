@@ -97,7 +97,7 @@ func lockGroup(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID) (dbg
 	if err != nil {
 		return group, fmt.Errorf("lock group: %w", err)
 	}
-	if !scope.Member.CanManageGroup(group.CreatedBy, scope.Settings()) {
+	if !scope.Member.CanManageGroup(group.CreatedBy) {
 		return group, apierror.Forbidden()
 	}
 	return group, nil
@@ -188,8 +188,8 @@ func groupFields(fields *validate.Fields, handle, name, description *string) (st
 	return checkedHandle, checkedName, checkedDescription
 }
 
-// CreateGroup makes a group without members. Owners and admins create groups; members do while the space
-// lets them, and then manage the groups they created.
+// CreateGroup makes a group without members. Members create groups while the space lets them; whoever may
+// create groups manages those they created.
 func (s *Service) CreateGroup(ctx context.Context, actor Actor, spaceID uuid.UUID, body openapi.GroupCreate) (openapi.Group, error) {
 	fields := &validate.Fields{}
 	handle, name, description := groupFields(fields, &body.Handle, &body.Name, body.Description)
@@ -206,7 +206,7 @@ func (s *Service) CreateGroup(ctx context.Context, actor Actor, spaceID uuid.UUI
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.CreateGroup, scope.Settings()) {
+		if !scope.Member.Can(authz.CreateGroups) {
 			return apierror.Forbidden()
 		}
 		count, err := scope.Queries.CountGroups(ctx, spaceID)
