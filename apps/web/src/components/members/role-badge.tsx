@@ -21,9 +21,9 @@ export function RoleBadge({ role, customRole }: RoleBadgeProps) {
   const Icon = ICONS[role];
   return (
     <Badge
-      variant={role === "member" ? "muted" : "neutral"}
+      variant={role === "member" && customRole == null ? "muted" : "neutral"}
       // The name a Space gave its role can be too long for one line; it stands in full.
-      className="max-w-full shrink whitespace-normal wrap-anywhere"
+      className={customRole == null ? undefined : "max-w-full shrink whitespace-normal wrap-anywhere"}
       data-testid="member-role"
       data-role={role}
     >

@@ -544,6 +544,8 @@ func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
 		{18, "accounts", "reactions"},
 		// The invitations offered to an account.
 		{58, "invitations", "memberships"},
+		// A new name of an account, which the Spaces of the account hear of.
+		{100, "accounts", "memberships"},
 	} {
 		t.Run(fmt.Sprintf("%05d", test.version), func(t *testing.T) {
 			database := testenv.Database(t)
@@ -1565,4 +1567,56 @@ func TestTheMigrationOfTheAccountsOfADomainRunsAgainAfterAnInterruption(t *testi
 		t.Fatalf("up again: %v", err)
 	}
 	is("up again", "valid")
+}
+
+// Migration 00100 commits statement by statement: a pod that dies halfway leaves no version behind, and the next one runs
+// every statement again. What somebody has written meanwhile stays, and the lengths are checked in the end.
+func TestTheMigrationOfTheProfileCardRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 99); err != nil {
+		t.Fatalf("down to 99: %v", err)
+	}
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	space, member := uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind) values ($1, $2, 'member', 'removed', 'person')", space, member)
+	// As far as the pod got before it died.
+	exec("alter table memberships add column title text not null default '', add column phone text not null default ''")
+	exec("update memberships set title = 'Design'")
+	if _, err := provider.UpTo(ctx, 100); err != nil {
+		t.Fatalf("up after an interruption: %v", err)
+	}
+	// Once more from the top, as if only the version were missing.
+	exec("delete from goose_db_version where version_id = 100")
+	if _, err := provider.ApplyVersion(ctx, 100, true); err != nil {
+		t.Fatalf("up to 100 a second time: %v", err)
+	}
+	var title string
+	if err := conn.QueryRowContext(ctx, "select title from memberships where id = $1", member).Scan(&title); err != nil || title != "Design" {
+		t.Errorf("after it the title is %q (%v), want Design", title, err)
+	}
+	if _, err := conn.ExecContext(ctx, "update memberships set phone = repeat('1', 41)"); err == nil {
+		t.Error("a phone number that is too long is kept")
+	}
+	exec("insert into accounts (id, email) values ($1, 'ada@example.com')", uuid.New())
+	var shown bool
+	if err := conn.QueryRowContext(ctx, "select show_local_time from accounts").Scan(&shown); err != nil || !shown {
+		t.Errorf("a new account shows its local time: %t (%v)", shown, err)
+	}
 }
