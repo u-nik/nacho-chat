@@ -439,7 +439,7 @@ test("if the space already has as many channels as allowed, the dialog says so w
   await page.getByTestId("create-channel-submit").click();
   const error = page.getByTestId("create-channel-error");
   await expect(error).toHaveAttribute("data-code", "limit_reached");
-  await expect(error).toContainText("1000 Channels");
+  await expect(error).toContainText("1.000 Channels");
   await expect(error).toContainText("archivierte mitgezählt");
   await expect(page.getByTestId("create-channel-dialog")).toBeVisible();
   await expect(page.getByTestId("channel-name-input")).toHaveValue("einer-zu-viel");

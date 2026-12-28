@@ -2061,7 +2061,8 @@ export function stepSummary(
       return sendSummary(step, texts, names, trigger, root);
     }
     case "delay":
-      return step.amount === undefined || step.unit === undefined
+      // A newer version may have saved a unit this one does not know.
+      return step.amount === undefined || step.unit === undefined || !Object.hasOwn(other.delay, step.unit)
         ? other.delayUnset
         : other.delay[step.unit]({ amount: step.amount });
     case "condition":
