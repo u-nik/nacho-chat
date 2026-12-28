@@ -302,4 +302,6 @@ test("from a server of the previous release there is no star to set, and nothing
   await openChannelMenu(page);
   await expect(page.getByTestId("conversation-menu-details")).toBeVisible();
   await expect(page.getByTestId("conversation-menu-favorite")).toHaveCount(0);
+  // What is still being answered would fail the test when its page closes.
+  await page.unrouteAll({ behavior: "wait" });
 });

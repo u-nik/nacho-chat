@@ -472,6 +472,8 @@ test("a direct message is marked as read from its menu, also when its links do n
   await expect(link).toHaveAttribute("data-unread", "0");
   await expect(menu).toHaveCount(0);
   await expect(bensPage.getByTestId("conversation-header").locator(":focus")).toHaveCount(1);
+  // What is still being answered would fail the test when its page closes.
+  await bensPage.unrouteAll({ behavior: "wait" });
 });
 
 test("the notifications of what was marked as read on another device close, the others stay", async ({
