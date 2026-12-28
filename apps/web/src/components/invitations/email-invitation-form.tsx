@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { EMAIL_MAX_LENGTH, LIMITS } from "@/constants/limits";
 import { calendarDay } from "@/lib/invitations";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { GuestChannelPicker } from "./guest-channel-picker";
@@ -18,7 +19,6 @@ export function EmailInvitationForm({ space }: { space: Space }) {
   const texts = messages.invitations.email;
   // The form's own texts are more precise than the general ones: what is missing is an address.
   const fieldTexts = { ...messages.fieldErrors, required: texts.invalid, invalid: texts.invalid };
-  const channelTexts = texts.channelErrors(LIMITS.guestChannelsPerInvitation);
   const untilTexts = { ...messages.fieldErrors, invalid: texts.untilInvalid };
   return (
     <form
@@ -89,7 +89,11 @@ export function EmailInvitationForm({ space }: { space: Space }) {
             selected={form.channels}
             onToggle={form.toggleChannel}
             disabled={form.busy}
-            error={form.channelsError === null ? null : channelTexts[form.channelsError]}
+            error={
+              form.channelsError === null
+                ? null
+                : textWith(texts.channelErrors[form.channelsError], { max: LIMITS.guestChannelsPerInvitation })
+            }
             errorCode={form.channelsError}
           />
           <FormField
@@ -130,7 +134,7 @@ export function EmailInvitationForm({ space }: { space: Space }) {
         <ErrorNote
           error={form.error}
           testId="invite-email-form-error"
-          overrides={{ limit_reached: messages.invitations.limitReached(LIMITS.invitationsPerSpaceAndDay) }}
+          overrides={{ limit_reached: messages.invitations.limitReached({ perDay: LIMITS.invitationsPerSpaceAndDay }) }}
         />
       )}
     </form>

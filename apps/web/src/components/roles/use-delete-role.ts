@@ -33,7 +33,7 @@ export function useDeleteRole(space: Space, role: SpaceRole, fallbackFocus: () =
       queryClient.setQueryData(listKey, (list) => withoutRole(list, role.id));
       void queryClient.invalidateQueries({ queryKey: listKey });
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
-      toast.success(texts.done(role.name), { testId: "toast-role-deleted" });
+      toast.success(texts.done({ name: role.name }), { testId: "toast-role-deleted" });
     },
     onError: () => {
       void queryClient.invalidateQueries({ queryKey: listKey });
@@ -56,8 +56,8 @@ export function useDeleteRole(space: Space, role: SpaceRole, fallbackFocus: () =
         return;
       }
       const confirmed = await alert({
-        title: texts.title(role.name),
-        description: texts.text(count),
+        title: texts.title({ name: role.name }),
+        description: texts.text({ count }),
         confirm: texts.confirm,
         tone: "danger",
         fallbackFocus,

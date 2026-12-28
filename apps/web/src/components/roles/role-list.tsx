@@ -45,7 +45,7 @@ export function RoleList({ space }: { space: Space }) {
           ))}
         </ul>
       </Section>
-      <Section title={texts.own.title} description={texts.own.text(LIMITS.rolesPerSpace)} testId="own-roles">
+      <Section title={texts.own.title} description={texts.own.text({ max: LIMITS.rolesPerSpace })} testId="own-roles">
         {items.length === 0 ? (
           <p className="rounded-surface border border-border p-6 text-center text-muted" data-testid="roles-empty">
             {texts.own.empty}
@@ -74,7 +74,7 @@ export function RoleList({ space }: { space: Space }) {
           </p>
         ) : items.length >= LIMITS.rolesPerSpace ? (
           <p className="text-caption text-muted" data-testid="roles-full">
-            {texts.new.limitReached(LIMITS.rolesPerSpace)}
+            {texts.new.limitReached({ max: LIMITS.rolesPerSpace })}
           </p>
         ) : (
           <div>

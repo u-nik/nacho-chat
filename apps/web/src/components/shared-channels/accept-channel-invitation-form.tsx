@@ -95,7 +95,7 @@ export function AcceptChannelInvitationForm({ spaces, form }: AcceptChannelInvit
         <div className="flex flex-col gap-3" data-testid="channel-invitation-people">
           <div className="flex flex-col gap-1">
             <h2 className="text-label">{texts.people}</h2>
-            <p className="text-caption text-muted">{texts.peopleHint(max)}</p>
+            <p className="text-caption text-muted">{texts.peopleHint({ max })}</p>
           </div>
           {/* A new Space is a new selection: the picker starts afresh with it. */}
           <MemberPicker
@@ -116,7 +116,7 @@ export function AcceptChannelInvitationForm({ spaces, form }: AcceptChannelInvit
             data-count={form.selected.length}
             data-full={form.full}
           >
-            {form.full ? texts.full(max) : texts.selected(form.selected.length, max)}
+            {form.full ? texts.full({ max }) : texts.selected({ count: form.selected.length, max })}
           </p>
         </div>
       )}

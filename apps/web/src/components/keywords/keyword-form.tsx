@@ -21,8 +21,10 @@ function describeProblems(texts: Messages["keywords"], { problems, tooMany }: Ke
     maxWords: LIMITS.keywordWords,
   };
   return [
-    ...(tooMany ? [texts.tooMany(LIMITS.keywordsPerMember)] : []),
-    ...problems.map(({ entry, problem }) => texts.problems(summarize(entry, ENTRY_LENGTH_MAX), rules)[problem]),
+    ...(tooMany ? [texts.tooMany({ perMember: LIMITS.keywordsPerMember })] : []),
+    ...problems.map(({ entry, problem }) =>
+      texts.problems[problem]({ entry: summarize(entry, ENTRY_LENGTH_MAX), ...rules }),
+    ),
   ].join(" ");
 }
 
@@ -48,7 +50,7 @@ export function KeywordForm({ space, list }: KeywordFormProps) {
       <fieldset disabled={busy}>
         <FormField
           label={texts.label}
-          hint={texts.hint(LIMITS.keywordsPerMember, LIMITS.keywordWords)}
+          hint={texts.hint({ perMember: LIMITS.keywordsPerMember, maxWords: LIMITS.keywordWords })}
           error={refused === null ? null : describeProblems(texts, refused)}
           errorCode={refused === null ? null : (refused.problems[0]?.problem ?? "too_many")}
           testId="keywords-input"

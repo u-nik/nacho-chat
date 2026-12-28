@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { alert } from "@/lib/alertdialog";
-import { useMessages } from "@/messages";
+import { formatList } from "@/lib/format";
+import { useLocale, useMessages } from "@/messages";
 import type { Permission, SpaceRoleList } from "@/types";
 import { useFreshRoles } from "./use-fresh-roles";
 import { useShown } from "./use-shown";
@@ -22,6 +23,7 @@ export function useConfirmTake(
   fallbackFocus: () => HTMLElement | null,
 ): (taking: Taking) => Promise<boolean> {
   const messages = useMessages();
+  const locale = useLocale();
   const texts = messages.roleEditor;
   const freshRoles = useFreshRoles(spaceId);
   const shown = useShown();
@@ -40,11 +42,14 @@ export function useConfirmTake(
       return true;
     }
     const confirmed = await alert({
-      title: texts.confirmTake.title(name),
-      description: texts.confirmTake.text(
+      title: texts.confirmTake.title({ name }),
+      description: texts.confirmTake.text({
         count,
-        taken.map((permission) => messages.permissions.texts[permission].label),
-      ),
+        permissions: formatList(
+          locale,
+          taken.map((permission) => messages.permissions.texts[permission].label),
+        ),
+      }),
       confirm: texts.confirmTake.confirm,
       tone: "danger",
       fallbackFocus,

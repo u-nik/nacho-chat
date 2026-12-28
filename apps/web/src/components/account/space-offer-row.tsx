@@ -28,7 +28,7 @@ export function SpaceOfferRow({ space, children, busy, joining, onJoin, testId, 
       </div>
       <Button
         size="sm"
-        aria-label={texts.acceptSpace(space.name)}
+        aria-label={texts.acceptSpace({ space: space.name })}
         disabled={busy}
         aria-busy={joining}
         onClick={onJoin}

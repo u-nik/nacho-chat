@@ -31,7 +31,7 @@ function Invitations() {
     <ContentPage title={texts.title} description={texts.description} testId="invitations" context={space.name}>
       {canInvite(space) ? (
         <>
-          <Section title={texts.email.title} description={texts.email.text(LIMITS.emailInvitationDays)}>
+          <Section title={texts.email.title} description={texts.email.text({ count: LIMITS.emailInvitationDays })}>
             <EmailInvitationForm space={space} />
           </Section>
           {/* Whoever may only invite guests sends each of them an email: a link invites members, and the open

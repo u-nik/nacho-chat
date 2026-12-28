@@ -142,7 +142,7 @@ test("a picture taken away is taken away everywhere", () => {
   });
 });
 
-const deletes = (count) => `This also deletes ${count} private channels.`;
+const deletes = ({ count }) => `This also deletes ${count} private channels.`;
 
 test("a confirmation names the private channels that go along", () => {
   assert.equal(withConsequence("Remove?", 2, deletes), "Remove? This also deletes 2 private channels.");

@@ -34,7 +34,7 @@ export function PasskeyAddForm({ hasPassword, onDone }: PasskeyAddFormProps) {
           form.nameError === null
             ? null
             : form.nameError === "too_long"
-              ? texts.add.nameTooLong(LIMITS.passkeyNameLength)
+              ? texts.add.nameTooLong({ max: LIMITS.passkeyNameLength })
               : messages.fieldErrors[form.nameError]
         }
         errorCode={form.nameError}
@@ -70,7 +70,10 @@ export function PasskeyAddForm({ hasPassword, onDone }: PasskeyAddFormProps) {
         <ErrorNote
           error={form.error}
           testId="passkey-add-error"
-          overrides={{ limit_reached: texts.add.limit(LIMITS.passkeysPerAccount), not_found: texts.add.notOffered }}
+          overrides={{
+            limit_reached: texts.add.limit({ max: LIMITS.passkeysPerAccount }),
+            not_found: texts.add.notOffered,
+          }}
         />
       )}
       <DialogFooter>

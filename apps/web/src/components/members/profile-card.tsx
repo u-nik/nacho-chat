@@ -32,7 +32,7 @@ function focusCard(event: Event) {
 export function ProfileCard({ member, origin, inMemberList, onClose, leaveDialog }: ProfileCardProps) {
   const messages = useMessages();
   const sheet = !useWideLayout();
-  const label = messages.profileCard.label(memberLabel(member, messages.members.deletedAccount));
+  const label = messages.profileCard.label({ name: memberLabel(member, messages.members.deletedAccount) });
   // The person went on elsewhere with a click or with Tab: focus stays where they are.
   const wentOn = useRef(false);
   // What happens in the conversation once the card is gone, such as a name that goes into the composer.

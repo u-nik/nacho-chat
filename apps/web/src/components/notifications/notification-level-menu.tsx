@@ -28,7 +28,7 @@ export function NotificationLevelMenu({ space, conversation }: { space: Space; c
     return null;
   }
   const Icon = ICONS[level];
-  const label = texts.label(texts.levels[level]);
+  const label = texts.label({ level: texts.levels[level] });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

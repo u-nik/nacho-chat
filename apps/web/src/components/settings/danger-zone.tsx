@@ -18,7 +18,7 @@ export function DangerZone({ space }: { space: Space }) {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-surface border border-danger p-4">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="text-label">{texts.deleteTitle}</p>
-          <p className="text-caption text-muted">{texts.deleteText(SPACE_RESTORE_DAYS)}</p>
+          <p className="text-caption text-muted">{texts.deleteText({ count: SPACE_RESTORE_DAYS })}</p>
         </div>
         <Button variant="danger" onClick={() => setOpen(true)} data-testid="delete-space">
           <Trash2 aria-hidden="true" />
@@ -28,8 +28,8 @@ export function DangerZone({ space }: { space: Space }) {
       <FormDialog
         open={open}
         onOpenChange={setOpen}
-        title={texts.dialog.title(space.name)}
-        description={texts.dialog.text(SPACE_RESTORE_DAYS)}
+        title={texts.dialog.title({ name: space.name })}
+        description={texts.dialog.text({ count: SPACE_RESTORE_DAYS })}
         testId="delete-space-dialog"
       >
         <DeleteSpaceForm space={space} />

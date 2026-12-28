@@ -89,7 +89,9 @@ export function useEmailInvitationForm(space: Space): EmailInvitationForm {
       // The response is the new row of the list; the list reloads in the background.
       queryClient.setQueryData(listKey, (list) => prependListItem(list, invitation));
       void queryClient.invalidateQueries({ queryKey: listKey });
-      toast.success(messages.invitations.email.sent(variables.body.email ?? ""), { testId: "toast-invitation-sent" });
+      toast.success(messages.invitations.email.sent({ email: variables.body.email ?? "" }), {
+        testId: "toast-invitation-sent",
+      });
       setEmail("");
       setRole("member");
       setChannels([]);

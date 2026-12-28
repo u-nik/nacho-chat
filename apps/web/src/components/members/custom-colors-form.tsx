@@ -46,7 +46,7 @@ export function CustomColorsForm({ space, initial }: CustomColorsFormProps) {
               key={key}
               label={label}
               hint={texts.hints[key]}
-              error={form.invalid(key) ? texts.invalid(EXAMPLE_COLORS[key]) : null}
+              error={form.invalid(key) ? texts.invalid({ example: EXAMPLE_COLORS[key] }) : null}
               testId={`custom-color-${key}`}
             >
               {(control) => (
@@ -55,7 +55,7 @@ export function CustomColorsForm({ space, initial }: CustomColorsFormProps) {
                     type="color"
                     value={form.colors[key]}
                     onChange={(event) => form.setColor(key, event.target.value)}
-                    aria-label={texts.picker(label)}
+                    aria-label={texts.picker({ field: label })}
                     className="h-10 w-12 shrink-0 cursor-pointer rounded-control border border-control bg-surface p-1 pointer-coarse:size-touch"
                     data-testid={`custom-color-${key}-picker`}
                   />
@@ -82,7 +82,7 @@ export function CustomColorsForm({ space, initial }: CustomColorsFormProps) {
       <FormField
         label={texts.shareCode}
         hint={texts.shareHint}
-        error={form.codeInvalid ? texts.codeInvalid(formatShareCode(EXAMPLE_COLORS)) : null}
+        error={form.codeInvalid ? texts.codeInvalid({ example: formatShareCode(EXAMPLE_COLORS) }) : null}
         testId="custom-colors-code"
       >
         {(control) => (

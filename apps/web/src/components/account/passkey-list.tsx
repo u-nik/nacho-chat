@@ -24,12 +24,12 @@ export function PasskeyList({ passkeys, onRemove }: PasskeyListProps) {
             <p className="wrap-anywhere" data-testid="passkey-name">
               {passkey.name}
             </p>
-            <p className="text-caption text-muted">{texts.addedOn(formatDate(locale, passkey.addedAt))}</p>
+            <p className="text-caption text-muted">{texts.addedOn({ date: formatDate(locale, passkey.addedAt) })}</p>
           </div>
           <Button
             variant="secondary"
             onClick={() => onRemove(passkey)}
-            aria-label={texts.remove.label(passkey.name)}
+            aria-label={texts.remove.label({ name: passkey.name })}
             data-testid="passkey-remove"
           >
             {texts.remove.button}

@@ -124,7 +124,9 @@ export function WebhookForm({ space, conversation, onCreated, onBack }: WebhookF
         <ErrorNote
           error={form.error}
           testId="webhook-form-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.webhooksPerChannel, LIMITS.botsPerSpace) }}
+          overrides={{
+            limit_reached: texts.limitReached({ webhooks: LIMITS.webhooksPerChannel, bots: LIMITS.botsPerSpace }),
+          }}
         />
       )}
       <DialogFooter>

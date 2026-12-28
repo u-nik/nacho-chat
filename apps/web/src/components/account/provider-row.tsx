@@ -46,7 +46,7 @@ export function ProviderRow({ provider, linkedSince, hasPassword }: ProviderRowP
       >
         <p data-testid={`provider-state-${provider.id}`} data-state={linkedSince === null ? "off" : "on"}>
           {linkedSince !== null
-            ? texts.linkedSince(formatDate(locale, linkedSince))
+            ? texts.linkedSince({ date: formatDate(locale, linkedSince) })
             : linkHere
               ? texts.notLinked
               : texts.linkInBrowser}
@@ -55,8 +55,10 @@ export function ProviderRow({ provider, linkedSince, hasPassword }: ProviderRowP
       <FormDialog
         open={dialog !== null}
         onOpenChange={(open) => setDialog(open ? change : null)}
-        title={change === "link" ? texts.link.title(provider.name) : texts.unlink.title(provider.name)}
-        description={change === "link" ? texts.link.text(provider.name) : unlinkText(provider.name)}
+        title={
+          change === "link" ? texts.link.title({ name: provider.name }) : texts.unlink.title({ name: provider.name })
+        }
+        description={change === "link" ? texts.link.text({ name: provider.name }) : unlinkText({ name: provider.name })}
         testId={`provider-${change}-dialog`}
         fallbackFocus={() => row.current}
       >

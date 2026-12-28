@@ -129,7 +129,7 @@ export function MemberList({ space, roles, role }: MemberListProps) {
           }
         }}
         title={messages.members.profile.title}
-        description={messages.members.profile.description(space.name)}
+        description={messages.members.profile.description({ space: space.name })}
         testId="display-name-dialog"
       >
         {profile !== null && <MemberProfile space={space} member={profile} atColors={atColors} />}

@@ -56,7 +56,7 @@ export function useRoleForm(space: Space, role: SpaceRole, fallbackFocus: () => 
       void queryClient.invalidateQueries({ queryKey: listKey });
       // The member lists carry its name.
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
-      toast.success(texts.page.saved(saved.name), { testId: "toast-role-saved" });
+      toast.success(texts.page.saved({ name: saved.name }), { testId: "toast-role-saved" });
     },
     onError: async (error) => {
       // The person's own role is in the list of Spaces: if they are no owner any more, the page shows the role without

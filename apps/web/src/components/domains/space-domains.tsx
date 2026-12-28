@@ -62,7 +62,7 @@ export function SpaceDomains({ spaceId }: { spaceId: string }) {
           open={adding}
           onOpenChange={setAdding}
           title={texts.add.title}
-          description={texts.add.description(LIMITS.domainsPerSpace)}
+          description={texts.add.description({ max: LIMITS.domainsPerSpace })}
           testId="add-domain-dialog"
           fallbackFocus={() => area.current}
         >

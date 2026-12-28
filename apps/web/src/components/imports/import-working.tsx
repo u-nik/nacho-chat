@@ -28,7 +28,7 @@ export function ImportWorking({ spaceId, current, phase }: ImportWorkingProps) {
           <ImportProgress
             label={texts[phase].title}
             percent={current.progress}
-            text={texts.progress(current.progress)}
+            text={texts.progress({ percent: current.progress })}
           />
           <div>
             <Button

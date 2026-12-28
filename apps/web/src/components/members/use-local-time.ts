@@ -33,5 +33,15 @@ export function useLocalTime(timeZone: string | undefined, own: boolean): string
     return null;
   }
   const time = formatTimeIn(locale, now, timeZone);
-  return own ? time : gap.direction === "same" ? texts.same(time) : texts[gap.direction](time, gap.hours, gap.minutes);
+  if (own) {
+    return time;
+  }
+  const { direction, hours, minutes } = gap;
+  if (direction === "same") {
+    return texts.same({ time });
+  }
+  if (minutes === 0) {
+    return texts[direction].hours({ time, hours });
+  }
+  return hours === 0 ? texts[direction].minutes({ time, minutes }) : texts[direction].both({ time, hours, minutes });
 }
