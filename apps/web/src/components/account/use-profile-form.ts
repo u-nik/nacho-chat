@@ -12,7 +12,7 @@ import { memberKeys } from "@/lib/queries/members";
 import { hoursProblems } from "@/lib/quiet";
 import { trimSpace } from "@/lib/text";
 import { nameProblem } from "@/lib/validation";
-import { messagesFor } from "@/messages";
+import { messagesFor, showMessages } from "@/messages";
 import type { Account, ProfileDraft } from "@/types";
 import { useSignedInAccount } from "./use-signed-in-account";
 import type { HoursErrors } from "./working-hours";
@@ -46,8 +46,10 @@ export function useProfileForm(): ProfileForm {
       form.adopt(saved);
       setChecked(false);
       queryClient.setQueryData(accountKey, saved);
-      // The confirmation already appears in the language just chosen.
-      toast.success(messagesFor(saved.locale).profile.saved, { testId: "toast-profile-saved" });
+      // The confirmation already appears in the language just chosen; in the one before if its texts cannot be loaded,
+      // which the root reports (messages/index.ts, useProfileLanguage).
+      const confirm = () => toast.success(messagesFor(saved.locale).profile.saved, { testId: "toast-profile-saved" });
+      showMessages(saved.locale).then(confirm, confirm);
       // The name from the profile appears in the member lists of all Spaces; the form does not wait for them.
       void queryClient.invalidateQueries({ queryKey: memberKeys.lists() });
     },

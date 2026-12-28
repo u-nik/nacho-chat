@@ -294,6 +294,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
     with a dot or a colon (`message.deleted`, `messages:read`) leads over these levels, through `textAt`
     (`src/lib/texts.ts`): one without a text does not compile. `findText` is for what a later server may send that this
     client does not know, and says when there is no text.
+  - The page loads one language, so nothing imports a module of `src/messages/generated/` directly. Outside React,
+    `messagesFor` gives the texts on show as long as those of the language asked for are not there; whoever needs these
+    waits for `showMessages`.
 - Tailwind CSS 4 and `src/globals.css` make up the styling. Icons come from `lucide-react`, notifications from `sonner`,
   validation from `zod`, always as `import * as z from "@/lib/schema"`: the module turns off the eval probe that the
   browser would otherwise report as a CSP violation. Biome forbids the direct import. Motion comes from CSS: the
