@@ -33,6 +33,7 @@ import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
 import { Route as AppSSlugActivityRouteImport } from './routes/_app/s/$slug/activity'
 import { Route as AppSSlugAuditLogRouteImport } from './routes/_app/s/$slug/audit-log'
 import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
+import { Route as AppSSlugDirectsRouteImport } from './routes/_app/s/$slug/directs'
 import { Route as AppSSlugDraftsRouteImport } from './routes/_app/s/$slug/drafts'
 import { Route as AppSSlugEmojiRouteImport } from './routes/_app/s/$slug/emoji'
 import { Route as AppSSlugGroupsRouteImport } from './routes/_app/s/$slug/groups'
@@ -173,6 +174,11 @@ const AppSSlugChannelsRoute = AppSSlugChannelsRouteImport.update({
   path: '/channels',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugDirectsRoute = AppSSlugDirectsRouteImport.update({
+  id: '/directs',
+  path: '/directs',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugDraftsRoute = AppSSlugDraftsRouteImport.update({
   id: '/drafts',
   path: '/drafts',
@@ -296,6 +302,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug/activity': typeof AppSSlugActivityRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/directs': typeof AppSSlugDirectsRoute
   '/s/$slug/drafts': typeof AppSSlugDraftsRoute
   '/s/$slug/emoji': typeof AppSSlugEmojiRoute
   '/s/$slug/groups': typeof AppSSlugGroupsRoute
@@ -339,6 +346,7 @@ export interface FileRoutesByTo {
   '/s/$slug/activity': typeof AppSSlugActivityRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/directs': typeof AppSSlugDirectsRoute
   '/s/$slug/drafts': typeof AppSSlugDraftsRoute
   '/s/$slug/emoji': typeof AppSSlugEmojiRoute
   '/s/$slug/groups': typeof AppSSlugGroupsRoute
@@ -384,6 +392,7 @@ export interface FileRoutesById {
   '/_app/s/$slug/activity': typeof AppSSlugActivityRoute
   '/_app/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/_app/s/$slug/directs': typeof AppSSlugDirectsRoute
   '/_app/s/$slug/drafts': typeof AppSSlugDraftsRoute
   '/_app/s/$slug/emoji': typeof AppSSlugEmojiRoute
   '/_app/s/$slug/groups': typeof AppSSlugGroupsRoute
@@ -430,6 +439,7 @@ export interface FileRouteTypes {
     | '/s/$slug/activity'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
+    | '/s/$slug/directs'
     | '/s/$slug/drafts'
     | '/s/$slug/emoji'
     | '/s/$slug/groups'
@@ -473,6 +483,7 @@ export interface FileRouteTypes {
     | '/s/$slug/activity'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
+    | '/s/$slug/directs'
     | '/s/$slug/drafts'
     | '/s/$slug/emoji'
     | '/s/$slug/groups'
@@ -517,6 +528,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/activity'
     | '/_app/s/$slug/audit-log'
     | '/_app/s/$slug/channels'
+    | '/_app/s/$slug/directs'
     | '/_app/s/$slug/drafts'
     | '/_app/s/$slug/emoji'
     | '/_app/s/$slug/groups'
@@ -727,6 +739,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugChannelsRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/directs': {
+      id: '/_app/s/$slug/directs'
+      path: '/directs'
+      fullPath: '/s/$slug/directs'
+      preLoaderRoute: typeof AppSSlugDirectsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/drafts': {
       id: '/_app/s/$slug/drafts'
       path: '/drafts'
@@ -884,6 +903,7 @@ interface AppSSlugRouteRouteChildren {
   AppSSlugActivityRoute: typeof AppSSlugActivityRoute
   AppSSlugAuditLogRoute: typeof AppSSlugAuditLogRoute
   AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
+  AppSSlugDirectsRoute: typeof AppSSlugDirectsRoute
   AppSSlugDraftsRoute: typeof AppSSlugDraftsRoute
   AppSSlugEmojiRoute: typeof AppSSlugEmojiRoute
   AppSSlugGroupsRoute: typeof AppSSlugGroupsRoute
@@ -908,6 +928,7 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugActivityRoute: AppSSlugActivityRoute,
   AppSSlugAuditLogRoute: AppSSlugAuditLogRoute,
   AppSSlugChannelsRoute: AppSSlugChannelsRoute,
+  AppSSlugDirectsRoute: AppSSlugDirectsRoute,
   AppSSlugDraftsRoute: AppSSlugDraftsRoute,
   AppSSlugEmojiRoute: AppSSlugEmojiRoute,
   AppSSlugGroupsRoute: AppSSlugGroupsRoute,

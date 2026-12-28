@@ -426,7 +426,12 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await postMessages(anna, direct, [content.direct[2] as string]);
   const benDirect = await openDirect(ben, space, [members.anna]);
   await postMessages(ben, benDirect, ["👍"]);
-  await openDirect(anna, space, [members.ben, members.deniz]);
+  const group = await openDirect(anna, space, [members.ben, members.deniz]);
+  await postMessages(ben, group, [content.group[0]]);
+  const [answer] = await postMessages(deniz, group, [content.group[1]]);
+  await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${group.id}/read-state`, {
+    lastReadSeq: (answer as Message).seq,
+  });
   await archiveChannel(anna, archived);
 
   // In places no picture opens: their composers would show them.

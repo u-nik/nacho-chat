@@ -949,6 +949,98 @@ func (q *Queries) ListDefaultConversations(ctx context.Context, spaceID uuid.UUI
 	return items, nil
 }
 
+const listDirectConversations = `-- name: ListDirectConversations :many
+select d.conversation_id, d.at::timestamptz as at,
+       coalesce(d.message_id, '00000000-0000-0000-0000-000000000000')::uuid as message_id
+from (
+    select c.id as conversation_id, coalesce(newest.created_at, c.created_at) as at, newest.id as message_id
+    from conversation_members cm
+    join conversations c
+      on c.space_id = cm.space_id and c.id = cm.conversation_id
+     and c.kind in ('dm', 'group_dm')
+     and c.deleted_at is null
+    left join lateral (
+        select p.id, p.created_at
+        from (
+            (select h.id, h.created_at, h.seq as place
+             from messages h
+             where h.space_id = c.space_id
+               and h.conversation_id = c.id
+               and h.thread_root_id is null
+               and h.deleted_at is null
+               and h.created_at <= $1::timestamptz
+             order by h.seq desc
+             limit 1)
+            union all
+            (select r.id, r.created_at, r.conversation_seq as place
+             from messages r
+             where r.space_id = c.space_id
+               and r.conversation_id = c.id
+               and r.conversation_seq is not null
+               and r.deleted_at is null
+               and r.created_at <= $1::timestamptz
+             order by r.conversation_seq desc
+             limit 1)
+        ) p
+        order by p.place desc
+        limit 1
+    ) newest on true
+    where cm.space_id = $2
+      and cm.member_id = $3
+) d
+where (d.at, d.conversation_id) < ($4::timestamptz, $5::uuid)
+order by d.at desc, d.conversation_id desc
+limit $6
+`
+
+type ListDirectConversationsParams struct {
+	Until    time.Time
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	BeforeAt time.Time
+	BeforeID uuid.UUID
+	MaxRows  int32
+}
+
+type ListDirectConversationsRow struct {
+	ConversationID uuid.UUID
+	At             time.Time
+	MessageID      uuid.UUID
+}
+
+// The direct messages of the member, the one in which something was said last first, each with the newest message of its
+// history that is not deleted; without one (message_id all zeros) it stands at the time it was created. Of the replies in
+// threads, the history holds those that were also sent to the conversation. before_at and before_id are the last entry of
+// the previous page. until holds the pages of one walk together: what is said after its first page moves no conversation
+// past those that follow. Each half of a history reads its own index from the end, no further than to the first message
+// that is there.
+func (q *Queries) ListDirectConversations(ctx context.Context, arg ListDirectConversationsParams) ([]ListDirectConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listDirectConversations,
+		arg.Until,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDirectConversationsRow
+	for rows.Next() {
+		var i ListDirectConversationsRow
+		if err := rows.Scan(&i.ConversationID, &i.At, &i.MessageID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGuestsOfConversation = `-- name: ListGuestsOfConversation :many
 select m.id
 from memberships m

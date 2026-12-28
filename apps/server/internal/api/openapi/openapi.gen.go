@@ -4517,6 +4517,21 @@ type CustomStatusUpdate struct {
 	Text *string `json:"text,omitempty"`
 }
 
+// DirectConversationEntry defines model for DirectConversationEntry.
+type DirectConversationEntry struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// LastMessage The newest message in the history of the conversation that is not deleted, as `listMessages` has it; `null`
+	// without one.
+	LastMessage *Message `json:"lastMessage"`
+}
+
+// DirectConversationList defines model for DirectConversationList.
+type DirectConversationList struct {
+	Items      []DirectConversationEntry `json:"items"`
+	NextCursor *string                   `json:"nextCursor"`
+}
+
 // DirectConversationOpen defines model for DirectConversationOpen.
 type DirectConversationOpen struct {
 	MemberIds []openapi_types.UUID `json:"memberIds"`
@@ -9930,6 +9945,15 @@ type UpdateCustomCommandParams struct {
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
+// ListDirectConversationsParams defines parameters for ListDirectConversations.
+type ListDirectConversationsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListDraftsParams defines parameters for ListDrafts.
 type ListDraftsParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -11566,6 +11590,9 @@ type ServerInterface interface {
 	// PutSpaceDeletion Delete the Space
 	// (PUT /api/v1/spaces/{spaceId}/deletion)
 	PutSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// ListDirectConversations The member's direct messages with what was said last
+	// (GET /api/v1/spaces/{spaceId}/direct-conversations)
+	ListDirectConversations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListDirectConversationsParams)
 	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -17589,6 +17616,61 @@ func (siw *ServerInterfaceWrapper) PutSpaceDeletion(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListDirectConversations operation middleware
+func (siw *ServerInterfaceWrapper) ListDirectConversations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDirectConversationsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDirectConversations(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // OpenDirectConversation operation middleware
 func (siw *ServerInterfaceWrapper) OpenDirectConversation(w http.ResponseWriter, r *http.Request) {
 
@@ -22588,6 +22670,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels", wrapper.CreateSharedChannel)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels/{conversationId}", wrapper.DeleteSharedChannel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels/{conversationId}", wrapper.GetSharedChannel)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/direct-conversations", wrapper.ListDirectConversations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/direct-conversations", wrapper.OpenDirectConversation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.DeleteConversation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.GetConversation)
@@ -29245,6 +29328,46 @@ func (response PutSpaceDeletiondefaultJSONResponse) VisitPutSpaceDeletionRespons
 	return err
 }
 
+type ListDirectConversationsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListDirectConversationsParams
+}
+
+type ListDirectConversationsResponseObject interface {
+	VisitListDirectConversationsResponse(w http.ResponseWriter) error
+}
+
+type ListDirectConversations200JSONResponse DirectConversationList
+
+func (response ListDirectConversations200JSONResponse) VisitListDirectConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDirectConversationsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListDirectConversationsdefaultJSONResponse) VisitListDirectConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type OpenDirectConversationRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Body    *OpenDirectConversationJSONRequestBody
@@ -34664,6 +34787,9 @@ type StrictServerInterface interface {
 	// PutSpaceDeletion Delete the Space
 	// (PUT /api/v1/spaces/{spaceId}/deletion)
 	PutSpaceDeletion(ctx context.Context, request PutSpaceDeletionRequestObject) (PutSpaceDeletionResponseObject, error)
+	// ListDirectConversations The member's direct messages with what was said last
+	// (GET /api/v1/spaces/{spaceId}/direct-conversations)
+	ListDirectConversations(ctx context.Context, request ListDirectConversationsRequestObject) (ListDirectConversationsResponseObject, error)
 	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(ctx context.Context, request OpenDirectConversationRequestObject) (OpenDirectConversationResponseObject, error)
@@ -39291,6 +39417,33 @@ func (sh *strictHandler) PutSpaceDeletion(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutSpaceDeletionResponseObject); ok {
 		if err := validResponse.VisitPutSpaceDeletionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDirectConversations operation middleware
+func (sh *strictHandler) ListDirectConversations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListDirectConversationsParams) {
+	var request ListDirectConversationsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDirectConversations(ctx, request.(ListDirectConversationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDirectConversations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDirectConversationsResponseObject); ok {
+		if err := validResponse.VisitListDirectConversationsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -107,6 +107,18 @@ func (s *Server) CreateChannel(ctx context.Context, request openapi.CreateChanne
 	}, nil
 }
 
+func (s *Server) ListDirectConversations(ctx context.Context, request openapi.ListDirectConversationsRequestObject) (openapi.ListDirectConversationsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListDirectConversations(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListDirectConversations200JSONResponse(list), nil
+}
+
 func (s *Server) OpenDirectConversation(ctx context.Context, request openapi.OpenDirectConversationRequestObject) (openapi.OpenDirectConversationResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

@@ -255,8 +255,8 @@ so that `cn` does not mistake a role for a text color and drop it in favor of `t
 sync.
 
 The entries of the sidebar are in normal weight: `SIDEBAR_LINK` sets `font-normal` on top of `text-label`. Semibold
-(600) marks what is unread: a conversation's name and "Threads" are `font-semibold` in `foreground` exactly while they
-report something unread, "Activity" while a mention of the person is unread, and "Saved" while a reminder is due (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
+(600) marks what is unread: a conversation's name, "Threads" and "Direct messages" are `font-semibold` in `foreground`
+exactly while they report something unread, "Activity" while a mention of the person is unread, and "Saved" while a reminder is due (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
 conversation reports nothing unread and stays in normal weight. Counters are at 600 as well. A pencil (`Pencil`, 16 px,
 `muted`) marks a conversation in which a draft waits: it is no counter and changes no weight. In Tailwind 4,
 `font-normal` and `font-semibold` replace the role's weight, and `cn` keeps them next to the role, because `TEXT_ROLES`
@@ -356,6 +356,13 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   message shows its counterpart's avatar (24 px, one
   letter) with the presence at its corner, a group two avatars of 16 px, one over the other; a counterpart who is no
   longer active is gray (`grayscale`) and dimmed like the name.
+- The list of all direct messages stands in the place of the sidebar's content, on the shell like it. Its header is as
+  tall as the sidebar's (`min-h-16`): the way back (`ArrowLeft`), the heading in `heading` and "+" as `ghost` buttons of
+  40 px; below it the search field (36 px) and the switch "Unread only". An entry has two lines and 8 px padding: the
+  picture at 32 px (a group two of 24 px, the letter only on the front one), the name in `foreground`, 600 with something
+  unread, with the marks of the sidebar and the time in `caption` and `muted` at the right edge; below it one line of the
+  text in `caption` and `muted`, with the counters. Hovered and current it looks like any entry of the sidebar. In the
+  narrow layout it is a page with a bordered list (`rounded-surface`), whose entries have 12 × 16 px padding.
 - Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
   (`sidebar-heading.tsx`), 32 px tall: `caption` at 600 (`font-semibold`) in `muted`, a chevron that points down while
   the list is open, the name; hovered it shows `surface-glass`. The list follows right below it. Collapsed, the heading

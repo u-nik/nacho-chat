@@ -3059,7 +3059,18 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The member's direct messages with what was said last
+         * @description Every direct message of the member in the Space, the one in which something was said last first, each with the
+         *     newest message of its history that is not deleted. A reply counts only if it was also sent to the conversation
+         *     (`createReply`), and has its position there as its `seq`, as in `listMessages`. A direct message without a
+         *     message stands at the time it was created. Name, participants and read state of a conversation are in
+         *     `listConversations`.
+         *     What is said after the first page was read moves no conversation of the pages that follow: it appears at its new
+         *     place when the list is read again from the start. If the last message of a conversation is deleted between two
+         *     pages, a later page may list the conversation again, with the message before.
+         */
+        get: operations["listDirectConversations"];
         put?: never;
         /**
          * Open a direct message
@@ -9290,6 +9301,19 @@ export interface components {
         };
         DirectConversationOpen: {
             memberIds: string[];
+        };
+        DirectConversationEntry: {
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * @description The newest message in the history of the conversation that is not deleted, as `listMessages` has it; `null`
+             *     without one.
+             */
+            lastMessage: components["schemas"]["Message"] | null;
+        };
+        DirectConversationList: {
+            items: components["schemas"]["DirectConversationEntry"][];
+            nextCursor: string | null;
         };
         /** @description A member of a conversation, with their role in the Space. */
         ConversationMember: {
@@ -15607,6 +15631,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDirectConversations: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the direct messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectConversationList"];
+                };
             };
             default: components["responses"]["Error"];
         };

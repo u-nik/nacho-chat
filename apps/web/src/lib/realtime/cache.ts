@@ -18,6 +18,7 @@ import { conversationLinkKeys } from "@/lib/queries/conversation-links";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { customCommandQueries } from "@/lib/queries/custom-commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
+import { directKeys, directsChanged } from "@/lib/queries/directs";
 import { domainQueries } from "@/lib/queries/domains";
 import { draftsChanged } from "@/lib/queries/draft-store";
 import { reloadDrafts } from "@/lib/queries/drafts";
@@ -72,6 +73,8 @@ export function reloadAfterInterruption(queryClient: QueryClient): void {
     reloadShownOrDrop(queryClient, query.queryKey, { replace: true });
   }
   queryClient.removeQueries({ queryKey: conversationKeys.lists(), type: "inactive" });
+  // The list of the direct messages would show for a moment what was said last before the interruption.
+  queryClient.removeQueries({ queryKey: directKeys.lists(), type: "inactive" });
   void queryClient.invalidateQueries({
     predicate: (query) => !LOCAL.includes(query.queryKey[0]) && !followed.includes(query),
   });
@@ -177,6 +180,8 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   void queryClient.invalidateQueries({ queryKey: channelGroupKeys.list(spaceId), exact: true });
   // Likewise the drafts there go with the membership (3.7).
   reloadDrafts(queryClient, spaceId);
+  // A new direct message brings what was said in it before the connection followed it.
+  directsChanged(queryClient, spaceId);
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
   // The activity shows what the person can read: with a channel its entries go, or its reactions come back.
   reloadActivitySoon(queryClient, spaceId, { mentions: true });

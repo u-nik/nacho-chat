@@ -71,7 +71,7 @@ export function isNewReaction(entry: Pick<ActivityEntry, "kind" | "at">, visited
 
 // Both come from the same server, which writes up to six digits of a second and leaves out zeros at the end: the text
 // decides only where the milliseconds are the same.
-function isLater(at: string, than: string | null): boolean {
+export function isLater(at: string, than: string | null): boolean {
   if (than === null) {
     return true;
   }

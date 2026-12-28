@@ -3,6 +3,7 @@ import { Area } from "@/components/layout/area";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { ActivityLink } from "@/components/sidebar/activity-link";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
+import { DirectsLink } from "@/components/sidebar/directs-link";
 import { DraftsLink } from "@/components/sidebar/drafts-link";
 import { SavedLink } from "@/components/sidebar/saved-link";
 import { SearchLink } from "@/components/sidebar/search-link";
@@ -54,6 +55,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
           <SearchLink space={space} />
           <ActivityLink space={space} />
           <ThreadsLink space={space} />
+          <DirectsLink space={space} />
           <SavedLink space={space} />
           <DraftsLink space={space} />
         </div>

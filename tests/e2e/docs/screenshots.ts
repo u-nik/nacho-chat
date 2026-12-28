@@ -83,7 +83,7 @@ picture("start/interface", async (stage) => {
     ].map(at);
     const places = [
       rail && [rail.left + rail.width / 2, 250],
-      side && [side.right - 16, 328],
+      side && [side.right - 16, 341],
       header && [header.left + header.width * 0.62, header.top + header.height / 2],
       list && [list.right - 40, list.top + 120],
       composer && [composer.left + composer.width * 0.62, composer.top + 20],
@@ -442,6 +442,17 @@ picture("channels/direct", async (stage) => {
     await dialog.locator(`[data-testid="member-option"][data-name="${person}"]`).click();
   }
   return { parts: [dialog] };
+});
+
+picture("channels/direct-list", async (stage) => {
+  const { page, demo } = stage;
+  await page.goto(`/s/${demo.space.slug}/c/${demo.direct.id}?directs=all`);
+  // Ben, Clara and Anna herself; the presence comes a moment after the entries.
+  const online = page.getByTestId("directs-list").locator('[data-testid="presence"][data-status="online"]');
+  await expect(online).toHaveCount(3);
+  await expect(history(page)).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
+  await expectConnected(page);
+  return undefined;
 });
 
 picture("channels/sidebar", async (stage) => {
