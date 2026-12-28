@@ -4,11 +4,24 @@
 # the CRDs the chart uses come from the CRDs catalog; kubeconform fetches them, like those of Kubernetes, over the
 # network, both from a fixed commit so that the check stays the same until the commits are moved on; a newer
 # Kubernetes version in KUBERNETES_VERSIONS (Taskfile.yml) needs a commit of the Kubernetes schemas that contains it.
+# Every schema is downloaded once and then stays in dev/.local/kubeconform, which CI keeps between its runs: a run that
+# downloads all of them again fails as soon as GitHub does not deliver one.
 # Usage: chart-validate.sh <helm command> <kubeconform image> <Kubernetes versions...>
 set -euo pipefail
 
-kubernetes_schemas=https://raw.githubusercontent.com/yannh/kubernetes-json-schema/e62c03bd5a52fd34ff6ac28d083e2a300e0ae7c1
-crd_schemas=https://raw.githubusercontent.com/datreeio/CRDs-catalog/b47880ea17febcd167ee477066b2dee882a5c37a
+github=https://raw.githubusercontent.com
+kubernetes_schemas=yannh/kubernetes-json-schema/e62c03bd5a52fd34ff6ac28d083e2a300e0ae7c1
+crd_schemas=datreeio/CRDs-catalog/b47880ea17febcd167ee477066b2dee882a5c37a
+
+# The groups of the custom resources, for which kubeconform asks the catalog and nobody else: it keeps only what it
+# finds, so a place that lacks a schema would be asked again every time. A group that is missing here fails with
+# "could not find schema".
+crd_groups='"barmancloud.cnpg.io" "cert-manager.io" "external-secrets.io" "gateway.networking.k8s.io"'
+crd_groups+=' "monitoring.coreos.com" "postgresql.cnpg.io" "traefik.io"'
+# The address has to end in "json": otherwise kubeconform appends a path of its own.
+schemas="$github/{{if eq .Group $crd_groups}}$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}"
+schemas+="{{else}}$kubernetes_schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}"
+schemas+="/{{.ResourceKind}}{{.KindSuffix}}{{end}}.json"
 
 helm=$1
 image=$2
@@ -46,6 +59,8 @@ sets=(
   "nacho --values $profile --values tests/chart/calls-external.yaml"
 )
 
+cache=dev/.local/kubeconform
+mkdir -p "$cache"
 failed=0
 for version in "$@"; do
   for set in "${sets[@]}"; do
@@ -53,9 +68,8 @@ for version in "$@"; do
     echo "Kubernetes $version: ${args[*]}"
     # shellcheck disable=SC2086 # the helm command is a word list on purpose
     if ! $helm template "${args[0]}" .infra --namespace "${args[0]}" --kube-version "$version" "${api_args[@]}" "${args[@]:1}" |
-      docker run --rm -i "$image" -strict -summary -kubernetes-version "$version" \
-        -schema-location "$kubernetes_schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
-        -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+      docker run --rm -i --user "$(id -u):$(id -g)" --volume "$PWD/$cache:/cache" "$image" \
+        -strict -summary -kubernetes-version "$version" -cache /cache -schema-location "$schemas" \
         -; then
       failed=1
     fi
