@@ -162,7 +162,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
         <div
           ref={scrollerRef}
           tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto py-3"
+          className="isolate flex min-h-0 flex-1 flex-col overflow-y-auto py-3"
           onScroll={scroll.onScroll}
           data-testid="thread-scroller"
           data-at-bottom={scroll.atBottom}

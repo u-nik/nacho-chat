@@ -2,6 +2,7 @@ import { BellRing } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { Bar } from "@/components/layout/bar";
 import { Button } from "@/components/ui/button";
 import { focusFirstIn } from "@/lib/focus";
 import { readAccountValue, writeAccountValue } from "@/lib/storage";
@@ -47,17 +48,12 @@ export function NotificationPrompt({ next }: NotificationPromptProps) {
     handOver.current = bar.current?.contains(document.activeElement) ?? false;
   };
   return (
-    <section
-      ref={bar}
-      aria-label={texts.label}
-      className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface-raised px-4 py-2"
-      data-testid="notification-prompt"
-    >
-      <BellRing aria-hidden="true" className="size-4 shrink-0 text-muted" />
-      <p className="min-w-0 flex-1 text-caption">{texts.text}</p>
+    <Bar ref={bar} icon={BellRing} tone="muted" aria-label={texts.label} data-testid="notification-prompt">
+      <p className="min-w-0 flex-1 basis-56 text-caption">{texts.text}</p>
       <div className="flex gap-2">
         <Button
           size="sm"
+          variant="secondary"
           disabled={asking}
           onClick={() =>
             allow((answer) => {
@@ -78,7 +74,7 @@ export function NotificationPrompt({ next }: NotificationPromptProps) {
         </Button>
         <Button
           size="sm"
-          variant="secondary"
+          variant="ghost"
           disabled={asking}
           onClick={() => {
             leaving();
@@ -90,6 +86,6 @@ export function NotificationPrompt({ next }: NotificationPromptProps) {
           {texts.dismiss}
         </Button>
       </div>
-    </section>
+    </Bar>
   );
 }

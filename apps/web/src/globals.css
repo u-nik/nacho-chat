@@ -415,6 +415,36 @@
   }
 }
 
+/* A message's actions with a mouse (message-actions.tsx). Where the row begins too close to the upper edge of the list,
+   or above it, they stay 4 px below that edge instead of being cut off. `sticky` goes by the layout, which knows
+   nothing of the transform that places a row of the history: `--row-start` says how far that moves it. The negative
+   margin, more than their height, lets them reach below a row of which only a little is left in view.
+   Only while they show: the browser gives everything sticky a layer of its own, and a list has hundreds of rows. They
+   hold their place until they have faded out. */
+@utility actions-in-view {
+  @media (pointer: fine) {
+    top: calc(--spacing(1) - var(--row-start, 0px));
+    margin-bottom: --spacing(-12);
+    transition:
+      opacity var(--dur-2) var(--ease-out),
+      scale var(--dur-2) var(--ease-out),
+      position var(--dur-2) step-end allow-discrete;
+
+    .group:is(:hover, :focus-within, :has([data-state="open"], [data-closing])) & {
+      position: sticky;
+      transition-duration: var(--dur-2), var(--dur-2), 0s;
+    }
+  }
+}
+
+/* A message while its actions show: they may reach over the message below it, which would otherwise be drawn above
+   them. The list isolates it, so that it stays below what floats over the list. */
+@utility actions-above {
+  &:is(:hover, :focus-within, :has([data-state="open"], [data-closing])) {
+    z-index: 10;
+  }
+}
+
 /* A box around a field that shows the focus ring as a whole: the composer. The field inside draws none of its own, also
    the rich-text field (an editable element). */
 @utility focus-box {
