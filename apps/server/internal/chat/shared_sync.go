@@ -1664,6 +1664,8 @@ type fileCopy struct {
 	thumbnail *string
 	// attached: the copy has the file already and only gets the thumbnail that came later.
 	attached bool
+	// late: the thumbnail was made after the file was recorded here, so that its record does not name it yet.
+	late bool
 	// lost: the original lost the file, so it goes from the copy; only its ID is set.
 	lost bool
 }
@@ -1672,7 +1674,9 @@ type fileCopy struct {
 // objects of this space, in three steps: the file is recorded, not attached and not released; its objects are copied
 // within the object store, outside any transaction; then it joins the message. A file the original lost (deleted) goes
 // from the copy. A file that never gets past the first step is withdrawn after a day like every upload that was not sent
-// (file_cleanup), with its objects; a run that is repeated finds the record and does not copy an object that is there.
+// (file_cleanup), with its objects; a run that is repeated finds the record and does not copy an object that is there. A
+// thumbnail made after the first step comes with the run that knows it: the one that recorded the file attaches nothing
+// once that run has shown its revision (copiedLater).
 func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 	peerSpaceID := source.link.PeerSpaceID
 	var copies []fileCopy
@@ -1712,12 +1716,17 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 			if at := slices.IndexFunc(attached, func(row dbgen.ListFileCopiesOfMessageRow) bool { return sameID(row.OriginalID, &file.ID) }); at >= 0 {
 				row := attached[at]
 				if row.DeletedAt == nil && row.ThumbnailKey == nil && file.ThumbnailKey != nil {
-					copies = append(copies, fileCopy{original: file, id: row.ID, objectKey: row.ObjectKey, thumbnail: thumbnailOf(row.ObjectKey, *file.ThumbnailKey), attached: true})
+					copies = append(copies, fileCopy{original: file, id: row.ID, objectKey: row.ObjectKey, thumbnail: thumbnailOf(row.ObjectKey, *file.ThumbnailKey), attached: true, late: true})
 				}
 				continue
 			}
 			if at := slices.IndexFunc(pending, func(row dbgen.ListPendingFileCopiesRow) bool { return sameID(row.OriginalID, &file.ID) }); at >= 0 {
-				copies = append(copies, fileCopy{original: file, id: pending[at].ID, objectKey: pending[at].ObjectKey, thumbnail: pending[at].ThumbnailKey})
+				row := pending[at]
+				planned := fileCopy{original: file, id: row.ID, objectKey: row.ObjectKey, thumbnail: row.ThumbnailKey}
+				if row.ThumbnailKey == nil && file.ThumbnailKey != nil {
+					planned.thumbnail, planned.late = thumbnailOf(row.ObjectKey, *file.ThumbnailKey), true
+				}
+				copies = append(copies, planned)
 				continue
 			}
 			id, err := uuid.NewV7()
@@ -1844,7 +1853,7 @@ func (s *Service) recordFiles(ctx context.Context, scope *tenant.Scope, source s
 			continue
 		}
 		file := planned.original
-		if planned.attached {
+		if planned.late {
 			_, err := scope.Queries.SetFileImage(ctx, dbgen.SetFileImageParams{
 				SpaceID: spaceID, ID: planned.id, Width: file.Width, Height: file.Height, ThumbnailKey: planned.thumbnail,
 				ThumbnailWidth: file.ThumbnailWidth, ThumbnailHeight: file.ThumbnailHeight, ThumbnailSize: file.ThumbnailSize,
@@ -1853,6 +1862,8 @@ func (s *Service) recordFiles(ctx context.Context, scope *tenant.Scope, source s
 				return fmt.Errorf("record thumbnail of copied file: %w", err)
 			}
 			changed = changed || err == nil
+		}
+		if planned.attached {
 			continue
 		}
 		attached, err := scope.Queries.AttachFileCopy(ctx, dbgen.AttachFileCopyParams{SpaceID: spaceID, ID: planned.id, MessageID: &message.ID, Position: file.Position})
