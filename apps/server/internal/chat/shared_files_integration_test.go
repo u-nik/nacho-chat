@@ -117,12 +117,17 @@ func sendPicture(t *testing.T) *sentPicture {
 	return p
 }
 
-// makeThumbnail works the job that makes the thumbnail of the picture, once its copy is recorded without one.
-func (p *sentPicture) makeThumbnail(t *testing.T) {
+// recorded checks that a job has recorded the copy of the picture, without a thumbnail, and not attached it yet.
+func (p *sentPicture) recorded(t *testing.T) {
 	t.Helper()
 	if n := p.Count(t, "select count(*) from files where space_id = $1 and original_id = $2 and message_id is null and thumbnail_key is null", p.globex.Id, p.file); n != 1 {
 		t.Fatalf("%d copies are recorded without a thumbnail and not attached, want 1", n)
 	}
+}
+
+// makeThumbnail works the job that makes the thumbnail of the picture.
+func (p *sentPicture) makeThumbnail(t *testing.T) {
+	t.Helper()
 	err := chat.NewFileThumbnailWorker(p.Chat, nil).Work(t.Context(), &river.Job[chat.FileThumbnailArgs]{Args: chat.FileThumbnailArgs{SpaceID: p.acme.Id, FileID: p.file}})
 	if err != nil {
 		t.Fatalf("make the thumbnail: %v", err)
@@ -157,6 +162,7 @@ func TestACopiedPictureGetsTheThumbnailMadeMeanwhile(t *testing.T) {
 	t.Parallel()
 	p := sendPicture(t)
 	held := &heldStore{Store: p.Deps.Store, meanwhile: func() {
+		p.recorded(t)
 		p.makeThumbnail(t)
 		if err := copyMessage(t, p.Domain, p.Deps.Store, p.acme, p.said.Id); err != nil {
 			t.Fatalf("the job the thumbnail queued: %v", err)
@@ -191,6 +197,31 @@ func TestACopiedPictureGetsTheThumbnailMadeMeanwhile(t *testing.T) {
 	}
 }
 
+// A thumbnail made after the picture reached the other space follows it, and the copy of the message counts that as a
+// change: whoever has it open there sees the thumbnail without reloading.
+func TestAThumbnailFollowsAPictureThatWasCopiedBefore(t *testing.T) {
+	t.Parallel()
+	p := sendPicture(t)
+	if err := copyMessage(t, p.Domain, p.Deps.Store, p.acme, p.said.Id); err != nil {
+		t.Fatal(err)
+	}
+	before := p.copied(t)
+	if len(before.Attachments) != 1 || before.Attachments[0].Thumbnail != nil {
+		t.Fatalf("the copy carries %+v, want the picture without a thumbnail", before.Attachments)
+	}
+	p.makeThumbnail(t)
+	if err := copyMessage(t, p.Domain, p.Deps.Store, p.acme, p.said.Id); err != nil {
+		t.Fatalf("the job the thumbnail queued: %v", err)
+	}
+	after := p.copied(t)
+	if len(after.Attachments) != 1 || after.Attachments[0].Id != before.Attachments[0].Id || after.Attachments[0].Thumbnail == nil {
+		t.Errorf("the copy carries %+v, want the same picture with its thumbnail", after.Attachments)
+	}
+	if after.Revision <= before.Revision {
+		t.Errorf("the copy is at revision %d, as before the thumbnail came", after.Revision)
+	}
+}
+
 // A copy that is withdrawn while its objects are copied, as one that was recorded a day ago, does not join its message,
 // which counts no change for it. Its row names the thumbnail all the same: that leads the cleanup to the object.
 func TestACopyWithdrawnBeforeItsThumbnailArrivesChangesNothing(t *testing.T) {
@@ -199,6 +230,7 @@ func TestACopyWithdrawnBeforeItsThumbnailArrivesChangesNothing(t *testing.T) {
 	if err := copyMessage(t, p.Domain, &failingStore{Store: p.Deps.Store, keys: []string{p.key}}, p.acme, p.said.Id); err == nil {
 		t.Fatal("the first job copied the picture")
 	}
+	p.recorded(t)
 	p.makeThumbnail(t)
 	before := p.copied(t)
 	held := &heldStore{Store: p.Deps.Store, meanwhile: func() {
