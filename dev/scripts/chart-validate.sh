@@ -75,4 +75,6 @@ for version in "$@"; do
     fi
   done
 done
+# kubeconform keeps what it received before it reads it, and never replaces it.
+[ "$failed" = 0 ] || echo "If a schema cannot be read although it exists, delete $cache and run this again." >&2
 exit "$failed"
