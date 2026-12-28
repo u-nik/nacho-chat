@@ -19,7 +19,7 @@ If you belong to many channels, groups of your own keep the sidebar clear, for e
 - Or point at the heading of the group and click the plus sign to pick a channel.
 - Or open the menu of the channel and choose **Move to group**.
 
-**Remove from group** in the same menu puts the channel back under **Channels**. Each channel is in one group at most. Direct messages cannot be sorted into groups.
+**Remove from group** in the same menu puts the channel back under **Channels**. Each channel is in one group at most. Direct messages cannot be sorted into groups; the [list of all direct messages](./direct-messages.md#all-direct-messages-in-one-list) shows them by their last message.
 
 ## Change a group
 
@@ -56,7 +56,9 @@ After a vacation, one step empties the counters. You choose how far it goes:
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Previous or next conversation |
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Previous or next conversation with something unread |
 
+In the [list of all direct messages](./direct-messages.md#all-direct-messages-in-one-list), these keys follow that list.
+
 ## Limits
 
 - Up to 50 groups per space.
-- Channels within a group stay in the order you give them. **Channels** is sorted by name.
+- Channels within a group stay in the order you give them. **Channels** and **Direct messages** are sorted by name.

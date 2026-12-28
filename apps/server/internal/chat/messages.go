@@ -416,13 +416,19 @@ func (s *Service) readPage(ctx context.Context, scope *tenant.Scope, from stream
 		return nil, err
 	}
 	if from.rootID == nil {
-		for i, view := range views {
-			if view.ConversationPlace != nil {
-				views[i].Seq = view.ConversationPlace.Seq
-			}
-		}
+		placeInHistory(views)
 	}
 	return views, nil
+}
+
+// placeInHistory gives replies that were also sent to their conversation the sequence number they have there, as its
+// history shows them.
+func placeInHistory(views []openapi.Message) {
+	for i, view := range views {
+		if view.ConversationPlace != nil {
+			views[i].Seq = view.ConversationPlace.Seq
+		}
+	}
 }
 
 // ListMessages returns a page of what was said in a conversation, in the order it was said: the latest

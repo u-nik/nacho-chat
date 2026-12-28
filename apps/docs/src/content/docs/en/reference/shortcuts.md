@@ -14,6 +14,7 @@ description: All shortcuts with their default keys, and how to assign other keys
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Previous or next unread conversation |
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | [Mark everything in the space as read](../channels/sidebar.md#mark-everything-as-read); Nacho asks first |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> | Open threads |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | Open the [list of all direct messages](../channels/direct-messages.md#all-direct-messages-in-one-list) |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Open search |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Show or close pinned messages |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> | Show or close the [files of the conversation](../messages/files.md#find-all-files-of-a-conversation) |

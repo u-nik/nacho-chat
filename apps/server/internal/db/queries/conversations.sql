@@ -109,6 +109,55 @@ where cm.space_id = @space_id
 order by c.id
 limit @max_rows;
 
+-- name: ListDirectConversations :many
+-- The direct messages of the member, the one in which something was said last first, each with the newest message of its
+-- history that is not deleted; without one (message_id all zeros) it stands at the time it was created. Of the replies in
+-- threads, the history holds those that were also sent to the conversation. before_at and before_id are the last entry of
+-- the previous page. until holds the pages of one walk together: what is said after its first page moves no conversation
+-- past those that follow. Each half of a history reads its own index from the end, no further than to the first message
+-- that is there.
+select d.conversation_id, d.at::timestamptz as at,
+       coalesce(d.message_id, '00000000-0000-0000-0000-000000000000')::uuid as message_id
+from (
+    select c.id as conversation_id, coalesce(newest.created_at, c.created_at) as at, newest.id as message_id
+    from conversation_members cm
+    join conversations c
+      on c.space_id = cm.space_id and c.id = cm.conversation_id
+     and c.kind in ('dm', 'group_dm')
+     and c.deleted_at is null
+    left join lateral (
+        select p.id, p.created_at
+        from (
+            (select h.id, h.created_at, h.seq as place
+             from messages h
+             where h.space_id = c.space_id
+               and h.conversation_id = c.id
+               and h.thread_root_id is null
+               and h.deleted_at is null
+               and h.created_at <= @until::timestamptz
+             order by h.seq desc
+             limit 1)
+            union all
+            (select r.id, r.created_at, r.conversation_seq as place
+             from messages r
+             where r.space_id = c.space_id
+               and r.conversation_id = c.id
+               and r.conversation_seq is not null
+               and r.deleted_at is null
+               and r.created_at <= @until::timestamptz
+             order by r.conversation_seq desc
+             limit 1)
+        ) p
+        order by p.place desc
+        limit 1
+    ) newest on true
+    where cm.space_id = @space_id
+      and cm.member_id = @member_id
+) d
+where (d.at, d.conversation_id) < (@before_at::timestamptz, @before_id::uuid)
+order by d.at desc, d.conversation_id desc
+limit @max_rows;
+
 -- name: ListConversationIDsOfMember :many
 -- The conversations a member belongs to, as IDs: what the connections of a bot listen to.
 select cm.conversation_id

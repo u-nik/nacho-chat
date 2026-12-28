@@ -5097,6 +5097,36 @@ paths:
   /api/v1/spaces/{spaceId}/direct-conversations:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listDirectConversations
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [conversations]
+      summary: The member's direct messages with what was said last
+      description: |
+        Every direct message of the member in the Space, the one in which something was said last first, each with the
+        newest message of its history that is not deleted. A reply counts only if it was also sent to the conversation
+        (`createReply`), and has its position there as its `seq`, as in `listMessages`. A direct message without a
+        message stands at the time it was created. Name, participants and read state of a conversation are in
+        `listConversations`.
+        What is said after the first page was read moves no conversation of the pages that follow: it appears at its new
+        place when the list is read again from the start. If the last message of a conversation is deleted between two
+        pages, a later page may list the conversation again, with the message before.
+      x-guest: filtered
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the direct messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectConversationList"
+        default:
+          $ref: "#/components/responses/Error"
     post:
       operationId: openDirectConversation
       x-scope: "conversations:write"
@@ -15210,6 +15240,31 @@ components:
           items:
             type: string
             format: uuid
+    DirectConversationEntry:
+      type: object
+      required: [conversationId, lastMessage]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        lastMessage:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Message"
+          description: |
+            The newest message in the history of the conversation that is not deleted, as `listMessages` has it; `null`
+            without one.
+    DirectConversationList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DirectConversationEntry"
+        nextCursor:
+          type: string
+          nullable: true
     ConversationMember:
       type: object
       description: A member of a conversation, with their role in the Space.

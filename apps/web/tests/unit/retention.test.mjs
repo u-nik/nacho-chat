@@ -237,6 +237,10 @@ test("a list is found to show an expired message wherever it holds it, but not o
   assert.equal(showsExpired(pins, "c1", UNTIL), true);
   assert.equal(showsExpired(pins, "c2", UNTIL), false);
   assert.equal(showsExpired({ pages: [{ items: [{ root: message(3) }] }] }, "c1", UNTIL), true);
+  // The direct messages, each with what was said last (directs.ts).
+  const directs = { items: [{ conversationId: "c1", lastMessage: message(1) }], nextCursor: null };
+  assert.equal(showsExpired(directs, "c1", UNTIL), true);
+  assert.equal(showsExpired({ items: [{ conversationId: "c1", lastMessage: null }] }, "c1", UNTIL), false);
   assert.equal(showsExpired({ items: [message(4, { createdAt: YOUNG })] }, "c1", UNTIL), false);
   assert.equal(showsExpired(undefined, "c1", UNTIL), false);
   assert.equal(showsExpired(null, "c1", UNTIL), false);

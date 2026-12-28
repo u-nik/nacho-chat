@@ -38,6 +38,9 @@ interface Editable {
   customEmoji?: readonly EmojiNamed[] | undefined;
 }
 
+// What names a text refers to, and the names it carries itself.
+export type Named = Pick<Editable, "body" | "mentions" | "groupMentions">;
+
 // What the client knows beyond a message: the name of a member and the handle of a group by ID, null if unknown.
 export interface KnownNames {
   member: (id: string) => string | null;
@@ -58,7 +61,7 @@ export function unnamedMembers(message: Pick<Editable, "body" | "mentions">): st
 // A message with the names its text refers to but it does not carry itself: an event names only the members of the
 // conversation and no group (specification 5.8), and the cache holds what the event said. What the client knows from
 // elsewhere fills in, so that an edit starts with names, not with IDs.
-export function withKnownNames<M extends Editable>(message: M, known: KnownNames): M {
+export function withKnownNames<M extends Named>(message: M, known: KnownNames): M {
   const mentions = [...message.mentions];
   const groupMentions = [...(message.groupMentions ?? [])];
   for (const part of splitMentions(message.body)) {
@@ -77,6 +80,11 @@ export function withKnownNames<M extends Editable>(message: M, known: KnownNames
   return mentions.length === message.mentions.length && groupMentions.length === (message.groupMentions?.length ?? 0)
     ? message
     : { ...message, mentions, groupMentions };
+}
+
+// Whether its text refers to somebody or to a group it does not name itself.
+export function lacksNames(message: Named): boolean {
+  return withKnownNames(message, { member: () => "", group: () => "" }) !== message;
 }
 
 // An edit starts with the message's text as the person typed it: with names instead of IDs, each with its own ID, even
