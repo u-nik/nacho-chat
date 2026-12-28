@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { controlEvents, conversationUrl, openView, signOut } from "./support/app.ts";
+import { controlEvents, conversationUrl, openSpaceMenu, openView, signOut } from "./support/app.ts";
 import { expectFloatingBars, expectStrips } from "./support/bars.ts";
 import {
   addToChannel,
@@ -140,6 +140,15 @@ test("elsewhere in the app a call stands in a bar like the others, also with all
   const members = page.getByTestId("members");
   await expectFloatingBars(page, ["notification-prompt", "call-dock"], members);
   await line.cut();
+  await expectFloatingBars(page, ["connection-banner", "notification-prompt", "call-dock"], members);
+  // The same in a Space with colors of one's own.
+  await openSpaceMenu(page);
+  await page.getByTestId("space-colors-link").click();
+  const plum = page.locator('[data-testid="space-colors-tile"][data-preset="plum"]');
+  await plum.click();
+  await expect(plum).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("display-name-dialog")).toBeHidden();
   await expectFloatingBars(page, ["connection-banner", "notification-prompt", "call-dock"], members);
   await expectStrips(page, ["connection-banner", "notification-prompt", "call-dock"]);
   await page.getByTestId("call-leave").click();

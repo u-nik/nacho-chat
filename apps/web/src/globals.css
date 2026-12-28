@@ -415,15 +415,13 @@
   }
 }
 
-/* A message's actions with a mouse (message-actions.tsx). Where the row begins too close to the upper edge of the list,
-   or above it, they stay 4 px below that edge instead of being cut off. `sticky` goes by the layout, which knows
-   nothing of the transform that places a row of the history: `--row-start` says how far that moves it. The negative
-   margin, more than their height, lets them reach below a row of which only a little is left in view.
-   Only while they show: the browser gives everything sticky a layer of its own, and a list has hundreds of rows. They
-   hold their place until they have faded out. */
+/* A message's actions with a mouse: at the upper edge of the list they stay 4 px below it instead of being cut off,
+   also below a row of which only a little is left in view (the negative margin, more than their height). Sticky only
+   until they have faded out: the browser gives everything sticky a layer of its own, and a list has hundreds of rows. */
 @utility actions-in-view {
   @media (pointer: fine) {
-    top: calc(--spacing(1) - var(--row-start, 0px));
+    top: --spacing(1);
+    z-index: 10;
     margin-bottom: --spacing(-12);
     transition:
       opacity var(--dur-2) var(--ease-out),
@@ -434,19 +432,11 @@
       position: sticky;
       transition-duration: var(--dur-2), var(--dur-2), 0s;
     }
-  }
-}
 
-/* A message while its actions show: they may reach over the message below it, which would otherwise be drawn above
-   them. Under the mouse it lies above one that only has the focus, whose actions can stand in the same place. The list
-   isolates it, so that it stays below what floats over the list. */
-@utility actions-above {
-  &:is(:focus-within, :has([data-state="open"], [data-closing])) {
-    z-index: 10;
-  }
-
-  &:hover {
-    z-index: 11;
+    /* Above those of a message that only has the focus: at the upper edge both stand in the same place. */
+    .group:hover & {
+      z-index: 11;
+    }
   }
 }
 

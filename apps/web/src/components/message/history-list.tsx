@@ -1,6 +1,6 @@
 import { useSearch } from "@tanstack/react-router";
 import { ArrowDown, LoaderCircle } from "lucide-react";
-import { type CSSProperties, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef } from "react";
+import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useSendMessage } from "@/components/composer/use-send-message";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
@@ -37,11 +37,6 @@ import { useUnreadReplies } from "./use-unread-replies";
 
 const STATUS_PILL =
   "flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-caption text-muted shadow-raised";
-
-// A transform moves the row, and `--row-start` tells the message's actions by how much (`actions-in-view`).
-function rowPlace(start: number): CSSProperties {
-  return { transform: `translateY(${start}px)`, "--row-start": `${start}px` } as CSSProperties;
-}
 
 interface HistoryListProps {
   space: Space;
@@ -193,9 +188,9 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
                   key={item.key}
                   ref={virtualizer.measureElement}
                   data-index={item.index}
-                  // The transform makes the entry a layer of its own: it has to rise with its row.
-                  className="actions-above absolute top-0 left-0 w-full"
-                  style={rowPlace(item.start)}
+                  // Not by a transform: the message's actions could not stay in view or lie above the next row.
+                  className="absolute left-0 w-full"
+                  style={{ top: item.start }}
                 >
                   {item.index === 0 && !history.hasOlder && (
                     <HistoryStart space={space} conversation={conversation} creator={creator} />

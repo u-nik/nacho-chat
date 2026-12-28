@@ -21,9 +21,8 @@ const PILL = cn(
   "max-md:pointer-coarse:absolute max-md:pointer-coarse:top-0 max-md:pointer-coarse:right-1 max-md:pointer-coarse:border-0 max-md:pointer-coarse:bg-transparent max-md:pointer-coarse:p-0",
 );
 
-// From the keyboard, the whole message comes into view with its pill. The browser scrolls only to the button with the
-// focus, and since the pill comes to meet it, that would leave the message itself out of view. The events of the menu
-// arrive here too, although it is rendered elsewhere.
+// The browser scrolls only to the focused button, which would leave the message itself out of view. The events of the
+// menu arrive here too, although it is rendered elsewhere.
 const SHOWS_MESSAGE = {
   onFocus: ({ currentTarget, target }: FocusEvent<HTMLElement>) => {
     if (currentTarget.contains(target) && target.matches(":focus-visible")) {

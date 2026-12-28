@@ -157,6 +157,14 @@ async function scrollPast(message: Locator, hidden: number): Promise<void> {
   await expect.poll(step).toBe(0);
 }
 
+/** Whether nothing lies over the actions this far below their upper edge. */
+function uncovered(actions: Locator, below: number): Promise<boolean> {
+  return actions.evaluate((node, distance) => {
+    const { left, top, width } = node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(left + width / 2, top + distance));
+  }, below);
+}
+
 /**
  * Hovers the part of the message that is in view: its actions lie inside the list, and nothing lies over them. Returns
  * how far they are from the upper edge of the list and from that of the message.
@@ -176,11 +184,8 @@ async function wholeActions(page: Page, message: Locator, scroller: Locator): Pr
   }
   expect(box.y).toBeGreaterThanOrEqual(view.y);
   expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height);
-  const onTop = await actions.evaluate((node) => {
-    const { left, top, bottom, width } = node.getBoundingClientRect();
-    return [top + 2, bottom - 2].every((y) => node.contains(document.elementFromPoint(left + width / 2, y)));
-  });
-  expect(onTop).toBe(true);
+  expect(await uncovered(actions, 2)).toBe(true);
+  expect(await uncovered(actions, box.height - 2)).toBe(true);
   return { list: box.y - view.y, row: box.y - row.y };
 }
 
@@ -235,6 +240,8 @@ test("a message's actions are never cut off at the upper edge of the thread or t
     // With room above the message, they cover none of its text: they stand half above it.
     await scrollPast(message, -100);
     expect((await wholeActions(page, message, scroller)).row).toBeCloseTo(-20, 1);
+    // Nor does the message under the mouse cover those of the one after it, which reach 20 px into it.
+    expect(await uncovered(at(21).getByTestId("message-actions"), 16)).toBe(true);
   }
 });
 
