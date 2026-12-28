@@ -15,6 +15,7 @@ import { CallBar } from "@/components/call/call-bar";
 import { CallStage } from "@/components/call/call-stage";
 import { useChannelActions } from "@/components/channel/use-channel-actions";
 import { ComposerArea } from "@/components/composer/composer-area";
+import { ComposerPlaceContext } from "@/components/composer/composer-place";
 import type { ColumnControl } from "@/components/conversation/column-control";
 import { ConversationFailed } from "@/components/conversation/conversation-failed";
 import { ConversationHeader } from "@/components/conversation/conversation-header";
@@ -369,6 +370,8 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins, files }:
   const gone = state.status === "gone";
   // Arrow up in the empty composer reaches into the history next to it.
   const editLast = useRef<EditLast>(null);
+  // The names in it can go into its composer (the profile card).
+  const place = useMemo(() => ({ conversationId, threadRootId: null }), [conversationId]);
   useLastConversation(space.id, conversationId, member, member && !isChannel(state.conversation));
 
   // The open conversation no longer exists for the person: back to the Space's overview, with a word about it.
@@ -392,7 +395,7 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins, files }:
     );
   }
   return (
-    <>
+    <ComposerPlaceContext value={place}>
       <ConversationHeader space={space} conversation={conversation} actions={actions} pins={pins} files={files} />
       <LinkBar space={space} conversation={conversation} />
       {inCall ? (
@@ -417,6 +420,6 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins, files }:
           onEditLast={(returnFocus) => editLast.current?.(returnFocus) ?? false}
         />
       </Area>
-    </>
+    </ComposerPlaceContext>
   );
 }

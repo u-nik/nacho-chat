@@ -467,13 +467,25 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   a name stands `CustomStatusMark`, a button with a tooltip; inside a link or an option of a list, which hold no control
   of their own, `CustomStatusEmoji` with the words beside it or in the tooltip of the whole entry. The text comes from
   somebody else: it is rendered as text, never through `MessageBody`.
+- The name and the picture of a person are shown through `MemberName` and `MemberPicture`
+  (`src/components/members/`), which open the profile card (`docs/specification.md` 3.3); a mention in a text uses
+  `ProfileTrigger`, which both build on. Inside a link, an option of a list or another button, which hold no control of
+  their own, they stay text and `Avatar`. A second trigger for the same person right next to the first is `secondary`,
+  which takes it out of the Tab order; `focusFirstIn` and `keepFocusIn` pass over such a button. A view that shows
+  names without letting them act, such as a preview, puts `ProfileTriggersContext` with `false` around them. What a
+  card may show is decided by `api`: a field that is missing is left out, never called unknown.
+- A field people write in outside a dialog, for a place in a conversation, registers with `openComposer`
+  (`src/lib/open-composers.ts`), and the view around it names that place with `ComposerPlaceContext`: "Mention" on a
+  profile card finds its composer that way.
 - `Tooltip` (`src/components/ui/tooltip.tsx`) is for what a control says beyond what it shows. It opens on hover and with
   keyboard focus, and its caller opens it on a tap; what it says is in the control's name as well. For a word that names
   an icon, `title` is enough.
 - Nothing depends on hover. On a touch screen, whatever can be tapped is at least 44 px (`pointer-coarse:`, DESIGN.md),
   a message's menu opens with a long press too, and a tap on a message without replies opens its thread (`usePress`; a
-  click of the mouse does not, it selects text). An area of a message with controls of its own carries `data-own-taps`: a
-  disabled button lets its click through to what lies behind it. In the narrow layout react and reply are in that menu.
+  click of the mouse does not, it selects text). Browsers move a tap onto a control close to the finger: what a tap may
+  mean besides that control takes clicks itself (`KEEPS_TAPS`), and `pressedElement` says where the finger is. An area
+  of a message with controls of its own carries `data-own-taps`: a disabled button lets its click through to what lies
+  behind it. In the narrow layout react and reply are in that menu.
   The layout fills the visual viewport (`useVisualViewport` sets `--app-top` and `--app-height` on `<html>`), so that the
   composer stays above the on-screen keyboard; the history and the thread keep their end when it opens.
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)

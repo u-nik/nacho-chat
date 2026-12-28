@@ -23,6 +23,7 @@ import {
   $caretText,
   $formatState,
   $insertAtCaret,
+  $insertMention,
   $insertText,
   $insertWithNames,
   $setLink,
@@ -69,6 +70,8 @@ export interface RichController {
   insert: (range: Pick<Trigger, "start" | "end">, inserted: string, pick: MentionPick | null) => boolean;
   // An emoji from the picker at the caret; `spaced`: whether it needs a space before it, given the line up to the caret.
   insertText: (text: string, spaced: (before: string) => boolean) => void;
+  // A name chosen elsewhere (on a profile card) at the caret, or at the end of a field nobody has been in yet.
+  insertMention: (pick: MentionPick) => void;
   // Each returns the formats at the caret afterwards.
   toggleFormat: (format: Format) => FormatState;
   toggleBlock: (kind: BlockKind) => FormatState;
@@ -245,6 +248,15 @@ export function createRichController(callbacks: RichCallbacks): RichController {
           $getRoot().selectEnd();
         }
         $insertText(text, spaced);
+      });
+      editor.focus();
+    },
+    insertMention: (pick) => {
+      discrete(() => {
+        if ($getSelection() === null) {
+          $getRoot().selectEnd();
+        }
+        $insertMention(pick);
       });
       editor.focus();
     },

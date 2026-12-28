@@ -237,6 +237,18 @@ func (m Member) SeesEmail(target uuid.UUID) bool {
 	}
 }
 
+// SeesPhone answers whether m may see the phone number of the member target: whoever sees the address, since both are
+// ways to reach somebody outside the application (docs/specification.md 3.3).
+func (m Member) SeesPhone(target uuid.UUID) bool {
+	return m.SeesEmail(target)
+}
+
+// SeesTimeZones answers whether m may see in which time zone the members it sees are, as far as they show it. A bot
+// does not: members:read was granted for names and roles, not for where people are (docs/specification.md 3.3, 3.22).
+func (m Member) SeesTimeZones() bool {
+	return !m.Bot
+}
+
 // SeesImportedAddress answers whether m may see the address behind a stand-in of an imported workspace: only owners, who see
 // by it whom they could still invite (docs/specification.md 3.34).
 func (m Member) SeesImportedAddress() bool {

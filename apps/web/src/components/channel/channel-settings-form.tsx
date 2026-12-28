@@ -50,11 +50,12 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
     onSaved: (state) => adoptConversation(queryClient, space.id, { ...conversation, ...state }),
     onStale: () => reloadConversation(queryClient, space.id, conversation.id),
   });
+  const alongside = { dirty: sharing.unconfirmed || retention.form.dirty, busy: sharing.busy || retention.busy };
   const { form, setField, locks, readOnly, submit, busy, nameError, topicError, descriptionError, error } =
     useChannelSettingsForm(
       space,
       conversation,
-      { dirty: sharing.unconfirmed || retention.form.dirty, busy: sharing.busy || retention.busy },
+      alongside,
       // Whoever is ticked under "Who may post" but not added yet is named with "Save" as well, and first.
       { dirty: ticked, busy: posters.busy, run: posters.add },
     );
@@ -250,6 +251,7 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
             space={space}
             conversation={conversation}
             editable={editable}
+            unsaved={form.dirty || alongside.dirty || ticked}
             // While the form is being saved, nobody is chosen any more.
             posters={{ ...posters, busy: posters.busy || busy }}
           />

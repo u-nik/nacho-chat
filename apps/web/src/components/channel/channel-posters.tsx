@@ -1,12 +1,14 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Ban, Plus, UserRoundMinus } from "lucide-react";
 import { useId } from "react";
-import { Avatar } from "@/components/account/avatar";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
 import { CustomStatusMark } from "@/components/members/custom-status-mark";
+import { MemberName } from "@/components/members/member-name";
 import { MemberPicker } from "@/components/members/member-picker";
+import { MemberPicture } from "@/components/members/member-picture";
 import { RoleBadge } from "@/components/members/role-badge";
+import { ProfileTriggersContext } from "@/components/members/use-profile-triggers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { memberLabel } from "@/lib/members";
@@ -22,12 +24,14 @@ interface ChannelPostersProps {
   conversation: Conversation;
   // Whether the person names them; otherwise they only see who it is.
   editable: boolean;
+  // Something in the settings around it is not saved yet: a profile card would lead away from it, so the names open none.
+  unsaved: boolean;
   posters: Posters;
 }
 
 // "Who may post" in a channel's settings (3.5): its owners and admins, who always may, and whom the channel names. Whoever
 // may restrict the channel adds and removes names; both hold at once.
-export function ChannelPosters({ space, conversation, editable, posters }: ChannelPostersProps) {
+export function ChannelPosters({ space, conversation, editable, unsaved, posters }: ChannelPostersProps) {
   const messages = useMessages();
   const texts = messages.channel.posters;
   const headingId = useId();
@@ -78,13 +82,17 @@ export function ChannelPosters({ space, conversation, editable, posters }: Chann
                   data-name={name}
                   data-named={namedPoster === true}
                 >
-                  <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="sm" />
-                  <p className="flex min-w-32 flex-1 items-center gap-2 text-label">
-                    <span className="truncate">{name}</span>
-                    {member.id === space.membership.memberId && <Badge variant="accent">{messages.members.you}</Badge>}
-                    <BotBadge kind={member.kind} />
-                    <CustomStatusMark status={member.customStatus} />
-                  </p>
+                  <ProfileTriggersContext value={!unsaved}>
+                    <MemberPicture member={member} size="sm" />
+                    <p className="flex min-w-32 flex-1 items-center gap-2 text-label">
+                      <MemberName member={member} testId="channel-poster-name" />
+                      {member.id === space.membership.memberId && (
+                        <Badge variant="accent">{messages.members.you}</Badge>
+                      )}
+                      <BotBadge kind={member.kind} />
+                      <CustomStatusMark status={member.customStatus} />
+                    </p>
+                  </ProfileTriggersContext>
                   {member.status !== "active" && (
                     <Badge variant="warning">
                       <Ban aria-hidden="true" />

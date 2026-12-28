@@ -1,14 +1,15 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Ban, UserRoundMinus } from "lucide-react";
 import { useId, useState } from "react";
-import { Avatar } from "@/components/account/avatar";
 import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
+import { MemberName } from "@/components/members/member-name";
 import { MemberPicker } from "@/components/members/member-picker";
+import { MemberPicture } from "@/components/members/member-picture";
 import { RoleBadge } from "@/components/members/role-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -140,9 +141,9 @@ export function GroupMembers({ space, group, manages }: GroupMembersProps) {
                 data-self={self}
                 data-status={member.status}
               >
-                <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="sm" />
+                <MemberPicture member={member} size="sm" />
                 <p className="flex min-w-32 flex-1 items-center gap-2 text-label">
-                  <span className="truncate">{name}</span>
+                  <MemberName member={member} testId="group-member-name" />
                   {self && <Badge variant="accent">{messages.members.you}</Badge>}
                   <BotBadge kind={member.kind} />
                   <ExternalMark space={externalSpaceOf(member)} />

@@ -1501,14 +1501,14 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change role, status, display name, away status or colors
+         * Change role, status, display name, title, phone number, away status or colors
          * @description Whoever has `members.manage` changes `role` and `status`, but not those of an owner: only owners appoint
          *     owners or demote them. `roleId` gives a role of the Space instead of one of the four. Nobody gives more than they
          *     have: whatever the role of the member allows beyond what `member` does at that moment has to be among the
          *     permissions of whoever changes it, and the same goes for the role given, also when it is one's own (`forbidden`).
-         *     Making a member a guest or a guest a member needs `guests.manage` as well. Only the
-         *     member themselves changes `displayName`, `away` and `colors`, and nobody changes their own `status`: whoever
-         *     wants to go leaves the Space.
+         *     Making a member a guest or a guest a member needs `guests.manage` as well. Only the member themselves changes
+         *     `displayName`, `title`, `phone`, `away` and `colors`, and nobody changes their own `status`: whoever wants to go
+         *     leaves the Space.
          *     Whoever sends a field needs the permission for it, even if the value stays the same. The last owner
          *     can be neither demoted nor deactivated (`last_owner`). Removed members cannot be changed
          *     (`not_found`). The maximum number of Spaces per account does not apply here: it limits what an account
@@ -5761,6 +5761,12 @@ export interface components {
              *     browser (`AccountUpdate.timeZoneChosen`).
              */
             timeZoneChosen?: boolean;
+            /**
+             * @description Whether the members of the Spaces of the account who see its person get its time zone
+             *     (`Member.timeZone`) and so their local time. On for a new account. Missing in the answers of a pod of an
+             *     earlier release; a client then does not offer the setting.
+             */
+            showLocalTime?: boolean;
             workingHours?: components["schemas"]["WorkingHours"];
             /**
              * Format: date-time
@@ -5922,6 +5928,8 @@ export interface components {
              *     person has not chosen one; otherwise it keeps theirs, without an error. Counts only together with `timeZone`.
              */
             timeZoneChosen?: boolean;
+            /** @description Whether others see the local time of the account (`Account.showLocalTime`). */
+            showLocalTime?: boolean;
             workingHours?: components["schemas"]["WorkingHoursUpdate"];
             /**
              * Format: date-time
@@ -6367,6 +6375,8 @@ export interface components {
             timeZone: string | null;
             /** @description Whether the person chose the time zone; otherwise it follows their browser. */
             timeZoneChosen: boolean;
+            /** @description Whether others in the Spaces of the account see its local time. */
+            showLocalTime: boolean;
             workingHours: components["schemas"]["WorkingHours"];
             /**
              * Format: date-time
@@ -6676,6 +6686,10 @@ export interface components {
              */
             customRole?: components["schemas"]["CustomRole"] | null;
             displayName: string;
+            /** @description What the member says they do; empty without. */
+            title: string;
+            /** @description The phone number the member shows; empty without. */
+            phone: string;
             /** @description The picture of one's own in the Space; empty if the avatar of the account applies there. */
             avatar: components["schemas"]["ExportedPicture"] | null;
             away: boolean;
@@ -6951,6 +6965,10 @@ export interface components {
             /** @description As with `Member`; empty for a deleted account. */
             name: string;
             displayName: string;
+            /** @description What the member says they do; empty without, for a former member and for an account being deleted. */
+            title: string;
+            /** @description The phone number the member shows; empty as with `title`. */
+            phone: string;
             /**
              * @description The picture the member has in this Space; empty if the avatar of their account applies, which
              *     belongs to the account and not to the Space.
@@ -7417,6 +7435,30 @@ export interface components {
             /** @description The display name chosen for this Space; empty if the name of the account applies. */
             displayName: string;
             /**
+             * @description The name of the member's account where it differs from `name`, because they go by a display name in this
+             *     Space. Missing otherwise, for a removed member, once the account is being deleted and for whoever has no
+             *     account.
+             */
+            accountName?: string;
+            /**
+             * @description What the member says they do, for example "Design, Team Apollo". Plain text on one line. Missing without
+             *     one, for a removed member and once the account is being deleted.
+             */
+            title?: string;
+            /**
+             * @description The phone number the member shows, as they wrote it. Whoever sees `email` sees it as well: every member of
+             *     the Space, a guest only in their own entry, a bot's token never. Missing without one, for a removed member,
+             *     once the account is being deleted and for whoever may not see it.
+             */
+            phone?: string;
+            /**
+             * @description The time zone of the member's account by its IANA name, for example `Europe/Berlin`: what a client works
+             *     their local time out from. Missing while the person does not show their local time
+             *     (`AccountUpdate.showLocalTime`), in their own entry as well, and where the account has set no time zone; for
+             *     whoever is not an active member, has no account, or belongs to another Space; and for a bot's token.
+             */
+            timeZone?: string;
+            /**
              * @description Where the browser fetches the picture of the member (`getMemberAvatar`), relative to the
              *     application; empty without a picture. The address changes with the picture that applies: the
              *     member's own in the Space, otherwise that of their account.
@@ -7482,6 +7524,16 @@ export interface components {
             status?: "active" | "deactivated";
             /** @description Empty resets it to the name of the account. */
             displayName?: string;
+            /**
+             * @description What the member does, for the others to see on their profile card. Empty takes it away; only for the member
+             *     themselves.
+             */
+            title?: string;
+            /**
+             * @description A phone number for the profile card, in whatever form the member writes it: the server checks no format.
+             *     Empty takes it away; only for the member themselves.
+             */
+            phone?: string;
             /** @description Manually away or back again; only for the member themselves. */
             away?: boolean;
             /**
@@ -11512,10 +11564,10 @@ export interface components {
         };
         /**
          * @description The account is a member in different Spaces than before, its role in one has changed, or it has set
-         *     itself away there or changed its colors there; the client reloads its Spaces, and in those it still
-         *     belongs to the members and the members of the conversations: who becomes a guest sees fewer people.
-         *     Goes only to this account. If a deleted Space is restored, every active member of it hears this,
-         *     whoever restored it at once and the others shortly after through a job.
+         *     itself away there or changed its colors, its title or its phone number there; the client reloads its
+         *     Spaces, and in those it still belongs to the members and the members of the conversations: who becomes
+         *     a guest sees fewer people. Goes only to this account. If a deleted Space is restored, every active
+         *     member of it hears this, whoever restored it at once and the others shortly after through a job.
          */
         MembershipsChangedEvent: {
             /** @enum {string} */

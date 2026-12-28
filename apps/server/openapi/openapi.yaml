@@ -233,6 +233,9 @@ x-limits:
   retentionMaxDays: 3650
   retentionNoticeDays: 7
   retentionCountMax: 100000
+  # What a member says about themselves on their profile card (`MemberUpdate`).
+  memberTitleLength: 100
+  memberPhoneLength: 40
   savedMessagesPerMember: 500
   # The words a member wants to hear of in a Space: how many, the length of one, and of how many words it is at most.
   keywordsPerMember: 20
@@ -2665,15 +2668,15 @@ paths:
       security:
         - session: []
       tags: [members]
-      summary: Change role, status, display name, away status or colors
+      summary: Change role, status, display name, title, phone number, away status or colors
       description: |
         Whoever has `members.manage` changes `role` and `status`, but not those of an owner: only owners appoint
         owners or demote them. `roleId` gives a role of the Space instead of one of the four. Nobody gives more than they
         have: whatever the role of the member allows beyond what `member` does at that moment has to be among the
         permissions of whoever changes it, and the same goes for the role given, also when it is one's own (`forbidden`).
-        Making a member a guest or a guest a member needs `guests.manage` as well. Only the
-        member themselves changes `displayName`, `away` and `colors`, and nobody changes their own `status`: whoever
-        wants to go leaves the Space.
+        Making a member a guest or a guest a member needs `guests.manage` as well. Only the member themselves changes
+        `displayName`, `title`, `phone`, `away` and `colors`, and nobody changes their own `status`: whoever wants to go
+        leaves the Space.
         Whoever sends a field needs the permission for it, even if the value stays the same. The last owner
         can be neither demoted nor deactivated (`last_owner`). Removed members cannot be changed
         (`not_found`). The maximum number of Spaces per account does not apply here: it limits what an account
@@ -10264,6 +10267,12 @@ components:
           description: |
             Whether the person has chosen the time zone. While they have not, the client keeps it at the one of the
             browser (`AccountUpdate.timeZoneChosen`).
+        showLocalTime:
+          type: boolean
+          description: |
+            Whether the members of the Spaces of the account who see its person get its time zone
+            (`Member.timeZone`) and so their local time. On for a new account. Missing in the answers of a pod of an
+            earlier release; a client then does not offer the setting.
         workingHours:
           $ref: "#/components/schemas/WorkingHours"
         pausedUntil:
@@ -10482,6 +10491,9 @@ components:
           description: |
             `false` with `timeZone`: the browser named the zone, not the person. The account takes it only while its
             person has not chosen one; otherwise it keeps theirs, without an error. Counts only together with `timeZone`.
+        showLocalTime:
+          type: boolean
+          description: Whether others see the local time of the account (`Account.showLocalTime`).
         workingHours:
           $ref: "#/components/schemas/WorkingHoursUpdate"
         pausedUntil:
@@ -11134,8 +11146,8 @@ components:
       type: object
       required:
         [
-          id, email, name, locale, notifications, emojiSkinTone, colorScheme, timeZone, timeZoneChosen, workingHours,
-          pausedUntil, notifyAnywayUntil, quietTimeEndedAt, avatar, createdAt,
+          id, email, name, locale, notifications, emojiSkinTone, colorScheme, timeZone, timeZoneChosen, showLocalTime,
+          workingHours, pausedUntil, notifyAnywayUntil, quietTimeEndedAt, avatar, createdAt,
         ]
       properties:
         id:
@@ -11161,6 +11173,9 @@ components:
         timeZoneChosen:
           type: boolean
           description: Whether the person chose the time zone; otherwise it follows their browser.
+        showLocalTime:
+          type: boolean
+          description: Whether others in the Spaces of the account see its local time.
         workingHours:
           $ref: "#/components/schemas/WorkingHours"
         pausedUntil:
@@ -11629,7 +11644,11 @@ components:
           description: As in `ScheduledMessage`. Missing in a file of a pod of an earlier release.
     ExportedMembership:
       type: object
-      required: [memberId, role, displayName, avatar, away, colors, channelGroups, sidebarSections, activityVisitedAt, joinedAt]
+      required:
+        [
+          memberId, role, displayName, title, phone, avatar, away, colors, channelGroups, sidebarSections,
+          activityVisitedAt, joinedAt,
+        ]
       properties:
         memberId:
           type: string
@@ -11646,6 +11665,12 @@ components:
             pod of an earlier release.
         displayName:
           type: string
+        title:
+          type: string
+          description: What the member says they do; empty without.
+        phone:
+          type: string
+          description: The phone number the member shows; empty without.
         avatar:
           allOf:
             - $ref: "#/components/schemas/ExportedPicture"
@@ -12076,7 +12101,7 @@ components:
           nullable: true
     ExportedMember:
       type: object
-      required: [id, kind, name, displayName, avatar, email, role, status, joinedAt]
+      required: [id, kind, name, displayName, title, phone, avatar, email, role, status, joinedAt]
       properties:
         id:
           type: string
@@ -12088,6 +12113,12 @@ components:
           description: As with `Member`; empty for a deleted account.
         displayName:
           type: string
+        title:
+          type: string
+          description: What the member says they do; empty without, for a former member and for an account being deleted.
+        phone:
+          type: string
+          description: The phone number the member shows; empty as with `title`.
         avatar:
           allOf:
             - $ref: "#/components/schemas/ExportedPicture"
@@ -12800,6 +12831,30 @@ components:
         displayName:
           type: string
           description: The display name chosen for this Space; empty if the name of the account applies.
+        accountName:
+          type: string
+          description: |
+            The name of the member's account where it differs from `name`, because they go by a display name in this
+            Space. Missing otherwise, for a removed member, once the account is being deleted and for whoever has no
+            account.
+        title:
+          type: string
+          description: |
+            What the member says they do, for example "Design, Team Apollo". Plain text on one line. Missing without
+            one, for a removed member and once the account is being deleted.
+        phone:
+          type: string
+          description: |
+            The phone number the member shows, as they wrote it. Whoever sees `email` sees it as well: every member of
+            the Space, a guest only in their own entry, a bot's token never. Missing without one, for a removed member,
+            once the account is being deleted and for whoever may not see it.
+        timeZone:
+          type: string
+          description: |
+            The time zone of the member's account by its IANA name, for example `Europe/Berlin`: what a client works
+            their local time out from. Missing while the person does not show their local time
+            (`AccountUpdate.showLocalTime`), in their own entry as well, and where the account has set no time zone; for
+            whoever is not an active member, has no account, or belongs to another Space; and for a bot's token.
         avatarUrl:
           type: string
           nullable: true
@@ -12893,6 +12948,18 @@ components:
           type: string
           maxLength: 80
           description: Empty resets it to the name of the account.
+        title:
+          type: string
+          maxLength: 100
+          description: |
+            What the member does, for the others to see on their profile card. Empty takes it away; only for the member
+            themselves.
+        phone:
+          type: string
+          maxLength: 40
+          description: |
+            A phone number for the profile card, in whatever form the member writes it: the server checks no format.
+            Empty takes it away; only for the member themselves.
         away:
           type: boolean
           description: Manually away or back again; only for the member themselves.
@@ -18947,10 +19014,10 @@ components:
       type: object
       description: |
         The account is a member in different Spaces than before, its role in one has changed, or it has set
-        itself away there or changed its colors there; the client reloads its Spaces, and in those it still
-        belongs to the members and the members of the conversations: who becomes a guest sees fewer people.
-        Goes only to this account. If a deleted Space is restored, every active member of it hears this,
-        whoever restored it at once and the others shortly after through a job.
+        itself away there or changed its colors, its title or its phone number there; the client reloads its
+        Spaces, and in those it still belongs to the members and the members of the conversations: who becomes
+        a guest sees fewer people. Goes only to this account. If a deleted Space is restored, every active
+        member of it hears this, whoever restored it at once and the others shortly after through a job.
       required: [type]
       properties:
         type:

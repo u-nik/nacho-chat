@@ -40,4 +40,5 @@ export interface ProfileDraft extends Record<string, unknown> {
   hoursWeekdays: Schema<"Weekday">[];
   hoursFrom: string;
   hoursTo: string;
+  showLocalTime: boolean;
 }

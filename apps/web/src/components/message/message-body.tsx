@@ -1,5 +1,6 @@
 import { type ComponentProps, memo, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
+import { ProfileTriggersContext } from "@/components/members/use-profile-triggers";
 import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { isFewEmoji } from "@/lib/large-emoji";
 import { breakLines, keywordMarker, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
@@ -22,7 +23,8 @@ function MessageLink({ href, children }: ComponentProps<"a">) {
   }
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-muted">
-      {children}
+      {/* A name in the text of a link leads where the link leads: a link holds no button. */}
+      <ProfileTriggersContext value={false}>{children}</ProfileTriggersContext>
       <span className="sr-only"> {messages.message.newTab}</span>
     </a>
   );

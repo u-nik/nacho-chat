@@ -10,7 +10,7 @@ Both are open to owners only and are at the end of the **Settings** of the space
 Choose **Export space**. You get a JSON file with
 
 - settings, emoji, workflows and the audit log,
-- all members with their email addresses, former ones included,
+- all members with their email addresses, former ones included, and the titles and phone numbers of those still in the space,
 - all public channels and the conversations you belong to yourself, with messages, replies, reactions, pins and links.
 
 Not included are

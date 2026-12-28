@@ -124,6 +124,13 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   header of a direct message the text stands in the line below the name. What its form offers are `secondary` buttons at
   `sm` that wrap, each with emoji, text and, in `caption` and `muted`, how long it lasts; one is pressed while the form
   holds just that.
+- A name or a picture of a person that stands by itself is a button that opens their profile card. The name looks like
+  text and is underlined while a pointer is over it; a picture does not change. The card (`ProfileCard`) is a popover of
+  320 px beside the name, in a narrow window a sheet from the bottom: the picture at 48 px next to the name in
+  `text-heading` with the presence behind it, below it the name of the account in `caption` and `muted`, the title in
+  `text-label` and the badges; then the status of one's own, then the facts as a `dl` (`Fact`), and at the end the
+  actions as buttons at `sm` that wrap, "Message" as the one primary one. What is not known takes no space, and two lines
+  of `LoadingLines` stand for the facts until they are there.
 - A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
   `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
   only makes it quicker to find. A channel the person cannot see is the same badge in `muted`, with a lock. A group's
@@ -299,8 +306,9 @@ On a touch screen (`pointer-coarse:`), whatever can be tapped is at least 44 × 
 sidebar and the Space rail, reaction chips and a thread's summary grow to it; a control that stays drawn smaller (switch,
 checkbox, a link below the second step of the sign-in) gets an invisible area of that size around it with
 `touch-target`; where the areas of two would overlap, one grows only away from the other (`touch-target-up`,
-`touch-target-down`). With a mouse, the sizes above apply
-unchanged.
+`touch-target-down`). The name above a message has only the room of its own row, 32 px: the picture next to it opens the
+same card and takes a finger in full. A mention in a text and the name in front of an action (`/me`) are as high as their
+line, like a link there: any more would cover the lines around them. With a mouse, the sizes above apply unchanged.
 The app shell has fixed dimensions: the Space rail is 64 px wide (`w-16`), the header of sidebar and content at least
 64 px tall (`min-h-16`). A Space's sidebar is 256 px wide and can be dragged between 208 and 416 px; the thread column
 starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The handle between two panels is the

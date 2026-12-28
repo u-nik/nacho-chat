@@ -40,6 +40,8 @@ export const LIMITS = {
   scheduleMaxDays: 120,
   notificationPauseMaxDays: 30,
   customStatusLength: 100,
+  memberTitleLength: 100,
+  memberPhoneLength: 40,
   customStatusMaxDays: 366,
   retentionMaxDays: 3650,
   retentionNoticeDays: 7,
@@ -157,6 +159,8 @@ export const DOMAIN_INPUT_MAX_LENGTH = DOMAIN_MAX_LENGTH * 2;
 export const INVITATION_TOKEN_LENGTH = 43;
 export const CHANNEL_NAME_INPUT_MAX_LENGTH = LIMITS.channelNameLength * 2;
 export const CHANNEL_TOPIC_INPUT_MAX_LENGTH = LIMITS.channelTopicLength * 2;
+export const MEMBER_TITLE_INPUT_MAX_LENGTH = LIMITS.memberTitleLength * 2;
+export const MEMBER_PHONE_INPUT_MAX_LENGTH = LIMITS.memberPhoneLength * 2;
 export const CUSTOM_STATUS_INPUT_MAX_LENGTH = LIMITS.customStatusLength * 2;
 export const BOT_NAME_INPUT_MAX_LENGTH = LIMITS.botNameLength * 2;
 export const BOT_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.botDescriptionLength * 2;

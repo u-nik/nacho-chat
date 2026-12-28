@@ -35,10 +35,19 @@ function hourIn(timeZone: string): number {
   return Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone }).format(new Date()));
 }
 
-export function workingHoursZone(): string {
-  const zone = ZONES.find((candidate) => hourIn(candidate) === 10);
+function zoneAt(hour: number): string {
+  const zone = ZONES.find((candidate) => hourIn(candidate) === hour);
   if (zone === undefined) {
-    throw new Error("In none of the zones it is ten o'clock now.");
+    throw new Error(`In none of the zones it is ${hour} o'clock now.`);
   }
   return zone;
+}
+
+export function workingHoursZone(): string {
+  return zoneAt(10);
+}
+
+/** Where somebody lives for whom it is an hour earlier. */
+export function hourBehindZone(): string {
+  return zoneAt(9);
 }

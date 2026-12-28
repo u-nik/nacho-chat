@@ -43,6 +43,7 @@ import {
   thread,
   threadInput,
 } from "./support/interaction.ts";
+import { expectProfileCard, profileCard, setOwnCard } from "./support/profile.ts";
 import { newPerson, type Person, register } from "./support/sign-in.ts";
 import { statusIn, statusOffer } from "./support/status.ts";
 
@@ -125,15 +126,15 @@ async function sendByButton(page: Page, text: string): Promise<Locator> {
   return message;
 }
 
-/** Holds a finger on the element until its menu opens. */
+/** Holds a finger on the element until its menu opens: near its start, since a link may stand in the middle of a text. */
 async function longPress(page: Page, target: Locator, menu = "message-menu-content"): Promise<void> {
   const box = await target.boundingBox();
   expect(box).not.toBeNull();
   const point = {
     pointerType: "touch",
     isPrimary: true,
-    clientX: (box?.x ?? 0) + (box?.width ?? 0) / 2,
-    clientY: (box?.y ?? 0) + (box?.height ?? 0) / 2,
+    clientX: (box?.x ?? 0) + 12,
+    clientY: (box?.y ?? 0) + 12,
   };
   await target.dispatchEvent("pointerdown", point);
   await expect(page.getByTestId(menu)).toBeVisible();
@@ -208,30 +209,48 @@ async function standingStill(scope: Locator): Promise<void> {
   );
 }
 
+// Longer than a press has to be held to be a long one (LONG_PRESS_MS in the web client).
+const LONG_PRESS_MS = 900;
+
 // What a finger needs, 44 px, less what WebKit loses when it works out a size from two edges of 32 bits: a button that
 // lies across the 512th pixel at a fractional position measures 43.99997 px.
 const TOUCH_PX = 43.99;
 
-/** Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. */
+/**
+ * Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. A name
+ * may be smaller where the picture next to it, which opens the same card, takes one.
+ */
 async function expectTouchTargets(scope: Locator): Promise<void> {
   // Measured once the area stands still: while the drawer slides in, a box of 44 px measures a fraction less.
   await standingStill(scope);
-  const small = await scope.evaluate(
-    (root, least) =>
-      [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']")]
-        // The hidden input a switch in a form carries for the form's sake is not tapped: the switch is.
-        .filter((element) => element.getClientRects().length > 0 && !element.matches("input[aria-hidden='true']"))
-        .map((element) => {
-          const box = element.getBoundingClientRect();
-          const area = getComputedStyle(element, "::after");
-          const around = area.content !== "none" && area.position === "absolute";
-          const width = Math.max(box.width, around ? Number.parseFloat(area.width) || 0 : 0);
-          const height = Math.max(box.height, around ? Number.parseFloat(area.height) || 0 : 0);
-          return { target: element.dataset.testid ?? element.tagName.toLowerCase(), width, height };
-        })
-        .filter(({ width, height }) => width < least || height < least),
-    TOUCH_PX,
-  );
+  const small = await scope.evaluate((root, least) => {
+    const measured = [
+      ...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']"),
+    ]
+      // The hidden input a switch in a form carries for the form's sake is not tapped: the switch is.
+      .filter((element) => element.getClientRects().length > 0 && !element.matches("input[aria-hidden='true']"))
+      .map((element) => {
+        const box = element.getBoundingClientRect();
+        const area = getComputedStyle(element, "::after");
+        const around = area.content !== "none" && area.position === "absolute";
+        const width = Math.max(box.width, around ? Number.parseFloat(area.width) || 0 : 0);
+        const height = Math.max(box.height, around ? Number.parseFloat(area.height) || 0 : 0);
+        return { element, target: element.dataset.testid ?? element.tagName.toLowerCase(), width, height };
+      });
+    const fits = ({ width, height }: { width: number; height: number }) => width >= least && height >= least;
+    const pictures = measured.filter((entry) => entry.target === "open-profile-picture" && fits(entry));
+    return measured
+      .filter(
+        (entry) =>
+          !fits(entry) &&
+          !pictures.some(
+            ({ element }) =>
+              element.dataset.profileOf === entry.element.dataset.profileOf &&
+              element.closest("[data-testid='message']")?.contains(entry.element) === true,
+          ),
+      )
+      .map(({ target, width, height }) => ({ target, width, height }));
+  }, TOUCH_PX);
   expect(small).toEqual([]);
 }
 
@@ -976,6 +995,66 @@ test("on a phone, a tap that closes the suggestions opens no thread", async ({ p
   await expect(thread(page)).toHaveAttribute("data-root-id", firstId);
 });
 
+test("on a phone, a tap on a line of text means its message, however wide the finger", async ({
+  page,
+  newSession,
+  browserName,
+}) => {
+  test.slow();
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  await signUp(annasPage, newPerson());
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  await signUpOnPhone(page, newPerson());
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  // One line of text each, with a name right above it and the next one right below. The last one forwards the
+  // first: there the text stands below the name of who wrote it, and a second line keeps it away from the link below.
+  const [first] = await postMessages(annasPage, main, ["eins\nund noch eine Zeile"]);
+  await postMessages(page, main, ["zwei"]);
+  await postMessages(annasPage, main, ["drei"]);
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages`, {
+    clientId: randomUUID(),
+    body: "",
+    forward: { messageId: first?.id },
+  });
+  await expect(messageAt(page, 4).getByTestId("forwarded-author")).toBeVisible();
+
+  // The browser moves a tap onto a control the finger touches as well, the wider the finger, the farther. Only Chromium
+  // lets a test say how wide it is.
+  const chromium = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
+  const tapAt = async (x: number, y: number, radius: number) => {
+    if (chromium === null) {
+      await page.touchscreen.tap(x, y);
+      return;
+    }
+    const finger = { x, y, radiusX: radius, radiusY: radius };
+    await chromium.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [finger] });
+    await chromium.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  for (const message of [messageAt(page, 2), messageAt(page, 4)]) {
+    const messageId = (await message.getAttribute("data-message-id")) ?? "";
+    for (const radius of chromium === null ? [1] : [1, 12, 20]) {
+      for (const down of [2, 8, 14, 21]) {
+        const line = await message.getByTestId("message-body").boundingBox();
+        await tapAt((line?.x ?? 0) + 10, (line?.y ?? 0) + down, radius);
+        await expect(thread(page), `${down} px down the line, ${radius} px wide`).toHaveAttribute(
+          "data-root-id",
+          messageId,
+        );
+        await expect(profileCard(page)).toHaveCount(0);
+        await page.goBack();
+        await expect(thread(page)).toHaveCount(0);
+        await expectConversation(page, main.name);
+      }
+    }
+  }
+});
+
 test("on a phone, a tap on a button that somebody else may choose opens no thread", async ({ page, newSession }) => {
   // Anna at her desk asks for a decision only she may take; Ben sees the message on his phone.
   const annasPage = await newSession();
@@ -1233,6 +1312,78 @@ test("on a phone, a status is set from the drawer and read with a tap", async ({
   await expect(thread(page)).toHaveCount(0);
   await page.getByTestId("conversation-name").tap();
   await expect(details).toHaveCount(0);
+});
+
+test("on a phone, a name opens the profile card as a sheet, whose buttons take a finger", async ({
+  page,
+  newSession,
+}) => {
+  // Anna at her desk writes to Ben, who is on his phone.
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  const anna = newPerson();
+  await signUp(annasPage, anna);
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  const annasId = await ownMemberId(annasPage, space);
+  await setOwnCard(annasPage, main.spaceId, annasId, { title: "Design, Team Apollo", phone: "+49 170 1234567" });
+  await postMessages(annasPage, main, ["Schau mal"]);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  await signUpOnPhone(page, newPerson());
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  const message = messageAt(page, 1);
+
+  // A tap on the text right below the name means the message, though WebKit moves its click onto the name.
+  await message.getByTestId("message-body").tap();
+  await expect(thread(page)).toBeVisible();
+  await expect(profileCard(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+
+  // A tap on the name opens the card and not the thread of the message.
+  await message.getByTestId("message-author").tap();
+  const card = await expectProfileCard(page, annasId);
+  await expect(thread(page)).toHaveCount(0);
+  await expect(card).toHaveAttribute("data-side", "bottom");
+  await expect(card.getByTestId("profile-phone")).toContainText("+49 170 1234567");
+  await expectTouchTargets(card);
+  await expectNoSidewaysScroll(page);
+  await expectNoSidewaysScroll(page, "profile-card");
+
+  // Holding the number, to copy it, does not reach the message the card opened from, whose menu a long press opens.
+  const number = card.getByTestId("profile-phone");
+  const held = await number.boundingBox();
+  const point = { pointerType: "touch", isPrimary: true, clientX: (held?.x ?? 0) + 10, clientY: (held?.y ?? 0) + 10 };
+  await number.dispatchEvent("pointerdown", point);
+  await page.waitForTimeout(LONG_PRESS_MS);
+  await number.dispatchEvent("pointerup", point);
+  await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
+  await expect(card).toBeVisible();
+
+  // Back closes it, as every layer; the picture opens it again.
+  await expectLayerEntry(page);
+  await page.goBack();
+  await expect(profileCard(page)).toHaveCount(0);
+  await expect(message).toBeVisible();
+  await message.getByTestId("open-profile-picture").tap();
+  await expectProfileCard(page, annasId);
+
+  // The name goes into the composer, and the sheet leaves no entry behind.
+  await profileCard(page).getByTestId("profile-mention").tap();
+  await expect(profileCard(page)).toHaveCount(0);
+  await expectField(mainInput(page)).toHaveValue(`@${anna.name} `);
+  await expectLayersClosed(page);
+
+  // Out of the sheet into the direct message; from there, back leads to the channel.
+  await message.getByTestId("message-author").tap();
+  await (await expectProfileCard(page, annasId)).getByTestId("profile-message").tap();
+  await expect(page.getByTestId("conversation-name")).toHaveText(anna.name);
+  await expect(profileCard(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(message).toBeVisible();
 });
 
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {

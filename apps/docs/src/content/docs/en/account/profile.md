@@ -20,10 +20,11 @@ Click your picture at the bottom left and choose **Profile**.
 | **Language** | English or German. **Same as browser** follows your browser. |
 | **Notifications** | See [Notifications](./notifications.md). |
 | **Working hours**, **Time zone** | When Nacho may notify you: [Set your working hours](./notifications.md#set-your-working-hours). |
+| **Profile card** | Whether others see what time it is for you: [Hide your local time](./profile-card.md#hide-your-local-time). |
 | **Appearance** | Light, dark or like your system, and whether animated emoji move. |
 | **Sign-in and security** | See [Sign-in and security](./security.md). |
 
-Name, language, notifications and working hours apply after **Save**. Pictures and the appearance apply at once.
+Name, language, notifications, working hours and the choice for the profile card apply after **Save**. Pictures and the appearance apply at once.
 
 ## Light or dark
 
@@ -41,7 +42,9 @@ A space can have [emoji that move](../space/emoji.md#add-an-emoji-that-moves). U
 2. Open the menu in your own row and choose **Your profile in this space**.
 3. Enter a **Display name** or choose a **Picture**, and save.
 
-If you leave a field empty, the one from your profile applies. When you leave the space, the picture is removed; the name stays next to what you wrote.
+If you leave the name empty or choose no picture, the one from your profile applies. When you leave the space, the picture is removed; the name stays next to what you wrote.
+
+With **Title** and **Phone** you say in the same place what you do and how to reach you: see [The profile card](./profile-card.md#fill-in-your-own-card).
 
 ## Colors for a space
 

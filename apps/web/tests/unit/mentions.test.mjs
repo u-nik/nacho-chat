@@ -387,6 +387,14 @@ test("what is picked from a list means whom it was picked for; what it replaces 
   assert.equal(encodeMentions(before.text, before.mentions.ranges, false), `😀 ${TWINS}`);
 });
 
+test("a name put in behind a word brings its space along and still means the member", () => {
+  const field = { text: "Hallo", mentions: { ranges: [], known: [] } };
+  const behind = insertMention(field.mentions, field.text, { start: 5, end: 5 }, " @Ada Lovelace", ADA);
+  assert.equal(behind.text, "Hallo @Ada Lovelace ");
+  assert.deepEqual(behind.mentions.ranges, [{ ...ADA, at: 6 }]);
+  assert.equal(encodeMentions(behind.text, behind.mentions.ranges, false), `Hallo <@${ADA.id}> `);
+});
+
 test("the members a message names, with the names the field showed", () => {
   const field = twins();
   const body = encodeMentions(field.text, field.mentions.ranges, false);

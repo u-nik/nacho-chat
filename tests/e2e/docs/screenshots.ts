@@ -576,6 +576,26 @@ picture("account/status-shown", async (stage) => {
   return { parts: [message, details] };
 });
 
+picture("account/profile-card", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.channels.design);
+  const message = messageOf(page, content.design[1] as string);
+  await message.getByTestId("message-author").click();
+  const card = page.getByTestId("profile-card");
+  await expect(card.getByTestId("profile-phone")).toContainText(content.card.deniz.phone);
+  await expect(card.getByTestId("presence")).toBeVisible();
+  return { parts: [message, card] };
+});
+
+picture("account/profile-in-space", async (stage) => {
+  const { page } = stage;
+  await page.setViewportSize(TALL);
+  await openView(page, stage, "members?profile=details", "display-name-dialog");
+  await expect(page.getByTestId("member-phone-input")).toBeVisible();
+  // Without the picture and the colors above, which other pages show.
+  return { parts: [page.getByTestId("display-name-dialog").locator("form")] };
+});
+
 picture("account/notification-level", async (stage) => {
   const { page, demo } = stage;
   await openChannel(page, stage, demo.channels.website);

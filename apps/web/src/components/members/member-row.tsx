@@ -1,5 +1,4 @@
 import { Ban } from "lucide-react";
-import { Avatar } from "@/components/account/avatar";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/format";
 import { guestLastDay } from "@/lib/invitations";
@@ -11,6 +10,8 @@ import { BotBadge } from "./bot-badge";
 import { CustomStatusMark } from "./custom-status-mark";
 import { ExternalMark } from "./external-mark";
 import { MemberMenu } from "./member-menu";
+import { MemberName } from "./member-name";
+import { MemberPicture } from "./member-picture";
 import { MemberPresence } from "./member-presence";
 import { RoleBadge } from "./role-badge";
 import type { MemberActionHandlers } from "./use-member-actions";
@@ -38,12 +39,10 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
       data-self={self}
       data-status={member.status}
     >
-      <Avatar id={member.id} name={member.name} src={member.avatarUrl} />
+      <MemberPicture member={member} inMemberList />
       <div className="flex min-w-0 flex-1 flex-col">
         <p className="flex items-center gap-2 text-label">
-          <span className="truncate" data-testid="member-name">
-            {name}
-          </span>
+          <MemberName member={member} inMemberList testId="member-name" />
           {self && <Badge variant="accent">{texts.you}</Badge>}
           <BotBadge kind={member.kind} />
           <ExternalMark space={externalSpaceOf(member)} />
