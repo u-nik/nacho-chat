@@ -56,6 +56,12 @@ kubectl wait "cluster/$COPY" --for=condition=Ready --timeout="${MAX_SECONDS}s" >
   fail "the copy is not ready after $MAX_SECONDS seconds"
 
 copy="$COPY-rw"
+# The cluster counts as ready a moment before its Service leads to the pod: a connection refused until then says nothing
+# about what the copy holds.
+until answer=$(sql "$copy" nacho "$MIGRATE_USER" "$MIGRATE_PASSWORD" "select 1" 2>&1); do
+  [ $((SECONDS - started)) -lt "$MAX_SECONDS" ] || fail "the copy does not answer after $MAX_SECONDS seconds: $answer"
+  sleep 2
+done
 [ "$(sql "$copy" nacho "$MIGRATE_USER" "$MIGRATE_PASSWORD" "select count(*) from nacho_restore_check.marks where at = '$mark'")" = 1 ] ||
   fail "the copy lacks the mark $mark: it does not reach the end of the archived WAL"
 [ "$(sql "$copy" nacho "$MIGRATE_USER" "$MIGRATE_PASSWORD" "select max(version_id) from goose_db_version")" = "$version" ] ||
