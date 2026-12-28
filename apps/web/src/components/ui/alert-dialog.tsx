@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { returnFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
+import { DIALOG_BODY, DIALOG_BOX, DIALOG_FRAME, DIALOG_HEADER } from "./dialog-layout";
 import { HotkeyScope } from "./hotkey-scope";
 import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus-origin";
 import { useLayer } from "./use-layer";
@@ -42,35 +43,47 @@ export function AlertDialogContent({
       />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
-        className={cn(
-          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-3rem)] w-[calc(100%-3rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-6 overflow-y-auto rounded-surface border border-border bg-surface p-6 shadow-raised data-[state=open]:animate-open",
-          className,
-        )}
+        className={cn(DIALOG_BOX, "max-w-md", className)}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
           returnFocus(event, origin, fallbackFocus);
         }}
         {...props}
       >
-        <HotkeyScope>{children}</HotkeyScope>
+        <div data-slot="alert-dialog-frame" className={DIALOG_FRAME}>
+          <HotkeyScope>{children}</HotkeyScope>
+        </div>
       </AlertDialogPrimitive.Content>
     </AlertDialogPrimitive.Portal>
   );
 }
 
 export function AlertDialogHeader({ className, ...props }: ComponentProps<"div">) {
-  return <div data-slot="alert-dialog-header" className={cn("flex flex-col gap-2", className)} {...props} />;
+  return <div data-slot="alert-dialog-header" className={cn(DIALOG_HEADER, className)} {...props} />;
+}
+
+// What the prompt says and may ask, the only part that scrolls.
+export function AlertDialogBody({ className, ...props }: ComponentProps<"div">) {
+  return <div data-slot="alert-dialog-body" className={cn(DIALOG_BODY, "mb-0 pb-1", className)} {...props} />;
 }
 
 export function AlertDialogFooter({ className, ...props }: ComponentProps<"div">) {
   return (
-    <div data-slot="alert-dialog-footer" className={cn("flex flex-wrap justify-end gap-3", className)} {...props} />
+    <div
+      data-slot="alert-dialog-footer"
+      className={cn("mx-2 flex flex-wrap justify-end gap-3 px-4 pt-5 pb-6 low:mx-0 low:pb-4", className)}
+      {...props}
+    />
   );
 }
 
 export function AlertDialogTitle({ className, ...props }: ComponentProps<typeof AlertDialogPrimitive.Title>) {
   return (
-    <AlertDialogPrimitive.Title data-slot="alert-dialog-title" className={cn("text-title", className)} {...props} />
+    <AlertDialogPrimitive.Title
+      data-slot="alert-dialog-title"
+      className={cn("text-title wrap-anywhere", className)}
+      {...props}
+    />
   );
 }
 

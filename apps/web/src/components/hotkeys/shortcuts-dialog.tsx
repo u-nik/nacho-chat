@@ -5,7 +5,14 @@ import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
 import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { HOTKEY_GROUPS, HOTKEYS, type HotkeyId } from "@/constants/hotkeys";
 import { useMessages } from "@/messages";
 import { useHotkeySync } from "./hotkey-sync";
@@ -135,7 +142,7 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
     >
       <DialogContent
         closeLabel={messages.common.close}
-        className="max-w-xl"
+        size="xl"
         // While a row is recording, Escape cancels the recording and does not close the dialog.
         onEscapeKeyDown={(event) => {
           if (recording !== null) {
@@ -146,14 +153,16 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
       >
         <DialogHeader>
           <DialogTitle>{texts.title}</DialogTitle>
-          <DialogDescription>{texts.description}</DialogDescription>
         </DialogHeader>
-        <Area fallback={(error) => <ErrorNote error={error} testId="shortcuts-error" />}>
-          <div className="flex flex-col gap-4">
-            <SyncSwitch recording={recording !== null} />
-            <ShortcutList recording={recording} onRecording={setRecording} onClose={() => onOpenChange(false)} />
-          </div>
-        </Area>
+        <DialogBody>
+          <DialogDescription>{texts.description}</DialogDescription>
+          <Area fallback={(error) => <ErrorNote error={error} testId="shortcuts-error" />}>
+            <div className="flex flex-col gap-4">
+              <SyncSwitch recording={recording !== null} />
+              <ShortcutList recording={recording} onRecording={setRecording} onClose={() => onOpenChange(false)} />
+            </div>
+          </Area>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

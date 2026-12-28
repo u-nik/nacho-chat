@@ -1,0 +1,190 @@
+import type { Locator, Page } from "@playwright/test";
+import { chooseInSubmenu, createSpace, openView, signUp } from "./support/app.ts";
+import {
+  createChannel,
+  expectConversation,
+  mainChannel,
+  openChannelMenu,
+  openDirect,
+  ownMemberId,
+  spaceWithTwo,
+} from "./support/chat.ts";
+import { expect, test } from "./support/fixtures.ts";
+import { newPerson } from "./support/sign-in.ts";
+import { unique } from "./support/unique.ts";
+
+// The build of a dialog (docs/specification.md 3.16): its widths, and that only its content scrolls. With scrollbars that
+// are always shown, as Windows draws them; Playwright hides them otherwise.
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
+
+interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function rectOf(element: Locator): Promise<Rect> {
+  return element.evaluate((node) => {
+    const { left, top, right, bottom } = node.getBoundingClientRect();
+    return { left, top, right, bottom };
+  });
+}
+
+/** The areas in the dialog that scroll, each with the width of its scrollbar. */
+function scrollers(dialog: Locator): Promise<(Rect & { slot: string; scrollbar: number })[]> {
+  return dialog.evaluate((box) =>
+    [box, ...box.querySelectorAll("*")].flatMap((node) => {
+      const scrolls = ["auto", "scroll"].includes(getComputedStyle(node).overflowY);
+      if (!(node instanceof HTMLElement) || !scrolls || node.scrollHeight <= node.clientHeight) {
+        return [];
+      }
+      const { left, top, right, bottom } = node.getBoundingClientRect();
+      return [
+        { left, top, right, bottom, slot: node.dataset.slot ?? "", scrollbar: node.offsetWidth - node.clientWidth },
+      ];
+    }),
+  );
+}
+
+/** Opened when it has stopped growing: what it measures during the animation is not its size. */
+async function opened(dialog: Locator): Promise<Locator> {
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => dialog.evaluate((node) => node.getAnimations().length)).toBe(0);
+  return dialog;
+}
+
+async function openCommandDialog(page: Page): Promise<Locator> {
+  await page.getByTestId("command-create").click();
+  return opened(page.getByTestId("create-command-dialog"));
+}
+
+test("in a dialog only the content scrolls: title, close button and Save stay in view, and the scrollbar is clear of the border", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await openView(page, "integrations");
+  await page.setViewportSize({ width: 1000, height: 600 });
+  const dialog = await openCommandDialog(page);
+  const title = dialog.getByRole("heading").first();
+  const close = dialog.locator('[data-slot="dialog-close"][aria-label]');
+  const save = dialog.getByTestId("command-form-submit");
+  const last = dialog.getByTestId("command-bot-name-input");
+
+  const box = await rectOf(dialog);
+  expect(box.right - box.left).toBe(576);
+  const areas = await scrollers(dialog);
+  expect(areas.map((area) => area.slot)).toEqual(["dialog-body"]);
+  for (const area of areas) {
+    expect(area.scrollbar).toBeGreaterThan(0);
+    expect(box.right - area.right).toBeGreaterThanOrEqual(8);
+    expect(box.bottom - area.bottom).toBeGreaterThanOrEqual(8);
+    expect(area.top - box.top).toBeGreaterThanOrEqual(8);
+  }
+  // The box itself has nothing to scroll, which a focus or a jump to a field would otherwise do.
+  expect(await dialog.evaluate((node) => node.scrollHeight - node.clientHeight)).toBe(0);
+  await expect(last).not.toBeInViewport();
+  for (const fixed of [title, close, save]) {
+    await expect(fixed).toBeInViewport({ ratio: 1 });
+  }
+  await last.fill("Rechnungen");
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByTestId("command-name-input")).not.toBeInViewport();
+  for (const fixed of [title, close, save]) {
+    await expect(fixed).toBeInViewport({ ratio: 1 });
+  }
+
+  // "Save" is within reach wherever the content stands: the field it refuses comes into view, clear of the buttons.
+  await save.click();
+  const error = dialog.getByTestId("command-name-input-error");
+  await expect(error).toBeInViewport({ ratio: 1 });
+  expect((await rectOf(error)).bottom).toBeLessThanOrEqual((await rectOf(save)).top);
+});
+
+test("on a phone a dialog fills the window, and in a low window its title and its buttons scroll along", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await openView(page, "integrations");
+  await page.setViewportSize({ width: 320, height: 568 });
+  const dialog = await openCommandDialog(page);
+  const save = dialog.getByTestId("command-form-submit");
+  expect(await rectOf(dialog)).toEqual({ left: 0, top: 0, right: 320, bottom: 568 });
+  expect((await scrollers(dialog)).map((area) => area.slot)).toEqual(["dialog-body"]);
+  await expect(save).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  expect((await scrollers(dialog)).map((area) => area.slot)).toEqual(["dialog-frame"]);
+  await expect(save).not.toBeInViewport();
+  await save.scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("heading").first()).not.toBeInViewport();
+});
+
+test("a dialog with one short field and a confirmation prompt are narrower, and a prompt stays a card on a phone", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await expectConversation(page, (await mainChannel(page, space)).name);
+  await openChannelMenu(page);
+  await page.getByTestId("conversation-menu-group").click();
+  await chooseInSubmenu(page, page.getByTestId("conversation-menu-new-group"));
+  const group = await opened(page.getByTestId("channel-group-dialog"));
+  const narrow = await rectOf(group);
+  expect(narrow.right - narrow.left).toBe(448);
+  await page.getByTestId("channel-group-name-input").fill("Projekte");
+
+  // Closing with unsaved input asks first.
+  await page.keyboard.press("Escape");
+  const prompt = await opened(page.getByTestId("alert-dialog"));
+  const card = await rectOf(prompt);
+  expect(card.right - card.left).toBe(448);
+  await page.setViewportSize({ width: 320, height: 568 });
+  const small = await rectOf(prompt);
+  expect(small.left).toBe(24);
+  expect(small.right).toBe(320 - 24);
+  await expect(page.getByTestId("alert-confirm")).toBeInViewport({ ratio: 1 });
+});
+
+test("the list of the quick switcher keeps its scrollbar clear of the border and the corners", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await expectConversation(page, (await mainChannel(page, space)).name);
+  // Low enough that a short list does not fit either.
+  await page.setViewportSize({ width: 1000, height: 480 });
+  await page.keyboard.press("ControlOrMeta+k");
+  const switcher = await opened(page.getByTestId("quick-switcher"));
+  const box = await rectOf(switcher);
+  expect(box.right - box.left).toBe(512);
+  const list = await rectOf(page.getByTestId("switcher-list"));
+  expect(box.right - list.right).toBeGreaterThanOrEqual(8);
+  expect(box.bottom - list.bottom).toBeGreaterThanOrEqual(8);
+});
+
+test("in the header of every conversation, 4 px separate the icon from the name", async ({ page, newSession }) => {
+  const { space, main, bensPage } = await spaceWithTwo(page, newSession);
+  const header = page.getByTestId("conversation-header");
+  const distance = async () => {
+    const icon = await rectOf(header.locator("h1 svg").first());
+    const name = await rectOf(header.getByTestId("conversation-name"));
+    return Math.round((name.left - icon.right) * 10) / 10;
+  };
+  const channel = await createChannel(page, space, `intern-${unique()}`, { private: true });
+  const [own, bens] = [await ownMemberId(page, space), await ownMemberId(bensPage, space)];
+  const conversations = [
+    ["public", main],
+    ["private", channel],
+    ["dm", await openDirect(page, space, [bens])],
+    ["dm", await openDirect(page, space, [own])],
+  ] as const;
+  for (const [kind, conversation] of conversations) {
+    await page.goto(`/s/${space.slug}/c/${conversation.id}`);
+    await expect(header).toHaveAttribute("data-kind", kind);
+    expect(await distance()).toBe(4);
+  }
+});

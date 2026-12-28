@@ -57,9 +57,8 @@ export function ScheduleForm({
       <fieldset disabled={busy || locked} className="flex flex-wrap gap-4">
         <TimeFields draft={draft} onChange={onChange} latest={latest} message={field.message} code={field.code} />
       </fieldset>
-      {notice}
       {field.other != null && <ErrorNote error={field.other} overrides={errorTexts} testId="schedule-error" />}
-      <DialogFooter>
+      <DialogFooter note={notice}>
         <DialogClose asChild>
           <Button variant="secondary" disabled={busy} data-testid="schedule-cancel">
             {messages.common.cancel}

@@ -66,15 +66,17 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
       <DrawerButton />
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h1 className="flex min-w-0 items-center gap-2 text-title">
-          <ConversationIcon kind={conversation.kind} className="size-4 shrink-0" />
-          <span className="sr-only">{texts.kinds[conversation.kind]}</span>
-          {counterpart === undefined ? (
-            <span className="truncate" data-testid="conversation-name">
-              {name}
-            </span>
-          ) : (
-            <MemberName member={counterpart} shown={name} testId="conversation-name" />
-          )}
+          <span className="flex min-w-0 items-center gap-1">
+            <ConversationIcon kind={conversation.kind} className="size-4 shrink-0" />
+            <span className="sr-only">{texts.kinds[conversation.kind]}</span>
+            {counterpart === undefined ? (
+              <span className="truncate" data-testid="conversation-name">
+                {name}
+              </span>
+            ) : (
+              <MemberName member={counterpart} shown={name} testId="conversation-name" />
+            )}
+          </span>
           {withBot(conversation, space.membership.memberId) && <BotBadge kind="bot" />}
           {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
           {counterpart !== undefined && <GuestMark guest={counterpart.guest} />}

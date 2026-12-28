@@ -127,7 +127,6 @@ export function SubscriptionForm({ space, bot, subscription }: SubscriptionFormP
           )}
         </fieldset>
       </fieldset>
-      {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
       {flow.error !== null && (
         <ErrorNote
           error={flow.error}
@@ -135,7 +134,7 @@ export function SubscriptionForm({ space, bot, subscription }: SubscriptionFormP
           overrides={{ limit_reached: texts.form.limitReached(LIMITS.eventSubscriptionsPerBot) }}
         />
       )}
-      <DialogFooter>
+      <DialogFooter note={form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}>
         <DialogClose asChild>
           <Button variant="secondary" disabled={flow.busy}>
             {messages.common.cancel}

@@ -30,7 +30,8 @@ function SwitcherContent({ onDone }: { onDone: () => void }) {
         readOnly={busy}
         data-testid="switcher-input"
       />
-      <CommandList label={texts.results} aria-busy={busy || searching} data-testid="switcher-list">
+      {/* Inset like a dialog's content, so that its scrollbar touches neither the border nor the corners. */}
+      <CommandList label={texts.results} aria-busy={busy || searching} className="m-2 p-0" data-testid="switcher-list">
         {/* A failed search is not an empty result: whatever is shown from the cache is then not everything. */}
         {error != null && (
           <div className="p-1">
@@ -81,7 +82,8 @@ export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         closeLabel={null}
-        className="top-24 max-w-lg translate-y-0 gap-0 p-0"
+        size="lg"
+        className="top-24 translate-y-0 low:top-6"
         // While the dialog was open, it held on to focus: now the composer that was switched to gets it.
         onCloseAutoFocus={(event) => {
           if (grantComposerFocus()) {

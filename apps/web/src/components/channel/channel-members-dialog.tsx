@@ -18,6 +18,7 @@ export function ChannelMembersDialog({ space, conversation, open, onOpenChange }
       onOpenChange={onOpenChange}
       title={texts.title(conversation.name)}
       description={texts.description}
+      size="xl"
       testId="channel-members-dialog"
     >
       <ChannelMembers space={space} conversation={conversation} />

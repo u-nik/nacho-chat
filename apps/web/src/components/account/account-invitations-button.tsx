@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -69,14 +70,16 @@ export function AccountInvitationsButton() {
           </span>
         )}
       </DialogTrigger>
-      <DialogContent closeLabel={messages.common.close} data-testid="account-invitations-dialog">
+      <DialogContent closeLabel={messages.common.close} size="xl" data-testid="account-invitations-dialog">
         <DialogHeader>
           <DialogTitle>{messages.accountInvitations.title}</DialogTitle>
-          <DialogDescription>{messages.accountInvitations.description}</DialogDescription>
         </DialogHeader>
-        <Area>
-          <AccountInvitationList onAccepted={() => setOpen(false)} />
-        </Area>
+        <DialogBody>
+          <DialogDescription>{messages.accountInvitations.description}</DialogDescription>
+          <Area>
+            <AccountInvitationList onAccepted={() => setOpen(false)} />
+          </Area>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

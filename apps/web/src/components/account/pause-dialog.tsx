@@ -18,6 +18,7 @@ export function PauseDialog({ open, onOpenChange, fallbackFocus }: PauseDialogPr
       onOpenChange={onOpenChange}
       title={texts.title}
       description={texts.description}
+      size="md"
       testId="pause-dialog"
       fallbackFocus={fallbackFocus}
     >

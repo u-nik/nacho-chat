@@ -17,6 +17,7 @@ export function CreateSpaceDialog({ open, onOpenChange, fallbackFocus }: CreateS
       onOpenChange={onOpenChange}
       title={messages.createSpace.title}
       description={messages.createSpace.description}
+      size="xl"
       testId="create-space-dialog"
       fallbackFocus={fallbackFocus}
     >
