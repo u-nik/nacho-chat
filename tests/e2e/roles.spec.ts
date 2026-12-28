@@ -434,26 +434,37 @@ test("another role to begin with keeps what was changed, and stays chosen when i
   await expect(page.getByTestId("permission-members.invite")).toHaveAttribute("aria-checked", "true");
 });
 
-test("narrowed to Member, the list shows the people the role counts, without bots", async ({ page, newSession }) => {
+test("narrowed to Member, the list shows the people the role counts", async ({ page, newSession }) => {
   const { ben, space, main } = await spaceWithTwo(page, newSession);
   const cleo = newPerson();
   const cleosPage = await newSession();
   await signUp(cleosPage, cleo);
   await addMember(page, cleosPage, space);
+  const mia = newPerson();
+  const miasPage = await newSession();
+  await signUp(miasPage, mia);
+  await addMember(page, miasPage, space);
+  const support = await createRole(page, main.spaceId, "Support", []);
+  await giveRole(page, main.spaceId, await ownMemberId(miasPage, space), support);
   await call(page, "POST", `/api/v1/spaces/${main.spaceId}/bots`, { name: "Helfer" });
   // In a large Space, a page of the server can hold nobody to show: here the first one is empty, and between Ben's and
-  // Cleo's stands one with the bot alone.
-  const pages = [null, ben.name, "Helfer", cleo.name];
+  // Cleo's stands one with Mia and the bot. To the server, Mia is a `member` with a role of the Space; the bot is there
+  // because a pod of the previous release, which does not know `bots`, names it.
+  const pages = [[], [ben.name], [mia.name, "Helfer"], [cleo.name]];
+  const named: string[] = [];
   await page.route(
     (url) => MEMBER_LIST_PATH.test(url.pathname) && url.searchParams.get("role") === "member",
     async (route) => {
       const url = new URL(route.request().url());
       const index = Number(url.searchParams.get("cursor") ?? 0);
       url.searchParams.delete("cursor");
+      url.searchParams.delete("bots");
       const response = await route.fetch({ url: url.href });
       const { items } = (await response.json()) as { items: { name: string }[] };
       const nextCursor = index + 1 < pages.length ? String(index + 1) : null;
-      await route.fulfill({ json: { items: items.filter((item) => item.name === pages[index]), nextCursor } });
+      const shown = items.filter((item) => pages[index]?.includes(item.name));
+      named.push(...shown.map((item) => item.name));
+      await route.fulfill({ json: { items: shown, nextCursor } });
     },
   );
   await openRole(page, "member");
@@ -466,8 +477,13 @@ test("narrowed to Member, the list shows the people the role counts, without bot
   await expect(memberRow(page, cleo)).toBeVisible();
   await expect(page.getByTestId("member-row")).toHaveCount(2);
   await expect(page.getByTestId("members-more")).toHaveCount(0);
+  expect(named, "the answers name whom the list leaves out").toEqual(expect.arrayContaining([mia.name, "Helfer"]));
+  // With everybody shown the owner and Mia are there as well, and the bot still is not.
   await page.getByTestId("member-filter").selectOption("");
-  await expect(memberRow(page, { name: "Helfer" })).toBeVisible();
+  await expect(page.getByTestId("member-list")).toHaveAttribute("data-filter", "all");
+  await expect(page.getByTestId("member-row")).toHaveCount(4);
+  await expect(memberRow(page, mia)).toBeVisible();
+  await expect(memberRow(page, { name: "Helfer" })).toHaveCount(0);
 });
 
 test("a name that is taken or that of a built-in role shows at the field, and the input stays", async ({

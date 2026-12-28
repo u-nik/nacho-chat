@@ -6,6 +6,7 @@ import {
   showsMember,
   withConsequence,
   withMember,
+  withoutBots,
 } from "../../src/lib/members.ts";
 
 function ref(id, name, avatarUrl = null) {
@@ -169,4 +170,18 @@ test("somebody of another space carries the name of their space; everybody of th
   for (const kind of ["person", "bot", undefined]) {
     assert.equal(externalSpaceOf({ kind, externalSpace: "Acme" }), null, String(kind));
   }
+});
+
+test("a page of the member list goes without the bots a pod of the previous release still names", () => {
+  const ada = { id: "m1", name: "Ada", kind: "person" };
+  const tim = { id: "m2", name: "Tim", kind: "external" };
+  const page = { items: [ada, { id: "b1", name: "Deploy", kind: "bot" }, tim], nextCursor: "next" };
+  assert.deepEqual(withoutBots(page), { items: [ada, tim], nextCursor: "next" });
+  // Only bots: the page is empty, and its cursor still leads on.
+  assert.deepEqual(withoutBots({ items: [{ id: "b1", name: "Deploy", kind: "bot" }], nextCursor: "next" }), {
+    items: [],
+    nextCursor: "next",
+  });
+  const people = { items: [ada, tim], nextCursor: null };
+  assert.equal(withoutBots(people), people);
 });

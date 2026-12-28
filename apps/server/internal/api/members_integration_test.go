@@ -111,6 +111,9 @@ func TestMembersAreListedByNameInPages(t *testing.T) {
 	if got := a.call(t, ada, http.MethodGet, spacePath(acme, "/members?limit=many"), nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
 		t.Errorf("limit that is no number: status %d, body %q", got.status, got.body)
 	}
+	if got := a.call(t, ada, http.MethodGet, spacePath(acme, "/members?bots=some"), nil); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("bots neither true nor false: status %d, body %q", got.status, got.body)
+	}
 	if got := a.call(t, ada, http.MethodGet, spacePath(acme, "/members?limit=100"), nil); got.status != http.StatusOK {
 		t.Errorf("limit at the maximum: status %d, body %q", got.status, got.body)
 	}

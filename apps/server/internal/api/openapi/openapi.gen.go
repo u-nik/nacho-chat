@@ -10281,6 +10281,10 @@ type ListMembersParams struct {
 	// guest. A pod of an earlier release ignores it.
 	RoleId *openapi_types.UUID `form:"roleId,omitempty" json:"roleId,omitempty"`
 
+	// Bots `true` lists only the bots of the Space (`kind: bot`), `false` only everybody else; without it, all of
+	// them. A pod of an earlier release ignores it.
+	Bots *bool `form:"bots,omitempty" json:"bots,omitempty"`
+
 	// Outside Only members who do not belong to this conversation. Whoever may not see the conversation gets
 	// `not_found`, as with the conversation itself.
 	Outside *openapi_types.UUID `form:"outside,omitempty" json:"outside,omitempty"`
@@ -19712,6 +19716,19 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "roleId"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "bots" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "bots", r.URL.Query(), &params.Bots, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "bots"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bots", Err: err})
 		}
 		return
 	}

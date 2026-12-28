@@ -69,7 +69,7 @@ export function useCommandForm(space: Space, command: CustomCommand | null, conf
     onSuccess: (created) => {
       put(created.command);
       void reload();
-      // A new bot is in the list of bots and in the member list.
+      // A new bot is in the list of bots and among the members a selection offers.
       void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(space.id) });
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
     },

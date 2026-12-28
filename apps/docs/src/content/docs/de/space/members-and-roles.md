@@ -7,7 +7,7 @@ description: Was Owner, Admins, Mitglieder und Gäste dürfen, wie du eigene Rol
 
 ![Die Liste der Mitglieder mit Name, E-Mail-Adresse, Status und Rolle](../../../../assets/screenshots/de/space/members.webp)
 
-Die Liste zeigt alle im Space mit Rolle und Status. Unter **Rolle** grenzt du sie auf eine Rolle ein, zum Beispiel auf die Gäste. Bots tragen das Zeichen **Bot**.
+Die Liste zeigt alle im Space mit Rolle und Status. Unter **Rolle** grenzt du sie auf eine Rolle ein, zum Beispiel auf die Gäste. Die Bots des Space stehen nicht in der Liste: Wer sie [verwalten darf](../integrations/overview.md#wer-sie-einrichten-darf), findet sie unter **Integrationen**.
 
 ## Die festen Rollen
 

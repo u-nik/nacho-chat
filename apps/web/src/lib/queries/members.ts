@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { LIMITS } from "@/constants/limits";
 import { $api, api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
-import { nameQuery } from "@/lib/members";
+import { nameQuery, withoutBots } from "@/lib/members";
 import { builtInRole } from "@/lib/roles";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
@@ -25,7 +25,8 @@ function roleFilter(role: string | undefined): Pick<MemberListQuery, "role" | "r
 
 export const memberQueries = {
   // The whole list in the largest pages: every page counts against the server's rate limit. With `role` only the
-  // members with that role: one every Space has, such as the guests, or the ID of one of the Space.
+  // members with that role: one every Space has, such as the guests, or the ID of one of the Space. Never the bots: they
+  // are listed in "Integrations".
   list: (spaceId: string, role?: string) => {
     const filter = roleFilter(role);
     return cursorQueryOptions(
@@ -36,11 +37,11 @@ export const memberQueries = {
         const { data } = await api.GET("/api/v1/spaces/{spaceId}/members", {
           params: {
             path: { spaceId },
-            query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax, ...filter },
+            query: { ...cursorQuery(cursor), limit: LIMITS.pageSizeMax, bots: false, ...filter },
           },
           signal,
         });
-        return data;
+        return data === undefined ? data : withoutBots(data);
       },
     );
   },

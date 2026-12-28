@@ -1462,8 +1462,8 @@ export interface paths {
          *     that contain the text, regardless of case: this is how whoever selects or mentions someone searches
          *     without loading the whole list. `status` and `outside` narrow further, to those that can be selected
          *     for a direct message or a channel, `inside` to the members of a conversation, `role` to one role, such
-         *     as the guests, `roleId` to a role of the Space. A guest gets themselves and whoever shares a conversation with
-         *     them.
+         *     as the guests, `roleId` to a role of the Space, `bots` to the bots or to everybody else. A guest gets
+         *     themselves and whoever shares a conversation with them.
          */
         get: operations["listMembers"];
         put?: never;
@@ -2022,8 +2022,8 @@ export interface paths {
         /**
          * The bots of a Space
          * @description Only for those who may manage bots (`integrations.manage`), members among them where the Space allows it
-         *     (`membersMayManageBots`). Removed bots do not appear. Every member sees the bots in the member list
-         *     anyway, with `kind: bot`.
+         *     (`membersMayManageBots`). Removed bots do not appear. Every member reads the bots from the member list
+         *     anyway, with `kind: bot` (`listMembers`, with `bots` only them).
          */
         get: operations["listBots"];
         put?: never;
@@ -13578,6 +13578,11 @@ export interface operations {
                  *     guest. A pod of an earlier release ignores it.
                  */
                 roleId?: string;
+                /**
+                 * @description `true` lists only the bots of the Space (`kind: bot`), `false` only everybody else; without it, all of
+                 *     them. A pod of an earlier release ignores it.
+                 */
+                bots?: boolean;
                 /**
                  * @description Only members who do not belong to this conversation. Whoever may not see the conversation gets
                  *     `not_found`, as with the conversation itself.

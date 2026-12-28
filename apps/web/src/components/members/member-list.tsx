@@ -56,8 +56,8 @@ export function MemberList({ space, roles, role }: MemberListProps) {
 
   const loaded = query.data?.pages.flatMap((page) => page.items) ?? [];
   const members = role === "member" ? loaded.filter(isPlainMember) : loaded;
-  // How many rows there were when the person asked for more. A page of the server may add none that the filter shows
-  // (isPlainMember): the next one follows by itself, and does not give up a reload that is under way.
+  // How many rows there were when the person asked for more. A page of the server may add none that the list shows
+  // (isPlainMember, withoutBots): the next one follows by itself, and does not give up a reload that is under way.
   const [wanted, setWanted] = useState({ role, rows: 0 });
   const { hasNextPage, isError, isFetching, fetchNextPage } = query;
   const searching = members.length <= (wanted.role === role ? wanted.rows : 0) && hasNextPage && !isError;

@@ -46,7 +46,7 @@ export function useWebhookForm(
         list === undefined ? list : { items: [created.webhook, ...list.items] },
       );
       void queryClient.invalidateQueries({ queryKey: listKey });
-      // A new bot is in the list of bots and in the member list; any bot is now in the channel.
+      // A new bot is in the list of bots and among the members a selection offers; any bot is now in the channel.
       void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(space.id) });
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
       void queryClient.invalidateQueries({ queryKey: conversationQueries.members(space.id, conversation.id).queryKey });
