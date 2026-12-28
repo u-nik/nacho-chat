@@ -3,6 +3,8 @@ import { Fragment, type RefObject, useEffect, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { CallRinging } from "@/components/call/call-ringing";
+import { DirectsColumn } from "@/components/directs/directs-column";
+import { useDirectsView } from "@/components/directs/use-directs-view";
 import { useKeepDrafts } from "@/components/drafts/use-draft-sync";
 import { Area } from "@/components/layout/area";
 import { NO_PANEL_FRAME, PANEL_FRAME } from "@/components/layout/frame";
@@ -44,11 +46,13 @@ interface SidebarColumnProps {
   sidebarRef: RefObject<PanelImperativeHandle | null>;
 }
 
-// The sidebar's column with the width remembered on the device; it reads the width again whenever it appears. The
-// library also sets a column's ID as `data-testid`: it must not equal one of the app's own.
+// The sidebar's column with the width remembered on the device; it reads the width again whenever it appears. While the
+// address names the list of all direct messages, that stands in the sidebar's place (specification 3.16). The library
+// also sets a column's ID as `data-testid`: it must not equal one of the app's own.
 function SidebarColumn({ space, sidebarRef }: SidebarColumnProps) {
   const account = useSignedInAccount();
   const [width] = useState(() => readSidebarWidth(account.id));
+  const { view, setView } = useDirectsView();
   return (
     <ResizablePanel
       id="sidebar-column"
@@ -62,7 +66,7 @@ function SidebarColumn({ space, sidebarRef }: SidebarColumnProps) {
       style={{ overflow: "hidden" }}
     >
       <Area>
-        <SpaceSidebar space={space} />
+        {view === null ? <SpaceSidebar space={space} /> : <DirectsColumn space={space} view={view} onView={setView} />}
       </Area>
     </ResizablePanel>
   );

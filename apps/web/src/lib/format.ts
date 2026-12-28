@@ -65,15 +65,24 @@ export function formatRecent(locale: string, iso: string, now: Date): string {
     return iso;
   }
   const time = formatTime(locale, iso);
-  if (startOfDay(date) === startOfDay(now)) {
-    return time;
+  return startOfDay(date) === startOfDay(now) ? time : `${shortDay(locale, date, now)}, ${time}`;
+}
+
+// The same where there is room for one of them only: today the time, otherwise the day.
+export function formatRecentShort(locale: string, iso: string, now: Date): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
   }
-  const day = new Intl.DateTimeFormat(locale, {
+  return startOfDay(date) === startOfDay(now) ? formatTime(locale, iso) : shortDay(locale, date, now);
+}
+
+function shortDay(locale: string, date: Date, now: Date): string {
+  return new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "short",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
   }).format(date);
-  return `${day}, ${time}`;
 }
 
 function startOfDay(date: Date): number {

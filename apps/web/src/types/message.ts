@@ -34,3 +34,5 @@ export type SavedMessageMark = Schema<"SavedMessageMark">;
 // What concerned the person in a Space, with the message it is about.
 export type ActivityEntry = Schema<"ActivityEntry">;
 export type ActivityList = Schema<"ActivityList">;
+// The person's direct messages with what was said last in each.
+export type DirectConversationList = Schema<"DirectConversationList">;

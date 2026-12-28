@@ -74,6 +74,7 @@ export type {
   Command,
   CommandReply,
   CommandResult,
+  DirectConversationList,
   ForwardedMessage,
   LinkPreview,
   MemberReaction,

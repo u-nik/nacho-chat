@@ -107,6 +107,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   list. `nav-activity` says with `data-unread` that the counter has loaded; a browser test waits for that. An entry has
   the time at which it was reported, a moment after its message: a test that expects an order waits for each entry
   before it causes the next.
+- The list of all direct messages (`src/lib/queries/directs.ts`) holds only what was said last in each; names,
+  participants and counters come from the conversations of the Space (`directEntries` in `src/lib/directs.ts`). It has no
+  event of its own: `applyMessage` writes what it places in a history into it as well (`applyDirect`). `DirectRow` is
+  memoized, because the list shows every direct message at once: what it is given has to stay the same object until it
+  changes. The keyboard shortcuts read the order from the list on screen (`src/lib/directs-in-view.ts`), never from the
+  cache: search, "Unread only" and an order that waits exist only there. The panel registers for them, not the list: it
+  is there also while the list loads or has failed.
 - Whatever is read from the virtualizer or from the DOM (such as "at the end", the visible range, a scroll position) is
   not an effect dependency: React learns nothing about a change there, and the effect would run with the old value or
   not at all. Such values go into React state (`useState`) in the scroll or measure handler and only from there into
@@ -472,8 +479,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)
   holds only what is tied to the device: what it knows of the drafts, which the server has as well
   (`draft:<conversationId>`, in a thread `draft:<conversationId>:<threadRootId>`), the last opened Space (`last-space`)
-  and the last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
-  startup knows before the first response which Space the address shows), column widths (`panels:<group>`, the
+  and the last opened conversation (`last-conversation:<spaceId>`) and direct message (`last-direct:<spaceId>`), the ID
+  for a Space's slug (`space-id:<slug>`: with it, startup knows before the first response which Space the address
+  shows), column widths (`panels:<group>`, the
   sidebar's in pixels under `sidebar-width`), custom keyboard shortcuts (`hotkeys`, also as the copy of the account's)
   and whether the device keeps them with the account (`hotkeys-sync`), whether the bar about notifications has been dismissed (`notification-prompt`), the
   colors applied last (`theme`), which the script in `index.html` applies before the first paint, and the statuses of
