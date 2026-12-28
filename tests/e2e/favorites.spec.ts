@@ -3,6 +3,7 @@ import { apiError, confirmAlert, errorToast, openView } from "./support/app.ts";
 import { accessibilityProblems } from "./support/accessibility.ts";
 import {
   addToChannel,
+  call,
   conversationLink,
   createChannel,
   expectConversation,
@@ -227,6 +228,19 @@ test("“Favoriten” stand by name before everything else for the shortcuts, su
   await expect(section.getByTestId("favorite-list-mentions")).toHaveCount(0);
   await toggleFavorites(page, false);
   await expect(namesIn(list)).toHaveText(["aaa", ben.name, "still", "zzz"]);
+
+  // Another device takes back every star while the question is open, and the section goes: focus stays in the sidebar.
+  await postMessages(bensPage, last, ["fünf"]);
+  await page.getByTestId("favorite-list-menu").click();
+  await page.getByTestId("favorite-list-mark-read").click();
+  await expect(page.getByTestId("alert-dialog")).toBeVisible();
+  for (const conversation of [last, direct, quiet, first]) {
+    await call(page, "DELETE", `/api/v1/spaces/${main.spaceId}/conversations/${conversation.id}/favorite`);
+  }
+  await expect(section).toHaveCount(0);
+  await page.getByTestId("alert-cancel").press("Enter");
+  await expect(page.getByTestId("alert-dialog")).toBeHidden();
+  await expect(page.getByTestId("conversation-nav").locator(":focus")).toHaveCount(1);
 });
 
 test("a group keeps the places of its favorites: a channel dropped into it goes where the line shows, and an empty one says where they are", async ({

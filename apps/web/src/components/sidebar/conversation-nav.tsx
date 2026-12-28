@@ -52,6 +52,8 @@ interface SectionProps {
   children?: ReactNode;
   // Channels can be dragged out of here into a group, and back in.
   drop?: ChannelDrop;
+  // Where focus goes from the question about marking as read if the whole section has gone meanwhile.
+  fallbackFocus: () => HTMLElement | null;
 }
 
 // "Favorites", "Channels" or "Direct messages": a heading like a channel group's, which collapses the section like a
@@ -69,6 +71,7 @@ function Section({
   action,
   children,
   drop,
+  fallbackFocus,
 }: SectionProps) {
   const messages = useMessages();
   const markRead = useMarkRead(space);
@@ -133,7 +136,7 @@ function Section({
               <DropdownMenuContent align="end" data-testid={`${testId}-menu-content`}>
                 <DropdownMenuItem
                   // The button of the menu goes if the section is read elsewhere while the question is open.
-                  onSelect={() => void markRead.section(title, conversations, () => area.current)}
+                  onSelect={() => void markRead.section(title, conversations, () => area.current ?? fallbackFocus())}
                   data-testid={`${testId}-mark-read`}
                 >
                   <CheckCheck aria-hidden="true" />
@@ -256,6 +259,7 @@ export function ConversationNav({ space }: { space: Space }) {
             conversations={sections.favorites}
             nameOf={nameOf}
             testId="favorite-list"
+            fallbackFocus={() => nav.current}
             collapsed={groupActions.sections.favorites}
             onToggle={() => groupActions.toggleSection("favorites")}
           />
@@ -316,6 +320,7 @@ export function ConversationNav({ space }: { space: Space }) {
           conversations={grouped.channels}
           nameOf={nameOf}
           testId="channel-list"
+          fallbackFocus={() => nav.current}
           collapsed={groupActions.sections.channels}
           onToggle={() => groupActions.toggleSection("channels")}
           drop={ungroup}
@@ -380,6 +385,7 @@ export function ConversationNav({ space }: { space: Space }) {
           conversations={sections.directs}
           nameOf={nameOf}
           testId="direct-list"
+          fallbackFocus={() => nav.current}
           collapsed={groupActions.sections.directs}
           onToggle={() => groupActions.toggleSection("directs")}
           action={
