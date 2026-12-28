@@ -100,7 +100,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     }
     actions.handlers.startEdit(message, returnFocus);
     // Out of view, the row is not in the document; once it is, the field keeps itself in view.
-    virtualizer.scrollToIndex(history.rows.findIndex((row) => row.kind === "message" && row.message.id === message.id));
+    scroll.goToMessage(history.rows.findIndex((row) => row.kind === "message" && row.message.id === message.id));
     return true;
   });
   const outgoing = useSendMessage(space.id, conversation.id);

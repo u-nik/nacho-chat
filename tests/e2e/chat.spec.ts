@@ -249,9 +249,12 @@ test("a history that follows new messages stays at its end without interruption"
   expect(await bensPage.evaluate(() => Reflect.get(window, "nachoLeftTheEnd"))).toEqual([]);
 });
 
-/** A history at its end that is higher than its view, and this many messages that the page holds back. */
-async function historyWithHeld(page: Page, count: number): Promise<void> {
-  const fourLines = (total: number) => numbered(total).map((text) => `${text}\nmit\nvier\nZeilen`);
+function fourLines(count: number): string[] {
+  return numbered(count).map((text) => `${text}\nmit\nvier\nZeilen`);
+}
+
+/** A history at its end that is higher than its view, and messages that the page holds back. */
+async function historyWithHeld(page: Page, held: string[]): Promise<void> {
   await signUp(page, newPerson());
   const main = await mainChannel(page, await createSpace(page));
   await postMessages(page, main, fourLines(8));
@@ -260,18 +263,24 @@ async function historyWithHeld(page: Page, count: number): Promise<void> {
   await page.reload();
   await caughtUp();
   await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
-  await postMessages(page, main, fourLines(count));
+  await postMessages(page, main, held);
   await expect
     .poll(() => page.evaluate(() => (Reflect.get(window, "nachoHeldMessages") as HeldMessages).count()))
-    .toBe(count);
+    .toBe(held.length);
 }
 
-// Between the moment the view goes to the end and the browser's word about it, which comes with the next frame.
-for (const meanwhile of ["the view gets higher", "five seconds pass"] as const) {
-  test(`a quick run of messages leaves the history at its end, even if ${meanwhile} before the browser reports the last scroll`, async ({
+// Between the moment the view goes to the end and the browser's word about it, which comes with the next frame. A message
+// of one line is lower than the page assumes before it has measured it, one of four lines higher.
+for (const [height, meanwhile] of [
+  ["low", "the view gets higher"],
+  ["high", "the view gets higher"],
+  ["low", "five seconds pass"],
+  ["high", "five seconds pass"],
+] as const) {
+  test(`a quick run of ${height} messages leaves the history at its end, even if ${meanwhile} before the browser reports the last scroll`, async ({
     page,
   }) => {
-    await historyWithHeld(page, 6);
+    await historyWithHeld(page, height === "low" ? numbered(12) : fourLines(12));
     const scroller = page.getByTestId("history-scroller");
     if (meanwhile === "the view gets higher") {
       // As much as the composer loses when it goes back to one line.
@@ -305,20 +314,20 @@ for (const meanwhile of ["the view gets higher", "five seconds pass"] as const) 
             // The browser moves the view along with its new height at once, not only with the next frame.
             element.getBoundingClientRect();
           }
-          messages.letIn(2);
+          messages.letIn(6);
           resolve();
         };
-        messages.letIn(4);
+        messages.letIn(6);
       });
     }, meanwhile);
 
-    await expect(messageAt(page, 14)).toBeInViewport({ ratio: 1 });
+    await expect(messageAt(page, 20)).toBeInViewport({ ratio: 1 });
     await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
   });
 }
 
 test("whoever scrolls up during a quick run of messages stays where they are", async ({ page }) => {
-  await historyWithHeld(page, 60);
+  await historyWithHeld(page, fourLines(60));
   const scroller = page.getByTestId("history-scroller");
   const run = (count: number) =>
     page.evaluate(async (total) => {
@@ -377,6 +386,14 @@ test("a conversation opens at the first unread message, even close to its end", 
   await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "5");
 
   await openConversation(bensPage, main.name);
+  await expect(messageAt(bensPage, 21)).toBeInViewport({ ratio: 1 });
+  await expect(history(bensPage)).toHaveAttribute("data-at-bottom", "false");
+
+  // It stays there when the composer grows and when another message comes.
+  await bensPage.getByTestId("composer-input").click();
+  await expect(bensPage.getByTestId("composer")).toHaveAttribute("data-active", "true");
+  await postMessages(page, main, ["Noch eine"]);
+  await expect(history(bensPage)).toHaveAttribute("data-last-seq", "26");
   await expect(messageAt(bensPage, 21)).toBeInViewport({ ratio: 1 });
   await expect(history(bensPage)).toHaveAttribute("data-at-bottom", "false");
 });

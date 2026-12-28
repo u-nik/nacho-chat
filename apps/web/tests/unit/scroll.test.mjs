@@ -41,3 +41,11 @@ test("a view that was not pinned becomes it only at the end", () => {
   assert.equal(stillPinned(null, scroller(1000, 491, 1700)), null);
   assert.deepEqual(stillPinned(null, scroller(1000, 491, 1500)), VIEW);
 });
+
+test("small steps up add up", () => {
+  let stand = VIEW;
+  for (let top = 999; top >= 997 && stand !== null; top -= 1) {
+    stand = stillPinned(stand, scroller(top, 491, 1700));
+  }
+  assert.equal(stand, null);
+});

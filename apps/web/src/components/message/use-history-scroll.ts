@@ -17,7 +17,7 @@ import {
 import { carriedFiles } from "@/lib/conversation-files";
 import { focusPermalink } from "@/lib/focus";
 import { withPlayingRow } from "@/lib/media";
-import { type HistoryRow, openingRow, type Prepend, prependOf, resizedByTrim } from "@/lib/messages";
+import { type HistoryRow, type OpeningRow, openingRow, type Prepend, prependOf, resizedByTrim } from "@/lib/messages";
 import { usePlaybackStore } from "@/lib/playback";
 import { isAtBottom, type Stand, standOf, stillPinned } from "@/lib/scroll";
 
@@ -50,6 +50,8 @@ interface HistoryScroll {
   highlighted: boolean;
   // To the end of the conversation: if what is loaded ends earlier, the range from the end comes first.
   jumpToEnd: () => void;
+  // Brings the message at this row into view.
+  goToMessage: (index: number) => void;
   onScroll: () => void;
 }
 
@@ -72,12 +74,16 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   const [atBottom, setAtBottom] = useState(false);
   const [highlighted, setHighlighted] = useState(opening?.align === "center");
   // Where the view stands while it is pinned to the end, otherwise null. Pinned, it stays there if its height changes
-  // (the composer grows) or a message comes, until something moves it up: the person, or a jump to a message.
+  // (the composer grows) or a message comes, until something moves it up.
   const pinned = useRef<Stand | null>(null);
-  // Looks again: what has moved the view may not have been reported by a scroll event yet.
-  const isPinned = useCallback(() => {
+  // The view was sent to a message (on opening, for an edit), and since then neither has the person scrolled nor has it
+  // followed the end. It may pass the end on its way there, while the rows still have their assumed heights: until then
+  // only a view that is at the end at a scroll event is pinned.
+  const atMessage = useRef(false);
+  // For between two scroll events: whether the view is still pinned, although the next event is yet to come.
+  const checkPin = useCallback(() => {
     const scroller = scrollerRef.current;
-    if (pinned.current !== null && scroller !== null) {
+    if (scroller !== null && pinned.current !== null && !atMessage.current) {
       pinned.current = stillPinned(pinned.current, scroller);
     }
     return pinned.current !== null;
@@ -123,13 +129,28 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     // comes from where they are, like in a thread.
     followOnAppend: atEnd,
     scrollEndThreshold: HISTORY_END_THRESHOLD_PX,
-    // Between two scroll events the virtualizer moves the view several times in a quick run. Without each of them,
-    // somebody who scrolls up in between would still stand lower than at the last event.
+    // The virtualizer's own steps take a pinned view along: to the end, or by what changed above the view.
     scrollToFn: (offset, scrollOptions, instance) => {
+      checkPin();
       elementScroll(offset, scrollOptions, instance);
-      isPinned();
+      if (pinned.current !== null && !atMessage.current && instance.scrollElement !== null) {
+        pinned.current = standOf(instance.scrollElement);
+      }
     },
   });
+
+  const goToEnd = useCallback(() => {
+    atMessage.current = false;
+    virtualizer.scrollToEnd();
+    pinned.current = scrollerRef.current === null ? null : standOf(scrollerRef.current);
+  }, [virtualizer]);
+  const goToMessage = useCallback(
+    (index: number, align: OpeningRow["align"] | "auto" = "auto") => {
+      atMessage.current = true;
+      virtualizer.scrollToIndex(index, { align });
+    },
+    [virtualizer],
+  );
 
   // Before the rows are mounted: the virtualizer already measures new ones while React puts them into the document,
   // that is, before any other effect.
@@ -187,11 +208,11 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       return fresh ? item.start < offset : item.end <= offset && instance.scrollDirection !== "backward";
     };
     if (opening === null) {
-      virtualizer.scrollToEnd();
+      goToEnd();
     } else {
-      virtualizer.scrollToIndex(opening.index, { align: opening.align });
+      goToMessage(opening.index, opening.align);
     }
-  }, [virtualizer, opening]);
+  }, [virtualizer, opening, goToEnd, goToMessage]);
 
   // The virtualizer follows only from where the browser last reported the view. In a quick run of messages that is
   // several of them behind, and what it still follows it drops if the view gets higher meanwhile (the composer goes back
@@ -200,20 +221,22 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   // is still waiting to be sent.
   const change = `${rows.at(-1)?.key}:${count}`;
   const followedChange = useRef(change);
+  // Without dependencies: rows that turn out lower than assumed move the view up as well, and only right after such a
+  // render is it still at the end.
   useLayoutEffect(() => {
-    if (change === followedChange.current) {
+    const isPinned = checkPin();
+    const scroller = scrollerRef.current;
+    if (change === followedChange.current || scroller === null) {
       return;
     }
     followedChange.current = change;
-    if (atEnd) {
-      if (isPinned()) {
-        virtualizer.scrollToEnd();
-      }
-    } else if (scrollerRef.current !== null && !isAtBottom(scrollerRef.current)) {
-      // A page below a range that stops earlier: the person reads on from where they are.
+    if (atEnd && (atMessage.current ? isAtBottom(scroller) : isPinned)) {
+      goToEnd();
+    } else if (!isAtBottom(scroller)) {
+      // A page below a range that stops earlier, for example: the person reads on from where they are.
       pinned.current = null;
     }
-  }, [change, atEnd, virtualizer, isPinned]);
+  });
 
   const items = virtualizer.getVirtualItems();
   // Without the row that plays outside of the view: it says nothing about how close the view is to an edge.
@@ -230,8 +253,8 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     const bottom = count === 0 || virtualizer.isAtEnd();
     if (!positioned) {
       if (count === 0 || (opening === null ? bottom : openingShown)) {
-        const opened = scrollerRef.current;
-        pinned.current = bottom && opened !== null ? standOf(opened) : null;
+        const view = scrollerRef.current;
+        pinned.current = bottom && view !== null ? standOf(view) : null;
         setAtBottom(bottom);
         setPositioned(true);
       }
@@ -270,9 +293,9 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     if (landed !== followed.current) {
       followed.current = landed;
       settling.current = true;
-      virtualizer.scrollToEnd();
+      goToEnd();
     }
-  }, [landed, virtualizer]);
+  }, [landed, goToEnd]);
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -280,8 +303,8 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       return;
     }
     const observer = new ResizeObserver(() => {
-      if (isPinned()) {
-        virtualizer.scrollToEnd();
+      if (checkPin()) {
+        goToEnd();
       }
     });
     observer.observe(scroller);
@@ -312,7 +335,7 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       scroller.removeEventListener("keydown", onKeyDown);
       scroller.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [virtualizer, isPinned]);
+  }, [checkPin, goToEnd]);
 
   // Once the history is at the permalink's message: without motion, focus shows where it is.
   useEffect(() => {
@@ -334,11 +357,11 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
 
   const jumpToEnd = useCallback(() => {
     if (atEnd) {
-      virtualizer.scrollToEnd();
+      goToEnd();
     } else {
       showLatest();
     }
-  }, [atEnd, virtualizer, showLatest]);
+  }, [atEnd, goToEnd, showLatest]);
 
   const onScroll = useCallback(() => {
     // From the element: React hands out the event before the virtualizer has taken over the new position. After a jump
@@ -347,7 +370,7 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     const scroller = scrollerRef.current;
     if (scroller !== null) {
       // In a quick run the next message is often below the view by the time of the event: a pinned view stays pinned.
-      pinned.current = stillPinned(atEnd ? pinned.current : null, scroller);
+      pinned.current = stillPinned(atEnd && !atMessage.current ? pinned.current : null, scroller);
     }
     const now = performance.now();
     if (now - lastUserInput.current < USER_SCROLL_WINDOW_MS) {
@@ -355,9 +378,10 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       lastUserInput.current = now;
       // Whoever scrolls themselves decides the position: nobody waits for the end anymore.
       settling.current = false;
+      atMessage.current = false;
       onUserScroll();
     }
   }, [atEnd, onUserScroll]);
 
-  return { scrollerRef, virtualizer, positioned, atBottom, highlighted, jumpToEnd, onScroll };
+  return { scrollerRef, virtualizer, positioned, atBottom, highlighted, jumpToEnd, goToMessage, onScroll };
 }

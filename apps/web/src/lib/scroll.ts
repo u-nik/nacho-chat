@@ -16,17 +16,23 @@ export function standOf(scroller: HTMLElement): Stand {
 }
 
 // Whether a view was moved up in its content, as by a person who scrolls back. Its upper edge alone does not tell: a
-// view that gets higher at the end of its content is pushed up by the browser, with its lower edge where it was. Less
-// than a pixel is what rounding leaves.
+// view that gets higher at the end of its content is pushed up by the browser, with its lower edge where it was. Up to
+// two pixels are what the browser rounds.
 export function movedUp(from: Stand, to: Stand): boolean {
-  return to.top < from.top - 1 && to.top + to.height < from.top + from.height - 1;
+  return to.top < from.top - 2 && to.top + to.height < from.top + from.height - 2;
 }
 
-// Where a view that was pinned to the end stands now; null if it is not there and something has moved it up. What has
-// come below it meanwhile does not count.
+// Where a view that was pinned to the end counts as standing now; null if it is not there and was moved up. What has
+// come below it meanwhile does not count. Steps too small to tell add up: the place they began at stays.
 export function stillPinned(from: Stand | null, scroller: HTMLElement): Stand | null {
   const stand = standOf(scroller);
-  return isAtBottom(scroller) || (from !== null && !movedUp(from, stand)) ? stand : null;
+  if (isAtBottom(scroller)) {
+    return stand;
+  }
+  if (from === null || movedUp(from, stand)) {
+    return null;
+  }
+  return stand.top < from.top && stand.height === from.height ? from : stand;
 }
 
 // The element that scrolls this one, from the styles in effect.
