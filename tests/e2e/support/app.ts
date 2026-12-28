@@ -96,6 +96,31 @@ export async function expectLayersClosed(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.history.state?.layer === true)).toBe(false);
 }
 
+/**
+ * From now on the browser is late with the client's own steps back over the entry of a closed dialog or drawer, as a
+ * busy one is. `data-steps-back` on the document counts those that have arrived. `page.goBack` is not delayed.
+ */
+export async function delayStepsBack(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const back = window.history.back.bind(window.history);
+    const { dataset } = document.documentElement;
+    dataset.stepsBack = "0";
+    window.history.back = () => {
+      window.setTimeout(() => {
+        window.addEventListener("popstate", () => (dataset.stepsBack = `${Number(dataset.stepsBack) + 1}`), {
+          once: true,
+        });
+        back();
+      }, 200);
+    };
+  });
+}
+
+/** One of the client's own steps back has arrived since `delayStepsBack`. */
+export async function expectStepBack(page: Page): Promise<void> {
+  await expect(page.locator("html")).toHaveAttribute("data-steps-back", "1");
+}
+
 /** Waits until the view of the space is in place: it is marked in the rail, and its sidebar carries its name. */
 export async function expectInSpace(page: Page, space: SpaceSeed): Promise<void> {
   await expect(page.getByTestId("space-name")).toHaveText(space.name);
