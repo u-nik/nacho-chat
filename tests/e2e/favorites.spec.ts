@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-import { apiError, confirmAlert, errorToast, openView } from "./support/app.ts";
 import { accessibilityProblems } from "./support/accessibility.ts";
+import { apiError, confirmAlert, errorToast, openView } from "./support/app.ts";
 import {
   addToChannel,
   call,
@@ -167,6 +167,12 @@ test("a direct message gets its star by keyboard, moves in the other tab too, an
   await expect(errorToast(page, "internal")).toBeVisible();
   await expect(star).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByTestId("favorite-list-section")).toHaveCount(0);
+
+  // In a narrow window the star is only in the menu. Whoever was on it keeps their place in the header.
+  await star.focus();
+  await page.setViewportSize({ width: 400, height: 720 });
+  await expect(star).toHaveCount(0);
+  await expect(page.getByTestId("conversation-header").locator(":focus")).toHaveCount(1);
 });
 
 test("“Favoriten” stand by name before everything else for the shortcuts, sum up what is unread once collapsed, and are marked as read", async ({

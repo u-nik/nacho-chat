@@ -1620,3 +1620,58 @@ func TestTheMigrationOfTheProfileCardRunsAgainAfterAnInterruption(t *testing.T) 
 		t.Errorf("a new account shows its local time: %t (%v)", shown, err)
 	}
 }
+
+// Migration 00102 commits statement by statement as well: a star that somebody has set meanwhile stays, and the sidebar
+// takes its new section, and no other, however often the migration ran.
+func TestTheMigrationOfTheFavoritesRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 100); err != nil {
+		t.Fatalf("down to 100: %v", err)
+	}
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	space, member, conversation := uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind) values ($1, $2, 'member', 'removed', 'person')", space, member)
+	exec("insert into conversations (space_id, id, kind, name) values ($1, $2, 'public', 'general')", space, conversation)
+	exec("insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", space, conversation, member)
+	// As far as the pod got before it died.
+	exec("alter table conversation_members add column favorite boolean not null default false")
+	exec("update conversation_members set favorite = true")
+	if _, err := provider.UpTo(ctx, 102); err != nil {
+		t.Fatalf("up after an interruption: %v", err)
+	}
+	// Once more from the top, as if only the version were missing.
+	exec("delete from goose_db_version where version_id = 102")
+	if _, err := provider.ApplyVersion(ctx, 102, true); err != nil {
+		t.Fatalf("up to 102 a second time: %v", err)
+	}
+	var favorite bool
+	if err := conn.QueryRowContext(ctx, "select favorite from conversation_members where member_id = $1", member).Scan(&favorite); err != nil || !favorite {
+		t.Errorf("after it the star is %t (%v), want true", favorite, err)
+	}
+	const section = "insert into sidebar_sections (space_id, member_id, section, collapsed) values ($1, $2, $3, true)"
+	exec(section, space, member, "favorites")
+	if _, err := conn.ExecContext(ctx, section, space, member, "elsewhere"); err == nil {
+		t.Error("a section the sidebar does not have is kept")
+	}
+	// The way down leaves no row that the narrower check refuses.
+	if _, err := provider.DownTo(ctx, 100); err != nil {
+		t.Fatalf("down to 100 with a collapsed section: %v", err)
+	}
+}

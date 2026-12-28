@@ -61,91 +61,94 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
   usePageTitle(channel ? texts.channelTitle(name) : name, space.name);
   return (
     <header
-      className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-4 py-2 md:px-6"
+      className="flex min-h-16 shrink-0 items-center border-b border-border px-4 py-2 md:px-6"
       data-testid="conversation-header"
       data-kind={conversation.kind}
     >
-      <DrawerButton />
-      {wide && <FavoriteButton space={space} conversation={conversation} />}
-      <div className="flex min-w-0 flex-1 flex-col justify-center">
-        <h1 className="flex min-w-0 items-center gap-2 text-title">
-          <ConversationIcon kind={conversation.kind} className="size-4 shrink-0" />
-          <span className="sr-only">{texts.kinds[conversation.kind]}</span>
-          {counterpart === undefined ? (
-            <span className="truncate" data-testid="conversation-name">
-              {name}
-            </span>
-          ) : (
-            <MemberName member={counterpart} shown={name} testId="conversation-name" />
-          )}
-          {withBot(conversation, space.membership.memberId) && <BotBadge kind="bot" />}
-          {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
-          {counterpart !== undefined && <GuestMark guest={counterpart.guest} />}
-          {/* A direct message with somebody of another Space names their Space; while it is shared, the mark of the
-              connection names it already (3.27). */}
-          {counterpart !== undefined && conversation.shared == null && (
-            <ExternalMark space={externalSpaceOf(counterpart)} />
-          )}
-          <RestrictedMark conversation={conversation} />
-          <SharedMark conversation={conversation} />
-          {conversation.archivedAt !== null && (
-            <Badge variant="warning" data-testid="conversation-archived">
-              <Archive aria-hidden="true" />
-              {texts.archived}
-            </Badge>
-          )}
-          {inactive.length > 0 && (
-            <Badge variant="warning" data-testid="conversation-inactive">
-              <Ban aria-hidden="true" />
-              {lone === undefined ? texts.inactive : messages.members.status[lone.status]}
-            </Badge>
-          )}
-        </h1>
-        <p className="flex min-w-0 items-center gap-2 text-caption text-muted" data-testid="conversation-meta">
-          {peer !== undefined && <CustomStatusMark status={peer.customStatus} withText />}
-          {counted && (
-            <span className="shrink-0" data-testid="conversation-members" data-count={conversation.memberCount}>
-              {texts.members(conversation.memberCount)}
-            </span>
-          )}
-          {/* "12 members · 2 guests": a server of the previous release does not count guests, there are none. */}
-          {counted && guests > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="shrink-0" data-testid="conversation-guests" data-count={guests}>
-                {texts.guests(guests)}
+      {/* The star, the files and the start of a call come and go, with the width of the window too: focus stays here. */}
+      <FocusKeeper className="flex-1 flex-row items-center gap-3">
+        <DrawerButton />
+        {wide && <FavoriteButton space={space} conversation={conversation} />}
+        <div className="flex min-w-0 flex-1 flex-col justify-center">
+          <h1 className="flex min-w-0 items-center gap-2 text-title">
+            <ConversationIcon kind={conversation.kind} className="size-4 shrink-0" />
+            <span className="sr-only">{texts.kinds[conversation.kind]}</span>
+            {counterpart === undefined ? (
+              <span className="truncate" data-testid="conversation-name">
+                {name}
               </span>
-            </>
+            ) : (
+              <MemberName member={counterpart} shown={name} testId="conversation-name" />
+            )}
+            {withBot(conversation, space.membership.memberId) && <BotBadge kind="bot" />}
+            {peer !== undefined && <MemberPresence spaceId={space.id} memberId={peer.id} />}
+            {counterpart !== undefined && <GuestMark guest={counterpart.guest} />}
+            {/* A direct message with somebody of another Space names their Space; while it is shared, the mark of the
+                connection names it already (3.27). */}
+            {counterpart !== undefined && conversation.shared == null && (
+              <ExternalMark space={externalSpaceOf(counterpart)} />
+            )}
+            <RestrictedMark conversation={conversation} />
+            <SharedMark conversation={conversation} />
+            {conversation.archivedAt !== null && (
+              <Badge variant="warning" data-testid="conversation-archived">
+                <Archive aria-hidden="true" />
+                {texts.archived}
+              </Badge>
+            )}
+            {inactive.length > 0 && (
+              <Badge variant="warning" data-testid="conversation-inactive">
+                <Ban aria-hidden="true" />
+                {lone === undefined ? texts.inactive : messages.members.status[lone.status]}
+              </Badge>
+            )}
+          </h1>
+          <p className="flex min-w-0 items-center gap-2 text-caption text-muted" data-testid="conversation-meta">
+            {peer !== undefined && <CustomStatusMark status={peer.customStatus} withText />}
+            {counted && (
+              <span className="shrink-0" data-testid="conversation-members" data-count={conversation.memberCount}>
+                {texts.members(conversation.memberCount)}
+              </span>
+            )}
+            {/* "12 members · 2 guests": a server of the previous release does not count guests, there are none. */}
+            {counted && guests > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="shrink-0" data-testid="conversation-guests" data-count={guests}>
+                  {texts.guests(guests)}
+                </span>
+              </>
+            )}
+            {/* "12 members · Topic": the dot only separates, screen readers read the two one after the other. */}
+            {counted && topic && (
+              <span aria-hidden="true" data-testid="conversation-meta-separator">
+                ·
+              </span>
+            )}
+            {topic && (
+              <span className="truncate" data-testid="conversation-topic">
+                {conversation.topic}
+              </span>
+            )}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <CallButton space={space} conversation={conversation} />
+          {member && <PinsButton conversation={conversation} control={pins} />}
+          {member && wide && <FilesButton control={files} />}
+          <NotificationLevelMenu space={space} conversation={conversation} />
+          {menu !== null ? (
+            <ConversationMenu
+              space={space}
+              conversation={conversation}
+              menu={menu}
+              actions={actions}
+              files={filesInMenu}
+            />
+          ) : (
+            member && <DirectMenu space={space} conversation={conversation} name={name} files={filesInMenu} />
           )}
-          {/* "12 members · Topic": the dot only separates, screen readers read the two one after the other. */}
-          {counted && topic && (
-            <span aria-hidden="true" data-testid="conversation-meta-separator">
-              ·
-            </span>
-          )}
-          {topic && (
-            <span className="truncate" data-testid="conversation-topic">
-              {conversation.topic}
-            </span>
-          )}
-        </p>
-      </div>
-      <FocusKeeper className="shrink-0 flex-row items-center gap-1">
-        <CallButton space={space} conversation={conversation} />
-        {member && <PinsButton conversation={conversation} control={pins} />}
-        {member && wide && <FilesButton control={files} />}
-        <NotificationLevelMenu space={space} conversation={conversation} />
-        {menu !== null ? (
-          <ConversationMenu
-            space={space}
-            conversation={conversation}
-            menu={menu}
-            actions={actions}
-            files={filesInMenu}
-          />
-        ) : (
-          member && <DirectMenu space={space} conversation={conversation} name={name} files={filesInMenu} />
-        )}
+        </div>
       </FocusKeeper>
     </header>
   );
