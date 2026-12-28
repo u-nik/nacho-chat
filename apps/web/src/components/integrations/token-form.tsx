@@ -11,6 +11,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { SCOPES, TOKEN_LIFETIMES, type TokenLifetime } from "@/constants/bots";
 import { LIMITS, TOKEN_NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import { toggleScope } from "@/lib/bots";
+import { textAt } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { Bot, Space } from "@/types";
 import { CreatedToken } from "./created-token";
@@ -57,7 +58,7 @@ export function TokenForm({ space, bot }: { space: Space; bot: Bot }) {
             form.nameError === null
               ? null
               : form.nameError === "too_long"
-                ? messages.integrations.form.tooLong(LIMITS.tokenNameLength)
+                ? messages.integrations.form.tooLong({ max: LIMITS.tokenNameLength })
                 : messages.fieldErrors[form.nameError]
           }
           errorCode={form.nameError}
@@ -97,7 +98,7 @@ export function TokenForm({ space, bot }: { space: Space; bot: Bot }) {
                     data-scope={scope}
                   />
                   <label htmlFor={optionId} className="flex min-h-12 min-w-0 flex-1 flex-col justify-center py-2">
-                    <span className="text-label">{texts.scope[scope]}</span>
+                    <span className="text-label">{textAt(texts.scope, scope)}</span>
                     <span className="font-mono text-caption text-muted">{scope}</span>
                   </label>
                 </li>
@@ -127,7 +128,7 @@ export function TokenForm({ space, bot }: { space: Space; bot: Bot }) {
           >
             {TOKEN_LIFETIMES.map((lifetime) => (
               <option key={lifetimeValue(lifetime)} value={lifetimeValue(lifetime)}>
-                {lifetime === null ? texts.lifetimes.never : texts.lifetimes.days(lifetime)}
+                {lifetime === null ? texts.lifetimes.never : texts.lifetimes.days({ count: lifetime })}
               </option>
             ))}
           </NativeSelect>
@@ -137,7 +138,7 @@ export function TokenForm({ space, bot }: { space: Space; bot: Bot }) {
         <ErrorNote
           error={form.error}
           testId="token-form-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.tokensPerBot) }}
+          overrides={{ limit_reached: texts.limitReached({ max: LIMITS.tokensPerBot }) }}
         />
       )}
       <DialogFooter>

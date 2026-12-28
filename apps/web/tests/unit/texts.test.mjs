@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { compileMessages } from "../../scripts/messages.ts";
-import { textAround, textWith } from "../../src/lib/texts.ts";
+import { findText, textAround, textAt, textWith } from "../../src/lib/texts.ts";
 import * as format from "../../src/messages/format.ts";
 
 // The texts of a language as the page gets them, without the file in between.
@@ -159,6 +159,29 @@ test("a text that names no value is shown as it is, one that does takes it", () 
   const { problems } = load(withSource({ problems: { empty: "Enter a name.", long: "At most {max, number}." } }), "en");
   assert.equal(textWith(problems.empty, { max: 80 }), "Enter a name.");
   assert.equal(textWith(problems.long, { max: 80 }), "At most 80.");
+});
+
+test("an identifier of the API leads to its text, over dots and colons", () => {
+  const texts = load(
+    withSource({
+      role: { created: "{actor} created a role", updated: { plain: "Changed", fields: "Changed: {fields}" } },
+      messages: { read: "Read messages" },
+      name: "Name",
+    }),
+    "en",
+  );
+  assert.equal(textAt(texts, "name"), "Name");
+  assert.equal(textAt(texts, "role.created")({ actor: "Ada" }), "Ada created a role");
+  assert.equal(textAt(texts, "role.updated").plain, "Changed");
+  assert.equal(textAt(texts, "messages:read"), "Read messages");
+});
+
+test("an identifier a later server added has no text, whatever every object has under that name", () => {
+  const texts = load(withSource({ settings: { icon: "Icon" }, name: "Name", by: "By {name}" }), "en");
+  assert.equal(findText(texts, "settings.icon"), "Icon");
+  for (const id of ["", "settings", "settings.other", "other.icon", "name.length", "by", "constructor.name"]) {
+    assert.equal(findText(texts, id), undefined, id);
+  }
 });
 
 test("a sentence around a picture says what stands before and after it", () => {

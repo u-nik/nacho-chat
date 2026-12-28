@@ -15,6 +15,7 @@ import {
   STEP_TYPES,
   TRIGGER_KINDS,
 } from "../constants/workflows.ts";
+import type { Messages } from "../messages/index.ts";
 import type { Schema } from "../types/schema.ts";
 import { type FieldErrorCode, hasErrorCode } from "./api/errors.ts";
 import { botNameProblem } from "./bots.ts";
@@ -23,6 +24,7 @@ import { decodeMentions, encodeMentions } from "./mentions.ts";
 import { can, canAddToChannel, type Standing, seesWholeSpace } from "./permissions.ts";
 import { canPost } from "./posting.ts";
 import { lengthOf, storedText, trimSpace } from "./text.ts";
+import { textAt } from "./texts.ts";
 import { iconProblem } from "./validation.ts";
 import { isTimeOfDay, isZoneName } from "./wallclock.ts";
 import { FORM_FILLER, formProblems, isFieldKey } from "./workflow-forms.ts";
@@ -69,9 +71,22 @@ export interface Variable {
   field?: { type: FormFieldType; label: string };
 }
 
+// The variables that triggers provide, by the names the texts label them with.
+const TRIGGER_VARIABLE_NAMES = [
+  "trigger.member",
+  "trigger.channel",
+  "trigger.time",
+  "workflow.name",
+  "trigger.message.author",
+  "trigger.message.text",
+  "trigger.message.link",
+  "trigger.emoji",
+] as const;
+type TriggerVariableName = (typeof TRIGGER_VARIABLE_NAMES)[number];
+
 // What each kind of trigger provides to every step; `workflow.name` comes with every trigger. The text and the link of
 // a message are texts: a run reads them when a step runs.
-const TRIGGER_VARIABLES: Record<WorkflowTrigger["kind"], readonly Variable[]> = {
+const TRIGGER_VARIABLES: Record<WorkflowTrigger["kind"], readonly (Variable & { name: TriggerVariableName })[]> = {
   manual: [
     { name: "trigger.member", type: "member" },
     { name: "trigger.channel", type: "channel" },
@@ -136,7 +151,7 @@ export function dataVariableType(type: TriggerVariableType): VariableType {
 
 // The variables the trigger itself provides: those of its kind, and for `webhook` each declared one that has a key, once.
 function triggerVariables(trigger: WorkflowTrigger): Variable[] {
-  const own = [...(TRIGGER_VARIABLES[trigger.kind] ?? [])];
+  const own: Variable[] = [...(TRIGGER_VARIABLES[trigger.kind] ?? [])];
   if (trigger.kind !== "webhook") {
     return own;
   }
@@ -203,21 +218,21 @@ export function withRepeat(trigger: ScheduleTrigger, repeat: ScheduleTrigger["re
 // call hands over goes by its key.
 export function variableLabels(
   trigger: WorkflowTrigger,
-  labels: Readonly<Record<string, string>>,
+  labels: Messages["workflows"]["editor"]["variables"],
   members: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>>,
   times: Readonly<Partial<Record<WorkflowTrigger["kind"], string>>>,
-  data: (key: string) => string,
+  data: (values: { key: string }) => string,
 ): Readonly<Record<string, string>> {
   const member = members[trigger.kind];
   const time = times[trigger.kind];
   const all: Record<string, string> = {
-    ...labels,
+    ...Object.fromEntries(TRIGGER_VARIABLE_NAMES.map((name) => [name, textAt(labels, name)])),
     ...(member === undefined ? {} : { "trigger.member": member }),
     ...(time === undefined ? {} : { "trigger.time": time }),
   };
   for (const variable of triggerVariables(trigger)) {
     if (variable.name.startsWith(DATA_VARIABLE)) {
-      all[variable.name] = data(variable.name.slice(DATA_VARIABLE.length));
+      all[variable.name] = data({ key: variable.name.slice(DATA_VARIABLE.length) });
     }
   }
   return all;
@@ -1490,7 +1505,7 @@ export function newStep(
   id: string,
   steps: readonly WorkflowStep[] = [],
   available: readonly Variable[] = [],
-  branchName: (position: number) => string = String,
+  branchName: (values: { position: number }) => string = ({ position }) => String(position),
 ): WorkflowStep {
   switch (type) {
     case "branch":
@@ -1498,7 +1513,7 @@ export function newStep(
         id,
         type,
         branches: Array.from({ length: LIMITS.branchesMinPerStep }, (_, index) =>
-          newBranch(branchName(index + 1), available),
+          newBranch(branchName({ position: index + 1 }), available),
         ),
         otherwise: [],
       };
@@ -1612,13 +1627,16 @@ export function newBranch(name: string, available: readonly Variable[]): Workflo
 
 // The name "Add branch" proposes: the next number behind the branches there are, with the next free one where a branch
 // is called like that already.
-export function proposedBranchName(branches: readonly WorkflowBranch[], name: (position: number) => string): string {
+export function proposedBranchName(
+  branches: readonly WorkflowBranch[],
+  name: (values: { position: number }) => string,
+): string {
   const taken = new Set(branches.map((branch) => trimSpace(branch.name)));
   let position = branches.length + 1;
-  while (taken.has(name(position))) {
+  while (taken.has(name({ position }))) {
     position += 1;
   }
-  return name(position);
+  return name({ position });
 }
 
 // A list of the tree: that of the workflow (`holder` null) or one of the step branch with the ID `holder`, by its place
@@ -1821,8 +1839,8 @@ export function moveItem<T>(items: readonly T[], from: number, to: number): T[] 
 // What the list of a channel says about what starts a workflow there, with its keywords or its emoji; the language
 // catalogs hold the words.
 export interface TriggerDetailTexts {
-  message_posted: (keywords: string) => string;
-  reaction_added: (emoji: string) => string;
+  message_posted: (values: { keywords: string }) => string;
+  reaction_added: (values: { emoji: string }) => string;
   member_joined: string;
   webhook: string;
   schedule: string;
@@ -1833,14 +1851,14 @@ export interface TriggerDetailTexts {
 export function triggerDetail(trigger: WorkflowTrigger, texts: TriggerDetailTexts): string | null {
   switch (trigger.kind) {
     case "message_posted":
-      return texts.message_posted(
-        trigger.keywords
+      return texts.message_posted({
+        keywords: trigger.keywords
           .map(trimSpace)
           .filter((keyword) => keyword !== "")
           .join(", "),
-      );
+      });
     case "reaction_added":
-      return texts.reaction_added(trigger.emoji);
+      return texts.reaction_added({ emoji: trigger.emoji });
     case "member_joined":
       return texts.member_joined;
     case "webhook":
@@ -1857,38 +1875,38 @@ export function triggerDetail(trigger: WorkflowTrigger, texts: TriggerDetailText
 export interface DestinationWords {
   runChannel: string;
   thread: string;
-  channel: (name: string) => string;
+  channel: (values: { name: string }) => string;
   someChannel: string;
-  member: (name: string) => string;
+  member: (values: { name: string }) => string;
   someMember: string;
-  variable: (label: string) => string;
+  variable: (values: { label: string }) => string;
   // A variable that holds a channel, by its label.
-  channelVariable: (label: string) => string;
+  channelVariable: (values: { label: string }) => string;
   nowhere: string;
 }
 
 // How the variables of a step with a key are called: by the key of the step, an output of a web request also by its
 // name, an answer of a form also by the label of its field.
 export interface StepVariableLabels {
-  button: (key: string) => string;
-  member: (key: string) => string;
-  output: (key: string, name: string) => string;
-  answer: (key: string, label: string) => string;
-  filler: (key: string) => string;
+  button: (values: { key: string }) => string;
+  member: (values: { key: string }) => string;
+  output: (values: { key: string; name: string }) => string;
+  answer: (values: { key: string; label: string }) => string;
+  filler: (values: { key: string }) => string;
 }
 
 // The words of the summaries of the steps that do not send a message; the language catalogs hold them.
 export interface OtherStepWords {
-  delay: (amount: number, unit: DelayUnit) => string;
+  delay: Readonly<Record<DelayUnit, (values: { amount: number }) => string>>;
   delayUnset: string;
-  condition: (count: number) => string;
-  branch: (count: number) => string;
-  reaction: (emoji: string) => string;
+  condition: (values: { count: number }) => string;
+  branch: (values: { count: number }) => string;
+  reaction: (values: { emoji: string }) => string;
   reactionUnset: string;
-  add: (member: string, channel: string) => string;
+  add: (values: { member: string; channel: string }) => string;
   someMember: string;
   runChannel: string;
-  channel: (name: string) => string;
+  channel: (values: { name: string }) => string;
   someChannel: string;
 }
 
@@ -1945,20 +1963,29 @@ export function scheduleRefresh(times: readonly (string | null | undefined)[], n
 // The words a summary is built from; the language catalogs hold them.
 export interface SummaryTexts {
   webRequest: {
-    to: (host: string) => string;
+    to: (values: { host: string }) => string;
     nowhere: string;
   };
   sendMessage: DestinationWords;
   sendButtons: DestinationWords;
   form: DestinationWords;
   // A form that opens when a person starts the workflow, by its title.
-  formStart: (title: string) => string;
+  formStart: (values: { title: string }) => string;
   formStartUntitled: string;
   other: OtherStepWords;
-  // A step of a type this client does not know, by that type.
-  unknownStep: (type: string) => string;
+  unknownStep: UnknownStepWords;
   variables: Readonly<Record<string, string>>;
   stepVariables: StepVariableLabels;
+}
+
+// The words for a step of a type this client does not know, by that type if it has one.
+export interface UnknownStepWords {
+  plain: string;
+  typed: (values: { type: string }) => string;
+}
+
+export function unknownStepText(words: UnknownStepWords, type: string): string {
+  return type === "" ? words.plain : words.typed({ type });
 }
 
 // The names the summary shows for IDs; null while unknown or not visible to the person.
@@ -1990,24 +2017,24 @@ export function variableLabel(
     return name;
   }
   if (output) {
-    return steps.output(own.key, own.field);
+    return steps.output({ key: own.key, name: own.field });
   }
   const source = allSteps(root).find((step) => writtenKey(step) === own.key);
   if (source?.type === "form") {
     if (own.field === FORM_FILLER) {
-      return steps.filler(own.key);
+      return steps.filler({ key: own.key });
     }
     const field = (source.fields ?? []).find((entry) => entry.key === own.field);
-    return steps.answer(
-      own.key,
-      field === undefined || trimSpace(field.label) === "" ? own.field : trimSpace(field.label),
-    );
+    return steps.answer({
+      key: own.key,
+      label: field === undefined || trimSpace(field.label) === "" ? own.field : trimSpace(field.label),
+    });
   }
   if (own.field === "button") {
-    return steps.button(own.key);
+    return steps.button({ key: own.key });
   }
   if (own.field === "member") {
-    return steps.member(own.key);
+    return steps.member({ key: own.key });
   }
   return name;
 }
@@ -2029,31 +2056,34 @@ export function stepSummary(
     case "form": {
       if (trigger !== undefined && isStartForm(trigger, root, step)) {
         const title = trimSpace(step.title ?? "");
-        return title === "" ? texts.formStartUntitled : texts.formStart(title);
+        return title === "" ? texts.formStartUntitled : texts.formStart({ title });
       }
       return sendSummary(step, texts, names, trigger, root);
     }
     case "delay":
       return step.amount === undefined || step.unit === undefined
         ? other.delayUnset
-        : other.delay(step.amount, step.unit);
+        : other.delay[step.unit]({ amount: step.amount });
     case "condition":
-      return other.condition(step.conditions?.length ?? 0);
+      return other.condition({ count: step.conditions?.length ?? 0 });
     case "branch":
-      return other.branch(step.branches.length);
+      return other.branch({ count: step.branches.length });
     case "add_reaction": {
       const emoji = trimSpace(step.emoji ?? "");
-      return emoji === "" ? other.reactionUnset : other.reaction(emoji);
+      return emoji === "" ? other.reactionUnset : other.reaction({ emoji });
     }
     case "web_request": {
       const host = hostOf(step.url ?? "");
-      return host === null ? texts.webRequest.nowhere : texts.webRequest.to(host);
+      return host === null ? texts.webRequest.nowhere : texts.webRequest.to({ host });
     }
     case "add_to_channel":
-      return other.add(memberSummary(step.member, texts, names, root), channelSummary(step.channel, other, names));
+      return other.add({
+        member: memberSummary(step.member, texts, names, root),
+        channel: channelSummary(step.channel, other, names),
+      });
     default:
       // The history of a workflow a newer version saved.
-      return texts.unknownStep((step as { type: string }).type);
+      return unknownStepText(texts.unknownStep, (step as { type: string }).type);
   }
 }
 
@@ -2061,14 +2091,18 @@ export function stepSummary(
 export interface ComparisonWords {
   operators: Readonly<Record<Comparison["operator"], string>>;
   // A comparison and its parts: the variable, the comparison and what it compares with, if anything.
-  comparison: (variable: string, operator: string, value: string | null) => string;
-  text: (value: string) => string;
-  channel: (name: string) => string;
+  comparison: {
+    plain: (values: { variable: string; operator: string }) => string;
+    value: (values: { variable: string; operator: string; value: string }) => string;
+  };
+  text: (values: { value: string }) => string;
+  channel: (values: { name: string }) => string;
   someChannel: string;
   someMember: string;
   someVariable: string;
-  // All comparisons of a branch, which must all hold.
-  all: (comparisons: readonly string[]) => string;
+  // All comparisons of a branch, which must all hold, as a list in the person's language.
+  all: (values: { comparisons: string }) => string;
+  list: (items: readonly string[]) => string;
   none: string;
 }
 
@@ -2084,31 +2118,37 @@ export function comparisonsSummary(
   if (comparisons.length === 0) {
     return words.none;
   }
-  return words.all(
-    comparisons.map((comparison) => {
-      const variable =
-        comparison.variable === ""
-          ? words.someVariable
-          : variableLabel(comparison.variable, texts.variables, texts.stepVariables);
-      const operator = words.operators[comparison.operator] ?? comparison.operator;
-      // A variable no longer available at the step: the ID the comparison holds says what it was.
-      const type =
-        typeOf(comparison.variable, available) ?? (comparison.conversationId === undefined ? null : "channel");
-      switch (comparedWith(comparison.operator, type)) {
-        case "nothing":
-          return words.comparison(variable, operator, null);
-        case "member": {
-          const name = comparison.memberId === undefined ? null : names.member(comparison.memberId);
-          return words.comparison(variable, operator, name ?? words.someMember);
-        }
-        case "channel": {
-          const name = comparison.conversationId === undefined ? null : names.channel(comparison.conversationId);
-          return words.comparison(variable, operator, name === null ? words.someChannel : words.channel(name));
-        }
+  const parts = comparisons.map((comparison) => {
+    const variable =
+      comparison.variable === ""
+        ? words.someVariable
+        : variableLabel(comparison.variable, texts.variables, texts.stepVariables);
+    const operator = words.operators[comparison.operator] ?? comparison.operator;
+    // A variable no longer available at the step: the ID the comparison holds says what it was.
+    const type = typeOf(comparison.variable, available) ?? (comparison.conversationId === undefined ? null : "channel");
+    switch (comparedWith(comparison.operator, type)) {
+      case "nothing":
+        return words.comparison.plain({ variable, operator });
+      case "member": {
+        const name = comparison.memberId === undefined ? null : names.member(comparison.memberId);
+        return words.comparison.value({ variable, operator, value: name ?? words.someMember });
       }
-      return words.comparison(variable, operator, words.text(trimSpace(comparison.value ?? "")));
-    }),
-  );
+      case "channel": {
+        const name = comparison.conversationId === undefined ? null : names.channel(comparison.conversationId);
+        return words.comparison.value({
+          variable,
+          operator,
+          value: name === null ? words.someChannel : words.channel({ name }),
+        });
+      }
+    }
+    return words.comparison.value({
+      variable,
+      operator,
+      value: words.text({ value: trimSpace(comparison.value ?? "") }),
+    });
+  });
+  return words.all({ comparisons: words.list(parts) });
 }
 
 // The list of a step branch a step stands in: a branch by its position from 1, or otherwise, with the ID of the step
@@ -2157,10 +2197,10 @@ export function runWays(steps: readonly WorkflowRunStep[]): ReadonlyMap<string, 
 // The words for where a step stands, from the messages: "in “Approved”", "in branch 2", "in otherwise", and a list
 // inside a branch inside a branch with the one around it.
 export interface WithinWords {
-  branch: (name: string) => string;
-  numbered: (position: number) => string;
+  branch: (values: { name: string }) => string;
+  numbered: (values: { position: number }) => string;
   otherwise: string;
-  around: (within: string, outer: string) => string;
+  around: (values: { within: string; outer: string }) => string;
 }
 
 // Where a step stands, in words: inside a step branch, in which branch, and inside a branch inside a branch, in which
@@ -2180,10 +2220,24 @@ export function withinText(
   } else {
     const way = ways.get(within.holder);
     const name = way?.kind === "branch" && way.index === within.position - 1 ? (way.name ?? within.name) : within.name;
-    text = name === "" ? words.numbered(within.position) : words.branch(name);
+    text = name === "" ? words.numbered({ position: within.position }) : words.branch({ name });
   }
   const around = withinText(words, within.around, ways);
-  return around === null ? text : words.around(text, around);
+  return around === null ? text : words.around({ within: text, outer: around });
+}
+
+// A step by its position in its list, and inside a step branch also by where that list is.
+export function positionText(
+  texts: {
+    plain: (values: { position: number }) => string;
+    within: (values: { position: number; within: string }) => string;
+  },
+  words: WithinWords,
+  { position, within }: StepLocation,
+  ways: ReadonlyMap<string, WorkflowRunBranch>,
+): string {
+  const place = withinText(words, within, ways);
+  return place === null ? texts.plain({ position }) : texts.within({ position, within: place });
 }
 
 // Whom a step that adds somebody means, by name or by what the variable holds.
@@ -2208,7 +2262,7 @@ function channelSummary(channel: WorkflowStepChannel | undefined, words: OtherSt
     return words.runChannel;
   }
   const name = channel?.conversationId === undefined ? null : names.channel(channel.conversationId);
-  return name === null ? words.someChannel : words.channel(name);
+  return name === null ? words.someChannel : words.channel({ name });
 }
 
 // A step that sends a message, by where it sends; a variable by whether it holds a member or a channel.
@@ -2231,11 +2285,11 @@ function sendSummary(
       return words.thread;
     case "channel": {
       const name = to.conversationId === undefined ? null : names.channel(to.conversationId);
-      return name === null ? words.someChannel : words.channel(name);
+      return name === null ? words.someChannel : words.channel({ name });
     }
     case "member": {
       const name = to.memberId === undefined ? null : names.member(to.memberId);
-      return name === null ? words.someMember : words.member(name);
+      return name === null ? words.someMember : words.member({ name });
     }
     case "variable": {
       if (to.variable === undefined || to.variable === "") {
@@ -2246,7 +2300,7 @@ function sendSummary(
         trigger === undefined
           ? undefined
           : variablesAt(trigger, root, step.id).find((known) => known.name === to.variable)?.type;
-      return held === "channel" ? words.channelVariable(label) : words.variable(label);
+      return held === "channel" ? words.channelVariable({ label }) : words.variable({ label });
     }
     default:
       // A destination a newer version knows.
@@ -2504,14 +2558,14 @@ export function workflowCreateBody(draft: WorkflowCreateDraft, timeZone: string)
 
 // The name "Duplicate" proposes: the name of the original as the language says a copy (`named`), with the original
 // shortened where the whole would be longer than a workflow's name may be.
-export function proposedCopyName(name: string, named: (name: string) => string): string {
+export function proposedCopyName(name: string, named: (values: { name: string }) => string): string {
   const original = trimSpace(name);
-  const whole = named(original);
+  const whole = named({ name: original });
   if (lengthOf(whole) <= LIMITS.workflowNameLength) {
     return whole;
   }
-  const room = Math.max(LIMITS.workflowNameLength - lengthOf(named("")), 0);
-  return named(trimSpace([...original].slice(0, room).join("")));
+  const room = Math.max(LIMITS.workflowNameLength - lengthOf(named({ name: "" })), 0);
+  return named({ name: trimSpace([...original].slice(0, room).join("")) });
 }
 
 // "New workflow" from a source: a file, a copy or a template, with the name and the bot the person chose. The trigger

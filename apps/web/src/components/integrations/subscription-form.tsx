@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { LIMITS, SUBSCRIPTION_URL_INPUT_MAX_LENGTH } from "@/constants/limits";
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { EVENT_TYPES, toggleEventType } from "@/lib/event-subscriptions";
+import { textAt } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { Bot, EventSubscription, Space } from "@/types";
 import { CreatedSubscriptionSecret } from "./created-subscription-secret";
@@ -52,7 +53,7 @@ export function SubscriptionForm({ space, bot, subscription }: SubscriptionFormP
     code === null
       ? null
       : code === "too_long"
-        ? texts.form.tooLong(LIMITS.eventSubscriptionUrlLength)
+        ? texts.form.tooLong({ max: LIMITS.eventSubscriptionUrlLength })
         : code === "not_allowed"
           ? texts.form.urlNotAllowed
           : messages.fieldErrors[code];
@@ -62,7 +63,7 @@ export function SubscriptionForm({ space, bot, subscription }: SubscriptionFormP
       <fieldset disabled={flow.busy} className="flex flex-col gap-4">
         <FormField
           label={texts.form.url}
-          hint={texts.form.urlHint(LIMITS.eventDeliveryTimeoutSeconds)}
+          hint={texts.form.urlHint({ seconds: LIMITS.eventDeliveryTimeoutSeconds })}
           error={message(errors.url)}
           errorCode={errors.url}
           testId="subscription-url-input"
@@ -108,7 +109,7 @@ export function SubscriptionForm({ space, bot, subscription }: SubscriptionFormP
                     data-type={type}
                   />
                   <label htmlFor={optionId} className="flex min-h-12 min-w-0 flex-1 flex-col justify-center py-2">
-                    <span className="text-label">{texts.types[type]}</span>
+                    <span className="text-label">{textAt(texts.types, type)}</span>
                     <span className="font-mono text-caption text-muted">{type}</span>
                   </label>
                 </li>
@@ -132,7 +133,7 @@ export function SubscriptionForm({ space, bot, subscription }: SubscriptionFormP
         <ErrorNote
           error={flow.error}
           testId="subscription-form-error"
-          overrides={{ limit_reached: texts.form.limitReached(LIMITS.eventSubscriptionsPerBot) }}
+          overrides={{ limit_reached: texts.form.limitReached({ max: LIMITS.eventSubscriptionsPerBot }) }}
         />
       )}
       <DialogFooter>

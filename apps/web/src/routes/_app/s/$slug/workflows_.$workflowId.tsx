@@ -156,7 +156,7 @@ function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
       <WorkflowSecret workflow={workflow} editor={editor} />
       <Section
         title={texts.channels.title}
-        description={texts.channels.text(LIMITS.channelsPerWorkflow)}
+        description={texts.channels.text({ max: LIMITS.channelsPerWorkflow })}
         testId="workflow-channels-section"
       >
         <FocusKeeper testId="workflow-channels-region">

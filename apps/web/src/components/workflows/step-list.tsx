@@ -132,12 +132,12 @@ export function StepList({ steps, path, level, label, onChange, context }: StepL
         </DropdownMenu>
         {full && (
           <p className="text-caption text-muted" data-testid="workflow-steps-full">
-            {texts.limitReached(LIMITS.stepsPerWorkflow)}
+            {texts.limitReached({ max: LIMITS.stepsPerWorkflow })}
           </p>
         )}
         {!full && requestsFull && (
           <p className="text-caption text-muted" data-testid="workflow-requests-full">
-            {texts.requestsFull(LIMITS.webRequestStepsPerWorkflow)}
+            {texts.requestsFull({ max: LIMITS.webRequestStepsPerWorkflow })}
           </p>
         )}
       </div>

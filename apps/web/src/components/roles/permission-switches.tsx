@@ -1,5 +1,6 @@
 import { SettingSwitch } from "@/components/form/setting-switch";
 import { PERMISSION_GROUPS, type PermissionGroup } from "@/constants/roles";
+import { textAt } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { Permission } from "@/types";
 
@@ -27,12 +28,13 @@ export function PermissionSwitches({ values, onChange, lockOf = () => null }: Pe
               <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
                 {shown.map((permission) => {
                   const lock = lockOf(permission);
+                  const text = textAt(texts, permission);
                   return (
                     <SettingSwitch
                       key={permission}
-                      label={texts[permission].label}
-                      hint={texts[permission].hint}
-                      note={texts[permission].note}
+                      label={text.label}
+                      hint={text.hint}
+                      note={"note" in text ? text.note : undefined}
                       lock={lock?.text ?? null}
                       lockCode={lock?.code ?? null}
                       checked={values[permission] === true}

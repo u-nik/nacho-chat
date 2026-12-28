@@ -18,7 +18,7 @@ export function TokenDialog({ space, bot, open, onOpenChange, fallbackFocus }: T
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={texts.title(bot.name)}
+      title={texts.title({ bot: bot.name })}
       description={texts.description}
       testId="token-dialog"
       fallbackFocus={fallbackFocus}

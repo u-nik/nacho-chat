@@ -272,60 +272,64 @@ test("another destination keeps nothing of the one before; by variable it propos
 });
 
 const TEXTS = {
-  webRequest: { to: (host) => `Web-Request an ${host}`, nowhere: "Web-Request senden" },
+  webRequest: { to: ({ host }) => `Web-Request an ${host}`, nowhere: "Web-Request senden" },
   sendMessage: {
     runChannel: "Nachricht in diesen Channel",
     thread: "Antwort im Thread",
-    channel: (name) => `Nachricht an #${name}`,
+    channel: ({ name }) => `Nachricht an #${name}`,
     someChannel: "Nachricht an einen Channel",
-    member: (name) => `Direktnachricht an ${name}`,
+    member: ({ name }) => `Direktnachricht an ${name}`,
     someMember: "Direktnachricht",
-    variable: (label) => `Direktnachricht an ${label}`,
-    channelVariable: (label) => `Nachricht an den Channel ${label}`,
+    variable: ({ label }) => `Direktnachricht an ${label}`,
+    channelVariable: ({ label }) => `Nachricht an den Channel ${label}`,
     nowhere: "Nachricht senden",
   },
   sendButtons: {
     runChannel: "Buttons in diesen Channel",
-    channel: (name) => `Buttons an #${name}`,
+    channel: ({ name }) => `Buttons an #${name}`,
     someChannel: "Buttons an einen Channel",
-    member: (name) => `Buttons an ${name}`,
+    member: ({ name }) => `Buttons an ${name}`,
     someMember: "Buttons als Direktnachricht",
-    variable: (label) => `Buttons an ${label}`,
-    channelVariable: (label) => `Buttons an den Channel ${label}`,
+    variable: ({ label }) => `Buttons an ${label}`,
+    channelVariable: ({ label }) => `Buttons an den Channel ${label}`,
     nowhere: "Buttons senden",
   },
   form: {
     runChannel: "Formular in diesen Channel",
-    channel: (name) => `Formular an #${name}`,
+    channel: ({ name }) => `Formular an #${name}`,
     someChannel: "Formular an einen Channel",
-    member: (name) => `Formular an ${name}`,
+    member: ({ name }) => `Formular an ${name}`,
     someMember: "Formular als Direktnachricht",
-    variable: (label) => `Formular an ${label}`,
-    channelVariable: (label) => `Formular an den Channel ${label}`,
+    variable: ({ label }) => `Formular an ${label}`,
+    channelVariable: ({ label }) => `Formular an den Channel ${label}`,
     nowhere: "Formular senden",
   },
-  formStart: (title) => `Beim Start: ${title}`,
+  formStart: ({ title }) => `Beim Start: ${title}`,
   formStartUntitled: "Beim Start ein Formular",
   other: {
-    delay: (amount, unit) => `${amount} ${unit} warten`,
+    delay: {
+      minutes: ({ amount }) => `${amount} minutes warten`,
+      hours: ({ amount }) => `${amount} hours warten`,
+      days: ({ amount }) => `${amount} days warten`,
+    },
     delayUnset: "Warten",
-    condition: (count) => `Nur weiter bei ${count}`,
-    reaction: (emoji) => `Mit ${emoji} reagieren`,
+    condition: ({ count }) => `Nur weiter bei ${count}`,
+    reaction: ({ emoji }) => `Mit ${emoji} reagieren`,
     reactionUnset: "Reagieren",
-    add: (member, channel) => `${member} zu ${channel}`,
+    add: ({ member, channel }) => `${member} zu ${channel}`,
     someMember: "jemand",
     runChannel: "diesem Channel",
-    channel: (name) => `#${name}`,
+    channel: ({ name }) => `#${name}`,
     someChannel: "einem Channel",
   },
-  unknownStep: (type) => `Schritt der Art ${type}`,
+  unknownStep: { plain: "Unbekannter Schritt", typed: ({ type }) => `Schritt der Art ${type}` },
   variables: { "trigger.member": "wer den Lauf startet", "trigger.channel": "der Channel des Laufs" },
   stepVariables: {
-    button: (key) => `der Button aus ${key}`,
-    member: (key) => `wer in ${key} wählte`,
-    output: (key, name) => `Antwort ${name} aus ${key}`,
-    answer: (key, label) => `${label} aus ${key}`,
-    filler: (key) => `wer ${key} ausfüllte`,
+    button: ({ key }) => `der Button aus ${key}`,
+    member: ({ key }) => `wer in ${key} wählte`,
+    output: ({ key, name }) => `Antwort ${name} aus ${key}`,
+    answer: ({ key, label }) => `${label} aus ${key}`,
+    filler: ({ key }) => `wer ${key} ausfüllte`,
   },
 };
 const NAMES = {
@@ -744,17 +748,29 @@ test("another kind of trigger starts without what the one before took", () => {
   assert.deepEqual(newTrigger("schedule"), { kind: "schedule", repeat: "weekly", time: "09:00", weekdays: ["monday"] });
 });
 
+const VARIABLE_TEXTS = {
+  trigger: {
+    member: "wer den Lauf startet",
+    channel: "der Channel",
+    time: "der Start des Laufs",
+    message: { author: "wer schrieb", text: "der Text", link: "der Link" },
+    emoji: "das Emoji",
+  },
+  workflow: { name: "der Name" },
+};
+
 test("whoever `trigger.member` is depends on the trigger", () => {
-  const labels = { "trigger.member": "wer den Lauf startet", "trigger.channel": "der Channel" };
+  const labels = VARIABLE_TEXTS;
   const members = { reaction_added: "wer reagiert hat", member_joined: "wer dazukommt" };
   const times = { schedule: "wann der Lauf geplant war" };
-  const data = (key) => `„${key}“ aus dem Aufruf`;
+  const data = ({ key }) => `„${key}“ aus dem Aufruf`;
   assert.equal(variableLabels(MANUAL, labels, members, times, data)["trigger.member"], "wer den Lauf startet");
   assert.equal(variableLabels(REACTED, labels, members, times, data)["trigger.member"], "wer reagiert hat");
   assert.equal(variableLabels(JOINED, labels, members, times, data)["trigger.channel"], "der Channel");
   // `trigger.time` of a schedule is the time the run was planned for.
   assert.equal(variableLabels(WEEKLY, labels, members, times, data)["trigger.time"], "wann der Lauf geplant war");
-  assert.equal(variableLabels(MANUAL, labels, members, times, data)["trigger.time"], undefined);
+  assert.equal(variableLabels(MANUAL, labels, members, times, data)["trigger.time"], "der Start des Laufs");
+  assert.equal(variableLabels(MANUAL, labels, members, times, data)["trigger.message.author"], "wer schrieb");
   // A variable a call hands over goes by its key.
   const hooked = variableLabels(HOOKED, labels, members, times, data);
   assert.equal(hooked["trigger.data.who"], "„who“ aus dem Aufruf");
@@ -845,8 +861,8 @@ test("the example call hands over each declared variable with an example of its 
 
 test("a channel's list says what starts a workflow, with its keywords or its emoji", () => {
   const texts = {
-    message_posted: (keywords) => `Stichwörter: ${keywords}`,
-    reaction_added: (emoji) => `Reaktion ${emoji}`,
+    message_posted: ({ keywords }) => `Stichwörter: ${keywords}`,
+    reaction_added: ({ emoji }) => `Reaktion ${emoji}`,
     member_joined: "Wer dazukommt",
     webhook: "Wenn ein System die Adresse aufruft",
     schedule: "Zu festen Zeiten",
@@ -881,15 +897,10 @@ test("a schedule provides the channel, the planned time and the name, and nobody
   });
   assert.deepEqual(draftProblems(plans, true), []);
   // `trigger.time` is the time the run was planned for.
-  const labels = { "trigger.time": "Start des Laufs", "trigger.channel": "Channel" };
-  assert.equal(
-    variableLabels(WEEKLY, labels, {}, { schedule: "Geplante Zeit" }, String)["trigger.time"],
-    "Geplante Zeit",
-  );
-  assert.equal(
-    variableLabels(MANUAL, labels, {}, { schedule: "Geplante Zeit" }, String)["trigger.time"],
-    "Start des Laufs",
-  );
+  const labelled = (trigger) =>
+    variableLabels(trigger, VARIABLE_TEXTS, {}, { schedule: "Geplante Zeit" }, String)["trigger.time"];
+  assert.equal(labelled(WEEKLY), "Geplante Zeit");
+  assert.equal(labelled(MANUAL), "der Start des Laufs");
 });
 
 test("a schedule takes a time and the field of its repetition; a draft may leave them out, publishing asks for them", () => {

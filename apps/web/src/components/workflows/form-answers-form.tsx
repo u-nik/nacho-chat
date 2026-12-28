@@ -179,7 +179,7 @@ function AnswerField({ space, field, first, value, member, problem, onChange, on
       case null:
         return null;
       case "too_long":
-        return texts.tooLong(field.type === "long_text" ? LIMITS.formLongTextLength : LIMITS.formTextLength);
+        return texts.tooLong({ max: field.type === "long_text" ? LIMITS.formLongTextLength : LIMITS.formTextLength });
       case "required":
         return field.type === "checkbox" ? texts.checkboxRequired : messages.fieldErrors.required;
       case "invalid":

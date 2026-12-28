@@ -36,7 +36,7 @@ function Integrations() {
     <ContentPage title={texts.title} description={texts.description} testId="integrations" context={space.name}>
       {can(space, "integrations.manage") ? (
         <>
-          <Section title={texts.bots.title} description={texts.bots.text(LIMITS.botsPerSpace)}>
+          <Section title={texts.bots.title} description={texts.bots.text({ max: LIMITS.botsPerSpace })}>
             <p className="flex flex-wrap items-baseline gap-x-2 text-caption text-muted">
               <span>{texts.spaceId}</span>
               <span className="font-mono text-foreground select-all" data-testid="integrations-space-id">
@@ -48,7 +48,10 @@ function Integrations() {
               <BotList space={space} />
             </FocusKeeper>
           </Section>
-          <Section title={texts.commands.title} description={texts.commands.text(LIMITS.customCommandsPerSpace)}>
+          <Section
+            title={texts.commands.title}
+            description={texts.commands.text({ max: LIMITS.customCommandsPerSpace })}
+          >
             {!publicConfig.outboundIntegrations && (
               <Notice tone="warning" testId="commands-integrations-off">
                 {texts.commands.integrationsOff}

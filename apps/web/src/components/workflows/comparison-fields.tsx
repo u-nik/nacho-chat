@@ -88,7 +88,7 @@ export function ComparisonFields({
         : operatorError === "invalid"
           ? texts.operatorInvalid
           : code === "too_long"
-            ? texts.tooLong(LIMITS.comparisonValueLength)
+            ? texts.tooLong({ max: LIMITS.comparisonValueLength })
             : code === "invalid"
               ? wants === "channel"
                 ? texts.channelInvalid
@@ -110,7 +110,7 @@ export function ComparisonFields({
             ref={firstRef}
             value={comparison.variable}
             onChange={(event) => onChange(withVariable(comparison, event.target.value, available))}
-            aria-label={texts.variable(position)}
+            aria-label={texts.variable({ position })}
             aria-invalid={variableError === null ? undefined : true}
             aria-describedby={describedBy}
             className="min-w-48 flex-1"
@@ -136,7 +136,7 @@ export function ComparisonFields({
                 onChange(withOperator(comparison, operator, available));
               }
             }}
-            aria-label={texts.operator(position)}
+            aria-label={texts.operator({ position })}
             aria-invalid={operatorError === null ? undefined : true}
             aria-describedby={describedBy}
             className="w-48"
@@ -156,7 +156,7 @@ export function ComparisonFields({
               value={comparison.value ?? ""}
               onChange={(event) => onChange({ ...comparison, value: event.target.value })}
               maxLength={COMPARISON_VALUE_INPUT_MAX_LENGTH}
-              aria-label={texts.value(position)}
+              aria-label={texts.value({ position })}
               aria-invalid={valueError === null ? undefined : true}
               aria-describedby={describedBy}
               className="min-w-40 flex-1"
@@ -177,7 +177,7 @@ export function ComparisonFields({
                       },
                 )
               }
-              aria-label={texts.channel(position)}
+              aria-label={texts.channel({ position })}
               aria-invalid={valueError === null ? undefined : true}
               aria-describedby={describedBy}
               className="min-w-40 flex-1"
@@ -201,7 +201,7 @@ export function ComparisonFields({
           variant="ghost"
           size="icon"
           onClick={onRemove}
-          aria-label={texts.remove(position)}
+          aria-label={texts.remove({ position })}
           data-testid="condition-remove"
         >
           <X aria-hidden="true" />
@@ -210,7 +210,7 @@ export function ComparisonFields({
       {wants === "member" && (
         <fieldset aria-labelledby={memberLegend} className="flex min-w-0 flex-col gap-2" data-testid="condition-member">
           <p id={memberLegend} className="text-label">
-            {texts.member(position)}
+            {texts.member({ position })}
           </p>
           <MemberPicker
             space={context.space}

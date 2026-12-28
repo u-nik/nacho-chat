@@ -58,7 +58,7 @@ export function CommandForm({ space, command }: { space: Space; command: CustomC
   }
 
   const message = (code: FieldErrorCode | null, max: number, special: Partial<Record<FieldErrorCode, string>> = {}) =>
-    code === null ? null : code === "too_long" ? texts.tooLong(max) : (special[code] ?? messages.fieldErrors[code]);
+    code === null ? null : code === "too_long" ? texts.tooLong({ max }) : (special[code] ?? messages.fieldErrors[code]);
   const draft = form.draft;
   const description = trimSpace(draft.description);
   return (
@@ -66,7 +66,7 @@ export function CommandForm({ space, command }: { space: Space; command: CustomC
       <fieldset disabled={flow.busy} className="flex flex-col gap-4">
         <FormField
           label={texts.name}
-          hint={texts.nameHint(LIMITS.customCommandNameLength)}
+          hint={texts.nameHint({ max: LIMITS.customCommandNameLength })}
           error={message(errors.name, LIMITS.customCommandNameLength, { reserved: texts.nameReserved })}
           errorCode={errors.name}
           testId="command-name-input"
@@ -231,7 +231,9 @@ export function CommandForm({ space, command }: { space: Space; command: CustomC
         <ErrorNote
           error={flow.error}
           testId="command-form-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.customCommandsPerSpace, LIMITS.botsPerSpace) }}
+          overrides={{
+            limit_reached: texts.limitReached({ max: LIMITS.customCommandsPerSpace, bots: LIMITS.botsPerSpace }),
+          }}
         />
       )}
       <DialogFooter>

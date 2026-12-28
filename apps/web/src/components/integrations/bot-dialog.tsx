@@ -21,7 +21,7 @@ export function BotDialog({ space, bot, open, onOpenChange, fallbackFocus }: Bot
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={bot === null ? texts.create.title : texts.edit.title(bot.name)}
+      title={bot === null ? texts.create.title : texts.edit.title({ name: bot.name })}
       description={bot === null ? texts.create.description : texts.edit.description}
       testId={bot === null ? "create-bot-dialog" : "edit-bot-dialog"}
       fallbackFocus={fallbackFocus}

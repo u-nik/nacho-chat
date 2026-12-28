@@ -1,6 +1,8 @@
 import { AUDIT_ACTIONS, AUDIT_GROUPS, type AuditGroup } from "../constants/audit.ts";
+import type { Messages } from "../messages/index.ts";
 import type { components } from "./api/schema";
 import { dayStart } from "./search.ts";
+import { findText, textAt } from "./texts.ts";
 
 type AuditAction = components["schemas"]["AuditAction"];
 type AuditEvent = components["schemas"]["AuditEvent"];
@@ -154,16 +156,15 @@ export interface AuditParts {
   // Where a workflow came from when it was created: `file`, `copy` (of `workflow`) or `template`; empty for one created
   // empty.
   source: string;
-  // The application a member connected, by the name they confirmed, and the host its identity comes from; `host` is
-  // empty for one the installation names itself.
+  // The application a member connected, by the name they confirmed, with the host its identity comes from; one the
+  // installation names itself has none.
   application: string;
-  host: string;
   // The application may write as well as read.
   write: boolean;
-  // The retention that was set (3.35): the days, now and before (null: forever), whether for the `channels` or the
+  // The retention that was set (3.35): the days, now and before (0: forever), whether for the `channels` or the
   // `directMessages` of the Space or as a channel's own, and the day it applies from; empty if at once.
-  period: number | null;
-  periodBefore: number | null;
+  period: number;
+  periodBefore: number;
   of: string;
   own: boolean;
   appliesFrom: string;
@@ -177,27 +178,26 @@ export interface AuditTexts {
   deletedAccount: string;
   directConversation: string;
   roles: Readonly<Record<string, string>>;
-  fields: Readonly<Record<string, string>>;
+  fields: Messages["audit"]["fields"];
   // What a role allows, by the name of the permission.
-  permissions: Readonly<Record<string, { label: string }>>;
+  permissions: Messages["permissions"]["texts"];
+  applicationWithHost: Messages["audit"]["applicationWithHost"];
   list: (items: readonly string[]) => string;
   date: (iso: string) => string;
-  actions: Readonly<Record<AuditAction, (parts: AuditParts) => string>>;
-  unknown: (actor: string, code: string) => string;
+  actions: ActionTexts;
+  unknown: Messages["audit"]["unknown"];
 }
+
+type ActionTexts = Messages["audit"]["actions"];
 
 function text(data: AuditEvent["data"], key: string): string {
   const value = data[key];
   return typeof value === "string" ? value : "";
 }
 
-function amount(data: AuditEvent["data"], key: string): number | null {
-  const value = data[key];
-  return typeof value === "number" ? value : null;
-}
-
 function numberOf(data: AuditEvent["data"], key: string): number {
-  return amount(data, key) ?? 0;
+  const value = data[key];
+  return typeof value === "number" ? value : 0;
 }
 
 function texts(data: AuditEvent["data"], key: string): string[] {
@@ -257,7 +257,9 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
   }
   const from = text(data, "from");
   const permissions = (key: string) =>
-    words.list(texts(data, key).map((permission) => words.permissions[permission]?.label ?? permission));
+    words.list(texts(data, key).map((permission) => findText(words.permissions, `${permission}.label`) ?? permission));
+  const application = text(data, "application");
+  const host = text(data, "host");
   return {
     actor: event.actor === null ? words.system : memberName(event.actor, event.actor.id, words),
     system: event.actor === null,
@@ -274,7 +276,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     holders: numberOf(data, "members"),
     added: event.action === "role.updated" ? permissions("added") : "",
     removed: event.action === "role.updated" ? permissions("removed") : "",
-    changed: words.list(texts(data, "changed").map((field) => words.fields[field] ?? field)),
+    changed: words.list(texts(data, "changed").map((field) => findText(words.fields, field) ?? field)),
     reason: text(data, "reason"),
     all: data.all === true,
     count: numberOf(data, "count"),
@@ -292,11 +294,10 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     space: text(data, "space"),
     by: text(data, "by"),
     source: text(data, "source"),
-    application: text(data, "application"),
-    host: text(data, "host"),
+    application: host === "" ? application : words.applicationWithHost({ application, host }),
     write: data.write === true,
-    period: amount(data, "days"),
-    periodBefore: amount(data, "daysBefore"),
+    period: numberOf(data, "days"),
+    periodBefore: numberOf(data, "daysBefore"),
     of: text(data, "of"),
     own: data.own === true,
     appliesFrom: event.action.endsWith(".retention_changed") && from !== "" ? words.date(from) : "",
@@ -304,11 +305,176 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
   };
 }
 
+type Sentence = (parts: AuditParts) => string;
+
+// The sentence with what changed, where the entry names it.
+function withFields(texts: { plain: Sentence; fields: Sentence }, parts: AuditParts): string {
+  return parts.changed === "" ? texts.plain(parts) : texts.fields(parts);
+}
+
+// Whoever is gone, with the role of the Space they had; a role every Space has is not named.
+function withRole(texts: { plain: Sentence; withRole: Sentence }, parts: AuditParts): string {
+  return parts.spaceRole === "" ? texts.plain(parts) : texts.withRole(parts);
+}
+
+function ofInvitation(
+  texts: { link: Sentence; email: (parts: AuditParts & { invitee: string }) => string; unnamed: Sentence },
+  parts: AuditParts,
+): string {
+  const { invitee } = parts;
+  if (parts.kind === "link") {
+    return texts.link(parts);
+  }
+  return invitee === null ? texts.unnamed(parts) : texts.email({ ...parts, invitee });
+}
+
+// The other Space of a shared channel; an entry without its name names none.
+function withSpace(texts: { named: Sentence; unnamed: Sentence }, parts: AuditParts): string {
+  return parts.space === "" ? texts.unnamed(parts) : texts.named(parts);
+}
+
+function fromDay(texts: { now: Sentence; later: Sentence }, parts: AuditParts): string {
+  return parts.appliesFrom === "" ? texts.now(parts) : texts.later(parts);
+}
+
+function ofRole(
+  texts: { only: Sentence; added: Sentence; removed: Sentence; both: Sentence },
+  parts: AuditParts,
+): string {
+  if (parts.added === "") {
+    return parts.removed === "" ? texts.only(parts) : texts.removed(parts);
+  }
+  return parts.removed === "" ? texts.added(parts) : texts.both(parts);
+}
+
+function ofEnd(texts: ActionTexts["connection"]["ended"], parts: AuditParts): string {
+  switch (parts.reason) {
+    case "disconnected":
+    case "revoked":
+    case "reused":
+    case "security":
+    case "account_deleted":
+    case "expired":
+      return texts[parts.reason](parts);
+    default:
+      // A reason a later server added.
+      return texts.plain(parts);
+  }
+}
+
+function ofSource(texts: ActionTexts["workflow"]["created"], parts: AuditParts): string {
+  switch (parts.source) {
+    case "file":
+    case "copy":
+    case "template":
+      return texts[parts.source](parts);
+    default:
+      return texts.plain(parts);
+  }
+}
+
+// The sentence for an action. One that says something else from case to case has a message for each of them, chosen
+// here; an action without a text is a type error.
+function sentence(action: AuditAction, texts: ActionTexts, parts: AuditParts): string {
+  switch (action) {
+    case "space.updated":
+    case "channel.updated":
+    case "group.updated":
+    case "bot.updated":
+    case "command.updated":
+    case "workflow.updated":
+    case "subscription.updated":
+      return withFields(textAt(texts, action), parts);
+    case "space.retention_changed": {
+      const { channels, directMessages } = texts.space.retention_changed;
+      return fromDay(parts.of === "channels" ? channels : directMessages, parts);
+    }
+    case "channel.retention_changed": {
+      const { own, asSpace } = texts.channel.retention_changed;
+      return fromDay(parts.own ? own : asSpace, parts);
+    }
+    case "member.joined": {
+      const { plain, link, email, domain } = texts.member.joined;
+      if (parts.domain !== "") {
+        return domain(parts);
+      }
+      return (parts.kind === "link" ? link : parts.kind === "email" ? email : plain)(parts);
+    }
+    case "member.removed":
+      return withRole(texts.member.removed, parts);
+    case "member.left": {
+      const { byThemselves, accountDeleted } = texts.member.left;
+      return withRole(parts.reason === "account_deleted" ? accountDeleted : byThemselves, parts);
+    }
+    case "role.updated": {
+      const { plain, fields } = texts.role.updated;
+      return ofRole(parts.changed === "" ? plain : fields, parts);
+    }
+    case "invitation.created":
+    case "invitation.renewed":
+    case "invitation.revoked":
+      return ofInvitation(textAt(texts, action), parts);
+    case "channel.created": {
+      const { plain, private: privateChannel } = texts.channel.created;
+      return (parts.kind === "private" ? privateChannel : plain)(parts);
+    }
+    case "channel.deleted": {
+      const { plain, empty, orphaned } = texts.channel.deleted;
+      return (parts.reason === "empty" ? empty : parts.reason === "orphaned" ? orphaned : plain)(parts);
+    }
+    case "channel.member_added": {
+      const { one, all } = texts.channel.member_added;
+      return (parts.all ? all : one)(parts);
+    }
+    case "channel.shared": {
+      // In the Space that shared the channel, the system connects it once the other Space has accepted.
+      const { bySystem, byMember } = texts.channel.shared;
+      return withSpace(parts.system ? bySystem : byMember, parts);
+    }
+    case "channel.unshared": {
+      const { there, here } = texts.channel.unshared;
+      return withSpace(parts.by === "there" ? there : here, parts);
+    }
+    case "file.blocked": {
+      const { plain, signature } = texts.file.blocked;
+      return (parts.signature === "" ? plain : signature)(parts);
+    }
+    case "workflow.created":
+      return ofSource(texts.workflow.created, parts);
+    case "workflow.published": {
+      const { plain, hosts } = texts.workflow.published;
+      return (parts.hosts === "" ? plain : hosts)(parts);
+    }
+    case "workflow.activated": {
+      const { plain, address } = texts.workflow.activated;
+      return (parts.address ? address : plain)(parts);
+    }
+    case "connection.created": {
+      const { read, write } = texts.connection.created;
+      return (parts.write ? write : read)(parts);
+    }
+    case "connection.ended":
+      return ofEnd(texts.connection.ended, parts);
+    case "import.finished": {
+      const { plain, keptForever } = texts.import.finished;
+      return (parts.keptForever ? keptForever : plain)(parts);
+    }
+    case "import.failed": {
+      const { plain, expired } = texts.import.failed;
+      return parts.reason === "expired" ? expired : plain;
+    }
+    default:
+      return textAt(texts, action)(parts);
+  }
+}
+
 // The sentence for an entry in the person's language. An action the client does not know yet appears by its code.
 export function auditSentence(event: AuditEvent, words: AuditTexts): string {
   const parts = auditParts(event, words);
   const action: string = event.action;
-  return isAuditAction(action) ? words.actions[action](parts) : words.unknown(parts.actor, action);
+  return isAuditAction(action)
+    ? sentence(action, words.actions, parts)
+    : words.unknown({ actor: parts.actor, code: action });
 }
 
 // Where the target of an entry can be looked at, as far as it exists and the reader may see it: a channel; the

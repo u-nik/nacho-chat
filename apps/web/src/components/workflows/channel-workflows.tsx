@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { formatList } from "@/lib/format";
 import { canPost } from "@/lib/posting";
 import { workflowQueries } from "@/lib/queries/workflows";
 import {
@@ -19,7 +20,7 @@ import {
   sendsMessageText,
   triggerDetail,
 } from "@/lib/workflows";
-import { useMessages } from "@/messages";
+import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { useActivationActions } from "./use-activation-actions";
 import { type ShownAddress, WorkflowAddress } from "./workflow-address";
@@ -43,6 +44,7 @@ function AddressGuard(guard: FormDialogGuard) {
 // with the focus on that workflow's "Edit", or on "Close" without one.
 export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps) {
   const messages = useMessages();
+  const locale = useLocale();
   const texts = messages.workflows.channelDialog;
   const rights = channelWorkflowRights(space, conversation);
   // Where only certain people may post, only they have the composer from which one starts.
@@ -159,9 +161,10 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                 {/* A pod of the previous release names no hosts: its workflows call nobody. */}
                 {workflow.hosts != null && workflow.hosts.length > 0 && (
                   <p className="text-caption text-muted" data-testid="channel-workflow-calls">
-                    {workflow.sendsMessageText
-                      ? `${texts.calls(workflow.hosts)} · ${texts.messageText}`
-                      : texts.calls(workflow.hosts)}
+                    {[
+                      texts.calls({ hosts: formatList(locale, workflow.hosts) }),
+                      ...(workflow.sendsMessageText ? [texts.messageText] : []),
+                    ].join(" · ")}
                   </p>
                 )}
               </div>
@@ -170,7 +173,7 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                   <Link
                     to="/s/$slug/workflows/$workflowId"
                     params={{ slug: space.slug, workflowId: workflow.id }}
-                    aria-label={texts.editLabel(workflow.name)}
+                    aria-label={texts.editLabel({ name: workflow.name })}
                     ref={(element) => {
                       if (element === null) {
                         editLinks.current.delete(workflow.id);
@@ -187,7 +190,7 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                     variant="dangerGhost"
                     size="sm"
                     disabled={actions.busy}
-                    aria-label={texts.deactivateLabel(workflow.name)}
+                    aria-label={texts.deactivateLabel({ name: workflow.name })}
                     onClick={() => actions.deactivate(workflow.id, conversation.id)}
                     data-testid="channel-workflow-deactivate"
                   >

@@ -501,7 +501,12 @@ test("a template or a file names the draft and its bot until the person writes n
 });
 
 test("a refusal names its place by steps and branches", () => {
-  const words = { step: (n) => `step ${n}`, branch: (n) => `branch ${n}`, otherwise: "otherwise", separator: ", " };
+  const words = {
+    step: ({ position }) => `step ${position}`,
+    branch: ({ position }) => `branch ${position}`,
+    otherwise: "otherwise",
+    separator: ", ",
+  };
   assert.equal(refusedPlace("steps[2].branches[0].steps[1].text", words), "step 3, branch 1, step 2");
   assert.equal(refusedPlace("steps[0].otherwise[3].url", words), "step 1, otherwise, step 4");
   assert.equal(refusedPlace("trigger.kind", words), "trigger.kind");
@@ -511,7 +516,7 @@ test("a refusal names its place by steps and branches", () => {
 
 test("the name of a copy says so and stays within the length of a name", async () => {
   const { proposedCopyName } = await import("../../src/lib/workflows.ts");
-  const named = (name) => `${name} (copy)`;
+  const named = ({ name }) => `${name} (copy)`;
   assert.equal(proposedCopyName(" Standup ", named), "Standup (copy)");
   const long = proposedCopyName("x".repeat(LIMITS.workflowNameLength), named);
   assert.equal([...long].length, LIMITS.workflowNameLength);

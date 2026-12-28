@@ -3194,5 +3194,1937 @@
         "deleting": "Deleting …"
       }
     }
+  },
+  "hotkeys": {
+    "title": "Keyboard shortcuts",
+    "description": "Shortcuts can be reassigned, also to two keys one after the other.",
+    "open": "Keyboard shortcuts",
+    "groups": {
+      "navigation": "Navigation",
+      "writing": "Writing",
+      "formatting": "Formatting",
+      "emoji": "Emoji",
+      "calls": "Calls",
+      "help": "Help"
+    },
+    "names": {
+      "switcher": {
+        "open": "Open the quick switcher"
+      },
+      "conversation": {
+        "previous": "Previous conversation",
+        "next": "Next conversation",
+        "previousUnread": "Previous unread conversation",
+        "nextUnread": "Next unread conversation"
+      },
+      "space": {
+        "markRead": "Mark everything in the space as read"
+      },
+      "threads": {
+        "open": "Open threads"
+      },
+      "directs": {
+        "open": "Open direct messages"
+      },
+      "search": {
+        "open": "Open search"
+      },
+      "emoji": {
+        "skinTones": "Show the skin tones of an emoji"
+      },
+      "files": {
+        "toggle": "Show or close the files of the conversation"
+      },
+      "pins": {
+        "toggle": "Show or close pinned messages"
+      },
+      "call": {
+        "microphone": "Turn the microphone on or off in a call"
+      },
+      "message": {
+        "sendLater": "Send a message later"
+      },
+      "shortcuts": {
+        "show": "Show keyboard shortcuts"
+      },
+      "format": {
+        "bold": "Bold",
+        "italic": "Italic",
+        "strikethrough": "Strikethrough",
+        "code": "Code",
+        "link": "Link",
+        "numberedList": "Numbered list",
+        "bulletList": "Bulleted list",
+        "quote": "Quote",
+        "codeBlock": "Code block"
+      }
+    },
+    "editLast": {
+      "name": "Edit your last message",
+      "hint": "Works in the empty composer. This key cannot be changed."
+    },
+    "unbound": "Not assigned",
+    "custom": "Your assignment",
+    "change": "Change",
+    "changeFor": "Change the shortcut for “{name}”",
+    "reset": "Reset",
+    "resetFor": "Reset the shortcut for “{name}”",
+    "cancel": "Cancel",
+    "recording": "Press the new key combination or two keys one after the other, the second within a second. Escape cancels, Backspace removes the shortcut.",
+    "sequenceStep": "then",
+    "conflict": "Already in use: {name}",
+    "needsModifier": "A shortcut of one key needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
+    "operatesPage": "Each key of a sequence must type a character or be pressed with Ctrl, Alt or the command key. Enter, Space and the arrows operate the page.",
+    "outsideText": "Works only while no text field has focus.",
+    "rejected": "This key combination cannot be used.",
+    "sync": {
+      "label": "Use my shortcuts on all my devices",
+      "hint": "Your assignments are kept with your account, separately for macOS and all other systems. Without this setting they apply only on this device.",
+      "confirmTitle": "Use your account's assignments?",
+      "confirmText": "Your account already keeps assignments of its own. They replace the ones you made on this device.",
+      "confirm": "Use them",
+      "saving": "Saving with your account …",
+      "recording": "Stays as it is while a shortcut is being recorded.",
+      "failed": "Your shortcuts could not be saved with your account. They may have been changed on another device; try again."
+    }
+  },
+  "permissions": {
+    "groups": {
+      "space": "Space and members",
+      "channels": "Channels",
+      "messages": "Messages",
+      "groups": "Groups and emoji",
+      "integrations": "Integrations"
+    },
+    "texts": {
+      "space": {
+        "manage": {
+          "label": "Manage the space",
+          "hint": "Change name, icon and settings of the space, and see how many members it has and how much storage it uses."
+        }
+      },
+      "members": {
+        "manage": {
+          "label": "Manage members",
+          "hint": "Give roles, and deactivate, reactivate and remove members. Never an owner, and nobody whose role allows more than one’s own.",
+          "note": "Whoever has this can pass on every other permission of their own role."
+        },
+        "invite": {
+          "label": "Invite members",
+          "hint": "Invite people by email or with a link, and see, renew and revoke the invitations of the space."
+        }
+      },
+      "guests": {
+        "manage": {
+          "label": "Manage guests",
+          "hint": "Invite guests, add them to channels and see when their membership ends. Together with “Manage members”: make a member a guest and a guest a member."
+        }
+      },
+      "audit": {
+        "read": {
+          "label": "Read the audit log",
+          "hint": "See who changed what in this space, and when."
+        }
+      },
+      "channels": {
+        "create": {
+          "label": "Create channels",
+          "hint": "Create public and private channels."
+        },
+        "manage": {
+          "label": "Manage channels",
+          "hint": "Rename, archive and delete channels, set default channels and the main channel, add and remove people, and post where only certain people may. Private channels only as one of their members."
+        },
+        "share": {
+          "label": "Share channels with other spaces",
+          "hint": "Invite another space into a channel, accept such an invitation and end the connection."
+        },
+        "mention_all": {
+          "label": "Use @channel and @here",
+          "hint": "Mention a whole channel or a group of more than 50 members. In direct messages everybody may."
+        }
+      },
+      "messages": {
+        "moderate": {
+          "label": "Delete messages of others",
+          "hint": "Delete what others wrote and remove their files, in the conversations one belongs to."
+        }
+      },
+      "groups": {
+        "create": {
+          "label": "Create groups",
+          "hint": "Create groups, and change and delete the ones one created."
+        },
+        "manage": {
+          "label": "Manage groups of others",
+          "hint": "Change and delete every group of the space, and decide who belongs to it."
+        }
+      },
+      "emoji": {
+        "add": {
+          "label": "Add emoji",
+          "hint": "Add emoji to the space. Whoever added an emoji can always remove it again."
+        },
+        "manage": {
+          "label": "Remove emoji of others",
+          "hint": "Remove every emoji of the space."
+        }
+      },
+      "integrations": {
+        "manage": {
+          "label": "Manage integrations",
+          "hint": "Create, change and remove bots with their tokens and webhooks, slash commands, event subscriptions and workflows.",
+          "note": "A bot reads and writes in every channel it is added to, private ones included. Whoever has this can give an outside system access to what is said there."
+        }
+      }
+    }
+  },
+  "audit": {
+    "title": "Audit log",
+    "description": "Who changed what in this space, and when.",
+    "refresh": "Refresh",
+    "pending": "Loading the log …",
+    "entries": "Entries",
+    "count": "{count, plural, one {# entry} other {# entries}}",
+    "countMore": "{count, plural, one {# entry, more to come} other {# entries, more to come}}",
+    "empty": {
+      "title": "No entries",
+      "text": "The log is still empty.",
+      "filtered": "No entry matches the filters. There may be some without them."
+    },
+    "filters": {
+      "title": "Narrow the log",
+      "action": "Action",
+      "anyAction": "All actions",
+      "customActions": "{count, number} selected actions",
+      "groups": {
+        "space": "Space",
+        "members": "Members and roles",
+        "invitations": "Invitations",
+        "channels": "Channels",
+        "groups": "User groups",
+        "content": "Messages and files",
+        "integrations": "Bots, tokens, webhooks, commands and subscriptions",
+        "workflows": "Workflows",
+        "emoji": "Emoji",
+        "applications": "Connected applications",
+        "imports": "Imports",
+        "domains": "Domains"
+      },
+      "wholeGroup": {
+        "space": "Everything about the space",
+        "members": "Everything about members and roles",
+        "invitations": "Everything about invitations",
+        "channels": "Everything about channels",
+        "groups": "Everything about user groups",
+        "content": "Everything about messages and files",
+        "integrations": "Everything about bots, tokens, webhooks, commands and subscriptions",
+        "workflows": "Everything about workflows",
+        "emoji": "Everything about emoji",
+        "applications": "Everything about connected applications",
+        "imports": "Everything about imports",
+        "domains": "Everything about domains"
+      },
+      "actions": {
+        "space": {
+          "created": "Space created",
+          "updated": "Settings changed",
+          "retention_changed": "Retention changed",
+          "deleted": "Space deleted",
+          "restored": "Space restored",
+          "exported": "Space exported"
+        },
+        "member": {
+          "joined": "Joined",
+          "role_changed": "Role changed",
+          "deactivated": "Deactivated",
+          "reactivated": "Reactivated",
+          "removed": "Removed from the space",
+          "left": "Left the space"
+        },
+        "role": {
+          "created": "Role created",
+          "updated": "Role edited",
+          "deleted": "Role deleted"
+        },
+        "invitation": {
+          "created": "Invited",
+          "renewed": "Invitation sent again",
+          "revoked": "Invitation revoked"
+        },
+        "channel": {
+          "created": "Channel created",
+          "updated": "Channel changed",
+          "retention_changed": "Retention of a channel changed",
+          "deleted": "Channel deleted",
+          "member_added": "Added to a channel",
+          "member_removed": "Removed from a channel",
+          "poster_added": "Added to those who may post",
+          "poster_removed": "Removed from those who may post",
+          "share_invited": "Space invited into a channel",
+          "share_revoked": "Invitation into a channel revoked",
+          "shared": "Channel shared with a space",
+          "unshared": "Sharing of a channel ended"
+        },
+        "group": {
+          "created": "Group created",
+          "updated": "Group changed",
+          "deleted": "Group deleted",
+          "member_added": "Added to a group",
+          "member_removed": "Removed from a group"
+        },
+        "message": {
+          "deleted": "Message deleted",
+          "file_removed": "File removed from a message"
+        },
+        "file": {
+          "blocked": "File blocked"
+        },
+        "bot": {
+          "created": "Bot created",
+          "updated": "Bot changed",
+          "removed": "Bot removed"
+        },
+        "token": {
+          "created": "Token created",
+          "revoked": "Token revoked"
+        },
+        "webhook": {
+          "created": "Webhook created",
+          "reissued": "Webhook address replaced",
+          "revoked": "Webhook revoked"
+        },
+        "command": {
+          "created": "Command created",
+          "updated": "Command changed",
+          "removed": "Command removed"
+        },
+        "workflow": {
+          "created": "Workflow created",
+          "updated": "Workflow changed",
+          "published": "Workflow published",
+          "unpublished": "Workflow unpublished",
+          "disabled": "Workflow switched off by the system",
+          "removed": "Workflow removed",
+          "activated": "Workflow switched on in a channel",
+          "deactivated": "Workflow switched off in a channel",
+          "reissued": "New secret of a workflow",
+          "address_reissued": "Workflow address replaced"
+        },
+        "import": {
+          "started": "Import started",
+          "finished": "Import finished",
+          "cancelled": "Import cancelled",
+          "failed": "Import failed"
+        },
+        "subscription": {
+          "created": "Subscription added",
+          "updated": "Subscription changed",
+          "enabled": "Subscription switched on again",
+          "reissued": "New secret for a subscription",
+          "removed": "Subscription removed"
+        },
+        "emoji": {
+          "created": "Emoji added",
+          "removed": "Emoji removed"
+        },
+        "connection": {
+          "created": "Application connected",
+          "ended": "Connection of an application ended"
+        },
+        "domain": {
+          "added": "Domain added",
+          "proven": "Domain proven",
+          "lapsed": "Domain lapsed",
+          "removed": "Domain removed"
+        }
+      },
+      "actor": {
+        "label": "Done by",
+        "search": "Search members",
+        "searchPlaceholder": "Name",
+        "any": "Anybody",
+        "unknown": "Somebody else",
+        "more": "There are more; the search field narrows the choice.",
+        "listFailed": "The members for “Done by” were not loaded",
+        "oneFailed": "Who is chosen under “Done by” was not loaded"
+      },
+      "since": "From",
+      "until": "To",
+      "reset": "Reset filters"
+    },
+    "open": {
+      "channel": "Go to channel",
+      "conversation": "Go to conversation",
+      "message": "Go to message"
+    },
+    "system": "The system",
+    "directConversation": "a direct message",
+    "fields": {
+      "name": "name",
+      "icon": "icon",
+      "iconImage": "image as icon",
+      "settings": {
+        "searchLanguage": "search language",
+        "membersMayInvite": "members may invite",
+        "invitationLinksEnabled": "invitation links",
+        "membersMayCreateChannels": "members may create channels",
+        "membersMayMentionChannel": "@channel and @here for members",
+        "membersMayManageGroups": "members may manage groups",
+        "membersMayAddEmoji": "members may add emoji",
+        "membersMayConnectApps": "open to applications",
+        "membersMayManageBots": "members may manage bots",
+        "linkPreviews": "link previews"
+      },
+      "picture": "picture",
+      "handle": "handle",
+      "topic": "topic",
+      "description": "description",
+      "permissions": "permissions",
+      "private": "visibility",
+      "archived": "archiving",
+      "postingRestricted": "who may post",
+      "repliesRestricted": "who may reply in threads",
+      "default": "default channel",
+      "main": "main channel",
+      "usageHint": "arguments",
+      "url": "address",
+      "mentions": "mentions as IDs",
+      "emoji": "emoji",
+      "timeZone": "time zone",
+      "trigger": "trigger",
+      "steps": "steps",
+      "mentionChannel": "@channel and @here",
+      "eventTypes": "events"
+    },
+    "applicationWithHost": "{application} ({host})",
+    "actions": {
+      "space": {
+        "created": "{actor} created the space",
+        "updated": {
+          "plain": "{actor} changed the settings",
+          "fields": "{actor} changed the settings: {changed}"
+        },
+        "retention_changed": {
+          "channels": {
+            "now": "{actor} changed the retention of channels from {periodBefore, plural, =0 {forever} one {# day} other {# days}} to {period, plural, =0 {forever} one {# day} other {# days}}",
+            "later": "{actor} changed the retention of channels from {periodBefore, plural, =0 {forever} one {# day} other {# days}} to {period, plural, =0 {forever} one {# day} other {# days}}, from {appliesFrom} on"
+          },
+          "directMessages": {
+            "now": "{actor} changed the retention of direct messages from {periodBefore, plural, =0 {forever} one {# day} other {# days}} to {period, plural, =0 {forever} one {# day} other {# days}}",
+            "later": "{actor} changed the retention of direct messages from {periodBefore, plural, =0 {forever} one {# day} other {# days}} to {period, plural, =0 {forever} one {# day} other {# days}}, from {appliesFrom} on"
+          }
+        },
+        "deleted": "{actor} deleted the space",
+        "restored": "{actor} restored the space",
+        "exported": "{actor} exported the space"
+      },
+      "member": {
+        "joined": {
+          "plain": "{target} joined the space",
+          "link": "{target} joined the space through an invitation link",
+          "email": "{target} joined the space through an invitation by email",
+          "domain": "{target} joined the space through the domain {domain}"
+        },
+        "role_changed": "{actor} changed {target}’s role from {from} to {to}",
+        "deactivated": "{actor} deactivated {target}",
+        "reactivated": "{actor} reactivated {target}",
+        "removed": {
+          "plain": "{actor} removed {target} from the space",
+          "withRole": "{actor} removed {target} with the role {spaceRole} from the space"
+        },
+        "left": {
+          "byThemselves": {
+            "plain": "{target} left the space",
+            "withRole": "{target} with the role {spaceRole} left the space"
+          },
+          "accountDeleted": {
+            "plain": "{target} left the space because the account was deleted",
+            "withRole": "{target} with the role {spaceRole} left the space because the account was deleted"
+          }
+        }
+      },
+      "role": {
+        "created": "{actor} created the role {spaceRole}",
+        "updated": {
+          "plain": {
+            "only": "{actor} changed the role {spaceRole}",
+            "added": "{actor} changed the role {spaceRole} (new: {added})",
+            "removed": "{actor} changed the role {spaceRole} (no longer: {removed})",
+            "both": "{actor} changed the role {spaceRole} (new: {added}; no longer: {removed})"
+          },
+          "fields": {
+            "only": "{actor} changed the role {spaceRole}: {changed}",
+            "added": "{actor} changed the role {spaceRole}: {changed} (new: {added})",
+            "removed": "{actor} changed the role {spaceRole}: {changed} (no longer: {removed})",
+            "both": "{actor} changed the role {spaceRole}: {changed} (new: {added}; no longer: {removed})"
+          }
+        },
+        "deleted": "{holders, plural, =0 {{actor} deleted the role {spaceRole}} one {{actor} deleted the role {spaceRole}, which # member had} other {{actor} deleted the role {spaceRole}, which # members had}}"
+      },
+      "invitation": {
+        "created": {
+          "link": "{actor} created an invitation link",
+          "email": "{actor} invited {invitee} by email",
+          "unnamed": "{actor} invited somebody by email"
+        },
+        "renewed": {
+          "link": "{actor} renewed an invitation link",
+          "email": "{actor} sent the invitation to {invitee} again",
+          "unnamed": "{actor} sent an invitation again"
+        },
+        "revoked": {
+          "link": "{actor} revoked an invitation link",
+          "email": "{actor} revoked the invitation to {invitee}",
+          "unnamed": "{actor} revoked an invitation"
+        }
+      },
+      "channel": {
+        "created": {
+          "plain": "{actor} created the channel {target}",
+          "private": "{actor} created the private channel {target}"
+        },
+        "updated": {
+          "plain": "{actor} changed {target}",
+          "fields": "{actor} changed {target}: {changed}"
+        },
+        "retention_changed": {
+          "own": {
+            "now": "{actor} changed the retention of {target} from {periodBefore, plural, =0 {forever} one {# day} other {# days}} to {period, plural, =0 {forever} one {# day} other {# days}}",
+            "later": "{actor} changed the retention of {target} from {periodBefore, plural, =0 {forever} one {# day} other {# days}} to {period, plural, =0 {forever} one {# day} other {# days}}, from {appliesFrom} on"
+          },
+          "asSpace": {
+            "now": "{actor} changed the retention of {target} from {periodBefore, plural, =0 {forever} one {# day} other {# days}} to that of the space",
+            "later": "{actor} changed the retention of {target} from {periodBefore, plural, =0 {forever} one {# day} other {# days}} to that of the space, from {appliesFrom} on"
+          }
+        },
+        "deleted": {
+          "plain": "{actor} deleted the channel {target}",
+          "empty": "The channel {target} was deleted because no member was left",
+          "orphaned": "{actor} deleted the private channel {target}, which had no active person left"
+        },
+        "member_added": {
+          "one": "{actor} added {member} to {target}",
+          "all": "{actor} added {count, plural, one {# member} other {# members}} of the space to {target}"
+        },
+        "member_removed": "{actor} removed {member} from {target}",
+        "poster_added": "{actor} added {member} to those who may post in {target}",
+        "poster_removed": "{actor} removed {member} from those who may post in {target}",
+        "share_invited": "{actor} invited another space into {target}",
+        "share_revoked": "{actor} revoked the invitation of another space into {target}",
+        "shared": {
+          "bySystem": {
+            "named": "{target} is now shared with the space {space}",
+            "unnamed": "{target} is now shared with another space"
+          },
+          "byMember": {
+            "named": "{actor} shared {target} with the space {space}",
+            "unnamed": "{actor} shared {target} with another space"
+          }
+        },
+        "unshared": {
+          "there": {
+            "named": "The space {space} ended sharing {target}",
+            "unnamed": "The other space ended sharing {target}"
+          },
+          "here": {
+            "named": "{actor} ended sharing {target} with the space {space}",
+            "unnamed": "{actor} ended sharing {target} with another space"
+          }
+        }
+      },
+      "group": {
+        "created": "{actor} created the group {target}",
+        "updated": {
+          "plain": "{actor} changed the group {target}",
+          "fields": "{actor} changed the group {target}: {changed}"
+        },
+        "deleted": "{actor} deleted the group {target}",
+        "member_added": "{actor} added {member} to the group {target}",
+        "member_removed": "{actor} removed {member} from the group {target}"
+      },
+      "message": {
+        "deleted": "{actor} deleted a message by {author} in {conversation}",
+        "file_removed": "{actor} removed the file {fileName} from a message by {author} in {conversation}"
+      },
+      "file": {
+        "blocked": {
+          "plain": "The virus scan blocked the file {target}",
+          "signature": "The virus scan blocked the file {target}: {signature}"
+        }
+      },
+      "bot": {
+        "created": "{actor} created the bot {target}",
+        "updated": {
+          "plain": "{actor} changed the bot {target}",
+          "fields": "{actor} changed the bot {target}: {changed}"
+        },
+        "removed": "{actor} removed the bot {target}"
+      },
+      "token": {
+        "created": "{actor} created the token “{target}” for {bot}",
+        "revoked": "{actor} revoked the token “{target}” of {bot}"
+      },
+      "webhook": {
+        "created": "{actor} created a webhook in {target} that posts as {bot}",
+        "reissued": "{actor} replaced the address of the webhook of {bot} in {target}",
+        "revoked": "{actor} revoked the webhook of {bot} in {target}"
+      },
+      "command": {
+        "created": "{actor} created the command /{command}, which answers as {target}",
+        "updated": {
+          "plain": "{actor} changed the command /{command}",
+          "fields": "{actor} changed the command /{command}: {changed}"
+        },
+        "removed": "{actor} removed the command /{command}"
+      },
+      "workflow": {
+        "created": {
+          "plain": "{actor} created the workflow {target}, which acts as {bot}",
+          "file": "{actor} created the workflow {target} from a file, which acts as {bot}",
+          "copy": "{actor} created the workflow {target} as a copy of {workflow}, which acts as {bot}",
+          "template": "{actor} created the workflow {target} from a template, which acts as {bot}"
+        },
+        "updated": {
+          "plain": "{actor} changed the workflow {target}",
+          "fields": "{actor} changed the workflow {target}: {changed}"
+        },
+        "published": {
+          "plain": "{actor} published the workflow {target}",
+          "hosts": "{actor} published the workflow {target}, which calls {hosts}"
+        },
+        "unpublished": "{actor} unpublished the workflow {target}",
+        "disabled": "The workflow {target} was switched off because its runs kept failing",
+        "removed": "{actor} removed the workflow {target}",
+        "activated": {
+          "plain": "{actor} switched the workflow {workflow} on in {target}",
+          "address": "{actor} switched the workflow {workflow} on in {target}, with an address for calls"
+        },
+        "deactivated": "{actor} switched the workflow {workflow} off in {target}",
+        "reissued": "{actor} created a new secret for the workflow {target}",
+        "address_reissued": "{actor} gave the workflow {workflow} a new address in {target}"
+      },
+      "subscription": {
+        "created": "{actor} added an event subscription for {target}",
+        "updated": {
+          "plain": "{actor} changed an event subscription of {target}",
+          "fields": "{actor} changed an event subscription of {target}: {changed}"
+        },
+        "enabled": "{actor} switched an event subscription of {target} on again",
+        "reissued": "{actor} gave an event subscription of {target} a new secret",
+        "removed": "{actor} removed an event subscription of {target}"
+      },
+      "emoji": {
+        "created": "{actor} added the emoji :{emoji}:",
+        "removed": "{actor} removed the emoji :{emoji}:"
+      },
+      "connection": {
+        "created": {
+          "read": "{member} connected the application {application}, to read only",
+          "write": "{member} connected the application {application}, to read and write"
+        },
+        "ended": {
+          "plain": "The application {application} is no longer connected as {member}",
+          "disconnected": "The application {application} is no longer connected as {member}: the member disconnected it",
+          "revoked": "The application {application} is no longer connected as {member}: it gave its access back",
+          "reused": "The application {application} is no longer connected as {member}: one of its codes or tokens was used twice",
+          "security": "The application {application} is no longer connected as {member}: the sign-in of the account changed",
+          "account_deleted": "The application {application} is no longer connected as {member}: the account was deleted",
+          "expired": "The application {application} is no longer connected as {member}: its time ran out"
+        }
+      },
+      "import": {
+        "started": "{actor} started to import {channels, plural, one {# channel} other {# channels}} from Slack",
+        "finished": {
+          "plain": "The import from Slack is finished: {channels, plural, one {# channel} other {# channels}} with {messages, plural, one {# message} other {# messages}}",
+          "keptForever": "The import from Slack is finished: {channels, plural, one {# channel} other {# channels}} with {messages, plural, one {# message} other {# messages}}, kept forever until an owner sets another period"
+        },
+        "cancelled": "{actor} cancelled the import from Slack",
+        "failed": {
+          "plain": "The import from Slack failed",
+          "expired": "The import from Slack failed: it was not finished in time"
+        }
+      },
+      "domain": {
+        "added": "{actor} added the domain {domain}",
+        "proven": "{actor} proved the domain {domain}",
+        "lapsed": "The domain {domain} lapsed because its record was missing from the DNS",
+        "removed": "{actor} removed the domain {domain}"
+      }
+    },
+    "unknown": "{actor}: {code}"
+  },
+  "integrations": {
+    "title": "Integrations",
+    "description": "Bots that scripts and services act as through the API in this space.",
+    "spaceId": "Space ID",
+    "spaceIdHint": "The paths of the API start with /api/v1/spaces/ and this ID.",
+    "botId": "Bot ID",
+    "bots": {
+      "title": "Bots",
+      "text": "A bot is a member without an account, with the role Member. It sees only the conversations somebody adds it to. A space has at most {max, number} bots.",
+      "create": "Create bot",
+      "empty": "This space has no bots yet."
+    },
+    "commands": {
+      "title": "Commands",
+      "text": "Slash commands of your own call a system of your team and answer as a bot: only for the person who runs them, or with a message in the conversation. A space has at most {max, number} commands of its own.",
+      "add": "Create command",
+      "empty": "This space has no commands of its own yet.",
+      "list": "Commands of this space",
+      "integrationsOff": "This installation runs no commands of your own at the moment. You can still create and change them; they run as soon as the operators switch them on again.",
+      "answersAs": "Answers as {bot}",
+      "createdBy": "Created by {name} on {date}",
+      "mentions": "Mentions as IDs",
+      "state": {
+        "active": "Active",
+        "paused": "Not running"
+      },
+      "paused": {
+        "builtin_name": "A built-in command has this name now. Rename this one so that it runs again.",
+        "bot_removed": "Its bot was removed. Create the command again with another bot.",
+        "integrations_off": "Does not run while the installation has switched commands of your own off.",
+        "unknown": "Does not run at the moment."
+      },
+      "form": {
+        "name": "Name",
+        "nameHint": "Lower-case letters, digits, - and _, at most {max, number} characters. Not the name of a built-in command.",
+        "usageHint": "Arguments",
+        "usageHintHint": "What follows the name, for example [service]. The composer shows it.",
+        "description": "Description",
+        "descriptionHint": "What the command does. The composer shows it.",
+        "url": "Address",
+        "urlHint": "Nacho sends every call to this address with POST, signed with the command's secret.",
+        "mentions": "Mentions as IDs",
+        "mentionsHint": "The system receives mentioned members and channels as IDs. Without this setting, it receives the text as it was typed.",
+        "bot": "Bot",
+        "newBot": "New bot",
+        "botHint": "The command answers as this bot. It joins no conversation and cannot be changed later.",
+        "botName": "Name of the new bot",
+        "preview": "In the composer",
+        "nameReserved": "A built-in command has this name.",
+        "urlNotAllowed": "The installation may not call this address.",
+        "tooLong": "At most {max, number} characters.",
+        "create": "Create",
+        "creating": "Creating …",
+        "save": "Save",
+        "saving": "Saving …",
+        "limitReached": "A space has at most {max, number} commands of its own and {bots, number} bots. Remove one first."
+      },
+      "create": {
+        "title": "Create command",
+        "description": "Afterwards you get the secret once, with which the system behind the command checks the calls."
+      },
+      "edit": {
+        "title": "Edit /{name}",
+        "description": "Name, arguments, description, address and mentions. The bot and the secret stay.",
+        "button": "Edit",
+        "saved": "Command saved"
+      },
+      "remove": {
+        "button": "Remove",
+        "title": "Remove /{name}?",
+        "text": "Nobody can run it any more, and later answers of its system no longer arrive. Its bot and what it wrote stay.",
+        "confirm": "Remove",
+        "removed": "/{name} removed",
+        "failed": "The command was not removed"
+      },
+      "created": {
+        "title": "The secret of /{name}",
+        "warning": "Store the secret in the system behind the command now. It cannot be shown again later; without it, only creating the command again helps.",
+        "signature": "Every call carries the headers X-Nacho-Timestamp and X-Nacho-Signature: v1= and HMAC-SHA256 with this secret over “v1:”, the timestamp, “:” and the body, in hexadecimal. Reject calls whose timestamp is more than five minutes off.",
+        "label": "Secret",
+        "copy": "Copy",
+        "copied": "Secret copied",
+        "copyFailed": "Copying was not possible. Select the secret and copy it by hand.",
+        "done": "Done"
+      }
+    },
+    "subscriptions": {
+      "title": "Event subscriptions",
+      "text": "Nacho tells the bot what happens in its conversations, with a signed POST to an address of yours. At most {max, number} per bot.",
+      "add": "Add subscription",
+      "empty": "No subscription yet. Without one, the bot learns only what a script asks for.",
+      "integrationsOff": "This installation calls no systems at the moment. The subscriptions stay; their calls go out again as soon as the operators switch outbound integrations on.",
+      "createdBy": "Created by {name} on {date}",
+      "states": {
+        "active": "Active",
+        "paused": "Paused",
+        "disabled": "Switched off",
+        "off": "Off",
+        "unknown": "Not active"
+      },
+      "notes": {
+        "failing": "Calls have failed since {date}. If a call gives up after {hours, number} hours and none arrived meanwhile, the subscription is switched off.",
+        "paused": "More than {waiting, number} calls were waiting: nothing new is added until {time}. Then the address gets a resync.",
+        "disabled": "Switched off on {date} because no call arrived for {hours, number} hours. Switch it on again once the address answers.",
+        "off": "The installation has switched outbound integrations off."
+      },
+      "types": {
+        "message": {
+          "created": "Message written",
+          "changed": "Message changed",
+          "deleted": "Message deleted"
+        },
+        "reaction": {
+          "added": "Reaction added",
+          "removed": "Reaction removed"
+        },
+        "bot": {
+          "added": "Bot added",
+          "removed": "Bot removed",
+          "mentioned": "Bot mentioned"
+        },
+        "member": {
+          "joined": "Member joined",
+          "left": "Member left"
+        }
+      },
+      "enable": "Switch on again",
+      "enabled": "Subscription switched on again",
+      "enableFailed": "The subscription was not switched on",
+      "test": {
+        "button": "Send a test event",
+        "delivered": "The test event arrived",
+        "notDelivered": "The test event did not arrive. The last calls show why.",
+        "failed": "The test event was not sent"
+      },
+      "form": {
+        "url": "Address",
+        "urlHint": "Nacho sends every call to this address with POST, signed with the secret. It must answer the challenge first, within {seconds, number} seconds.",
+        "urlNotAllowed": "The installation may not call this address.",
+        "types": "Events",
+        "typesHint": "What the bot learns, only from the conversations it belongs to. It does not learn what it does itself.",
+        "typesRequired": "Choose at least one event.",
+        "tooLong": "At most {max, number} characters.",
+        "create": "Add",
+        "save": "Save",
+        "checking": "Checking the address …",
+        "limitReached": "A bot has at most {max, number} subscriptions. Remove one first."
+      },
+      "create": {
+        "title": "Event subscription for {bot}",
+        "description": "Nacho checks the address with a challenge. Afterwards you get the secret once, with which it checks the calls."
+      },
+      "edit": {
+        "title": "Edit an event subscription of {bot}",
+        "description": "Address and events. A new address answers the challenge first; the secret stays.",
+        "button": "Edit",
+        "saved": "Subscription saved"
+      },
+      "remove": {
+        "button": "Remove",
+        "title": "Remove this subscription?",
+        "text": "Calls that wait no longer go out, and the list of its last calls goes with it.",
+        "confirm": "Remove",
+        "removed": "Subscription removed",
+        "failed": "The subscription was not removed"
+      },
+      "reissue": {
+        "button": "New secret",
+        "title": "Create a new secret?",
+        "text": "From now on, Nacho signs every call with the new secret, also those that wait. Store it at the address right away.",
+        "confirm": "New secret",
+        "failed": "No new secret was created",
+        "dialogTitle": "The new secret",
+        "dialogDescription": "It is shown only now."
+      },
+      "created": {
+        "title": "The secret of the subscription",
+        "reissuedTitle": "The new secret",
+        "warning": "Store the secret at the address now. It cannot be shown again later; then only a new one helps.",
+        "reissuedWarning": "Store the new secret at the address now. The old one no longer counts.",
+        "signature": "Every call carries the headers X-Nacho-Timestamp, X-Nacho-Delivery-Id, X-Nacho-Event and X-Nacho-Signature: v1= and HMAC-SHA256 with this secret over “v1:”, the timestamp, “:” and the body, in hexadecimal. Reject calls whose timestamp is more than five minutes off, and drop a delivery ID that came before.",
+        "label": "Secret",
+        "copy": "Copy",
+        "copied": "Secret copied",
+        "copyFailed": "Copying was not possible. Select the secret and copy it by hand.",
+        "done": "Done"
+      },
+      "deliveries": {
+        "show": "Last calls",
+        "refresh": "Reload",
+        "hide": "Hide calls",
+        "title": "Last calls",
+        "text": "The last {max, number} calls of the last {days, number} days, without their content.",
+        "empty": "No calls in this time.",
+        "types": {
+          "message": {
+            "created": "Message written",
+            "changed": "Message changed",
+            "deleted": "Message deleted"
+          },
+          "reaction": {
+            "added": "Reaction added",
+            "removed": "Reaction removed"
+          },
+          "bot": {
+            "added": "Bot added",
+            "removed": "Bot removed",
+            "mentioned": "Bot mentioned"
+          },
+          "member": {
+            "joined": "Member joined",
+            "left": "Member left"
+          },
+          "challenge": "Challenge",
+          "resync": "Resync",
+          "test": "Test event"
+        },
+        "states": {
+          "pending": "Waiting",
+          "delivered": "Delivered",
+          "failed": "Failed",
+          "dropped": "Not sent",
+          "unknown": "Unknown"
+        },
+        "errors": {
+          "refused": "Address refused",
+          "timeout": "No answer in time",
+          "status": "Error status",
+          "too_large": "Answer too large",
+          "error": "Not reachable",
+          "unknown": "Failed"
+        },
+        "status": "Status {status, number}",
+        "duration": "{ms, number} ms",
+        "attempts": "{count, number} attempts"
+      }
+    },
+    "form": {
+      "name": "Name",
+      "description": "Description",
+      "descriptionHint": "What the bot is for. Everybody who manages it sees it.",
+      "tooLong": "At most {max, number} characters.",
+      "create": "Create",
+      "creating": "Creating …",
+      "save": "Save",
+      "saving": "Saving …"
+    },
+    "create": {
+      "title": "Create bot",
+      "description": "Then add it to the channels it is to act in, and give it a token.",
+      "created": "Bot {name} created",
+      "limitReached": "A space has at most {max, number} bots. Remove one first."
+    },
+    "edit": {
+      "title": "Edit {name}",
+      "description": "Name, description and picture of the bot.",
+      "button": "Edit",
+      "saved": "Bot saved",
+      "picture": "Picture",
+      "pictureHint": "Appears next to everything the bot writes. Nacho crops it to a square."
+    },
+    "remove": {
+      "button": "Remove",
+      "title": "Remove {name}?",
+      "text": "Its tokens stop working at once, and it leaves every channel and group; a private channel only it still belongs to is deleted. What it wrote stays.",
+      "confirm": "Remove",
+      "removed": "{name} removed",
+      "failed": "The bot was not removed"
+    },
+    "tokens": {
+      "title": "Tokens",
+      "empty": "No token yet. Without one, no script can act as this bot.",
+      "create": "Create token",
+      "scopes": "Permissions",
+      "created": "Created on {date}",
+      "expires": "Expires on {date}",
+      "expired": "Expired on {date}",
+      "noExpiry": "Does not expire",
+      "lastUsed": "Last used on {date}",
+      "neverUsed": "Never used",
+      "failed": "The tokens could not be loaded.",
+      "revoke": "Revoke",
+      "revoked": "Token revoked",
+      "revokeFailed": "The token was not revoked",
+      "confirmRevoke": {
+        "title": "Revoke the token “{name}”?",
+        "text": "Whoever uses it is turned away at once, also on an open real-time connection.",
+        "confirm": "Revoke"
+      }
+    },
+    "token": {
+      "title": "Token for {bot}",
+      "description": "A script sends the token in the header “Authorization: Bearer …” and then acts as this bot.",
+      "name": "Name",
+      "nameHint": "What the token is for, so that it is clear which one to revoke.",
+      "scopes": "Permissions",
+      "scopesHint": "The token may only do what is ticked here, and only in the conversations of the bot.",
+      "scopesRequired": "Choose at least one permission.",
+      "lifetime": "Valid for",
+      "lifetimes": {
+        "never": "No expiry",
+        "days": "{count, plural, one {# day} other {# days}}"
+      },
+      "submit": "Create token",
+      "submitting": "Creating …",
+      "limitReached": "A bot has at most {max, number} valid tokens. Revoke one first.",
+      "scope": {
+        "spaces": {
+          "read": "Read the space: name, icon, settings and its emoji"
+        },
+        "members": {
+          "read": "Read the member list, the status of members and the groups"
+        },
+        "conversations": {
+          "read": "See the conversations it belongs to, who is in them and their links",
+          "write": "Create and change channels and the links of conversations, add members and groups, leave, open direct messages"
+        },
+        "messages": {
+          "read": "Read and search messages, threads and pins, receive events over the real-time connection",
+          "write": "Write, edit and delete messages, show typing"
+        },
+        "reactions": {
+          "write": "React"
+        },
+        "pins": {
+          "write": "Pin and unpin messages"
+        },
+        "files": {
+          "read": "Download files and list those of a conversation",
+          "write": "Upload and delete files"
+        }
+      },
+      "created": {
+        "title": "Your new token",
+        "warning": "Copy the token now. It cannot be shown again later.",
+        "label": "Token",
+        "copy": "Copy",
+        "copied": "Token copied",
+        "copyFailed": "Copying was not possible. Select the token and copy it by hand.",
+        "done": "Done"
+      }
+    }
+  },
+  "workflows": {
+    "title": "Workflows",
+    "description": "Steps that run on their own in the channels they are switched on in.",
+    "text": "A workflow acts as a bot. Whoever may manage bots builds it; everybody in a channel starts those switched on there. A space has at most {max, number} workflows.",
+    "create": "New workflow",
+    "empty": "This space has no workflows yet.",
+    "list": "Workflows of this space",
+    "trigger": {
+      "manual": "By hand",
+      "message_posted": "A message with a keyword",
+      "reaction_added": "A reaction",
+      "member_joined": "Somebody joins",
+      "webhook": "From a webhook",
+      "schedule": "On a schedule"
+    },
+    "triggerUnknown": "Another trigger",
+    "triggerDetail": {
+      "message_posted": "When a message contains one of these keywords: {keywords}",
+      "reaction_added": "When somebody reacts with {emoji}",
+      "member_joined": "When somebody joins the channel",
+      "webhook": "When another system calls its address",
+      "schedule": "At set times"
+    },
+    "nextRun": "Next run: {when}",
+    "readsMessages": "Reads the messages of this channel.",
+    "channelCount": "{count, plural, =0 {Not switched on in any channel} one {Switched on in # channel} other {Switched on in # channels}}",
+    "badge": {
+      "draft": "Draft",
+      "published": "Published",
+      "inactive": "Not running"
+    },
+    "reason": {
+      "draft": "A draft. It runs once it is published.",
+      "failing": "Switched off because its runs kept failing. Publish it again to switch it back on.",
+      "bot_gone": "Its bot was removed from the space. The workflow runs nowhere any more; remove it.",
+      "no_access": "Its bot is no longer in this channel. Add the bot again, and it runs again.",
+      "archived": "The channel is archived.",
+      "newer_version": "Needs a newer version of Nacho: it holds a trigger or a step this version does not know. It stays as it is until the server is updated.",
+      "integrations_off": "It sends web requests, and this installation has switched outbound integrations off. It runs again once they are on.",
+      "unknown": "It does not run at the moment."
+    },
+    "form": {
+      "title": "New workflow",
+      "description": "A workflow acts as a bot. Afterwards you set it up in the editor; it runs nowhere until you publish it and switch it on in a channel.",
+      "name": "Name",
+      "nameHint": "Messages of the workflow carry its name next to the bot's.",
+      "bot": "Acts as",
+      "newBot": "New bot",
+      "botHint": "The bot cannot be changed later. A new bot then also appears under Integrations.",
+      "botName": "Name of the new bot",
+      "tooLong": "At most {max, number} characters.",
+      "submit": "Create and open",
+      "submitting": "Creating …",
+      "limitReached": "A limit has been reached: a space has at most {workflows, number} workflows and {bots, number} bots.",
+      "way": "Start from",
+      "ways": {
+        "empty": "Nothing",
+        "template": "A template",
+        "file": "A file"
+      },
+      "templates": "Templates",
+      "templatesPending": "Loading templates …",
+      "chooseTemplate": "Choose a template.",
+      "file": "File",
+      "fileHint": "A workflow a space of Nacho exported, at most {kilobytes, number} KB. It becomes a draft; nothing runs before you publish it.",
+      "fileReading": "Reading the file …",
+      "pickFile": "Choose file",
+      "pickAnother": "Choose another file",
+      "chooseFile": "Choose a file.",
+      "fileProblem": {
+        "too_large": "The file is too large: at most {kilobytes, number} KB.",
+        "not_json": "The file is no workflow: it is no JSON.",
+        "format": "The file is no workflow of Nacho.",
+        "later_version": "The file comes from a later version of Nacho, which this installation cannot read yet.",
+        "version": "The file names no version Nacho knows.",
+        "unreadable": "The file could not be read."
+      },
+      "refused": {
+        "file": "The file is no workflow this installation can read.",
+        "tooLong": "The file is too large: at most {kilobytes, number} KB, and the workflow in it must fit a save in the editor.",
+        "format": "The file is no workflow of Nacho.",
+        "version": "The file comes from a later version of Nacho, which this installation cannot read yet.",
+        "step": "This installation knows no step of the type “{type}”.",
+        "trigger": "This installation knows no trigger of the kind “{kind}”.",
+        "field": "The file holds something this installation does not take (at {field}).",
+        "template": "This template is no longer offered here. Choose another one.",
+        "copy": "This workflow no longer exists.",
+        "place": {
+          "step": "step {position, number}",
+          "branch": "branch {position, number}",
+          "otherwise": "otherwise",
+          "separator": ", "
+        },
+        "draft": "The workflow holds something this installation does not take (at {field}).",
+        "draftTooLong": "The workflow is too large to be saved in the editor."
+      },
+      "preview": "What the file does",
+      "starts": "Starts: {trigger}",
+      "previewSteps": "Steps",
+      "noSteps": "No steps yet.",
+      "tooManySteps": "The file has more steps than a workflow may have (at most {max, number}); the first of them stand here. This installation does not take it.",
+      "unknownStep": {
+        "plain": "A step Nacho does not know",
+        "typed": "A step of the type “{type}”"
+      },
+      "calls": "Calls: {hosts}",
+      "callsWarning": "A workflow from somebody else can send what it reads to their system. Check the addresses before you publish it.",
+      "sendsMessageText": "It sends the text of messages along."
+    },
+    "duplicate": {
+      "title": "Duplicate workflow",
+      "description": "The copy is a draft with the same steps, without the channels the original is switched on in, and with a secret of its own.",
+      "name": "{name} (copy)",
+      "submit": "Duplicate and open",
+      "noMentionChannel": "The original may address everybody. The copy may not, since only who may use @channel themselves allows it; steps with @channel, @here or large groups fail in it."
+    },
+    "origin": {
+      "file": "Created from a file",
+      "copy": "A copy",
+      "template": "Created from a template"
+    },
+    "gaps": {
+      "intro": "Choose what is marked before you publish the workflow.",
+      "publishTitle": "Publish anyway?",
+      "publishText": "{count, plural, one {One place above still differs from the original. Check it before the workflow runs.} other {# places above still differ from the original. Check them before the workflow runs.}}",
+      "list": "What still needs a choice",
+      "channel": {
+        "plain": "{step}: Choose a channel.",
+        "named": "{step}: Choose a channel (in the original: #{name})."
+      },
+      "member": {
+        "plain": "{step}: Choose a person.",
+        "named": "{step}: Choose a person (in the original: {name})."
+      },
+      "address": "{step}: Enter the address.",
+      "text": {
+        "plain": "{step}: The text mentions somebody this space does not have.",
+        "named": "{step}: The text mentioned {name}; the name now stands there as text."
+      }
+    },
+    "menu": {
+      "label": "More about {name}",
+      "duplicate": "Duplicate",
+      "export": "Export",
+      "exportFailed": "The workflow was not exported",
+      "saveFirst": "Takes what is saved: save first."
+    },
+    "editor": {
+      "title": "Workflow",
+      "description": "Set it up, publish it and switch it on in channels.",
+      "about": {
+        "title": "About",
+        "name": "Name",
+        "emoji": "Emoji",
+        "emojiHint": "Exactly one emoji. It stands before the name in messages and menus.",
+        "description": "Description",
+        "descriptionHint": "What the workflow does. The composer's menu shows it.",
+        "timeZone": "Time zone",
+        "timeZoneHint": "Times in its messages are written in this time zone.",
+        "bot": "Acts as",
+        "botHint": "The bot was fixed when the workflow was created.",
+        "mentionChannel": "May address everybody",
+        "mentionChannelHint": "Its messages may then use @channel and @here and mention large groups.",
+        "tooLong": "At most {max, number} characters.",
+        "emojiInvalid": "Please enter exactly one emoji."
+      },
+      "trigger": {
+        "title": "Starts",
+        "label": "What starts it",
+        "hint": {
+          "manual": "Everybody in a channel it is switched on in starts it from the composer, with the lightning button.",
+          "message_posted": "Starts when somebody writes a message with one of the keywords in a channel it is switched on in. Upper and lower case do not matter, and a keyword also counts inside a word. Messages of bots and edits start nothing.",
+          "reaction_added": "Starts when somebody reacts with the emoji to a message in a channel it is switched on in: once per person, message and emoji while its run is kept, in any skin tone. Reactions of bots start nothing.",
+          "member_joined": "Starts when somebody joins a channel it is switched on in, every way in: on their own, added, with a group or when joining the space. A bot joining starts nothing.",
+          "webhook": "Starts when another system, a build server or a form, calls the address it gets when it is switched on in a channel. The call hands over the variables below; members and channels are checked only by the run.",
+          "schedule": "Starts at the chosen time in every channel it is switched on in, with one run per channel. A time missed because the server was down runs once when it is back."
+        },
+        "locked": "The trigger changes only while the workflow is a draft.",
+        "readsMessages": "It reads the messages of the channels it is switched on in; a channel's list of workflows says so.",
+        "keywords": "Keywords",
+        "keywordsHint": "Up to {max, number} words or phrases of at most {length, number} characters.",
+        "keyword": "Keyword {position, number}",
+        "addKeyword": "Add keyword",
+        "removeKeyword": "Remove keyword {position, number}",
+        "noKeywords": "No keywords yet.",
+        "keywordsRequired": "Add at least one keyword.",
+        "keywordsFull": "At most {max, number} keywords.",
+        "keywordTooLong": "At most {max, number} characters.",
+        "includeReplies": "Replies in threads count too",
+        "includeRepliesHint": "Otherwise only messages in the channel itself count.",
+        "emoji": "Emoji",
+        "emojiHint": "Every skin tone of this emoji counts.",
+        "chooseEmoji": "Choose emoji",
+        "changeEmoji": "Change emoji",
+        "noEmoji": "No emoji chosen yet.",
+        "emojiInvalid": "Please choose exactly one emoji.",
+        "variables": "Variables",
+        "variablesHint": "What a call hands over, as an object whose values are texts. Up to {max, number} variables; a key has at most {length, number} characters: lower case letters, digits and underscores, starting with a letter. In the steps a variable is trigger.data.<key>.",
+        "variable": "Variable {position, number}",
+        "key": "Key",
+        "keyOf": "Key of variable {position, number}",
+        "type": "Type",
+        "typeOf": "Type of variable {position, number}",
+        "required": "Required",
+        "requiredOf": "Variable {position, number} is required",
+        "types": {
+          "text": "Text",
+          "member": "Member (by ID)",
+          "member_email": "Member (by email address)",
+          "channel": "Channel"
+        },
+        "addVariable": "Add variable",
+        "removeVariable": "Remove variable {position, number}",
+        "noVariables": "No variables yet. A call without any starts the workflow all the same.",
+        "variablesFull": "At most {max, number} variables.",
+        "keyTooLong": "At most {max, number} characters.",
+        "keyInvalid": "Lower case letters, digits and underscores only, starting with a letter, and each key only once.",
+        "repeat": "Repeats",
+        "repeats": {
+          "once": "Once",
+          "daily": "Every day",
+          "weekly": "Every week",
+          "monthly": "Every month"
+        },
+        "time": "Time",
+        "timeRequired": "Please choose a time.",
+        "timeInvalid": "Please choose a time such as 09:00.",
+        "timeZone": "Time zone: {zone}",
+        "changeTimeZone": "Change",
+        "date": "Date",
+        "dateRequired": "Please choose a date.",
+        "datePassed": "This time has passed. Please choose one in the future.",
+        "dateInvalid": "Please choose a date the calendar has.",
+        "weekdays": "Weekdays",
+        "weekdaysRequired": "Please choose at least one weekday.",
+        "dayOfMonth": "Day of the month",
+        "dayOfMonthRequired": "Please choose a day.",
+        "day": "{day, number}",
+        "lastDay": "Last day",
+        "dayOfMonthHint": "Day 29, 30 or 31 runs on the last day of shorter months.",
+        "clocksHint": "A time the clocks skip when they change runs at the first minute after; one that comes twice runs once, the first time.",
+        "nextRun": "Next run: {when} (your time, {zone})",
+        "ran": "Its time was {when}. It does not run again.",
+        "draft": "It runs on this schedule once it is published.",
+        "stopped": "The schedule stopped after repeated errors. Make the workflow a draft and publish it again to plan its next run.",
+        "unsaved": "Saving works out the next run anew."
+      },
+      "steps": {
+        "title": "Steps",
+        "text": "They run one after another, in this order. At most {max, number} steps.",
+        "list": "Steps",
+        "empty": "No steps yet. Add the first one.",
+        "emptyList": "No steps here yet.",
+        "add": "Add step",
+        "type": {
+          "send_message": "Send a message",
+          "send_buttons": "Send a message with buttons",
+          "form": "Collect answers in a form",
+          "delay": "Wait",
+          "condition": "Continue only if",
+          "add_reaction": "React to the message",
+          "add_to_channel": "Add to a channel",
+          "web_request": "Send a web request",
+          "branch": "Branch"
+        },
+        "notAllowed": {
+          "needs_message": "Only for a trigger with a message",
+          "too_deep": "A branch inside a branch holds no further branch"
+        },
+        "requestsFull": "A workflow sends at most {max, number} web requests.",
+        "number": "Step {position, number}",
+        "actions": "Actions for step {position, number}",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "moveTo": "Move to …",
+        "moveTargets": {
+          "branch": {
+            "plain": "Branch “{name}”",
+            "ofStep": "Branch “{name}” of step {step, number}"
+          },
+          "otherwise": {
+            "plain": "Otherwise",
+            "ofStep": "Otherwise of step {step, number}"
+          },
+          "around": "Out of the branch, after step {step, number}"
+        },
+        "remove": "Remove",
+        "removeConfirm": {
+          "title": "Remove step {position, number}?",
+          "text": "It is gone once you save.",
+          "branchText": "{count, plural, =0 {It holds no steps. It is gone once you save.} one {The # step it holds goes with it. Both are gone once you save.} other {The # steps it holds go with it. They are gone once you save.}}",
+          "confirm": "Remove"
+        },
+        "problem": "Incomplete or wrong. Open it to see what is missing.",
+        "misplaced": "Uses what is not available at this place: {variables}.",
+        "tooDeep": "A branch inside a branch holds no further branch. Move this step out.",
+        "limitReached": "A workflow has at most {max, number} steps.",
+        "inBranch": "Steps of “{name}”",
+        "inOtherwise": "Steps of otherwise"
+      },
+      "branch": {
+        "label": "Branches",
+        "hint": "The first branch whose conditions all hold runs its steps; if none does, otherwise runs. Then the run goes on after this step. At most {max, number} branches.",
+        "heading": "Branch {position, number}",
+        "defaultName": "Branch {position, number}",
+        "name": "Name of branch {position, number}",
+        "nameRequired": "Give the branch a name.",
+        "tooLong": "At most {max, number} characters.",
+        "conditions": "If all of these hold",
+        "conditionsHint": "The branch runs only if all of them hold; if not, the next branch is tried. At most {max, number}. Texts are compared without regard to case.",
+        "conditionList": "Conditions of “{name}”",
+        "conditionsFull": "A branch has at most {max, number} conditions.",
+        "actions": "Actions for branch {position, number}",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "remove": "Remove branch",
+        "removeConfirm": {
+          "title": "Remove the branch “{name}”?",
+          "text": "{count, plural, =0 {It holds no steps. It is gone once you save.} one {The # step it holds goes with it. Both are gone once you save.} other {The # steps it holds go with it. They are gone once you save.}}",
+          "confirm": "Remove"
+        },
+        "add": "Add branch",
+        "full": "A step has at most {max, number} branches.",
+        "tooFew": "A branch step needs at least {min, number} branches.",
+        "otherwise": "Otherwise",
+        "otherwiseHint": "Runs when no branch holds. It may stay empty.",
+        "summary": {
+          "comparison": {
+            "plain": "{variable} {operator}",
+            "value": "{variable} {operator} {value}"
+          },
+          "text": "“{value}”",
+          "channel": "#{name}",
+          "someChannel": "a channel",
+          "someMember": "a member",
+          "someVariable": "a variable",
+          "all": "If {comparisons}",
+          "none": "No condition yet"
+        }
+      },
+      "sendMessage": {
+        "to": "Send to",
+        "chooseDestination": "Choose where it goes",
+        "runChannel": "The channel the run starts in",
+        "thread": "In the thread of the message",
+        "channel": "Another channel",
+        "member": "A member, as a direct message",
+        "variable": "{label}, as a direct message",
+        "channelVariable": "{label}, as a channel",
+        "channelLabel": "Channel",
+        "chooseChannel": "Choose a channel",
+        "hiddenChannel": "A channel you cannot see",
+        "memberLabel": "Member",
+        "noMembers": "Nobody else is in the space.",
+        "text": "Message",
+        "textHint": "Markdown as in messages. '{{name}}' stands for a variable; \\'{{' writes two braces as text. @channel and @here address everybody if the workflow may.",
+        "insert": "Insert variable",
+        "variables": "Available variables",
+        "types": {
+          "member": "Member",
+          "channel": "Channel",
+          "time": "Time",
+          "text": "Text"
+        },
+        "textInvalid": "A placeholder names no variable that is available at this step.",
+        "channelInvalid": "This channel no longer exists, is archived, or you may not add the bot to it.",
+        "memberInvalid": "This member is no longer active.",
+        "variableInvalid": "This variable holds neither a member nor a channel.",
+        "threadInvalid": "This trigger has no message whose thread a reply could go into.",
+        "tooLong": "At most {max, number} characters."
+      },
+      "sendButtons": {
+        "key": "Key",
+        "keyHint": "Names the step's variables for the steps after it: {button} and {member}.",
+        "keyInvalid": "Lower case letters, digits and underscores, starting with a letter; each key only once in the workflow.",
+        "buttons": "Buttons",
+        "buttonsHint": "At most {max, number}, in this order. The first choice decides.",
+        "buttonsList": "Buttons of the step",
+        "buttonLabel": "Label of button {position, number}",
+        "buttonStyle": "Look of button {position, number}",
+        "buttonActions": "Actions for button {position, number}",
+        "styles": {
+          "plain": "Plain",
+          "primary": "Primary",
+          "danger": "Danger"
+        },
+        "add": "Add button",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "remove": "Remove",
+        "full": "A step has at most {max, number} buttons.",
+        "buttonsRequired": "At least one button.",
+        "labelInvalid": "Each label only once.",
+        "tooLong": "At most {max, number} characters.",
+        "choosers": "Who may choose",
+        "chooserKinds": {
+          "everyone": "Everybody in the conversation",
+          "starter": "Whoever started the run",
+          "members": "Certain members"
+        },
+        "chooserDirect": "In a direct message, the person it goes to chooses.",
+        "chooserReset": "Let that person choose",
+        "chooserMembers": "Members",
+        "chooserVariables": "Members from variables",
+        "noVariables": "No variable with a member is available at this step.",
+        "choosersCount": "{count, number} of {max, number} chosen",
+        "choosersFull": "At most {max, number} members and variables together.",
+        "choosersRequired": "Choose at least one member or variable.",
+        "choosersInvalid": "A member is no longer active, or a variable holds no member.",
+        "starterInvalid": "With this trigger, no person starts the run.",
+        "expiry": "Open for",
+        "expiryHint": "Then the buttons expire, and the run ends as expired.",
+        "expiryInvalid": "Between one hour and 30 days.",
+        "hours": "{hours, plural, one {# hour} other {# hours}}",
+        "days": "{days, plural, one {# day} other {# days}}"
+      },
+      "formStep": {
+        "keyHint": "Names the step's variables for the steps after it: {answer} for an answer, {member} for whoever filled it in.",
+        "start": "As the first step, the form opens when somebody starts the workflow; it is not sent as a message. Anywhere else it sends a message with a button that opens it.",
+        "title": "Title",
+        "titleHint": "Stands above the form and in its message.",
+        "intro": "Introduction",
+        "introHint": "Stands below the title.",
+        "optional": "optional",
+        "fields": "Fields",
+        "fieldsHint": "At most {max, number}, in this order.",
+        "fieldsList": "Fields of the form",
+        "fieldsRequired": "At least one field.",
+        "field": "Field {position, number}",
+        "fieldLabel": "Label",
+        "fieldKey": "Key",
+        "fieldKeyHint": "The answer is in {variable}.",
+        "fieldKeyInvalid": "Lower case letters, digits and underscores, starting with a letter; each key only once in the form, and not “member”.",
+        "fieldType": "Type",
+        "fieldHint": "Hint",
+        "fieldRequired": "Must be filled in",
+        "fieldActions": "Actions for field {position, number}",
+        "types": {
+          "text": "Text",
+          "long_text": "Long text",
+          "select": "Choice",
+          "checkbox": "Checkbox",
+          "date": "Date",
+          "member": "Member",
+          "channel": "Channel"
+        },
+        "options": "Options",
+        "optionsHint": "{min, number} to {max, number}, each only once.",
+        "option": "Option {position, number} of field {field, number}",
+        "removeOption": "Remove option {position, number} of field {field, number}",
+        "addOption": "Add option",
+        "optionsTooShort": "At least {min, number} options.",
+        "optionsFull": "At most {max, number} options.",
+        "optionInvalid": "Each option only once.",
+        "add": "Add field",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "remove": "Remove",
+        "full": "A form has at most {max, number} fields.",
+        "tooLong": "At most {max, number} characters.",
+        "buttonLabel": "Label of the button",
+        "buttonLabelHint": "The button in the message opens the form. Without a label: “{fallback}”.",
+        "fillers": "Who may fill it in",
+        "fillersDirect": "In a direct message, the person it goes to fills it in.",
+        "fillersReset": "Let that person fill it in",
+        "expiryHint": "Then the form takes nothing any more, and the run ends as expired."
+      },
+      "delay": {
+        "label": "Wait for",
+        "amount": "Number",
+        "unit": "Unit",
+        "chooseUnit": "Choose a unit",
+        "units": {
+          "minutes": "Minutes",
+          "hours": "Hours",
+          "days": "Days"
+        },
+        "hint": "From one minute to {max, number} days. The run then goes on with the next step, which checks what it needs at that moment.",
+        "invalid": "Between one minute and {max, number} days."
+      },
+      "condition": {
+        "label": "Conditions",
+        "hint": "All of them must hold, or the run stops here. At most {max, number}. Texts are compared without regard to case.",
+        "list": "Conditions of the step",
+        "empty": "No condition yet.",
+        "add": "Add condition",
+        "full": "A step has at most {max, number} conditions.",
+        "required": "Add at least one condition.",
+        "variable": "Variable of condition {position, number}",
+        "operator": "Comparison of condition {position, number}",
+        "value": "Value of condition {position, number}",
+        "channel": "Channel of condition {position, number}",
+        "member": "Member of condition {position, number}",
+        "remove": "Remove condition {position, number}",
+        "chooseVariable": "Choose a variable",
+        "chooseChannel": "Choose a channel",
+        "operators": {
+          "equals": "equals",
+          "not_equals": "does not equal",
+          "contains": "contains",
+          "not_contains": "does not contain",
+          "starts_with": "starts with",
+          "ends_with": "ends with",
+          "is_empty": "is empty",
+          "is_not_empty": "is not empty",
+          "is": "is",
+          "is_not": "is not"
+        },
+        "variableInvalid": "This variable is not available at this step, or it cannot be compared.",
+        "operatorInvalid": "This comparison does not fit the variable.",
+        "memberInvalid": "This member is no longer active.",
+        "channelInvalid": "This channel no longer exists, or you cannot see it.",
+        "tooLong": "At most {max, number} characters."
+      },
+      "reaction": {
+        "emoji": "Emoji",
+        "hint": "The bot reacts with it to the message that started the run.",
+        "noEmoji": "No emoji chosen yet.",
+        "chooseEmoji": "Choose emoji",
+        "changeEmoji": "Change emoji",
+        "emojiInvalid": "Please choose exactly one emoji.",
+        "needsMessage": "Only a trigger with a message has a message to react to: a message with a keyword or a reaction."
+      },
+      "addToChannel": {
+        "who": "Whom",
+        "chooseWho": "Choose whom",
+        "member": "A member",
+        "memberLabel": "Member",
+        "memberInvalid": "This member is no longer active, is a guest or is the bot itself.",
+        "variableInvalid": "This variable holds no member.",
+        "where": "To",
+        "whereHint": "The bot joins another channel when the workflow is published.",
+        "chooseWhere": "Choose the channel",
+        "runChannel": "The channel the run starts in",
+        "channel": "Another channel",
+        "channelLabel": "Channel",
+        "chooseChannel": "Choose a channel"
+      },
+      "summary": {
+        "runChannel": "Send a message to the channel of the run",
+        "thread": "Reply in the thread of the message",
+        "channel": "Send a message to #{name}",
+        "someChannel": "Send a message to another channel",
+        "member": "Send a direct message to {name}",
+        "someMember": "Send a direct message",
+        "variable": "Send a direct message to {label}",
+        "channelVariable": "Send a message to {label}",
+        "nowhere": "Send a message"
+      },
+      "summaryButtons": {
+        "runChannel": "Ask with buttons in the channel of the run",
+        "thread": "Ask with buttons in the thread of the message",
+        "channel": "Ask with buttons in #{name}",
+        "someChannel": "Ask with buttons in another channel",
+        "member": "Ask {name} with buttons in a direct message",
+        "someMember": "Ask with buttons in a direct message",
+        "variable": "Ask {label} with buttons in a direct message",
+        "channelVariable": "Ask with buttons in {label}",
+        "nowhere": "Send a message with buttons"
+      },
+      "summaryForm": {
+        "runChannel": "Send a form to the channel of the run",
+        "thread": "Send a form to the thread of the message",
+        "channel": "Send a form to #{name}",
+        "someChannel": "Send a form to another channel",
+        "member": "Send a form to {name} in a direct message",
+        "someMember": "Send a form in a direct message",
+        "variable": "Send a form to {label} in a direct message",
+        "channelVariable": "Send a form to {label}",
+        "nowhere": "Collect answers in a form"
+      },
+      "summaryFormStart": "Form at the start: {title}",
+      "summaryFormStartUntitled": "Form at the start",
+      "summaryOther": {
+        "delay": {
+          "minutes": "{amount, plural, one {Wait # minute} other {Wait # minutes}}",
+          "hours": "{amount, plural, one {Wait # hour} other {Wait # hours}}",
+          "days": "{amount, plural, one {Wait # day} other {Wait # days}}"
+        },
+        "delayUnset": "Wait",
+        "condition": "{count, plural, =0 {Continue only if} one {Continue only if a condition holds} other {Continue only if # conditions hold}}",
+        "branch": "{count, plural, one {Branch: # branch and otherwise} other {Branch: # branches and otherwise}}",
+        "reaction": "React with {emoji}",
+        "reactionUnset": "React to the message",
+        "add": "Add {member} to {channel}",
+        "someMember": "a member",
+        "runChannel": "the channel of the run",
+        "channel": "#{name}",
+        "someChannel": "another channel"
+      },
+      "stepVariables": {
+        "button": "the button chosen in “{key}”",
+        "member": "whoever chose in “{key}”",
+        "answer": "the answer “{label}” in “{key}”",
+        "filler": "whoever filled in “{key}”",
+        "output": "the answer “{name}” of “{key}”"
+      },
+      "stepVariableNames": {
+        "button": "Chosen button ({key})",
+        "member": "Who chose ({key})",
+        "answer": "{label} ({key})",
+        "filler": "Who filled it in ({key})",
+        "output": "Answer “{name}” ({key})"
+      },
+      "webRequestSummary": {
+        "to": "Web request to {host}",
+        "nowhere": "Send a web request"
+      },
+      "webRequest": {
+        "url": "Address",
+        "urlHint": "Nacho sends a signed POST with JSON and waits at most {seconds, number} seconds for the answer. Any status from 200 to 299 counts.",
+        "urlInvalid": "Please enter an address with http:// or https://, without credentials and without #.",
+        "urlNotAllowed": "Nacho may not call this address, for example because it is in the internal network.",
+        "data": "Data",
+        "dataHint": "Sent under data, each value as text. '{{name}}' stands for a variable: a member and a channel as their ID, a time in UTC.",
+        "dataEmpty": "No data. The call still names the workflow, the run, the step, the space and the channel.",
+        "dataKey": "Key {position, number}",
+        "dataText": "Value {position, number}",
+        "dataKeyInvalid": "Letters, digits, _ and -, starting with a letter, and each key only once.",
+        "dataTextInvalid": "A placeholder names no variable that is available at this step.",
+        "addData": "Add field",
+        "removeData": "Remove field {position, number}",
+        "dataFull": "At most {max, number} fields.",
+        "outputs": "Outputs",
+        "outputsHint": "Keys Nacho reads from an answer that is a JSON object. A text, a number or a boolean becomes a text variable of the steps after it; a missing key leaves it empty.",
+        "outputsEmpty": "No outputs.",
+        "output": "Output {position, number}",
+        "outputInvalid": "Lower case letters, digits and _, starting with a letter, and each name only once.",
+        "addOutput": "Add output",
+        "removeOutput": "Remove output {position, number}",
+        "outputsFull": "At most {max, number} outputs.",
+        "key": "Key of the step",
+        "keyHint": "Names the variables of its outputs, such as {example}.",
+        "keyInvalid": "Lower case letters, digits and _, starting with a letter, and only once in a workflow.",
+        "tooLong": "At most {max, number} characters."
+      },
+      "secret": {
+        "title": "Secret",
+        "text": "Every web request of the workflow is signed with its secret. A new one replaces the old one at once.",
+        "none": "It gets a secret as soon as you save its first web request.",
+        "button": "New secret",
+        "confirmTitle": "Create a new secret?",
+        "confirmText": "From now on, Nacho signs every web request with the new secret. Store it right away with the systems the workflow calls.",
+        "confirm": "New secret",
+        "failed": "No new secret was created",
+        "dialogTitle": "The secret of the workflow",
+        "dialogDescription": "It is shown only now.",
+        "createdTitle": "The secret of the workflow",
+        "reissuedTitle": "The new secret",
+        "warning": "Store the secret now with the systems the workflow calls. It cannot be shown again later; then only a new one helps.",
+        "reissuedWarning": "Store the new secret now with the systems the workflow calls. The old one no longer counts.",
+        "signature": "Every call carries the headers X-Nacho-Timestamp, X-Nacho-Request-Id and X-Nacho-Signature: v1= and HMAC-SHA256 with this secret over “v1:”, the timestamp, “:” and the body, in hexadecimal. Reject calls whose timestamp is more than five minutes off. An attempt that comes again carries the same run and step in the body: do what it asks only once, and answer it as you answered the first time. Go by the body, which the signature covers, not by the header X-Nacho-Request-Id.",
+        "label": "Secret",
+        "copy": "Copy",
+        "copied": "Secret copied",
+        "copyFailed": "Copying was not possible. Select the secret and copy it by hand.",
+        "done": "Done"
+      },
+      "variables": {
+        "trigger": {
+          "member": "whoever started the run",
+          "channel": "the channel of the run",
+          "time": "when the run started",
+          "message": {
+            "author": "whoever wrote the message",
+            "text": "the text of the message",
+            "link": "the link to the message"
+          },
+          "emoji": "the emoji"
+        },
+        "workflow": {
+          "name": "the name of the workflow"
+        }
+      },
+      "dataVariable": "“{key}” from the call",
+      "dataVariableName": "“{key}” from the call",
+      "triggerMember": {
+        "message_posted": "whoever wrote the message",
+        "reaction_added": "whoever reacted",
+        "member_joined": "whoever joined"
+      },
+      "triggerTime": {
+        "schedule": "the planned time of the run"
+      },
+      "variableNames": {
+        "trigger": {
+          "member": "Whoever started the run",
+          "channel": "Channel of the run",
+          "time": "Start of the run",
+          "message": {
+            "author": "Whoever wrote the message",
+            "text": "Text of the message",
+            "link": "Link to the message"
+          },
+          "emoji": "Emoji of the reaction"
+        },
+        "workflow": {
+          "name": "Name of the workflow"
+        }
+      },
+      "triggerMemberNames": {
+        "message_posted": "Whoever wrote the message",
+        "reaction_added": "Whoever reacted",
+        "member_joined": "Whoever joined"
+      },
+      "triggerTimeNames": {
+        "schedule": "Planned time of the run"
+      },
+      "save": "Save",
+      "saving": "Saving …",
+      "saved": "Workflow saved",
+      "unsaved": "Unsaved changes",
+      "unsavedPublish": "Unsaved changes. Save them before you publish.",
+      "invalid": "Not saved: correct what is marked above.",
+      "state": "State",
+      "publish": "Publish",
+      "unpublish": "Make a draft",
+      "published": "Workflow published",
+      "unpublished": "The workflow is a draft again",
+      "notEditable": "It cannot be edited here, because this version does not know everything it holds. If the server was just updated, reload the page.",
+      "publishInvalid": "Not published: complete what is marked below.",
+      "postingRestricted": "This workflow posts in a channel in which only certain people may post, and you are not one of them.",
+      "publishFailed": "Not published",
+      "unpublishFailed": "The workflow was not made a draft",
+      "remove": {
+        "title": "Remove workflow",
+        "text": "Switches it off in every channel and cancels its runs that have not ended. Its bot and what it wrote stay.",
+        "button": "Remove workflow",
+        "confirmTitle": "Remove {name}?",
+        "confirmText": "{channels, plural, =0 {Its runs that have not ended are cancelled. Its bot and what it wrote stay.} one {It is switched off in # channel, and its runs that have not ended are cancelled. Its bot and what it wrote stay.} other {It is switched off in # channels, and its runs that have not ended are cancelled. Its bot and what it wrote stay.}}",
+        "confirm": "Remove",
+        "removed": "{name} removed",
+        "failed": "The workflow was not removed"
+      }
+    },
+    "channels": {
+      "title": "Channels",
+      "text": "Where it runs. Switching it on lets its bot into the channel. At most {max, number} channels.",
+      "list": "Channels of this workflow",
+      "empty": "Not switched on in any channel yet.",
+      "hidden": "{count, plural, one {Also switched on in # private channel you do not belong to.} other {Also switched on in # private channels you do not belong to.}}",
+      "activatedBy": "Switched on by {name} on {date}",
+      "unknownChannel": "A channel",
+      "channel": "Channel",
+      "choose": "Choose a channel",
+      "none": "You belong to no other channel that takes a workflow.",
+      "activate": "Switch on",
+      "deactivate": "Switch off",
+      "activated": "Switched on in #{name}",
+      "deactivated": "Switched off",
+      "activateFailed": "Not switched on",
+      "deactivateFailed": "Not switched off",
+      "limitReached": "A limit has been reached: a workflow is switched on in at most {perWorkflow, number} channels, a channel has at most {perChannel, number} workflows.",
+      "full": "It is switched on in {max, number} channels, which is the most.",
+      "confirm": {
+        "title": "Switch it on in #{channel}?",
+        "text": "Its bot {bot} joins the channel if it is not there yet. It stays there when the workflow is switched off.",
+        "calls": "Its runs send data to {hosts}.",
+        "messageText": "The text of messages goes along.",
+        "confirm": "Switch on"
+      },
+      "noAddress": "No address: it was switched on with another trigger, or the trigger changed since.",
+      "readdress": "New address",
+      "readdressLabel": "New address for {channel}",
+      "readdressFailed": "No new address",
+      "readdressConfirm": {
+        "title": "New address for #{channel}?",
+        "text": "The current address stops working at once. Whoever uses it needs the new one.",
+        "textFirst": "Whoever knows the address starts the workflow in this channel.",
+        "confirm": "New address"
+      }
+    },
+    "address": {
+      "title": "The address for #{channel}",
+      "warning": "Copy the address now. It cannot be shown again later. Whoever knows it starts the workflow in this channel.",
+      "label": "Address",
+      "copy": "Copy",
+      "copied": "Address copied",
+      "copyFailed": "Copying was not possible. Select the address and copy it by hand.",
+      "example": "Example",
+      "exampleHint": "A POST with one JSON object whose values are texts. Members and channels go in by their IDs, the type email address by a member's address. The example takes you and this channel, so it runs as it is. The header Idempotency-Key keeps a repeated call from starting a second run.",
+      "sampleText": "Hello",
+      "copyExample": "Copy example",
+      "exampleCopied": "Example copied",
+      "done": "Done",
+      "leave": {
+        "title": "Address not copied yet",
+        "text": "The address cannot be shown again later. If you leave this page, it is gone, and only a new address helps.",
+        "confirm": "Leave",
+        "cancel": "Stay"
+      }
+    },
+    "runs": {
+      "title": "Runs",
+      "text": "The history, newest first. It shows what each step came to, never what was sent; a run goes 30 days after it ended.",
+      "list": "Runs of this workflow",
+      "filter": "State",
+      "all": "All",
+      "refresh": "Refresh",
+      "empty": "No runs yet.",
+      "emptyFiltered": "No runs in this state.",
+      "capped": "{count, plural, one {In the last 24 hours, # run did not start because too many had not ended.} other {In the last 24 hours, # runs did not start because too many had not ended.}}",
+      "state": {
+        "queued": "Queued",
+        "running": "Running",
+        "waiting": "Waiting",
+        "succeeded": "Succeeded",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
+        "expired": "Expired",
+        "stopped": "Stopped"
+      },
+      "waiting": "Waits for an answer",
+      "filledBy": "Filled in by {name}",
+      "waitingUntil": "Waits until {time}",
+      "stopped": "Stopped at a condition that did not hold",
+      "stoppedAt": "Stopped at {step}: its condition did not hold",
+      "waitingLink": "Go to the message",
+      "hiddenChannel": "A private channel",
+      "unknownChannel": "A channel",
+      "startedBy": "Started by {name}",
+      "startedByNobody": "Started on its own",
+      "startedByHidden": "Started in a channel you do not belong to",
+      "details": "Run of {time}",
+      "steps": "Steps of the run",
+      "noSteps": "No step has run yet.",
+      "stepRemoved": "A step the workflow no longer has",
+      "step": {
+        "plain": "step {position, number}",
+        "within": "step {position, number} {within}"
+      },
+      "stepTitle": {
+        "plain": "Step {position, number}",
+        "within": "Step {position, number} {within}"
+      },
+      "within": {
+        "branch": "in “{name}”",
+        "numbered": "in branch {position, number}",
+        "otherwise": "in otherwise",
+        "around": "{within} {outer}"
+      },
+      "took": "Took “{name}”",
+      "tookNumbered": "Took branch {position, number}",
+      "tookOtherwise": "Took otherwise",
+      "outcome": {
+        "succeeded": "Done",
+        "failed": "Failed",
+        "expired": "Expired",
+        "stopped": "Did not hold"
+      },
+      "failure": {
+        "bot_gone": "The bot of the workflow was no longer a member of the space.",
+        "no_access": "The bot did not belong to the conversation, or it was gone.",
+        "archived": "The channel was archived.",
+        "posting_restricted": "Only certain people may post in the channel, and the bot is not named there.",
+        "mention_not_allowed": "The text addresses everybody or a large group, and the workflow may not do that.",
+        "recipient_gone": "The member the direct message was for, or who was to be added, was no longer active.",
+        "thread_gone": "The message whose thread the reply was for was gone.",
+        "message_gone": "The message to react to had been deleted.",
+        "invalid": "The step could not run as it stands, for example because its text was empty once the variables were filled in.",
+        "limit_exceeded": "It went beyond a limit: the text was longer than a message once the variables were filled in, or the workflow has more steps, web requests or nested branches than one run may have.",
+        "invalid_input": "A member or a channel from the call led nowhere: it is not here, it is not active, or it was left out.",
+        "request_failed": "The web request did not arrive or was refused: no status from 200 to 299, also after trying again, an address Nacho may not call, or a secret that can no longer be opened.",
+        "error": "The server could not run the step."
+      },
+      "call": "Answer {status} after {duration}",
+      "noAnswer": "No answer after {duration}",
+      "failedAt": "{step} failed: {reason}",
+      "failedStep": "A step failed: {reason}",
+      "cancel": "Cancel",
+      "cancelConfirm": {
+        "title": "Cancel this run?",
+        "text": "It starts no further step. What it has done stays, and a step under way can still send, react or add somebody.",
+        "confirm": "Cancel run",
+        "cancel": "Keep it running"
+      },
+      "cancelled": "Run cancelled",
+      "alreadyEnded": "The run had already ended. It now shows how it ended.",
+      "cancelFailed": "The run was not cancelled"
+    },
+    "channelDialog": {
+      "title": "Workflows in #{name}",
+      "description": "What runs in this channel. Those that start by hand start from the composer, with the lightning button.",
+      "list": "Workflows of this channel",
+      "empty": "No workflow is switched on in this channel.",
+      "startable": "Starts from the composer",
+      "startableByPosters": "Started from the composer by those who may post here",
+      "notStartable": "Cannot be started at the moment",
+      "calls": "Sends data to {hosts}",
+      "messageText": "Sends the text of messages along",
+      "edit": "Edit",
+      "editLabel": "Edit {name}",
+      "deactivate": "Switch off",
+      "deactivateLabel": "Switch off {name}",
+      "activateLabel": "Switch on a workflow",
+      "choose": "Choose a workflow",
+      "activate": "Switch on",
+      "noneLeft": "Every published workflow of this space is switched on here already.",
+      "archived": "This channel is archived: it takes no new workflow.",
+      "noPost": "Only those who may post in this channel switch workflows on here."
+    },
+    "start": {
+      "label": "Start a workflow",
+      "menu": "Workflows of this channel",
+      "started": "{name} started"
+    },
+    "answers": {
+      "title": "Form",
+      "description": "Fill in the form.",
+      "optional": "optional",
+      "chooseOption": "Please choose",
+      "noMembers": "Nobody else is in the space.",
+      "chooseChannel": "Choose a channel",
+      "start": "Start",
+      "starting": "Starting …",
+      "send": "Send",
+      "sending": "Sending …",
+      "sent": "Form sent",
+      "loading": "Loading the form …",
+      "closed": "This form takes nothing any more: somebody sent it already, or it expired or was closed.",
+      "changed": "The form no longer fits your answers. Close it and open it again.",
+      "tooLong": "At most {max, number} characters.",
+      "optionInvalid": "Choose one of the options.",
+      "dateInvalid": "A date such as 2026-12-24.",
+      "memberInvalid": "You cannot choose this member here.",
+      "channelInvalid": "You cannot choose this channel here.",
+      "checkboxRequired": "Must be ticked.",
+      "unknownType": "This version does not know this type of field. Reload the page."
+    }
   }
 }

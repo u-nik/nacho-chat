@@ -10,7 +10,16 @@ import { formatDateTime, formatDuration } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { workflowQueries } from "@/lib/queries/workflows";
 import { cn } from "@/lib/utils";
-import { labelFor, locateStep, runFailure, runOpen, runState, runWays, stepSummary, withinText } from "@/lib/workflows";
+import {
+  labelFor,
+  locateStep,
+  positionText,
+  runFailure,
+  runOpen,
+  runState,
+  runWays,
+  stepSummary,
+} from "@/lib/workflows";
 import { useLocale, useMessages } from "@/messages";
 import type { Space, Workflow, WorkflowRun } from "@/types";
 import { useStepNames } from "./use-step-names";
@@ -66,7 +75,7 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
       : `#${channelName ?? texts.unknownChannel}`;
   const startedBy =
     run.startedBy !== null
-      ? texts.startedBy(memberLabel(run.startedBy, messages.members.deletedAccount))
+      ? texts.startedBy({ name: memberLabel(run.startedBy, messages.members.deletedAccount) })
       : run.conversationId === null
         ? texts.startedByHidden
         : texts.startedByNobody;
@@ -74,11 +83,11 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
     failure === null
       ? null
       : failedAt !== null
-        ? texts.failedAt(
-            texts.stepTitle(failedAt.position, withinText(texts.within, failedAt.within, ways)),
-            texts.failure[failure],
-          )
-        : texts.failedStep(texts.failure[failure]);
+        ? texts.failedAt({
+            step: positionText(texts.stepTitle, texts.within, failedAt, ways),
+            reason: texts.failure[failure],
+          })
+        : texts.failedStep({ reason: texts.failure[failure] });
 
   return (
     <li data-testid="workflow-run" data-run-id={run.id} data-state={run.state} data-open={open}>
@@ -124,13 +133,15 @@ export function RunRow({ space, workflow, run, channelName, onCancel, busy }: Ru
                 data-within={stoppedAt?.within?.kind}
               >
                 {stoppedAt !== null
-                  ? texts.stoppedAt(texts.step(stoppedAt.position, withinText(texts.within, stoppedAt.within, ways)))
+                  ? texts.stoppedAt({ step: positionText(texts.step, texts.within, stoppedAt, ways) })
                   : texts.stopped}
               </span>
             )}
             {run.state === "waiting" && (
               <span className="text-caption" data-testid="workflow-run-waiting" data-until={waitingUntil ?? undefined}>
-                {waitingUntil === null ? texts.waiting : texts.waitingUntil(formatDateTime(locale, waitingUntil))}
+                {waitingUntil === null
+                  ? texts.waiting
+                  : texts.waitingUntil({ time: formatDateTime(locale, waitingUntil) })}
               </span>
             )}
           </span>
@@ -229,7 +240,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 <span>
                   {location === null
                     ? texts.stepRemoved
-                    : `${texts.stepTitle(location.position, withinText(texts.within, location.within, ways))}: ${stepSummary(location.step, summaryTexts, names, workflow.trigger, workflow.steps)}`}
+                    : `${positionText(texts.stepTitle, texts.within, location, ways)}: ${stepSummary(location.step, summaryTexts, names, workflow.trigger, workflow.steps)}`}
                 </span>
                 <Badge
                   variant={
@@ -248,22 +259,22 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                   {way.kind === "otherwise"
                     ? texts.tookOtherwise
                     : way.name === undefined || way.name === ""
-                      ? texts.tookNumbered((way.index ?? 0) + 1)
-                      : texts.took(way.name)}
+                      ? texts.tookNumbered({ position: (way.index ?? 0) + 1 })
+                      : texts.took({ name: way.name })}
                 </p>
               )}
               <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
               {entry.member != null && (
                 <p className="text-caption" data-testid="workflow-run-step-member">
-                  {texts.filledBy(memberLabel(entry.member, messages.members.deletedAccount))}
+                  {texts.filledBy({ name: memberLabel(entry.member, messages.members.deletedAccount) })}
                 </p>
               )}
               {/* Only a call has a duration; a pod of the previous release names none. */}
               {entry.durationMs != null && (
                 <p className="text-caption text-muted" data-testid="workflow-run-step-call" data-status={entry.status}>
                   {entry.status == null
-                    ? texts.noAnswer(formatDuration(locale, entry.durationMs))
-                    : texts.call(String(entry.status), formatDuration(locale, entry.durationMs))}
+                    ? texts.noAnswer({ duration: formatDuration(locale, entry.durationMs) })
+                    : texts.call({ status: String(entry.status), duration: formatDuration(locale, entry.durationMs) })}
                 </p>
               )}
               {failure !== null && (

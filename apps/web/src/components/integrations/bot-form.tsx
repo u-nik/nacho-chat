@@ -16,7 +16,7 @@ export function BotForm({ space, bot }: { space: Space; bot: Bot | null }) {
   const texts = messages.integrations;
   const { form, ...flow } = useBotForm(space, bot);
   const error = (code: typeof flow.nameError, max: number) =>
-    code === null ? null : code === "too_long" ? texts.form.tooLong(max) : messages.fieldErrors[code];
+    code === null ? null : code === "too_long" ? texts.form.tooLong({ max }) : messages.fieldErrors[code];
   return (
     <form onSubmit={flow.submit} noValidate className="flex flex-col gap-6" data-testid="bot-form">
       <fieldset disabled={flow.busy} className="flex flex-col gap-4">
@@ -62,7 +62,7 @@ export function BotForm({ space, bot }: { space: Space; bot: Bot | null }) {
         <ErrorNote
           error={flow.error}
           testId="bot-form-error"
-          overrides={{ limit_reached: texts.create.limitReached(LIMITS.botsPerSpace) }}
+          overrides={{ limit_reached: texts.create.limitReached({ max: LIMITS.botsPerSpace }) }}
         />
       )}
       <DialogFooter>

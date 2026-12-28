@@ -28,7 +28,7 @@ export function WorkflowMenu({ space, workflow, unsaved }: WorkflowMenuProps) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label={texts.label(workflow.name)}
+          aria-label={texts.label({ name: workflow.name })}
           className={buttonVariants({ variant: "secondary", size: "sm" })}
           data-testid="workflow-menu"
         >

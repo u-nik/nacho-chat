@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { alert } from "@/lib/alertdialog";
+import { formatList } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   allSteps,
@@ -25,7 +26,7 @@ import {
   stepSummary,
   variableLabel,
 } from "@/lib/workflows";
-import { type Messages, useMessages } from "@/messages";
+import { type Messages, useLocale, useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
 import { AddReactionFields } from "./add-reaction-fields";
 import { AddToChannelFields } from "./add-to-channel-fields";
@@ -59,16 +60,16 @@ interface StepCardProps {
 
 // What "Move to …" calls a list it offers.
 function targetLabel(texts: Messages["workflows"]["editor"], target: MoveTarget): string {
+  const { branch, otherwise, around } = texts.steps.moveTargets;
   switch (target.kind) {
-    case "branch":
-      return texts.steps.moveTargets.branch(
-        target.name === "" ? texts.branch.defaultName(target.branch + 1) : target.name,
-        target.step,
-      );
+    case "branch": {
+      const name = target.name === "" ? texts.branch.defaultName({ position: target.branch + 1 }) : target.name;
+      return target.step === null ? branch.plain({ name }) : branch.ofStep({ name, step: target.step });
+    }
     case "otherwise":
-      return texts.steps.moveTargets.otherwise(target.step);
+      return target.step === null ? otherwise.plain : otherwise.ofStep({ step: target.step });
     case "around":
-      return texts.steps.moveTargets.around(target.step);
+      return around({ step: target.step });
   }
 }
 
@@ -89,6 +90,7 @@ export function StepCard({
   onRemove,
 }: StepCardProps) {
   const messages = useMessages();
+  const locale = useLocale();
   const texts = messages.workflows.editor.steps;
   const [open, setOpen] = useState(initiallyOpen);
   const bodyId = useId();
@@ -157,8 +159,8 @@ export function StepCard({
     // A step branch takes the steps of its lists with it.
     const inner = innerLists(step).reduce((total, list) => total + allSteps(list).length, 0);
     const confirmed = await alert({
-      title: confirm.title(position),
-      description: step.type === "branch" ? confirm.branchText(inner) : confirm.text,
+      title: confirm.title({ position }),
+      description: step.type === "branch" ? confirm.branchText({ count: inner }) : confirm.text,
       confirm: confirm.confirm,
       tone: "danger",
     });
@@ -189,7 +191,7 @@ export function StepCard({
           data-testid="workflow-step-toggle"
         >
           <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border text-caption text-muted tabular-nums">
-            <span className="sr-only">{texts.number(position)}: </span>
+            <span className="sr-only">{texts.number({ position })}: </span>
             <span aria-hidden="true">{position}</span>
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -198,7 +200,7 @@ export function StepCard({
             </span>
             {misplaced.length > 0 ? (
               <span className="text-caption text-danger" data-testid="workflow-step-misplaced">
-                {texts.misplaced(misplaced)}
+                {texts.misplaced({ variables: formatList(locale, misplaced) })}
               </span>
             ) : tooDeep ? (
               <span className="text-caption text-danger" data-testid="workflow-step-too-deep">
@@ -220,7 +222,7 @@ export function StepCard({
         <DropdownMenu>
           <DropdownMenuTrigger
             ref={menuButton}
-            aria-label={texts.actions(position)}
+            aria-label={texts.actions({ position })}
             className={buttonVariants({ variant: "ghost", size: "icon" })}
             data-testid="workflow-step-menu"
           >

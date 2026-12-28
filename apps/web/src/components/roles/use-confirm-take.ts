@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { alert } from "@/lib/alertdialog";
 import { formatList } from "@/lib/format";
+import { textAt } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import type { Permission, SpaceRoleList } from "@/types";
 import { useFreshRoles } from "./use-fresh-roles";
@@ -47,7 +48,7 @@ export function useConfirmTake(
         count,
         permissions: formatList(
           locale,
-          taken.map((permission) => messages.permissions.texts[permission].label),
+          taken.map((permission) => textAt(messages.permissions.texts, permission).label),
         ),
       }),
       confirm: texts.confirmTake.confirm,

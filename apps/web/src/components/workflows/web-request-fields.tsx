@@ -44,7 +44,7 @@ export function WebRequestFields({ step, path, context, onChange }: WebRequestFi
       case "invalid":
         return invalid;
       case "too_long":
-        return texts.tooLong(max);
+        return texts.tooLong({ max });
       default:
         return messages.fieldErrors[code];
     }
@@ -61,7 +61,7 @@ export function WebRequestFields({ step, path, context, onChange }: WebRequestFi
     <div className="flex flex-col gap-6" data-testid="web-request-fields">
       <FormField
         label={texts.url}
-        hint={texts.urlHint(LIMITS.webRequestTimeoutSeconds)}
+        hint={texts.urlHint({ seconds: LIMITS.webRequestTimeoutSeconds })}
         error={
           urlError === "not_allowed"
             ? texts.urlNotAllowed
@@ -116,7 +116,9 @@ export function WebRequestFields({ step, path, context, onChange }: WebRequestFi
         )}
         {dataError !== null && (
           <p role="alert" className="text-caption text-danger" data-testid="step-data-error" data-code={dataError}>
-            {dataError === "too_long" ? texts.dataFull(LIMITS.webRequestDataKeys) : messages.fieldErrors[dataError]}
+            {dataError === "too_long"
+              ? texts.dataFull({ max: LIMITS.webRequestDataKeys })
+              : messages.fieldErrors[dataError]}
           </p>
         )}
         <div>
@@ -153,7 +155,7 @@ export function WebRequestFields({ step, path, context, onChange }: WebRequestFi
                 <li key={index} className="flex items-end gap-2" data-testid="step-output" data-index={index}>
                   <div className="min-w-0 flex-1">
                     <FormField
-                      label={texts.output(index + 1)}
+                      label={texts.output({ position: index + 1 })}
                       error={message(error, texts.outputInvalid, LIMITS.webRequestOutputNameLength)}
                       errorCode={error}
                       testId="step-output"
@@ -177,7 +179,7 @@ export function WebRequestFields({ step, path, context, onChange }: WebRequestFi
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={texts.removeOutput(index + 1)}
+                    aria-label={texts.removeOutput({ position: index + 1 })}
                     onClick={() => setOutputs(outputs.filter((_, at) => at !== index))}
                     data-testid="step-output-remove"
                   >
@@ -196,7 +198,7 @@ export function WebRequestFields({ step, path, context, onChange }: WebRequestFi
             data-code={outputsError}
           >
             {outputsError === "too_long"
-              ? texts.outputsFull(LIMITS.webRequestOutputs)
+              ? texts.outputsFull({ max: LIMITS.webRequestOutputs })
               : messages.fieldErrors[outputsError]}
           </p>
         )}
@@ -216,7 +218,7 @@ export function WebRequestFields({ step, path, context, onChange }: WebRequestFi
 
       <FormField
         label={texts.key}
-        hint={texts.keyHint(example)}
+        hint={texts.keyHint({ example })}
         error={message(keyError, texts.keyInvalid, STEP_KEY_MAX_LENGTH)}
         errorCode={keyError}
         testId="step-key"
@@ -261,7 +263,7 @@ function DataRow({ field, position, path, context, variables, onChange, onRemove
       : code === "invalid"
         ? invalid
         : code === "too_long"
-          ? texts.tooLong(max)
+          ? texts.tooLong({ max })
           : messages.fieldErrors[code];
   return (
     <li
@@ -272,7 +274,7 @@ function DataRow({ field, position, path, context, variables, onChange, onRemove
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
           <FormField
-            label={texts.dataKey(position)}
+            label={texts.dataKey({ position })}
             error={message(keyError, texts.dataKeyInvalid, LIMITS.webRequestDataKeyLength)}
             errorCode={keyError}
             testId="step-data-key"
@@ -294,7 +296,7 @@ function DataRow({ field, position, path, context, variables, onChange, onRemove
         <Button
           variant="ghost"
           size="icon"
-          aria-label={texts.removeData(position)}
+          aria-label={texts.removeData({ position })}
           onClick={onRemove}
           data-testid="step-data-remove"
         >
@@ -302,7 +304,7 @@ function DataRow({ field, position, path, context, variables, onChange, onRemove
         </Button>
       </div>
       <FormField
-        label={texts.dataText(position)}
+        label={texts.dataText({ position })}
         error={message(textError, texts.dataTextInvalid, LIMITS.webRequestTextLength)}
         errorCode={textError}
         testId="step-data-text"

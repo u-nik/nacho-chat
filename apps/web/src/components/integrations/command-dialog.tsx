@@ -20,7 +20,7 @@ export function CommandDialog({ space, command, open, onOpenChange, fallbackFocu
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={command === null ? texts.create.title : texts.edit.title(command.name)}
+      title={command === null ? texts.create.title : texts.edit.title({ name: command.name })}
       description={command === null ? texts.create.description : texts.edit.description}
       testId={command === null ? "create-command-dialog" : "edit-command-dialog"}
       fallbackFocus={fallbackFocus}

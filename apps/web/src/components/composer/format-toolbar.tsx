@@ -20,6 +20,7 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { HOTKEYS, type HotkeyId } from "@/constants/hotkeys";
 import { safeLinkTarget, withScheme } from "@/lib/markdown";
 import type { BlockKind, Format, FormatState } from "@/lib/rich-text/view";
+import { textAt } from "@/lib/texts";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { RichField } from "./use-rich-field";
@@ -114,7 +115,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
     if (controller === null || locked || !available(action, view.formats)) {
       return;
     }
-    const name = names[action.id];
+    const name = textAt(names, action.id);
     if (action.kind === "link") {
       openLink();
       return;
@@ -131,7 +132,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
     }
     const after = controller.link(url);
     setLinkOpen(false);
-    announce(names["format.link"], after.link !== null);
+    announce(names.format.link, after.link !== null);
   };
 
   useHotkeys(
@@ -165,7 +166,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
 
   const label = (action: Action) => {
     const bound: Hotkey | null = hotkeys[action.id].hotkey;
-    return bound === null ? names[action.id] : `${names[action.id]} (${format(bound)})`;
+    return bound === null ? textAt(names, action.id) : `${textAt(names, action.id)} (${format(bound)})`;
   };
 
   return (
@@ -200,7 +201,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
                   variant="ghost"
                   size="icon"
                   tabIndex={index === active ? 0 : -1}
-                  aria-label={names[action.id]}
+                  aria-label={textAt(names, action.id)}
                   aria-pressed={on}
                   title={label(action)}
                   disabled={controller === null || locked}
