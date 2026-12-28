@@ -193,7 +193,7 @@ export function SignInSecurity() {
         onOpenChange={opened("renew")}
         title={texts.recovery.renewTitle}
         description={texts.recovery.renewText}
-        size="md"
+        size="xl"
         testId="recovery-codes-dialog"
       >
         <SecondFactorChangeForm change="renew" hasPassword={hasPassword} onDone={close} />

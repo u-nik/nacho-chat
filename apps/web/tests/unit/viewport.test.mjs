@@ -22,8 +22,10 @@ test("above the keyboard of a small phone, the app has as little room as in a lo
     keyboard: true,
     low: true,
   });
-  // A window that is low by itself is the matter of the media query.
-  assert.equal(viewportFrame(390, { height: 390, offsetTop: 0, scale: 1 })?.low, false);
+  // Whatever takes the room: here the window is low by itself, and there a browser bar makes it so.
+  assert.equal(viewportFrame(390, { height: 390, offsetTop: 0, scale: 1 })?.low, true);
+  assert.equal(viewportFrame(520, { height: 450, offsetTop: 0, scale: 1 })?.low, true);
+  assert.equal(viewportFrame(520, { height: 480, offsetTop: 0, scale: 1 })?.low, false);
 });
 
 test("a browser bar that comes and goes is not a keyboard", () => {

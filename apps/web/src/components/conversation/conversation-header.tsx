@@ -66,7 +66,7 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
       <DrawerButton />
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h1 className="flex min-w-0 items-center gap-2 text-title">
-          <span className="flex min-w-0 items-center gap-1">
+          <span className="flex min-w-4 items-center gap-1">
             <ConversationIcon kind={conversation.kind} className="size-4 shrink-0" />
             <span className="sr-only">{texts.kinds[conversation.kind]}</span>
             {counterpart === undefined ? (

@@ -64,14 +64,14 @@ export function AlertDialogHeader({ className, ...props }: ComponentProps<"div">
 
 // What the prompt says and may ask, the only part that scrolls.
 export function AlertDialogBody({ className, ...props }: ComponentProps<"div">) {
-  return <div data-slot="alert-dialog-body" className={cn(DIALOG_BODY, "mb-0 pb-1", className)} {...props} />;
+  return <div data-slot="alert-dialog-body" className={cn(DIALOG_BODY, "mb-0 pb-2", className)} {...props} />;
 }
 
 export function AlertDialogFooter({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-slot="alert-dialog-footer"
-      className={cn("mx-2 flex flex-wrap justify-end gap-3 px-4 pt-5 pb-6 low:mx-0 low:pb-4", className)}
+      className={cn("mx-2 flex flex-wrap justify-end gap-3 px-4 pt-4 pb-6 low:mx-0 low:pb-4", className)}
       {...props}
     />
   );

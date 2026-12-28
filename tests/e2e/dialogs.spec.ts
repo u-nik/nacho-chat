@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { chooseInSubmenu, createSpace, openView, signUp } from "./support/app.ts";
+import { apiError, chooseInSubmenu, createSpace, openView, signUp } from "./support/app.ts";
 import {
   call,
   createChannel,
@@ -53,6 +53,18 @@ async function opened(dialog: Locator): Promise<Locator> {
   await expect(dialog).toBeVisible();
   await expect.poll(() => dialog.evaluate((node) => node.getAnimations().length)).toBe(0);
   return dialog;
+}
+
+/** An on-screen keyboard as Safari on iOS shows it: only the visual viewport becomes smaller, not the window. */
+async function showKeyboard(page: Page, visible: { height: number; offsetTop: number }): Promise<void> {
+  await page.evaluate(({ height, offsetTop }) => {
+    const viewport = window.visualViewport;
+    if (viewport !== null) {
+      Object.defineProperty(viewport, "height", { configurable: true, get: () => height });
+      Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => offsetTop });
+      viewport.dispatchEvent(new Event("resize"));
+    }
+  }, visible);
 }
 
 async function openCommandDialog(page: Page): Promise<Locator> {
@@ -125,6 +137,59 @@ test("the choice that a token lacks comes into view when it is refused", async (
   await expect(error).toBeInViewport({ ratio: 1 });
 });
 
+test("what the server refuses comes into view, also when something else has failed while the form was saved", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  const held = () => {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { release, released };
+  };
+  // The view's list of bots fails, so that the dialog asks for it again.
+  let bots = Promise.resolve();
+  guard.allowStatus(403, /\/bots$/);
+  await page.route(/\/api\/v1\/spaces\/[^/]+\/bots(\?|$)/, async (route) => {
+    await bots;
+    await route.fulfill(apiError(403, "forbidden"));
+  });
+  const answer = held();
+  guard.allowStatus(422, /\/custom-commands$/);
+  await page.route(/\/api\/v1\/spaces\/[^/]+\/custom-commands$/, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    await answer.released;
+    await route.fulfill(apiError(422, "validation_failed", [{ field: "name", code: "reserved" }]));
+  });
+  await openView(page, "integrations");
+  await expect(page.getByTestId("command-create")).toBeVisible();
+  await page.setViewportSize({ width: 1000, height: 560 });
+  const list = held();
+  bots = list.released;
+  const dialog = await openCommandDialog(page);
+  await dialog.getByTestId("command-name-input").fill("stand");
+  await dialog.getByTestId("command-url-input").fill("https://example.com/stand");
+  await dialog.getByTestId("command-bot-name-input").fill("Standbot");
+  await dialog.getByTestId("command-form-submit").click();
+  await expect(dialog.getByTestId("command-form-submit")).toHaveAttribute("aria-busy", "true");
+  const scrolled = () => dialog.locator('[data-slot="dialog-body"]').evaluate((body) => body.scrollTop);
+  const before = await scrolled();
+  expect(before).toBeGreaterThan(0);
+
+  list.release();
+  await expect(dialog.getByTestId("command-bots-error")).toBeAttached();
+  expect(await scrolled()).toBeGreaterThanOrEqual(before);
+  const refused = dialog.getByTestId("command-name-input-error");
+  answer.release();
+  await expect(refused).toBeInViewport({ ratio: 1 });
+});
+
 test("on a phone a dialog fills the window, and in a low window its title and its buttons scroll along", async ({
   page,
 }) => {
@@ -170,14 +235,7 @@ test("above an on-screen keyboard that leaves the window as it is, a dialog is a
   await last.fill("Rechnungen");
   expect((await scrollers(dialog)).map((area) => area.slot)).toEqual(["dialog-body"]);
 
-  // Safari on iOS makes only the visual viewport smaller.
-  await page.evaluate(() => {
-    const viewport = window.visualViewport;
-    if (viewport !== null) {
-      Object.defineProperty(viewport, "height", { configurable: true, get: () => 350 });
-      viewport.dispatchEvent(new Event("resize"));
-    }
-  });
+  await showKeyboard(page, { height: 350, offsetTop: 0 });
   await expect.poll(() => rectOf(dialog)).toEqual({ left: 0, top: 0, right: 390, bottom: 350 });
   expect((await scrollers(dialog)).map((area) => area.slot)).toEqual(["dialog-frame"]);
   await expect.poll(async () => (await rectOf(last)).bottom).toBeLessThanOrEqual(350);
@@ -227,6 +285,12 @@ test("the list of the quick switcher keeps its scrollbar clear of the border and
   // On a phone it fills the window, also above the on-screen keyboard.
   await page.setViewportSize({ width: 360, height: 400 });
   await expect.poll(() => rectOf(switcher)).toEqual({ left: 0, top: 0, right: 360, bottom: 400 });
+
+  // On a tablet it stands in the part that the keyboard leaves, also where the browser has scrolled that part.
+  await page.setViewportSize({ width: 1000, height: 740 });
+  await expect.poll(async () => (await rectOf(switcher)).top).toBe(96);
+  await showKeyboard(page, { height: 350, offsetTop: 80 });
+  await expect.poll(async () => (await rectOf(switcher)).top).toBe(80 + 24);
 });
 
 test("in the header of every conversation, 4 px separate the icon from the name", async ({ page, newSession }) => {
