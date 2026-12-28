@@ -447,12 +447,13 @@ func (q *Queries) CreateMessageTombstone(ctx context.Context, arg CreateMessageT
 }
 
 const createPendingFileCopy = `-- name: CreatePendingFileCopy :exec
-insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, width, height,
-                   thumbnail_key, thumbnail_width, thumbnail_height, thumbnail_size, duration_ms, video_width, video_height,
-                   original_id)
+insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width,
+                   height, thumbnail_key, thumbnail_width, thumbnail_height, thumbnail_size, duration_ms, video_width,
+                   video_height, original_id)
 values ($1, $2, $3, $4, $5, $6, $7, $8, 'uploading', $9,
         $10, $11, $12, $13,
-        $14, $15, $16, $17, $18)
+        $14, $15, $16, $17,
+        $18, $19)
 `
 
 type CreatePendingFileCopyParams struct {
@@ -464,6 +465,7 @@ type CreatePendingFileCopyParams struct {
 	Size            int64
 	MediaType       string
 	ObjectKey       string
+	Unscanned       bool
 	Width           *int32
 	Height          *int32
 	ThumbnailKey    *string
@@ -477,7 +479,8 @@ type CreatePendingFileCopyParams struct {
 }
 
 // The copy of a file of the other Space's message, recorded before its object is copied: not attached and not
-// released yet, so that nobody sees it and the cleanup of unsent uploads withdraws it if it never gets further.
+// released yet, so that nobody sees it and the cleanup of unsent uploads withdraws it if it never gets further. It is
+// not scanned again, so one that was "not scanned" stays marked as such.
 func (q *Queries) CreatePendingFileCopy(ctx context.Context, arg CreatePendingFileCopyParams) error {
 	_, err := q.db.Exec(ctx, createPendingFileCopy,
 		arg.SpaceID,
@@ -488,6 +491,7 @@ func (q *Queries) CreatePendingFileCopy(ctx context.Context, arg CreatePendingFi
 		arg.Size,
 		arg.MediaType,
 		arg.ObjectKey,
+		arg.Unscanned,
 		arg.Width,
 		arg.Height,
 		arg.ThumbnailKey,

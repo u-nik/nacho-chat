@@ -1734,7 +1734,7 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 			}
 			err = scope.Queries.CreatePendingFileCopy(ctx, dbgen.CreatePendingFileCopyParams{
 				SpaceID: peerSpaceID, ID: id, ConversationID: &message.ConversationID, UploaderID: message.AuthorID, Name: file.Name,
-				Size: file.Size, MediaType: file.MediaType, ObjectKey: key, Width: file.Width, Height: file.Height,
+				Size: file.Size, MediaType: file.MediaType, ObjectKey: key, Unscanned: file.Unscanned, Width: file.Width, Height: file.Height,
 				ThumbnailKey: planned.thumbnail, ThumbnailWidth: file.ThumbnailWidth, ThumbnailHeight: file.ThumbnailHeight, ThumbnailSize: file.ThumbnailSize,
 				DurationMs: file.DurationMs, VideoWidth: file.VideoWidth, VideoHeight: file.VideoHeight, OriginalID: &file.ID,
 			})

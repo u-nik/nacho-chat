@@ -90,7 +90,7 @@ Prüfe deine Internetverbindung. Sobald sie wieder da ist, verbindet sich Nacho 
 
 ### Ein Bild erscheint als Karte statt als Bild
 
-Im Verlauf erscheinen nur Bilder in PNG, JPEG, GIF und WebP. Steht an der Karte **Nicht geprüft**, hat nichts das Bild auf Viren geprüft, und deine Installation zeigt solche Bilder nur als Karte: [Dateien](../messages/files.md#die-prüfung-auf-viren). Frag deinen Administrator.
+Im Verlauf erscheinen nur Bilder in PNG, JPEG, GIF und WebP. Steht an der Karte **Nicht geprüft**, hat nichts das Bild auf Viren geprüft, und so ein Bild bleibt eine Karte, solange deine Installation nicht entscheidet, solche Bilder zu zeigen: [Dateien](../messages/files.md#die-prüfung-auf-viren). Erscheinen andere ungeprüfte Bilder, wurde dieses vor der Entscheidung gesendet: Sende es noch einmal. Sonst frag deinen Administrator.
 
 ### Ich kann keinen Clip aufnehmen
 

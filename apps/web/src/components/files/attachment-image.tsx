@@ -25,8 +25,7 @@ const MENU = cn(
 );
 
 // An image in the history: the thumbnail that the server computed. A click opens the original in a new tab; the address
-// leads through the API, which first checks who is asking. One that nothing has scanned has a thumbnail only where the
-// installation chose so (specification 3.11), and says so, as a card does.
+// leads through the API, which first checks who is asking. One that nothing has scanned says so, as a card does.
 export function AttachmentImage({ file, url, thumbnail, onRemove }: AttachmentImageProps) {
   const texts = useMessages();
   const box = previewBox(thumbnail.width, thumbnail.height);

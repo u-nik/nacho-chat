@@ -35,7 +35,7 @@ If your installation has a virus scanner, every file is checked before anybody c
 | **Blocked** | The check found something. Nobody can open the file, and the sender is told the reason. |
 | **Not checked** | There is no scanner, or it cannot look inside, for example because an archive is encrypted. The file can be opened; do that only if you trust the sender. |
 
-A picture that was not checked appears as a card to download, not as a picture in the history. Your installation can decide to show such pictures all the same; they then stand in a frame that says **Not checked**.
+A picture that was not checked appears as a card to download, not as a picture in the history. Your installation can decide to show such pictures all the same; they then stand in a frame that says **Not checked**. A picture sent before it decided so stays a card: send it again.
 
 ## Who can open a file
 

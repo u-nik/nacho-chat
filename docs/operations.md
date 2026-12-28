@@ -845,6 +845,9 @@ unscannedThumbnails:
   thumbnail. `worker` restarts with the value, and a pod of before finishes the jobs it has taken without a thumbnail:
   let the rollout finish (`kubectl rollout status deployment/<name>`) before relying on it.
 - `worker` says at its start that it is on: "thumbnails of images that nobody scanned switched on".
+- The notice on such an image comes with the release that brings the switch. Switched on in the same upgrade, a tab that
+  still runs the client of the release before shows these images without it until it reloads: switch it on once the
+  upgrade is through, or accept that for the hour it takes the tabs.
 
 ## Incoming webhooks
 
