@@ -7,6 +7,7 @@ import { newPerson } from "./support/sign-in.ts";
 // only the one it shows.
 const CHUNK = /\/assets\/(de|en)-[\w-]{8}\.js$/;
 const ENGLISH = /\/assets\/en-[\w-]{8}\.js$/;
+const GERMAN = /\/assets\/de-[\w-]{8}\.js$/;
 const NOT_LOADED = /dynamically imported module/;
 
 /** Collects the languages whose texts a page asks for. */
@@ -87,9 +88,10 @@ test("another language in the profile appears without a reload, as soon as its t
   await expect(page.getByRole("document")).toHaveAttribute("lang", "de");
 
   release();
+  // First, because it goes by itself.
+  await expect(page.getByTestId("toast-profile-saved")).toHaveText("Profile saved");
   await expect(heading).toHaveText("Profile");
   await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
-  await expect(page.getByTestId("toast-profile-saved")).toHaveText("Profile saved");
   expect(documents()).toBe(0);
 });
 
@@ -145,7 +147,9 @@ test("texts that cannot be loaded leave the app as it is, and the next view asks
   const space = await createSpace(page);
   await openProfile(page);
   await page.route(ENGLISH, (route) => route.fulfill({ status: 404, body: "" }));
+  const missing = page.waitForResponse(ENGLISH);
   await chooseEnglish(page);
+  await missing;
   // The profile is saved, and nothing says otherwise.
   await expect(page.getByTestId("toast-profile-saved")).toHaveText("Profil gespeichert");
   await expect(page.getByTestId("profile-unsaved")).toHaveCount(0);
@@ -186,3 +190,33 @@ test("an app without the texts of the profile's language loads once more by itse
   await expectShell(page, person);
   await expect(page.getByRole("document")).toHaveAttribute("lang", "en");
 });
+
+for (const { storage, loads } of [
+  { storage: "works", loads: 2 },
+  { storage: "is blocked", loads: 1 },
+]) {
+  test(`a page without the texts of the browser's language stays empty, and does not load forever if storage ${storage}`, async ({
+    page,
+    guard,
+  }) => {
+    guard.allowStatus(404, GERMAN);
+    guard.allowConsole(NOT_LOADED);
+    if (storage === "is blocked") {
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "sessionStorage", {
+          get: () => {
+            throw new DOMException("blocked", "SecurityError");
+          },
+        });
+      });
+    }
+    await page.route(GERMAN, (route) => route.fulfill({ status: 404, body: "" }));
+    const documents = countDocuments(page);
+    // The page gives up once the error goes out as one nobody handles.
+    const givenUp = page.waitForEvent("pageerror");
+    await page.goto("/signed-out", { waitUntil: "commit" });
+    await givenUp;
+    expect(documents()).toBe(loads);
+    await expect(page.locator("#root")).toBeEmpty();
+  });
+}

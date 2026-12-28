@@ -312,8 +312,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   instance. Never put secrets there.
 - The browser picks up new versions on its own: if the WebSocket connection or `GET /api/version` reports a different
   build, the page reloads, but never while the composer is not empty, mutations or uploads are running, dialogs are open
-  or the composer has focus. At most one automatic reload per 30 minutes, so that mixed pods during a rollout do not
-  cause a loop.
+  or the composer has focus. At most one such reload per 30 minutes, so that mixed pods during a rollout do not cause a
+  loop. A page that shows nothing yet because the texts of its language did not load counts its own, by the same rule
+  (`startMessages`).
 - Until a tab reloads, pods of a newer build serve the chunks it loads on demand from the object store, for as long as
   they lie there: at least 90 days after a pod of its build last published them. Pods of the older build serve those of
   a newer document (`docs/specification.md` 5.12). For this, every file the build writes under
@@ -507,7 +508,7 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
   (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. `sessionStorage`, also through
-  `storage.ts` only, holds what belongs to one tab: two brakes against loops, and what was chosen on the page that
+  `storage.ts` only, holds what belongs to one tab: three brakes against loops, and what was chosen on the page that
   connects an application, for when `api` leads back to it (`connect-choice`), and the secret of the link of a sign-in
   through a provider, while the person signs in at another provider to confirm it (`identity-link`); both go with the
   tab, or when the person signs out there. Outside of this, only the service worker

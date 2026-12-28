@@ -23,8 +23,7 @@ export function showMessages(setting: string | undefined): Promise<void> {
 }
 
 // The same for a page that shows nothing yet. If the chunk cannot be loaded, the page loads once more by itself, as the
-// router has it for the chunk of a route: during a rollout, a pod of another release may have answered. Only what fails
-// after that rejects.
+// router has it for the chunk of a route; only what fails after that rejects.
 export async function startMessages(setting: string | undefined): Promise<void> {
   try {
     await showMessages(setting);
