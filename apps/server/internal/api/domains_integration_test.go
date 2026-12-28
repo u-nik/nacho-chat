@@ -222,6 +222,9 @@ func TestSomebodyJoinsThroughTheDomainOfTheirAddress(t *testing.T) {
 	if joined.Space.Id != acme.Id || joined.Member.Role != openapi.RoleMember || joined.Space.Membership.MemberId != joined.Member.Id {
 		t.Errorf("joined = %+v", joined)
 	}
+	if told, has := joined.Space.Membership.Permissions, a.permissionsOf(t, bob, acme); told == nil || len(has) == 0 || !slices.Equal(*told, has) {
+		t.Errorf("permissions after joining = %v, want those bob has as a member, %v", told, has)
+	}
 	if location := accepted.header.Get("Location"); location != memberPath(acme, joined.Member.Id) {
 		t.Errorf("Location = %q", location)
 	}

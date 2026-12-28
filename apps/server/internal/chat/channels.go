@@ -352,7 +352,7 @@ func (s *Service) CreateChannel(ctx context.Context, who tenant.Principal, space
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.CreateChannel, scope.Settings()) {
+		if !scope.Member.Can(authz.CreateChannels) {
 			return apierror.Forbidden()
 		}
 		// Exact: The lock on the space lines up every channel that is created.
@@ -595,7 +595,7 @@ func (s *Service) UpdateConversation(ctx context.Context, who tenant.Principal, 
 		if !isChannel(conversation) {
 			return apierror.Forbidden()
 		}
-		manages := scope.Member.Can(authz.ManageChannels, scope.Settings())
+		manages := scope.Member.Can(authz.ManageChannels)
 		switch {
 		case (update.topic != nil || update.description != nil) && !scope.Member.CanDescribeChannel(own != nil):
 			return apierror.Forbidden()
@@ -783,7 +783,7 @@ func (s *Service) DeleteConversation(ctx context.Context, who tenant.Principal, 
 		if err != nil {
 			return err
 		}
-		if !isChannel(conversation) || !scope.Member.Can(authz.ManageChannels, scope.Settings()) {
+		if !isChannel(conversation) || !scope.Member.Can(authz.ManageChannels) {
 			return apierror.Forbidden()
 		}
 		if conversation.IsDefault {

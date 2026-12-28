@@ -139,7 +139,7 @@ func (s *Server) ListMembers(ctx context.Context, request openapi.ListMembersReq
 	if err != nil {
 		return nil, err
 	}
-	filter := spaces.MemberFilter{Query: request.Params.Query, Status: request.Params.Status, Role: request.Params.Role, Outside: request.Params.Outside, Inside: request.Params.Inside}
+	filter := spaces.MemberFilter{Query: request.Params.Query, Status: request.Params.Status, Role: request.Params.Role, RoleID: request.Params.RoleId, Outside: request.Params.Outside, Inside: request.Params.Inside}
 	list, err := s.spaces.ListMembers(ctx, who, request.SpaceId, filter, request.Params.Cursor, request.Params.Limit)
 	if err != nil {
 		return nil, err

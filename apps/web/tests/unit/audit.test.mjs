@@ -78,6 +78,28 @@ test("a role change names who, whom and both roles", () => {
   assert.equal(auditSentence(change, words(de)), "Ada hat die Rolle von Ben von „Mitglied“ auf „Admin“ geändert");
 });
 
+test("a role of the Space goes by the name it had at the time", () => {
+  const ROLE = { type: "role", id: "0190eeee-0000-7000-8000-000000000001", name: "Host" };
+  const given = event("member.role_changed", {
+    target: BEN,
+    data: { from: "member", to: "member", fromRole: "Helper", toRole: "Moderator" },
+  });
+  assert.equal(auditSentence(given, words(en)), "Ada changed Ben’s role from Helper to Moderator");
+  const taken = event("member.role_changed", {
+    target: BEN,
+    data: { from: "member", to: "admin", fromRole: "Moderator" },
+  });
+  assert.equal(auditSentence(taken, words(de)), "Ada hat die Rolle von Ben von „Moderator“ auf „Admin“ geändert");
+  const made = event("role.created", { target: ROLE, data: { name: "Moderator", permissions: [] } });
+  assert.equal(auditSentence(made, words(en)), "Ada created the role Moderator");
+  const changed = event("role.updated", { target: ROLE, data: { name: "Host", changed: ["name", "permissions"] } });
+  assert.equal(auditSentence(changed, words(en)), "Ada changed the role Host: name and permissions");
+  const gone = (members) => event("role.deleted", { target: { ...ROLE, name: null }, data: { name: "Host", members } });
+  assert.equal(auditSentence(gone(0), words(en)), "Ada deleted the role Host");
+  assert.equal(auditSentence(gone(1), words(en)), "Ada deleted the role Host, which 1 member had");
+  assert.equal(auditSentence(gone(1), words(de)), "Ada hat die Rolle „Host“ gelöscht, die für 1 Mitglied galt");
+});
+
 test("the system, a deleted account and what is gone appear as such", () => {
   const texts = words(en);
   const blocked = event("file.blocked", {
@@ -105,6 +127,16 @@ test("the system, a deleted account and what is gone appear as such", () => {
   );
   const removed = event("member.removed", { target: { ...BEN, name: null }, data: { role: "member" } });
   assert.equal(auditSentence(removed, texts), `Ada removed ${BEN.id} from the space`);
+  // A role of the Space went with the membership: the entry names it as it was called then.
+  const moderator = { target: BEN, data: { role: "member", roleName: "Moderator" } };
+  assert.equal(
+    auditSentence(event("member.removed", moderator), texts),
+    "Ada removed Ben with the role Moderator from the space",
+  );
+  assert.equal(
+    auditSentence(event("member.left", moderator), words(de)),
+    "Ben mit der Rolle „Moderator“ hat den Space verlassen",
+  );
 });
 
 test("a change of the retention names both periods, for what, and the day it applies from", () => {

@@ -48,7 +48,7 @@ type RetentionChange struct {
 func (s *Service) SetRetention(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, version int32, own bool, days *int32) (RetentionChange, error) {
 	var change RetentionChange
 	// The right comes before the channel is looked for: whoever lacks it learns nothing about it.
-	if !scope.Member.Can(authz.SetRetention, scope.Settings()) {
+	if !scope.Member.CanAsOwner(authz.SetRetention) {
 		return change, apierror.Forbidden()
 	}
 	spaceID := scope.Space.ID
@@ -97,7 +97,7 @@ func (s *Service) SetRetention(ctx context.Context, scope *tenant.Scope, convers
 // the space, or in one channel (conversationID).
 func (s *Service) CountRetention(ctx context.Context, scope *tenant.Scope, conversationID *uuid.UUID, channels bool, days int32) (openapi.RetentionCount, error) {
 	var count openapi.RetentionCount
-	if !scope.Member.Can(authz.SetRetention, scope.Settings()) {
+	if !scope.Member.CanAsOwner(authz.SetRetention) {
 		return count, apierror.Forbidden()
 	}
 	spaceID, until := scope.Space.ID, s.now().Add(-time.Duration(days)*24*time.Hour)

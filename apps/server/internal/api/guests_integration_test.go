@@ -122,7 +122,8 @@ func (a *app) guestWorld(t *testing.T) guestWorld {
 	ada := w.owner
 	kim, gil := a.person(t, "kim"), a.person(t, "gil")
 	adaMember := w.space.Membership.MemberId
-	kimMember := a.join(t, ada, w.space, kim, "member").Id
+	// Kim has a role of the space that allows what members may: what the guest is compared with, and what they do not see.
+	kimMember := a.joinWith(t, ada, w.space, kim, a.roles(t, ada, w.space).BuiltIn[2].Permissions...)
 
 	backroom := a.channel(t, ada, w.space, "backroom", nil)
 	if got := a.putInto(t, ada, w.space, backroom.Id, w.member); got.status != http.StatusCreated {
@@ -162,7 +163,7 @@ func (a *app) guestWorld(t *testing.T) guestWorld {
 		// what the space has built for itself is not a guest's to see (docs/specification.md 3.3).
 		secrets: []string{
 			"Mia", "backroom", "vault", main.Name, "the backroom plan", "the vault code", "plan.txt", "code.txt", "see the notes", "notes.txt", "invited@example.com",
-			"crew", "Crew", "Deploy", "deploy", "Standup", "Mine",
+			"crew", "Crew", "Deploy", "deploy", "Standup", "Mine", "Role of kim", "Moderator",
 		},
 	}
 }

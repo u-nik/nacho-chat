@@ -63,7 +63,8 @@ func (q *Queries) GetAccountForExport(ctx context.Context, id uuid.UUID) (GetAcc
 }
 
 const getMembershipForExport = `-- name: GetMembershipForExport :one
-select m.id, m.role, m.status, m.display_name, m.title, m.phone, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.status, m.display_name, m.title, m.phone, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
        o.data as avatar_data,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
@@ -71,6 +72,7 @@ select m.id, m.role, m.status, m.display_name, m.title, m.phone, m.away, m.color
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where m.space_id = $1
   and m.id = $2
 `
@@ -83,6 +85,9 @@ type GetMembershipForExportParams struct {
 type GetMembershipForExportRow struct {
 	ID                  uuid.UUID
 	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	RolePermissions     []string
 	Status              string
 	DisplayName         string
 	Title               string
@@ -109,6 +114,9 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 	err := row.Scan(
 		&i.ID,
 		&i.Role,
+		&i.RoleID,
+		&i.RoleName,
+		&i.RolePermissions,
 		&i.Status,
 		&i.DisplayName,
 		&i.Title,
@@ -307,7 +315,7 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 }
 
 const listMembersForExport = `-- name: ListMembersForExport :many
-select m.id, m.kind, m.role, m.status, m.display_name,
+select m.id, m.kind, m.role, m.role_id, m.status, m.display_name,
        (case when a.id is not null and m.status <> 'removed' then m.title else '' end)::text as title,
        (case when a.id is not null and m.status <> 'removed' then m.phone else '' end)::text as phone, m.created_at,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email,
@@ -331,6 +339,7 @@ type ListMembersForExportRow struct {
 	ID              uuid.UUID
 	Kind            string
 	Role            string
+	RoleID          *uuid.UUID
 	Status          string
 	DisplayName     string
 	Title           string
@@ -358,6 +367,7 @@ func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForEx
 			&i.ID,
 			&i.Kind,
 			&i.Role,
+			&i.RoleID,
 			&i.Status,
 			&i.DisplayName,
 			&i.Title,

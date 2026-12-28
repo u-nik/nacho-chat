@@ -625,6 +625,7 @@ type Membership struct {
 	CustomStatusText    string
 	CustomStatusUntil   *time.Time
 	CustomStatusJob     *int64
+	RoleID              *uuid.UUID
 	Title               string
 	Phone               string
 }
@@ -935,6 +936,17 @@ type SpaceImport struct {
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 	FinishedAt           *time.Time
+}
+
+type SpaceRole struct {
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
+	Name        string
+	Description string
+	Permissions []string
+	Version     int32
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type ThreadSubscription struct {

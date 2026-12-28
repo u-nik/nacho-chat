@@ -30,7 +30,8 @@ order by lower(s.name collate name_order), s.id;
 
 -- name: GetMembershipForExport :one
 -- With the member's own picture in the Space, if they have one.
-select m.id, m.role, m.status, m.display_name, m.title, m.phone, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.status, m.display_name, m.title, m.phone, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
        o.data as avatar_data,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
@@ -38,6 +39,7 @@ select m.id, m.role, m.status, m.display_name, m.title, m.phone, m.away, m.color
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where m.space_id = @space_id
   and m.id = @id;
 
@@ -128,7 +130,7 @@ limit @max_rows;
 -- One page of all members, including deactivated and former ones. An account that is being deleted no longer
 -- gives a name or an address, and neither it nor a former member a title or a phone number. The picture is the
 -- member's own in the Space; that of the account belongs to the account.
-select m.id, m.kind, m.role, m.status, m.display_name,
+select m.id, m.kind, m.role, m.role_id, m.status, m.display_name,
        (case when a.id is not null and m.status <> 'removed' then m.title else '' end)::text as title,
        (case when a.id is not null and m.status <> 'removed' then m.phone else '' end)::text as phone, m.created_at,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email,

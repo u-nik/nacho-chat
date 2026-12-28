@@ -68,9 +68,8 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 				continue
 			}
 			member := authz.Member{
-				ID: row.MemberID, SpaceID: row.Space.ID, AccountID: actor.AccountID, Role: authz.Role(row.MemberRole),
-				Away: row.MemberAway, Colors: row.MemberColors,
-			}
+				ID: row.MemberID, SpaceID: row.Space.ID, AccountID: actor.AccountID, Away: row.MemberAway, Colors: row.MemberColors,
+			}.As(authz.Stored(row.MemberRole, row.RoleID, row.RoleName, row.RolePermissions), tenant.SettingsOf(row.Space))
 			list.Items = append(list.Items, spaceView(row.Space, member))
 		}
 		if more {
@@ -177,14 +176,15 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 			return err
 		}
 		membershipsChanged(work.Outbox, &actor.AccountID)
-		view = spaceView(space, authz.Member{ID: memberID, SpaceID: spaceID, AccountID: actor.AccountID, Role: authz.RoleOwner})
+		owner := authz.Member{ID: memberID, SpaceID: spaceID, AccountID: actor.AccountID}
+		view = spaceView(space, owner.As(authz.BuiltIn(authz.RoleOwner), tenant.SettingsOf(space)))
 		return nil
 	})
 	return view, err
 }
 
 // Get returns a space as one of its members sees it. Owners also get a space that is deleted and can still
-// be restored; that is where they take the deletion back. Owners and admins also get its numbers, in which
+// be restored; that is where they take the deletion back. Whoever manages the space also gets its numbers, in which
 // guests count apart from members, and what its files take up.
 func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.Space, error) {
 	var view openapi.Space
@@ -292,7 +292,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.UpdateSpace, scope.Settings()) {
+		if !scope.Member.Can(authz.ManageSpace) {
 			return apierror.Forbidden()
 		}
 		if scope.Space.Version != version {
@@ -304,7 +304,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 			return nil
 		}
 		// Whoever changes settings does not decide this one along with them.
-		if slices.Contains(changed, connectAppsSetting) && !scope.Member.Can(authz.OpenToApps, scope.Settings()) {
+		if slices.Contains(changed, connectAppsSetting) && !scope.Member.CanAsOwner(authz.OpenToApps) {
 			return apierror.Forbidden()
 		}
 		// The version is part of the condition again, as the second line behind the lock.
@@ -314,6 +314,11 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		}
 		if err != nil {
 			return fmt.Errorf("update space: %w", err)
+		}
+		// Nor does anybody give all members, or take from them, what their own role does not allow: the refusal takes the
+		// change back.
+		if !scope.Member.CanSwitch(tenant.SettingsOf(scope.Space), tenant.SettingsOf(space)) {
+			return apierror.Forbidden()
 		}
 		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
 			Action:     audit.SpaceUpdated,
@@ -332,6 +337,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 			}
 		}
 		spaceChanged(scope.Outbox, spaceID)
+		// Whoever manages the space has what they may from their role, not from the settings that just changed.
 		view = spaceView(space, scope.Member)
 		return nil
 	})
@@ -359,7 +365,7 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.DeleteSpace, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.DeleteSpace) {
 			return apierror.Forbidden()
 		}
 		if body.Slug != scope.Space.Slug {
@@ -404,7 +410,7 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 func (s *Service) Deletion(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.SpaceDeletion, error) {
 	var deletion openapi.SpaceDeletion
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
-		if !scope.Member.Can(authz.DeleteSpace, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.DeleteSpace) {
 			return apierror.Forbidden()
 		}
 		existing, deleted := deletionView(scope.Space)
@@ -426,7 +432,7 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 			return err
 		}
 		begun := func() bool {
-			return scope.Space.PurgeStartedAt != nil && scope.Member.Can(authz.DeleteSpace, scope.Settings())
+			return scope.Space.PurgeStartedAt != nil && scope.Member.CanAsOwner(authz.DeleteSpace)
 		}
 		// Also before the lock: the last step of the removal holds the space for as long as it takes, and a removal that
 		// has begun is never taken back.
@@ -436,7 +442,7 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.DeleteSpace, scope.Settings()) {
+		if !scope.Member.CanAsOwner(authz.DeleteSpace) {
 			return apierror.Forbidden()
 		}
 		if scope.Space.DeletedAt == nil {

@@ -238,6 +238,10 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 	if got := a.call(t, s.bob, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", adaHere.Id.String()), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("bob takes ada's stand-in out of the copy: status %d, body %q", got.status, got.body)
 	}
+	keeper := a.newRole(t, s.bob, s.globex, "Keeper")
+	if got := a.call(t, s.bob, http.MethodPatch, memberPath(s.globex, adaHere.Id), object{"roleId": keeper.Id}); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("give an external member a role: status %d, body %q", got.status, got.body)
+	}
 	if got := a.call(t, s.bob, http.MethodPatch, memberPath(s.globex, adaHere.Id), object{"status": "deactivated"}); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("bob deactivates ada's stand-in: status %d, body %q", got.status, got.body)
 	}

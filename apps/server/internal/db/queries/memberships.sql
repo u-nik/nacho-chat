@@ -1,9 +1,11 @@
 -- name: GetActiveMembership :one
-select id, role, away, colors
-from memberships
-where space_id = @space_id
-  and account_id = @account_id
-  and status = 'active';
+-- With the role of the Space the member has, if any (authz.Stored).
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions, m.away, m.colors
+from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
+where m.space_id = @space_id
+  and m.account_id = @account_id
+  and m.status = 'active';
 
 -- name: GetActiveBotMembership :one
 -- A bot acting through its token, which names the bot by its member ID.
@@ -16,11 +18,12 @@ where space_id = @space_id
 
 -- name: GetMembershipOfAccount :one
 -- Locked like LockMember: rows that refer to the member do not wait for it.
-select id, role, status, away, colors
-from memberships
-where space_id = @space_id
-  and account_id = @account_id
-for no key update;
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions, m.status, m.away, m.colors
+from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
+where m.space_id = @space_id
+  and m.account_id = @account_id
+for no key update of m;
 
 -- name: CreateMembership :exec
 insert into memberships (space_id, id, account_id, role, status, guest_until)
@@ -30,7 +33,8 @@ values (@space_id, @id, @account_id, @role, 'active', sqlc.narg('guest_until'));
 -- An account whose deletion has begun shows no address, title or phone number any more, also while the job has yet to
 -- take it out of the Space (specification 3.3), and its name only where the member has no other. Its time zone is empty
 -- for everybody, the member themselves included, unless the account lets others see its local time (specification 3.1).
-select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
+select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.status, m.display_name, m.created_at, m.guest_until,
        (case when a.deleted_at is null or m.display_name = '' then coalesce(a.name, '') else '' end)::text as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
@@ -43,6 +47,7 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join accounts a on a.id = m.account_id
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = @space_id
   and m.id = @id;
@@ -50,12 +55,14 @@ where m.space_id = @space_id
 -- name: LockMember :one
 -- The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
 -- The ID of a member never changes, and the row is only deleted with the Space.
-select id, account_id, role, status, display_name, guest_until, avatar_id, kind,
-       (custom_status_emoji <> '')::boolean as has_custom_status
-from memberships
-where space_id = @space_id
-  and id = @id
-for no key update;
+select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.status, m.display_name, m.guest_until, m.avatar_id, m.kind,
+       (m.custom_status_emoji <> '')::boolean as has_custom_status
+from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
+where m.space_id = @space_id
+  and m.id = @id
+for no key update of m;
 
 -- name: ListMembers :many
 -- By the name the member appears under; after_name and after_id are the last entry of the previous page.
@@ -63,14 +70,16 @@ for no key update;
 -- the database ("C" with CloudNativePG) an upper-case umlaut would stay upper-case, and whoever types it in
 -- lower case would search in vain.
 -- The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
--- status, if not empty, only lets through members with this status, role only those with this role;
+-- status, if not empty, only lets through members with this status, role only those with this role, role_id, if set, only
+-- those with this role of the Space;
 -- outside, if set, only those who do not belong to this conversation, inside only those who do. guest, if set, is a
 -- guest who asks: they see only themselves and whoever shares a conversation with them (specification 3.3). Account
 -- name, address, title, phone number and time zone as in GetMember. An external member stands for somebody of another
 -- space in what the two share (specification 3.27): whoever reads (viewer) sees them only where they see a conversation
 -- the external member belongs to, a public channel or one of their own. An external member has no account and so no
 -- address.
-select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.guest_until,
+select m.id, m.account_id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.status, m.display_name, m.created_at, m.guest_until,
        (case when a.deleted_at is null or m.display_name = '' then coalesce(a.name, '') else '' end)::text as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
@@ -84,6 +93,7 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
@@ -99,6 +109,7 @@ where m.space_id = @space_id
                                       and mine.member_id = @viewer_id))))
   and (@status::text = '' or m.status = @status::text)
   and (@role::text = '' or m.role = @role::text)
+  and (sqlc.narg(role_id)::uuid is null or (m.role = 'member' and m.role_id = sqlc.narg(role_id)::uuid))
   and (sqlc.narg(guest)::uuid is null
        or m.id = sqlc.narg(guest)::uuid
        or exists (select 1
@@ -144,14 +155,16 @@ where m.space_id = @space_id
   and m.id = any(@member_ids::uuid[]);
 
 -- name: ListInvitingMembers :many
--- The active members who may see the invitations of a Space and invite: owners and admins, and members where the
--- Space lets them (authz.Invite).
-select id
-from memberships
-where space_id = @space_id
-  and status = 'active'
-  and (role in ('owner', 'admin') or (role = 'member' and @members_may_invite::boolean))
-order by id
+-- The active members who may see the invitations of a Space and invite: those with one of the built-in roles that may
+-- (authz.RolesWith), and those whose role of the Space has the permission.
+select m.id
+from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
+where m.space_id = @space_id
+  and m.status = 'active'
+  and case when m.role = 'member' and m.role_id is not null then @permission::text = any (sr.permissions)
+           else m.role = any (@roles::text[]) end
+order by m.id
 limit @max_rows;
 
 -- name: ListActiveMemberAccounts :many
@@ -225,9 +238,11 @@ where m.space_id = @space_id
 -- an invitation, which has to count as older than the end (EndedSinceInvitation). Under that lock the clock gives the
 -- order in which members and invitations change.
 -- The status of a member's own goes with the membership (specification 3.13), and so do title and phone (3.3).
--- They go when somebody comes back, too: a pod of a release that does not know them leaves them behind.
+-- They go when somebody comes back, too: a pod of a release that does not know them leaves them behind. Whoever writes
+-- it says which role of the Space the member has from now on, null for none.
 update memberships
 set role         = @role,
+    role_id      = sqlc.narg('role_id'),
     status       = @status::text,
     display_name = @display_name,
     guest_until  = sqlc.narg('guest_until'),
@@ -284,6 +299,7 @@ order by space_id, id;
 update memberships
 set account_id   = null,
     role         = 'member',
+    role_id      = null,
     status       = 'removed',
     display_name = '',
     away         = false,

@@ -25,7 +25,7 @@ import (
 )
 
 func mayImport(scope *tenant.Scope) error {
-	if !scope.Member.Can(authz.ImportWorkspace, scope.Settings()) {
+	if !scope.Member.CanAsOwner(authz.ImportWorkspace) {
 		return apierror.Forbidden()
 	}
 	return nil

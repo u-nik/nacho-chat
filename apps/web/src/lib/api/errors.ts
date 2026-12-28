@@ -42,6 +42,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   file_not_released: { tone: "warning", retryable: false },
   forbidden: { tone: "warning", retryable: false },
   group_handle_taken: { tone: "warning", retryable: false },
+  role_name_taken: { tone: "warning", retryable: false },
   emoji_name_taken: { tone: "warning", retryable: false },
   // Another tab or another owner took the import a step further; the page shows its state once it has reloaded.
   import_moved_on: { tone: "warning", retryable: false },

@@ -293,12 +293,14 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	}
 	leaving := target.Status != statusRemoved
 	if leaving {
+		data := lastRole(authz.Stored(target.Role, target.RoleID, target.RoleName, target.RolePermissions))
+		data["reason"] = "account_deleted"
 		err := audit.Record(ctx, scope.Queries, spaceID, audit.Event{
 			Action:     audit.MemberLeft,
 			Actor:      memberID,
 			TargetType: audit.TargetMember,
 			Target:     memberID,
-			Data:       map[string]any{"role": target.Role, "reason": "account_deleted"},
+			Data:       data,
 		})
 		if err != nil {
 			return err
@@ -333,6 +335,6 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	}
 	// The other owners hear of it as when an owner leaves (docs/specification.md 3.3): the member is the
 	// one who acts.
-	scope.Member = authz.Member{ID: memberID, SpaceID: spaceID, AccountID: accountID, Role: authz.Role(target.Role)}
+	scope.Member = authz.Member{ID: memberID, SpaceID: spaceID, AccountID: accountID}.As(authz.BuiltIn(authz.Role(target.Role)), tenant.SettingsOf(scope.Space))
 	return s.notifyOwners(ctx, scope, NoticeOwnerRevoked, memberID, nil, Actor{AccountID: accountID})
 }

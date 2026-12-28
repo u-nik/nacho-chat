@@ -104,8 +104,8 @@ func channelInvitationView(id, conversationID, createdBy uuid.UUID, channelName 
 	}
 }
 
-// CreateChannelInvitation invites another space into a channel: a link for one use, which an owner or admin of
-// another space accepts for a channel of their own (AcceptChannelInvitation). An open invitation of the channel is
+// CreateChannelInvitation invites another space into a channel: a link for one use, which somebody who shares channels
+// in another space accepts for a channel of their own (AcceptChannelInvitation). An open invitation of the channel is
 // revoked by it.
 func (s *Service) CreateChannelInvitation(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.ChannelInvitation, error) {
 	token, hash := secret.NewToken()
@@ -119,7 +119,7 @@ func (s *Service) CreateChannelInvitation(ctx context.Context, who tenant.Princi
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
+		if !scope.Member.Can(authz.ShareChannels) {
 			return apierror.Forbidden()
 		}
 		conversation, _, err := lock(ctx, scope, conversationID)
@@ -187,7 +187,7 @@ func openChannelInvitations(ctx context.Context, scope *tenant.Scope, conversati
 func (s *Service) ListChannelInvitations(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, conversationID *uuid.UUID) (openapi.ChannelInvitationList, error) {
 	list := openapi.ChannelInvitationList{Items: []openapi.ChannelInvitation{}}
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
+		if !scope.Member.Can(authz.ShareChannels) {
 			return apierror.Forbidden()
 		}
 		if conversationID != nil {
@@ -206,7 +206,7 @@ func (s *Service) ListChannelInvitations(ctx context.Context, who tenant.Princip
 func (s *Service) GetChannelInvitation(ctx context.Context, who tenant.Principal, spaceID, invitationID uuid.UUID) (openapi.ChannelInvitation, error) {
 	var result openapi.ChannelInvitation
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
+		if !scope.Member.Can(authz.ShareChannels) {
 			return apierror.Forbidden()
 		}
 		items, err := openChannelInvitations(ctx, scope, nil, &invitationID)
@@ -228,7 +228,7 @@ func (s *Service) RevokeChannelInvitation(ctx context.Context, who tenant.Princi
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
+		if !scope.Member.Can(authz.ShareChannels) {
 			return apierror.Forbidden()
 		}
 		items, err := openChannelInvitations(ctx, scope, nil, &invitationID)
@@ -271,7 +271,7 @@ func (s *Service) PreviewChannelInvitation(ctx context.Context, accountID uuid.U
 	return result, err
 }
 
-// joinable checks the people an owner or admin puts into the copy of a shared channel: active people of the space,
+// joinable checks the people somebody puts into the copy of a shared channel: active people of the space,
 // no guests, no bots, nobody external. It returns their accounts.
 func joinable(ctx context.Context, scope *tenant.Scope, memberIDs []uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
 	accounts := make(map[uuid.UUID]uuid.UUID, len(memberIDs))
@@ -333,7 +333,7 @@ func (s *Service) AcceptChannelInvitation(ctx context.Context, who tenant.Princi
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
+		if !scope.Member.Can(authz.ShareChannels) {
 			return apierror.Forbidden()
 		}
 		people := slices.Clone(people)
@@ -438,13 +438,13 @@ func sharedChannelView(link dbgen.SharedConversation, name, kind string, members
 	}
 }
 
-// ListSharedChannels returns the channels the space shares with other spaces now, for its owners and admins: those
+// ListSharedChannels returns the channels the space shares with other spaces now, for whoever shares them: those
 // they see, as everywhere (SeesConversation).
 func (s *Service) ListSharedChannels(ctx context.Context, who tenant.Principal, spaceID uuid.UUID) (openapi.SharedChannelList, error) {
 	var list openapi.SharedChannelList
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		list = openapi.SharedChannelList{Items: []openapi.SharedChannel{}}
-		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
+		if !scope.Member.Can(authz.ShareChannels) {
 			return apierror.Forbidden()
 		}
 		rows, err := scope.Queries.ListSharedChannels(ctx, dbgen.ListSharedChannelsParams{SpaceID: spaceID, ReaderID: scope.Member.ID, MaxRows: maxSharedChannels})
@@ -505,7 +505,7 @@ func sharedChannel(ctx context.Context, queries *dbgen.Queries, spaceID, convers
 func (s *Service) GetSharedChannel(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.SharedChannel, error) {
 	var result openapi.SharedChannel
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
+		if !scope.Member.Can(authz.ShareChannels) {
 			return apierror.Forbidden()
 		}
 		link, conversation, err := sharedChannel(ctx, scope.Queries, spaceID, conversationID, false, &scope.Member)
@@ -524,7 +524,7 @@ func (s *Service) EndSharedChannel(ctx context.Context, who tenant.Principal, sp
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
+		if !scope.Member.Can(authz.ShareChannels) {
 			return apierror.Forbidden()
 		}
 		if err := lockEnding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, false); err != nil {

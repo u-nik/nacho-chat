@@ -105,8 +105,9 @@ where account_id = @account_id
 -- name: GetConnectedMembership :one
 -- The person as a member of a Space their connection reaches: what GetActiveMembership says, for a connection that was
 -- allowed there and has not ended (specification 3.30), with the name of the application.
-select m.id, m.role, m.away, m.colors, c.application
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions, m.away, m.colors, c.application
 from memberships m
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 join app_connection_spaces r on r.space_id = m.space_id and r.account_id = m.account_id
 join app_connections c on c.account_id = r.account_id and c.id = r.connection_id
 where m.space_id = @space_id

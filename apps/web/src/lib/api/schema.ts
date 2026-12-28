@@ -1097,7 +1097,8 @@ export interface paths {
         head?: never;
         /**
          * Change name, icon and settings
-         * @description Owners and admins. The slug is fixed after creation.
+         * @description Needs `space.manage`. The slug is fixed after creation. Only an owner opens the Space to connected
+         *     applications or closes it (`settings.membersMayConnectApps`).
          */
         patch: operations["updateSpace"];
         trace?: never;
@@ -1422,13 +1423,13 @@ export interface paths {
         };
         /**
          * The audit log of the Space
-         * @description Owners only, like the export, which contains the log as well. Who changed what and when, the newest
-         *     entry first. The cursor is the position of the last entry of a page: entries recorded in the meantime
+         * @description For owners, and for whoever has a role of the Space with `audit.read`: they read every entry as an owner does. Who
+         *     changed what and when, the newest entry first. The cursor is the position of the last entry of a page: entries recorded in the meantime
          *     neither repeat nor hide entries on the following pages.
          *
          *     An entry names the member who acted, or none where the system acted (`file.blocked`). The member, the
          *     target and the further objects that `data` names by ID (`related`) carry their name as it is now, as
-         *     long as they exist and the owner may see them. A private channel or direct conversation the owner does
+         *     long as they exist and whoever reads the log may see them. A private channel or direct conversation they do
          *     not belong to appears by its ID only, and so does whatever no longer exists. A deleted message keeps
          *     its place in its conversation, without a text, and names that conversation. `data` is what the export
          *     contains as well.
@@ -1461,7 +1462,8 @@ export interface paths {
          *     that contain the text, regardless of case: this is how whoever selects or mentions someone searches
          *     without loading the whole list. `status` and `outside` narrow further, to those that can be selected
          *     for a direct message or a channel, `inside` to the members of a conversation, `role` to one role, such
-         *     as the guests. A guest gets themselves and whoever shares a conversation with them.
+         *     as the guests, `roleId` to a role of the Space. A guest gets themselves and whoever shares a conversation with
+         *     them.
          */
         get: operations["listMembers"];
         put?: never;
@@ -1491,8 +1493,8 @@ export interface paths {
         post?: never;
         /**
          * Remove a member or leave the Space
-         * @description With their own member ID the person leaves the Space; owners and admins remove others according to the
-         *     table of permissions. The last owner cannot leave (`last_owner`). Whoever goes comes back only through an
+         * @description With their own member ID the person leaves the Space; whoever has `members.manage` removes others, but only
+         *     an owner removes an owner, and nobody somebody whose role allows more than their own (`updateMember`). The last owner cannot leave (`last_owner`). Whoever goes comes back only through an
          *     invitation made or renewed after that (`membership_ended`).
          */
         delete: operations["deleteMember"];
@@ -1500,21 +1502,86 @@ export interface paths {
         head?: never;
         /**
          * Change role, status, display name, title, phone number, away status or colors
-         * @description Owners and admins change `role` and `status` according to the table of permissions: admins not for
-         *     owners, and only owners appoint owners or demote them. Only the member themselves changes
-         *     `displayName`, `title`, `phone`, `away` and `colors`, and nobody changes their own `status`: whoever
-         *     wants to go leaves the Space.
+         * @description Whoever has `members.manage` changes `role` and `status`, but not those of an owner: only owners appoint
+         *     owners or demote them. `roleId` gives a role of the Space instead of one of the four. Nobody gives more than they
+         *     have: whatever the role of the member allows beyond what `member` does at that moment has to be among the
+         *     permissions of whoever changes it, and the same goes for the role given, also when it is one's own (`forbidden`).
+         *     Making a member a guest or a guest a member needs `guests.manage` as well. Only the member themselves changes
+         *     `displayName`, `title`, `phone`, `away` and `colors`, and nobody changes their own `status`: whoever wants to go
+         *     leaves the Space.
          *     Whoever sends a field needs the permission for it, even if the value stays the same. The last owner
          *     can be neither demoted nor deactivated (`last_owner`). Removed members cannot be changed
          *     (`not_found`). The maximum number of Spaces per account does not apply here: it limits what an account
          *     does itself, and a Space learns nothing about the other Spaces of a member.
          *
-         *     A guest becomes a member and a member a guest, nothing else (`forbidden`): nobody is owner or admin
-         *     while a guest. Whoever becomes a guest leaves the main channel and keeps every other conversation; whoever
+         *     A guest becomes a member and a member a guest, nothing else (`forbidden`): nobody is owner or admin, or has
+         *     a role of the Space, while a guest. Whoever becomes a guest leaves the main channel and keeps every other conversation; whoever
          *     stops being one joins the main channel and the default channels, and loses the end date. Reactivating
          *     a guest clears the end date as well.
          */
         patch: operations["updateMember"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Roles of a Space
+         * @description The four roles every Space has, with what they allow in this one at the moment, and the roles the Space made for
+         *     itself, sorted by name. Every member reads them: whoever gives a role chooses from them, and whoever looks at the
+         *     members narrows by them. A guest does not see them (`forbidden`). A Space has at most `rolesPerSpace` of its
+         *     own, so the list comes as a whole.
+         */
+        get: operations["listRoles"];
+        put?: never;
+        /**
+         * Create a role
+         * @description Only for owners. Nobody has the role yet; `updateMember` gives it. The name is unique in the Space regardless of
+         *     case (`role_name_taken`), and none is called like one every Space has, in whichever language (`reserved` on the
+         *     field). A Space has at most `rolesPerSpace` roles of its own (`limit_reached`).
+         */
+        post: operations["createRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/roles/{roleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                roleId: components["parameters"]["RoleId"];
+            };
+            cookie?: never;
+        };
+        /** A role of the Space */
+        get: operations["getRole"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a role
+         * @description Only for owners. Whoever has the role has the role `member` from then on. Based on the version that was read
+         *     (`If-Match`), so that nobody deletes what somebody else has just changed.
+         */
+        delete: operations["deleteRole"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a role
+         * @description Only for owners. Changes name, description and permissions, based on the version that was read (`If-Match`).
+         *     `permissions` replaces the whole list. It applies to everybody who has the role from their next request on. The
+         *     Space hears `space.changed`, and with a new name or a change to `channels.manage` also `members.changed`.
+         */
+        patch: operations["updateRole"];
         trace?: never;
     };
     "/api/v1/spaces/{spaceId}/groups": {
@@ -1536,8 +1603,8 @@ export interface paths {
         put?: never;
         /**
          * Create a group
-         * @description Owners and admins create groups, members do if the Space allows it (`settings.membersMayManageGroups`);
-         *     they then manage the groups they created. The group starts without members. Handles are unique among
+         * @description Needs `groups.create`, which members have if the Space allows it (`settings.membersMayManageGroups`);
+         *     whoever has it manages the groups they created. The group starts without members. Handles are unique among
          *     the groups of the Space (`group_handle_taken`) and follow the rules of a channel name; `channel` and `here`
          *     are reserved for `@channel` and `@here` (`reserved` on the field). A Space has at
          *     most `groupsPerSpace` groups (`limit_reached`).
@@ -1573,9 +1640,8 @@ export interface paths {
         head?: never;
         /**
          * Change a group
-         * @description Changes handle, name and description, based on the version that was read (`If-Match`). Owners and
-         *     admins change every group; a member only one they created, and only while the Space allows it
-         *     (`settings.membersMayManageGroups`). Messages keep mentioning the group under its new handle.
+         * @description Changes handle, name and description, based on the version that was read (`If-Match`).
+         *     `groups.manage` changes every group, `groups.create` only those one created oneself. Messages keep mentioning the group under its new handle.
          */
         patch: operations["updateGroup"];
         trace?: never;
@@ -1655,7 +1721,7 @@ export interface paths {
         put?: never;
         /**
          * Add an emoji
-         * @description Owners and admins add emoji, members too while the Space allows it (`settings.membersMayAddEmoji`, on by
+         * @description Needs `emoji.add`, which members have while the Space allows it (`settings.membersMayAddEmoji`, on by
          *     default). The name goes in the query, the picture as the body: a PNG, JPEG, GIF or WebP whose header bounds its
          *     decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes` and at most
          *     `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into `customEmojiSide` by
@@ -1693,11 +1759,11 @@ export interface paths {
         post?: never;
         /**
          * Remove an emoji
-         * @description Whoever added the emoji removes it, and so do owners and admins. Its name is free again at once. Messages and
-         *     reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`,
-         *     `getCustomEmojiAnimation`) until nothing refers to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
-         *     and nobody reacts with it any more.
-         *     Every member and guest hears `emoji.changed`.
+         * @description Whoever added the emoji removes it, and so does whoever has `emoji.manage`. Its name is free again at once. Messages
+         *     and reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`,
+         *     `getCustomEmojiAnimation`) until nothing refers to it any more; a message that did not use it before does not take it
+         *     up by being sent or edited afterwards, and nobody reacts with it any more. Every member and guest hears
+         *     `emoji.changed`.
          */
         delete: operations["deleteCustomEmoji"];
         options?: never;
@@ -1773,10 +1839,11 @@ export interface paths {
         /**
          * Invite
          * @description `kind: email` sends a single-use link to the address, valid for 7 days and bound to it. If there is
-         *     already an open invitation for the address, it is renewed and sent again.
+         *     already an open invitation for the address, it is renewed and sent again, which takes `members.invite` whoever is
+         *     invited (`forbidden` otherwise).
          *     `kind: link` creates a link that can be used several times; its address appears only in this response.
-         *     `role: guest` invites a guest into the channels it names, with an optional end date: only by e-mail and
-         *     only by owners and admins (`forbidden` otherwise). The guest joins these channels and no default
+         *     `role: guest` invites a guest into the channels it names, with an optional end date, and only by e-mail. It
+         *     needs `guests.manage`, any other invitation `members.invite` (`forbidden` otherwise). The guest joins these channels and no default
          *     channel.
          */
         post: operations["createInvitation"];
@@ -1822,7 +1889,7 @@ export interface paths {
         /**
          * Send an invitation again
          * @description Only for invitations by email. The invitation gets a new link and a new time limit; the old link is no
-         *     longer valid. An invitation as a guest is sent again only by owners and admins.
+         *     longer valid. An invitation as a guest is sent again only by whoever has `guests.manage` as well.
          */
         post: operations["createInvitationDelivery"];
         delete?: never;
@@ -1954,7 +2021,7 @@ export interface paths {
         };
         /**
          * The bots of a Space
-         * @description Only for those who may manage bots: owners and admins, and members where the Space allows it
+         * @description Only for those who may manage bots (`integrations.manage`), members among them where the Space allows it
          *     (`membersMayManageBots`). Removed bots do not appear. Every member sees the bots in the member list
          *     anyway, with `kind: bot`.
          */
@@ -2125,7 +2192,7 @@ export interface paths {
         };
         /**
          * The workflows of a Space
-         * @description Only for those who may manage bots: owners and admins, and members where the Space allows it
+         * @description Only for those who may manage bots (`integrations.manage`), members among them where the Space allows it
          *     (`membersMayManageBots`). Removed workflows do not appear. Each says whether it runs where it is switched
          *     on and, if not, why (`inactiveReason`).
          */
@@ -2819,7 +2886,7 @@ export interface paths {
         put?: never;
         /**
          * Create a channel
-         * @description Owners and admins create channels, members do if the Space allows it
+         * @description Needs `channels.create`, which members have if the Space allows it
          *     (`settings.membersMayCreateChannels`). Whoever creates a channel belongs to it. Names are unique per
          *     Space (`channel_name_taken`). A Space has at most `channelsPerSpace` channels, archived ones included
          *     (`limit_reached`).
@@ -2898,7 +2965,7 @@ export interface paths {
         };
         /**
          * Open invitations of other Spaces into channels of this one
-         * @description Only for owners and admins (`forbidden` otherwise). Accepted, revoked and expired ones do not appear, nor
+         * @description Needs `channels.share` (`forbidden` otherwise). Accepted, revoked and expired ones do not appear, nor
          *     do those of a private channel the reader does not belong to. A channel has at most one, so the list has
          *     no pages.
          */
@@ -2923,17 +2990,17 @@ export interface paths {
         };
         /**
          * The open invitation of another Space into a channel
-         * @description Only for owners and admins (`forbidden` otherwise), of a channel they see (`not_found` otherwise). At
+         * @description Needs `channels.share` (`forbidden` otherwise), of a channel the reader sees (`not_found` otherwise). At
          *     most one.
          */
         get: operations["listChannelInvitationsOfConversation"];
         put?: never;
         /**
          * Invite another Space into a channel
-         * @description Creates a link for one use, valid for `channelInvitationDays` days, with which an owner or admin of another
-         *     Space connects one of its own channels to this one (`createSharedChannel`). Its address appears only in
-         *     this response. An open invitation of the channel is revoked by it. Only owners and admins who see the
-         *     channel; not the main channel (`main_channel`), not an archived one (`conversation_archived`), and not one
+         * @description Creates a link for one use, valid for `channelInvitationDays` days, with which somebody of another Space who
+         *     has `channels.share` there connects one of its own channels to this one (`createSharedChannel`). Its address appears only in
+         *     this response. An open invitation of the channel is revoked by it. Only for a channel one sees; not the
+         *     main channel (`main_channel`), not an archived one (`conversation_archived`), and not one
          *     that is shared already or in which only certain people may post (`channel_shared`). Direct messages are not shared this way (`not_found`).
          */
         post: operations["createChannelInvitation"];
@@ -2976,8 +3043,8 @@ export interface paths {
         };
         /**
          * The channel behind an invitation link
-         * @description Shows every signed-in account the Space and the channel an invitation link leads to, before an owner or
-         *     admin of another Space accepts it with `createSharedChannel`. `invitation_gone`: expired, revoked, used,
+         * @description Shows every signed-in account the Space and the channel an invitation link leads to, before somebody
+         *     who has `channels.share` in another Space accepts it with `createSharedChannel`. `invitation_gone`: expired, revoked, used,
          *     or the channel archived, deleted or shared meanwhile; an unknown token answers the same.
          */
         get: operations["getChannelInvitationPreview"];
@@ -3000,7 +3067,7 @@ export interface paths {
         };
         /**
          * Channels this Space shares with other Spaces
-         * @description Only for owners and admins (`forbidden` otherwise), and of the private channels only those they belong
+         * @description Needs `channels.share` (`forbidden` otherwise), and of the private channels lists only those the reader belongs
          *     to, as everywhere. By name; a Space shares few channels, and the list has no pages.
          */
         get: operations["listSharedChannels"];
@@ -3011,8 +3078,8 @@ export interface paths {
          *     invitation names: from now on every message, reply, reaction and file of either is copied into the other.
          *     The people of `memberIds` join it, and so does whoever accepts. Whoever is an active member of the
          *     inviting Space as well takes part there instead and is left out (`skippedMemberIds`); if that leaves
-         *     nobody of this Space, nothing is created and the invitation stays open (`member_of_other_space`). Only
-         *     owners and admins (`forbidden`); the invitation is used up (`invitation_gone` if it is not open any more,
+         *     nobody of this Space, nothing is created and the invitation stays open (`member_of_other_space`). Needs
+         *     `channels.share` (`forbidden` otherwise); the invitation is used up (`invitation_gone` if it is not open any more,
          *     or if it is one of this Space's own).
          */
         post: operations["createSharedChannel"];
@@ -3038,8 +3105,8 @@ export interface paths {
         post?: never;
         /**
          * End the connection of a shared channel
-         * @description Either Space ends it, through its owners and admins who see the channel (`forbidden` otherwise). Nothing is
-         *     copied any more;
+         * @description Either Space ends it, through whoever has `channels.share` there and sees the channel (`forbidden`
+         *     otherwise). Nothing is copied any more;
          *     each Space keeps its channel with everything said so far, and the people of the other Space stay the
          *     authors of what they wrote but belong to it no more. Direct messages between the two Spaces end with the
          *     last channel they share.
@@ -3111,7 +3178,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a channel
-         * @description Owners and admins only. The channel is gone for everyone immediately; a job removes its messages. A
+         * @description Needs `channels.manage`. The channel is gone for everyone immediately; a job removes its messages. A
          *     default channel cannot be deleted (`default_channel`), a direct message never (`forbidden`).
          */
         delete: operations["deleteConversation"];
@@ -3119,9 +3186,9 @@ export interface paths {
         head?: never;
         /**
          * Change a channel
-         * @description Every member of the channel sets the topic and description. Owners, admins and whoever created the
-         *     channel may rename it and convert it into a private channel; only owners and admins may archive it,
-         *     restore it and set it as the default or main channel. Only someone who belongs to the channel makes it
+         * @description Every member of the channel sets the topic and description, and so does whoever has `channels.manage`.
+         *     They and whoever created the channel may rename it and convert it into a private channel; only
+         *     `channels.manage` archives it, restores it and sets it as the default or main channel. Only someone who belongs to the channel makes it
          *     private, whatever role they have in the Space: a private channel always has a member who sees it.
          *     Whoever sends a field needs the permission for it, even if the value stays the same.
          *
@@ -3138,8 +3205,8 @@ export interface paths {
          *
          *     Whoever may rename the channel and belongs to it decides whether only certain people may post there
          *     (`postingRestricted`) and whether that goes for replies in threads as well (`repliesRestricted`); a channel
-         *     shared with another Space cannot be restricted (`channel_shared`). Who may post then: owners and admins, and
-         *     the members named with `putChannelPoster`.
+         *     shared with another Space cannot be restricted (`channel_shared`). Who may post then: whoever has `channels.manage`,
+         *     and the members named with `putChannelPoster`.
          */
         patch: operations["updateConversation"];
         trace?: never;
@@ -3211,7 +3278,7 @@ export interface paths {
         /**
          * Members of a conversation
          * @description Sorted by name. Visible like the conversation itself. With `posters`, only who may post in the channel while only
-         *     certain people may: its owners and admins and the members named there, whether or not it is restricted now.
+         *     certain people may: whoever has `channels.manage` and the members named there, whether or not it is restricted now.
          */
         get: operations["listConversationMembers"];
         put?: never;
@@ -3246,8 +3313,9 @@ export interface paths {
          * Join a channel or add someone
          * @description With their own member ID a member joins a public channel; a bot does not join by itself, somebody adds
          *     it. Whoever belongs to the channel adds others,
-         *     and in public channels owners and admins do as well. Only active members of the Space are added
-         *     (`not_found` otherwise). A guest is added only by owners and admins, and never to the main channel
+         *     and in public channels whoever has `channels.manage` does as well. Only active members of the Space are added
+         *     (`not_found` otherwise). A guest is added only by whoever has `guests.manage`, to a channel they belong to or
+         *     a public one, and never to the main channel
          *     (`main_channel`); a guest neither joins nor adds anybody (`forbidden`). An archived channel takes in
          *     nobody (`conversation_archived`), a direct message keeps its participants (`forbidden`). Whoever comes
          *     back to a channel follows no thread there
@@ -3255,14 +3323,14 @@ export interface paths {
          *
          *     Nobody adds an external member (`forbidden`): the people of another Space come and go with its own copy of
          *     a shared channel (specification 3.27). In the copy a Space created by accepting an invitation
-         *     (`shared.origin: false`), only owners and admins add anybody (`forbidden`), and nobody who is an active
+         *     (`shared.origin: false`), only whoever has `channels.share` adds anybody (`forbidden`), and nobody who is an active
          *     member of the other Space as well: they take part there (`member_of_other_space`).
          */
         put: operations["putConversationMember"];
         post?: never;
         /**
          * Leave a channel or remove someone
-         * @description With their own member ID a member leaves the channel; owners and admins remove others. Nobody leaves
+         * @description With their own member ID a member leaves the channel; whoever has `channels.manage` removes others. Nobody leaves
          *     the main channel (`main_channel`) except a bot, which is there only where somebody added it; nobody
          *     leaves a direct message (`forbidden`). A member who does not belong to
          *     the channel is `not_found`. If the last member leaves a private channel, it is thereby deleted: nobody
@@ -3290,7 +3358,7 @@ export interface paths {
         /**
          * Name somebody who may post in a channel
          * @description Names a member of the channel among those who may post there while only certain people may
-         *     (`Conversation.postingRestricted`), a guest or a bot as well; owners and admins of the Space may post without it. Whoever
+         *     (`Conversation.postingRestricted`), a guest or a bot as well; `channels.manage` posts without it. Whoever
          *     may rename the channel and belongs to it names, also themselves (`forbidden` otherwise, and in a direct message).
          *     The name stays while everybody may post and counts again once the channel is restricted again; it goes when the
          *     member leaves the channel. Somebody who does not belong to the channel is `not_found`, an external member
@@ -3640,7 +3708,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a message
-         * @description Every member deletes their own message, owners and admins delete those of others, both only in a
+         * @description Every member deletes their own message, `messages.moderate` deletes those of others, both only in a
          *     conversation they belong to. The text is gone immediately; a placeholder remains in the history, until
          *     retention removes it as well. Whoever may delete gets 204 again for a message that is already
          *     deleted. In an archived channel everything stays as it is (`conversation_archived`).
@@ -4279,7 +4347,7 @@ export interface paths {
         /**
          * Take back an uploaded file or remove it from its message
          * @description Before sending, only whoever uploaded it takes it back. A sent file is removed from its message by
-         *     whoever may delete the message: its author, and owners and admins in a conversation they belong to;
+         *     whoever may delete the message: its author, and `messages.moderate` in a conversation one belongs to;
          *     whoever does not read the conversation gets `not_found`, another member `forbidden`. The message keeps
          *     its text, its other files, its replies and reactions; its `revision` increases, the search no longer
          *     finds it by the name of the file, and the conversation hears `message.updated`. If somebody other than
@@ -4372,8 +4440,7 @@ export interface paths {
         get: operations["getSpaceIcon"];
         /**
          * Set a picture as the icon of the Space
-         * @description Like `putAccountAvatar`, for the icon of the Space. Allowed for whoever may change the Space (owners
-         *     and admins). The picture takes precedence over the emoji in `icon`; the emoji stays stored. The `etag`
+         * @description Like `putAccountAvatar`, for the icon of the Space. Needs `space.manage`. The picture takes precedence over the emoji in `icon`; the emoji stays stored. The `etag`
          *     of the Space does not change. The members learn of it through `space.changed`.
          */
         put: operations["putSpaceIcon"];
@@ -4675,7 +4742,7 @@ export interface paths {
         };
         /**
          * The Space's own slash commands
-         * @description Only for those who may manage bots: owners and admins, and members where the Space allows it
+         * @description Only for those who may manage bots (`integrations.manage`), members among them where the Space allows it
          *     (`membersMayManageBots`). All of them by name, at most `customCommandsPerSpace`, the disabled ones
          *     included with the reason; the secret of a command is never shown again.
          */
@@ -6052,10 +6119,96 @@ export interface components {
         };
         /**
          * @description `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-         *     guest becomes a member and back, and nothing else.
+         *     guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+         *     `member` here, and `customRole` of the member names that role.
          * @enum {string}
          */
         Role: "owner" | "admin" | "member" | "guest";
+        /**
+         * @description One thing a role may do beyond what everybody in a Space may.
+         *     - `space.manage`: change name, icon and settings of the Space, and see its numbers.
+         *     - `members.manage`: give roles, and deactivate, reactivate and remove members.
+         *     - `members.invite`: create, renew and revoke invitations.
+         *     - `guests.manage`: invite guests, put them into channels and see when their membership ends; together
+         *       with `members.manage` turn a member into a guest and back.
+         *     - `channels.create`: create channels.
+         *     - `channels.manage`: rename, describe, archive and delete channels, set default and main channels, add
+         *       others to public ones from outside, remove people, post where only certain people may, and decide who
+         *       may.
+         *     - `channels.share`: share a channel with another Space and accept such an invitation.
+         *     - `channels.mention_all`: `@channel`, `@here` and large groups.
+         *     - `messages.moderate`: delete the messages of others and remove their files.
+         *     - `groups.create`: create groups and manage one's own.
+         *     - `groups.manage`: change and delete the groups of others.
+         *     - `emoji.add`: add an emoji.
+         *     - `emoji.manage`: remove emoji others added.
+         *     - `integrations.manage`: bots, their tokens and webhooks, slash commands, event subscriptions and
+         *       workflows.
+         *     - `audit.read`: read the audit log.
+         *
+         *     More can follow; a client ignores one it does not know.
+         * @enum {string}
+         */
+        Permission: "space.manage" | "members.manage" | "members.invite" | "guests.manage" | "channels.create" | "channels.manage" | "channels.share" | "channels.mention_all" | "messages.moderate" | "groups.create" | "groups.manage" | "emoji.add" | "emoji.manage" | "integrations.manage" | "audit.read";
+        /**
+         * @description One of the four roles every Space has. Nobody renames, changes or deletes it: what it allows follows from the role
+         *     and, for `member` and `guest`, from the settings of the Space.
+         */
+        BuiltInRole: {
+            role: components["schemas"]["Role"];
+            /**
+             * @description What the role allows in this Space at the moment beyond what everybody in it may. What only owners may is in
+             *     no permission.
+             */
+            permissions: components["schemas"]["Permission"][];
+            /**
+             * @description How many people have it, deactivated ones included. For `member`, whoever has a role of the Space is not
+             *     counted.
+             */
+            memberCount: number;
+        };
+        /**
+         * @description A role the Space made for itself. A member has exactly one role, so it is all they may beyond what everybody in the
+         *     Space may: the settings `membersMay…` say nothing about it, and it may allow less than `member` as well as more.
+         */
+        SpaceRole: {
+            /** Format: uuid */
+            id: string;
+            etag: components["schemas"]["ETag"];
+            /** @description Unique in the Space, regardless of case. */
+            name: string;
+            description: string;
+            /** @description What the role allows, in the order of `Permission`. */
+            permissions: components["schemas"]["Permission"][];
+            /** @description How many people have it, deactivated ones included. */
+            memberCount: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SpaceRoleList: {
+            /** @description The four roles every Space has, `owner` first. */
+            builtIn: components["schemas"]["BuiltInRole"][];
+            /** @description The roles of this Space, sorted by name. */
+            items: components["schemas"]["SpaceRole"][];
+        };
+        SpaceRoleCreate: {
+            name: string;
+            description?: string;
+            /** @description What the role allows; none for an empty list. One the server does not know is `invalid_request`. */
+            permissions: components["schemas"]["Permission"][];
+        };
+        SpaceRoleUpdate: {
+            name?: string;
+            description?: string;
+            /** @description The whole list; what is missing in it, the role no longer allows. */
+            permissions?: components["schemas"]["Permission"][];
+        };
+        /** @description The role of the Space a member has, by its name as it is now. */
+        CustomRole: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         /**
          * @description The role an invitation gives.
          * @enum {string}
@@ -6068,17 +6221,18 @@ export interface components {
          */
         SearchLanguage: "de" | "en";
         SpaceSettings: {
-            /** @description Members without the admin role may also invite. */
+            /** @description The role `member` has `members.invite`. An owner and an admin have it anyway, as with the settings below. */
             membersMayInvite: boolean;
+            /** @description The role `member` has `channels.create`. */
             membersMayCreateChannels: boolean;
-            /** @description Members without the admin role may also use `@channel` and `@here`. */
+            /** @description The role `member` has `channels.mention_all`. */
             membersMayMentionChannel: boolean;
-            /** @description Members without the admin role may also create and remove bots and manage their tokens. */
+            /** @description The role `member` has `integrations.manage`. */
             membersMayManageBots: boolean;
-            /** @description Members without the admin role may also create groups, and manage the groups they created. */
+            /** @description The role `member` has `groups.create`: they create groups and manage those they created. */
             membersMayManageGroups: boolean;
             /**
-             * @description Members without the admin role may also add emoji to the Space (`createCustomEmoji`). On by default.
+             * @description The role `member` has `emoji.add` (`createCustomEmoji`). On by default.
              *     Whoever added an emoji may remove it whatever the setting says. Missing in the answers of a pod of an
              *     earlier release; a client then takes it as on.
              */
@@ -6104,6 +6258,10 @@ export interface components {
              */
             linkPreviews: boolean;
         };
+        /**
+         * @description Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
+         *     themselves (`forbidden`): it would otherwise be a way to more than one has.
+         */
         SpaceSettingsUpdate: {
             membersMayInvite?: boolean;
             membersMayCreateChannels?: boolean;
@@ -6140,6 +6298,13 @@ export interface components {
              *     pod of an earlier release; a client then takes it as `null`.
              */
             colors?: components["schemas"]["ThemeColors"] | null;
+            /**
+             * @description What the member may do in this Space beyond what everybody in it may, worked out from their role and
+             *     the settings of the Space; for an owner that is every permission. A client goes by this and not by
+             *     `role`. What only owners may is in no permission. Missing in the answers of a pod of an earlier
+             *     release.
+             */
+            permissions?: components["schemas"]["Permission"][];
         };
         SpaceDeletion: {
             /** Format: date-time */
@@ -6515,6 +6680,11 @@ export interface components {
              */
             memberId: string;
             role: components["schemas"]["Role"];
+            /**
+             * @description The role of the Space the account has there, with `role` being `member`; empty without. Missing in a file of a
+             *     pod of an earlier release.
+             */
+            customRole?: components["schemas"]["CustomRole"] | null;
             displayName: string;
             /** @description What the member says they do; empty without. */
             title: string;
@@ -6736,6 +6906,21 @@ export interface components {
              *     refers to. Missing in a file of a server that did not know them yet.
              */
             customEmoji?: components["schemas"]["ExportedCustomEmoji"][];
+            /**
+             * @description The roles the Space made for itself, by name; `customRoleId` of a member names the one they have. Missing in a
+             *     file of a server that did not know them yet.
+             */
+            roles?: components["schemas"]["ExportedRole"][];
+        };
+        ExportedRole: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            /** @description What it allows, as `Permission` names it. */
+            permissions: string[];
+            /** Format: date-time */
+            createdAt: string;
         };
         ExportedCustomEmoji: {
             /** Format: uuid */
@@ -6792,6 +6977,12 @@ export interface components {
             /** @description Empty for a deleted account. */
             email: string | null;
             role: components["schemas"]["Role"];
+            /**
+             * Format: uuid
+             * @description The role of the Space the member has (`roles`), with `role` being `member`; empty without. Missing in a file of
+             *     a server that did not know them yet.
+             */
+            customRoleId?: string | null;
             status: components["schemas"]["MemberStatus"];
             /** Format: date-time */
             joinedAt: string;
@@ -6821,7 +7012,7 @@ export interface components {
             repliesRestricted?: boolean;
             /**
              * @description The members the channel names among those who may post while only certain people may, whether or not that
-             *     applies now. Owners and admins may post without being named.
+             *     applies now. Whoever has `channels.manage` may post without being named.
              */
             namedPosterIds?: string[];
             memberIds: string[];
@@ -6884,16 +7075,16 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "space.retention_changed" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.poster_added" | "channel.poster_removed" | "channel.retention_changed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended" | "import.started" | "import.finished" | "import.cancelled" | "import.failed" | "domain.added" | "domain.proven" | "domain.lapsed" | "domain.removed";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "space.retention_changed" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.poster_added" | "channel.poster_removed" | "channel.retention_changed" | "role.created" | "role.updated" | "role.deleted" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended" | "import.started" | "import.finished" | "import.cancelled" | "import.failed" | "domain.added" | "domain.proven" | "domain.lapsed" | "domain.removed";
         /** @enum {string} */
-        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection" | "domain";
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "role" | "token" | "workflow" | "emoji" | "connection" | "domain";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
         AuditObject: {
             type: components["schemas"]["AuditObjectType"];
             /** Format: uuid */
             id: string;
             /**
-             * @description The name as it is now; for an invitation by email that is still open, its address; for a user
+             * @description The name as it is now; for an invitation by email that is still open, its address; for a role of the Space, its name; for a user
              *     group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
              *     for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
              *     refers to it any more; for a domain of the Space, its name, until it is removed. Empty (`""`)
@@ -6937,9 +7128,11 @@ export interface components {
              *       their address.
              *     - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
              *       no actor.
-             *     - `member.role_changed`: `from` and `to`, the roles.
-             *     - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
-             *       account was deleted.
+             *     - `member.role_changed`: `from` and `to`, the roles; `fromRole` and `toRole`, the names a role of the Space had at
+             *       that moment, with `from` and `to` being `member`; each is missing for a role every Space has.
+             *     - `member.removed`, `member.left`: `role`, the role up to then, and `roleName`, the name a role of the Space
+             *       had at that moment, missing for a role every Space has; `reason` is `account_deleted` if the account was
+             *       deleted.
              *     - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`; for an invitation as a guest
              *       also `role` and `channels`, how many channels it names.
              *     - `channel.created`: `kind`, `public` or `private`.
@@ -6952,6 +7145,10 @@ export interface components {
              *     - `channel.member_removed`: `member`.
              *     - `channel.poster_added`, `channel.poster_removed`: `member`, who was named to post in the channel while only
              *       certain people may, or no longer is.
+             *     - `role.created`: `name` and `permissions`, what it allows.
+             *     - `role.updated`: `name`, the one it has from then on; `changed`, the fields (`name`, `description`,
+             *       `permissions`); with `permissions` changed, `added` and `removed`, which ones.
+             *     - `role.deleted`: `name` and `permissions` as they were last, and `members`, how many people had it.
              *     - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
              *     - `group.member_added`, `group.member_removed`: `member`.
              *     - `message.deleted`: `conversation` and `author`.
@@ -7130,7 +7327,7 @@ export interface components {
             more: boolean;
         };
         /**
-         * @description The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+         * @description The numbers of the Space, for whoever has `space.manage` and only in the response of `getSpace`. Guests count
          *     separately from members.
          */
         SpaceUsage: {
@@ -7223,6 +7420,11 @@ export interface components {
             id: string;
             kind: components["schemas"]["MemberKind"];
             role: components["schemas"]["Role"];
+            /**
+             * @description The role of the Space the member has, with `role` being `member`; empty for whoever has one of the four roles
+             *     every Space has. Never set for a guest who asks. Missing in the answers of a pod of an earlier release.
+             */
+            customRole?: components["schemas"]["CustomRole"] | null;
             status: components["schemas"]["MemberStatus"];
             /**
              * @description The name under which the member appears in the Space: `displayName`, otherwise the name of the
@@ -7275,8 +7477,8 @@ export interface components {
             email?: string | null;
             /**
              * Format: date-time
-             * @description For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
-             *     and admins and in the guest's own entry.
+             * @description For a guest whose membership has an end date: from then on, it is deactivated. Only set for
+             *     whoever has `guests.manage` and in the guest's own entry.
              */
             guestUntil?: string | null;
             /** @description With `kind: external`, the name of the Space the member belongs to; empty otherwise. */
@@ -7286,8 +7488,8 @@ export interface components {
             joinedAt: string;
             /**
              * @description How many private channels have no member but this one: removing the member, or the member leaving,
-             *     deletes them with everything in them. Only in `getMember`, for whoever may remove the member (an
-             *     owner, an admin unless the member is an owner) and in the member's own entry, and not for a removed
+             *     deletes them with everything in them. Only in `getMember`, for whoever may remove the member
+             *     (`deleteMember`) and in the member's own entry, and not for a removed
              *     member. A number without names.
              */
             privateChannelsAsOnlyMember?: number;
@@ -7309,7 +7511,15 @@ export interface components {
             nextCursor: string | null;
         };
         MemberUpdate: {
+            /** @description One of the four roles every Space has. With `member`, a role of the Space goes. */
             role?: components["schemas"]["Role"];
+            /**
+             * Format: uuid
+             * @description A role of the Space, instead of `role`; both together are `invalid_request`, and so is `null`: a role of the
+             *     Space goes with `role`. One that does not exist, or that another Space has, is `not_found`. A pod of an
+             *     earlier release ignores it.
+             */
+            roleId?: string;
             /** @enum {string} */
             status?: "active" | "deactivated";
             /** @description Empty resets it to the name of the account. */
@@ -8725,7 +8935,7 @@ export interface components {
             /** @description Only with `kind: link`; unlimited without a value. */
             maxUses?: number;
             /**
-             * @description `member` without a value. `guest` only with `kind: email` and only by owners and admins; inviting
+             * @description `member` without a value. `guest` only with `kind: email` and only with `guests.manage`; inviting
              *     the same address again replaces role, channels and end date.
              */
             role?: components["schemas"]["InvitedRole"];
@@ -9077,7 +9287,7 @@ export interface components {
             /** Format: date-time */
             archivedAt: string | null;
             /**
-             * @description Only certain people may post in the channel: owners and admins of the Space, and the members named
+             * @description Only certain people may post in the channel: whoever has `channels.manage`, and the members named
              *     (`putChannelPoster`). `ConversationMembership.canPost` says whether the requesting member is one of them. Never set
              *     in a direct message. Missing in the answers of a pod of an earlier release.
              */
@@ -9337,11 +9547,13 @@ export interface components {
         ConversationMember: {
             member: components["schemas"]["MemberRef"];
             role: components["schemas"]["Role"];
+            /** @description As in `Member`; never set for a guest who asks. */
+            customRole?: components["schemas"]["CustomRole"] | null;
             /** Format: date-time */
             joinedAt: string;
             /**
              * @description Whether the channel names the member among those who may post while only certain people may
-             *     (`putChannelPoster`). Not whether they may post: owners and admins may without being named. Missing in the
+             *     (`putChannelPoster`). Not whether they may post: whoever has `channels.manage` may without being named. Missing in the
              *     answers of a pod of an earlier release.
              */
             namedPoster?: boolean;
@@ -9448,6 +9660,8 @@ export interface components {
         GroupMember: {
             member: components["schemas"]["MemberRef"];
             role: components["schemas"]["Role"];
+            /** @description As in `Member`. */
+            customRole?: components["schemas"]["CustomRole"] | null;
             /** Format: date-time */
             addedAt: string;
         };
@@ -11282,8 +11496,9 @@ export interface components {
             mentionCount?: number;
         };
         /**
-         * @description Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
-         *     members, their roles, their status or their display names in the Space (`members.changed`), or its
+         * @description Something about the Space has changed: name, icon, settings, one of its roles or its deletion (`space.changed`), or its
+         *     members, their roles, their status or their display names in the Space (`members.changed`; also when one of
+         *     its roles is called something else or deleted, or comes to allow `channels.manage` or no longer does), or its
          *     groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
          *     changed or removed, or the name of the bot they answer as), or its emoji (`emoji.changed`: added or removed). The client reloads what it shows of it; with
          *     `members.changed` also the list of its conversations, because with a member of the Space, members of its
@@ -11334,8 +11549,7 @@ export interface components {
         /**
          * @description An invitation has been created, renewed, accepted or revoked. With `spaceId`, the open invitations
          *     of this Space have changed (`listInvitations`); the event goes to every active member who may see
-         *     them (owners, admins, and members where the Space lets them invite), on their own devices, never to
-         *     the whole Space. Without `spaceId`, the invitations to the address of the account have changed
+         *     them (`members.invite`), on their own devices, never to the whole Space. Without `spaceId`, the invitations to the address of the account have changed
          *     (`listAccountInvitations`); the event goes to the account whose address an invitation by e-mail
          *     names, if one exists. An invitation that runs out changes nothing in the database and comes as no
          *     event: the lists show until when each one is valid. The same event without `spaceId` says that the Spaces
@@ -11548,6 +11762,7 @@ export interface components {
         CallId: string;
         ConversationId: string;
         LinkId: string;
+        RoleId: string;
         GroupId: string;
         ImportId: string;
         CustomEmojiId: string;
@@ -13356,8 +13571,13 @@ export interface operations {
                 query?: string;
                 /** @description Only members with this status. */
                 status?: "active" | "deactivated";
-                /** @description Only members with this role. */
+                /** @description Only members with this role. Whoever has a role of the Space is one with `member`, as in `Member`. */
                 role?: components["schemas"]["Role"];
+                /**
+                 * @description Only members with this role of the Space. One that does not exist is `not_found`, and so is every one for a
+                 *     guest. A pod of an earlier release ignores it.
+                 */
+                roleId?: string;
                 /**
                  * @description Only members who do not belong to this conversation. Whoever may not see the conversation gets
                  *     `not_found`, as with the conversation itself.
@@ -13465,6 +13685,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All roles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceRoleList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceRoleCreate"];
+            };
+        };
+        responses: {
+            /** @description The created role */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceRole"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                roleId: components["parameters"]["RoleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The role */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceRole"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                roleId: components["parameters"]["RoleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The role is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateRole: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                roleId: components["parameters"]["RoleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceRoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed role */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceRole"];
                 };
             };
             default: components["responses"]["Error"];

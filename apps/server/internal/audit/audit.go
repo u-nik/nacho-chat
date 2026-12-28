@@ -46,6 +46,11 @@ const (
 	// back (docs/specification.md 3.5). A name that goes because the member leaves has no entry of its own.
 	ChannelPosterAdded   = "channel.poster_added"
 	ChannelPosterRemoved = "channel.poster_removed"
+	// Roles the space makes for itself (docs/specification.md 3.3). Data names a role by its name at the time, with what it
+	// allows, or what was added and removed: the role may be gone when somebody reads the log.
+	RoleCreated = "role.created"
+	RoleUpdated = "role.updated"
+	RoleDeleted = "role.deleted"
 	// User groups: created, changed (data names the fields), deleted, and a member added or taken out by
 	// somebody. Leaving the space leaves its groups without an entry of their own: member.left says it.
 	GroupCreated       = "group.created"
@@ -141,6 +146,7 @@ var Actions = []string{
 	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
 	ChannelPosterAdded, ChannelPosterRemoved,
 	ChannelRetentionChanged,
+	RoleCreated, RoleUpdated, RoleDeleted,
 	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
 	MessageDeleted, MessageFileRemoved,
 	FileBlocked,
@@ -199,6 +205,7 @@ const (
 	TargetFile         = "file"
 	TargetToken        = "token"
 	TargetGroup        = "group"
+	TargetRole         = "role"
 	TargetWorkflow     = "workflow"
 	TargetEmoji        = "emoji"
 	TargetConnection   = "connection"
