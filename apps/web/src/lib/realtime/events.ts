@@ -25,6 +25,7 @@ export type RealtimeEvent =
   | Schemas["ScheduledChangedEvent"]
   | Schemas["DraftsChangedEvent"]
   | Schemas["SavedChangedEvent"]
+  | Schemas["KeywordsChangedEvent"]
   | Schemas["ChannelGroupsChangedEvent"]
   | Schemas["WorkflowsChangedEvent"]
   | Schemas["CallChangedEvent"];
@@ -493,6 +494,7 @@ const NOTIFICATION_KINDS: readonly Schemas["NotificationKind"][] = [
   "thread",
   "message",
   "reminder",
+  "keyword",
 ];
 
 // An entry with an unknown status is dropped: for the member, what the tab last knew still applies.
@@ -594,6 +596,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "scheduled.changed":
     case "saved.changed":
     case "channel-groups.changed":
+    case "keywords.changed":
       return isId(spaceId) ? { type, spaceId } : null;
     case "member.updated":
       return isId(spaceId) && isId(record.memberId) ? { type, spaceId, memberId: record.memberId } : null;

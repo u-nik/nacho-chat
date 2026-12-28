@@ -491,7 +491,7 @@ test("quiet.changed carries nothing: the account loads again", () => {
 test("notification.created names the message and the reason; an unknown reason counts as the most general one", () => {
   const event = { type: "notification.created", spaceId: "s1", conversationId: "c1", messageId: "n1", kind: "mention" };
   assert.deepEqual(parse({ ...event, body: "geheim" }), event);
-  for (const kind of ["mention", "thread", "direct", "message", "reminder"]) {
+  for (const kind of ["mention", "thread", "direct", "message", "reminder", "keyword"]) {
     assert.equal(parse({ ...event, kind }).kind, kind);
   }
   // A newer server knows reasons this tab does not know: it is reported anyway.
@@ -540,6 +540,7 @@ test("events of a Space name it", () => {
     "members.changed",
     "scheduled.changed",
     "saved.changed",
+    "keywords.changed",
     "groups.changed",
     "commands.changed",
     "emoji.changed",

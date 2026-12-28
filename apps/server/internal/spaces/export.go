@@ -266,8 +266,8 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		if err != nil {
 			return fmt.Errorf("load membership: %w", err)
 		}
-		// The channel groups and the sections of the sidebar belong to the membership like the colors: here, and not
-		// in the export of the space.
+		// The channel groups, the sections of the sidebar and the keywords belong to the membership like the colors:
+		// here, and not in the export of the space.
 		groups, err := chat.OwnChannelGroups(ctx, scope)
 		if err != nil {
 			return err
@@ -276,10 +276,14 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		if err != nil {
 			return err
 		}
+		keywords, err := chat.OwnKeywords(ctx, scope)
+		if err != nil {
+			return err
+		}
 		membership = openapi.ExportedMembership{
 			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
 			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData), Colors: colorsView(row.Colors), ChannelGroups: groups,
-			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt,
+			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt, Keywords: &keywords,
 			CustomStatus: customstatus.Row{
 				Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
 				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,

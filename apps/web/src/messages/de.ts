@@ -15,6 +15,7 @@ import type { StatusEnd } from "@/lib/custom-status";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
 import type { ArchiveProblem, ImportNameProblem, LeftOut } from "@/lib/imports";
+import type { KeywordProblem } from "@/lib/keywords";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
@@ -649,6 +650,7 @@ export const de = {
     menu: (name: string) => `${name}, Space-Menü`,
     nav: {
       colors: "Deine Farben in diesem Space",
+      notifications: "Benachrichtigungen",
       members: "Mitglieder",
       groups: "Gruppen",
       emoji: "Emoji",
@@ -1307,7 +1309,7 @@ export const de = {
   activity: {
     title: "Aktivität",
     description:
-      "Was dich in den letzten 30 Tagen betraf: Erwähnungen, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+      "Was dich in den letzten 30 Tagen betraf: Erwähnungen, Schlüsselwörter, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten.",
     unreadTotal: unreadMentions,
     filter: "Aktivität filtern",
     tabs: { all: "Alle", mentions: "Erwähnungen", threads: "Threads", reactions: "Reaktionen" },
@@ -1315,6 +1317,8 @@ export const de = {
     // Was jemand getan hat, hinter dem Namen.
     mentioned: "hat dich erwähnt",
     mentionedInThread: "hat dich in einem Thread erwähnt",
+    saidKeyword: "hat eines deiner Schlüsselwörter geschrieben",
+    saidKeywordInThread: "hat in einem Thread eines deiner Schlüsselwörter geschrieben",
     replied: "hat in einem Thread geantwortet, dem du folgst",
     wroteToYou: "hat dir geschrieben",
     wrote: "hat geschrieben",
@@ -1329,7 +1333,7 @@ export const de = {
     empty: {
       all: {
         title: "Hier ist noch nichts",
-        text: "Hier stehen Erwähnungen, Antworten in Threads, denen du folgst, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+        text: "Hier stehen Erwähnungen, Nachrichten mit deinen Schlüsselwörtern, Antworten in Threads, denen du folgst, Direktnachrichten und Reaktionen auf deine Nachrichten.",
       },
       mentions: {
         title: "Niemand hat dich erwähnt",
@@ -4500,6 +4504,28 @@ export const de = {
     accept: "Beitreten",
     acceptSpace: (space: string) => `${space} beitreten`,
   },
+  keywords: {
+    title: "Benachrichtigungen",
+    description:
+      "Worüber du in diesem Space benachrichtigt wirst. Wie viel du aus einer Konversation hörst, stellst du in ihr ein.",
+    section: "Schlüsselwörter",
+    sectionText:
+      "Du wirst benachrichtigt, wenn jemand eines davon in einer deiner Konversationen schreibt, auch wo du sonst nur von Erwähnungen hörst, aber nicht in stummen. In den Nachrichten sind sie hervorgehoben. Nur du siehst sie.",
+    label: "Deine Schlüsselwörter",
+    placeholder: "Rechnung\nRelease Notes",
+    hint: (perMember: number, maxWords: number) =>
+      `Eines pro Zeile, höchstens ${perMember}: ein Wort oder bis zu ${maxWords} Wörter hintereinander. Es zählen nur ganze Wörter, groß oder klein geschrieben: „Release“ passt nicht zu „Releases“. Code, Adressen von Links und Erwähnungen zählen nicht.`,
+    tooMany: (perMember: number) => `Höchstens ${perMember} Schlüsselwörter sind möglich.`,
+    problems: (entry: string, rules: { minLength: number; maxLength: number; maxWords: number }) =>
+      ({
+        too_short: `„${entry}“ ist zu kurz: mindestens ${rules.minLength} Buchstaben oder Ziffern.`,
+        too_long: `„${entry}“ ist zu lang: höchstens ${rules.maxLength} Zeichen.`,
+        no_word: `„${entry}“ enthält kein Wort.`,
+        too_many_words: `„${entry}“ hat mehr als ${rules.maxWords} Wörter; ein Bindestrich trennt Wörter.`,
+        refused: `„${entry}“ ist nicht möglich.`,
+      }) satisfies Record<KeywordProblem, string>,
+    saved: "Die Schlüsselwörter sind gespeichert",
+  },
   notify: {
     level: {
       label: (level: string) => `Benachrichtigungen dieser Konversation: ${level}`,
@@ -4511,15 +4537,16 @@ export const de = {
       } satisfies Record<NotificationLevel, string>,
       hints: {
         all: "Jede neue Nachricht meldet sich.",
-        mentions: "Wenn dich jemand erwähnt, und bei Antworten in Threads, denen du folgst.",
-        muted: "Keine Benachrichtigung, auch nicht bei Erwähnungen. Ungelesenes zählt nicht mit.",
+        mentions:
+          "Wenn dich jemand erwähnt oder eines deiner Schlüsselwörter schreibt, und bei Antworten in Threads, denen du folgst.",
+        muted: "Keine Benachrichtigung, auch nicht bei Erwähnungen und Schlüsselwörtern. Ungelesenes zählt nicht mit.",
       } satisfies Record<NotificationLevel, string>,
       failed: "Die Benachrichtigungen wurden nicht geändert",
       muted: "Stumm",
     },
     profile: {
       title: "Benachrichtigungen",
-      text: "Auf welchen Wegen Nacho dich erreicht. Worüber, legst du an jeder Konversation fest.",
+      text: "Auf welchen Wegen Nacho dich erreicht. Worüber, legst du an jeder Konversation fest, und Schlüsselwörter im Menü jedes Space unter „Benachrichtigungen“.",
       browser: "Im Browser",
       browserHint: "Eine Benachrichtigung, solange Nacho in einem Tab offen ist und du gerade nicht hinsiehst.",
       push: "Web Push",
