@@ -135,9 +135,10 @@ func (s *Service) namePoster(ctx context.Context, who tenant.Principal, spaceID,
 		result = openapi.ConversationMember{
 			Member: withStatus(ref, spaceID, customstatus.Row{
 				Emoji: target.CustomStatusEmoji, Text: target.CustomStatusText, Until: target.CustomStatusUntil,
-				EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage,
+				EmojiID: target.StatusEmojiID, EmojiName: target.StatusEmojiName, EmojiImage: target.StatusEmojiImage, EmojiAnimated: target.StatusEmojiAnimated,
 			}),
 			Role:        openapi.Role(target.Role),
+			CustomRole:  customRole(scope, target.Role, target.RoleID, target.RoleName),
 			JoinedAt:    existing.JoinedAt,
 			NamedPoster: &named,
 		}

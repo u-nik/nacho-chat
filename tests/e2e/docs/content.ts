@@ -47,13 +47,18 @@ export interface Content {
   news: [string, string];
   newsReply: string;
   direct: string[];
+  /** What Ben and Deniz write to each other and Anna. */
+  group: [string, string];
   /** What Anna writes about the picture she forwards, and about the question from a direct message. */
   forward: { picture: string; question: string };
   search: string;
+  /** What Anna wants to be notified about; the first is in `support`. */
+  keywords: string[];
   scheduled: [string, string];
   /** What Anna has begun to write: to Ben, and in a thread among the designers. */
   drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
+  clip: string;
   offerName: string;
   emojiName: string;
   buildBot: string;
@@ -81,6 +86,8 @@ export interface Content {
   standup: { name: string; text: string };
   /** The suggestion Deniz takes as a status until the end of the day, and the one the form shows. */
   status: { deniz: string; form: string };
+  /** What Anna and Deniz have on their profile cards. The numbers are ones that reach nobody. */
+  card: { anna: { title: string; phone: string }; deniz: { title: string; phone: string } };
   /** The application Anna has connected, and what it writes for her. */
   assistant: { name: string; text: string };
   /** The Slack workspace Anna is about to import: how much each channel holds, and from which days. */
@@ -160,11 +167,13 @@ const en: Content = {
     "Sure, right after the meeting. I'll call you.",
     "Great, the draft is in the folder.",
   ],
+  group: ["Who brings the samples to the trade fair?", "I do, they are packed already."],
   forward: {
     picture: "For our portfolio. Which part should we show first?",
     question: "Who can help with the pictures?",
   },
   search: "header",
+  keywords: ["invoice", "landing page", "Harbor Print"],
   scheduled: [
     "Reminder: the texts for the website are due today.",
     "Good morning! The new website goes live at 9:00. Please test the forms once.",
@@ -174,6 +183,7 @@ const en: Content = {
     thread: "The second one. The yellow is easier to read on a phone, and",
   },
   composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up." },
+  clip: "What we agreed with Harbor Print, in a few words:",
   offerName: "offer.pdf",
   emojiName: "nacho",
   buildBot: "Build server",
@@ -200,6 +210,10 @@ const en: Content = {
   },
   standup: { name: "Standup", text: "Good morning! What are you working on today, and what is in your way?" },
   status: { deniz: "Working remotely", form: "In a meeting" },
+  card: {
+    anna: { title: "Project lead", phone: "+1 202 555 0119" },
+    deniz: { title: "Design, website team", phone: "+1 202 555 0142" },
+  },
   assistant: {
     name: "Assistant",
     text: "Lunch on Thursday as agreed: 12:30 at the Italian place around the corner, a table for five.",
@@ -285,8 +299,10 @@ const de: Content = {
     "Klar, gleich nach der Besprechung. Ich rufe dich an.",
     "Super, der Entwurf liegt im Ordner.",
   ],
+  group: ["Wer bringt die Muster mit zur Messe?", "Ich, sie sind schon eingepackt."],
   forward: { picture: "Für unser Portfolio. Was zeigen wir zuerst?", question: "Wer kann bei den Bildern helfen?" },
   search: "Kopf",
+  keywords: ["Rechnung", "Landingpage", "Hafendruck"],
   scheduled: [
     "Zur Erinnerung: Heute sind die Texte für die Website fällig.",
     "Guten Morgen! Um 9:00 Uhr geht die neue Website online. Bitte testet einmal die Formulare.",
@@ -296,6 +312,7 @@ const de: Content = {
     thread: "Die zweite. Das Gelb liest sich auf dem Telefon besser, und",
   },
   composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite." },
+  clip: "Was wir mit Hafendruck vereinbart haben, in wenigen Worten:",
   offerName: "angebot.pdf",
   emojiName: "nacho",
   buildBot: "Build-Server",
@@ -323,6 +340,10 @@ const de: Content = {
   },
   standup: { name: "Standup", text: "Guten Morgen! Woran arbeitet ihr heute, und was steht euch im Weg?" },
   status: { deniz: "Im Homeoffice", form: "In einer Besprechung" },
+  card: {
+    anna: { title: "Projektleitung", phone: "+49 30 23125 119" },
+    deniz: { title: "Design, Team Website", phone: "+49 30 23125 142" },
+  },
   assistant: {
     name: "Assistent",
     text: "Mittagessen am Donnerstag wie besprochen: 12:30 Uhr beim Italiener um die Ecke, Tisch für fünf.",

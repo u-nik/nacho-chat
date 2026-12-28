@@ -16,6 +16,11 @@ export function displayNameProblem(displayName: string): "too_long" | null {
   return lengthOf(displayName) > NAME_MAX_LENGTH ? "too_long" : null;
 }
 
+// Title and phone number of a member: any text up to a length, or none.
+export function memberLineProblem(text: string, max: number): "too_long" | null {
+  return lengthOf(text) > max ? "too_long" : null;
+}
+
 const ZERO_WIDTH_JOINER = 0x200d;
 const VARIATION_SELECTOR = 0xfe0f;
 const FIRST_TAG = 0xe0020;

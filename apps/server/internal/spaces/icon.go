@@ -29,7 +29,7 @@ func (s *Service) mayStorePicture(ctx context.Context, actor Actor, spaceID uuid
 }
 
 func mayUpdateSpace(scope *tenant.Scope) error {
-	if !scope.Member.Can(authz.UpdateSpace, scope.Settings()) {
+	if !scope.Member.Can(authz.ManageSpace) {
 		return apierror.Forbidden()
 	}
 	return nil

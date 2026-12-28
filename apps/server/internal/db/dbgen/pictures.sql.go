@@ -125,7 +125,7 @@ set avatar_id  = $1,
     updated_at = now()
 where id = $2
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet
+          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time
 `
 
 type NoteAccountAvatarParams struct {
@@ -150,6 +150,7 @@ type NoteAccountAvatarRow struct {
 	TimeZone       string
 	TimeZoneChosen bool
 	Quiet          quiet.Rules
+	ShowLocalTime  bool
 }
 
 // Records on the account which image applies, or that none does. The version of the profile does not count
@@ -174,6 +175,7 @@ func (q *Queries) NoteAccountAvatar(ctx context.Context, arg NoteAccountAvatarPa
 		&i.TimeZone,
 		&i.TimeZoneChosen,
 		&i.Quiet,
+		&i.ShowLocalTime,
 	)
 	return i, err
 }

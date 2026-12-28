@@ -69,6 +69,8 @@ var Order = Rules{
 
 		{Table: "spaces"},
 		{Table: "space_icons", Under: "spaces", By: "space_id"},
+		{Table: "space_domains", Under: "spaces", By: "space_id"},
+		{Table: "space_roles", Under: "spaces", By: "space_id"},
 		{Table: "user_groups", Under: "spaces", By: "space_id"},
 		{Table: "user_group_members", Under: "spaces", By: "space_id"},
 
@@ -125,6 +127,7 @@ var Order = Rules{
 		{Table: "channel_groups", Under: "memberships", By: "member_id"},
 		{Table: "channel_group_entries", Under: "memberships", By: "member_id"},
 		{Table: "sidebar_sections", Under: "memberships", By: "member_id"},
+		{Table: "notification_keywords", Under: "memberships", By: "member_id"},
 		{Table: "bots"},
 		{Table: "api_tokens"},
 		{Table: "app_connection_spaces"},

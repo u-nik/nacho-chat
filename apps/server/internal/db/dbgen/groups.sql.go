@@ -293,12 +293,13 @@ func (q *Queries) GetGroupMember(ctx context.Context, arg GetGroupMemberParams) 
 }
 
 const listGroupMembers = `-- name: ListGroupMembers :many
-select m.id, m.status, m.role, m.kind, gm.added_at, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select m.id, m.status, m.role, m.role_id, sr.name as role_name, m.kind, gm.added_at, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from user_group_members gm
 join memberships m on m.space_id = gm.space_id and m.id = gm.member_id
 left join accounts a on a.id = m.account_id
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where gm.space_id = $1
   and gm.group_id = $2
   and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($3::text, $4::uuid)
@@ -318,6 +319,8 @@ type ListGroupMembersRow struct {
 	ID       uuid.UUID
 	Status   string
 	Role     string
+	RoleID   *uuid.UUID
+	RoleName *string
 	Kind     string
 	AddedAt  time.Time
 	AvatarID *uuid.UUID
@@ -346,6 +349,8 @@ func (q *Queries) ListGroupMembers(ctx context.Context, arg ListGroupMembersPara
 			&i.ID,
 			&i.Status,
 			&i.Role,
+			&i.RoleID,
+			&i.RoleName,
 			&i.Kind,
 			&i.AddedAt,
 			&i.AvatarID,

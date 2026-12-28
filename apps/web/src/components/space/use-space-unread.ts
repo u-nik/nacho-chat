@@ -6,7 +6,8 @@ import { unreadQueries } from "@/lib/queries/unread";
 import type { Space } from "@/types";
 
 // Whether anything in the shown Space is unread, in a muted conversation or a followed thread as well. A mention through
-// a group, in a thread the person does not follow, counts in the activity alone.
+// a group, in a thread the person does not follow, counts in the activity alone; a keyword there counts nowhere
+// (specification 3.13).
 export function useSpaceUnread(space: Space): boolean {
   const list = useQuery(conversationQueries.list(space.id)).data;
   const counts = useQuery(unreadQueries.counts()).data;

@@ -184,7 +184,7 @@ func TestTheAuditLogTellsWhoDidWhat(t *testing.T) {
 	}
 	joined := entry(t, events, audit.MemberJoined)
 	if named(joined.Actor) != "Mia" || named(joined.Target) != "Mia" || len(joined.Related) != 1 ||
-		joined.Related[0].Type != audit.TargetInvitation || named(&joined.Related[0]) != "" {
+		joined.Related[0].Type != audit.TargetInvitation || named(&joined.Related[0]) != "" || joined.Data["kind"] != "link" {
 		t.Errorf("Mia joined: %+v, related %+v; want her link, which has no name", joined, joined.Related)
 	}
 	invited := entry(t, events, audit.InvitationCreated)

@@ -428,6 +428,44 @@ func (q *Queries) ListAuditMessages(ctx context.Context, arg ListAuditMessagesPa
 	return items, nil
 }
 
+const listAuditRoles = `-- name: ListAuditRoles :many
+select id, name
+from space_roles
+where space_id = $1
+  and id = any ($2::uuid[])
+`
+
+type ListAuditRolesParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+type ListAuditRolesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// Roles of the Space that entries of the audit log name, as long as they exist.
+func (q *Queries) ListAuditRoles(ctx context.Context, arg ListAuditRolesParams) ([]ListAuditRolesRow, error) {
+	rows, err := q.db.Query(ctx, listAuditRoles, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditRolesRow
+	for rows.Next() {
+		var i ListAuditRolesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAuditTokens = `-- name: ListAuditTokens :many
 select id, name
 from api_tokens

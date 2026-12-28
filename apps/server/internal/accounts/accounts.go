@@ -117,6 +117,7 @@ func accountView(row dbgen.GetAccountRow, now time.Time) openapi.Account {
 		EmojiSkinTone:    &skinTone,
 		ColorScheme:      &scheme,
 		TimeZoneChosen:   &row.TimeZoneChosen,
+		ShowLocalTime:    &row.ShowLocalTime,
 		WorkingHours:     &hours,
 		QuietTime:        &quietTime,
 		PausedByStatusOf: &pausedBy,
@@ -157,7 +158,7 @@ func (s *Service) Get(ctx context.Context, caller Caller) (openapi.Account, erro
 }
 
 // Update changes name, language, notification channels, sound, the skin tone for emoji, the color scheme, the time
-// zone and the quiet times of the profile, based on the state the caller has read.
+// zone, whether others see the local time, and the quiet times of the profile, based on the state the caller has read.
 func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, body openapi.AccountUpdate) (openapi.Account, error) {
 	fields := &validate.Fields{}
 	update := dbgen.UpdateAccountProfileParams{ID: caller.AccountID}
@@ -192,6 +193,7 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		scheme := string(*body.ColorScheme)
 		update.ColorScheme = &scheme
 	}
+	update.ShowLocalTime = body.ShowLocalTime
 	now := s.now()
 	checkQuiet(fields, body, now)
 	if err := fields.Err(); err != nil {
@@ -223,7 +225,7 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		(update.EmojiSkinTone == nil || *update.EmojiSkinTone == current.EmojiSkinTone) &&
 		(update.ColorScheme == nil || *update.ColorScheme == current.ColorScheme) &&
 		same(update.NotifyBrowser, current.NotifyBrowser) && same(update.NotifyPush, current.NotifyPush) && same(update.NotifyEmail, current.NotifyEmail) &&
-		same(update.NotifySound, current.NotifySound) {
+		same(update.NotifySound, current.NotifySound) && same(update.ShowLocalTime, current.ShowLocalTime) {
 		return s.view(caller, current), nil
 	}
 	var row dbgen.UpdateAccountProfileRow
@@ -238,7 +240,8 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		if err != nil {
 			return fmt.Errorf("update account: %w", err)
 		}
-		// Language, notification channels and the color scheme are nobody else's business.
+		// Language, notification channels and the color scheme are nobody else's business; whether they see the local
+		// time the others learn when they open the profile card, which loads the member (docs/specification.md 3.3).
 		if row.Name != current.Name {
 			if err := s.announce(ctx, work); err != nil {
 				return err

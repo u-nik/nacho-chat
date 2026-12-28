@@ -10,14 +10,14 @@ Beides ist Ownern vorbehalten und steht am Ende der **Einstellungen** des Space.
 Wähle **Space exportieren**. Du bekommst eine JSON-Datei mit
 
 - Einstellungen, Emoji, Workflows und dem Audit-Protokoll,
-- allen Mitgliedern mit ihren E-Mail-Adressen, auch den ehemaligen,
+- allen Mitgliedern mit ihren E-Mail-Adressen, auch den ehemaligen, und den Titeln und Telefonnummern derer, die noch im Space sind,
 - allen öffentlichen Channels und den Unterhaltungen, denen du selbst angehörst, mit Nachrichten, Antworten, Reaktionen, angehefteten Nachrichten und Links.
 
 Nicht enthalten sind
 
 - private Channels und Direktnachrichten anderer,
 - der Inhalt von Dateien; sie stehen mit Name, Größe und einem Link darin, der gilt, solange es den Space gibt,
-- gelöschte Nachrichten und Channels, geplante Nachrichten, Entwürfe und das, was Mitglieder für sich gespeichert haben.
+- gelöschte Nachrichten und Channels, geplante Nachrichten, Entwürfe und das, was Mitglieder für sich gespeichert oder eingestellt haben, etwa ihre Schlüsselwörter.
 
 Jeder Export steht im [Audit-Protokoll](./audit-log.md).
 

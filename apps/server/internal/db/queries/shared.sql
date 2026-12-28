@@ -312,10 +312,11 @@ where r.space_id = @space_id
 -- The copy of a file of the other Space's message, recorded before its object is copied: not attached and not
 -- released yet, so that nobody sees it and the cleanup of unsent uploads withdraws it if it never gets further.
 insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, width, height,
-                   thumbnail_key, thumbnail_width, thumbnail_height, thumbnail_size, original_id)
+                   thumbnail_key, thumbnail_width, thumbnail_height, thumbnail_size, duration_ms, video_width, video_height,
+                   original_id)
 values (@space_id, @id, @conversation_id, @uploader_id, @name, @size, @media_type, @object_key, 'uploading', sqlc.narg('width'),
         sqlc.narg('height'), sqlc.narg('thumbnail_key'), sqlc.narg('thumbnail_width'), sqlc.narg('thumbnail_height'),
-        sqlc.narg('thumbnail_size'), @original_id);
+        sqlc.narg('thumbnail_size'), sqlc.narg('duration_ms'), sqlc.narg('video_width'), sqlc.narg('video_height'), @original_id);
 
 -- name: ListPendingFileCopies :many
 -- The copies of these files of the other Space that are recorded and not attached yet.

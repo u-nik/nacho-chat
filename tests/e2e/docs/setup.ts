@@ -31,11 +31,13 @@ import {
 import { attach, type Upload } from "../support/files.ts";
 import { addToGroup, createGroup } from "../support/groups.ts";
 import type { Person } from "../support/person.ts";
+import { changeAccount, setOwnCard } from "../support/profile.ts";
 import { openStatusForm, saveStatus, statusOffer } from "../support/status.ts";
 import { type WorkspaceMessage, workspaceExport } from "../support/workspace.ts";
 import { connect, sendThrough } from "./application.ts";
 import { CONTENT, type Content, type Language, PEOPLE, type PersonKey } from "./content.ts";
 import { sessionFile, writeDemo } from "./state.ts";
+import { hourBehindZone } from "./time.ts";
 
 // Fills a Space with the people, channels and messages the pictures show (content.ts). Everything is created anew on
 // every run; earlier runs leave their Spaces behind in the local cluster.
@@ -426,7 +428,12 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await postMessages(anna, direct, [content.direct[2] as string]);
   const benDirect = await openDirect(ben, space, [members.anna]);
   await postMessages(ben, benDirect, ["👍"]);
-  await openDirect(anna, space, [members.ben, members.deniz]);
+  const group = await openDirect(anna, space, [members.ben, members.deniz]);
+  await postMessages(ben, group, [content.group[0]]);
+  const [answer] = await postMessages(deniz, group, [content.group[1]]);
+  await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${group.id}/read-state`, {
+    lastReadSeq: (answer as Message).seq,
+  });
   await archiveChannel(anna, archived);
 
   // In places no picture opens: their composers would show them.
@@ -483,6 +490,11 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   const status = await openStatusForm(deniz);
   await statusOffer(status, content.status.deniz).click();
   await saveStatus(deniz, status, content.status.deniz);
+
+  // The profile cards: Deniz lives where it is an hour earlier.
+  await setOwnCard(anna, spaceId, members.anna, content.card.anna);
+  await setOwnCard(deniz, spaceId, members.deniz, content.card.deniz);
+  await changeAccount(deniz, { timeZone: hourBehindZone() });
 
   // An emoji of the Space, drawn from Nacho's own picture.
   await openView(anna, "emoji");

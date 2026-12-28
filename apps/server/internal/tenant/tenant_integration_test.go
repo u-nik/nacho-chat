@@ -71,6 +71,9 @@ type world struct {
 	workflowInAcme uuid.UUID
 	// importInGlobex is an import whose owner is choosing, and carlaInGlobex the stand-in an earlier one made.
 	importInGlobex, carlaInGlobex uuid.UUID
+	// roleInAcme is a role of acme that bob has, roleInGlobex one of globex that ada has: with the permission to delete
+	// the messages of others, which a member has not.
+	roleInAcme, roleInGlobex uuid.UUID
 }
 
 func id(t *testing.T) uuid.UUID {
@@ -109,6 +112,7 @@ func newWorld(t *testing.T) *world {
 		// The minute of the calls of web request steps of workflows.
 		exec("insert into workflow_request_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
 		exec("insert into event_delivery_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
+		exec("insert into space_domains (space_id, id, domain, display, value) values ($1, $2, 'example.com', 'example.com', 'proof')", spaceID, id(t))
 		return spaceID
 	}
 	member := func(spaceID, accountID uuid.UUID, role, status string) uuid.UUID {
@@ -123,6 +127,14 @@ func newWorld(t *testing.T) *world {
 	w.cyInAcme = member(w.acme, w.cy, "member", "deactivated")
 	w.eveInGlobex = member(w.globex, w.eve, "owner", "active")
 	w.adaInGlobex = member(w.globex, w.ada, "member", "active")
+	// A role of its own in each space, with a member who has it.
+	role := func(spaceID, memberID uuid.UUID) uuid.UUID {
+		roleID := id(t)
+		exec("insert into space_roles (space_id, id, name, permissions) values ($1, $2, 'Moderator', '{messages.moderate}')", spaceID, roleID)
+		exec("update memberships set role_id = $3 where space_id = $1 and id = $2", spaceID, memberID, roleID)
+		return roleID
+	}
+	w.roleInAcme, w.roleInGlobex = role(w.acme, w.bobInAcme), role(w.globex, w.adaInGlobex)
 	// A picture of one's own in each Space; like the icon, the bytes only stand for one.
 	for _, own := range [][2]uuid.UUID{{w.acme, w.adaInAcme}, {w.globex, w.adaInGlobex}} {
 		exec("insert into member_avatars (space_id, member_id, id, media_type, data) values ($1, $2, $3, 'image/png', '\\x89504e47'::bytea)", own[0], own[1], id(t))
@@ -235,6 +247,7 @@ func newWorld(t *testing.T) *world {
 		exec(`insert into channel_group_entries (space_id, member_id, conversation_id, group_id, position)
 		      values ($1, $2, $3, $4, 0)`, spaceID, own[0], own[1], groupID)
 		exec("insert into sidebar_sections (space_id, member_id, section, collapsed) values ($1, $2, 'directs', true)", spaceID, own[0])
+		exec("insert into notification_keywords (space_id, member_id, normalized, keyword, position) values ($1, $2, 'invoice', 'Invoice', 1)", spaceID, own[0])
 	}
 
 	// A bot is a member without an account (docs/specification.md 3.22), with its picture and a token.
@@ -474,12 +487,12 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"link_previews": 2, "message_forwards": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
-			"sidebar_sections": 1,
-			"workflows":        1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1, "workflow_capped_starts": 1,
+			"sidebar_sections": 1, "notification_keywords": 1,
+			"workflows": 1, "workflow_channels": 1, "workflow_runs": 1, "workflow_run_steps": 1, "workflow_capped_starts": 1,
 			"workflow_request_budgets": 1, "event_delivery_budgets": 1,
 			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
 			"space_imports": 1, "import_channels": 1, "import_people": 1, "imported_members": 1,
-			"scheduled_messages": 2, "drafts": 2,
+			"scheduled_messages": 2, "drafts": 2, "space_roles": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -497,6 +510,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		for _, statement := range []string{
 			"update spaces set name = 'taken over' where id = $1",
 			"update memberships set role = 'owner' where space_id = $1",
+			"update space_roles set permissions = '{space.manage}' where space_id = $1",
+			"delete from space_roles where space_id = $1",
 			"update invitations set revoked_at = now() where space_id = $1",
 			"update conversations set name = 'taken-over', deleted_at = now() where space_id = $1",
 			"update conversation_members set last_read_seq = 99 where space_id = $1",
@@ -531,6 +546,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from channel_groups where space_id = $1",
 			"update sidebar_sections set collapsed = false where space_id = $1",
 			"delete from sidebar_sections where space_id = $1",
+			"delete from notification_keywords where space_id = $1",
 			"update workflow_runs set state = 'cancelled' where space_id = $1",
 			"update workflow_capped_starts set count = 99 where space_id = $1",
 			"delete from workflow_capped_starts where space_id = $1",
@@ -576,6 +592,12 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 	for name, attempt := range map[string]func(scope *tenant.Scope) error{
 		"membership": func(scope *tenant.Scope) error {
 			return scope.Queries.CreateMembership(ctx, dbgen.CreateMembershipParams{SpaceID: w.globex, ID: id(t), AccountID: &w.bob, Role: "owner"})
+		},
+		"role": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.CreateSpaceRole(ctx, dbgen.CreateSpaceRoleParams{
+				SpaceID: w.globex, ID: id(t), Name: "Planted", Permissions: []string{"space.manage"},
+			})
+			return err
 		},
 		"invitation": func(scope *tenant.Scope) error {
 			_, err := scope.Queries.CreateLinkInvitation(ctx, dbgen.CreateLinkInvitationParams{
@@ -921,6 +943,15 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		if len(spaces) != 2 {
 			t.Errorf("ada's switcher lists %d spaces, want 2", len(spaces))
 		}
+		// With each space comes what she may there: the role she has in globex, and no role of a space she does not have.
+		for _, space := range spaces {
+			if own := space.Space.ID == w.globex; own != (space.RoleID != nil && *space.RoleID == w.roleInGlobex && slices.Equal(space.RolePermissions, []string{"messages.moderate"})) {
+				t.Errorf("ada's role in %s is %v with %v", space.Space.Slug, space.RoleID, space.RolePermissions)
+			}
+		}
+		if all, own := count(t, tx, "select count(*) from space_roles"), count(t, tx, "select count(*) from space_roles where id = $1", w.roleInGlobex); all != 1 || own != 1 {
+			t.Errorf("ada sees %d roles of spaces, her own among them %d times; want only her own", all, own)
+		}
 		// Nothing but the spaces themselves: no invitations of theirs, no audit entries, nothing said in them.
 		for _, table := range []string{
 			"invitations", "audit_events", "conversations", "conversation_members", "messages",
@@ -938,13 +969,16 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		for _, statement := range []string{
 			"update space_icons set id = gen_random_uuid() where space_id = $1",
 			"delete from space_icons where space_id = $1",
+			// Seeing one's own role is not changing it.
+			"update space_roles set permissions = '{space.manage}' where space_id = $1",
+			"delete from space_roles where space_id = $1",
 		} {
-			tag, err := tx.Exec(ctx, statement, w.acme)
+			tag, err := tx.Exec(ctx, statement, w.globex)
 			if err != nil {
 				return fmt.Errorf("%s: %w", statement, err)
 			}
 			if tag.RowsAffected() != 0 {
-				t.Errorf("without being in the space, %q changed %d pictures", statement, tag.RowsAffected())
+				t.Errorf("without being in the space, %q changed %d rows", statement, tag.RowsAffected())
 			}
 		}
 		return nil
@@ -1144,10 +1178,10 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 	}
 
 	member, err := enter(w.ada, w.acme, tenant.Live)
-	if err != nil || member.ID != w.adaInAcme || member.Role != authz.RoleOwner || member.AccountID != w.ada || member.SpaceID != w.acme {
+	if err != nil || member.ID != w.adaInAcme || member.Role() != authz.RoleOwner || member.AccountID != w.ada || member.SpaceID != w.acme {
 		t.Fatalf("ada in acme: %+v, %v", member, err)
 	}
-	if member, err := enter(w.ada, w.globex, tenant.Live); err != nil || member.ID != w.adaInGlobex || member.Role != authz.RoleMember {
+	if member, err := enter(w.ada, w.globex, tenant.Live); err != nil || member.ID != w.adaInGlobex || member.Role() != authz.RoleMember {
 		t.Errorf("ada in globex: %+v, %v", member, err)
 	}
 	for name, attempt := range map[string]struct{ account, space uuid.UUID }{
@@ -1272,8 +1306,32 @@ func TestLockReadsAgainWhoActs(t *testing.T) {
 				return "update memberships set role = 'member' where space_id = $1 and id = $2", []any{w.acme, w.adaInAcme}
 			},
 			check: func(t *testing.T, scope *tenant.Scope, err error) {
-				if err != nil || scope.Member.Role != authz.RoleMember {
-					t.Errorf("role after the lock = %q, %v; want member", scope.Member.Role, err)
+				if err != nil || scope.Member.Role() != authz.RoleMember {
+					t.Errorf("role after the lock = %q, %v; want member", scope.Member.Role(), err)
+				}
+				if got := scope.Member.Permissions(); !slices.Equal(got, []authz.Permission{authz.CreateChannels, authz.MentionAll, authz.AddEmoji}) {
+					t.Errorf("permissions after the lock = %v, want those of a member", got)
+				}
+			},
+		},
+		"demoted in the meantime, and the space takes a right from its members": {
+			meantime: func(w *world) (string, []any) {
+				return `with narrowed as (update spaces set members_may_create_channels = false where id = $1)
+					update memberships set role = 'member' where space_id = $1 and id = $2`, []any{w.acme, w.adaInAcme}
+			},
+			check: func(t *testing.T, scope *tenant.Scope, err error) {
+				if err != nil || scope.Member.Can(authz.CreateChannels) || !scope.Member.Can(authz.MentionAll) {
+					t.Errorf("permissions after the lock = %v, %v; want them without channels.create", scope.Member.Permissions(), err)
+				}
+			},
+		},
+		"given a role of the space in the meantime": {
+			meantime: func(w *world) (string, []any) {
+				return "update memberships set role = 'member', role_id = $3 where space_id = $1 and id = $2", []any{w.acme, w.adaInAcme, w.roleInAcme}
+			},
+			check: func(t *testing.T, scope *tenant.Scope, err error) {
+				if got := scope.Member.Permissions(); err != nil || !slices.Equal(got, []authz.Permission{authz.ModerateMessages}) {
+					t.Errorf("permissions after the lock = %v, %v; want those of the role", got, err)
 				}
 			},
 		},
@@ -1864,7 +1922,7 @@ func TestABotActsInItsSpaceAndNowhereElse(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	err := w.tenants.InSpace(ctx, tenant.Bot(w.botInAcme), w.acme, tenant.Live, func(scope *tenant.Scope) error {
-		if scope.Member.ID != w.botInAcme || !scope.Member.Bot || scope.Member.Role != authz.RoleMember || scope.Member.AccountID != uuid.Nil {
+		if scope.Member.ID != w.botInAcme || !scope.Member.Bot || scope.Member.Role() != authz.RoleMember || scope.Member.AccountID != uuid.Nil {
 			t.Errorf("the bot acts as %+v", scope.Member)
 		}
 		var account *uuid.UUID

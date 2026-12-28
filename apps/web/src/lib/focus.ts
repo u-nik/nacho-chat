@@ -71,12 +71,13 @@ export function fallbackStep(
   return { focus: !shown && focusLost, expecting: busy };
 }
 
-// What Tab can reach, disabled or not.
+// What Tab can reach, disabled or not; tabbables() leaves out a button that is not in the Tab order, such as a picture
+// next to the name.
 const TABBABLE =
   "a[href], button, input:not([type='hidden']), select, textarea, [tabindex]:not([tabindex='-1']), [contenteditable='true']";
 
 function tabbables(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(TABBABLE));
+  return Array.from(container.querySelectorAll<HTMLElement>(TABBABLE)).filter((element) => element.tabIndex >= 0);
 }
 
 // What Tab reaches after an element that has disappeared: the first usable element in `container`. Whatever is disabled
@@ -142,6 +143,10 @@ function signatureOf(element: HTMLElement): string {
   return `${element.tagName}|${element.textContent?.trim() ?? ""}`;
 }
 
+function precedes(element: HTMLElement, other: HTMLElement): boolean {
+  return (element.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
 // Whether an element is present and would accept focus.
 function usable(element: HTMLElement): boolean {
   return element.isConnected && !element.matches(":disabled") && element.closest("[hidden]") === null;
@@ -193,7 +198,8 @@ export function keepFocusIn(container: HTMLElement): () => void {
     lost = {
       signature,
       occurrence: Math.max(all.filter((element) => signatureOf(element) === signature).indexOf(target), 0),
-      index: Math.max(all.indexOf(target), 0),
+      // How many stand before it: a button with focus that Tab does not reach has its place among the others as well.
+      index: all.filter((element) => precedes(element, target)).length,
     };
   };
   const enter = (event: FocusEvent) => remember(event.target);

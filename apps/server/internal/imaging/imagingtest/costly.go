@@ -137,24 +137,64 @@ func (w *bitWriter) emptyBlock() {
 // SinglePixels writes a black GIF in which every pixel has a code of its own, followed by one that starts the
 // table of codes anew.
 func SinglePixels(width, height int) []byte {
-	const colours, start, end = 4, 4, 5
-	out := []byte("GIF89a")
-	size := binary.LittleEndian.AppendUint16(binary.LittleEndian.AppendUint16(nil, uint16(width)), uint16(height))
-	// A palette of four colours, all black, then the image over the whole canvas; codes begin with three bits.
-	out = append(append(out, size...), 0x81, 0, 0)
-	out = append(out, make([]byte, 3*colours)...)
-	out = append(append(out, 0x2c, 0, 0, 0, 0), size...)
-	out = append(out, 0, 2)
-	w := &bitWriter{}
-	for range width * height {
-		w.bits(0, 3)
-		w.bits(start, 3)
+	return Animation(width, height, Frame{Width: width, Height: height, Bare: true})
+}
+
+// Frame is one frame of a GIF as Animation writes it, all of its pixels in one colour.
+type Frame struct {
+	Left, Top, Width, Height int
+	// Delay is in hundredths of a second, Disposal what becomes of the frame before the next one is drawn.
+	Delay    int
+	Disposal byte
+	// Colour is what every pixel names: 0 to 3 for black, red, green and blue; the file has no more colours, but a pixel
+	// may name one up to 7 all the same.
+	Colour byte
+	// Transparent is the colour that stands for transparent pixels, 0 for none.
+	Transparent byte
+	// Bare leaves out what stands before a frame about its delay, disposal and transparency.
+	Bare bool
+}
+
+// Animation writes a GIF of these frames, without a word on how often it repeats. Every pixel has a code of its own,
+// followed by one that starts the table of codes anew: the most bytes, and the most work, for as many pixels.
+func Animation(width, height int, frames ...Frame) []byte {
+	word := func(out []byte, values ...int) []byte {
+		for _, value := range values {
+			out = binary.LittleEndian.AppendUint16(out, uint16(value))
+		}
+		return out
 	}
-	w.bits(end, 3)
-	for data := w.bytes(); len(data) > 0; {
-		n := min(len(data), 0xff)
-		out = append(append(out, byte(n)), data[:n]...)
-		data = data[n:]
+	// The canvas with a palette of four colours.
+	out := append(word([]byte("GIF89a"), width, height), 0x81, 0, 0)
+	out = append(out, 0, 0, 0, 0xff, 0, 0, 0, 0xff, 0, 0, 0, 0xff)
+	for _, frame := range frames {
+		if !frame.Bare {
+			fields := frame.Disposal << 2
+			if frame.Transparent > 0 {
+				fields |= 1
+			}
+			out = append(word(append(out, 0x21, 0xf9, 4, fields), frame.Delay), frame.Transparent, 0)
+		}
+		out = append(word(append(out, 0x2c), frame.Left, frame.Top, frame.Width, frame.Height), 0)
+		// Two bits name four colours and three name eight; codes begin with one bit more.
+		size := uint(2)
+		if frame.Colour > 3 {
+			size = 3
+		}
+		start := uint32(1) << size
+		out = append(out, byte(size))
+		w := &bitWriter{}
+		for range frame.Width * frame.Height {
+			w.bits(uint32(frame.Colour), size+1)
+			w.bits(start, size+1)
+		}
+		w.bits(start+1, size+1)
+		for data := w.bytes(); len(data) > 0; {
+			n := min(len(data), 0xff)
+			out = append(append(out, byte(n)), data[:n]...)
+			data = data[n:]
+		}
+		out = append(out, 0)
 	}
-	return append(out, 0, 0x3b)
+	return append(out, 0x3b)
 }

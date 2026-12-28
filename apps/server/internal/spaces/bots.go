@@ -28,7 +28,7 @@ import (
 )
 
 // Bots are members of a space without an account, and their tokens let a script or a service act as them
-// through the API (docs/specification.md 3.22). Whoever may manage bots (authz.ManageBots) creates, changes
+// through the API (docs/specification.md 3.22). Whoever may manage bots (authz.ManageIntegrations) creates, changes
 // and removes them and their tokens; every other member sees a bot in the member list, marked as one.
 
 // Limits of bots and tokens. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in
@@ -92,7 +92,7 @@ func loadBot(ctx context.Context, queries *dbgen.Queries, spaceID, botID uuid.UU
 // mayManageBots refuses whoever may not manage the bots of the space. It comes before anything is looked up,
 // so that the answer says nothing about which bots there are.
 func mayManageBots(scope *tenant.Scope) error {
-	if !scope.Member.Can(authz.ManageBots, scope.Settings()) {
+	if !scope.Member.Can(authz.ManageIntegrations) {
 		return apierror.Forbidden()
 	}
 	return nil

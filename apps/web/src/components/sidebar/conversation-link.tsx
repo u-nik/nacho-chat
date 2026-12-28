@@ -1,17 +1,16 @@
 import { Link, useParams } from "@tanstack/react-router";
-import { Archive, Ban, BellOff, Bot, Link2, Pencil } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useWaitingDrafts } from "@/components/drafts/use-draft-sync";
 import { CustomStatusDetails } from "@/components/members/custom-status-details";
-import { CustomStatusEmoji } from "@/components/members/custom-status-emoji";
-import { PausedMark } from "@/components/members/paused-mark";
 import { useCustomStatus } from "@/components/members/use-custom-status";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
-import { directPeer, inactiveParticipants, isMuted, reportedUnread, withBot } from "@/lib/conversations";
+import { directPeer, inactiveParticipants, isMuted, reportedUnread } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ConversationAvatar } from "./conversation-avatar";
+import { ConversationMarks } from "./conversation-marks";
+import { ConversationTitle } from "./conversation-title";
 import { SidebarCounters } from "./sidebar-counters";
 import { SIDEBAR_LINK, SIDEBAR_UNREAD } from "./sidebar-link";
 import { endChannelDrag, startChannelDrag } from "./use-channel-drop";
@@ -37,7 +36,6 @@ export function ConversationLink({ space, conversation, name, draggable = false 
   const mentions = conversation.membership?.mentionCount ?? 0;
   const archived = conversation.archivedAt !== null;
   const inactive = inactiveParticipants(conversation, space.membership.memberId);
-  const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
   const peer = directPeer(conversation, space.membership.memberId);
   const status = useCustomStatus(peer?.customStatus);
   const shared = conversation.shared ?? null;
@@ -79,60 +77,8 @@ export function ConversationLink({ space, conversation, name, draggable = false 
           )}
           {conversation.kind === "private" && <span className="sr-only">{messages.conversation.kinds.private}</span>}
           {/* A muted conversation stays as readable as any other: it carries its icon and never stands out as unread. */}
-          <span className="flex min-w-0 flex-1 items-center gap-2">
-            <span
-              className={cn("truncate", (archived || inactive.length > 0) && "opacity-50")}
-              data-testid="conversation-link-name"
-            >
-              {name}
-            </span>
-            {status !== null && (
-              <span className="flex shrink-0" data-testid="custom-status" data-emoji={status.status.emoji}>
-                <CustomStatusEmoji emoji={status.status.emoji} customEmoji={status.status.customEmoji} />
-                <span className="sr-only">{status.label}</span>
-              </span>
-            )}
-          </span>
-          {draft && (
-            <>
-              <Pencil aria-hidden="true" data-testid="conversation-link-draft" />
-              <span className="sr-only">{messages.drafts.waiting}</span>
-            </>
-          )}
-          {withBot(conversation, space.membership.memberId) && (
-            <>
-              <Bot aria-hidden="true" data-testid="conversation-link-bot" />
-              <span className="sr-only">{messages.members.bot}</span>
-            </>
-          )}
-          {peer !== undefined && <PausedMark spaceId={space.id} memberId={peer.id} />}
-          {/* Shared with another Space (3.27): what is said here is copied there. */}
-          {shared !== null && (
-            <>
-              <Link2 aria-hidden="true" data-testid="conversation-link-shared" data-space={shared.spaceName} />
-              <span className="sr-only">{messages.conversation.sharedWith(shared.spaceName)}</span>
-            </>
-          )}
-          {muted && (
-            <>
-              <BellOff aria-hidden="true" />
-              <span className="sr-only">{messages.notify.level.muted}</span>
-            </>
-          )}
-          {archived && (
-            <>
-              <Archive aria-hidden="true" />
-              <span className="sr-only">{messages.conversation.archived}</span>
-            </>
-          )}
-          {inactive.length > 0 && (
-            <>
-              <Ban aria-hidden="true" />
-              <span className="sr-only">
-                {lone === undefined ? messages.conversation.inactive : messages.members.status[lone.status]}
-              </span>
-            </>
-          )}
+          <ConversationTitle name={name} dimmed={archived || inactive.length > 0} status={status} />
+          <ConversationMarks space={space} conversation={conversation} draft={draft} />
           {/* Mentions sit separately after the counter: they are addressed to the person. */}
           <SidebarCounters
             counts={{ unread, mentions }}

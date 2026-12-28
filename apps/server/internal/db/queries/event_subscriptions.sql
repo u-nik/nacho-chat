@@ -376,9 +376,10 @@ where s.space_id = @space_id
 -- Who may learn that a subscription was disabled: the active owners of the Space and whoever created it, if they are
 -- still an active person in it, each with their role and the language of their account. The caller leaves out a
 -- creator who may no longer manage bots.
-select m.id, m.role, a.locale
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions, a.locale
 from memberships m
 join accounts a on a.id = m.account_id
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where m.space_id = @space_id
   and m.kind = 'person'
   and m.status = 'active'

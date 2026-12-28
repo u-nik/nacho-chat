@@ -52,6 +52,7 @@ func (e AccountExportVersion) Valid() bool {
 // Defines values for ActivityKind.
 const (
 	ActivityDirect   ActivityKind = "direct"
+	ActivityKeyword  ActivityKind = "keyword"
 	ActivityMention  ActivityKind = "mention"
 	ActivityMessage  ActivityKind = "message"
 	ActivityReaction ActivityKind = "reaction"
@@ -62,6 +63,8 @@ const (
 func (e ActivityKind) Valid() bool {
 	switch e {
 	case ActivityDirect:
+		return true
+	case ActivityKeyword:
 		return true
 	case ActivityMention:
 		return true
@@ -155,6 +158,10 @@ const (
 	AuditActionCommandUpdated          AuditAction = "command.updated"
 	AuditActionConnectionCreated       AuditAction = "connection.created"
 	AuditActionConnectionEnded         AuditAction = "connection.ended"
+	AuditActionDomainAdded             AuditAction = "domain.added"
+	AuditActionDomainLapsed            AuditAction = "domain.lapsed"
+	AuditActionDomainProven            AuditAction = "domain.proven"
+	AuditActionDomainRemoved           AuditAction = "domain.removed"
 	AuditActionEmojiCreated            AuditAction = "emoji.created"
 	AuditActionEmojiRemoved            AuditAction = "emoji.removed"
 	AuditActionFileBlocked             AuditAction = "file.blocked"
@@ -178,6 +185,9 @@ const (
 	AuditActionMemberRoleChanged       AuditAction = "member.role_changed"
 	AuditActionMessageDeleted          AuditAction = "message.deleted"
 	AuditActionMessageFileRemoved      AuditAction = "message.file_removed"
+	AuditActionRoleCreated             AuditAction = "role.created"
+	AuditActionRoleDeleted             AuditAction = "role.deleted"
+	AuditActionRoleUpdated             AuditAction = "role.updated"
 	AuditActionSpaceCreated            AuditAction = "space.created"
 	AuditActionSpaceDeleted            AuditAction = "space.deleted"
 	AuditActionSpaceExported           AuditAction = "space.exported"
@@ -249,6 +259,14 @@ func (e AuditAction) Valid() bool {
 		return true
 	case AuditActionConnectionEnded:
 		return true
+	case AuditActionDomainAdded:
+		return true
+	case AuditActionDomainLapsed:
+		return true
+	case AuditActionDomainProven:
+		return true
+	case AuditActionDomainRemoved:
+		return true
 	case AuditActionEmojiCreated:
 		return true
 	case AuditActionEmojiRemoved:
@@ -294,6 +312,12 @@ func (e AuditAction) Valid() bool {
 	case AuditActionMessageDeleted:
 		return true
 	case AuditActionMessageFileRemoved:
+		return true
+	case AuditActionRoleCreated:
+		return true
+	case AuditActionRoleDeleted:
+		return true
+	case AuditActionRoleUpdated:
 		return true
 	case AuditActionSpaceCreated:
 		return true
@@ -356,12 +380,14 @@ func (e AuditAction) Valid() bool {
 const (
 	AuditObjectTypeConnection   AuditObjectType = "connection"
 	AuditObjectTypeConversation AuditObjectType = "conversation"
+	AuditObjectTypeDomain       AuditObjectType = "domain"
 	AuditObjectTypeEmoji        AuditObjectType = "emoji"
 	AuditObjectTypeFile         AuditObjectType = "file"
 	AuditObjectTypeGroup        AuditObjectType = "group"
 	AuditObjectTypeInvitation   AuditObjectType = "invitation"
 	AuditObjectTypeMember       AuditObjectType = "member"
 	AuditObjectTypeMessage      AuditObjectType = "message"
+	AuditObjectTypeRole         AuditObjectType = "role"
 	AuditObjectTypeSpace        AuditObjectType = "space"
 	AuditObjectTypeToken        AuditObjectType = "token"
 	AuditObjectTypeWorkflow     AuditObjectType = "workflow"
@@ -374,6 +400,8 @@ func (e AuditObjectType) Valid() bool {
 		return true
 	case AuditObjectTypeConversation:
 		return true
+	case AuditObjectTypeDomain:
+		return true
 	case AuditObjectTypeEmoji:
 		return true
 	case AuditObjectTypeFile:
@@ -385,6 +413,8 @@ func (e AuditObjectType) Valid() bool {
 	case AuditObjectTypeMember:
 		return true
 	case AuditObjectTypeMessage:
+		return true
+	case AuditObjectTypeRole:
 		return true
 	case AuditObjectTypeSpace:
 		return true
@@ -628,6 +658,21 @@ func (e CustomCommandFollowUpResponseType) Valid() bool {
 	}
 }
 
+// Defines values for DomainsChangedEventType.
+const (
+	DomainsChanged DomainsChangedEventType = "domains.changed"
+)
+
+// Valid indicates whether the value is a known member of the DomainsChangedEventType enum.
+func (e DomainsChangedEventType) Valid() bool {
+	switch e {
+	case DomainsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DraftMentionKind.
 const (
 	DraftMentionKindChannel DraftMentionKind = "channel"
@@ -862,6 +907,21 @@ func (e EventType) Valid() bool {
 	}
 }
 
+// Defines values for ExportedAnimationMediaType.
+const (
+	Imagegif ExportedAnimationMediaType = "image/gif"
+)
+
+// Valid indicates whether the value is a known member of the ExportedAnimationMediaType enum.
+func (e ExportedAnimationMediaType) Valid() bool {
+	switch e {
+	case Imagegif:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportedPictureMediaType.
 const (
 	Imagejpeg ExportedPictureMediaType = "image/jpeg"
@@ -907,6 +967,24 @@ func (e FileKind) Valid() bool {
 	case FileKindImage:
 		return true
 	case FileKindOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FileMediaKind.
+const (
+	MediaAudio FileMediaKind = "audio"
+	MediaVideo FileMediaKind = "video"
+)
+
+// Valid indicates whether the value is a known member of the FileMediaKind enum.
+func (e FileMediaKind) Valid() bool {
+	switch e {
+	case MediaAudio:
+		return true
+	case MediaVideo:
 		return true
 	default:
 		return false
@@ -1105,6 +1183,21 @@ func (e InvitedRole) Valid() bool {
 	case InvitedRoleGuest:
 		return true
 	case InvitedRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for KeywordsChangedEventType.
+const (
+	KeywordsChanged KeywordsChangedEventType = "keywords.changed"
+)
+
+// Valid indicates whether the value is a known member of the KeywordsChangedEventType enum.
+func (e KeywordsChangedEventType) Valid() bool {
+	switch e {
+	case KeywordsChanged:
 		return true
 	default:
 		return false
@@ -1339,6 +1432,7 @@ func (e NotificationEventType) Valid() bool {
 // Defines values for NotificationKind.
 const (
 	NotificationKindDirect   NotificationKind = "direct"
+	NotificationKindKeyword  NotificationKind = "keyword"
 	NotificationKindMention  NotificationKind = "mention"
 	NotificationKindMessage  NotificationKind = "message"
 	NotificationKindReminder NotificationKind = "reminder"
@@ -1349,6 +1443,8 @@ const (
 func (e NotificationKind) Valid() bool {
 	switch e {
 	case NotificationKindDirect:
+		return true
+	case NotificationKindKeyword:
 		return true
 	case NotificationKindMention:
 		return true
@@ -1435,6 +1531,63 @@ func (e PauseChoice) Valid() bool {
 	case PauseTomorrow:
 		return true
 	case PauseTwoHours:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Permission.
+const (
+	AuditRead          Permission = "audit.read"
+	ChannelsCreate     Permission = "channels.create"
+	ChannelsManage     Permission = "channels.manage"
+	ChannelsMentionAll Permission = "channels.mention_all"
+	ChannelsShare      Permission = "channels.share"
+	EmojiAdd           Permission = "emoji.add"
+	EmojiManage        Permission = "emoji.manage"
+	GroupsCreate       Permission = "groups.create"
+	GroupsManage       Permission = "groups.manage"
+	GuestsManage       Permission = "guests.manage"
+	IntegrationsManage Permission = "integrations.manage"
+	MembersInvite      Permission = "members.invite"
+	MembersManage      Permission = "members.manage"
+	MessagesModerate   Permission = "messages.moderate"
+	SpaceManage        Permission = "space.manage"
+)
+
+// Valid indicates whether the value is a known member of the Permission enum.
+func (e Permission) Valid() bool {
+	switch e {
+	case AuditRead:
+		return true
+	case ChannelsCreate:
+		return true
+	case ChannelsManage:
+		return true
+	case ChannelsMentionAll:
+		return true
+	case ChannelsShare:
+		return true
+	case EmojiAdd:
+		return true
+	case EmojiManage:
+		return true
+	case GroupsCreate:
+		return true
+	case GroupsManage:
+		return true
+	case GuestsManage:
+		return true
+	case IntegrationsManage:
+		return true
+	case MembersInvite:
+		return true
+	case MembersManage:
+		return true
+	case MessagesModerate:
+		return true
+	case SpaceManage:
 		return true
 	default:
 		return false
@@ -1816,6 +1969,63 @@ func (e SpaceChangedEventType) Valid() bool {
 	case MembersChanged:
 		return true
 	case SpaceChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SpaceDomainCheckResult.
+const (
+	SpaceDomainCheckFound    SpaceDomainCheckResult = "found"
+	SpaceDomainCheckMissing  SpaceDomainCheckResult = "missing"
+	SpaceDomainCheckNoAnswer SpaceDomainCheckResult = "no_answer"
+)
+
+// Valid indicates whether the value is a known member of the SpaceDomainCheckResult enum.
+func (e SpaceDomainCheckResult) Valid() bool {
+	switch e {
+	case SpaceDomainCheckFound:
+		return true
+	case SpaceDomainCheckMissing:
+		return true
+	case SpaceDomainCheckNoAnswer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SpaceDomainRecordType.
+const (
+	TXT SpaceDomainRecordType = "TXT"
+)
+
+// Valid indicates whether the value is a known member of the SpaceDomainRecordType enum.
+func (e SpaceDomainRecordType) Valid() bool {
+	switch e {
+	case TXT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SpaceDomainState.
+const (
+	SpaceDomainLapsed  SpaceDomainState = "lapsed"
+	SpaceDomainPending SpaceDomainState = "pending"
+	SpaceDomainProven  SpaceDomainState = "proven"
+)
+
+// Valid indicates whether the value is a known member of the SpaceDomainState enum.
+func (e SpaceDomainState) Valid() bool {
+	switch e {
+	case SpaceDomainLapsed:
+		return true
+	case SpaceDomainPending:
+		return true
+	case SpaceDomainProven:
 		return true
 	default:
 		return false
@@ -2697,6 +2907,11 @@ type Account struct {
 	// that moment and goes by this; at `until` and at `beginsAt` it changes by itself.
 	QuietTime *QuietTime `json:"quietTime,omitempty"`
 
+	// ShowLocalTime Whether the members of the Spaces of the account who see its person get its time zone
+	// (`Member.timeZone`) and so their local time. On for a new account. Missing in the answers of a pod of an
+	// earlier release; a client then does not offer the setting.
+	ShowLocalTime *bool `json:"showLocalTime,omitempty"`
+
 	// TimeZone The time zone of the account, by its IANA name such as `Europe/Berlin`: the clocks its working hours and
 	// the pauses "until tomorrow" and "until Monday" go by. `null` until a client has set it. Missing, like the
 	// fields below, in the answers of a pod of an earlier release; a client then offers neither a pause nor
@@ -2818,7 +3033,7 @@ type AccountInvitation struct {
 	// Role The role an invitation gives.
 	Role InvitedRole `json:"role"`
 
-	// Space What someone sees of a Space they are invited to.
+	// Space What someone sees of a Space they are invited to, or that the domain of their address opens to them.
 	Space InvitedSpace `json:"space"`
 }
 
@@ -2875,6 +3090,9 @@ type AccountUpdate struct {
 	// `null` ends the pause. Not together with `pauseFor`.
 	PausedUntil MomentUpdate `json:"pausedUntil,omitempty"`
 
+	// ShowLocalTime Whether others see the local time of the account (`Account.showLocalTime`).
+	ShowLocalTime *bool `json:"showLocalTime,omitempty"`
+
 	// TimeZone The IANA name of a time zone, or `UTC`. It counts as chosen by the person unless `timeZoneChosen` says
 	// otherwise.
 	TimeZone *string `json:"timeZone,omitempty"`
@@ -2890,8 +3108,9 @@ type ActivityEntry struct {
 	// At When the member was notified, or the time of the latest reaction. The list goes by it.
 	At time.Time `json:"at"`
 
-	// Kind Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
-	// reacted to a message of the member. A reply that mentions the member is a `mention`.
+	// Kind Why an entry of the activity concerns the member: all but `reaction` as in `NotificationKind`; for `reaction`,
+	// others reacted to a message of the member. A reply that mentions the member is a `mention`, and one that says one
+	// of their keywords is a `keyword`, unless they follow its thread. Clients treat a kind they do not know as `message`.
 	Kind ActivityKind `json:"kind"`
 
 	// Message The message that concerns the member, or theirs that others reacted to, as it is now.
@@ -2905,8 +3124,9 @@ type ActivityEntry struct {
 	Unread bool `json:"unread"`
 }
 
-// ActivityKind Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
-// reacted to a message of the member. A reply that mentions the member is a `mention`.
+// ActivityKind Why an entry of the activity concerns the member: all but `reaction` as in `NotificationKind`; for `reaction`,
+// others reacted to a message of the member. A reply that mentions the member is a `mention`, and one that says one
+// of their keywords is a `keyword`, unless they follow its thread. Clients treat a kind they do not know as `message`.
 type ActivityKind string
 
 // ActivityList defines model for ActivityList.
@@ -3027,12 +3247,16 @@ type AuditEvent struct {
 	//   the one in effect until then, `null` each for forever; `from`, when the new one applies, missing if at once.
 	// - `channel.retention_changed`: the same without `of`, and `own`, whether the channel has a period of its own;
 	//   without one, `days` is missing.
-	// - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
+	// - `member.joined`: `role`, the role the member got, and what let them in: `invitation`, the invitation that
+	//   was used, with its `kind` (`email` or `link`; older entries lack it), or `domain`, the domain of
+	//   their address.
 	// - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
 	//   no actor.
-	// - `member.role_changed`: `from` and `to`, the roles.
-	// - `member.removed`, `member.left`: `role`, the role up to then; `reason` is `account_deleted` if the
-	//   account was deleted.
+	// - `member.role_changed`: `from` and `to`, the roles; `fromRole` and `toRole`, the names a role of the Space had at
+	//   that moment, with `from` and `to` being `member`; each is missing for a role every Space has.
+	// - `member.removed`, `member.left`: `role`, the role up to then, and `roleName`, the name a role of the Space
+	//   had at that moment, missing for a role every Space has; `reason` is `account_deleted` if the account was
+	//   deleted.
 	// - `invitation.created`, `invitation.renewed`: `kind`, `email` or `link`; for an invitation as a guest
 	//   also `role` and `channels`, how many channels it names.
 	// - `channel.created`: `kind`, `public` or `private`.
@@ -3045,6 +3269,10 @@ type AuditEvent struct {
 	// - `channel.member_removed`: `member`.
 	// - `channel.poster_added`, `channel.poster_removed`: `member`, who was named to post in the channel while only
 	//   certain people may, or no longer is.
+	// - `role.created`: `name` and `permissions`, what it allows.
+	// - `role.updated`: `name`, the one it has from then on; `changed`, the fields (`name`, `description`,
+	//   `permissions`); with `permissions` changed, `added` and `removed`, which ones.
+	// - `role.deleted`: `name` and `permissions` as they were last, and `members`, how many people had it.
 	// - `group.updated`: `changed`, the fields (`handle`, `name`, `description`).
 	// - `group.member_added`, `group.member_removed`: `member`.
 	// - `message.deleted`: `conversation` and `author`.
@@ -3077,6 +3305,8 @@ type AuditEvent struct {
 	//   (`true`) if its channels got "keep forever" as a retention of their own, and nobody acted;
 	//   `import.failed`: `reason` (`SpaceImportFailure`). What ends before its channels were chosen leaves no
 	//   entry.
+	// - `domain.added`, `domain.proven`, `domain.lapsed`, `domain.removed`: the target is the domain; `domain`, its
+	//   name. `domain.lapsed` names no actor: the record had been missing for too long.
 	Data map[string]any     `json:"data"`
 	Id   openapi_types.UUID `json:"id"`
 
@@ -3102,10 +3332,10 @@ type AuditObject struct {
 	// MessageId For a file the owner can see, the message it is attached to; missing before it is sent.
 	MessageId *openapi_types.UUID `json:"messageId,omitempty"`
 
-	// Name The name as it is now; for an invitation by email that is still open, its address; for a user
+	// Name The name as it is now; for an invitation by email that is still open, its address; for a role of the Space, its name; for a user
 	// group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
 	// for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
-	// refers to it any more. Empty (`""`)
+	// refers to it any more; for a domain of the Space, its name, until it is removed. Empty (`""`)
 	// for what has no name of its own: a member whose account was deleted, a direct conversation, a
 	// message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
 	// for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -3191,6 +3421,23 @@ type BotTokenList struct {
 type BotUpdate struct {
 	Description *string `json:"description,omitempty"`
 	Name        *string `json:"name,omitempty"`
+}
+
+// BuiltInRole One of the four roles every Space has. Nobody renames, changes or deletes it: what it allows follows from the role
+// and, for `member` and `guest`, from the settings of the Space.
+type BuiltInRole struct {
+	// MemberCount How many people have it, deactivated ones included. For `member`, whoever has a role of the Space is not
+	// counted.
+	MemberCount int `json:"memberCount"`
+
+	// Permissions What the role allows in this Space at the moment beyond what everybody in it may. What only owners may is in
+	// no permission.
+	Permissions []Permission `json:"permissions"`
+
+	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
+	Role Role `json:"role"`
 }
 
 // ButtonStyle How a button looks; `plain` unless set.
@@ -3625,7 +3872,7 @@ type Conversation struct {
 	// Participants The participants of a direct message, at most eight; empty for channels.
 	Participants []MemberRef `json:"participants"`
 
-	// PostingRestricted Only certain people may post in the channel: owners and admins of the Space, and the members named
+	// PostingRestricted Only certain people may post in the channel: whoever has `channels.manage`, and the members named
 	// (`putChannelPoster`). `ConversationMembership.canPost` says whether the requesting member is one of them. Never set
 	// in a direct message. Missing in the answers of a pod of an earlier release.
 	PostingRestricted *bool `json:"postingRestricted,omitempty"`
@@ -3758,18 +4005,21 @@ type ConversationList struct {
 
 // ConversationMember A member of a conversation, with their role in the Space.
 type ConversationMember struct {
-	JoinedAt time.Time `json:"joinedAt"`
+	// CustomRole As in `Member`; never set for a guest who asks.
+	CustomRole *CustomRole `json:"customRole"`
+	JoinedAt   time.Time   `json:"joinedAt"`
 
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
 
 	// NamedPoster Whether the channel names the member among those who may post while only certain people may
-	// (`putChannelPoster`). Not whether they may post: owners and admins may without being named. Missing in the
+	// (`putChannelPoster`). Not whether they may post: whoever has `channels.manage` may without being named. Missing in the
 	// answers of a pod of an earlier release.
 	NamedPoster *bool `json:"namedPoster,omitempty"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 }
 
@@ -3810,7 +4060,10 @@ type ConversationMembership struct {
 
 	// MentionCount How many of these messages mention the member, directly, through a group they belonged to when the
 	// message was sent, or with `@channel` and `@here`. Own messages do not count.
-	MentionCount      int64             `json:"mentionCount"`
+	MentionCount int64 `json:"mentionCount"`
+
+	// NotificationLevel What a conversation notifies the member about: every message, only those that mention them or say one of their
+	// keywords (`putKeywords`), or nothing.
 	NotificationLevel NotificationLevel `json:"notificationLevel"`
 
 	// PinCount How many messages and replies of the conversation are pinned; the member hears every change with
@@ -4237,13 +4490,17 @@ type CustomCommandUpdate struct {
 
 // CustomEmoji An emoji of the Space (specification 3.28).
 type CustomEmoji struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// AnimationUrl Where the emoji is as it moves (`getCustomEmojiAnimation`), with the same `v`; `null` for one that stands
+	// still. Missing in the answers of a pod of an earlier release; a client then takes it as `null`.
+	AnimationUrl *string   `json:"animationUrl"`
+	CreatedAt    time.Time `json:"createdAt"`
 
 	// CreatedBy The member who added it; they may remove it.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// ImageUrl Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`.
+	// ImageUrl Where its still picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`; of an animated
+	// emoji its first frame.
 	ImageUrl string `json:"imageUrl"`
 
 	// Name Unique among the emoji the Space has not removed; a message shows it as `:name:`.
@@ -4258,9 +4515,17 @@ type CustomEmojiList struct {
 
 // CustomEmojiRef An emoji of the Space as a message shows it.
 type CustomEmojiRef struct {
-	Id       openapi_types.UUID `json:"id"`
-	ImageUrl string             `json:"imageUrl"`
-	Name     string             `json:"name"`
+	// AnimationUrl As in `CustomEmoji`.
+	AnimationUrl *string            `json:"animationUrl"`
+	Id           openapi_types.UUID `json:"id"`
+	ImageUrl     string             `json:"imageUrl"`
+	Name         string             `json:"name"`
+}
+
+// CustomRole The role of the Space a member has, by its name as it is now.
+type CustomRole struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
 }
 
 // CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
@@ -4304,10 +4569,36 @@ type CustomStatusUpdate struct {
 	Text *string `json:"text,omitempty"`
 }
 
+// DirectConversationEntry defines model for DirectConversationEntry.
+type DirectConversationEntry struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// LastMessage The newest message in the history of the conversation that is not deleted, as `listMessages` has it; `null`
+	// without one.
+	LastMessage *Message `json:"lastMessage"`
+}
+
+// DirectConversationList defines model for DirectConversationList.
+type DirectConversationList struct {
+	Items      []DirectConversationEntry `json:"items"`
+	NextCursor *string                   `json:"nextCursor"`
+}
+
 // DirectConversationOpen defines model for DirectConversationOpen.
 type DirectConversationOpen struct {
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 }
+
+// DomainsChangedEvent A domain whose addresses may join the Space was added, proven or removed, has lapsed, or its record is missing
+// or back, also after more than two days without an answer of the DNS (`listSpaceDomains`). Goes only to the
+// owners, on their own devices.
+type DomainsChangedEvent struct {
+	SpaceId openapi_types.UUID      `json:"spaceId"`
+	Type    DomainsChangedEventType `json:"type"`
+}
+
+// DomainsChangedEventType defines model for DomainsChangedEvent.Type.
+type DomainsChangedEventType string
 
 // Draft What the member has begun to write in a conversation or in a thread and not sent. Only they see it.
 type Draft struct {
@@ -4625,6 +4916,9 @@ type ExportedAccount struct {
 	// their working hours or time zone; `null` if never.
 	QuietTimeEndedAt *time.Time `json:"quietTimeEndedAt"`
 
+	// ShowLocalTime Whether others in the Spaces of the account see its local time.
+	ShowLocalTime bool `json:"showLocalTime"`
+
 	// TimeZone The time zone of the account; `null` if none was ever set.
 	TimeZone *string `json:"timeZone"`
 
@@ -4660,6 +4954,16 @@ type ExportedActions struct {
 	// `expiresAt`. `closed`: what waited for the choice no longer does (a cancelled run of a workflow).
 	State MessageActionsState `json:"state"`
 }
+
+// ExportedAnimation The animation of an emoji as the server stored it.
+type ExportedAnimation struct {
+	// Data The bytes of the animation, Base64-encoded.
+	Data      []byte                     `json:"data"`
+	MediaType ExportedAnimationMediaType `json:"mediaType"`
+}
+
+// ExportedAnimationMediaType defines model for ExportedAnimation.MediaType.
+type ExportedAnimationMediaType string
 
 // ExportedAuditEvent An entry of the audit log; it names members and objects only by their ID.
 type ExportedAuditEvent struct {
@@ -4736,7 +5040,7 @@ type ExportedConversation struct {
 	Name *string `json:"name"`
 
 	// NamedPosterIds The members the channel names among those who may post while only certain people may, whether or not that
-	// applies now. Owners and admins may post without being named.
+	// applies now. Whoever has `channels.manage` may post without being named.
 	NamedPosterIds *[]openapi_types.UUID `json:"namedPosterIds,omitempty"`
 
 	// Pins The pinned messages and replies of the conversation, the newest pin first.
@@ -4777,7 +5081,10 @@ type ExportedConversationMembership struct {
 
 // ExportedCustomEmoji defines model for ExportedCustomEmoji.
 type ExportedCustomEmoji struct {
-	CreatedAt time.Time `json:"createdAt"`
+	// Animation The emoji as it moves; `null` for one that stands still. Missing in a file of a server that did not know
+	// animated emoji yet.
+	Animation *ExportedAnimation `json:"animation"`
+	CreatedAt time.Time          `json:"createdAt"`
 
 	// CreatedBy The member who added it.
 	CreatedBy openapi_types.UUID `json:"createdBy"`
@@ -4901,8 +5208,12 @@ type ExportedLink struct {
 type ExportedMember struct {
 	// Avatar The picture the member has in this Space; empty if the avatar of their account applies, which
 	// belongs to the account and not to the Space.
-	Avatar      *ExportedPicture `json:"avatar"`
-	DisplayName string           `json:"displayName"`
+	Avatar *ExportedPicture `json:"avatar"`
+
+	// CustomRoleId The role of the Space the member has (`roles`), with `role` being `member`; empty without. Missing in a file of
+	// a server that did not know them yet.
+	CustomRoleId *openapi_types.UUID `json:"customRoleId"`
+	DisplayName  string              `json:"displayName"`
 
 	// Email Empty for a deleted account.
 	Email    *string            `json:"email"`
@@ -4921,10 +5232,17 @@ type ExportedMember struct {
 	// Name As with `Member`; empty for a deleted account.
 	Name string `json:"name"`
 
+	// Phone The phone number the member shows; empty as with `title`.
+	Phone string `json:"phone"`
+
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role   Role         `json:"role"`
 	Status MemberStatus `json:"status"`
+
+	// Title What the member says they do; empty without, for a former member and for an account being deleted.
+	Title string `json:"title"`
 }
 
 // ExportedMembership defines model for ExportedMembership.
@@ -4942,6 +5260,10 @@ type ExportedMembership struct {
 	// Colors The colors of one's own in the Space; empty without.
 	Colors *ThemeColors `json:"colors"`
 
+	// CustomRole The role of the Space the account has there, with `role` being `member`; empty without. Missing in a file of a
+	// pod of an earlier release.
+	CustomRole *CustomRole `json:"customRole"`
+
 	// CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
 	// reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
 	// requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
@@ -4955,15 +5277,26 @@ type ExportedMembership struct {
 	DisplayName  string        `json:"displayName"`
 	JoinedAt     time.Time     `json:"joinedAt"`
 
+	// Keywords The words the account wants to hear of in the Space, in its order. Missing in a file of a server that did
+	// not know keywords yet.
+	Keywords *[]string `json:"keywords,omitempty"`
+
 	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
 
+	// Phone The phone number the member shows; empty without.
+	Phone string `json:"phone"`
+
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 
 	// SidebarSections Both sections of the sidebar below the groups, each with whether the account has collapsed it.
 	SidebarSections []SidebarSection `json:"sidebarSections"`
+
+	// Title What the member says they do; empty without.
+	Title string `json:"title"`
 }
 
 // ExportedMessage A message or reply as it currently stands. Mentions appear as IDs in the text, as in the API
@@ -5083,6 +5416,17 @@ type ExportedPushSubscription struct {
 type ExportedReaction struct {
 	Emoji     string               `json:"emoji"`
 	MemberIds []openapi_types.UUID `json:"memberIds"`
+}
+
+// ExportedRole defines model for ExportedRole.
+type ExportedRole struct {
+	CreatedAt   time.Time          `json:"createdAt"`
+	Description string             `json:"description"`
+	Id          openapi_types.UUID `json:"id"`
+	Name        string             `json:"name"`
+
+	// Permissions What it allows, as `Permission` names it.
+	Permissions []string `json:"permissions"`
 }
 
 // ExportedSavedMessage defines model for ExportedSavedMessage.
@@ -5247,7 +5591,10 @@ type File struct {
 	// Image Width and height in pixels, as soon as the server has read the file as an image.
 	Image *ImageSize `json:"image"`
 
-	// MediaType What the server recognized at the start of the file, for example `image/png` or `application/pdf`;
+	// Media Only on a cleared file in one of the audio and video formats that `getFileContent` hands out to be played.
+	Media *FileMedia `json:"media"`
+
+	// MediaType What the server recognized in the content of the file, for example `image/png` or `application/pdf`;
 	// `application/octet-stream` as long as it is not uploaded or nothing can be recognized.
 	MediaType string `json:"mediaType"`
 	Name      string `json:"name"`
@@ -5287,6 +5634,10 @@ type FileBlockedEventType string
 
 // FileCreate defines model for FileCreate.
 type FileCreate struct {
+	// Media What the client knows about an audio or video file it uploads. The server checks the bounds and keeps it; it
+	// shows it only if it recognizes the file as audio or video itself.
+	Media *FileMediaHint `json:"media,omitempty"`
+
 	// Name The file name without path. The server removes control characters and path separators.
 	Name string `json:"name"`
 
@@ -5296,6 +5647,39 @@ type FileCreate struct {
 
 // FileKind defines model for FileKind.
 type FileKind string
+
+// FileMedia Audio or video that a browser plays in place. `kind` is what the server recognized. The numbers are what the
+// client that uploaded the file said (`FileCreate.media`), good for the layout and for nothing else; `null`
+// where it said nothing.
+type FileMedia struct {
+	// DurationMs How long it plays, in milliseconds.
+	DurationMs *int64 `json:"durationMs"`
+
+	// Height Height of the picture in pixels; `null` for `audio`.
+	Height *int `json:"height"`
+
+	// Kind `audio`: the file holds only sound.
+	Kind FileMediaKind `json:"kind"`
+
+	// Width Width of the picture in pixels; `null` for `audio`.
+	Width *int `json:"width"`
+}
+
+// FileMediaKind `audio`: the file holds only sound.
+type FileMediaKind string
+
+// FileMediaHint What the client knows about an audio or video file it uploads. The server checks the bounds and keeps it; it
+// shows it only if it recognizes the file as audio or video itself.
+type FileMediaHint struct {
+	// DurationMs How long it plays, in milliseconds (`x-limits.mediaDurationMs`).
+	DurationMs *int64 `json:"durationMs,omitempty"`
+
+	// Height Height of the picture in pixels, only together with `width`.
+	Height *int `json:"height,omitempty"`
+
+	// Width Width of the picture in pixels (`x-limits.mediaSide`), only together with `height`.
+	Width *int `json:"width,omitempty"`
+}
 
 // FileStatus `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
 // `scanning`: uploaded, being scanned.
@@ -5507,11 +5891,15 @@ type GroupList struct {
 type GroupMember struct {
 	AddedAt time.Time `json:"addedAt"`
 
+	// CustomRole As in `Member`.
+	CustomRole *CustomRole `json:"customRole"`
+
 	// Member A member as shown next to a message or in a list.
 	Member MemberRef `json:"member"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 }
 
@@ -5807,7 +6195,7 @@ type InvitationCreate struct {
 	// MaxUses Only with `kind: link`; unlimited without a value.
 	MaxUses *int `json:"maxUses,omitempty"`
 
-	// Role `member` without a value. `guest` only with `kind: email` and only by owners and admins; inviting
+	// Role `member` without a value. `guest` only with `kind: email` and only with `guests.manage`; inviting
 	// the same address again replaces role, channels and end date.
 	Role *InvitedRole `json:"role,omitempty"`
 }
@@ -5831,17 +6219,18 @@ type InvitationPreview struct {
 	// Role The role an invitation gives.
 	Role InvitedRole `json:"role"`
 
-	// Space What someone sees of a Space they are invited to.
+	// Space What someone sees of a Space they are invited to, or that the domain of their address opens to them.
 	Space InvitedSpace `json:"space"`
 }
 
 // InvitationsChangedEvent An invitation has been created, renewed, accepted or revoked. With `spaceId`, the open invitations
 // of this Space have changed (`listInvitations`); the event goes to every active member who may see
-// them (owners, admins, and members where the Space lets them invite), on their own devices, never to
-// the whole Space. Without `spaceId`, the invitations to the address of the account have changed
+// them (`members.invite`), on their own devices, never to the whole Space. Without `spaceId`, the invitations to the address of the account have changed
 // (`listAccountInvitations`); the event goes to the account whose address an invitation by e-mail
 // names, if one exists. An invitation that runs out changes nothing in the database and comes as no
-// event: the lists show until when each one is valid.
+// event: the lists show until when each one is valid. The same event without `spaceId` says that the Spaces
+// the domain of the account's address opens to it have changed (`listJoinableSpaces`): a Space has proven the
+// domain, removed it or let it lapse, or the account has joined one.
 type InvitationsChangedEvent struct {
 	SpaceId *openapi_types.UUID         `json:"spaceId,omitempty"`
 	Type    InvitationsChangedEventType `json:"type"`
@@ -5853,17 +6242,59 @@ type InvitationsChangedEventType string
 // InvitedRole The role an invitation gives.
 type InvitedRole string
 
-// InvitedSpace What someone sees of a Space they are invited to.
+// InvitedSpace What someone sees of a Space they are invited to, or that the domain of their address opens to them.
 type InvitedSpace struct {
 	Icon string `json:"icon"`
 
 	// IconUrl Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
 	// behind a link, `getAccountInvitationIcon` for an invitation to the account's address,
-	// `getSpaceIcon` for whoever is a member already. Empty without a picture. A picture takes
+	// `getJoinableSpaceIcon` for a Space the domain of that address opens, `getSpaceIcon` for whoever is a
+	// member already. Empty without a picture. A picture takes
 	// precedence over the emoji in `icon`.
 	IconUrl *string `json:"iconUrl"`
 	Name    string  `json:"name"`
 }
+
+// JoinableSpace A Space that the domain of the account's address opens to it.
+type JoinableSpace struct {
+	// Id The ID of the Space, for `joinSpace`.
+	Id openapi_types.UUID `json:"id"`
+
+	// Space What someone sees of a Space they are invited to, or that the domain of their address opens to them.
+	Space InvitedSpace `json:"space"`
+}
+
+// JoinableSpaceList defines model for JoinableSpaceList.
+type JoinableSpaceList struct {
+	Items      []JoinableSpace `json:"items"`
+	NextCursor *string         `json:"nextCursor"`
+}
+
+// KeywordList The words a member wants to hear of in a Space. Only they see them.
+type KeywordList struct {
+	// Etag Identifier of the state, for `If-Match` when changing the list.
+	Etag string `json:"etag"`
+
+	// Keywords As the member typed them, in their order.
+	Keywords []string `json:"keywords"`
+}
+
+// KeywordListUpdate defines model for KeywordListUpdate.
+type KeywordListUpdate struct {
+	// Keywords The whole list, at most `keywordsPerMember`. White space around an entry goes, and white space within it
+	// becomes one space.
+	Keywords []string `json:"keywords"`
+}
+
+// KeywordsChangedEvent The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
+// (`getKeywords`). Carries no data. Goes only to this member, on all devices.
+type KeywordsChangedEvent struct {
+	SpaceId openapi_types.UUID       `json:"spaceId"`
+	Type    KeywordsChangedEventType `json:"type"`
+}
+
+// KeywordsChangedEventType defines model for KeywordsChangedEvent.Type.
+type KeywordsChangedEventType string
 
 // LinkPreview What a page says about itself, fetched by the server once (specification 3.20).
 type LinkPreview struct {
@@ -5906,10 +6337,19 @@ type Locale string
 
 // Member defines model for Member.
 type Member struct {
+	// AccountName The name of the member's account where it differs from `name`, because they go by a display name in this
+	// Space. Missing otherwise, for a removed member, once the account is being deleted and for whoever has no
+	// account.
+	AccountName *string `json:"accountName,omitempty"`
+
 	// AvatarUrl Where the browser fetches the picture of the member (`getMemberAvatar`), relative to the
 	// application; empty without a picture. The address changes with the picture that applies: the
 	// member's own in the Space, otherwise that of their account.
 	AvatarUrl *string `json:"avatarUrl"`
+
+	// CustomRole The role of the Space the member has, with `role` being `member`; empty for whoever has one of the four roles
+	// every Space has. Never set for a guest who asks. Missing in the answers of a pod of an earlier release.
+	CustomRole *CustomRole `json:"customRole"`
 
 	// CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
 	// reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
@@ -5933,8 +6373,8 @@ type Member struct {
 	// ExternalSpace With `kind: external`, the name of the Space the member belongs to; empty otherwise.
 	ExternalSpace *string `json:"externalSpace"`
 
-	// GuestUntil For a guest whose membership has an end date: from then on, it is deactivated. Only set for owners
-	// and admins and in the guest's own entry.
+	// GuestUntil For a guest whose membership has an end date: from then on, it is deactivated. Only set for
+	// whoever has `guests.manage` and in the guest's own entry.
 	GuestUntil *time.Time         `json:"guestUntil"`
 	Id         openapi_types.UUID `json:"id"`
 	JoinedAt   time.Time          `json:"joinedAt"`
@@ -5958,25 +6398,41 @@ type Member struct {
 	// `privateChannelsAsOnlyMember` is, and only for whoever may revoke invitations.
 	OpenInvitations *int `json:"openInvitations,omitempty"`
 
+	// Phone The phone number the member shows, as they wrote it. Whoever sees `email` sees it as well: every member of
+	// the Space, a guest only in their own entry, a bot's token never. Missing without one, for a removed member,
+	// once the account is being deleted and for whoever may not see it.
+	Phone *string `json:"phone,omitempty"`
+
 	// PrivateChannelsAsOnlyActiveMember How many private channels have no member but this one who is active in the Space, bots not counted:
 	// deactivating the member leaves them without an active member, and owners can then delete them
 	// (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
 	PrivateChannelsAsOnlyActiveMember *int `json:"privateChannelsAsOnlyActiveMember,omitempty"`
 
 	// PrivateChannelsAsOnlyMember How many private channels have no member but this one: removing the member, or the member leaving,
-	// deletes them with everything in them. Only in `getMember`, for whoever may remove the member (an
-	// owner, an admin unless the member is an owner) and in the member's own entry, and not for a removed
+	// deletes them with everything in them. Only in `getMember`, for whoever may remove the member
+	// (`deleteMember`) and in the member's own entry, and not for a removed
 	// member. A number without names.
 	PrivateChannelsAsOnlyMember *int `json:"privateChannelsAsOnlyMember,omitempty"`
 
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 
 	// SpaceAvatar Whether the member has a picture of their own in this Space (`putMemberAvatar`); otherwise
 	// `avatarUrl` names the avatar of their account.
 	SpaceAvatar bool         `json:"spaceAvatar"`
 	Status      MemberStatus `json:"status"`
+
+	// TimeZone The time zone of the member's account by its IANA name, for example `Europe/Berlin`: what a client works
+	// their local time out from. Missing while the person does not show their local time
+	// (`AccountUpdate.showLocalTime`), in their own entry as well, and where the account has set no time zone; for
+	// whoever is not an active member, has no account, or belongs to another Space; and for a bot's token.
+	TimeZone *string `json:"timeZone,omitempty"`
+
+	// Title What the member says they do, for example "Design, Team Apollo". Plain text on one line. Missing without
+	// one, for a removed member and once the account is being deleted.
+	Title *string `json:"title,omitempty"`
 }
 
 // MemberKind `person` is somebody with an account, `bot` a member without one that a script or a service acts as
@@ -6069,10 +6525,22 @@ type MemberUpdate struct {
 	// DisplayName Empty resets it to the name of the account.
 	DisplayName *string `json:"displayName,omitempty"`
 
-	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
-	Role   *Role               `json:"role,omitempty"`
+	// Phone A phone number for the profile card, in whatever form the member writes it: the server checks no format.
+	// Empty takes it away; only for the member themselves.
+	Phone *string `json:"phone,omitempty"`
+
+	// Role One of the four roles every Space has. With `member`, a role of the Space goes.
+	Role *Role `json:"role,omitempty"`
+
+	// RoleId A role of the Space, instead of `role`; both together are `invalid_request`, and so is `null`: a role of the
+	// Space goes with `role`. One that does not exist, or that another Space has, is `not_found`. A pod of an
+	// earlier release ignores it.
+	RoleId RoleIDUpdate        `json:"roleId,omitempty"`
 	Status *MemberUpdateStatus `json:"status,omitempty"`
+
+	// Title What the member does, for the others to see on their profile card. Empty takes it away; only for the member
+	// themselves.
+	Title *string `json:"title,omitempty"`
 }
 
 // MemberUpdateStatus defines model for MemberUpdate.Status.
@@ -6094,10 +6562,10 @@ type MemberUpdatedEvent struct {
 type MemberUpdatedEventType string
 
 // MembershipsChangedEvent The account is a member in different Spaces than before, its role in one has changed, or it has set
-// itself away there or changed its colors there; the client reloads its Spaces, and in those it still
-// belongs to the members and the members of the conversations: who becomes a guest sees fewer people.
-// Goes only to this account. If a deleted Space is restored, every active member of it hears this,
-// whoever restored it at once and the others shortly after through a job.
+// itself away there or changed its colors, its title or its phone number there; the client reloads its
+// Spaces, and in those it still belongs to the members and the members of the conversations: who becomes
+// a guest sees fewer people. Goes only to this account. If a deleted Space is restored, every active
+// member of it hears this, whoever restored it at once and the others shortly after through a job.
 type MembershipsChangedEvent struct {
 	Type MembershipsChangedEventType `json:"type"`
 }
@@ -6409,7 +6877,8 @@ type Notification struct {
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
-	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+	// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+	// says one of their keywords (`keyword`, `putKeywords`).
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 
@@ -6426,7 +6895,7 @@ type Notification struct {
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 
 	// Title Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
-	// that it is one.
+	// that it is one, and for a keyword followed by the keyword.
 	Title string `json:"title"`
 }
 
@@ -6468,7 +6937,8 @@ type NotificationEvent struct {
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
-	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+	// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+	// says one of their keywords (`keyword`, `putKeywords`).
 	Kind      NotificationKind      `json:"kind"`
 	MessageId openapi_types.UUID    `json:"messageId"`
 	SpaceId   openapi_types.UUID    `json:"spaceId"`
@@ -6480,19 +6950,25 @@ type NotificationEventType string
 
 // NotificationKind Why the message concerns the member: a direct message, a message that names the member or addresses
 // everyone, a reply in a thread the member follows, a message in a conversation in which the member
-// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+// says one of their keywords (`keyword`, `putKeywords`).
 type NotificationKind string
 
-// NotificationLevel defines model for NotificationLevel.
+// NotificationLevel What a conversation notifies the member about: every message, only those that mention them or say one of their
+// keywords (`putKeywords`), or nothing.
 type NotificationLevel string
 
 // NotificationLevelState defines model for NotificationLevelState.
 type NotificationLevelState struct {
+	// Level What a conversation notifies the member about: every message, only those that mention them or say one of their
+	// keywords (`putKeywords`), or nothing.
 	Level NotificationLevel `json:"level"`
 }
 
 // NotificationLevelUpdate defines model for NotificationLevelUpdate.
 type NotificationLevelUpdate struct {
+	// Level What a conversation notifies the member about: every message, only those that mention them or say one of their
+	// keywords (`putKeywords`), or nothing.
 	Level NotificationLevel `json:"level"`
 }
 
@@ -6503,7 +6979,8 @@ type NotificationRef struct {
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
-	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+	// wants to hear everything, a message they saved and wanted to be reminded of (`reminder`), or a message that
+	// says one of their keywords (`keyword`, `putKeywords`).
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 	SpaceId   openapi_types.UUID `json:"spaceId"`
@@ -6711,6 +7188,30 @@ type PasswordState struct {
 // PauseChoice A pause as the application offers it: for a while from now on, or until 09:00 tomorrow or on the next Monday, on
 // the clocks of the time zone of the account (UTC while it has none).
 type PauseChoice string
+
+// Permission One thing a role may do beyond what everybody in a Space may.
+//   - `space.manage`: change name, icon and settings of the Space, and see its numbers.
+//   - `members.manage`: give roles, and deactivate, reactivate and remove members.
+//   - `members.invite`: create, renew and revoke invitations.
+//   - `guests.manage`: invite guests, put them into channels and see when their membership ends; together
+//     with `members.manage` turn a member into a guest and back.
+//   - `channels.create`: create channels.
+//   - `channels.manage`: rename, describe, archive and delete channels, set default and main channels, add
+//     others to public ones from outside, remove people, post where only certain people may, and decide who
+//     may.
+//   - `channels.share`: share a channel with another Space and accept such an invitation.
+//   - `channels.mention_all`: `@channel`, `@here` and large groups.
+//   - `messages.moderate`: delete the messages of others and remove their files.
+//   - `groups.create`: create groups and manage one's own.
+//   - `groups.manage`: change and delete the groups of others.
+//   - `emoji.add`: add an emoji.
+//   - `emoji.manage`: remove emoji others added.
+//   - `integrations.manage`: bots, their tokens and webhooks, slash commands, event subscriptions and
+//     workflows.
+//   - `audit.read`: read the audit log.
+//
+// More can follow; a client ignores one it does not know.
+type Permission string
 
 // PinChange The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
 // Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
@@ -7044,7 +7545,8 @@ type RetentionPeriod struct {
 }
 
 // Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-// guest becomes a member and back, and nothing else.
+// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+// `member` here, and `customRole` of the member names that role.
 type Role string
 
 // SavedChangedEvent What the member has saved in the Space has changed: an entry is new or gone, also with its message, its
@@ -7451,13 +7953,14 @@ type Space struct {
 	// Slug Part of the address of the Space; a DNS name.
 	Slug string `json:"slug"`
 
-	// Usage The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+	// Usage The numbers of the Space, for whoever has `space.manage` and only in the response of `getSpace`. Guests count
 	// separately from members.
 	Usage *SpaceUsage `json:"usage,omitempty"`
 }
 
-// SpaceChangedEvent Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
-// members, their roles, their status or their display names in the Space (`members.changed`), or its
+// SpaceChangedEvent Something about the Space has changed: name, icon, settings, one of its roles or its deletion (`space.changed`), or its
+// members, their roles, their status or their display names in the Space (`members.changed`; also when one of
+// its roles is called something else or deleted, or comes to allow `channels.manage` or no longer does), or its
 // groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
 // changed or removed, or the name of the bot they answer as), or its emoji (`emoji.changed`: added or removed). The client reloads what it shows of it; with
 // `members.changed` also the list of its conversations, because with a member of the Space, members of its
@@ -7507,6 +8010,81 @@ type SpaceDeletionRequest struct {
 	Slug string `json:"slug"`
 }
 
+// SpaceDomain A domain whose addresses may join the Space, once it is proven.
+type SpaceDomain struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Domain The domain as people read it, in lower case, such as `example.com` or `münchen.example`.
+	Domain string             `json:"domain"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// LapsesAt When a proven domain whose record is missing lapses, unless the record comes back.
+	LapsesAt *time.Time `json:"lapsesAt"`
+
+	// LastSeenAt When a check last found the record.
+	LastSeenAt *time.Time `json:"lastSeenAt"`
+
+	// MissingSince Since when the checks find no record of a domain that was proven; `null` while it is there.
+	MissingSince *time.Time `json:"missingSince"`
+
+	// ProvenAt When the domain was proven, the last time if it had lapsed in between; `null` before.
+	ProvenAt *time.Time `json:"provenAt"`
+
+	// Record The record that proves a domain. Everybody can read it in the DNS; it is no secret.
+	Record SpaceDomainRecord `json:"record"`
+
+	// State `pending`: added, and the record has not been found yet. `proven`: whoever has a confirmed address under the domain
+	// may join. `lapsed`: it was proven, and the record had then been missing for `domainGraceDays` days; found again by
+	// `createSpaceDomainCheck`, it is proven again.
+	State SpaceDomainState `json:"state"`
+}
+
+// SpaceDomainCheck defines model for SpaceDomainCheck.
+type SpaceDomainCheck struct {
+	// Domain A domain whose addresses may join the Space, once it is proven.
+	Domain SpaceDomain `json:"domain"`
+
+	// Result `found`: the record is there. `missing`: the DNS has no such record at the name, or none with the value; after a
+	// change it can take a while until every server knows it. `no_answer`: the DNS did not answer, which says nothing
+	// about the record.
+	Result SpaceDomainCheckResult `json:"result"`
+}
+
+// SpaceDomainCheckResult `found`: the record is there. `missing`: the DNS has no such record at the name, or none with the value; after a
+// change it can take a while until every server knows it. `no_answer`: the DNS did not answer, which says nothing
+// about the record.
+type SpaceDomainCheckResult string
+
+// SpaceDomainCreate defines model for SpaceDomainCreate.
+type SpaceDomainCreate struct {
+	// Domain A domain with at least two labels, such as `example.com`; letters outside ASCII are fine. No address of a page
+	// or a person, and no IP address.
+	Domain string `json:"domain"`
+}
+
+// SpaceDomainList defines model for SpaceDomainList.
+type SpaceDomainList struct {
+	Items []SpaceDomain `json:"items"`
+}
+
+// SpaceDomainRecord The record that proves a domain. Everybody can read it in the DNS; it is no secret.
+type SpaceDomainRecord struct {
+	// Name The whole name of the record, with the domain in Punycode, such as `_nacho-verification.example.com`.
+	Name string                `json:"name"`
+	Type SpaceDomainRecordType `json:"type"`
+
+	// Value The text of the record, made for this domain of this Space.
+	Value string `json:"value"`
+}
+
+// SpaceDomainRecordType defines model for SpaceDomainRecord.Type.
+type SpaceDomainRecordType string
+
+// SpaceDomainState `pending`: added, and the record has not been found yet. `proven`: whoever has a confirmed address under the domain
+// may join. `lapsed`: it was proven, and the record had then been missing for `domainGraceDays` days; found again by
+// `createSpaceDomainCheck`, it is proven again.
+type SpaceDomainState string
+
 // SpaceExport The export of a Space (`getSpaceExport`). `format` and `version` as with `AccountExport`.
 type SpaceExport struct {
 	// AuditEvents The audit log, by time.
@@ -7526,9 +8104,13 @@ type SpaceExport struct {
 	Members []ExportedMember `json:"members"`
 
 	// Messages Messages and replies of all conversations in the file, by time.
-	Messages []ExportedMessage  `json:"messages"`
-	Space    ExportedSpace      `json:"space"`
-	Version  SpaceExportVersion `json:"version"`
+	Messages []ExportedMessage `json:"messages"`
+
+	// Roles The roles the Space made for itself, by name; `customRoleId` of a member names the one they have. Missing in a
+	// file of a server that did not know them yet.
+	Roles   *[]ExportedRole    `json:"roles,omitempty"`
+	Space   ExportedSpace      `json:"space"`
+	Version SpaceExportVersion `json:"version"`
 
 	// Workflows The workflows of the Space that are not removed, by ID, with the channels they are switched on in as
 	// far as the file carries those channels. Missing in a file of a server that did not know workflows yet.
@@ -7654,8 +8236,15 @@ type SpaceMembership struct {
 	Colors   *ThemeColors       `json:"colors"`
 	MemberId openapi_types.UUID `json:"memberId"`
 
+	// Permissions What the member may do in this Space beyond what everybody in it may, worked out from their role and
+	// the settings of the Space; for an owner that is every permission. A client goes by this and not by
+	// `role`. What only owners may is in no permission. Missing in the answers of a pod of an earlier
+	// release.
+	Permissions *[]Permission `json:"permissions,omitempty"`
+
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
-	// guest becomes a member and back, and nothing else.
+	// guest becomes a member and back, and nothing else. Whoever has a role the Space made for itself is a
+	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 }
 
@@ -7678,6 +8267,54 @@ type SpaceRetentionUpdate struct {
 	DirectMessages *int32 `json:"directMessages"`
 }
 
+// SpaceRole A role the Space made for itself. A member has exactly one role, so it is all they may beyond what everybody in the
+// Space may: the settings `membersMay…` say nothing about it, and it may allow less than `member` as well as more.
+type SpaceRole struct {
+	CreatedAt   time.Time `json:"createdAt"`
+	Description string    `json:"description"`
+
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag ETag               `json:"etag"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// MemberCount How many people have it, deactivated ones included.
+	MemberCount int `json:"memberCount"`
+
+	// Name Unique in the Space, regardless of case.
+	Name string `json:"name"`
+
+	// Permissions What the role allows, in the order of `Permission`.
+	Permissions []Permission `json:"permissions"`
+}
+
+// SpaceRoleCreate defines model for SpaceRoleCreate.
+type SpaceRoleCreate struct {
+	Description *string `json:"description,omitempty"`
+	Name        string  `json:"name"`
+
+	// Permissions What the role allows; none for an empty list. One the server does not know is `invalid_request`.
+	Permissions []Permission `json:"permissions"`
+}
+
+// SpaceRoleList defines model for SpaceRoleList.
+type SpaceRoleList struct {
+	// BuiltIn The four roles every Space has, `owner` first.
+	BuiltIn []BuiltInRole `json:"builtIn"`
+
+	// Items The roles of this Space, sorted by name.
+	Items []SpaceRole `json:"items"`
+}
+
+// SpaceRoleUpdate defines model for SpaceRoleUpdate.
+type SpaceRoleUpdate struct {
+	Description *string `json:"description,omitempty"`
+	Name        *string `json:"name,omitempty"`
+
+	// Permissions The whole list; what is missing in it, the role no longer allows.
+	Permissions *[]Permission `json:"permissions,omitempty"`
+}
+
 // SpaceSettings defines model for SpaceSettings.
 type SpaceSettings struct {
 	// GuestsMayMentionChannel Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on.
@@ -7692,7 +8329,7 @@ type SpaceSettings struct {
 	// has no effect.
 	LinkPreviews bool `json:"linkPreviews"`
 
-	// MembersMayAddEmoji Members without the admin role may also add emoji to the Space (`createCustomEmoji`). On by default.
+	// MembersMayAddEmoji The role `member` has `emoji.add` (`createCustomEmoji`). On by default.
 	// Whoever added an emoji may remove it whatever the setting says. Missing in the answers of a pod of an
 	// earlier release; a client then takes it as on.
 	MembersMayAddEmoji bool `json:"membersMayAddEmoji"`
@@ -7702,19 +8339,21 @@ type SpaceSettings struct {
 	// is off, no application reaches the Space, whatever was allowed before. Missing in the answers of a pod of an
 	// earlier release; a client then takes it as off. Where the installation has no connected applications
 	// (`connectedApplications` in the public configuration), the setting has no effect.
-	MembersMayConnectApps    bool `json:"membersMayConnectApps"`
+	MembersMayConnectApps bool `json:"membersMayConnectApps"`
+
+	// MembersMayCreateChannels The role `member` has `channels.create`.
 	MembersMayCreateChannels bool `json:"membersMayCreateChannels"`
 
-	// MembersMayInvite Members without the admin role may also invite.
+	// MembersMayInvite The role `member` has `members.invite`. An owner and an admin have it anyway, as with the settings below.
 	MembersMayInvite bool `json:"membersMayInvite"`
 
-	// MembersMayManageBots Members without the admin role may also create and remove bots and manage their tokens.
+	// MembersMayManageBots The role `member` has `integrations.manage`.
 	MembersMayManageBots bool `json:"membersMayManageBots"`
 
-	// MembersMayManageGroups Members without the admin role may also create groups, and manage the groups they created.
+	// MembersMayManageGroups The role `member` has `groups.create`: they create groups and manage those they created.
 	MembersMayManageGroups bool `json:"membersMayManageGroups"`
 
-	// MembersMayMentionChannel Members without the admin role may also use `@channel` and `@here`.
+	// MembersMayMentionChannel The role `member` has `channels.mention_all`.
 	MembersMayMentionChannel bool `json:"membersMayMentionChannel"`
 
 	// SearchLanguage The language in which the search reduces words to their stem and skips stop words. A Space has one:
@@ -7722,7 +8361,8 @@ type SpaceSettings struct {
 	SearchLanguage SearchLanguage `json:"searchLanguage"`
 }
 
-// SpaceSettingsUpdate defines model for SpaceSettingsUpdate.
+// SpaceSettingsUpdate Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
+// themselves (`forbidden`): it would otherwise be a way to more than one has.
 type SpaceSettingsUpdate struct {
 	GuestsMayMentionChannel *bool `json:"guestsMayMentionChannel,omitempty"`
 	InvitationLinksEnabled  *bool `json:"invitationLinksEnabled,omitempty"`
@@ -7779,12 +8419,15 @@ type SpaceStorage struct {
 
 // SpaceUpdate defines model for SpaceUpdate.
 type SpaceUpdate struct {
-	Icon     *string              `json:"icon,omitempty"`
-	Name     *string              `json:"name,omitempty"`
+	Icon *string `json:"icon,omitempty"`
+	Name *string `json:"name,omitempty"`
+
+	// Settings Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
+	// themselves (`forbidden`): it would otherwise be a way to more than one has.
 	Settings *SpaceSettingsUpdate `json:"settings,omitempty"`
 }
 
-// SpaceUsage The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
+// SpaceUsage The numbers of the Space, for whoever has `space.manage` and only in the response of `getSpace`. Guests count
 // separately from members.
 type SpaceUsage struct {
 	// Guests Active guests.
@@ -7828,7 +8471,7 @@ type Thread struct {
 	LastReadSeq int64 `json:"lastReadSeq"`
 
 	// NoticeSeq For a member who does not follow the thread: the latest reply that notified them through a group
-	// and that they have not read yet, `null` if there is none. Reporting a read state up to it
+	// or a keyword and that they have not read yet, `null` if there is none. Reporting a read state up to it
 	// (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
 	NoticeSeq *int64  `json:"noticeSeq"`
 	Root      Message `json:"root"`
@@ -9086,6 +9729,9 @@ type CustomEmojiName = string
 // DeliveryId defines model for DeliveryId.
 type DeliveryId = openapi_types.UUID
 
+// DomainId defines model for DomainId.
+type DomainId = openapi_types.UUID
+
 // DraftAge defines model for DraftAge.
 type DraftAge = int64
 
@@ -9136,6 +9782,9 @@ type PreviewPosition = int
 
 // RetentionDays defines model for RetentionDays.
 type RetentionDays = int32
+
+// RoleId defines model for RoleId.
+type RoleId = openapi_types.UUID
 
 // RunId defines model for RunId.
 type RunId = openapi_types.UUID
@@ -9205,6 +9854,22 @@ type ListAccountInvitationsParams struct {
 
 // GetAccountInvitationIconParams defines parameters for GetAccountInvitationIcon.
 type GetAccountInvitationIconParams struct {
+	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+	// `iconUrl`). It changes with every new picture.
+	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
+}
+
+// ListJoinableSpacesParams defines parameters for ListJoinableSpaces.
+type ListJoinableSpacesParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetJoinableSpaceIconParams defines parameters for GetJoinableSpaceIcon.
+type GetJoinableSpaceIconParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
 	// `iconUrl`). It changes with every new picture.
 	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
@@ -9471,6 +10136,15 @@ type UpdateCustomCommandParams struct {
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
+// ListDirectConversationsParams defines parameters for ListDirectConversations.
+type ListDirectConversationsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListDraftsParams defines parameters for ListDrafts.
 type ListDraftsParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -9496,6 +10170,13 @@ type CreateCustomEmojiParams struct {
 	Name CustomEmojiName `form:"name" json:"name"`
 }
 
+// GetCustomEmojiAnimationParams defines parameters for GetCustomEmojiAnimation.
+type GetCustomEmojiAnimationParams struct {
+	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+	// `iconUrl`). It changes with every new picture.
+	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
+}
+
 // GetCustomEmojiImageParams defines parameters for GetCustomEmojiImage.
 type GetCustomEmojiImageParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -9506,6 +10187,9 @@ type GetCustomEmojiImageParams struct {
 // GetFileContentParams defines parameters for GetFileContent.
 type GetFileContentParams struct {
 	Variant *FileVariant `form:"variant,omitempty" json:"variant,omitempty"`
+
+	// Download With `true`, the file itself comes as a download in every format. It says nothing about a thumbnail.
+	Download *bool `form:"download,omitempty" json:"download,omitempty"`
 }
 
 // ListGroupsParams defines parameters for ListGroups.
@@ -9590,11 +10274,15 @@ type ListMembersParams struct {
 	// Status Only members with this status.
 	Status *ListMembersParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 
-	// Role Only members with this role.
+	// Role Only members with this role. Whoever has a role of the Space is one with `member`, as in `Member`.
 	Role *Role `form:"role,omitempty" json:"role,omitempty"`
 
+	// RoleId Only members with this role of the Space. One that does not exist is `not_found`, and so is every one for a
+	// guest. A pod of an earlier release ignores it.
+	RoleId *openapi_types.UUID `form:"roleId,omitempty" json:"roleId,omitempty"`
+
 	// Bots `true` lists only the bots of the Space (`kind: bot`), `false` only everybody else; without it, all of
-	// them.
+	// them. A pod of an earlier release ignores it.
 	Bots *bool `form:"bots,omitempty" json:"bots,omitempty"`
 
 	// Outside Only members who do not belong to this conversation. Whoever may not see the conversation gets
@@ -9608,6 +10296,13 @@ type ListMembersParams struct {
 
 // ListMembersParamsStatus defines parameters for ListMembers.
 type ListMembersParamsStatus string
+
+// PutKeywordsParams defines parameters for PutKeywords.
+type PutKeywordsParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
 
 // DeleteMemberParams defines parameters for DeleteMember.
 type DeleteMemberParams struct {
@@ -9689,6 +10384,20 @@ type CountSpaceRetentionParams struct {
 
 // CountSpaceRetentionParamsOf defines parameters for CountSpaceRetention.
 type CountSpaceRetentionParamsOf string
+
+// DeleteRoleParams defines parameters for DeleteRole.
+type DeleteRoleParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// UpdateRoleParams defines parameters for UpdateRole.
+type UpdateRoleParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
 
 // ListSavedMessagesParams defines parameters for ListSavedMessages.
 type ListSavedMessagesParams struct {
@@ -9966,6 +10675,9 @@ type PutSpaceDeletionJSONRequestBody = SpaceDeletionRequest
 // OpenDirectConversationJSONRequestBody defines body for OpenDirectConversation for application/json ContentType.
 type OpenDirectConversationJSONRequestBody = DirectConversationOpen
 
+// CreateSpaceDomainJSONRequestBody defines body for CreateSpaceDomain for application/json ContentType.
+type CreateSpaceDomainJSONRequestBody = SpaceDomainCreate
+
 // CreateGroupJSONRequestBody defines body for CreateGroup for application/json ContentType.
 type CreateGroupJSONRequestBody = GroupCreate
 
@@ -9980,6 +10692,9 @@ type PutSpaceImportSelectionJSONRequestBody = SpaceImportSelection
 
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = InvitationCreate
+
+// PutKeywordsJSONRequestBody defines body for PutKeywords for application/json ContentType.
+type PutKeywordsJSONRequestBody = KeywordListUpdate
 
 // PutCustomStatusJSONRequestBody defines body for PutCustomStatus for application/json ContentType.
 type PutCustomStatusJSONRequestBody = CustomStatusUpdate
@@ -10004,6 +10719,12 @@ type MarkAllReadJSONRequestBody = ReadAll
 
 // PutSpaceRetentionJSONRequestBody defines body for PutSpaceRetention for application/json ContentType.
 type PutSpaceRetentionJSONRequestBody = SpaceRetentionUpdate
+
+// CreateRoleJSONRequestBody defines body for CreateRole for application/json ContentType.
+type CreateRoleJSONRequestBody = SpaceRoleCreate
+
+// UpdateRoleJSONRequestBody defines body for UpdateRole for application/json ContentType.
+type UpdateRoleJSONRequestBody = SpaceRoleUpdate
 
 // PutSavedMessageJSONRequestBody defines body for PutSavedMessage for application/json ContentType.
 type PutSavedMessageJSONRequestBody = SavedMessageUpdate
@@ -10707,6 +11428,12 @@ type ServerInterface interface {
 	// GetAccountInvitationIcon The icon of the inviting Space as a picture, for an invitation to the account's address
 	// (GET /api/v1/account/invitations/{invitationId}/icon)
 	GetAccountInvitationIcon(w http.ResponseWriter, r *http.Request, invitationId InvitationId, params GetAccountInvitationIconParams)
+	// ListJoinableSpaces The Spaces that the domain of the account's address opens to it
+	// (GET /api/v1/account/joinable-spaces)
+	ListJoinableSpaces(w http.ResponseWriter, r *http.Request, params ListJoinableSpacesParams)
+	// GetJoinableSpaceIcon The icon of a Space that the domain of the account's address opens to it
+	// (GET /api/v1/account/joinable-spaces/{spaceId}/icon)
+	GetJoinableSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params GetJoinableSpaceIconParams)
 	// CreateOneTimeCodeSetup Propose a secret for one-time codes
 	// (POST /api/v1/account/one-time-code-setups)
 	CreateOneTimeCodeSetup(w http.ResponseWriter, r *http.Request)
@@ -11082,9 +11809,27 @@ type ServerInterface interface {
 	// PutSpaceDeletion Delete the Space
 	// (PUT /api/v1/spaces/{spaceId}/deletion)
 	PutSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// ListDirectConversations The member's direct messages with what was said last
+	// (GET /api/v1/spaces/{spaceId}/direct-conversations)
+	ListDirectConversations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListDirectConversationsParams)
 	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// ListSpaceDomains The domains whose addresses may join the Space
+	// (GET /api/v1/spaces/{spaceId}/domains)
+	ListSpaceDomains(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// CreateSpaceDomain Add a domain whose addresses may join the Space
+	// (POST /api/v1/spaces/{spaceId}/domains)
+	CreateSpaceDomain(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeleteSpaceDomain Remove a domain from the Space
+	// (DELETE /api/v1/spaces/{spaceId}/domains/{domainId})
+	DeleteSpaceDomain(w http.ResponseWriter, r *http.Request, spaceId SpaceId, domainId DomainId)
+	// GetSpaceDomain A domain of the Space
+	// (GET /api/v1/spaces/{spaceId}/domains/{domainId})
+	GetSpaceDomain(w http.ResponseWriter, r *http.Request, spaceId SpaceId, domainId DomainId)
+	// CreateSpaceDomainCheck Look for the record of a domain now
+	// (POST /api/v1/spaces/{spaceId}/domains/{domainId}/checks)
+	CreateSpaceDomainCheck(w http.ResponseWriter, r *http.Request, spaceId SpaceId, domainId DomainId)
 	// ListDrafts One's own drafts
 	// (GET /api/v1/spaces/{spaceId}/drafts)
 	ListDrafts(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListDraftsParams)
@@ -11100,6 +11845,9 @@ type ServerInterface interface {
 	// GetCustomEmoji An emoji of a Space
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId})
 	GetCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId)
+	// GetCustomEmojiAnimation An emoji as it moves
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/animation)
+	GetCustomEmojiAnimation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiAnimationParams)
 	// GetCustomEmojiImage The picture of an emoji
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/image)
 	GetCustomEmojiImage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiImageParams)
@@ -11190,9 +11938,18 @@ type ServerInterface interface {
 	// CreateInvitationDelivery Send an invitation again
 	// (POST /api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries)
 	CreateInvitationDelivery(w http.ResponseWriter, r *http.Request, spaceId SpaceId, invitationId InvitationId)
+	// JoinSpace Join a Space through the domain of the account's address
+	// (POST /api/v1/spaces/{spaceId}/join)
+	JoinSpace(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMembersParams)
+	// GetKeywords The words one wants to hear of
+	// (GET /api/v1/spaces/{spaceId}/members/me/keywords)
+	GetKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// PutKeywords Set the words one wants to hear of
+	// (PUT /api/v1/spaces/{spaceId}/members/me/keywords)
+	PutKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params PutKeywordsParams)
 	// DeleteCustomStatus Clear the status of one's own in the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/me/status)
 	DeleteCustomStatus(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -11205,7 +11962,7 @@ type ServerInterface interface {
 	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
-	// UpdateMember Change role, status, display name, away status or colors
+	// UpdateMember Change role, status, display name, title, phone number, away status or colors
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
 	// DeleteMemberAvatar Remove the picture of one's own in the Space
@@ -11262,6 +12019,21 @@ type ServerInterface interface {
 	// CountSpaceRetention How many messages a period of the Space would delete
 	// (GET /api/v1/spaces/{spaceId}/retention/due)
 	CountSpaceRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params CountSpaceRetentionParams)
+	// ListRoles Roles of a Space
+	// (GET /api/v1/spaces/{spaceId}/roles)
+	ListRoles(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// CreateRole Create a role
+	// (POST /api/v1/spaces/{spaceId}/roles)
+	CreateRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeleteRole Delete a role
+	// (DELETE /api/v1/spaces/{spaceId}/roles/{roleId})
+	DeleteRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId, params DeleteRoleParams)
+	// GetRole A role of the Space
+	// (GET /api/v1/spaces/{spaceId}/roles/{roleId})
+	GetRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId)
+	// UpdateRole Change a role
+	// (PATCH /api/v1/spaces/{spaceId}/roles/{roleId})
+	UpdateRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId, params UpdateRoleParams)
 	// ListSavedMessageMarks Which messages one has saved
 	// (GET /api/v1/spaces/{spaceId}/saved-message-marks)
 	ListSavedMessageMarks(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -11874,6 +12646,94 @@ func (siw *ServerInterfaceWrapper) GetAccountInvitationIcon(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAccountInvitationIcon(w, r, invitationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListJoinableSpaces operation middleware
+func (siw *ServerInterfaceWrapper) ListJoinableSpaces(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListJoinableSpacesParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListJoinableSpaces(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetJoinableSpaceIcon operation middleware
+func (siw *ServerInterfaceWrapper) GetJoinableSpaceIcon(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetJoinableSpaceIconParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetJoinableSpaceIcon(w, r, spaceId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16990,6 +17850,61 @@ func (siw *ServerInterfaceWrapper) PutSpaceDeletion(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListDirectConversations operation middleware
+func (siw *ServerInterfaceWrapper) ListDirectConversations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDirectConversationsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDirectConversations(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // OpenDirectConversation operation middleware
 func (siw *ServerInterfaceWrapper) OpenDirectConversation(w http.ResponseWriter, r *http.Request) {
 
@@ -17007,6 +17922,163 @@ func (siw *ServerInterfaceWrapper) OpenDirectConversation(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.OpenDirectConversation(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSpaceDomains operation middleware
+func (siw *ServerInterfaceWrapper) ListSpaceDomains(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSpaceDomains(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSpaceDomain operation middleware
+func (siw *ServerInterfaceWrapper) CreateSpaceDomain(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSpaceDomain(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSpaceDomain operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSpaceDomain(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "domainId" -------------
+	var domainId DomainId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "domainId", r.PathValue("domainId"), &domainId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "domainId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSpaceDomain(w, r, spaceId, domainId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSpaceDomain operation middleware
+func (siw *ServerInterfaceWrapper) GetSpaceDomain(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "domainId" -------------
+	var domainId DomainId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "domainId", r.PathValue("domainId"), &domainId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "domainId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSpaceDomain(w, r, spaceId, domainId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSpaceDomainCheck operation middleware
+func (siw *ServerInterfaceWrapper) CreateSpaceDomainCheck(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "domainId" -------------
+	var domainId DomainId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "domainId", r.PathValue("domainId"), &domainId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "domainId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSpaceDomainCheck(w, r, spaceId, domainId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17238,6 +18310,57 @@ func (siw *ServerInterfaceWrapper) GetCustomEmoji(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetCustomEmojiAnimation operation middleware
+func (siw *ServerInterfaceWrapper) GetCustomEmojiAnimation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "emojiId" -------------
+	var emojiId CustomEmojiId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "emojiId", r.PathValue("emojiId"), &emojiId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "emojiId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCustomEmojiAnimationParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCustomEmojiAnimation(w, r, spaceId, emojiId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCustomEmojiImage operation middleware
 func (siw *ServerInterfaceWrapper) GetCustomEmojiImage(w http.ResponseWriter, r *http.Request) {
 
@@ -17456,6 +18579,19 @@ func (siw *ServerInterfaceWrapper) GetFileContent(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "variant"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "variant", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "download" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "download", r.URL.Query(), &params.Download, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "download"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "download", Err: err})
 		}
 		return
 	}
@@ -18462,6 +19598,32 @@ func (siw *ServerInterfaceWrapper) CreateInvitationDelivery(w http.ResponseWrite
 	handler.ServeHTTP(w, r)
 }
 
+// JoinSpace operation middleware
+func (siw *ServerInterfaceWrapper) JoinSpace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.JoinSpace(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMembers operation middleware
 func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Request) {
 
@@ -18545,6 +19707,19 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "roleId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "roleId", r.URL.Query(), &params.RoleId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "roleId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "bots" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "bots", r.URL.Query(), &params.Bots, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
@@ -18586,6 +19761,82 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListMembers(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetKeywords operation middleware
+func (siw *ServerInterfaceWrapper) GetKeywords(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetKeywords(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutKeywords operation middleware
+func (siw *ServerInterfaceWrapper) PutKeywords(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutKeywordsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutKeywords(w, r, spaceId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19660,6 +20911,211 @@ func (siw *ServerInterfaceWrapper) CountSpaceRetention(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CountSpaceRetention(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRoles operation middleware
+func (siw *ServerInterfaceWrapper) ListRoles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRoles(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRole operation middleware
+func (siw *ServerInterfaceWrapper) CreateRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRole(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRole operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "roleId" -------------
+	var roleId RoleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roleId", r.PathValue("roleId"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteRoleParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRole(w, r, spaceId, roleId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRole operation middleware
+func (siw *ServerInterfaceWrapper) GetRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "roleId" -------------
+	var roleId RoleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roleId", r.PathValue("roleId"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRole(w, r, spaceId, roleId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRole operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "roleId" -------------
+	var roleId RoleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roleId", r.PathValue("roleId"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateRoleParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRole(w, r, spaceId, roleId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21565,6 +23021,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/invitations", wrapper.ListAccountInvitations)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/invitations/{invitationId}/acceptance", wrapper.AcceptAccountInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/invitations/{invitationId}/icon", wrapper.GetAccountInvitationIcon)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/joinable-spaces", wrapper.ListJoinableSpaces)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/joinable-spaces/{spaceId}/icon", wrapper.GetJoinableSpaceIcon)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/unread", wrapper.GetUnread)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/push-configuration", wrapper.GetPushConfiguration)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/notifications", wrapper.ListNotifications)
@@ -21594,6 +23052,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.DeleteMember)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.GetMember)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}", wrapper.UpdateMember)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles", wrapper.ListRoles)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles", wrapper.CreateRole)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles/{roleId}", wrapper.DeleteRole)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles/{roleId}", wrapper.GetRole)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/roles/{roleId}", wrapper.UpdateRole)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/groups", wrapper.ListGroups)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/groups", wrapper.CreateGroup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/groups/{groupId}", wrapper.DeleteGroup)
@@ -21607,11 +23070,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}", wrapper.DeleteCustomEmoji)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}", wrapper.GetCustomEmoji)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}/image", wrapper.GetCustomEmojiImage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}/animation", wrapper.GetCustomEmojiAnimation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations", wrapper.ListInvitations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations", wrapper.CreateInvitation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations/{invitationId}", wrapper.DeleteInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations/{invitationId}", wrapper.GetSpaceInvitation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries", wrapper.CreateInvitationDelivery)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/join", wrapper.JoinSpace)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/domains", wrapper.ListSpaceDomains)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/domains", wrapper.CreateSpaceDomain)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/domains/{domainId}", wrapper.DeleteSpaceDomain)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/domains/{domainId}", wrapper.GetSpaceDomain)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/domains/{domainId}/checks", wrapper.CreateSpaceDomainCheck)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots", wrapper.ListBots)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots", wrapper.CreateBot)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}", wrapper.DeleteBot)
@@ -21670,6 +23140,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels", wrapper.CreateSharedChannel)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels/{conversationId}", wrapper.DeleteSharedChannel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/shared-channels/{conversationId}", wrapper.GetSharedChannel)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/direct-conversations", wrapper.ListDirectConversations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/direct-conversations", wrapper.OpenDirectConversation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.DeleteConversation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.GetConversation)
@@ -21744,6 +23215,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.DeleteChannelGroupChannel)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId}", wrapper.PutChannelGroupChannel)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section}", wrapper.PutSidebarSection)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/me/keywords", wrapper.GetKeywords)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/me/keywords", wrapper.PutKeywords)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/commands", wrapper.ListCommands)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.ListCustomCommands)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/custom-commands", wrapper.CreateCustomCommand)
@@ -22617,6 +24090,104 @@ type GetAccountInvitationIcondefaultJSONResponse struct {
 }
 
 func (response GetAccountInvitationIcondefaultJSONResponse) VisitGetAccountInvitationIconResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListJoinableSpacesRequestObject struct {
+	Params ListJoinableSpacesParams
+}
+
+type ListJoinableSpacesResponseObject interface {
+	VisitListJoinableSpacesResponse(w http.ResponseWriter) error
+}
+
+type ListJoinableSpaces200JSONResponse JoinableSpaceList
+
+func (response ListJoinableSpaces200JSONResponse) VisitListJoinableSpacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListJoinableSpacesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListJoinableSpacesdefaultJSONResponse) VisitListJoinableSpacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJoinableSpaceIconRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  GetJoinableSpaceIconParams
+}
+
+type GetJoinableSpaceIconResponseObject interface {
+	VisitGetJoinableSpaceIconResponse(w http.ResponseWriter) error
+}
+
+type GetJoinableSpaceIcon200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetJoinableSpaceIcon200ImageResponse struct {
+	Body          io.Reader
+	Headers       GetJoinableSpaceIcon200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetJoinableSpaceIcon200ImageResponse) VisitGetJoinableSpaceIconResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetJoinableSpaceIcondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetJoinableSpaceIcondefaultJSONResponse) VisitGetJoinableSpaceIconResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -28227,6 +29798,46 @@ func (response PutSpaceDeletiondefaultJSONResponse) VisitPutSpaceDeletionRespons
 	return err
 }
 
+type ListDirectConversationsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListDirectConversationsParams
+}
+
+type ListDirectConversationsResponseObject interface {
+	VisitListDirectConversationsResponse(w http.ResponseWriter) error
+}
+
+type ListDirectConversations200JSONResponse DirectConversationList
+
+func (response ListDirectConversations200JSONResponse) VisitListDirectConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDirectConversationsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListDirectConversationsdefaultJSONResponse) VisitListDirectConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type OpenDirectConversationRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Body    *OpenDirectConversationJSONRequestBody
@@ -28306,6 +29917,213 @@ type OpenDirectConversationdefaultJSONResponse struct {
 }
 
 func (response OpenDirectConversationdefaultJSONResponse) VisitOpenDirectConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSpaceDomainsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type ListSpaceDomainsResponseObject interface {
+	VisitListSpaceDomainsResponse(w http.ResponseWriter) error
+}
+
+type ListSpaceDomains200JSONResponse SpaceDomainList
+
+func (response ListSpaceDomains200JSONResponse) VisitListSpaceDomainsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSpaceDomainsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListSpaceDomainsdefaultJSONResponse) VisitListSpaceDomainsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSpaceDomainRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *CreateSpaceDomainJSONRequestBody
+}
+
+type CreateSpaceDomainResponseObject interface {
+	VisitCreateSpaceDomainResponse(w http.ResponseWriter) error
+}
+
+type CreateSpaceDomain201ResponseHeaders struct {
+	Location string
+}
+
+type CreateSpaceDomain201JSONResponse struct {
+	Body    SpaceDomain
+	Headers CreateSpaceDomain201ResponseHeaders
+}
+
+func (response CreateSpaceDomain201JSONResponse) VisitCreateSpaceDomainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSpaceDomaindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateSpaceDomaindefaultJSONResponse) VisitCreateSpaceDomainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSpaceDomainRequestObject struct {
+	SpaceId  SpaceId  `json:"spaceId"`
+	DomainId DomainId `json:"domainId"`
+}
+
+type DeleteSpaceDomainResponseObject interface {
+	VisitDeleteSpaceDomainResponse(w http.ResponseWriter) error
+}
+
+type DeleteSpaceDomain204Response struct {
+}
+
+func (response DeleteSpaceDomain204Response) VisitDeleteSpaceDomainResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSpaceDomaindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteSpaceDomaindefaultJSONResponse) VisitDeleteSpaceDomainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSpaceDomainRequestObject struct {
+	SpaceId  SpaceId  `json:"spaceId"`
+	DomainId DomainId `json:"domainId"`
+}
+
+type GetSpaceDomainResponseObject interface {
+	VisitGetSpaceDomainResponse(w http.ResponseWriter) error
+}
+
+type GetSpaceDomain200JSONResponse SpaceDomain
+
+func (response GetSpaceDomain200JSONResponse) VisitGetSpaceDomainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSpaceDomaindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSpaceDomaindefaultJSONResponse) VisitGetSpaceDomainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSpaceDomainCheckRequestObject struct {
+	SpaceId  SpaceId  `json:"spaceId"`
+	DomainId DomainId `json:"domainId"`
+}
+
+type CreateSpaceDomainCheckResponseObject interface {
+	VisitCreateSpaceDomainCheckResponse(w http.ResponseWriter) error
+}
+
+type CreateSpaceDomainCheck200JSONResponse SpaceDomainCheck
+
+func (response CreateSpaceDomainCheck200JSONResponse) VisitCreateSpaceDomainCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSpaceDomainCheckdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateSpaceDomainCheckdefaultJSONResponse) VisitCreateSpaceDomainCheckResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -28515,6 +30333,65 @@ type GetCustomEmojidefaultJSONResponse struct {
 }
 
 func (response GetCustomEmojidefaultJSONResponse) VisitGetCustomEmojiResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCustomEmojiAnimationRequestObject struct {
+	SpaceId SpaceId       `json:"spaceId"`
+	EmojiId CustomEmojiId `json:"emojiId"`
+	Params  GetCustomEmojiAnimationParams
+}
+
+type GetCustomEmojiAnimationResponseObject interface {
+	VisitGetCustomEmojiAnimationResponse(w http.ResponseWriter) error
+}
+
+type GetCustomEmojiAnimation200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetCustomEmojiAnimation200ImagegifResponse struct {
+	Body          io.Reader
+	Headers       GetCustomEmojiAnimation200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCustomEmojiAnimation200ImagegifResponse) VisitGetCustomEmojiAnimationResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/gif")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCustomEmojiAnimationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetCustomEmojiAnimationdefaultJSONResponse) VisitGetCustomEmojiAnimationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -29868,6 +31745,52 @@ func (response CreateInvitationDeliverydefaultJSONResponse) VisitCreateInvitatio
 	return err
 }
 
+type JoinSpaceRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type JoinSpaceResponseObject interface {
+	VisitJoinSpaceResponse(w http.ResponseWriter) error
+}
+
+type JoinSpace201JSONResponse struct{ AcceptanceCreatedJSONResponse }
+
+func (response JoinSpace201JSONResponse) VisitJoinSpaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinSpacedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response JoinSpacedefaultJSONResponse) VisitJoinSpaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMembersRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListMembersParams
@@ -29897,6 +31820,114 @@ type ListMembersdefaultJSONResponse struct {
 }
 
 func (response ListMembersdefaultJSONResponse) VisitListMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKeywordsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type GetKeywordsResponseObject interface {
+	VisitGetKeywordsResponse(w http.ResponseWriter) error
+}
+
+type GetKeywords200ResponseHeaders struct {
+	ETag string
+}
+
+type GetKeywords200JSONResponse struct {
+	Body    KeywordList
+	Headers GetKeywords200ResponseHeaders
+}
+
+func (response GetKeywords200JSONResponse) VisitGetKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKeywordsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetKeywordsdefaultJSONResponse) VisitGetKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutKeywordsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  PutKeywordsParams
+	Body    *PutKeywordsJSONRequestBody
+}
+
+type PutKeywordsResponseObject interface {
+	VisitPutKeywordsResponse(w http.ResponseWriter) error
+}
+
+type PutKeywords200ResponseHeaders struct {
+	ETag string
+}
+
+type PutKeywords200JSONResponse struct {
+	Body    KeywordList
+	Headers PutKeywords200ResponseHeaders
+}
+
+func (response PutKeywords200JSONResponse) VisitPutKeywordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutKeywordsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutKeywordsdefaultJSONResponse) VisitPutKeywordsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -30850,6 +32881,252 @@ type CountSpaceRetentiondefaultJSONResponse struct {
 }
 
 func (response CountSpaceRetentiondefaultJSONResponse) VisitCountSpaceRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRolesRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type ListRolesResponseObject interface {
+	VisitListRolesResponse(w http.ResponseWriter) error
+}
+
+type ListRoles200JSONResponse SpaceRoleList
+
+func (response ListRoles200JSONResponse) VisitListRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRolesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListRolesdefaultJSONResponse) VisitListRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRoleRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *CreateRoleJSONRequestBody
+}
+
+type CreateRoleResponseObject interface {
+	VisitCreateRoleResponse(w http.ResponseWriter) error
+}
+
+type CreateRole201ResponseHeaders struct {
+	ETag     string
+	Location string
+}
+
+type CreateRole201JSONResponse struct {
+	Body    SpaceRole
+	Headers CreateRole201ResponseHeaders
+}
+
+func (response CreateRole201JSONResponse) VisitCreateRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRoledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateRoledefaultJSONResponse) VisitCreateRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRoleRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	RoleId  RoleId  `json:"roleId"`
+	Params  DeleteRoleParams
+}
+
+type DeleteRoleResponseObject interface {
+	VisitDeleteRoleResponse(w http.ResponseWriter) error
+}
+
+type DeleteRole204Response struct {
+}
+
+func (response DeleteRole204Response) VisitDeleteRoleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRoledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteRoledefaultJSONResponse) VisitDeleteRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRoleRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	RoleId  RoleId  `json:"roleId"`
+}
+
+type GetRoleResponseObject interface {
+	VisitGetRoleResponse(w http.ResponseWriter) error
+}
+
+type GetRole200ResponseHeaders struct {
+	ETag string
+}
+
+type GetRole200JSONResponse struct {
+	Body    SpaceRole
+	Headers GetRole200ResponseHeaders
+}
+
+func (response GetRole200JSONResponse) VisitGetRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRoledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetRoledefaultJSONResponse) VisitGetRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRoleRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	RoleId  RoleId  `json:"roleId"`
+	Params  UpdateRoleParams
+	Body    *UpdateRoleJSONRequestBody
+}
+
+type UpdateRoleResponseObject interface {
+	VisitUpdateRoleResponse(w http.ResponseWriter) error
+}
+
+type UpdateRole200ResponseHeaders struct {
+	ETag string
+}
+
+type UpdateRole200JSONResponse struct {
+	Body    SpaceRole
+	Headers UpdateRole200ResponseHeaders
+}
+
+func (response UpdateRole200JSONResponse) VisitUpdateRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRoledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateRoledefaultJSONResponse) VisitUpdateRoleResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -32845,6 +35122,12 @@ type StrictServerInterface interface {
 	// GetAccountInvitationIcon The icon of the inviting Space as a picture, for an invitation to the account's address
 	// (GET /api/v1/account/invitations/{invitationId}/icon)
 	GetAccountInvitationIcon(ctx context.Context, request GetAccountInvitationIconRequestObject) (GetAccountInvitationIconResponseObject, error)
+	// ListJoinableSpaces The Spaces that the domain of the account's address opens to it
+	// (GET /api/v1/account/joinable-spaces)
+	ListJoinableSpaces(ctx context.Context, request ListJoinableSpacesRequestObject) (ListJoinableSpacesResponseObject, error)
+	// GetJoinableSpaceIcon The icon of a Space that the domain of the account's address opens to it
+	// (GET /api/v1/account/joinable-spaces/{spaceId}/icon)
+	GetJoinableSpaceIcon(ctx context.Context, request GetJoinableSpaceIconRequestObject) (GetJoinableSpaceIconResponseObject, error)
 	// CreateOneTimeCodeSetup Propose a secret for one-time codes
 	// (POST /api/v1/account/one-time-code-setups)
 	CreateOneTimeCodeSetup(ctx context.Context, request CreateOneTimeCodeSetupRequestObject) (CreateOneTimeCodeSetupResponseObject, error)
@@ -33220,9 +35503,27 @@ type StrictServerInterface interface {
 	// PutSpaceDeletion Delete the Space
 	// (PUT /api/v1/spaces/{spaceId}/deletion)
 	PutSpaceDeletion(ctx context.Context, request PutSpaceDeletionRequestObject) (PutSpaceDeletionResponseObject, error)
+	// ListDirectConversations The member's direct messages with what was said last
+	// (GET /api/v1/spaces/{spaceId}/direct-conversations)
+	ListDirectConversations(ctx context.Context, request ListDirectConversationsRequestObject) (ListDirectConversationsResponseObject, error)
 	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(ctx context.Context, request OpenDirectConversationRequestObject) (OpenDirectConversationResponseObject, error)
+	// ListSpaceDomains The domains whose addresses may join the Space
+	// (GET /api/v1/spaces/{spaceId}/domains)
+	ListSpaceDomains(ctx context.Context, request ListSpaceDomainsRequestObject) (ListSpaceDomainsResponseObject, error)
+	// CreateSpaceDomain Add a domain whose addresses may join the Space
+	// (POST /api/v1/spaces/{spaceId}/domains)
+	CreateSpaceDomain(ctx context.Context, request CreateSpaceDomainRequestObject) (CreateSpaceDomainResponseObject, error)
+	// DeleteSpaceDomain Remove a domain from the Space
+	// (DELETE /api/v1/spaces/{spaceId}/domains/{domainId})
+	DeleteSpaceDomain(ctx context.Context, request DeleteSpaceDomainRequestObject) (DeleteSpaceDomainResponseObject, error)
+	// GetSpaceDomain A domain of the Space
+	// (GET /api/v1/spaces/{spaceId}/domains/{domainId})
+	GetSpaceDomain(ctx context.Context, request GetSpaceDomainRequestObject) (GetSpaceDomainResponseObject, error)
+	// CreateSpaceDomainCheck Look for the record of a domain now
+	// (POST /api/v1/spaces/{spaceId}/domains/{domainId}/checks)
+	CreateSpaceDomainCheck(ctx context.Context, request CreateSpaceDomainCheckRequestObject) (CreateSpaceDomainCheckResponseObject, error)
 	// ListDrafts One's own drafts
 	// (GET /api/v1/spaces/{spaceId}/drafts)
 	ListDrafts(ctx context.Context, request ListDraftsRequestObject) (ListDraftsResponseObject, error)
@@ -33238,6 +35539,9 @@ type StrictServerInterface interface {
 	// GetCustomEmoji An emoji of a Space
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId})
 	GetCustomEmoji(ctx context.Context, request GetCustomEmojiRequestObject) (GetCustomEmojiResponseObject, error)
+	// GetCustomEmojiAnimation An emoji as it moves
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/animation)
+	GetCustomEmojiAnimation(ctx context.Context, request GetCustomEmojiAnimationRequestObject) (GetCustomEmojiAnimationResponseObject, error)
 	// GetCustomEmojiImage The picture of an emoji
 	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/image)
 	GetCustomEmojiImage(ctx context.Context, request GetCustomEmojiImageRequestObject) (GetCustomEmojiImageResponseObject, error)
@@ -33328,9 +35632,18 @@ type StrictServerInterface interface {
 	// CreateInvitationDelivery Send an invitation again
 	// (POST /api/v1/spaces/{spaceId}/invitations/{invitationId}/deliveries)
 	CreateInvitationDelivery(ctx context.Context, request CreateInvitationDeliveryRequestObject) (CreateInvitationDeliveryResponseObject, error)
+	// JoinSpace Join a Space through the domain of the account's address
+	// (POST /api/v1/spaces/{spaceId}/join)
+	JoinSpace(ctx context.Context, request JoinSpaceRequestObject) (JoinSpaceResponseObject, error)
 	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(ctx context.Context, request ListMembersRequestObject) (ListMembersResponseObject, error)
+	// GetKeywords The words one wants to hear of
+	// (GET /api/v1/spaces/{spaceId}/members/me/keywords)
+	GetKeywords(ctx context.Context, request GetKeywordsRequestObject) (GetKeywordsResponseObject, error)
+	// PutKeywords Set the words one wants to hear of
+	// (PUT /api/v1/spaces/{spaceId}/members/me/keywords)
+	PutKeywords(ctx context.Context, request PutKeywordsRequestObject) (PutKeywordsResponseObject, error)
 	// DeleteCustomStatus Clear the status of one's own in the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/me/status)
 	DeleteCustomStatus(ctx context.Context, request DeleteCustomStatusRequestObject) (DeleteCustomStatusResponseObject, error)
@@ -33343,7 +35656,7 @@ type StrictServerInterface interface {
 	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(ctx context.Context, request GetMemberRequestObject) (GetMemberResponseObject, error)
-	// UpdateMember Change role, status, display name, away status or colors
+	// UpdateMember Change role, status, display name, title, phone number, away status or colors
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId})
 	UpdateMember(ctx context.Context, request UpdateMemberRequestObject) (UpdateMemberResponseObject, error)
 	// DeleteMemberAvatar Remove the picture of one's own in the Space
@@ -33400,6 +35713,21 @@ type StrictServerInterface interface {
 	// CountSpaceRetention How many messages a period of the Space would delete
 	// (GET /api/v1/spaces/{spaceId}/retention/due)
 	CountSpaceRetention(ctx context.Context, request CountSpaceRetentionRequestObject) (CountSpaceRetentionResponseObject, error)
+	// ListRoles Roles of a Space
+	// (GET /api/v1/spaces/{spaceId}/roles)
+	ListRoles(ctx context.Context, request ListRolesRequestObject) (ListRolesResponseObject, error)
+	// CreateRole Create a role
+	// (POST /api/v1/spaces/{spaceId}/roles)
+	CreateRole(ctx context.Context, request CreateRoleRequestObject) (CreateRoleResponseObject, error)
+	// DeleteRole Delete a role
+	// (DELETE /api/v1/spaces/{spaceId}/roles/{roleId})
+	DeleteRole(ctx context.Context, request DeleteRoleRequestObject) (DeleteRoleResponseObject, error)
+	// GetRole A role of the Space
+	// (GET /api/v1/spaces/{spaceId}/roles/{roleId})
+	GetRole(ctx context.Context, request GetRoleRequestObject) (GetRoleResponseObject, error)
+	// UpdateRole Change a role
+	// (PATCH /api/v1/spaces/{spaceId}/roles/{roleId})
+	UpdateRole(ctx context.Context, request UpdateRoleRequestObject) (UpdateRoleResponseObject, error)
 	// ListSavedMessageMarks Which messages one has saved
 	// (GET /api/v1/spaces/{spaceId}/saved-message-marks)
 	ListSavedMessageMarks(ctx context.Context, request ListSavedMessageMarksRequestObject) (ListSavedMessageMarksResponseObject, error)
@@ -34094,6 +36422,59 @@ func (sh *strictHandler) GetAccountInvitationIcon(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAccountInvitationIconResponseObject); ok {
 		if err := validResponse.VisitGetAccountInvitationIconResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListJoinableSpaces operation middleware
+func (sh *strictHandler) ListJoinableSpaces(w http.ResponseWriter, r *http.Request, params ListJoinableSpacesParams) {
+	var request ListJoinableSpacesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListJoinableSpaces(ctx, request.(ListJoinableSpacesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListJoinableSpaces")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListJoinableSpacesResponseObject); ok {
+		if err := validResponse.VisitListJoinableSpacesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetJoinableSpaceIcon operation middleware
+func (sh *strictHandler) GetJoinableSpaceIcon(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params GetJoinableSpaceIconParams) {
+	var request GetJoinableSpaceIconRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetJoinableSpaceIcon(ctx, request.(GetJoinableSpaceIconRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetJoinableSpaceIcon")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetJoinableSpaceIconResponseObject); ok {
+		if err := validResponse.VisitGetJoinableSpaceIconResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -37774,6 +40155,33 @@ func (sh *strictHandler) PutSpaceDeletion(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// ListDirectConversations operation middleware
+func (sh *strictHandler) ListDirectConversations(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListDirectConversationsParams) {
+	var request ListDirectConversationsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDirectConversations(ctx, request.(ListDirectConversationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDirectConversations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDirectConversationsResponseObject); ok {
+		if err := validResponse.VisitListDirectConversationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // OpenDirectConversation operation middleware
 func (sh *strictHandler) OpenDirectConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
 	var request OpenDirectConversationRequestObject
@@ -37800,6 +40208,146 @@ func (sh *strictHandler) OpenDirectConversation(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(OpenDirectConversationResponseObject); ok {
 		if err := validResponse.VisitOpenDirectConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSpaceDomains operation middleware
+func (sh *strictHandler) ListSpaceDomains(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request ListSpaceDomainsRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSpaceDomains(ctx, request.(ListSpaceDomainsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSpaceDomains")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSpaceDomainsResponseObject); ok {
+		if err := validResponse.VisitListSpaceDomainsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSpaceDomain operation middleware
+func (sh *strictHandler) CreateSpaceDomain(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request CreateSpaceDomainRequestObject
+
+	request.SpaceId = spaceId
+
+	var body CreateSpaceDomainJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSpaceDomain(ctx, request.(CreateSpaceDomainRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSpaceDomain")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSpaceDomainResponseObject); ok {
+		if err := validResponse.VisitCreateSpaceDomainResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSpaceDomain operation middleware
+func (sh *strictHandler) DeleteSpaceDomain(w http.ResponseWriter, r *http.Request, spaceId SpaceId, domainId DomainId) {
+	var request DeleteSpaceDomainRequestObject
+
+	request.SpaceId = spaceId
+	request.DomainId = domainId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSpaceDomain(ctx, request.(DeleteSpaceDomainRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSpaceDomain")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSpaceDomainResponseObject); ok {
+		if err := validResponse.VisitDeleteSpaceDomainResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSpaceDomain operation middleware
+func (sh *strictHandler) GetSpaceDomain(w http.ResponseWriter, r *http.Request, spaceId SpaceId, domainId DomainId) {
+	var request GetSpaceDomainRequestObject
+
+	request.SpaceId = spaceId
+	request.DomainId = domainId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSpaceDomain(ctx, request.(GetSpaceDomainRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSpaceDomain")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSpaceDomainResponseObject); ok {
+		if err := validResponse.VisitGetSpaceDomainResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSpaceDomainCheck operation middleware
+func (sh *strictHandler) CreateSpaceDomainCheck(w http.ResponseWriter, r *http.Request, spaceId SpaceId, domainId DomainId) {
+	var request CreateSpaceDomainCheckRequestObject
+
+	request.SpaceId = spaceId
+	request.DomainId = domainId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSpaceDomainCheck(ctx, request.(CreateSpaceDomainCheckRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSpaceDomainCheck")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSpaceDomainCheckResponseObject); ok {
+		if err := validResponse.VisitCreateSpaceDomainCheckResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -37937,6 +40485,34 @@ func (sh *strictHandler) GetCustomEmoji(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCustomEmojiResponseObject); ok {
 		if err := validResponse.VisitGetCustomEmojiResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCustomEmojiAnimation operation middleware
+func (sh *strictHandler) GetCustomEmojiAnimation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiAnimationParams) {
+	var request GetCustomEmojiAnimationRequestObject
+
+	request.SpaceId = spaceId
+	request.EmojiId = emojiId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCustomEmojiAnimation(ctx, request.(GetCustomEmojiAnimationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCustomEmojiAnimation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCustomEmojiAnimationResponseObject); ok {
+		if err := validResponse.VisitGetCustomEmojiAnimationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -38793,6 +41369,32 @@ func (sh *strictHandler) CreateInvitationDelivery(w http.ResponseWriter, r *http
 	}
 }
 
+// JoinSpace operation middleware
+func (sh *strictHandler) JoinSpace(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request JoinSpaceRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.JoinSpace(ctx, request.(JoinSpaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "JoinSpace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(JoinSpaceResponseObject); ok {
+		if err := validResponse.VisitJoinSpaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListMembers operation middleware
 func (sh *strictHandler) ListMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMembersParams) {
 	var request ListMembersRequestObject
@@ -38813,6 +41415,66 @@ func (sh *strictHandler) ListMembers(w http.ResponseWriter, r *http.Request, spa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMembersResponseObject); ok {
 		if err := validResponse.VisitListMembersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetKeywords operation middleware
+func (sh *strictHandler) GetKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request GetKeywordsRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetKeywords(ctx, request.(GetKeywordsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKeywords")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetKeywordsResponseObject); ok {
+		if err := validResponse.VisitGetKeywordsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutKeywords operation middleware
+func (sh *strictHandler) PutKeywords(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params PutKeywordsParams) {
+	var request PutKeywordsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	var body PutKeywordsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutKeywords(ctx, request.(PutKeywordsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutKeywords")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutKeywordsResponseObject); ok {
+		if err := validResponse.VisitPutKeywordsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -39499,6 +42161,155 @@ func (sh *strictHandler) CountSpaceRetention(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CountSpaceRetentionResponseObject); ok {
 		if err := validResponse.VisitCountSpaceRetentionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRoles operation middleware
+func (sh *strictHandler) ListRoles(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request ListRolesRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRoles(ctx, request.(ListRolesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRoles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRolesResponseObject); ok {
+		if err := validResponse.VisitListRolesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRole operation middleware
+func (sh *strictHandler) CreateRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request CreateRoleRequestObject
+
+	request.SpaceId = spaceId
+
+	var body CreateRoleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRole(ctx, request.(CreateRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRoleResponseObject); ok {
+		if err := validResponse.VisitCreateRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRole operation middleware
+func (sh *strictHandler) DeleteRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId, params DeleteRoleParams) {
+	var request DeleteRoleRequestObject
+
+	request.SpaceId = spaceId
+	request.RoleId = roleId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteRole(ctx, request.(DeleteRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRoleResponseObject); ok {
+		if err := validResponse.VisitDeleteRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRole operation middleware
+func (sh *strictHandler) GetRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId) {
+	var request GetRoleRequestObject
+
+	request.SpaceId = spaceId
+	request.RoleId = roleId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRole(ctx, request.(GetRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRoleResponseObject); ok {
+		if err := validResponse.VisitGetRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateRole operation middleware
+func (sh *strictHandler) UpdateRole(w http.ResponseWriter, r *http.Request, spaceId SpaceId, roleId RoleId, params UpdateRoleParams) {
+	var request UpdateRoleRequestObject
+
+	request.SpaceId = spaceId
+	request.RoleId = roleId
+	request.Params = params
+
+	var body UpdateRoleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateRole(ctx, request.(UpdateRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateRoleResponseObject); ok {
+		if err := validResponse.VisitUpdateRoleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

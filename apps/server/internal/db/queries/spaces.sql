@@ -29,10 +29,12 @@ for no key update;
 -- after_deleted, after_name and after_id are the last entry of the previous page. The limit of 50 memberships
 -- keeps the list small, but not strictly: deleted Spaces do not count, and others can reactivate the account
 -- in further ones.
-select sqlc.embed(s), m.id as member_id, m.role as member_role, m.away as member_away, m.colors as member_colors,
+select sqlc.embed(s), m.id as member_id, m.role as member_role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.away as member_away, m.colors as member_colors,
        lower(s.name collate name_order)::text as sort_name
 from memberships m
 join spaces s on s.id = m.space_id
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where m.account_id = @account_id
   and m.status = 'active'
   and (s.deleted_at is null or m.role = 'owner')

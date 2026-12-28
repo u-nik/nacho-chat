@@ -50,9 +50,10 @@ Beides steht im Menü der Person: **Deaktivieren** und **Aus dem Space entfernen
 
 ## Was Mitglieder voneinander sehen
 
-Name, Bild, Rolle, Status und E-Mail-Adresse. Gäste sehen nur die Personen in ihren Channels und keine E-Mail-Adressen.
+Name, Bild, Rolle, Status und E-Mail-Adresse, und auf der [Profilkarte](../account/profile-card.md) auch Titel, Telefonnummer und Ortszeit einer Person. Ein Klick auf einen Namen oder ein Bild öffnet sie. Gäste sehen nur die Personen in ihren Channels und keine E-Mail-Adressen oder Telefonnummern.
 
 ## Verwandte Seiten
 
 - [Leute einladen](./invitations.md)
+- [Kollegen über eure Domain beitreten lassen](./domains.md)
 - [Gruppen](./groups.md) sprechen mehrere Personen mit einem Namen an.

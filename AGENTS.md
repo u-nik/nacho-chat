@@ -105,7 +105,10 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   (`.github/scripts/latest-json.mjs`) and the key of the updates (`plugins.updater.pubkey` in
   `apps/desktop/src-tauri/tauri.conf.json`) stay as they are. A release signed with another key reaches no installed
   app, and one that needs a newer system than the release before it is installed by apps that cannot start it: an entry
-  names no version of the system. Both take a release in between (specification 5.12, 7.6).
+  names no version of the system. Both take a release in between (specification 5.12, 7.6). Apps that receive
+  pre-release versions ask the release with the tag `desktop-prerelease` for its `latest.json` as well
+  (`.github/scripts/desktop-prerelease.mjs`): under another tag they would get no pre-release any more, and nobody would
+  notice.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
 - A rule of a domain package (who may, what counts, what goes with what) is tested in that package, without HTTP:
@@ -166,8 +169,9 @@ findings:
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
   the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0 (specification 6):
   permissive, or copyleft limited to its own files such as MPL-2.0; no GPL, AGPL, or SSPL.
-- An unattended agent changes no setting and no ruleset of the repository on GitHub, creates no version tag, approves no
-  workflow run from outside and registers no runner: that is up to the maintainer (`docs/repository.md`).
+- An unattended agent changes no setting and no ruleset of the repository on GitHub, creates no version tag, offers no
+  pre-release to the desktop apps (`task desktop:prerelease`), approves no workflow run from outside and registers no
+  runner: that is up to the maintainer (`docs/repository.md`).
 - No destructive Git commands without explicit request. The local kind cluster and its data are disposable.
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. Only
@@ -209,7 +213,7 @@ findings:
   |---|---|
   | 1 | advisory locks, under which a limit is counted |
   | 2 | the account, then what it signs in with |
-  | 3 | the Space, with its groups |
+  | 3 | the Space, with its domains, groups and roles |
   | 4 | slash commands and their answer addresses |
   | 5 | imports from Slack; conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |
@@ -346,8 +350,8 @@ findings:
   `web/` in the bucket belongs to `internal/web` alone: what lies there, `api` serves as scripts of the application
   (specification 4.2, 5.12). No upload URL and no other key is built under it.
 - The server rewrites an image that a request brings along (avatar, a member's picture in a Space, a Space's icon, the
-  picture of an emoji of a Space) before storing it (`imaging.MakeSquare`, for the emoji `imaging.MakeFittedPNG`); what
-  arrived is never stored or served (specification 5.10).
+  picture of an emoji of a Space) before storing it (`imaging.MakeSquare`, for the emoji `imaging.MakeFittedPNG` and, if
+  it moves, `imaging.MakeAnimation`); what arrived is never stored or served (specification 5.10).
 - Of PostgreSQL and object storage, the application uses only what a managed service also offers: no extensions and
   no features of a specific S3 server without prior agreement.
 - Migrations stay short: while one is running, no pod starts. Anything that can take minutes runs as a job.
@@ -389,10 +393,17 @@ findings:
   `filtered` (answered, with only what the guest sees) or `forbidden`. No handler asks for the role: `internal/authz`
   answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the
   queries in `memberships.sql` that spell it out for lists). A test goes through every operation as a guest, so a new
-  operation is decided when it enters the description; what the Space has built for itself (groups, bots, webhooks, its
-  own commands, workflows) is closed to guests; its emoji are the exception, which guests use like everybody but add and
-  remove none. An event about a message is built for everybody in the conversation,
-  never from what a guest gets back (specification 3.3, 5.4, 5.8).
+  operation is decided when it enters the description; what the Space has built for itself (groups, roles, bots, webhooks,
+  its own commands, workflows) is closed to guests; its emoji are the exception, which guests use like everybody but add
+  and remove none. An event about a message is built for everybody in the conversation, never from what a guest gets back
+  (specification 3.3, 5.4, 5.8).
+- Every operation bound to a Space declares with `x-permission` what it needs: one or more permissions of
+  `internal/authz`, `owner`, `none`, or `conditional` where it depends on what it is aimed at. The description fails the
+  build without it, and tests go through every operation as somebody who has it and as somebody who has not; a
+  conditional one needs a case in `permissions_integration_test.go`. A new right is a permission there and in the API
+  description, never a comparison with a role: `Member.As` resolves what a role allows. A query that looks for whoever
+  has a permission gets the built-in roles from `authz.RolesWith` and the permission itself, which it asks of whoever has
+  a role of the Space (`ListInvitingMembers`): `role` alone is `member` for them (specification 3.3, 5.4).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or an
   identity provider appear only in the log under the `requestId`, never in a response.

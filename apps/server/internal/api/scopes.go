@@ -10,9 +10,10 @@ var operationScopes = map[string]openapi.Scope{
 	"GetSpace":     openapi.SpacesRead,
 	"GetSpaceIcon": openapi.SpacesRead,
 	// The emoji of the space, so that a bot shows and uses them; adding and removing them is for people.
-	"ListCustomEmoji":     openapi.SpacesRead,
-	"GetCustomEmoji":      openapi.SpacesRead,
-	"GetCustomEmojiImage": openapi.SpacesRead,
+	"ListCustomEmoji":         openapi.SpacesRead,
+	"GetCustomEmoji":          openapi.SpacesRead,
+	"GetCustomEmojiImage":     openapi.SpacesRead,
+	"GetCustomEmojiAnimation": openapi.SpacesRead,
 
 	"ListMembers":     openapi.MembersRead,
 	"GetMember":       openapi.MembersRead,

@@ -1,0 +1,112 @@
+{
+  "appSignIn": {
+    "title": "Sign in to the app",
+    "question": "The Nacho app wants to sign in as {email}.",
+    "hint": "Confirm only if you started the sign-in in the app yourself just now.",
+    "changed": "Another account has signed in in this browser meanwhile. Check as whom the app signs in, then confirm again.",
+    "confirm": "Sign in to the app",
+    "cancel": "Cancel",
+    "signedOut": "You are not signed in in this browser.",
+    "signIn": "Sign in",
+    "done": "Your browser will ask whether it may open the app. Then you continue there.",
+    "open": "Open the app",
+    "stay": "Continue in the browser",
+    "invalid": "This link is not valid. Start the sign-in in the app again."
+  },
+  "retention": {
+    "title": "Retention",
+    "text": "After how many days this space deletes its messages, for everybody and for good. What counts is when a message was sent. In its settings, a channel can get a period of its own.",
+    "line": {
+      "now": {
+        "forever": "Messages are kept forever.",
+        "days": "Messages are deleted after {count, plural, one {# day} other {# days}}."
+      },
+      "next": {
+        "forever": "From {date} on, they are kept forever.",
+        "days": "From {date} on, they are deleted after {count, plural, one {# day} other {# days}}."
+      }
+    },
+    "channels": "Messages in channels",
+    "directMessages": "Direct messages",
+    "ofChannel": "Messages in this channel",
+    "channelText": "Instead of what the space sets, this channel can have a period of its own.",
+    "forever": "Keep forever",
+    "after": "Delete after {count, plural, one {# day} other {# days}}",
+    "asSpace": {
+      "forever": "As the space: keep forever",
+      "days": "As the space: delete after {count, plural, one {# day} other {# days}}"
+    },
+    "other": "Another period …",
+    "days": "{label}: number of days",
+    "invalid": "Enter a number of days between 1 and {max, number}.",
+    "set": "Set period",
+    "saved": "The retention is set",
+    "takeBack": "Take back",
+    "takenBack": "The change is taken back",
+    "traces": "The files of a deleted message stay in storage for another {fileDays, plural, one {# day} other {# days}}. The backup of Nacho can hold a deleted message for up to {backupDays, plural, one {# day} other {# days}}, and a file for as long once it has left the storage. Whoever runs this installation knows the exact period.",
+    "confirm": {
+      "title": "Delete older messages from {date} on?",
+      "due": "{scope}: everything older than {days, plural, one {# day} other {# days}}, {amount, plural, =0 {no message} one {# message} other {# messages}} as of today.",
+      "dueMore": "{scope}: everything older than {days, plural, one {# day} other {# days}}, more than {amount, plural, one {# message} other {# messages}} as of today.",
+      "text": "They go for everybody, with their files and reactions, and nobody can bring them back. All owners are told by email. Until {date}, any of them can take the change back.",
+      "confirm": "Set period"
+    },
+    "privateChannels": {
+      "title": "Private channels you do not belong to",
+      "text": "You see their name and their period, and nothing of what is written there.",
+      "change": "Change …",
+      "changeOf": "Change the retention of #{name}",
+      "dialog": "Retention of #{name}"
+    }
+  },
+  "saved": {
+    "title": "Saved",
+    "description": "Messages in this space that you saved for yourself. Nobody else sees this.",
+    "due": "{count, plural, one {# reminder due} other {# reminders due}}",
+    "filter": "Filter saved messages",
+    "all": "All",
+    "onlyDue": "Due",
+    "empty": {
+      "title": "Nothing saved",
+      "text": "“Save for later” in the menu of a message puts it here, for you alone."
+    },
+    "nothingDue": {
+      "title": "Nothing due",
+      "text": "Messages you were reminded of stay here until you mark them as done or set a new time."
+    },
+    "save": "Save for later",
+    "remove": "Remove from saved",
+    "remind": "Remind me",
+    "changeReminder": "Change reminder",
+    "removeReminder": "Remove reminder",
+    "done": "Done",
+    "mark": {
+      "saved": "Saved for later",
+      "reminder": "Saved for later, reminder {when}",
+      "due": "Saved for later, due since {when}"
+    },
+    "reminder": "Reminder {when}",
+    "dueSince": "Due since {when}",
+    "times": {
+      "inHalfAnHour": "In 30 minutes",
+      "inOneHour": "In one hour",
+      "inThreeHours": "In 3 hours"
+    },
+    "saved": "Saved for later",
+    "reminderSet": "You will be reminded: {when}",
+    "reminderRemoved": "Reminder removed",
+    "reminderUp": "Reminder of a saved message",
+    "toMessage": "Go to the message",
+    "removed": "Removed from saved",
+    "saveFailed": "The message was not saved",
+    "reminderFailed": "The reminder was not changed",
+    "removeFailed": "The message is still saved",
+    "changed": "You have changed this on another device in the meantime. Take a look and try again.",
+    "limit": "You already have {max, number} saved messages in this space. Mark some as done or remove them first.",
+    "dialog": {
+      "title": "Remind me",
+      "description": "Pick when you want to be reminded of this message.",
+      "submit": "Set reminder"
+    }
+  }
+}

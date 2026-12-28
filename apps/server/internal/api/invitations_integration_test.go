@@ -90,9 +90,13 @@ func TestAnInvitationByEmailIsBoundToItsAddress(t *testing.T) {
 	}
 	accepted := a.call(t, bob, http.MethodPut, acceptance(token), nil)
 	joined := into[openapi.InvitationAcceptance](t, accepted, http.StatusCreated)
+	membership := joined.Space.Membership
 	if joined.Member.Role != openapi.RoleMember || joined.Member.Name != "Bob" || joined.Member.Email == nil || joined.Space.Id != acme.Id ||
-		joined.Space.Membership != (openapi.SpaceMembership{MemberId: joined.Member.Id, Role: openapi.RoleMember}) {
+		membership.MemberId != joined.Member.Id || membership.Role != openapi.RoleMember || membership.Away || membership.Colors != nil {
 		t.Fatalf("acceptance = %+v", joined)
+	}
+	if ada := acme.Membership.Permissions; membership.Permissions == nil || ada == nil || len(*membership.Permissions) == 0 || len(*membership.Permissions) >= len(*ada) {
+		t.Errorf("permissions after joining = %v, want those of a member", membership.Permissions)
 	}
 	if location := accepted.header.Get("Location"); location != memberPath(acme, joined.Member.Id) {
 		t.Errorf("Location = %q", location)

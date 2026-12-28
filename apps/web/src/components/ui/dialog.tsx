@@ -5,6 +5,7 @@ import { returnFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
 import { HotkeyScope } from "./hotkey-scope";
+import { DialogCloseContext } from "./use-dialog-close";
 import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus-origin";
 import { useLayer } from "./use-layer";
 
@@ -12,10 +13,13 @@ import { useLayer } from "./use-layer";
 export function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
   const { open, onOpenChange } = props;
   const origin = useFocusOrigin(open);
-  useLayer(open === true, () => onOpenChange?.(false));
+  const close = () => onOpenChange?.(false);
+  useLayer(open === true, close);
   return (
     <FocusOriginContext value={origin}>
-      <DialogPrimitive.Root data-slot="dialog" {...props} />
+      <DialogCloseContext value={close}>
+        <DialogPrimitive.Root data-slot="dialog" {...props} />
+      </DialogCloseContext>
     </FocusOriginContext>
   );
 }

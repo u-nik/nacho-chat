@@ -157,6 +157,23 @@ func memberRef(spaceID, id uuid.UUID, kind, name, status, role string, avatar *u
 	return ref
 }
 
+// CustomRole names the role of the space somebody has, nil for whoever has a built-in one.
+func CustomRole(held authz.Held) *openapi.CustomRole {
+	if held.Own == nil {
+		return nil
+	}
+	return &openapi.CustomRole{Id: held.Own.ID, Name: held.Own.Name}
+}
+
+// customRole is CustomRole for a member of a conversation: a guest who reads the list learns of no role the space made
+// (docs/specification.md 3.3).
+func customRole(scope *tenant.Scope, role string, id *uuid.UUID, name *string) *openapi.CustomRole {
+	if !scope.Member.SeesWholeSpace() {
+		return nil
+	}
+	return CustomRole(authz.Stored(role, id, name, nil))
+}
+
 // withStatus adds the status the member gave themselves (docs/specification.md 3.13), only where it is shown: at the
 // author of a message, the people of a direct message and the members of a conversation. Everywhere else a member goes
 // without it, so that it reaches nobody by the way: a guest who does not see the member, or an address outside.
@@ -332,7 +349,7 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		ref := memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace)
 		found[row.ConversationID] = append(found[row.ConversationID], withStatus(ref, spaceID, customstatus.Row{
 			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 		}))
 	}
 	return found, nil

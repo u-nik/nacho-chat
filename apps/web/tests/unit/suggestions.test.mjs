@@ -324,7 +324,7 @@ test("the @ list keeps a few places for groups however many members match", () =
 
 test("after `:` the emoji of the space come first, with up to their share of the places, and go in as :name:", () => {
   const space = [
-    { id: "e1", name: "party_parrot", imageUrl: "/e1" },
+    { id: "e1", name: "party_parrot", imageUrl: "/e1", animationUrl: "/e1/animation" },
     { id: "e2", name: "partyline", imageUrl: "/e2" },
     { id: "e3", name: "a_party", imageUrl: "/e3" },
     { id: "e4", name: "taco", imageUrl: "/e4" },
@@ -337,6 +337,11 @@ test("after `:` the emoji of the space come first, with up to their share of the
   assert.deepEqual(
     found.map((entry) => suggestionKey(entry)),
     ["customEmoji:e1", "customEmoji:e2", "emoji:🎉", "emoji:🥳"],
+  );
+  // The list shows an animated emoji moving; a server before those names no animation.
+  assert.deepEqual(
+    found.slice(0, 2).map((entry) => entry.animationUrl),
+    ["/e1/animation", null],
   );
   assert.deepEqual(insertOf(found[0]), { text: ":party_parrot:", pick: null });
   assert.deepEqual(

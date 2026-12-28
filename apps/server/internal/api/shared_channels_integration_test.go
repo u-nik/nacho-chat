@@ -246,6 +246,10 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 	if got := a.call(t, s.bob, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", adaHere.Id.String()), nil); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("bob takes ada's stand-in out of the copy: status %d, body %q", got.status, got.body)
 	}
+	keeper := a.newRole(t, s.bob, s.globex, "Keeper")
+	if got := a.call(t, s.bob, http.MethodPatch, memberPath(s.globex, adaHere.Id), object{"roleId": keeper.Id}); !got.failed(t, http.StatusForbidden, "forbidden") {
+		t.Errorf("give an external member a role: status %d, body %q", got.status, got.body)
+	}
 	if got := a.call(t, s.bob, http.MethodPatch, memberPath(s.globex, adaHere.Id), object{"status": "deactivated"}); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("bob deactivates ada's stand-in: status %d, body %q", got.status, got.body)
 	}
@@ -499,6 +503,32 @@ func TestAStandInBecomesTheMemberOfWhoJoins(t *testing.T) {
 	})
 	a.say(t, s.bob, s.globex, s.copy.Id, "welcome to acme, tim")
 	a.copied(t, s.tim, s.acme, s.launch.Id, "bob's message for tim in acme", saying("welcome to acme, tim"))
+}
+
+// The same where the domain of the address lets the person in: no second member stands beside the stand-in.
+func TestAStandInBecomesTheMemberOfWhoJoinsThroughADomain(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	s := a.sharing(t)
+	var timThere openapi.MemberRef
+	eventually(t, "tim in acme's channel", func() bool {
+		var ok bool
+		timThere, ok = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		return ok
+	})
+	a.provenDomain(t, s.ada, s.acme, "example.com")
+	if offers := a.joinable(t, s.tim); len(offers) != 1 || offers[0].Id != s.acme.Id {
+		t.Fatalf("tim, who is there as an external member, is offered %+v", offers)
+	}
+	joined := into[openapi.InvitationAcceptance](t, a.call(t, s.tim, http.MethodPost, spacePath(s.acme, "/join"), nil), http.StatusCreated).Member
+	if joined.Id != timThere.Id || joined.Kind != openapi.MemberKindPerson || joined.ExternalSpace != nil || joined.Role != openapi.RoleMember {
+		t.Fatalf("tim joins acme as %+v, want the member of his stand-in %s", joined, timThere.Id)
+	}
+	eventually(t, "tim leaves globex's copy", func() bool {
+		return !slices.ContainsFunc(a.channelMembers(t, s.bob, s.globex, s.copy.Id), func(member openapi.ConversationMember) bool {
+			return member.Member.Id == s.timMember
+		})
+	})
 }
 
 // A person who deletes their account is forgotten on the other side as well: their stand-in keeps what they wrote, as

@@ -40,8 +40,9 @@ order by created_at desc
 offset @skip limit 1;
 
 -- name: CreateFile :one
-insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key)
-values (@space_id, @id, @conversation_id, @uploader_id, @name, @size, @object_key)
+insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, duration_ms, video_width, video_height)
+values (@space_id, @id, @conversation_id, @uploader_id, @name, @size, @object_key, sqlc.narg('duration_ms'), sqlc.narg('video_width'),
+        sqlc.narg('video_height'))
 returning *;
 
 -- name: GetFile :one

@@ -126,7 +126,7 @@ func TestOwnersAndAdminsManageBotsAndMembersWhereTheSpaceAllowsIt(t *testing.T) 
 	ada, sam, mia := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
 	a.join(t, ada, acme, sam, "admin")
-	a.join(t, ada, acme, mia, "member")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
 
 	if got := a.call(t, mia, http.MethodPost, spacePath(acme, "/bots"), object{"name": "Deploy"}); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Fatalf("a member creates a bot: status %d, body %q", got.status, got.body)
@@ -169,6 +169,17 @@ func TestOwnersAndAdminsManageBotsAndMembersWhereTheSpaceAllowsIt(t *testing.T) 
 			t.Errorf("the members under %q are %v, next cursor %v, want %v", query, got, list.NextCursor, want)
 		}
 	}
+	// A bot has no role of the space (3.22): asked for one too, the list names who holds it, and never a bot.
+	helper := a.newRole(t, ada, acme, "Helper")
+	a.giveRole(t, ada, acme, miaMember, helper.Id)
+	for query, want := range map[string][]string{"": {"Mia"}, "&bots=false": {"Mia"}, "&bots=true": {}} {
+		list := into[openapi.MemberList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/members?roleId="+helper.Id.String()+query), nil), http.StatusOK)
+		if got := names(list.Items); !slices.Equal(got, want) {
+			t.Errorf("the members with the role under %q are %v, want %v", query, got, want)
+		}
+	}
+	// Mia is a plain member again for what follows.
+	into[openapi.Member](t, a.call(t, ada, http.MethodPatch, memberPath(acme, miaMember), object{"role": "member"}), http.StatusOK)
 
 	// A bot joins no channel on its own, not even the main channel.
 	if n := a.count(t, "select count(*) from conversation_members where member_id = $1", deploy.Id); n != 0 {
@@ -203,9 +214,10 @@ func TestTheRoutesOfMembersDoNotReachABot(t *testing.T) {
 	bot := a.bot(t, ada, acme, "Deploy")
 
 	for name, change := range map[string]object{
-		"role":   {"role": "admin"},
-		"status": {"status": "deactivated"},
-		"name":   {"displayName": "Renamed"},
+		"role":     {"role": "admin"},
+		"own role": {"roleId": a.newRole(t, ada, acme, "Keeper").Id},
+		"status":   {"status": "deactivated"},
+		"name":     {"displayName": "Renamed"},
 	} {
 		if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bot.Id), change); !got.failed(t, http.StatusForbidden, "forbidden") {
 			t.Errorf("change the %s of a bot as a member: status %d, body %q", name, got.status, got.body)

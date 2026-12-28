@@ -13,6 +13,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | --- | --- | --- | --- | --- |
 | Change the settings of the space | yes | yes | no | no |
 | Open the space to [connected applications](../integrations/ai-assistants.md) | yes | no | no | no |
+| See, add and remove the [domains](../space/domains.md) whose addresses may join | yes | no | no | no |
 | Invite members | yes | yes | setting | no |
 | Invite guests | yes | yes | no | no |
 | Turn a member into a guest and a guest into a member | yes | yes | no | no |
@@ -25,6 +26,8 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Export the space | yes | no | no | no |
 | Delete and restore the space | yes | no | no | no |
 | Set a [status](../account/status.md) of their own | yes | yes | yes | yes |
+| Fill in their own [profile card](../account/profile-card.md) | yes | yes | yes | yes |
+| See the email address and the phone number of others | yes | yes | yes | no |
 | Leave the space | yes, except the last owner | yes | yes | yes |
 
 ## Channels
@@ -61,6 +64,7 @@ Owners and admins have these rights in public channels and in the private channe
 | Add, change, move and remove links of a conversation, those of others too | yes | yes | yes | yes |
 | Schedule messages | yes | yes | yes | yes |
 | Save messages for later, with a reminder | yes | yes | yes | yes |
+| Be notified about [keywords of your own](../account/notifications.md#be-notified-about-words-of-your-own) | yes | yes | yes | yes |
 | Use `@channel` and `@here` | yes | yes | setting | setting |
 | Open a direct message | with anyone | with anyone | with anyone | with people in their channels |
 | Start and join calls | yes | yes | yes | yes |

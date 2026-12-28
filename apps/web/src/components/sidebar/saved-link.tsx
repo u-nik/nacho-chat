@@ -40,7 +40,7 @@ export function SavedLink({ space }: { space: Space }) {
           >
             {due}
           </Badge>
-          <span className="sr-only">{texts.due(due)}</span>
+          <span className="sr-only">{texts.due({ count: due })}</span>
         </>
       )}
     </Link>

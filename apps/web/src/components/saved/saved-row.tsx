@@ -59,8 +59,8 @@ export function SavedRow({
             )}
             <time dateTime={remindAt} title={formatDateTime(locale, remindAt)}>
               {due
-                ? texts.dueSince(formatDue(locale, remindAt, now))
-                : texts.reminder(formatDue(locale, remindAt, now))}
+                ? texts.dueSince({ when: formatDue(locale, remindAt, now) })
+                : texts.reminder({ when: formatDue(locale, remindAt, now) })}
             </time>
           </p>
         )}

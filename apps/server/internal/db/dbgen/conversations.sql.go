@@ -546,13 +546,15 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 }
 
 const getMemberRef = `-- name: GetMemberRef :one
-select m.id, m.status, m.role, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select m.id, m.status, m.role, m.role_id, sr.name as role_name, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where m.space_id = $1
   and m.id = $2
 `
@@ -563,19 +565,22 @@ type GetMemberRefParams struct {
 }
 
 type GetMemberRefRow struct {
-	ID                uuid.UUID
-	Status            string
-	Role              string
-	Kind              string
-	AvatarID          *uuid.UUID
-	Name              string
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
+	ID                  uuid.UUID
+	Status              string
+	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	Kind                string
+	AvatarID            *uuid.UUID
+	Name                string
+	ExternalSpace       *string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
 }
 
 func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (GetMemberRefRow, error) {
@@ -585,6 +590,8 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 		&i.ID,
 		&i.Status,
 		&i.Role,
+		&i.RoleID,
+		&i.RoleName,
 		&i.Kind,
 		&i.AvatarID,
 		&i.Name,
@@ -595,6 +602,7 @@ func (q *Queries) GetMemberRef(ctx context.Context, arg GetMemberRefParams) (Get
 		&i.StatusEmojiID,
 		&i.StatusEmojiName,
 		&i.StatusEmojiImage,
+		&i.StatusEmojiAnimated,
 	)
 	return i, err
 }
@@ -727,59 +735,71 @@ func (q *Queries) ListConversationIDsOfMember(ctx context.Context, arg ListConve
 }
 
 const listConversationMembers = `-- name: ListConversationMembers :many
-select m.id, m.status, m.role, cm.joined_at, cm.may_post, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+select m.id, m.status, m.role, m.role_id, sr.name as role_name, cm.joined_at, cm.may_post, m.kind, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
        ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where cm.space_id = $1
   and cm.conversation_id = $2
-  and (not $3::boolean or cm.may_post or m.role in ('owner', 'admin'))
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($4::text, $5::uuid)
+  and (not $3::boolean or cm.may_post
+       or case when m.role = 'member' and m.role_id is not null then $4::text = any (sr.permissions)
+               else m.role = any ($5::text[]) end)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($6::text, $7::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
-limit $6
+limit $8
 `
 
 type ListConversationMembersParams struct {
-	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
-	PostersOnly    bool
-	AfterName      string
-	AfterID        uuid.UUID
-	MaxRows        int32
+	SpaceID           uuid.UUID
+	ConversationID    uuid.UUID
+	PostersOnly       bool
+	PostingPermission string
+	PostingRoles      []string
+	AfterName         string
+	AfterID           uuid.UUID
+	MaxRows           int32
 }
 
 type ListConversationMembersRow struct {
-	ID                uuid.UUID
-	Status            string
-	Role              string
-	JoinedAt          time.Time
-	MayPost           bool
-	Kind              string
-	AvatarID          *uuid.UUID
-	Name              string
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
-	SortName          string
+	ID                  uuid.UUID
+	Status              string
+	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	JoinedAt            time.Time
+	MayPost             bool
+	Kind                string
+	AvatarID            *uuid.UUID
+	Name                string
+	ExternalSpace       *string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
+	SortName            string
 }
 
-// The members of a conversation by the name they appear under, with their role in the Space. may_post says who is named to
-// post there; posters_only narrows the list to those and to the owners and admins, who may post without being named
-// (authz.Member.CanPost).
+// The members of a conversation by the name they appear under, with their role in the Space, and the name of the one the
+// Space made. may_post says who is named to
+// post there; posters_only narrows the list to those and to whoever may post without being named: everybody with one of
+// these built-in roles, and whoever has a role of the Space with the permission (authz.Member.CanPost, authz.RolesWith).
 func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversationMembersParams) ([]ListConversationMembersRow, error) {
 	rows, err := q.db.Query(ctx, listConversationMembers,
 		arg.SpaceID,
 		arg.ConversationID,
 		arg.PostersOnly,
+		arg.PostingPermission,
+		arg.PostingRoles,
 		arg.AfterName,
 		arg.AfterID,
 		arg.MaxRows,
@@ -795,6 +815,8 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.ID,
 			&i.Status,
 			&i.Role,
+			&i.RoleID,
+			&i.RoleName,
 			&i.JoinedAt,
 			&i.MayPost,
 			&i.Kind,
@@ -807,6 +829,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 			&i.StatusEmojiID,
 			&i.StatusEmojiName,
 			&i.StatusEmojiImage,
+			&i.StatusEmojiAnimated,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -941,6 +964,98 @@ func (q *Queries) ListDefaultConversations(ctx context.Context, spaceID uuid.UUI
 	return items, nil
 }
 
+const listDirectConversations = `-- name: ListDirectConversations :many
+select d.conversation_id, d.at::timestamptz as at,
+       coalesce(d.message_id, '00000000-0000-0000-0000-000000000000')::uuid as message_id
+from (
+    select c.id as conversation_id, coalesce(newest.created_at, c.created_at) as at, newest.id as message_id
+    from conversation_members cm
+    join conversations c
+      on c.space_id = cm.space_id and c.id = cm.conversation_id
+     and c.kind in ('dm', 'group_dm')
+     and c.deleted_at is null
+    left join lateral (
+        select p.id, p.created_at
+        from (
+            (select h.id, h.created_at, h.seq as place
+             from messages h
+             where h.space_id = c.space_id
+               and h.conversation_id = c.id
+               and h.thread_root_id is null
+               and h.deleted_at is null
+               and h.created_at <= $1::timestamptz
+             order by h.seq desc
+             limit 1)
+            union all
+            (select r.id, r.created_at, r.conversation_seq as place
+             from messages r
+             where r.space_id = c.space_id
+               and r.conversation_id = c.id
+               and r.conversation_seq is not null
+               and r.deleted_at is null
+               and r.created_at <= $1::timestamptz
+             order by r.conversation_seq desc
+             limit 1)
+        ) p
+        order by p.place desc
+        limit 1
+    ) newest on true
+    where cm.space_id = $2
+      and cm.member_id = $3
+) d
+where (d.at, d.conversation_id) < ($4::timestamptz, $5::uuid)
+order by d.at desc, d.conversation_id desc
+limit $6
+`
+
+type ListDirectConversationsParams struct {
+	Until    time.Time
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	BeforeAt time.Time
+	BeforeID uuid.UUID
+	MaxRows  int32
+}
+
+type ListDirectConversationsRow struct {
+	ConversationID uuid.UUID
+	At             time.Time
+	MessageID      uuid.UUID
+}
+
+// The direct messages of the member, the one in which something was said last first, each with the newest message of its
+// history that is not deleted; without one (message_id all zeros) it stands at the time it was created. Of the replies in
+// threads, the history holds those that were also sent to the conversation. before_at and before_id are the last entry of
+// the previous page. until holds the pages of one walk together: what is said after its first page moves no conversation
+// past those that follow. Each half of a history reads its own index from the end, no further than to the first message
+// that is there.
+func (q *Queries) ListDirectConversations(ctx context.Context, arg ListDirectConversationsParams) ([]ListDirectConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listDirectConversations,
+		arg.Until,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDirectConversationsRow
+	for rows.Next() {
+		var i ListDirectConversationsRow
+		if err := rows.Scan(&i.ConversationID, &i.At, &i.MessageID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGuestsOfConversation = `-- name: ListGuestsOfConversation :many
 select m.id
 from memberships m
@@ -1055,7 +1170,8 @@ const listParticipants = `-- name: ListParticipants :many
 select cm.conversation_id, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 left join accounts a on a.id = m.account_id
@@ -1071,20 +1187,21 @@ type ListParticipantsParams struct {
 }
 
 type ListParticipantsRow struct {
-	ConversationID    uuid.UUID
-	ID                uuid.UUID
-	Status            string
-	Kind              string
-	Role              string
-	AvatarID          *uuid.UUID
-	Name              string
-	ExternalSpace     *string
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
+	ConversationID      uuid.UUID
+	ID                  uuid.UUID
+	Status              string
+	Kind                string
+	Role                string
+	AvatarID            *uuid.UUID
+	Name                string
+	ExternalSpace       *string
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
 }
 
 // The participants of direct messages: at most eight per conversation.
@@ -1112,6 +1229,7 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 			&i.StatusEmojiID,
 			&i.StatusEmojiName,
 			&i.StatusEmojiImage,
+			&i.StatusEmojiAnimated,
 		); err != nil {
 			return nil, err
 		}

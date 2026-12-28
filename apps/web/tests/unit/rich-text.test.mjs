@@ -12,6 +12,7 @@ import {
   $createMentionNode,
   $formatState,
   $insertAtCaret,
+  $insertMention,
   $insertWithNames,
   $readBlocks,
   $setLink,
@@ -749,6 +750,70 @@ test("plain text pasted into bold text or a link stays in it, as typed there", (
     pasteInto("see [the docs](https://example.com) x", "the", " neue"),
     "see [the neue docs](https://example.com) x",
   );
+});
+
+// What the field holds after a name from a profile card went in where `place` puts the caret.
+function withMention(text, place) {
+  const editor = newEditor();
+  const source = loadField(editor, text, []);
+  edit(editor, () => {
+    place();
+    $insertMention(ANNA);
+  });
+  const field = fieldOf(editor, source);
+  // The caret stands behind the name and its space: whoever goes on typing does so there.
+  type(editor, "|");
+  return { ...field, typed: fieldOf(editor, source).text };
+}
+
+test("a name from a profile card goes in at the caret, apart from the word before it", () => {
+  const end = () => $getRoot().selectEnd();
+  const nodeOf = (text) =>
+    $getRoot()
+      .getAllTextNodes()
+      .find((node) => node.getTextContent() === text);
+  const range = (at) => [{ ...ANNA, at }];
+  const empty = withMention("", end);
+  assert.equal(empty.typed, "@Anna Smith |");
+  assert.deepEqual(empty.ranges, range(0));
+  // A message just went out: the caret is between the blocks of the emptied field.
+  assert.equal(withMention("", () => $getRoot().select(0, 0)).typed, "@Anna Smith |");
+  const behind = withMention("Hallo", end);
+  assert.equal(behind.typed, "Hallo @Anna Smith |");
+  assert.deepEqual(behind.ranges, range(6));
+  // In the middle of a text, with the space that is there already.
+  const between = withMention("Hallo du", () => nodeOf("Hallo du").select(5, 5));
+  assert.equal(between.typed, "Hallo @Anna Smith |du");
+  assert.deepEqual(between.ranges, range(6));
+  // In place of what is selected.
+  const instead = withMention("Hallo du da", () => nodeOf("Hallo du da").select(6, 8));
+  assert.equal(instead.typed, "Hallo @Anna Smith |da");
+});
+
+test("in code a name from a profile card is text, and behind a link it is no part of it", () => {
+  const code = withMention("```\ncode\n```", () => $getRoot().selectEnd());
+  assert.deepEqual(code.ranges, []);
+  assert.match(code.typed, /code@Anna Smith/);
+  const link = withMention("[docs](https://example.com)", () => $getRoot().getAllTextNodes()[0].selectEnd());
+  assert.equal(link.typed, "[docs](https://example.com) @Anna Smith |");
+  assert.equal(link.ranges.length, 1);
+});
+
+test("the controller puts a name at the end of a field that nobody has been in", () => {
+  let last = null;
+  const controller = createRichController({
+    change(field) {
+      last = field;
+    },
+    view() {},
+    key() {},
+    paste: () => false,
+  });
+  controller.load("Hallo", []);
+  controller.insertMention(ANNA);
+  assert.equal(last.text, "Hallo @Anna Smith");
+  assert.deepEqual(last.ranges, [{ ...ANNA, at: 6 }]);
+  controller.dispose();
 });
 
 test("a command's arguments go out as the field shows them, without the escapes of Markdown", () => {

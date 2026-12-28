@@ -14,6 +14,7 @@ Choose **Activity** in the sidebar.
 The list covers the last 30 days in this space:
 
 - mentions of you, of one of your groups, `@channel` and `@here`,
+- messages with one of [your keywords](../account/notifications.md#be-notified-about-words-of-your-own),
 - replies in [threads](./threads.md) you follow,
 - direct messages,
 - every message in a channel you have set to [**All messages**](../account/notifications.md#change-a-conversation), and
@@ -27,7 +28,7 @@ Click an entry to open the message in its conversation. A reply opens in its thr
 
 ## Narrow the list
 
-The tabs above the list show **All**, only **Mentions**, only **Threads** or only **Reactions**. With **Unread only** you see what you have not read yet; reactions are left out then.
+The tabs above the list show **All**, only **Mentions**, only **Threads** or only **Reactions**. Direct messages and messages with a keyword are under **All**. With **Unread only** you see what you have not read yet; reactions are left out then.
 
 ## What the marks mean
 

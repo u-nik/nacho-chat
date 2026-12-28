@@ -46,6 +46,11 @@ const (
 	// back (docs/specification.md 3.5). A name that goes because the member leaves has no entry of its own.
 	ChannelPosterAdded   = "channel.poster_added"
 	ChannelPosterRemoved = "channel.poster_removed"
+	// Roles the space makes for itself (docs/specification.md 3.3). Data names a role by its name at the time, with what it
+	// allows, or what was added and removed: the role may be gone when somebody reads the log.
+	RoleCreated = "role.created"
+	RoleUpdated = "role.updated"
+	RoleDeleted = "role.deleted"
 	// User groups: created, changed (data names the fields), deleted, and a member added or taken out by
 	// somebody. Leaving the space leaves its groups without an entry of their own: member.left says it.
 	GroupCreated       = "group.created"
@@ -123,6 +128,13 @@ const (
 	ImportFinished  = "import.finished"
 	ImportCancelled = "import.cancelled"
 	ImportFailed    = "import.failed"
+	// Domains whose addresses may join the space (docs/specification.md 3.36): added, proven, lapsed because the record
+	// had been missing for too long, which nobody does, and removed. The target is the domain; data names it, as it lives
+	// nowhere once it is removed.
+	DomainAdded   = "domain.added"
+	DomainProven  = "domain.proven"
+	DomainLapsed  = "domain.lapsed"
+	DomainRemoved = "domain.removed"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -134,6 +146,7 @@ var Actions = []string{
 	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,
 	ChannelPosterAdded, ChannelPosterRemoved,
 	ChannelRetentionChanged,
+	RoleCreated, RoleUpdated, RoleDeleted,
 	GroupCreated, GroupUpdated, GroupDeleted, GroupMemberAdded, GroupMemberRemoved,
 	MessageDeleted, MessageFileRemoved,
 	FileBlocked,
@@ -147,6 +160,7 @@ var Actions = []string{
 	EmojiCreated, EmojiRemoved,
 	ConnectionCreated, ConnectionEnded,
 	ImportStarted, ImportFinished, ImportCancelled, ImportFailed,
+	DomainAdded, DomainProven, DomainLapsed, DomainRemoved,
 }
 
 // Why a connected application lost its access, as an entry of ConnectionEnded tells it under reason. The schema adds
@@ -191,9 +205,11 @@ const (
 	TargetFile         = "file"
 	TargetToken        = "token"
 	TargetGroup        = "group"
+	TargetRole         = "role"
 	TargetWorkflow     = "workflow"
 	TargetEmoji        = "emoji"
 	TargetConnection   = "connection"
+	TargetDomain       = "domain"
 )
 
 type Event struct {

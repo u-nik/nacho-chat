@@ -15,7 +15,7 @@ import (
 
 const getAccountForExport = `-- name: GetAccountForExport :one
 select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, color_scheme,
-       time_zone, time_zone_chosen, quiet, created_at
+       time_zone, time_zone_chosen, quiet, show_local_time, created_at
 from accounts
 where id = $1
   and deleted_at is null
@@ -35,6 +35,7 @@ type GetAccountForExportRow struct {
 	TimeZone       string
 	TimeZoneChosen bool
 	Quiet          quiet.Rules
+	ShowLocalTime  bool
 	CreatedAt      time.Time
 }
 
@@ -55,19 +56,23 @@ func (q *Queries) GetAccountForExport(ctx context.Context, id uuid.UUID) (GetAcc
 		&i.TimeZone,
 		&i.TimeZoneChosen,
 		&i.Quiet,
+		&i.ShowLocalTime,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getMembershipForExport = `-- name: GetMembershipForExport :one
-select m.id, m.role, m.status, m.display_name, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+       m.status, m.display_name, m.title, m.phone, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
        o.data as avatar_data,
        m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
-       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
+       (ce.animation is not null)::boolean as status_emoji_animated
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
 left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where m.space_id = $1
   and m.id = $2
 `
@@ -78,22 +83,28 @@ type GetMembershipForExportParams struct {
 }
 
 type GetMembershipForExportRow struct {
-	ID                uuid.UUID
-	Role              string
-	Status            string
-	DisplayName       string
-	Away              bool
-	Colors            *string
-	CreatedAt         time.Time
-	ActivityVisitedAt *time.Time
-	AvatarMediaType   *string
-	AvatarData        []byte
-	CustomStatusEmoji string
-	CustomStatusText  string
-	CustomStatusUntil *time.Time
-	StatusEmojiID     *uuid.UUID
-	StatusEmojiName   *string
-	StatusEmojiImage  *uuid.UUID
+	ID                  uuid.UUID
+	Role                string
+	RoleID              *uuid.UUID
+	RoleName            *string
+	RolePermissions     []string
+	Status              string
+	DisplayName         string
+	Title               string
+	Phone               string
+	Away                bool
+	Colors              *string
+	CreatedAt           time.Time
+	ActivityVisitedAt   *time.Time
+	AvatarMediaType     *string
+	AvatarData          []byte
+	CustomStatusEmoji   string
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	StatusEmojiID       *uuid.UUID
+	StatusEmojiName     *string
+	StatusEmojiImage    *uuid.UUID
+	StatusEmojiAnimated bool
 }
 
 // With the member's own picture in the Space, if they have one.
@@ -103,8 +114,13 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 	err := row.Scan(
 		&i.ID,
 		&i.Role,
+		&i.RoleID,
+		&i.RoleName,
+		&i.RolePermissions,
 		&i.Status,
 		&i.DisplayName,
+		&i.Title,
+		&i.Phone,
 		&i.Away,
 		&i.Colors,
 		&i.CreatedAt,
@@ -117,6 +133,7 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 		&i.StatusEmojiID,
 		&i.StatusEmojiName,
 		&i.StatusEmojiImage,
+		&i.StatusEmojiAnimated,
 	)
 	return i, err
 }
@@ -298,7 +315,9 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 }
 
 const listMembersForExport = `-- name: ListMembersForExport :many
-select m.id, m.kind, m.role, m.status, m.display_name, m.created_at,
+select m.id, m.kind, m.role, m.role_id, m.status, m.display_name,
+       (case when a.id is not null and m.status <> 'removed' then m.title else '' end)::text as title,
+       (case when a.id is not null and m.status <> 'removed' then m.phone else '' end)::text as phone, m.created_at,
        coalesce(nullif(m.display_name, ''), a.name, '')::text as name, a.email,
        o.media_type as avatar_media_type, o.data as avatar_data
 from memberships m
@@ -320,8 +339,11 @@ type ListMembersForExportRow struct {
 	ID              uuid.UUID
 	Kind            string
 	Role            string
+	RoleID          *uuid.UUID
 	Status          string
 	DisplayName     string
+	Title           string
+	Phone           string
 	CreatedAt       time.Time
 	Name            string
 	Email           *string
@@ -330,7 +352,8 @@ type ListMembersForExportRow struct {
 }
 
 // One page of all members, including deactivated and former ones. An account that is being deleted no longer
-// gives a name or an address. The picture is the member's own in the Space; that of the account belongs to the account.
+// gives a name or an address, and neither it nor a former member a title or a phone number. The picture is the
+// member's own in the Space; that of the account belongs to the account.
 func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForExportParams) ([]ListMembersForExportRow, error) {
 	rows, err := q.db.Query(ctx, listMembersForExport, arg.SpaceID, arg.After, arg.MaxRows)
 	if err != nil {
@@ -344,8 +367,11 @@ func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForEx
 			&i.ID,
 			&i.Kind,
 			&i.Role,
+			&i.RoleID,
 			&i.Status,
 			&i.DisplayName,
+			&i.Title,
+			&i.Phone,
 			&i.CreatedAt,
 			&i.Name,
 			&i.Email,

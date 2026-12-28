@@ -34,6 +34,7 @@ const (
 	CodeCommandNameTaken         Code = "command_name_taken"
 	CodeConversationArchived     Code = "conversation_archived"
 	CodeDefaultChannel           Code = "default_channel"
+	CodeDomainTaken              Code = "domain_taken"
 	CodeEmojiNameTaken           Code = "emoji_name_taken"
 	CodeFileNotReleased          Code = "file_not_released"
 	CodeForbidden                Code = "forbidden"
@@ -65,6 +66,7 @@ const (
 	CodePreconditionRequired     Code = "precondition_required"
 	CodeRateLimited              Code = "rate_limited"
 	CodeReauthenticationRequired Code = "reauthentication_required"
+	CodeRoleNameTaken            Code = "role_name_taken"
 	CodeSignInExpired            Code = "sign_in_expired"
 	CodeSlugTaken                Code = "slug_taken"
 	CodeSpacePurgeStarted        Code = "space_purge_started"
@@ -83,11 +85,11 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
+	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeDomainTaken, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeImportMovedOn, CodeImportRunning, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePostingRestricted, CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
+	CodePostingRestricted, CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeRoleNameTaken, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNewerVersion, CodeWorkflowNoAccess,
 }
@@ -220,6 +222,15 @@ func ChannelHasMembers() *Error {
 
 func GroupHandleTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeGroupHandleTaken, Message: "another group of the space has this handle"}
+}
+
+func RoleNameTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeRoleNameTaken, Message: "another role of the space has this name"}
+}
+
+// DomainTaken: the space has this domain already.
+func DomainTaken() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeDomainTaken, Message: "the space has this domain already"}
 }
 
 // DefaultChannel answers what a default channel cannot be: archived, deleted or private.

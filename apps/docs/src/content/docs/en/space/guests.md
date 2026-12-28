@@ -21,7 +21,7 @@ Only owners and admins can invite guests, and only by email.
 ## What a guest sees
 
 - the channels they were added to, with their full history,
-- the people in these channels, without their email addresses, and
+- the people in these channels, without their email addresses and phone numbers, and
 - their direct messages with these people.
 
 They do not see other channels, the list of channels, groups, invitations or settings.

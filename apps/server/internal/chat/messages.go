@@ -126,7 +126,7 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		} else {
 			statuses[row.ID] = customstatus.Row{
 				Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
-				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+				EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage, EmojiAnimated: row.StatusEmojiAnimated,
 			}
 		}
 		members[row.ID] = memberRef(scope.Space.ID, row.ID, row.Kind, row.Name, row.Status, row.Role, avatar, row.ExternalSpace)
@@ -416,13 +416,19 @@ func (s *Service) readPage(ctx context.Context, scope *tenant.Scope, from stream
 		return nil, err
 	}
 	if from.rootID == nil {
-		for i, view := range views {
-			if view.ConversationPlace != nil {
-				views[i].Seq = view.ConversationPlace.Seq
-			}
-		}
+		placeInHistory(views)
 	}
 	return views, nil
+}
+
+// placeInHistory gives replies that were also sent to their conversation the sequence number they have there, as its
+// history shows them.
+func placeInHistory(views []openapi.Message) {
+	for i, view := range views {
+		if view.ConversationPlace != nil {
+			views[i].Seq = view.ConversationPlace.Seq
+		}
+	}
 }
 
 // ListMessages returns a page of what was said in a conversation, in the order it was said: the latest
@@ -567,7 +573,7 @@ func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Con
 	if scope.Via != nil && named.everyone {
 		return named, apierror.Forbidden()
 	}
-	allowed := scope.Via == nil && scope.Member.Can(authz.MentionChannel, scope.Settings())
+	allowed := scope.Via == nil && scope.Member.Can(authz.MentionAll)
 	if broadcast != nil {
 		allowed = *broadcast
 	}
@@ -1200,31 +1206,36 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 }
 
 // renotify settles what an edit changes about notifications (docs/specification.md 3.14): whom it no
-// longer names or addresses loses the notification only the mention gave them, whom it names anew is
-// notified by a job after the commit. <@channel> and <@here> added by an edit notify nobody.
+// longer names or addresses loses the notification only the mention gave them, and so does who was notified by a word
+// the text no longer says; whom it names anew is notified by a job after the commit. <@channel>, <@here> and words
+// added by an edit notify nobody.
 func (s *Service) renotify(ctx context.Context, scope *tenant.Scope, message dbgen.Message, before, after mentioned) error {
-	if len(without(before.members, after.members)) > 0 || (before.everyone && !after.everyone) {
-		// The array goes to the query: an empty one must not be null.
-		named := append([]uuid.UUID{}, after.members...)
-		err := scope.Queries.ForgetMentionNotifications(ctx, dbgen.ForgetMentionNotificationsParams{
-			SpaceID: message.SpaceID, MessageID: message.ID, Everyone: after.everyone, NamedIds: named,
-		})
-		if err != nil {
-			return fmt.Errorf("forget notifications of dropped mentions: %w", err)
-		}
+	phrases := phrasesIn(message.Body)
+	gone, err := noLongerSaid(ctx, scope, message, phrases)
+	if err != nil {
+		return err
+	}
+	err = scope.Queries.SettleNotificationsAfterEdit(ctx, dbgen.SettleNotificationsAfterEditParams{
+		SpaceID: message.SpaceID, MessageID: message.ID, Everyone: after.everyone,
+		// The arrays go to the query: an empty one must not be null.
+		NamedIds: append([]uuid.UUID{}, after.members...), Phrases: phrases, Gone: gone,
+		MentionsDropped: len(without(before.members, after.members)) > 0 || (before.everyone && !after.everyone),
+	})
+	if err != nil {
+		return fmt.Errorf("settle notifications of an edited message: %w", err)
 	}
 	added := without(after.members, before.members)
 	if len(added) == 0 {
 		return nil
 	}
-	_, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyNamedArgs{SpaceID: message.SpaceID, MessageID: message.ID, MemberIDs: added}, nil)
+	_, err = s.jobs.InsertTx(ctx, scope.Tx, NotifyNamedArgs{SpaceID: message.SpaceID, MessageID: message.ID, MemberIDs: added}, nil)
 	if err != nil {
 		return fmt.Errorf("queue notifications of new mentions: %w", err)
 	}
 	return nil
 }
 
-// DeleteMessage deletes a message: one's own, or anybody's for those who manage the space. The text is
+// DeleteMessage deletes a message: one's own, or anybody's for those who moderate messages. The text is
 // gone at once; the row stays without it, so that the sequence of the conversation keeps no gap.
 func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {

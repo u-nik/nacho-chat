@@ -8,6 +8,7 @@ import { reloadAfterFetch, reloadShownOrDrop } from "./changes";
 import { conversationFileKeys } from "./conversation-files";
 import { conversationLinkKeys } from "./conversation-links";
 import { conversationQueries, fetchConversations } from "./conversations";
+import { directKeys } from "./directs";
 import { draftKeys } from "./drafts";
 import { messageKeys } from "./messages";
 import { fetchSpaces, spaceQueries } from "./spaces";
@@ -99,9 +100,15 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
       reload(queryClient, otherKey);
     }
   }
-  // Startup does not bring histories, nor the links and files of a conversation: what is visible reloads, the rest is
-  // dropped. Otherwise a message that was edited or deleted in the gap would still show as before.
-  for (const queryKey of [messageKeys.histories(), conversationLinkKeys.all(), conversationFileKeys.all()]) {
+  // Startup does not bring histories, nor the links and files of a conversation, nor what was said last in the direct
+  // messages: what is visible reloads, the rest is dropped. Otherwise a message that was edited or deleted in the gap
+  // would still show as before.
+  for (const queryKey of [
+    messageKeys.histories(),
+    conversationLinkKeys.all(),
+    conversationFileKeys.all(),
+    directKeys.lists(),
+  ]) {
     queryClient.removeQueries({ queryKey, type: "inactive" });
     for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
       // A first fetch that is still in flight went out before the hello.

@@ -128,8 +128,7 @@ type Site struct {
 	// mediaOrigins are where browsers reach the media server of calls, over WebSocket and HTTPS, each with a space
 	// before it; empty without calls.
 	mediaOrigins string
-	// permissions is the Permissions-Policy of a document: camera, microphone and screen for the page itself where the
-	// installation has calls, for nobody otherwise.
+	// permissions is the Permissions-Policy of a document (permissionsPolicy).
 	permissions string
 	// policyReports is where browsers report what the content security policy blocked; empty without reports.
 	policyReports string
@@ -331,14 +330,14 @@ func mediaOrigins(calls *url.URL) string {
 	return " wss://" + calls.Host + " https://" + calls.Host
 }
 
-// permissionsPolicy lets the page itself, and nothing it embeds, use camera, microphone and screen where the
-// installation has calls (docs/specification.md 4.2); without calls, nobody.
+// permissionsPolicy lets the page itself, and nothing it embeds, use camera and microphone, with which it records clips,
+// and the screen where the installation has calls (docs/specification.md 4.2).
 func permissionsPolicy(calls bool) string {
-	allow := "()"
+	screen := "()"
 	if calls {
-		allow = "(self)"
+		screen = "(self)"
 	}
-	return "camera=" + allow + ", microphone=" + allow + ", display-capture=" + allow
+	return "camera=(self), microphone=(self), display-capture=" + screen
 }
 
 func newNonce() string {
@@ -364,6 +363,8 @@ func (s *Site) policy(nonce string, linkPage bool) string {
 		// An image of a message is a route of the API that redirects to the object store. The desktop app reads the
 		// file host from here (apps/desktop/src-tauri/src/policy.rs, file_origin_from_csp).
 		"img-src 'self' data: blob:" + files,
+		// Audio and video of a message come the same way; blob: is a clip somebody has just recorded.
+		"media-src 'self' blob:" + files,
 		"font-src 'self'",
 		"manifest-src 'self'",
 		"connect-src 'self' " + s.public.WebSocketOrigin() + files + media,

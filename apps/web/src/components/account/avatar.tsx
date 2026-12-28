@@ -35,7 +35,7 @@ interface AvatarProps extends Omit<VariantProps<typeof avatarVariants>, "toned">
   // The address of the picture (`avatarUrl`); without it, and if it does not load, the initials appear.
   src?: string | null;
   // How many initials it shows instead of what its size holds (avatarLetters).
-  letters?: 1 | 2;
+  letters?: 0 | 1 | 2;
   className?: string;
 }
 

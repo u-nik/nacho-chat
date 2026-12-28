@@ -14,9 +14,17 @@ A space can have emoji of its own: the logo, a mascot, the running joke. Everybo
 3. Check the **Name** Nacho suggests: 2 to 32 lower-case letters, digits, `-` and `_`.
 4. Choose **Add**.
 
-Square pictures with a transparent background look best. Nacho scales them down to 128 × 128 pixels; of an animation, only the first picture stays.
+Square pictures with a transparent background look best. Nacho scales them down to 128 × 128 pixels.
 
 All members can add emoji unless the [settings](./settings.md) restrict it.
+
+## Add an emoji that moves
+
+Choose an animated GIF: it moves in messages, in reactions and on the page **Emoji**. In the emoji picker and in the list after `:`, only the emoji you point at or reach with the keyboard moves.
+
+Nacho does not scale an animated GIF down. If it is too large or too long, the form says so: choose **Use first frame** and then **Add** to add it as a still emoji. Animated WebP and PNG files always become still emoji.
+
+You do not want emoji to move? Switch it off [in your profile](../account/profile.md#emoji-that-move).
 
 ## Use an emoji
 
@@ -31,5 +39,6 @@ Click the bin next to the emoji and choose **Remove emoji**. Owners and admins c
 
 - 500 emoji per space.
 - PNG, JPEG, GIF and WebP.
+- An animated GIF has at most 256 KiB, 128 × 128 pixels and 100 frames.
 - Guests use the emoji but do not add any.
 - In [shared channels](../channels/shared-channels.md), the other space sees only the name of the emoji.

@@ -108,12 +108,16 @@ export interface AuditParts {
   conversation: string;
   // The address of an invitation by email, as long as the invitation is open.
   invitee: string | null;
-  // What kind of invitation (`email`, `link`) or channel (`public`, `private`).
+  // What kind of invitation (`email`, `link`), also the one somebody joined with, or channel (`public`, `private`).
   kind: string;
-  // Roles, as the person's language names them.
+  // Roles, as the person's language names them, and those of the Space by the name they had at the time.
   from: string;
   to: string;
   role: string;
+  // The name a role of the Space had when it was made, changed or deleted, or when whoever had it left; and how many had it
+  // when it was deleted.
+  spaceRole: string;
+  holders: number;
   // The fields that changed, as a list in the person's language; empty if the entry names none.
   changed: string;
   reason: string;
@@ -160,6 +164,8 @@ export interface AuditParts {
   of: string;
   own: boolean;
   appliesFrom: string;
+  // The domain of the Space the entry is about, or through which a member joined (3.36); empty if it names none.
+  domain: string;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -254,9 +260,11 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     conversation: conversation.id === "" ? "" : conversationName(conversation.object, conversation.id, words),
     invitee: target?.type === "invitation" && target.name !== null && target.name !== "" ? target.name : null,
     kind,
-    from: roleName(from, words),
-    to: roleName(text(data, "to"), words),
+    from: text(data, "fromRole") || roleName(from, words),
+    to: text(data, "toRole") || roleName(text(data, "to"), words),
     role: roleName(text(data, "role"), words),
+    spaceRole: text(data, event.action.startsWith("role.") ? "name" : "roleName"),
+    holders: numberOf(data, "members"),
     changed: words.list(texts(data, "changed").map((field) => words.fields[field] ?? field)),
     reason: text(data, "reason"),
     all: data.all === true,
@@ -283,6 +291,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     of: text(data, "of"),
     own: data.own === true,
     appliesFrom: event.action.endsWith(".retention_changed") && from !== "" ? words.date(from) : "",
+    domain: text(data, "domain"),
   };
 }
 

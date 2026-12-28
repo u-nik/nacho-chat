@@ -90,11 +90,34 @@ var nothingThere = map[string]string{
 	"deletePrivateChannel":        "no private channel",
 	"getAccountInvitationIcon":    "no invitation of the owner",
 	"acceptAccountInvitation":     "no invitation of the owner",
+	"getJoinableSpaceIcon":        "the owner is a member already",
+	"joinSpace":                   "the owner is a member already",
 	"getAccountAvatar":            "no picture of the owner",
 	"getSpaceDeletion":            "no deletion under way",
 	"getApplicationRequest":       "no application asks",
 	"deleteConnectedApplication":  "no connected application",
 	"createRecoveryCodes":         "no second factor of the owner",
+}
+
+// inOrder puts operations in an order in which one that changes something leaves the others what they are aimed at: first
+// what reads, then what writes, then what deletes, from the inside out; what takes other things with it comes last.
+func inOrder(operations []api.Operation) {
+	last := []string{"deleteMessage", "deleteConversation", "putSpaceDeletion", "deleteSpaceDeletion", "deleteSession"}
+	rank := func(op api.Operation) int {
+		switch at := slices.Index(last, op.ID); {
+		case at >= 0:
+			return 3 + at
+		case op.Method == http.MethodGet:
+			return 0
+		case op.Method == http.MethodDelete:
+			return 2
+		default:
+			return 1
+		}
+	}
+	slices.SortStableFunc(operations, func(x, y api.Operation) int {
+		return cmp.Or(rank(x)-rank(y), len(y.Path)-len(x.Path))
+	})
 }
 
 // With every option on, no route of the description is missing, and no service behind one says that the installation
@@ -116,23 +139,7 @@ func TestWithEveryOptionOnEveryOperationIsServed(t *testing.T) {
 		}
 	}
 
-	// The owner reads first, then writes, then deletes, from the inside out; what takes other things with it comes last.
-	last := []string{"deleteMessage", "deleteConversation", "putSpaceDeletion", "deleteSpaceDeletion", "deleteSession"}
-	rank := func(op api.Operation) int {
-		switch at := slices.Index(last, op.ID); {
-		case at >= 0:
-			return 3 + at
-		case op.Method == http.MethodGet:
-			return 0
-		case op.Method == http.MethodDelete:
-			return 2
-		default:
-			return 1
-		}
-	}
-	slices.SortStableFunc(operations, func(x, y api.Operation) int {
-		return cmp.Or(rank(x)-rank(y), len(y.Path)-len(x.Path))
-	})
+	inOrder(operations)
 	for _, op := range operations {
 		got := a.send(t, w.owner.client, w, op, w.space.Id, w.member, a.writing())
 		why, expected := nothingThere[op.ID]
@@ -241,7 +248,7 @@ func TestEveryOptionLeftOutIsOff(t *testing.T) {
 		*deps = api.Dependencies{
 			Pool: deps.Pool, Bus: deps.Bus, Store: storage.New(testenv.NewBucket(t)), Box: deps.Box, Public: deps.Public,
 			WebDir: deps.WebDir, Installation: deps.Installation, Passwords: deps.Passwords, Push: deps.Push,
-			Outbound: deps.Outbound, Limits: deps.Limits, Metrics: registry, Providers: deps.Providers,
+			Outbound: deps.Outbound, Limits: deps.Limits, Metrics: registry, Providers: deps.Providers, DNS: deps.DNS,
 		}
 	})
 	want := web.PublicConfig{Registration: true, AppName: "Nacho", Providers: []web.SignInProvider{{ID: testProvider, Name: "Test"}}}

@@ -25,6 +25,11 @@ export function formatTime(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(date);
 }
 
+// The time of day that the clocks in a time zone show at a moment.
+export function formatTimeIn(locale: string, at: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(at);
+}
+
 // Date and time written out, for the tooltip on the time.
 export function formatDateTime(locale: string, iso: string): string {
   const date = new Date(iso);
@@ -65,15 +70,24 @@ export function formatRecent(locale: string, iso: string, now: Date): string {
     return iso;
   }
   const time = formatTime(locale, iso);
-  if (startOfDay(date) === startOfDay(now)) {
-    return time;
+  return startOfDay(date) === startOfDay(now) ? time : `${shortDay(locale, date, now)}, ${time}`;
+}
+
+// The same where there is room for one of them only: today the time, otherwise the day.
+export function formatRecentShort(locale: string, iso: string, now: Date): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
   }
-  const day = new Intl.DateTimeFormat(locale, {
+  return startOfDay(date) === startOfDay(now) ? formatTime(locale, iso) : shortDay(locale, date, now);
+}
+
+function shortDay(locale: string, date: Date, now: Date): string {
+  return new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "short",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
   }).format(date);
-  return `${day}, ${time}`;
 }
 
 function startOfDay(date: Date): number {

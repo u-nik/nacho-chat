@@ -427,13 +427,13 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	}
 }
 
-// The builds of 00066, 00069, 00072, 00079, 00081, 00088 and 00090 end their wait whatever the connection comes with. A
+// The builds of 00066, 00069, 00072, 00079, 00081, 00088, 00090 and 00098 end their wait whatever the connection comes with. A
 // PgBouncer in between may drop the limit the pod asks for (docs/operations.md, "External data stores"), and 0 would let two
 // pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
 	var limit string
-	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql", "00088_search_links_index.sql", "00090_retention_indexes.sql"} {
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql", "00088_search_links_index.sql", "00090_retention_indexes.sql", "00098_account_domain_index.sql"} {
 		file, err := migrations.Files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -544,6 +544,8 @@ func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
 		{18, "accounts", "reactions"},
 		// The invitations offered to an account.
 		{58, "invitations", "memberships"},
+		// A new name of an account, which the Spaces of the account hear of.
+		{100, "accounts", "memberships"},
 	} {
 		t.Run(fmt.Sprintf("%05d", test.version), func(t *testing.T) {
 			database := testenv.Database(t)
@@ -1480,5 +1482,141 @@ func TestTheWayDownFromWhoMayPostOpensTheChannels(t *testing.T) {
 	}
 	if restricted || named {
 		t.Errorf("up again, the channel is restricted: %t, and names somebody: %t", restricted, named)
+	}
+}
+
+// 00098 builds the index of the accounts of a domain concurrently: a pod that dies halfway leaves an invalid index
+// behind, which the next one drops before it builds its own. Pods that start together do so one after the other.
+func TestTheMigrationOfTheAccountsOfADomainRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	is := func(when, want string) {
+		t.Helper()
+		var index string
+		if err := conn.QueryRowContext(ctx, `select coalesce(
+			(select case when indisvalid then 'valid' else 'invalid' end from pg_index
+			 where indexrelid = to_regclass('accounts_domain_idx')), 'none')`).Scan(&index); err != nil {
+			t.Fatal(err)
+		}
+		if index != want {
+			t.Fatalf("%s the index is %s, want %s", when, index, want)
+		}
+	}
+	down := func() {
+		t.Helper()
+		if _, err := provider.DownTo(ctx, 97); err != nil {
+			t.Fatalf("down to 97: %v", err)
+		}
+		is("after the way down", "none")
+	}
+	down()
+
+	// As far as a pod got that died while it built the index.
+	owner := database.Owner(t)
+	if _, err := owner.Exec(ctx, "set lock_timeout = '200ms'"); err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table accounts in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `create index concurrently accounts_domain_idx
+		on accounts (nacho_address_domain(email), id) where deleted_at is null and email <> ''`); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	is("after the interruption", "invalid")
+
+	const pods = 3
+	failures := make(chan error, pods)
+	for range pods {
+		go func() { failures <- migrate.Run(ctx, database.Migrate) }()
+	}
+	for range pods {
+		if err := <-failures; err != nil {
+			t.Errorf("several pods after an interruption: %v", err)
+		}
+	}
+	is("after several pods", "valid")
+	// Once more from the top, as if the version had not been written.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 98"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ApplyVersion(ctx, 98, true); err != nil {
+		t.Fatalf("up to 98 a second time: %v", err)
+	}
+	is("after 98 ran twice", "valid")
+
+	down()
+	if err := migrate.Run(ctx, database.Migrate); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	is("up again", "valid")
+}
+
+// Migration 00100 commits statement by statement: a pod that dies halfway leaves no version behind, and the next one runs
+// every statement again. What somebody has written meanwhile stays, and the lengths are checked in the end.
+func TestTheMigrationOfTheProfileCardRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 99); err != nil {
+		t.Fatalf("down to 99: %v", err)
+	}
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	space, member := uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind) values ($1, $2, 'member', 'removed', 'person')", space, member)
+	// As far as the pod got before it died.
+	exec("alter table memberships add column title text not null default '', add column phone text not null default ''")
+	exec("update memberships set title = 'Design'")
+	if _, err := provider.UpTo(ctx, 100); err != nil {
+		t.Fatalf("up after an interruption: %v", err)
+	}
+	// Once more from the top, as if only the version were missing.
+	exec("delete from goose_db_version where version_id = 100")
+	if _, err := provider.ApplyVersion(ctx, 100, true); err != nil {
+		t.Fatalf("up to 100 a second time: %v", err)
+	}
+	var title string
+	if err := conn.QueryRowContext(ctx, "select title from memberships where id = $1", member).Scan(&title); err != nil || title != "Design" {
+		t.Errorf("after it the title is %q (%v), want Design", title, err)
+	}
+	if _, err := conn.ExecContext(ctx, "update memberships set phone = repeat('1', 41)"); err == nil {
+		t.Error("a phone number that is too long is kept")
+	}
+	exec("insert into accounts (id, email) values ($1, 'ada@example.com')", uuid.New())
+	var shown bool
+	if err := conn.QueryRowContext(ctx, "select show_local_time from accounts").Scan(&shown); err != nil || !shown {
+		t.Errorf("a new account shows its local time: %t (%v)", shown, err)
 	}
 }

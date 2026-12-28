@@ -17,6 +17,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
@@ -59,6 +60,10 @@ func TestPublicOperationsMatchTheDescription(t *testing.T) {
 // bucket of the middleware (docs/specification.md 5.7).
 var countedExactly = map[string]bool{"CreateFile": true, "CreateSpaceImport": true}
 
+// brakedPerSpace are operations whose bucket belongs to the space instead of the account: the service takes from it once
+// it knows that the caller may act there, so that nobody else empties it.
+var brakedPerSpace = map[string]bool{"CreateSpaceDomainCheck": true}
+
 // An operation is braked exactly when the description lists rate_limited for it: the client needs the
 // text, and a brake the description does not name would surprise it.
 func TestLimitedOperationsMatchTheDescription(t *testing.T) {
@@ -86,8 +91,13 @@ func TestLimitedOperationsMatchTheDescription(t *testing.T) {
 			t.Errorf("%s counts exactly and is braked in a bucket as well", name)
 		}
 	}
+	for name := range brakedPerSpace {
+		if !described[name] {
+			t.Errorf("%s is braked per space, but the description does not list rate_limited", name)
+		}
+	}
 	for name := range described {
-		if _, ok := limitedOperations[name]; !ok && !countedExactly[name] && !guessedOperations[name] {
+		if _, ok := limitedOperations[name]; !ok && !countedExactly[name] && !guessedOperations[name] && !brakedPerSpace[name] {
 			t.Errorf("%s lists rate_limited in the description, but the code does not brake it", name)
 		}
 	}
@@ -200,6 +210,48 @@ func TestOperationsSayWhatGuestsMayDo(t *testing.T) {
 	}
 }
 
+// Every operation bound to a space says what it needs beyond the membership (x-permission), and the matrix
+// (TestEveryOperationAsksForThePermissionItDeclares) holds each to it. One that needs something answers forbidden, which
+// it must then list.
+func TestOperationsSayWhichPermissionTheyNeed(t *testing.T) {
+	for _, op := range LoadDescription(t).Operations {
+		if !strings.HasPrefix(op.Path, spacesRoute) {
+			if len(op.Permission) > 0 {
+				t.Errorf("%s is not bound to a space but has x-permission %q", op.ID, op.Permission)
+			}
+			continue
+		}
+		if len(op.Permission) == 0 {
+			t.Errorf("%s is bound to a space but has no x-permission", op.ID)
+			continue
+		}
+		if op.Permission.Is(permissionNone) {
+			continue
+		}
+		if !op.Permission.Is(permissionOwner) && !op.Permission.Is(permissionConditional) {
+			for _, permission := range op.Permission {
+				if !slices.Contains(authz.Permissions(), authz.Permission(permission)) {
+					t.Errorf("%s has x-permission %q, want permissions, %s, %s or %s", op.ID, op.Permission, permissionOwner, permissionNone, permissionConditional)
+				}
+			}
+		}
+		if !slices.Contains(op.ErrorCodes, string(apierror.CodeForbidden)) {
+			t.Errorf("%s needs %q but does not list %q", op.ID, op.Permission, apierror.CodeForbidden)
+		}
+	}
+}
+
+// The permissions of the description are those the server decides by, in the same order: whoever adds one adds it to both.
+func TestPermissionsMatchTheDescription(t *testing.T) {
+	var decided []string
+	for _, permission := range authz.Permissions() {
+		decided = append(decided, string(permission))
+	}
+	if described := LoadDescription(t).Permissions; !slices.Equal(described, decided) {
+		t.Errorf("the description names the permissions %v, the server decides by %v", described, decided)
+	}
+}
+
 // A workflow is created no larger than its editor can save: the body of a save is bounded by maxBodyBytes.
 func TestACreatedWorkflowFitsASave(t *testing.T) {
 	if workflows.MaxRecordBytes > maxBodyBytes {
@@ -266,6 +318,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"spacesCreatedPerDay":            spaces.MaxSpacesCreatedPerDay,
 		"invitationsPerSpaceAndDay":      spaces.MaxInvitationsPerSpaceAndDay,
 		"emailInvitationDays":            spaces.EmailInvitationDays,
+		"domainsPerSpace":                spaces.MaxDomainsPerSpace,
+		"domainGraceDays":                spaces.DomainGraceDays,
 		"guestChannelsPerInvitation":     spaces.MaxGuestChannels,
 		"channelInvitationDays":          chat.ChannelInvitationDays,
 		"sharedChannelPeoplePerRequest":  chat.MaxSharedChannelPeople,
@@ -289,6 +343,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"rankedSearchResults":            chat.MaxRankedSearchResults,
 		"attachmentsPerMessage":          chat.MaxAttachmentsPerMessage,
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
+		"mediaDurationMs":                chat.MaxMediaDurationMs,
+		"mediaSide":                      chat.MaxMediaSide,
 		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
 		"importSize":                     imports.MaxArchiveSize,
@@ -307,6 +363,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"retentionMaxDays":               retention.MaxDays,
 		"retentionNoticeDays":            int(retention.Notice / (24 * time.Hour)),
 		"retentionCountMax":              chat.RetentionCountLimit,
+		"memberTitleLength":              spaces.MaxMemberTitleLength,
+		"memberPhoneLength":              spaces.MaxMemberPhoneLength,
 		"pictureBytes":                   pictures.MaxBytes,
 		"pictureSourceSide":              pictures.MaxSourceSide,
 		"pictureSide":                    pictures.Side,
@@ -315,6 +373,11 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"customEmojiBytes":               pictures.EmojiBytes,
 		"customEmojiSourceSide":          pictures.EmojiSourceSide,
 		"customEmojiSide":                pictures.EmojiSide,
+		"customEmojiFrames":              pictures.EmojiAnimationFrames,
+		"customEmojiAnimationBytes":      pictures.EmojiAnimationBytes,
+		"rolesPerSpace":                  spaces.MaxRolesPerSpace,
+		"roleNameLength":                 spaces.MaxRoleNameLength,
+		"roleDescriptionLength":          spaces.MaxRoleDescriptionLength,
 		"groupsPerSpace":                 spaces.MaxGroupsPerSpace,
 		"membersPerGroup":                spaces.MaxMembersPerGroup,
 		"groupHandleLength":              spaces.MaxGroupHandleLength,
@@ -323,6 +386,10 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"groupMentionFreeMembers":        chat.GroupMentionFreeMembers,
 		"channelGroupsPerMember":         chat.MaxChannelGroupsPerMember,
 		"channelGroupNameLength":         chat.MaxChannelGroupNameLength,
+		"keywordsPerMember":              chat.MaxKeywordsPerMember,
+		"keywordMinLength":               chat.MinKeywordLength,
+		"keywordLength":                  chat.MaxKeywordLength,
+		"keywordWords":                   chat.MaxKeywordWords,
 		"botsPerSpace":                   spaces.MaxBotsPerSpace,
 		"botNameLength":                  validate.MaxNameLength,
 		"botDescriptionLength":           spaces.MaxBotDescriptionLength,

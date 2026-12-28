@@ -637,9 +637,10 @@ func (q *Queries) ListEventDeliveries(ctx context.Context, arg ListEventDeliveri
 }
 
 const listEventSubscriptionNoticeRecipients = `-- name: ListEventSubscriptionNoticeRecipients :many
-select m.id, m.role, a.locale
+select m.id, m.role, m.role_id, sr.name as role_name, sr.permissions as role_permissions, a.locale
 from memberships m
 join accounts a on a.id = m.account_id
+left join space_roles sr on sr.space_id = m.space_id and sr.id = m.role_id
 where m.space_id = $1
   and m.kind = 'person'
   and m.status = 'active'
@@ -653,9 +654,12 @@ type ListEventSubscriptionNoticeRecipientsParams struct {
 }
 
 type ListEventSubscriptionNoticeRecipientsRow struct {
-	ID     uuid.UUID
-	Role   string
-	Locale string
+	ID              uuid.UUID
+	Role            string
+	RoleID          *uuid.UUID
+	RoleName        *string
+	RolePermissions []string
+	Locale          string
 }
 
 // Who may learn that a subscription was disabled: the active owners of the Space and whoever created it, if they are
@@ -670,7 +674,14 @@ func (q *Queries) ListEventSubscriptionNoticeRecipients(ctx context.Context, arg
 	var items []ListEventSubscriptionNoticeRecipientsRow
 	for rows.Next() {
 		var i ListEventSubscriptionNoticeRecipientsRow
-		if err := rows.Scan(&i.ID, &i.Role, &i.Locale); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Role,
+			&i.RoleID,
+			&i.RoleName,
+			&i.RolePermissions,
+			&i.Locale,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
