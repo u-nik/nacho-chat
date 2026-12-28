@@ -393,7 +393,8 @@ backs it up there; the chart's backup covers only what it runs itself.
   - To make a NATS in use ask for credentials without a pause, set `externalNats.auth` first: a NATS without users takes
     a connection with credentials as well. Once the roles have been rolled out, let NATS ask for them.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
-  an address, every file shows as "not scanned".
+  an address, every file shows as "not scanned", and an image as a file to download instead of a picture (Images nobody
+  scanned, below).
 
 ## Database connections
 
@@ -819,6 +820,31 @@ outbound:
 - The pictures lie in the object storage under the prefix of their Space and do not count toward its quota. When a
   preview goes (with its message, its link or because its author removed it), its picture stays for 30 days like a
   deleted file (7.4).
+
+## Images nobody scanned
+
+A file is cleared as "not scanned" where the installation has no virus scanner (`clamav.enabled: false` without
+`clamav.external.address`), and where `clamd` cannot look into it. People can open such a file, and its card says "Not
+checked". `worker` makes no thumbnail of such an image, so it shows as a card to download instead of a picture in the
+conversation: an image decoder would read what nobody has checked (specification 3.11, 5.10). Audio and video play all
+the same: only the browser of whoever clicks opens them.
+
+```yaml
+unscannedThumbnails:
+  enabled: false   # true: thumbnails also of images that nobody scanned
+```
+
+- `true` is the decision to let `worker` decode such images. It reads PNG, JPEG, GIF and WebP with the same bounds of
+  size, memory and work as for a scanned image, a WebP whose header does not bound its decoding in a process of its own
+  (specification 3.11). What a scanner would have added is the check for known malware before the decoder reads the
+  file. The better answer where it fits is the scanner itself: `clamav.enabled: true` needs about 2 GiB of memory and a
+  way to ClamAV's signature servers.
+- The image keeps its notice: the conversation shows it in a frame that says "Not checked", and the list of files says
+  so too.
+- It holds for images cleared from then on. One cleared before stays a card; sent again, or forwarded, it gets its
+  thumbnail. `worker` restarts with the value, and a pod of before finishes the jobs it has taken without a thumbnail:
+  let the rollout finish (`kubectl rollout status deployment/<name>`) before relying on it.
+- `worker` says at its start that it is on: "thumbnails of images that nobody scanned switched on".
 
 ## Incoming webhooks
 

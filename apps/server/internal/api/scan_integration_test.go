@@ -88,9 +88,8 @@ func TestMalwareIsBlockedAndOnlyItsUploaderToldWhy(t *testing.T) {
 	}
 }
 
-// A file clamd cannot look into is released with the note that nobody checked it, and so is every file
-// where there is no scanner at all. Such an image gets no preview: its decoder would read what nobody
-// checked.
+// A file clamd cannot look into is released with the note that nobody checked it. What becomes of every file where
+// there is no scanner at all, and which image gets a preview then, internal/chat tests.
 func TestWhatNobodyCouldCheckIsReleasedAsNotChecked(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
@@ -108,26 +107,6 @@ func TestWhatNobodyCouldCheckIsReleasedAsNotChecked(t *testing.T) {
 	}
 	if !a.file(t, ada, acme, locked.Id).Unscanned {
 		t.Error("an encrypted archive is not marked as not checked")
-	}
-}
-
-func TestWithoutAScannerEveryFileIsReleasedAsNotCheckedAndWithoutAPreview(t *testing.T) {
-	t.Parallel()
-	a := newApp(t)
-	a.Scanner = nil
-	ada := a.person(t, "ada")
-	acme := a.space(t, ada, "acme")
-	channel := a.mainChannel(t, ada, acme)
-	image := a.upload(t, ada, acme, channel.Id, "chart.png", pngOf(t, 64, 48))
-	a.startWorker(t)
-	eventually(t, "the release without a scanner", func() bool {
-		return a.file(t, ada, acme, image.Id).Status == openapi.Released
-	})
-	if released := a.file(t, ada, acme, image.Id); !released.Unscanned || released.Thumbnail != nil {
-		t.Errorf("without a scanner the image is %+v, want it marked as not checked and without a preview", released)
-	}
-	if n := a.count(t, "select count(*) from river.river_job where kind = 'file_thumbnail' and args->>'fileId' = $1", image.Id.String()); n != 0 {
-		t.Errorf("%d preview jobs for an image nobody checked", n)
 	}
 }
 

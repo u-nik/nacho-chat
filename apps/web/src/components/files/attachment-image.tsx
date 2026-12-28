@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import { previewBox } from "@/lib/files";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -24,7 +25,8 @@ const MENU = cn(
 );
 
 // An image in the history: the thumbnail that the server computed. A click opens the original in a new tab; the address
-// leads through the API, which first checks who is asking.
+// leads through the API, which first checks who is asking. One that nothing has scanned has a thumbnail only where the
+// installation chose so (specification 3.11), and says so, as a card does.
 export function AttachmentImage({ file, url, thumbnail, onRemove }: AttachmentImageProps) {
   const texts = useMessages();
   const box = previewBox(thumbnail.width, thumbnail.height);
@@ -33,10 +35,14 @@ export function AttachmentImage({ file, url, thumbnail, onRemove }: AttachmentIm
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className="block w-fit max-w-full overflow-hidden rounded-surface border border-border"
+      className={cn(
+        "block w-fit max-w-full overflow-hidden border border-border",
+        file.unscanned ? "rounded-control" : "rounded-surface",
+      )}
       title={file.name}
       data-testid="attachment-image"
       data-file-id={file.id}
+      data-unscanned={file.unscanned}
     >
       {/* Width and height are fixed before the image has loaded: the history does not jump. */}
       <img
@@ -53,16 +59,28 @@ export function AttachmentImage({ file, url, thumbnail, onRemove }: AttachmentIm
       </span>
     </a>
   );
-  if (onRemove === null) {
-    return image;
-  }
   // The menu sits next to the link, not in it: a button inside a link would be both.
-  return (
-    <div className="group/image relative w-fit max-w-full">
-      {image}
-      <div className={MENU}>
-        <FileMenu file={file} onRemove={onRemove} />
+  const shown =
+    onRemove === null ? (
+      image
+    ) : (
+      <div className="group/image relative w-fit max-w-full">
+        {image}
+        <div className={MENU}>
+          <FileMenu file={file} onRemove={onRemove} />
+        </div>
       </div>
+    );
+  if (!file.unscanned) {
+    return shown;
+  }
+  return (
+    <div className="flex w-fit max-w-full flex-col gap-2 rounded-surface border border-warning bg-warning/10 p-2">
+      {shown}
+      <p className="flex items-center gap-2 text-caption" data-testid="image-notice">
+        <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+        {texts.files.unscanned}
+      </p>
     </div>
   );
 }

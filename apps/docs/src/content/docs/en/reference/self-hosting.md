@@ -29,5 +29,5 @@ Some things these pages describe depend on how your installation is set up. If s
 | [Link previews](../messages/write.md#link-previews) | On or off |
 | Outgoing calls of [integrations](../integrations/overview.md) | On or off, and which systems of the internal network can be reached |
 | [Connected applications](../integrations/ai-assistants.md) | On or off, and which applications the installation names itself |
-| [Check for viruses](../messages/files.md#the-check-for-viruses) | On or off |
+| [Check for viruses](../messages/files.md#the-check-for-viruses) | On or off, and whether pictures that were not checked appear in the history |
 | Notifications | Whether web push and email are set up |

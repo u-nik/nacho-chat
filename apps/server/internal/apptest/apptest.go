@@ -98,6 +98,9 @@ type App struct {
 	// Scanner is the virus scanner the worker hands files to: the clamd of the test run, unless a test
 	// puts another in place before it starts the worker.
 	Scanner chat.Scanner
+	// UnscannedThumbnails is the installation's switch for thumbnails of images nobody scanned, off unless a test
+	// sets it before it starts the worker.
+	UnscannedThumbnails bool
 	// Previews calls the pages of links for the worker; without one, worker leaves every link without a
 	// preview, as where the installation switched them off.
 	Previews chat.Fetcher
@@ -195,7 +198,7 @@ func (a *App) StartWorkerOn(t *testing.T, store chat.Store) {
 		Providers: a.Deps.Providers, Box: a.Deps.Box, Public: a.Deps.Public, Mail: a.Outbox,
 		Events: events.NewPublisher(a.Deps.Bus, prometheus.NewRegistry()), Store: store, Archives: a.Deps.Store, Marks: a.Deps.Store, WebAssets: a.Deps.Store,
 		Presence: a.Presence, Push: a.Deps.Push, Scanner: a.Scanner, Installation: a.Deps.Installation, Previews: a.Previews,
-		Sandbox: a.Thumbnails, CallPeople: CallPeople, DNS: a.Deps.DNS,
+		Sandbox: a.Thumbnails, CallPeople: CallPeople, DNS: a.Deps.DNS, UnscannedThumbnails: a.UnscannedThumbnails,
 	}
 	// A nil *media.Server in the interface would count as one.
 	if a.Deps.Calls != nil {

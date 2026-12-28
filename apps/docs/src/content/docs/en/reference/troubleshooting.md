@@ -88,6 +88,10 @@ Check your internet connection. As soon as it is back, Nacho connects by itself 
 - “Deleted files still fill the storage of this space”: only time helps here. [Why](../messages/files.md#limits)
 - If it is there but cannot be opened, the virus check has not finished or has blocked it: [Files](../messages/files.md#the-check-for-viruses).
 
+### A picture appears as a card, not as a picture
+
+Only PNG, JPEG, GIF and WebP pictures are shown in the history. If the card says **Not checked**, nothing has checked the picture for viruses, and your installation shows such pictures only as a card: [Files](../messages/files.md#the-check-for-viruses). Ask your administrator.
+
 ### I cannot record a clip
 
 The browser has to allow the microphone, for a video also the camera, and nothing can be recorded during a call: [If recording does not work](../messages/clips.md#if-recording-does-not-work).

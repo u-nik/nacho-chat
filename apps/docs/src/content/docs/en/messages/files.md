@@ -35,6 +35,8 @@ If your installation has a virus scanner, every file is checked before anybody c
 | **Blocked** | The check found something. Nobody can open the file, and the sender is told the reason. |
 | **Not checked** | There is no scanner, or it cannot look inside, for example because an archive is encrypted. The file can be opened; do that only if you trust the sender. |
 
+A picture that was not checked appears as a card to download, not as a picture in the history. Your installation can decide to show such pictures all the same; they then stand in a frame that says **Not checked**.
+
 ## Who can open a file
 
 Exactly the people who can read the conversation it was sent in. A copied address does not work for anybody else. If somebody [forwards](./forward.md) the message, a copy of the file goes along, for the people who can read it there.

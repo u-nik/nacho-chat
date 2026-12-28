@@ -68,10 +68,16 @@ const (
 	fileBlocked   = "blocked"
 )
 
+// UnscannedThumbnails lets images that nobody scanned get a thumbnail as well: the choice of whoever runs the
+// installation (docs/specification.md 3.11). Only worker makes thumbnails, so only worker is told.
+func (s *Service) UnscannedThumbnails() {
+	s.unscannedThumbnails = true
+}
+
 // previewable reports whether a released file is an image that gets a thumbnail: decoders are an attack surface, too, and
-// one the scanner could not look into gets none.
-func previewable(file dbgen.File) bool {
-	return !file.Unscanned && imaging.Inline(file.MediaType) && file.Size <= maxPreviewSource
+// one the scanner could not look into gets none unless the installation says so (UnscannedThumbnails).
+func (s *Service) previewable(file dbgen.File) bool {
+	return (!file.Unscanned || s.unscannedThumbnails) && imaging.Inline(file.MediaType) && file.Size <= maxPreviewSource
 }
 
 // Downloadable reports whether a file of this status has content to fetch: only once it is released, after

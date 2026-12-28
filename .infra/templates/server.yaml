@@ -354,6 +354,11 @@ spec:
             - name: NACHO_CLAMD_ADDRESS
               value: {{ . | quote }}
             {{- end }}
+            {{- if $.Values.unscannedThumbnails.enabled }}
+            # Thumbnails also of images that nobody scanned (docs/specification.md 3.11).
+            - name: NACHO_UNSCANNED_THUMBNAILS
+              value: "true"
+            {{- end }}
             {{- /* worker would refuse it at its start (apps/server/internal/config). */}}
             {{- if and $.Values.smtp.auth (eq $.Values.smtp.security "none") }}
             {{- fail "smtp.auth requires TLS: set smtp.security to starttls or tls" }}

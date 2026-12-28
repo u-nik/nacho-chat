@@ -513,6 +513,16 @@ tasks:
       - >-
         test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set mcp.enabled=false | grep -c -F -e 'NACHO_MCP')" = 0
+      # Thumbnails of images nobody scanned are off by default, and unscannedThumbnails.enabled=true tells worker and no
+      # other role (3.11).
+      - >-
+        test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        | grep -c -F -e 'NACHO_UNSCANNED_THUMBNAILS')" = 0
+      - >-
+        test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        --set unscannedThumbnails.enabled=true --show-only templates/server.yaml
+        | awk '/app.kubernetes.io\/component: /{ role = $2 } /name: NACHO_UNSCANNED_THUMBNAILS/{ getline; print role, $1, $2 }')"
+        = 'worker value: "true"'
       # api.trustedProxies counts Traefik too, signInRateLimit.ipDepth only what stands in front of it (7.1).
       - >-
         {{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example

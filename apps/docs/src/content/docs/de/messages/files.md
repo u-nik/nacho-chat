@@ -35,6 +35,8 @@ Hat deine Installation einen Virenscanner, wird jede Datei geprüft, bevor sie j
 | **Blockiert** | Die Prüfung hat etwas gefunden. Niemand kann die Datei öffnen, und wer sie gesendet hat, erfährt den Grund. |
 | **Nicht geprüft** | Es gibt keinen Scanner, oder er kann nicht hineinsehen, zum Beispiel weil ein Archiv verschlüsselt ist. Die Datei lässt sich öffnen; tu das nur, wenn du dem Absender vertraust. |
 
+Ein Bild, das nicht geprüft wurde, erscheint als Karte zum Herunterladen, nicht als Bild im Verlauf. Deine Installation kann entscheiden, solche Bilder trotzdem zu zeigen; sie stehen dann in einem Rahmen mit dem Hinweis **Nicht geprüft**.
+
 ## Wer eine Datei öffnen kann
 
 Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurde. Eine kopierte Adresse funktioniert für niemanden sonst. Wird die Nachricht [weitergeleitet](./forward.md), geht eine Kopie der Datei mit, für alle, die sie dort lesen können.

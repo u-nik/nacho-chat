@@ -47,7 +47,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_CALLS_PUBLIC_URL": "", "NACHO_CALLS_API_URL": "", "NACHO_CALLS_API_KEY": "", "NACHO_CALLS_API_SECRET": "",
 		"NACHO_CALLS_MAX_PARTICIPANTS": "", "NACHO_MCP_ENABLED": "", "NACHO_MCP_APPLICATIONS": "",
 		"NACHO_NATS_USER": "", "NACHO_NATS_PASSWORD": "", "NACHO_NATS_CREDENTIALS": "",
-		"NACHO_CLIENT_ERROR_REPORTS": "",
+		"NACHO_CLIENT_ERROR_REPORTS": "", "NACHO_UNSCANNED_THUMBNAILS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -257,6 +257,27 @@ func TestClamdAddress(t *testing.T) {
 	for _, value := range []string{"nacho-clamd", ":3310", "nacho-clamd:clamd", "nacho-clamd:0", "nacho-clamd:70000", "tcp://nacho-clamd:3310"} {
 		setAPIEnv(t, map[string]string{"NACHO_CLAMD_ADDRESS": value})
 		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "NACHO_CLAMD_ADDRESS") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// Thumbnails of images that nobody scanned are off unless the installation switches them on, for worker, which makes
+// them (docs/specification.md 3.11).
+func TestUnscannedThumbnails(t *testing.T) {
+	setAPIEnv(t, nil)
+	if cfg, err := LoadWorker(); err != nil || cfg.UnscannedThumbnails {
+		t.Errorf("by default: %v, %v", cfg.UnscannedThumbnails, err)
+	}
+	for value, want := range map[string]bool{"true": true, "false": false} {
+		setAPIEnv(t, map[string]string{"NACHO_UNSCANNED_THUMBNAILS": value})
+		if cfg, err := LoadWorker(); err != nil || cfg.UnscannedThumbnails != want {
+			t.Errorf("%q: %v, %v", value, cfg.UnscannedThumbnails, err)
+		}
+	}
+	for _, value := range []string{"on", "1", "TRUE"} {
+		setAPIEnv(t, map[string]string{"NACHO_UNSCANNED_THUMBNAILS": value})
+		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "NACHO_UNSCANNED_THUMBNAILS") {
 			t.Errorf("%q: err = %v", value, err)
 		}
 	}

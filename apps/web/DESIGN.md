@@ -451,7 +451,9 @@ search match and in the dialog the text is at most 192 px tall, and the files ar
 File cards are 320 px wide with a 40 px slot for the type icon. While a file is scanned, a spinner stands in the slot. A
 file that was not scanned is a notice: a card with a border in `warning` on `warning/10`, its icon in `warning` on a
 slot in `surface`; a blocked one is the same in `danger`. On such a card the line below the name is `foreground`, as in
-the designs. A message on its way says "sending …" with a spinner in its meta line next to the name; one that failed
+the designs. An image that was not scanned and has a thumbnail all the same (specification 3.11) is a notice as well: the
+image, with `rounded-control`, in a frame with a border in `warning` on `warning/10` and 8 px padding, and below it a
+line in `caption` with `TriangleAlert` in `warning` and the same words. A message on its way says "sending …" with a spinner in its meta line next to the name; one that failed
 says "Not sent." in `danger`, then its reason in `muted`, with "Try again" as an outline button with `RotateCcw` (the
 variant `outline`: a border in `control`, no surface of its own).
 
