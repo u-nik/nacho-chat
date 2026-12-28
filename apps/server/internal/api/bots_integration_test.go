@@ -126,7 +126,7 @@ func TestOwnersAndAdminsManageBotsAndMembersWhereTheSpaceAllowsIt(t *testing.T) 
 	ada, sam, mia := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
 	a.join(t, ada, acme, sam, "admin")
-	a.join(t, ada, acme, mia, "member")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
 
 	if got := a.call(t, mia, http.MethodPost, spacePath(acme, "/bots"), object{"name": "Deploy"}); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Fatalf("a member creates a bot: status %d, body %q", got.status, got.body)
@@ -158,6 +158,28 @@ func TestOwnersAndAdminsManageBotsAndMembersWhereTheSpaceAllowsIt(t *testing.T) 
 	if self := a.member(t, mia, acme, into[openapi.Space](t, a.call(t, mia, http.MethodGet, spacePath(acme), nil), http.StatusOK).Membership.MemberId); self.Kind != openapi.MemberKindPerson {
 		t.Errorf("a person is listed as %q", self.Kind)
 	}
+	// The list names the bots with everybody, alone or not at all, as it is asked (3.15).
+	for query, want := range map[string][]string{
+		"":            {"Ada", "backup", "Deploy", "Mia", "Sam"},
+		"?bots=false": {"Ada", "Mia", "Sam"},
+		"?bots=true":  {"backup", "Deploy"},
+	} {
+		list := into[openapi.MemberList](t, a.call(t, mia, http.MethodGet, spacePath(acme, "/members"+query), nil), http.StatusOK)
+		if got := names(list.Items); !slices.Equal(got, want) || list.NextCursor != nil {
+			t.Errorf("the members under %q are %v, next cursor %v, want %v", query, got, list.NextCursor, want)
+		}
+	}
+	// A bot has no role of the space (3.22): asked for one too, the list names who holds it, and never a bot.
+	helper := a.newRole(t, ada, acme, "Helper")
+	a.giveRole(t, ada, acme, miaMember, helper.Id)
+	for query, want := range map[string][]string{"": {"Mia"}, "&bots=false": {"Mia"}, "&bots=true": {}} {
+		list := into[openapi.MemberList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/members?roleId="+helper.Id.String()+query), nil), http.StatusOK)
+		if got := names(list.Items); !slices.Equal(got, want) {
+			t.Errorf("the members with the role under %q are %v, want %v", query, got, want)
+		}
+	}
+	// Mia is a plain member again for what follows.
+	into[openapi.Member](t, a.call(t, ada, http.MethodPatch, memberPath(acme, miaMember), object{"role": "member"}), http.StatusOK)
 
 	// A bot joins no channel on its own, not even the main channel.
 	if n := a.count(t, "select count(*) from conversation_members where member_id = $1", deploy.Id); n != 0 {

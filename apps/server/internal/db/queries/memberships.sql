@@ -71,7 +71,7 @@ for no key update of m;
 -- lower case would search in vain.
 -- The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
 -- status, if not empty, only lets through members with this status, role only those with this role, role_id, if set, only
--- those with this role of the Space;
+-- those with this role of the Space; bots, if set, only the bots or only everybody else;
 -- outside, if set, only those who do not belong to this conversation, inside only those who do. guest, if set, is a
 -- guest who asks: they see only themselves and whoever shares a conversation with them (specification 3.3). Account
 -- name, address, title, phone number and time zone as in GetMember. An external member stands for somebody of another
@@ -110,6 +110,7 @@ where m.space_id = @space_id
   and (@status::text = '' or m.status = @status::text)
   and (@role::text = '' or m.role = @role::text)
   and (sqlc.narg(role_id)::uuid is null or (m.role = 'member' and m.role_id = sqlc.narg(role_id)::uuid))
+  and (sqlc.narg(bots)::boolean is null or (m.kind = 'bot') = sqlc.narg(bots)::boolean)
   and (sqlc.narg(guest)::uuid is null
        or m.id = sqlc.narg(guest)::uuid
        or exists (select 1

@@ -6,7 +6,6 @@ import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { hasMemberActions, memberActions } from "@/lib/permissions";
 import { useLocale, useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
-import { BotBadge } from "./bot-badge";
 import { CustomStatusMark } from "./custom-status-mark";
 import { ExternalMark } from "./external-mark";
 import { MemberMenu } from "./member-menu";
@@ -44,7 +43,6 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
         <p className="flex items-center gap-2 text-label">
           <MemberName member={member} inMemberList testId="member-name" />
           {self && <Badge variant="accent">{texts.you}</Badge>}
-          <BotBadge kind={member.kind} />
           <ExternalMark space={externalSpaceOf(member)} />
           {/* Somebody of another Space has no status here (3.27). */}
           {member.status === "active" && member.kind !== "external" && (
@@ -52,8 +50,8 @@ export function MemberRow({ space, member, handlers, onRename }: MemberRowProps)
           )}
           <CustomStatusMark status={member.customStatus} />
         </p>
-        {/* Bots, removed members and deleted accounts have no address, and a guest sees only their own: then
-            nothing appears here, not even "unknown". */}
+        {/* Removed members and deleted accounts have no address, and a guest sees only their own: then nothing
+            appears here, not even "unknown". */}
         {member.email != null && (
           <p className="truncate text-caption text-muted" data-testid="member-email">
             {member.email}

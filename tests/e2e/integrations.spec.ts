@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type APIRequestContext, type Page, request as playwrightRequest } from "@playwright/test";
+import { type APIRequestContext, type Page, type Route, request as playwrightRequest } from "@playwright/test";
 import { confirmAlert, createSpace, memberRow, muteEvents, openSpaceMenu, openView, signUp } from "./support/app.ts";
 import {
   addToChannel,
@@ -110,11 +110,34 @@ test("a bot posts into its channel with a token, marked as a bot, until its toke
   expect(read.status()).toBe(403);
   expect((await read.json()).code).toBe("insufficient_scope");
 
-  // In the member list the bot carries its mark, and it offers nothing to do there.
+  // The member list asks for everybody but the bots: the bot has its place on "Integrations" alone.
+  const memberList = (url: URL) => url.pathname === `/api/v1/spaces/${main.spaceId}/members`;
+  const asked = bensPage.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return memberList(url) && url.searchParams.get("bots") === "false";
+  });
   await openView(bensPage, "members");
-  const row = memberRow(bensPage, { name: "Deploy" });
-  await expect(row.getByTestId("bot-badge")).toBeVisible();
-  await expect(memberRow(bensPage, ben).getByTestId("bot-badge")).toHaveCount(0);
+  await asked;
+  await expect(memberRow(bensPage, ben)).toBeVisible();
+  await expect(bensPage.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
+  await expect(memberRow(bensPage, { name: "Deploy" })).toHaveCount(0);
+  // A pod of the previous release does not know the parameter and names the bot all the same: the list leaves it out.
+  let named = false;
+  const asBefore = async (route: Route) => {
+    const url = new URL(route.request().url());
+    url.searchParams.delete("bots");
+    const response = await route.fetch({ url: url.toString() });
+    const list: { items: { kind: string }[] } = await response.json();
+    named ||= list.items.some((member) => member.kind === "bot");
+    return route.fulfill({ response });
+  };
+  await bensPage.route(memberList, asBefore);
+  await bensPage.reload();
+  await expect(memberRow(bensPage, ben)).toBeVisible();
+  await expect(bensPage.getByTestId("member-list")).toHaveAttribute("data-complete", "true");
+  expect(named, "the answer without the parameter names the bot").toBe(true);
+  await expect(memberRow(bensPage, { name: "Deploy" })).toHaveCount(0);
+  await bensPage.unroute(memberList, asBefore);
 
   // Revoked, the token no longer counts.
   await token.getByTestId("token-revoke").click();

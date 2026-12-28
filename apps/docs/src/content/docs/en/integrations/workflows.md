@@ -100,7 +100,7 @@ A workflow from somebody else can send what it reads to their system. Before pub
 
 ## Switch off or remove
 
-**Switch off** stops the workflow in one channel. The bot stays there; remove it through the member list if it is no longer needed. **Remove workflow** ends it everywhere and cancels its open runs. Messages it wrote stay.
+**Switch off** stops the workflow in one channel. The bot stays there; remove it under **Members** in the menu of the channel if it is no longer needed. **Remove workflow** ends it everywhere and cancels its open runs. Messages it wrote stay.
 
 ## Related
 

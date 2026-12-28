@@ -150,7 +150,7 @@ export interface MemberActions {
 // Only the server knows whether the last owner is affected (`last_owner`): the list arrives page by page.
 export function memberActions(actor: MemberActor, target: MemberTarget): MemberActions {
   const self = actor.memberId === target.id;
-  // A bot is managed under "Integrations", by whoever may manage bots; the member list only shows it. Somebody of
+  // A bot is managed under "Integrations", by whoever may manage bots; the member list leaves it out. Somebody of
   // another Space (3.27) comes and goes with that Space's copy of a shared channel: nobody here changes them.
   if (target.status === "removed" || target.kind === "bot" || target.kind === "external") {
     return { roles: [], setStatus: false, remove: false, rename: false, leave: false };

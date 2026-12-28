@@ -611,6 +611,7 @@ where m.space_id = $1
   and ($4::text = '' or m.status = $4::text)
   and ($5::text = '' or m.role = $5::text)
   and ($6::uuid is null or (m.role = 'member' and m.role_id = $6::uuid))
+  and ($7::boolean is null or (m.kind = 'bot') = $7::boolean)
   and ($2::uuid is null
        or m.id = $2::uuid
        or exists (select 1
@@ -619,17 +620,17 @@ where m.space_id = $1
                   join conversation_members theirs
                     on theirs.space_id = mine.space_id and theirs.conversation_id = mine.conversation_id
                   where mine.space_id = m.space_id and mine.member_id = $2::uuid and theirs.member_id = m.id))
-  and ($7::uuid is null
-       or not exists (select 1 from conversation_members cm
-                      where cm.space_id = m.space_id and cm.conversation_id = $7::uuid and cm.member_id = m.id))
   and ($8::uuid is null
+       or not exists (select 1 from conversation_members cm
+                      where cm.space_id = m.space_id and cm.conversation_id = $8::uuid and cm.member_id = m.id))
+  and ($9::uuid is null
        or exists (select 1 from conversation_members cm
-                  where cm.space_id = m.space_id and cm.conversation_id = $8::uuid and cm.member_id = m.id))
-  and ($9::text = ''
-       or position(lower($9::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
-  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($10::text, $11::uuid)
+                  where cm.space_id = m.space_id and cm.conversation_id = $9::uuid and cm.member_id = m.id))
+  and ($10::text = ''
+       or position(lower($10::text collate "pg_c_utf8") in lower(coalesce(nullif(m.display_name, ''), a.name, '') collate "pg_c_utf8")) > 0)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($11::text, $12::uuid)
 order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
-limit $12
+limit $13
 `
 
 type ListMembersParams struct {
@@ -639,6 +640,7 @@ type ListMembersParams struct {
 	Status    string
 	Role      string
 	RoleID    *uuid.UUID
+	Bots      *bool
 	Outside   *uuid.UUID
 	Inside    *uuid.UUID
 	Search    string
@@ -683,7 +685,7 @@ type ListMembersRow struct {
 // lower case would search in vain.
 // The search text is written as sqlc.arg there: with @search before "collate", sqlc generates a broken query.
 // status, if not empty, only lets through members with this status, role only those with this role, role_id, if set, only
-// those with this role of the Space;
+// those with this role of the Space; bots, if set, only the bots or only everybody else;
 // outside, if set, only those who do not belong to this conversation, inside only those who do. guest, if set, is a
 // guest who asks: they see only themselves and whoever shares a conversation with them (specification 3.3). Account
 // name, address, title, phone number and time zone as in GetMember. An external member stands for somebody of another
@@ -698,6 +700,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 		arg.Status,
 		arg.Role,
 		arg.RoleID,
+		arg.Bots,
 		arg.Outside,
 		arg.Inside,
 		arg.Search,
