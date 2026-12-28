@@ -628,6 +628,7 @@ tasks:
     desc: Render the chart with every value set and validate it against the oldest and newest Kubernetes (needs Docker)
     deps: [chart:deps]
     cmds:
+      - dev/scripts/chart-validate-test.sh dev/scripts/chart-validate.sh
       - dev/scripts/chart-validate.sh "{{.HELM}}" {{.KUBECONFORM_IMAGE}} {{.KUBERNETES_VERSIONS}}
 
   chart:rules:
