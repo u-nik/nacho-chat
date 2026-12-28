@@ -438,10 +438,15 @@
 }
 
 /* A message while its actions show: they may reach over the message below it, which would otherwise be drawn above
-   them. The list isolates it, so that it stays below what floats over the list. */
+   them. Under the mouse it lies above one that only has the focus, whose actions can stand in the same place. The list
+   isolates it, so that it stays below what floats over the list. */
 @utility actions-above {
-  &:is(:hover, :focus-within, :has([data-state="open"], [data-closing])) {
+  &:is(:focus-within, :has([data-state="open"], [data-closing])) {
     z-index: 10;
+  }
+
+  &:hover {
+    z-index: 11;
   }
 }
 

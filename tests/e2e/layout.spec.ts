@@ -130,6 +130,18 @@ test("the bars above the content float like the panels below them, alone and tog
   await expectFloatingBars(page, [], conversation);
 });
 
+/** A channel with 40 messages, and beside it the thread of the last one with 40 replies. */
+async function spaceWithThread(page: Page, newSession: () => Promise<Page>): Promise<void> {
+  const { main } = await spaceWithTwo(page, newSession);
+  const last = (await postMessages(page, main, numbered(40))).at(-1);
+  if (last === undefined) {
+    throw new Error("no message was created");
+  }
+  await postReplies(page, main, last, numbered(40, "Antwort"));
+  await expect(bodyAt(page, 40)).toHaveText("Nachricht 40");
+  await openThread(page, inHistory(page, 40));
+}
+
 /** Scrolls the list until this much of the message lies above its upper edge. */
 async function scrollPast(message: Locator, hidden: number): Promise<void> {
   const step = () =>
@@ -145,8 +157,11 @@ async function scrollPast(message: Locator, hidden: number): Promise<void> {
   await expect.poll(step).toBe(0);
 }
 
-/** Hovers the part of the message that is in view: its actions lie inside the list, and nothing lies over them. */
-async function expectWholeActions(page: Page, message: Locator, scroller: Locator): Promise<void> {
+/**
+ * Hovers the part of the message that is in view: its actions lie inside the list, and nothing lies over them. Returns
+ * how far they are from the upper edge of the list and from that of the message.
+ */
+async function wholeActions(page: Page, message: Locator, scroller: Locator): Promise<{ list: number; row: number }> {
   const actions = message.getByTestId("message-actions");
   const [row, view] = [await message.boundingBox(), await scroller.boundingBox()];
   if (row === null || view === null) {
@@ -156,57 +171,70 @@ async function expectWholeActions(page: Page, message: Locator, scroller: Locato
   await page.mouse.move(row.x + 100, Math.max(row.y, view.y) + 2);
   await expect(actions).toHaveCSS("opacity", "1");
   const box = await actions.boundingBox();
-  expect(box?.y).toBeGreaterThanOrEqual(view.y);
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(view.y + view.height);
+  if (box === null) {
+    throw new Error("the actions are not shown");
+  }
+  expect(box.y).toBeGreaterThanOrEqual(view.y);
+  expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height);
   const onTop = await actions.evaluate((node) => {
     const { left, top, bottom, width } = node.getBoundingClientRect();
     return [top + 2, bottom - 2].every((y) => node.contains(document.elementFromPoint(left + width / 2, y)));
   });
   expect(onTop).toBe(true);
+  return { list: box.y - view.y, row: box.y - row.y };
+}
+
+/** Takes the mouse away and returns the highest place of the actions in the frames in which they can still be seen. */
+async function highestWhileFading(page: Page, message: Locator): Promise<number> {
+  await message.getByTestId("message-actions").evaluate((node) => {
+    const sampled = new Promise<number>((resolve) => {
+      let highest = Number.POSITIVE_INFINITY;
+      const sample = () => {
+        if (getComputedStyle(node).opacity === "0") {
+          resolve(highest);
+          return;
+        }
+        highest = Math.min(highest, node.getBoundingClientRect().top);
+        requestAnimationFrame(sample);
+      };
+      sample();
+    });
+    Object.assign(window, { actionsSampled: sampled });
+  });
+  await page.mouse.move(0, 0);
+  return page.evaluate(() => (window as unknown as { actionsSampled: Promise<number> }).actionsSampled);
 }
 
 test("a message's actions are never cut off at the upper edge of the thread or the history", async ({
   page,
   newSession,
 }) => {
-  const { main } = await spaceWithTwo(page, newSession);
-  const messages = await postMessages(page, main, numbered(40));
-  const last = messages.at(-1);
-  if (last === undefined) {
-    throw new Error("no message was created");
-  }
-  await postReplies(page, main, last, numbered(40, "Antwort"));
-  await expect(bodyAt(page, 40)).toHaveText("Nachricht 40");
-  await openThread(page, inHistory(page, 40));
+  await spaceWithThread(page, newSession);
 
   // The first message of the thread.
   const replies = thread(page).getByTestId("thread-scroller");
   await replies.evaluate((node) => node.scrollTo(0, 0));
   const root = thread(page).getByTestId("thread-root").getByTestId("message");
-  await expectWholeActions(page, root, replies);
+  expect((await wholeActions(page, root, replies)).list).toBeCloseTo(4, 1);
   // They keep their place until they have faded out.
-  const top = (await root.getByTestId("message-actions").boundingBox())?.y;
-  await page.mouse.move(0, 0);
-  await expect(root.getByTestId("message-actions")).not.toHaveCSS("opacity", "1");
-  expect((await root.getByTestId("message-actions").boundingBox())?.y).toBeGreaterThanOrEqual(top ?? 0);
+  const top = (await root.getByTestId("message-actions").boundingBox())?.y ?? Number.NaN;
+  expect(await highestWhileFading(page, root)).toBeCloseTo(top, 1);
 
-  // One at the upper edge, and one of which only a few pixels are left.
-  for (const [message, scroller] of [
-    [replyAt(page, 20), replies],
-    [inHistory(page, 20), page.getByTestId("history-scroller")],
+  for (const [at, scroller] of [
+    [(number: number) => replyAt(page, number), replies],
+    [(number: number) => inHistory(page, number), page.getByTestId("history-scroller")],
   ] as const) {
+    const message = at(20);
+    // One at the upper edge, and one of which only a few pixels are left. The message after it has the focus: its
+    // actions show too, and those of the message under the mouse lie above them.
+    await at(21).getByTestId("message-react").focus();
     for (const hidden of [0, 12, 26]) {
       await scrollPast(message, hidden);
-      await expectWholeActions(page, message, scroller);
+      expect((await wholeActions(page, message, scroller)).list).toBeCloseTo(4, 1);
     }
     // With room above the message, they cover none of its text: they stand half above it.
     await scrollPast(message, -100);
-    await expectWholeActions(page, message, scroller);
-    const [row, actions] = [
-      await message.boundingBox(),
-      await message.getByTestId("message-actions").boundingBox(),
-    ];
-    expect((row?.y ?? 0) - (actions?.y ?? 0)).toBe(20);
+    expect((await wholeActions(page, message, scroller)).row).toBeCloseTo(-20, 1);
   }
 });
 
@@ -214,26 +242,28 @@ test("from the keyboard, the actions of a message out of view bring the message 
   page,
   newSession,
 }) => {
-  const { main } = await spaceWithTwo(page, newSession);
-  await postMessages(page, main, numbered(40));
-  await expect(bodyAt(page, 40)).toHaveText("Nachricht 40");
-  const scroller = page.getByTestId("history-scroller");
-  const message = inHistory(page, 20);
-  await scrollPast(message, 60);
-  // Back from the message after it, whose own actions are in view.
-  await inHistory(page, 22).getByTestId("message-react").focus();
-  await expect(async () => {
-    await page.keyboard.press("Shift+Tab");
-    await expect(message.getByTestId("message-menu")).toBeFocused({ timeout: 100 });
-  }).toPass();
-  await expect(message.getByTestId("message-actions")).toHaveCSS("opacity", "1");
-  const [row, actions, view] = [
-    await message.boundingBox(),
-    await message.getByTestId("message-actions").boundingBox(),
-    await scroller.boundingBox(),
-  ];
-  expect(actions?.y).toBeGreaterThanOrEqual(view?.y ?? 0);
-  expect((row?.y ?? 0) - (actions?.y ?? 0)).toBe(20);
+  await spaceWithThread(page, newSession);
+  for (const [at, scroller] of [
+    [(number: number) => replyAt(page, number), thread(page).getByTestId("thread-scroller")],
+    [(number: number) => inHistory(page, number), page.getByTestId("history-scroller")],
+  ] as const) {
+    const message = at(20);
+    await scrollPast(message, 60);
+    // Back from a message after it, whose own actions are in view.
+    await at(22).getByTestId("message-react").focus();
+    await expect(async () => {
+      await page.keyboard.press("Shift+Tab");
+      await expect(message.getByTestId("message-menu")).toBeFocused({ timeout: 100 });
+    }).toPass();
+    await expect(message.getByTestId("message-actions")).toHaveCSS("opacity", "1");
+    const [row, actions, view] = [
+      await message.boundingBox(),
+      await message.getByTestId("message-actions").boundingBox(),
+      await scroller.boundingBox(),
+    ];
+    expect(actions?.y).toBeGreaterThanOrEqual(view?.y ?? Number.NaN);
+    expect((row?.y ?? 0) - (actions?.y ?? 0)).toBeCloseTo(20, 1);
+  }
 });
 
 test("the Space menu holds the administration; the current entry floats; a direct message shows its counterpart", async ({
