@@ -1670,8 +1670,13 @@ func TestTheMigrationOfTheFavoritesRunsAgainAfterAnInterruption(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, section, space, member, "elsewhere"); err == nil {
 		t.Error("a section the sidebar does not have is kept")
 	}
-	// The way down leaves no row that the narrower check refuses.
+	// The narrower check of the way down does not look at the rows there are: one it refuses would only fail with its
+	// next change, so none may stay.
 	if _, err := provider.DownTo(ctx, 100); err != nil {
 		t.Fatalf("down to 100 with a collapsed section: %v", err)
+	}
+	var left int
+	if err := conn.QueryRowContext(ctx, "select count(*) from sidebar_sections where section = 'favorites'").Scan(&left); err != nil || left != 0 {
+		t.Errorf("the way down leaves %d rows of the favorites (%v), want none", left, err)
 	}
 }
