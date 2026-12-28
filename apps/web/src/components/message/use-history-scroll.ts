@@ -58,11 +58,14 @@ interface HistoryScroll {
 // The keys with which someone scrolls the history; Tab and the keys of the menus are not among them.
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
-// Whether the end is in view and is the real one: its last row is in the document, and with that all of them in view have
-// been measured. The virtualizer has their heights before the document does.
+// Whether the end is in view and is the real one: every row from the view to the end is in the document and with that
+// measured. The last one alone does not tell: a row that plays stays in the document wherever the view is. The virtualizer
+// has the measured heights before the document does.
 function isAtMeasuredEnd(history: Virtualizer<HTMLDivElement, Element>, scroller: HTMLElement): boolean {
+  const { range } = history;
   return (
-    history.getVirtualItems().at(-1)?.index === history.options.count - 1 &&
+    range !== null &&
+    range.endIndex + HISTORY_LOAD_MARGIN_ROWS >= history.options.count - 1 &&
     history.getTotalSize() - scroller.scrollTop - scroller.clientHeight <= HISTORY_END_THRESHOLD_PX
   );
 }

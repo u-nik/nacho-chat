@@ -398,6 +398,31 @@ test("a conversation opens at the first unread message, even close to its end", 
   await expect(history(bensPage)).toHaveAttribute("data-at-bottom", "false");
 });
 
+test("a permalink to a message close to the end opens the history at it", async ({ page }) => {
+  await signUp(page, newPerson());
+  const main = await mainChannel(page, await createSpace(page));
+  await postMessages(page, main, numbered(30));
+  // With the heights the page assumes at first, the end of the conversation is in view on the way there.
+  const lines = Array.from({ length: 8 }, (_, line) => `Zeile ${line + 1}`).join("\n");
+  const [target] = await postMessages(
+    page,
+    main,
+    Array.from({ length: 8 }, () => lines),
+  );
+  if (target === undefined) {
+    throw new Error("nothing was posted");
+  }
+
+  await page.goto(target.permalink);
+  const anchor = messageAt(page, 31);
+  await expect(anchor).toHaveAttribute("data-anchor", "true");
+  await expect(anchor).toBeInViewport({ ratio: 1 });
+  await postMessages(page, main, ["Noch eine"]);
+  await expect(history(page)).toHaveAttribute("data-last-seq", "39");
+  await expect(anchor).toBeInViewport({ ratio: 1 });
+  await expect(history(page)).toHaveAttribute("data-at-bottom", "false");
+});
+
 test("unread messages count up live in the sidebar and the space rail and drop with reading", async ({
   page,
   newSession,
