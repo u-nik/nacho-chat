@@ -1190,6 +1190,70 @@ export const de = {
     },
     editList: "Dateien der Nachricht",
   },
+  clip: {
+    record: { audio: "Audio aufnehmen", video: "Video aufnehmen" },
+    unavailable: {
+      call: "während eines Anrufs nicht möglich",
+      recording: "es läuft schon eine Aufnahme",
+      waiting: "häng zuerst die letzte Aufnahme an oder verwirf sie",
+      full: "an die Nachricht passt keine weitere Datei",
+    },
+    holdsBack: "Senden kannst du, sobald die Aufnahme angehängt oder verworfen ist.",
+    name: { audio: "Audioaufnahme", video: "Videoaufnahme" },
+    asking: {
+      audio: "Erlaube im Browser den Zugriff auf das Mikrofon.",
+      video: "Erlaube im Browser den Zugriff auf Kamera und Mikrofon.",
+    },
+    cancel: "Abbrechen",
+    recording: "Aufnahme läuft",
+    preview: "Bild der Kamera",
+    left: (clock: string) => `noch ${clock}`,
+    leftSoon: (seconds: number) => (seconds >= 60 ? "Noch eine Minute" : `Noch ${seconds} Sekunden`),
+    stop: "Aufnahme beenden",
+    finishing: "Aufnahme wird vorbereitet …",
+    ready: (clock: string) => `Die Aufnahme ist fertig, Länge ${clock}. Du kannst sie anhören, bevor du sie anhängst.`,
+    attach: "Anhängen",
+    again: "Neu aufnehmen",
+    discard: "Verwerfen",
+    ended: {
+      limit: (minutes: number) => `Die Aufnahme ist beendet: Sie dauert höchstens ${minutes} Minuten.`,
+      size: () => "Die Aufnahme ist beendet: Sie hat die größte Dateigröße erreicht.",
+      hidden: () => "Die Aufnahme ist beendet, weil die Seite nicht mehr zu sehen war.",
+      left: () => "Die Aufnahme ist beendet, weil das Eingabefeld nicht mehr zu sehen war.",
+      call: () => "Die Aufnahme ist beendet, weil ein Anruf begonnen hat.",
+      device: () => "Die Aufnahme ist beendet: Mikrofon oder Kamera sind nicht mehr da.",
+    },
+    failed: {
+      denied: {
+        audio: "Kein Zugriff auf das Mikrofon. Erlaube es dieser Seite in den Einstellungen des Browsers.",
+        video: "Kein Zugriff auf Kamera und Mikrofon. Erlaube beides dieser Seite in den Einstellungen des Browsers.",
+      },
+      missing: { audio: "Es ist kein Mikrofon angeschlossen.", video: "Es fehlt eine Kamera oder ein Mikrofon." },
+      busy: {
+        audio: "Das Mikrofon lässt sich nicht einschalten. Vielleicht verwendet es gerade ein anderes Programm.",
+        video:
+          "Kamera oder Mikrofon lassen sich nicht einschalten. Vielleicht verwendet sie gerade ein anderes Programm.",
+      },
+      empty: { audio: "Es wurde nichts aufgenommen.", video: "Es wurde nichts aufgenommen." },
+      unknown: { audio: "Die Aufnahme ist fehlgeschlagen.", video: "Die Aufnahme ist fehlgeschlagen." },
+    },
+    retry: "Erneut versuchen",
+    dismiss: "Hinweis schließen",
+  },
+  player: {
+    play: (name: string) => `${name} abspielen`,
+    pause: (name: string) => `${name} anhalten`,
+    seek: "Position",
+    position: (position: string, duration: string) => `${position} von ${duration}`,
+    speed: (rate: string) => `Geschwindigkeit: ${rate}-fach`,
+    speedShort: (rate: string) => `${rate}×`,
+    mute: "Ton ausschalten",
+    unmute: "Ton einschalten",
+    volume: "Lautstärke",
+    volumeValue: (percent: number) => `${percent} %`,
+    fullscreen: "Vollbild",
+    failed: "Die Datei lässt sich hier nicht abspielen. Prüfe die Verbindung oder lade sie herunter.",
+  },
   emoji: {
     title: "Emoji auswählen",
     search: "Emoji suchen",
@@ -1470,11 +1534,17 @@ export const de = {
     delete: "Löschen",
     confirmDelete: {
       title: "Entwurf löschen?",
-      text: "Der Text ist dann auf allen deinen Geräten weg. Das lässt sich nicht rückgängig machen.",
-      textWithFiles: (count: number) =>
-        plural.select(count) === "one"
-          ? "Der Text ist dann auf allen deinen Geräten weg, und die Datei, die hier angehängt ist, auch. Das lässt sich nicht rückgängig machen."
-          : `Der Text ist dann auf allen deinen Geräten weg, und die ${count} Dateien, die hier angehängt sind, auch. Das lässt sich nicht rückgängig machen.`,
+      // `files`: how many are attached to the draft on this device; `clip`: a recording waits there with it.
+      text: (files: number, clip: boolean) => {
+        const attached =
+          plural.select(files) === "one"
+            ? "die Datei, die hier angehängt ist"
+            : `die ${files} Dateien, die hier angehängt sind`;
+        const here = [...(files > 0 ? [attached] : []), ...(clip ? ["die Aufnahme, die hier wartet"] : [])].join(
+          ", und ",
+        );
+        return `Der Text ist dann auf allen deinen Geräten weg${here === "" ? "" : `, und ${here}, auch`}. Das lässt sich nicht rückgängig machen.`;
+      },
       confirm: "Löschen",
     },
     signOut: {

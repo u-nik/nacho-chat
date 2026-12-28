@@ -34,6 +34,8 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Dateien je Nachricht | 10 |
 | Größe einer Datei | 100 MB |
 | Dateien je Person und Stunde in einem Space | 200 |
+| Länge eines in Nacho aufgenommenen [Audio- oder Videoclips](../messages/clips.md) | 5 Minuten |
+| Bild eines in Nacho aufgenommenen Videoclips | 720p, 30 Bilder je Sekunde |
 | Speicher je Space | 5 GB, mit gelöschten Dateien 10 GB |
 | Emoji je Space | 500 |
 | Animiertes Emoji | 256 KiB, 128 × 128 Pixel, 100 Einzelbilder |

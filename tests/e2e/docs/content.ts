@@ -56,6 +56,7 @@ export interface Content {
   /** What Anna has begun to write: to Ben, and in a thread among the designers. */
   drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
+  clip: string;
   offerName: string;
   emojiName: string;
   buildBot: string;
@@ -177,6 +178,7 @@ const en: Content = {
     thread: "The second one. The yellow is easier to read on a phone, and",
   },
   composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up." },
+  clip: "What we agreed with Harbor Print, in a few words:",
   offerName: "offer.pdf",
   emojiName: "nacho",
   buildBot: "Build server",
@@ -300,6 +302,7 @@ const de: Content = {
     thread: "Die zweite. Das Gelb liest sich auf dem Telefon besser, und",
   },
   composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite." },
+  clip: "Was wir mit Hafendruck vereinbart haben, in wenigen Worten:",
   offerName: "angebot.pdf",
   emojiName: "nacho",
   buildBot: "Build-Server",

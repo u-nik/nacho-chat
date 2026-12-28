@@ -73,7 +73,7 @@ test("a file goes out with the message, is cleared and can be fetched by the oth
 
   // The address on the card leads through the API into the object storage, which serves the file as a download.
   const href = await file.getByTestId("attachment-download").getAttribute("href");
-  expect(href).toMatch(/^\/api\/v1\/spaces\/[^/]+\/files\/[^/]+\/content$/);
+  expect(href).toMatch(/^\/api\/v1\/spaces\/[^/]+\/files\/[^/]+\/content\?download=true$/);
   const download = await bensPage.request.get(href ?? "");
   expect(download.ok()).toBe(true);
   expect(new URL(download.url()).origin).toBe(FILES_ORIGIN);

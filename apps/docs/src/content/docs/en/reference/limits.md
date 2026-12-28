@@ -34,6 +34,8 @@ These limits are the same for every space. Only the number of people in a call c
 | Files per message | 10 |
 | Size of a file | 100 MB |
 | Files per person and hour in a space | 200 |
+| Length of an [audio or video clip](../messages/clips.md) recorded in Nacho | 5 minutes |
+| Picture of a video clip recorded in Nacho | 720p, 30 pictures per second |
 | Storage per space | 5 GB, with deleted files 10 GB |
 | Emoji per space | 500 |
 | Animated emoji | 256 KiB, 128 × 128 pixels, 100 frames |

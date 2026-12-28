@@ -289,6 +289,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"rankedSearchResults":            chat.MaxRankedSearchResults,
 		"attachmentsPerMessage":          chat.MaxAttachmentsPerMessage,
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
+		"mediaDurationMs":                chat.MaxMediaDurationMs,
+		"mediaSide":                      chat.MaxMediaSide,
 		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
 		"importSize":                     imports.MaxArchiveSize,
