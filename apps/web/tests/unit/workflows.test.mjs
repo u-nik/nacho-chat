@@ -1647,6 +1647,7 @@ test("the summaries of the steps that wait, compare, react and add", () => {
   const summary = (step) => stepSummary(step, TEXTS, NAMES);
   assert.equal(summary({ id: STEP_A, type: "delay", amount: 2, unit: "hours" }), "2 hours warten");
   assert.equal(summary({ id: STEP_A, type: "delay" }), "Warten");
+  assert.equal(summary({ id: STEP_A, type: "delay", amount: 3, unit: "weeks" }), "Warten");
   assert.equal(
     summary({ id: STEP_A, type: "condition", conditions: [{ variable: "x.y", operator: "is" }] }),
     "Nur weiter bei 1",
