@@ -622,6 +622,7 @@ tasks:
       - task: chart:rules
       - task: chart:files
       - task: chart:offsite
+      - task: chart:restore-check
 
   chart:validate:
     desc: Render the chart with every value set and validate it against the oldest and newest Kubernetes (needs Docker)
@@ -651,6 +652,11 @@ tasks:
     desc: Run the script of the copy outside the cluster against directories, in the chart's rclone image (needs Docker)
     cmds:
       - { task: chart:script, vars: { TEST: backup-offsite-test.sh, SCRIPT: backup-offsite.sh } }
+
+  chart:restore-check:
+    desc: Run the script of the restore check with a psql and a kubectl that answer as the cluster would
+    cmds:
+      - dev/scripts/restore-check-test.sh .infra/files/restore-check.sh
 
   chart:script:
     internal: true
