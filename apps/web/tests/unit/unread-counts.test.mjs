@@ -8,7 +8,7 @@ import { countUnread, reloadUnreadPaced, writeUnread } from "../../src/lib/queri
 const COUNTS = ["get", "/api/v1/account/unread"];
 const SPACE = "s";
 
-// Every test starts an hour after the one before: what the module still remembers of its last check is over.
+// Every test starts an hour after the one before, and ends with no reload due: the module remembers its last check.
 let start = 1_000_000;
 
 // A page that shows the counters of a server, with the clock in the hands of the test. The server reads its counters at
@@ -33,7 +33,8 @@ async function setup(t, latency = 0) {
     },
   });
   const hide = observer.subscribe(() => {});
-  t.after(() => {
+  t.after(async () => {
+    await page.wait(2 * UNREAD_CHECK_PACE_MS);
     hide();
     queryClient.clear();
   });
@@ -229,4 +230,29 @@ test("a check that another reload served early does not hold up the next one for
   assert.deepEqual(page.shown(), { unread: 4, mentions: 0 });
   await page.wait(UNREAD_CHECK_PACE_MS);
   assert.deepEqual(page.shown(), { unread: 3, mentions: 0 });
+});
+
+test("further messages do not put off a check that is due", async (t) => {
+  const page = await setup(t);
+  for (let passed = 0; passed <= UNREAD_RELOAD_PACE_MS; passed += 100) {
+    page.store();
+    page.hear();
+    await page.wait(100);
+  }
+  assert.equal(page.server.requests, 2);
+});
+
+test("a check that also serves a reload for another reason still keeps its distance to the next one", async (t) => {
+  const page = await setup(t);
+  page.store();
+  page.hear();
+  reloadUnreadPaced(page.queryClient, COUNTS);
+  await page.wait(UNREAD_RELOAD_PACE_MS + 50);
+  assert.equal(page.server.requests, 2);
+  page.store();
+  page.hear();
+  await page.wait(UNREAD_RELOAD_PACE_MS + 50);
+  assert.equal(page.server.requests, 2);
+  await page.wait(UNREAD_CHECK_PACE_MS);
+  assert.equal(page.server.requests, 3);
 });
