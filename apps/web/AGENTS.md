@@ -71,7 +71,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   a unit test that counts it.
 - The history is one `useInfiniteQuery` per conversation, rendered with `@tanstack/react-virtual`. When loading more at
   the top, the reading position stays put; at the bottom, the view follows new messages, otherwise a "New messages"
-  notice appears.
+  notice appears. A view at the bottom stays pinned there until something moves it up (`pinned` in
+  `use-history-scroll.ts`); its distance from the end at a scroll event does not tell, because the next message has
+  often arrived by then.
 - A thread's replies are a slice of the same kind, one `useInfiniteQuery` per thread, with all loaded rows in the
   document. Both slices move through `showSliceAt` (`src/lib/queries/messages.ts`): to the page around a linked message
   or reply (`aroundParam`; for a reply once more by its bound, `aroundBefore`, if the thread outgrew that page before

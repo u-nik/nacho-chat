@@ -9,6 +9,8 @@ import {
   createSpace,
   expectInSpace,
   expectShell,
+  type HeldMessages,
+  holdMessages,
   holdReads,
   holdResponses,
   loseEvents,
@@ -245,6 +247,138 @@ test("a history that follows new messages stays at its end without interruption"
     await bensPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
   }
   expect(await bensPage.evaluate(() => Reflect.get(window, "nachoLeftTheEnd"))).toEqual([]);
+});
+
+/** A history at its end that is higher than its view, and this many messages that the page holds back. */
+async function historyWithHeld(page: Page, count: number): Promise<void> {
+  const fourLines = (total: number) => numbered(total).map((text) => `${text}\nmit\nvier\nZeilen`);
+  await signUp(page, newPerson());
+  const main = await mainChannel(page, await createSpace(page));
+  await postMessages(page, main, fourLines(8));
+  await expect(history(page)).toHaveAttribute("data-last-seq", "8");
+  const caughtUp = await holdMessages(page);
+  await page.reload();
+  await caughtUp();
+  await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
+  await postMessages(page, main, fourLines(count));
+  await expect
+    .poll(() => page.evaluate(() => (Reflect.get(window, "nachoHeldMessages") as HeldMessages).count()))
+    .toBe(count);
+}
+
+// Between the moment the view goes to the end and the browser's word about it, which comes with the next frame.
+for (const meanwhile of ["the view gets higher", "five seconds pass"] as const) {
+  test(`a quick run of messages leaves the history at its end, even if ${meanwhile} before the browser reports the last scroll`, async ({
+    page,
+  }) => {
+    await historyWithHeld(page, 6);
+    const scroller = page.getByTestId("history-scroller");
+    if (meanwhile === "the view gets higher") {
+      // As much as the composer loses when it goes back to one line.
+      await page.getByTestId("composer").evaluate((composer) => {
+        composer.style.marginTop = "41px";
+      });
+    }
+    await scroller.evaluate(async (element, what) => {
+      const messages = Reflect.get(window, "nachoHeldMessages") as HeldMessages;
+      const frame = () => new Promise(requestAnimationFrame);
+      await frame();
+      await frame();
+      let reported = element.scrollTop;
+      element.addEventListener("scroll", () => {
+        reported = element.scrollTop;
+      });
+      const scrollTo = element.scrollTo.bind(element);
+      await new Promise<void>((resolve) => {
+        element.scrollTo = (options?: ScrollToOptions | number) => {
+          scrollTo(options as ScrollToOptions);
+          // Further from the last report than what still counts as the end.
+          if (element.scrollTop - reported < 100) {
+            return;
+          }
+          Reflect.deleteProperty(element, "scrollTo");
+          if (what === "five seconds pass") {
+            const now = performance.now.bind(performance);
+            performance.now = () => now() + 6_000;
+          } else {
+            document.querySelector<HTMLElement>('[data-testid="composer"]')?.style.removeProperty("margin-top");
+            // The browser moves the view along with its new height at once, not only with the next frame.
+            element.getBoundingClientRect();
+          }
+          messages.letIn(2);
+          resolve();
+        };
+        messages.letIn(4);
+      });
+    }, meanwhile);
+
+    await expect(messageAt(page, 14)).toBeInViewport({ ratio: 1 });
+    await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
+  });
+}
+
+test("whoever scrolls up during a quick run of messages stays where they are", async ({ page }) => {
+  await historyWithHeld(page, 60);
+  const scroller = page.getByTestId("history-scroller");
+  const run = (count: number) =>
+    page.evaluate(async (total) => {
+      for (let index = 0; index < total; index += 1) {
+        (Reflect.get(window, "nachoHeldMessages") as HeldMessages).letIn(1);
+        await new Promise(requestAnimationFrame);
+      }
+    }, count);
+
+  await scroller.hover();
+  const running = run(30);
+  await page.mouse.wheel(0, -600);
+  await running;
+  await expect(history(page)).toHaveAttribute("data-last-seq", "38");
+  await expect(history(page)).toHaveAttribute("data-at-bottom", "false");
+  const { shown } = await historyView(page);
+
+  await run(30);
+  await expect(history(page)).toHaveAttribute("data-last-seq", "68");
+  await expect(history(page)).toHaveAttribute("data-at-bottom", "false");
+  expect((await historyView(page)).shown).toEqual(shown);
+});
+
+test("a history stays at its end while a message of one's own waits there to be sent again", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await postAndShow(bensPage, main, numbered(20), page);
+  guard.allowConsole(/net::ERR_FAILED/);
+  await page.route(
+    (url) => MESSAGE_LIST_PATH.test(url.pathname),
+    (route) => (route.request().method() === "POST" ? route.abort("failed") : route.fallback()),
+  );
+  await page.getByTestId("composer-input").fill("Kommt nicht an");
+  await page.getByTestId("composer-input").press("Enter");
+  const waiting = page.getByTestId("outgoing-message");
+  await expect(waiting).toHaveAttribute("data-status", "failed");
+
+  // What others write goes in front of it.
+  for (let seq = 21; seq <= 24; seq += 1) {
+    await postAndShow(bensPage, main, [Array.from({ length: 6 }, () => `Zeile ${seq}`).join("\n")], page);
+    await expect(waiting).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("a conversation opens at the first unread message, even close to its end", async ({ page, newSession }) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await postAndShow(page, main, numbered(20), bensPage);
+  await expect.poll(async () => (await readState(bensPage, main)).lastReadSeq).toBe(20);
+  await openView(bensPage, "members");
+  // Few enough that the first heights the page assumes for them all fit in the view, and higher than the view in truth.
+  const lines = Array.from({ length: 12 }, (_, line) => `Zeile ${line + 1}`).join("\n");
+  await postMessages(page, main, [lines, lines, lines, lines, lines]);
+  await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "5");
+
+  await openConversation(bensPage, main.name);
+  await expect(messageAt(bensPage, 21)).toBeInViewport({ ratio: 1 });
+  await expect(history(bensPage)).toHaveAttribute("data-at-bottom", "false");
 });
 
 test("unread messages count up live in the sidebar and the space rail and drop with reading", async ({

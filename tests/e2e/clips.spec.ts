@@ -16,6 +16,7 @@ import {
   changeChannel,
   createChannel,
   expectConversation,
+  history,
   joinChannel,
   mainChannel,
   messageAt,
@@ -674,6 +675,11 @@ test("a forwarded clip says how long it is, plays in its block and goes on while
   await repeat(clip);
   await clip.getByTestId("media-toggle").click();
   await expectPlays(clip);
+
+  // At the end of the history, where it follows: a click that Playwright repeats because the button still moved brings
+  // the button to another place in the view, which scrolls up like a person does.
+  await page.getByTestId("history-scroller").evaluate((scroller) => scroller.scrollTo(0, scroller.scrollHeight));
+  await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
 
   const texts = Array.from({ length: 45 }, (_, index) => `Nachricht ${index + 1}\nmit\nvier\nZeilen`);
   await postMessages(page, main, texts);
