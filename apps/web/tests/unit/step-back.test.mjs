@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { afterStepBack, stepBack, steppingBack } from "../../src/lib/step-back.ts";
+import { afterStepBack, heldNavigations, stepBack, steppingBack } from "../../src/lib/step-back.ts";
 
 // A history as the router has it, whose browser carries out a step back only when `arrive` is called.
 function lateHistory() {
@@ -36,12 +36,15 @@ function recorded() {
   return { went, navigate };
 }
 
+const held = () => heldNavigations.getState().count;
+
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 test("without a step on its way, a navigation goes at once", async () => {
   const { went, navigate } = recorded();
   const done = navigate({ to: "/roles" });
   assert.deepEqual(went, ["/roles"]);
+  assert.equal(held(), 0);
   await done;
 });
 
@@ -54,6 +57,7 @@ test("a navigation waits until the step back has arrived, and keeps its order an
   const second = navigate({ to: "/broken" });
   await settled();
   assert.deepEqual(went, []);
+  assert.equal(held(), 2);
 
   // Whoever listens to the history as well still recognizes the client's own step.
   let own = null;
@@ -67,6 +71,7 @@ test("a navigation waits until the step back has arrived, and keeps its order an
   await first;
   await assert.rejects(second, /broken/);
   assert.deepEqual(went, ["/roles", "/broken"]);
+  assert.equal(held(), 0);
   assert.equal(history.listening(), 1);
 
   void navigate({ to: "/members" });

@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, useRouterState } from "@tanstack/react-router";
 import { Fragment, type RefObject, useEffect, useState } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
+import { useStore } from "zustand";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { CallRinging } from "@/components/call/call-ringing";
 import { DirectsColumn } from "@/components/directs/directs-column";
@@ -21,6 +22,7 @@ import { channelGroupQueries } from "@/lib/queries/channel-groups";
 import { keywordQueries } from "@/lib/queries/keywords";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { readSidebarWidth, SIDEBAR_WIDTH } from "@/lib/sidebar-width";
+import { heldNavigations } from "@/lib/step-back";
 import { writeAccountValue } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -107,9 +109,10 @@ function SpaceLayout() {
   const account = useSignedInAccount();
   const space = useActiveSpace();
   // On the way to another address; a layer's entry in the history (same address) loads too, but leads nowhere.
-  const navigating = useRouterState({
+  const loading = useRouterState({
     select: (state) => state.isLoading && state.location.href !== state.resolvedLocation?.href,
   });
+  const held = useStore(heldNavigations, (state) => state.count > 0);
   const usableSpaceId = space !== null && space.deletion == null ? space.id : null;
 
   const slug = space?.slug;
@@ -125,7 +128,7 @@ function SpaceLayout() {
   if (space === null) {
     // Whoever has just left the Space is already on the way to the start page and should not see a "not found" flash
     // up.
-    return navigating ? null : <SpaceNotFound />;
+    return loading || held ? null : <SpaceNotFound />;
   }
   if (space.deletion != null) {
     // The key separates the deleted Spaces: the error of one attempt does not belong to the next.
