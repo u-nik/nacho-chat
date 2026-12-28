@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -44,6 +45,10 @@ func TestAStatusIsAnEmojiATextOrBoth(t *testing.T) {
 	for _, language := range locale.Languages {
 		if choices := status.offers(language); choices == nil || len(*choices) != 1 || (*choices)[0].Value != clearStatus || (*choices)[0].Label == "" {
 			t.Errorf("/status offers %v in %q", choices, language)
+		}
+		// The word is the same in every language: a translated one would become the text of a status.
+		if usage := locale.In(language).Say(status.usage); !strings.Contains(usage, clearStatus) {
+			t.Errorf("/status is called %q in %q, which does not show %q", usage, language, clearStatus)
 		}
 	}
 }

@@ -47,7 +47,7 @@ func In(name string) Texts {
 func (t Texts) Language() string { return t.language }
 
 // Say returns the text with this key. After it come the arguments of the message, each a name and a value: a text, a
-// number (int, int32, int64), or what selects a case, a text or a bool (true is the case "yes").
+// whole number, or what selects a case, a text or a bool (true is the case "yes").
 //
 // The key is a constant, so that a test finds it (uses_test.go).
 func (t Texts) Say(key string, args ...any) string {

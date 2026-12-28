@@ -427,6 +427,15 @@ func checkAgainst(source map[string]argument, elements []element) error {
 	return nil
 }
 
+// A count comes from the database, from len or from a setting; whatever its type, it is no 0.
+func TestANumberOfAnyTypeIsWritten(t *testing.T) {
+	for _, count := range []any{3, int16(3), int32(3), int64(3), uint(3), uint8(3), uint64(3)} {
+		if got := In(English).Say("signIn.valid", "minutes", count); !strings.Contains(got, "3 minutes") {
+			t.Errorf("with a %T it says %q", count, got)
+		}
+	}
+}
+
 // Every request says its texts with the same rules of a language. The race detector looks at this one.
 func TestTextsAreSaidAtOnce(t *testing.T) {
 	texts := In(German)

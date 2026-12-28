@@ -4,12 +4,32 @@ export type Locale = (typeof LOCALES)[number];
 
 const FALLBACK: Locale = "en";
 
+interface Reading {
+  language: string;
+  script: string | undefined;
+  region: string | undefined;
+}
+
+// Every component with texts asks for the language when it renders, always about the same few names.
+const readings = new Map<string, Reading | undefined>();
+
 // A language with the script and the region that its name leaves open; undefined for what names none.
-function readAs(name: string): Intl.Locale | undefined {
+function readAs(name: string): Reading | undefined {
+  if (!readings.has(name)) {
+    readings.set(name, maximized(name));
+  }
+  return readings.get(name);
+}
+
+function maximized(name: string): Reading | undefined {
   try {
     const tag = new Intl.Locale(name);
     // V8 has no language for the undetermined one, others name it.
-    return !tag.language || tag.language === "und" ? undefined : tag.maximize();
+    if (!tag.language || tag.language === "und") {
+      return undefined;
+    }
+    const { language, script, region } = tag.maximize();
+    return { language, script, region };
   } catch {
     return undefined;
   }

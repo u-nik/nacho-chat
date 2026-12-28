@@ -241,6 +241,16 @@
       "problems": ["en.json: x.a is no valid ICU message ("]
     },
     {
+      "name": "a space that is none in the syntax",
+      "files": { "en": { "x": { "a": "{n,\u00a0number}" } } },
+      "problems": ["en.json: x.a is no valid ICU message ("]
+    },
+    {
+      "name": "a space before the number of a case",
+      "files": { "en": { "x": { "a": "{n, plural, = 1 {#} other {#}}" } } },
+      "problems": ["en.json: x.a is no valid ICU message ("]
+    },
+    {
       "name": "a case that does not close",
       "files": { "en": { "x": { "a": "{n, plural, other {#" } } },
       "problems": ["en.json: x.a is no valid ICU message ("]

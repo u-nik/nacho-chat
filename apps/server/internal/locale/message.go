@@ -150,6 +150,9 @@ func (p *messageParser) cases(argument string, inPlural bool) (map[string][]elem
 	for {
 		p.space()
 		exact := inPlural && p.take("=")
+		if exact && strings.TrimLeft(p.rest, "0123456789") == p.rest {
+			return nil, fmt.Errorf("{%s} has a case \"=\" without a number", argument)
+		}
 		name := p.word()
 		if name == "" {
 			break
@@ -194,7 +197,9 @@ func (p *messageParser) word() string {
 	return word
 }
 
-func (p *messageParser) space() { p.rest = strings.TrimLeftFunc(p.rest, unicode.IsSpace) }
+func (p *messageParser) space() {
+	p.rest = strings.TrimLeftFunc(p.rest, func(r rune) bool { return unicode.Is(unicode.Pattern_White_Space, r) })
+}
 
 func (p *messageParser) take(next string) bool {
 	rest, ok := strings.CutPrefix(p.rest, next)

@@ -2,6 +2,7 @@ package locale
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -88,14 +89,13 @@ func (r *rules) write(out *strings.Builder, elements []element, args map[string]
 	}
 }
 
+// asNumber takes whole numbers of every type; no message has others.
 func asNumber(value any) (int64, bool) {
-	switch n := value.(type) {
-	case int:
-		return int64(n), true
-	case int32:
-		return int64(n), true
-	case int64:
-		return n, true
+	switch n := reflect.ValueOf(value); {
+	case n.CanInt():
+		return n.Int(), true
+	case n.CanUint():
+		return int64(n.Uint()), true
 	}
 	return 0, false
 }
