@@ -849,7 +849,11 @@ unscannedThumbnails:
 - The notice on such an image comes with the release that brings the switch. A tab that still runs the client of the
   release before shows these images without it until it reloads, and no time bounds that: a tab reloads by itself only
   once nothing holds it, such as a text in the composer, an open dialog or a call. Where the notice matters, switch it
-  on only once the tabs of before have reloaded; otherwise accept that they show such images without it until they do.
+  on some days after that upgrade and not with it: what is left then are tabs that nobody has reloaded since.
+- In a channel shared with another Space, the copy of a file carries the mark of its original only from that release
+  on. A copy recorded before, or by a `worker` pod of the release before while the upgrade runs, has none, and nothing
+  rewrites it: it shows without the notice, and forwarded it gets a thumbnail like a scanned image, whatever the
+  switch says.
 
 ## Incoming webhooks
 
