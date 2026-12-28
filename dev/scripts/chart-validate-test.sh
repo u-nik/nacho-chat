@@ -10,10 +10,11 @@ trap 'rm -rf "$root"' EXIT
 
 mkdir "$root/bin"
 printf '#!/bin/sh\nexit 0\n' | tee "$root/bin/helm" >"$root/bin/sleep"
-# Fails as many times as STATE says, with the words in SAYS, and counts its runs.
+# Fails as many times as STATE says, with the words in SAYS, and notes its runs. INFO is what it says about itself.
 cat >"$root/bin/docker" <<'STUB'
 #!/usr/bin/env bash
-echo run >>"$RUNS"
+if [ "$1" = info ]; then echo "${INFO:-[name=seccomp,profile=builtin]}"; exit 0; fi
+echo "$*" >>"$RUNS"
 failures=$(cat "$STATE")
 [ "$failures" -gt 0 ] || exit 0
 echo $((failures - 1)) >"$STATE"
@@ -45,4 +46,13 @@ check "a schema of the first value set never arrives" 3 "$refused" 1 2
 check "GitHub delivers nothing" 1000 "$refused" 1 2
 check "a manifest is wrong" 1 "is invalid: problem validating schema. Check JSON formatting: additional properties" 1 0
 check "a schema does not exist" 1 "failed validation: could not find schema for Service" 1 0
-echo "chart-validate.sh: 6 cases as expected."
+
+# The files of the cache belong to whoever runs the check, in rootless Docker too.
+for case in "$(id -u):$(id -g)|" "0:0|[name=seccomp,profile=builtin name=rootless name=cgroupns]"; do
+  INFO=${case#*|} check "docker says '${case#*|}'" 0 "" 0 0
+  if grep -v -q -F -e " --user ${case%%|*} " "$root/runs"; then
+    echo "FAIL: docker says '${case#*|}': kubeconform does not run as ${case%%|*}" >&2
+    exit 1
+  fi
+done
+echo "chart-validate.sh: 8 cases as expected."

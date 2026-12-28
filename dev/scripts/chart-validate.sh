@@ -61,6 +61,9 @@ sets=(
 
 cache=dev/.local/kubeconform
 mkdir -p "$cache"
+# The files are to belong to whoever runs this: in rootless Docker, that is root in the container.
+user=$(id -u):$(id -g)
+if [[ $(docker info --format '{{.SecurityOptions}}') == *name=rootless* ]]; then user=0:0; fi
 
 # validate <Kubernetes version> <release> <helm arguments...>
 validate() {
@@ -68,7 +71,7 @@ validate() {
   shift 2
   # shellcheck disable=SC2086 # the helm command is a word list on purpose
   $helm template "$release" .infra --namespace "$release" --kube-version "$version" "${api_args[@]}" "$@" |
-    docker run --rm -i --user "$(id -u):$(id -g)" --volume "$PWD/$cache:/cache" "$image" \
+    docker run --rm -i --user "$user" --volume "$PWD/$cache:/cache" "$image" \
       -strict -summary -kubernetes-version "$version" -cache /cache -schema-location "$schemas" -
 }
 
