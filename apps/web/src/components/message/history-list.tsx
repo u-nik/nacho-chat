@@ -214,6 +214,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
                         editMentions={actions.edit?.messageId === row.message.id ? actions.edit.mentions : null}
                         editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}
+                        editEmoji={actions.edit?.messageId === row.message.id ? actions.editEmoji : null}
                         editTurn={actions.edit?.messageId === row.message.id ? actions.editTurn : 0}
                         saving={actions.savingId === row.message.id}
                         editError={actions.edit?.messageId === row.message.id ? actions.editError : null}

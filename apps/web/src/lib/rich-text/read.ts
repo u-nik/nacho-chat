@@ -1,3 +1,4 @@
+import { type EmojiAt, emojiText } from "../custom-emoji.ts";
 import { syntaxTree } from "../markdown-syntax.ts";
 import { type MentionPick, type MentionRange, pickText } from "../mentions.ts";
 import {
@@ -10,16 +11,24 @@ import {
   type Inline,
   ITALIC,
   joinRuns,
+  type LinkInline,
   type ListBlock,
   type ListItem,
   STRIKETHROUGH,
-  type TextRun,
   withoutMarks,
 } from "./document.ts";
 
 // Reads the composer's Markdown into blocks (document.ts) with the parser that renders messages
 // (src/lib/markdown-syntax.ts): what the editor shows is what the history will show. The names the field holds for
-// members, groups and channels (their ranges) become mentions.
+// members, groups and channels (their ranges) become mentions, and the names of emoji that go out as emoji become them.
+
+// What a name in the text stands for.
+export type NamePick = MentionPick | { kind: "emoji"; name: string };
+
+// A name as the text has it.
+function nameText(pick: NamePick): string {
+  return pick.kind === "emoji" ? emojiText(pick.name) : pickText(pick);
+}
 
 // A name in the text while it is read: like the ID it becomes in the stored text (`<@…>`, mentions.ts), between two
 // characters that Markdown counts as punctuation, so that formats around it read as they will in the message; in between
@@ -27,7 +36,9 @@ import {
 // (noncharacters). A mark the parser takes apart (in an address, say) cannot move the names after it.
 const DIGIT = 0xfdd0;
 const BASE = 32;
-const MARKED = /<([\uFDD0-\uFDEF]+)>/gu;
+// Behind an address the parser finds only after reading, a mark may lose its end to the text that follows (`inlines`).
+const MARKED = /<([\uFDD0-\uFDEF]+)(?:>|$)/gu;
+const MARK_CUT = /<[\uFDD0-\uFDEF]+$/u;
 // In code and addresses, what is left of a mark is a name too.
 const MARK_LEFT = /<?([\uFDD0-\uFDEF]+)>?/gu;
 
@@ -52,8 +63,8 @@ function indexOf(digits: string): number {
 // The marks in a text, in order, with the name each stands for.
 export function marksIn(
   text: string,
-  picks: readonly MentionPick[],
-): { index: number; length: number; pick: MentionPick | undefined }[] {
+  picks: readonly NamePick[],
+): { index: number; length: number; pick: NamePick | undefined }[] {
   return [...text.matchAll(MARKED)].map((match) => ({
     index: match.index,
     length: match[0].length,
@@ -61,20 +72,33 @@ export function marksIn(
   }));
 }
 
+// Where the names in a text stand, each from front to back.
+export interface NamedText {
+  text: string;
+  ranges: MentionRange[];
+  emoji: EmojiAt[];
+}
+
 // Puts every name back in place of its mark; returns the text and where each name stands.
-export function unmark(text: string, picks: readonly MentionPick[]): { text: string; ranges: MentionRange[] } {
+export function unmark(text: string, picks: readonly NamePick[]): NamedText {
   const ranges: MentionRange[] = [];
+  const emoji: EmojiAt[] = [];
   let unmarked = "";
   let end = 0;
   for (const mark of marksIn(text, picks)) {
     unmarked += text.slice(end, mark.index);
     if (mark.pick !== undefined) {
-      ranges.push({ ...mark.pick, at: unmarked.length });
-      unmarked += pickText(mark.pick);
+      const at = unmarked.length;
+      if (mark.pick.kind === "emoji") {
+        emoji.push({ at, name: mark.pick.name });
+      } else {
+        ranges.push({ ...mark.pick, at });
+      }
+      unmarked += nameText(mark.pick);
     }
     end = mark.index + mark.length;
   }
-  return { text: unmarked + text.slice(end), ranges };
+  return { text: unmarked + text.slice(end), ranges, emoji };
 }
 
 // A node of the tree the parser reads (mdast), as far as the reading needs it.
@@ -101,7 +125,7 @@ export interface Spelling {
   // Markdown with marks in place of the names.
   markdown: string;
   // The names behind the marks, by their number.
-  picks: readonly MentionPick[];
+  picks: readonly NamePick[];
 }
 
 // A part of the read text as it was spelled, and where it stood among the parts: which parts met in it.
@@ -110,9 +134,7 @@ export interface SourcePart extends Spelling {
 }
 
 // What a text was when the editor read it: unchanged, it is written back as it was, and so is every unchanged part.
-export interface Source {
-  text: string;
-  ranges: MentionRange[];
+export interface Source extends NamedText {
   // What the whole text is (fingerprint).
   whole: string;
   // How each part of it was spelled, by what it is; parts that are the same more than once in their order.
@@ -143,11 +165,11 @@ export function needsBlankLine(before: Block, after: Block, markdown: string): b
 
 class Reader {
   private readonly source: string;
-  private readonly picks: readonly MentionPick[];
+  private readonly picks: readonly NamePick[];
   readonly parts = new Map<string, SourcePart[]>();
   private remembered = 0;
 
-  constructor(source: string, picks: readonly MentionPick[]) {
+  constructor(source: string, picks: readonly NamePick[]) {
     this.source = source;
     this.picks = picks;
   }
@@ -156,35 +178,30 @@ class Reader {
   private plain(value: string): string {
     return value.replace(MARK_LEFT, (_, digits: string) => {
       const pick = this.picks[indexOf(digits)];
-      return pick === undefined ? "" : withoutMarks(pickText(pick));
+      return pick === undefined ? "" : withoutMarks(nameText(pick));
     });
   }
 
-  // Text with marks becomes runs and mentions; a line end within it becomes a break.
+  // Text with marks becomes runs, mentions and emoji; a line end within it becomes a break.
   private text(value: string, format: number, into: Inline[]): void {
     const lines = value.split("\n");
     lines.forEach((line, index) => {
       if (index > 0) {
         into.push({ type: "break" });
       }
-      let end = 0;
-      for (const mark of marksIn(line, this.picks)) {
-        into.push({ type: "text", text: line.slice(end, mark.index), format });
-        if (mark.pick !== undefined) {
-          into.push({ type: "mention", pick: mark.pick, format });
-        }
-        end = mark.index + mark.length;
-      }
-      into.push({ type: "text", text: line.slice(end), format });
+      into.push(...namedLine(line, this.picks, format));
     });
   }
 
   private inlines(nodes: readonly MarkdownNode[], format: number, into: Inline[]): void {
-    for (const node of nodes) {
+    nodes.forEach((node, index) => {
       switch (node.type) {
-        case "text":
-          this.text(node.value ?? "", format, into);
+        case "text": {
+          const before = nodes[index - 1];
+          const cut = before?.type === "link" && MARK_CUT.test(before.url ?? "");
+          this.text(cut ? (node.value ?? "").replace(/^>/u, "") : (node.value ?? ""), format, into);
           break;
+        }
         case "emphasis":
           this.inlines(node.children ?? [], format | ITALIC, into);
           break;
@@ -209,9 +226,9 @@ class Reader {
           // some bare addresses only after reading (next to code, an email address): those have no place in the text.
           const auto = start === undefined || this.source[start] !== "[";
           // A line break in the text of a link: a line of the editor is a paragraph, so the link goes on in the next one.
-          let children: TextRun[] = [];
+          let children: LinkInline[] = [];
           const flush = (): void => {
-            const runs = children.filter((run) => run.text !== "");
+            const runs = children.filter((run) => run.type === "emoji" || run.text !== "");
             if (runs.length > 0) {
               into.push({ type: "link", url, auto, children: runs });
             }
@@ -223,7 +240,7 @@ class Reader {
               into.push(inline);
             } else {
               children.push(
-                inline.type === "text"
+                inline.type === "text" || inline.type === "emoji"
                   ? inline
                   : inline.type === "mention"
                     ? // A name keeps its own format, as a run of text would.
@@ -242,7 +259,7 @@ class Reader {
             this.inlines(node.children ?? [], format, into);
           }
       }
-    }
+    });
   }
 
   private phrasing(node: MarkdownNode): Inline[] {
@@ -414,22 +431,31 @@ function trimRuns(inlines: Inline[]): Inline[] {
   return runs.filter((inline) => inline.type !== "text" || inline.text !== "");
 }
 
-// The text with marks in place of the names its ranges stand for; ranges that no longer fit are left out.
-export function markNames(text: string, ranges: readonly MentionRange[]): { marked: string; picks: MentionPick[] } {
+// The text with marks in place of the names its ranges stand for and of its emoji; those that no longer fit are left
+// out.
+export function markNames(
+  text: string,
+  ranges: readonly MentionRange[],
+  emoji: readonly EmojiAt[],
+): { marked: string; picks: NamePick[] } {
   // A noncharacter the person brought along would be read as a name.
   const clean = withoutMarks(text);
-  const picks: MentionPick[] = [];
+  const named: { at: number; pick: NamePick }[] = [
+    ...ranges.map(({ at, kind, id, name }) => ({ at, pick: { kind, id, name } })),
+    ...emoji.map(({ at, name }) => ({ at, pick: { kind: "emoji" as const, name } })),
+  ];
+  const picks: NamePick[] = [];
   let marked = "";
   let end = 0;
-  for (const range of [...ranges].sort((left, right) => left.at - right.at)) {
-    const name = pickText(range);
+  for (const { at, pick } of named.sort((left, right) => left.at - right.at)) {
+    const name = nameText(pick);
     // A name may hold such a character too (one unit, as its stand-in): it is the name all the same.
-    if (range.at < end || !clean.startsWith(withoutMarks(name), range.at)) {
+    if (at < end || !clean.startsWith(withoutMarks(name), at)) {
       continue;
     }
-    marked += clean.slice(end, range.at) + markOf(picks.length);
-    picks.push({ kind: range.kind, id: range.id, name: range.name });
-    end = range.at + name.length;
+    marked += clean.slice(end, at) + markOf(picks.length);
+    picks.push(pick);
+    end = at + name.length;
   }
   return { marked: marked + clean.slice(end), picks };
 }
@@ -437,7 +463,7 @@ export function markNames(text: string, ranges: readonly MentionRange[]): { mark
 // Reads Markdown with marks into blocks and remembers how each part of it is spelled.
 export function readMarked(
   marked: string,
-  picks: readonly MentionPick[],
+  picks: readonly NamePick[],
 ): { blocks: Block[]; parts: Map<string, SourcePart[]> } {
   const reader = new Reader(marked, picks);
   const root = syntaxTree(marked) as MarkdownNode | null;
@@ -463,29 +489,38 @@ export function readMarked(
   };
 }
 
-function plainLines(marked: string, picks: readonly MentionPick[]): Block[] {
-  return marked.split("\n").map((line): Block => {
-    const children: Inline[] = [];
-    let end = 0;
-    for (const mark of marksIn(line, picks)) {
-      children.push({ type: "text", text: line.slice(end, mark.index), format: 0 });
-      if (mark.pick !== undefined) {
-        children.push({ type: "mention", pick: mark.pick, format: 0 });
-      }
-      end = mark.index + mark.length;
+// A line of text with marks, all in one format.
+function namedLine(line: string, picks: readonly NamePick[], format: number): Inline[] {
+  const inlines: Inline[] = [];
+  let end = 0;
+  for (const { index, length, pick } of marksIn(line, picks)) {
+    inlines.push({ type: "text", text: line.slice(end, index), format });
+    if (pick !== undefined) {
+      inlines.push(
+        pick.kind === "emoji" ? { type: "emoji", name: pick.name, format } : { type: "mention", pick, format },
+      );
     }
-    children.push({ type: "text", text: line.slice(end), format: 0 });
+    end = index + length;
+  }
+  inlines.push({ type: "text", text: line.slice(end), format });
+  return inlines;
+}
+
+function plainLines(marked: string, picks: readonly NamePick[]): Block[] {
+  return marked.split("\n").map((line): Block => {
+    const children = namedLine(line, picks, 0);
     return { type: "line", children: children.filter((inline) => inline.type !== "text" || inline.text !== "") };
   });
 }
 
-// Reads the composer's text and the names in it for the editor.
-export function readField(text: string, ranges: readonly MentionRange[]): Reading {
-  const { marked, picks } = markNames(text, ranges);
+// Reads the composer's text for the editor, with the names in it and the emoji: the places where they go out as such
+// (`emojiPlaces` in mentions.ts).
+export function readField(text: string, ranges: readonly MentionRange[], emoji: readonly EmojiAt[] = []): Reading {
+  const { marked, picks } = markNames(text, ranges, emoji);
   const { blocks, parts } = readMarked(marked, picks);
   const kept = unmark(marked, picks);
   return {
     blocks,
-    source: { text, ranges: kept.ranges, whole: fingerprint(blocks), parts },
+    source: { text, ranges: kept.ranges, emoji: kept.emoji, whole: fingerprint(blocks), parts },
   };
 }

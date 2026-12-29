@@ -435,9 +435,10 @@ in `muted`.
 
 A message of one to three emoji and nothing else shows them in `text-emoji`, an emoji of the Space next to them as a
 picture of 40 px (`isFewEmoji` in `src/lib/large-emoji.ts`). Everywhere else in a text, an emoji has the size of the
-text, and a picture is 20 px.
+text, and a picture is 20 px. The rich-text field shows a picture at that size as well, alone too, and a line with one is
+as high as a line without. A selected one is tinted like the text around it.
 
-An animated emoji of the Space moves in messages, in reactions and on the page "Emoji". In a grid or a list to choose
+An animated emoji of the Space moves in messages, in the rich-text field, in reactions and on the page "Emoji". In a grid or a list to choose
 from, only the entry under the pointer or with the focus moves, and next to a name none does (specification 3.28).
 
 A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping

@@ -134,6 +134,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     editText: actions.edit?.messageId === messageId ? actions.edit.text : null,
     editMentions: actions.edit?.messageId === messageId ? actions.edit.mentions : null,
     editBody: actions.edit?.messageId === messageId ? actions.editBody : null,
+    editEmoji: actions.edit?.messageId === messageId ? actions.editEmoji : null,
     editTurn: actions.edit?.messageId === messageId ? actions.editTurn : 0,
     saving: actions.savingId === messageId,
     editError: actions.edit?.messageId === messageId ? actions.editError : null,
