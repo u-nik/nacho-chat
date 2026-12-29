@@ -39,16 +39,20 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# Nothing outlives the container, so PostgreSQL need not wait for the disk: with a database per test, those waits are
-# most of what creating and dropping them costs. Every test holds the connections of a whole server, hence so many.
-docker run --detach --name "$postgres" --publish 127.0.0.1::5432 \
+# Nothing outlives the containers, so what PostgreSQL and the object storage write stays in memory (--tmpfs) and nobody
+# waits for the disk: with a database per test, those waits are most of what creating and dropping them costs. A disk
+# that others keep busy, such as the compiler on a CI runner, holds up every write for seconds. Queries then run into
+# their time limits, and RustFS answers 503 ServiceUnavailable once a write has held one of its locks for five seconds.
+# Every test holds the connections of a whole server, hence so many.
+docker run --detach --name "$postgres" --publish 127.0.0.1::5432 --tmpfs /var/lib/postgresql \
   --env POSTGRES_PASSWORD="$admin_password" "$postgres_image" \
   -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=600 >/dev/null
 # With JetStream: it holds who is online (specification 5.8). Without a volume, as in the cluster.
 docker run --detach --name "$nats" --publish 127.0.0.1::4222 "$nats_image" --jetstream >/dev/null
-# Without a volume: the objects of a run disappear with the container.
-docker run --detach --name "$object_store" --publish 127.0.0.1::9000 \
-  --env RUSTFS_VOLUMES=/data --env RUSTFS_ADDRESS=:9000 --env RUSTFS_CONSOLE_ENABLE=false \
+# Its folder belongs to the user of the image. Without a log directory it writes its log where `docker logs` finds it,
+# instead of into a file in the container.
+docker run --detach --name "$object_store" --publish 127.0.0.1::9000 --tmpfs /data:uid=10001,gid=10001 \
+  --env RUSTFS_VOLUMES=/data --env RUSTFS_ADDRESS=:9000 --env RUSTFS_CONSOLE_ENABLE=false --env RUSTFS_OBS_LOG_DIRECTORY= \
   --env RUSTFS_ACCESS_KEY="$object_store_key" --env RUSTFS_SECRET_KEY="$object_store_secret" \
   "$object_store_image" >/dev/null
 # With the chart's settings (.infra/files/clamd.conf), as the image's user.
@@ -101,6 +105,7 @@ done
 
 cd apps/server
 [ "$#" -gt 0 ] || set -- ./...
+failed=0
 # internal/api takes about four minutes with -race on the CI runner; go test's own limit of ten per package leaves room for
 # a slow one. With few tests at once it needs more: `-timeout 20m ./...`. Arguments given to this script come later and win.
 NACHO_TEST_DB_HOST=127.0.0.1 \
@@ -111,4 +116,11 @@ NACHO_TEST_S3_ENDPOINT="http://127.0.0.1:$object_store_port" \
 NACHO_TEST_S3_ACCESS_KEY="$object_store_key" \
 NACHO_TEST_S3_SECRET_KEY="$object_store_secret" \
 NACHO_TEST_CLAMD_ADDRESS="127.0.0.1:$clamd_port" \
-  go test -tags integration -race -count=1 -parallel "$parallel" "$@"
+  go test -tags integration -race -count=1 -parallel "$parallel" "$@" || failed=$?
+
+# It logs only warnings and errors: why it answered 503, for example.
+if [ "$failed" -ne 0 ]; then
+  echo "integration.sh: the tests failed; the log of the object storage:" >&2
+  docker logs --tail 100 "$object_store" >&2
+  exit "$failed"
+fi

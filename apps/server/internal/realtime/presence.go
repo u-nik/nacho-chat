@@ -146,6 +146,9 @@ type attached struct {
 	seen map[uuid.UUID]map[uuid.UUID]struct{}
 	// watching is the space whose members the connection is told about, uuid.Nil for none.
 	watching uuid.UUID
+	// lists counts the lists of members the connection has sent: of two that are still being answered, only the later
+	// one applies.
+	lists int
 }
 
 // known is what the pod last learned about the status of a member.
@@ -155,7 +158,8 @@ type known struct {
 	at       time.Time
 }
 
-// watched is a space some connection of the pod is told about.
+// watched is a space some connection of the pod is told about. watchers holds the list each connection was last answered
+// for, empty while its first one is not answered yet.
 type watched struct {
 	stop     func()
 	watchers map[*client]map[uuid.UUID]struct{}
@@ -668,9 +672,11 @@ func presenceEvent(spaceID uuid.UUID, members []openapi.MemberPresence) []byte {
 }
 
 // watch makes a connection hear the status of members of a space: of all of them now, and of each when it
-// changes. It replaces what the connection watched before. Only who belongs to the space watches it, and a
-// guest only whom they see, as of the last time the connection learned who that is: anybody else is left
-// out as if the pod knew nothing about them.
+// changes. With its answer it replaces what the connection watched before: a change that comes earlier is in
+// the answer and no event of its own ahead of it, and a store that is slow to answer holds up no change of
+// whom the connection already watches. Only who belongs to the space watches it, and a guest only whom they
+// see, as of the last time the connection learned who that is: anybody else is left out as if the pod knew
+// nothing about them.
 func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memberIDs []uuid.UUID) {
 	if len(memberIDs) > MaxWatchedMembers {
 		memberIDs = memberIDs[:MaxWatchedMembers]
@@ -712,8 +718,12 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 		space = &watched{stop: stop, watchers: map[*client]map[uuid.UUID]struct{}{}}
 		p.spaces[spaceID] = space
 	}
-	space.watchers[c] = members
+	if space.watchers[c] == nil {
+		space.watchers[c] = map[uuid.UUID]struct{}{}
+	}
 	conn.watching = spaceID
+	conn.lists++
+	list := conn.lists
 	now := p.now()
 	var unknown []memberKey
 	for id := range members {
@@ -738,18 +748,24 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 		// and asks again within a minute. Every list is answered, be it with nobody.
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		conn := p.conns[c]
+		if conn == nil {
+			// The connection has ended.
+			return
+		}
 		// Whom a guest sees may have shrunk while the store was asked (attach): the answer leaves out whoever
 		// the connection may no longer hear, as the watch itself does from then on.
-		var seen map[uuid.UUID]struct{}
-		restricted := false
-		if conn := p.conns[c]; conn != nil {
-			seen, restricted = conn.seen[spaceID]
+		if seen, restricted := conn.seen[spaceID]; restricted {
+			maps.DeleteFunc(members, func(id uuid.UUID, _ struct{}) bool {
+				_, visible := seen[id]
+				return !visible
+			})
+		}
+		if conn.watching == spaceID && conn.lists == list {
+			p.spaces[spaceID].watchers[c] = members
 		}
 		views := make([]openapi.MemberPresence, 0, len(members))
 		for id := range members {
-			if _, visible := seen[id]; restricted && !visible {
-				continue
-			}
 			key := memberKey{spaceID, id}
 			if heard, ok := p.known[key]; ok {
 				views = append(views, p.view(key, heard.status))
@@ -761,6 +777,14 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 	}()
 }
 
+// forget drops what the pod knew about a member for too long: that is not better than nothing. What another pod has said
+// since the store was to be asked stays. The caller holds the lock.
+func (p *presence) forget(key memberKey) {
+	if heard, ok := p.known[key]; ok && p.now().Sub(heard.at) >= statusFresh {
+		delete(p.known, key)
+	}
+}
+
 // read asks the store about a member, notes the answer and tells it to whoever watches the member and
 // knew something else. Whoever the store does not answer for is not known.
 func (p *presence) read(ctx context.Context, key memberKey) {
@@ -768,8 +792,7 @@ func (p *presence) read(ctx context.Context, key memberKey) {
 	asked := p.now()
 	paused := asked.Before(p.pausedUntil)
 	if paused || ctx.Err() != nil {
-		// What the pod knew for too long is not better than nothing.
-		delete(p.known, key)
+		p.forget(key)
 		p.mu.Unlock()
 		return
 	}
@@ -789,7 +812,7 @@ func (p *presence) read(ctx context.Context, key memberKey) {
 		if ctx.Err() == nil && storeFailed(err) {
 			p.pause(ctx, err)
 		}
-		delete(p.known, key)
+		p.forget(key)
 		return
 	default:
 		status = decodeParts(value).status(now)

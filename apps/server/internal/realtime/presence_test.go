@@ -452,6 +452,88 @@ func TestAConnectionHearsTheStatusOfWhomItWatches(t *testing.T) {
 	}
 }
 
+// The answer to a list comes before any change: one that arrives while the pod still asks the store is in the answer,
+// also where the store then fails, and no event of its own ahead of it.
+func TestAChangeWhileTheStoreIsAskedIsInTheAnswer(t *testing.T) {
+	for name, failure := range map[string]error{"the store answers": nil, "the store fails": errors.New("no store")} {
+		w := newWorld(t)
+		here, _ := w.pod()
+		there, _ := w.pod()
+		ada := uuid.New()
+		w.connection(there, ada)
+		watching := w.connection(here, uuid.New())
+		w.store.beforeNextGet(func() {
+			w.clock.advance(joinDelay)
+			step(there)
+			w.store.failing(failure)
+		})
+		here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+		if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Away {
+			t.Errorf("%s: the answer = %v, want ada away", name, got)
+		}
+		here.asking.Wait()
+		nothingHanded(t, watching, name+", after the answer")
+	}
+}
+
+// A list takes the place of the one before with its answer: until then the connection hears the changes of that one, so
+// that a slow store holds up nobody who is on the screen already.
+func TestAListAppliesFromItsAnswerOn(t *testing.T) {
+	w := newWorld(t)
+	here, _ := w.pod()
+	there, _ := w.pod()
+	ada, grace := uuid.New(), uuid.New()
+	watching := w.connection(here, uuid.New())
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Offline {
+		t.Fatalf("the first answer = %v, want ada offline", got)
+	}
+	w.connection(there, ada)
+	w.store.beforeNextGet(func() {
+		w.clock.advance(joinDelay)
+		step(there)
+	})
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{grace})
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Away {
+		t.Fatalf("while the store is asked about grace: %v, want ada away", got)
+	}
+	if got := handed(t, watching); len(got) != 1 || got[grace] != openapi.Offline {
+		t.Fatalf("the second answer = %v, want grace offline", got)
+	}
+}
+
+// Of two lists the later one applies, also where the store answers the earlier one last.
+func TestAnEarlierListAnsweredLaterDoesNotApply(t *testing.T) {
+	w := newWorld(t)
+	here, _ := w.pod()
+	there, _ := w.pod()
+	ada, grace := uuid.New(), uuid.New()
+	watching := w.connection(here, uuid.New())
+	asked, release := make(chan struct{}), make(chan struct{})
+	w.store.beforeNextGet(func() {
+		close(asked)
+		<-release
+	})
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+	<-asked
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{grace})
+	if got := handed(t, watching); len(got) != 1 || got[grace] != openapi.Offline {
+		t.Fatalf("the answer to the later list = %v, want grace offline", got)
+	}
+	close(release)
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Offline {
+		t.Fatalf("the answer to the earlier list = %v, want ada offline", got)
+	}
+	w.connection(there, ada)
+	w.connection(there, grace)
+	w.clock.advance(joinDelay)
+	step(there)
+	if got := handed(t, watching); len(got) != 1 || got[grace] != openapi.Away {
+		t.Fatalf("after both connected: %v, want grace away", got)
+	}
+	nothingHanded(t, watching, "after a change of the list that applies")
+}
+
 // The status of a member is what the store last said. Two changes may arrive in the wrong order.
 func TestALaterWordAboutAMemberIsNotOverwrittenByAnEarlierOne(t *testing.T) {
 	w := newWorld(t)

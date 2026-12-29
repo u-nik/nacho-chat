@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
@@ -34,6 +35,14 @@ const (
 	// roleLock serialises role creation: packages run in parallel and roles belong to the whole server.
 	roleLock = 7242001
 )
+
+// sharedTransport is http.DefaultTransport without its CloseIdleConnections. All tests of a package share the
+// connections of that transport, those to the object store among them, and httptest.Server.Close closes the idle ones at
+// the end of each test with a server. A connection is idle from the moment its answer has arrived, before whoever asked
+// has it: the end of one test would fail a request of another ("http: CloseIdleConnections called").
+type sharedTransport struct{ http.RoundTripper }
+
+func init() { http.DefaultTransport = sharedTransport{http.DefaultTransport} }
 
 func env(t *testing.T, name string) string {
 	t.Helper()
