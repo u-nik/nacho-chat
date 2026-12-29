@@ -1,3 +1,4 @@
+import { emojiText } from "../custom-emoji.ts";
 import { type MentionPick, pickText } from "../mentions.ts";
 
 // The characters the field stands for names with (U+FDD0 to U+FDEF, read.ts), which no text needs.
@@ -25,10 +26,21 @@ export interface TextRun {
   format: number;
 }
 
+// An emoji of the Space, where its name goes out as one (`emojiPlaces` in mentions.ts); the text has its name between
+// colons.
+export interface EmojiRun {
+  type: "emoji";
+  name: string;
+  format: number;
+}
+
+// What the text of a link holds: a name in it is text.
+export type LinkInline = TextRun | EmojiRun;
+
 export type Inline =
-  | TextRun
+  | LinkInline
   // `auto`: written as the address itself (`https://…`, `<https://…>`), which the text shows as it is.
-  | { type: "link"; url: string; auto: boolean; children: TextRun[] }
+  | { type: "link"; url: string; auto: boolean; children: LinkInline[] }
   // A member, group or channel; the text shows its name, the stored text its ID.
   | { type: "mention"; pick: MentionPick; format: number }
   // A new line within a list item.
@@ -148,6 +160,13 @@ export function settleSpaces(inlines: readonly Inline[]): Inline[] {
   );
 }
 
+// In code, an emoji is its name as text, as it goes out there.
+function normalEmoji(run: LinkInline): LinkInline {
+  return run.type === "emoji" && (run.format & CODE) !== 0
+    ? { type: "text", text: emojiText(run.name), format: run.format }
+    : run;
+}
+
 // The form in which two texts are compared: a name in code is text (the stored text keeps it as written), an address
 // written as itself counts as its text (whether the editor has recognized it as a link yet changes nothing about what is
 // stored), spaces settled and runs joined.
@@ -155,9 +174,12 @@ function normalInlines(inlines: readonly Inline[]): Inline[] {
   const flat: Inline[] = [];
   for (const inline of inlines) {
     if (inline.type === "link") {
-      flat.push(...(inline.auto ? inline.children : [{ ...inline, children: joinRuns(inline.children) }]));
+      const children = inline.children.map(normalEmoji);
+      flat.push(...(inline.auto ? children : [{ ...inline, children: joinRuns(children) }]));
     } else if (inline.type === "mention" && (inline.format & CODE) !== 0) {
       flat.push({ type: "text", text: withoutMarks(pickText(inline.pick)), format: inline.format });
+    } else if (inline.type === "emoji") {
+      flat.push(normalEmoji(inline));
     } else {
       flat.push(inline);
     }

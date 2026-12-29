@@ -4,6 +4,7 @@ import {
   apiError,
   cancelAlert,
   confirmAlert,
+  confirmBeforeStepBack,
   conversationUrl,
   createSpace,
   errorToast,
@@ -1167,6 +1168,27 @@ test("a deleted channel disappears for everyone immediately; the open view leads
   await expect(bensPage.getByTestId("channel-rows")).toHaveAttribute("data-complete", "true");
   await expect(channelRow(bensPage, channel.name)).toHaveCount(0);
   expect(await conversationExists(page, channel)).toBe(false);
+});
+
+test("whoever deletes a channel arrives in the main channel even if the browser is late with the step back", async ({
+  page,
+  guard,
+}) => {
+  guard.allowLosingAccess();
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  const channel = await createChannel(page, space, `weg-${unique()}`);
+  await openConversation(page, channel.name);
+  // The view still has the channel open when it hears of its end, and asks for it.
+  guard.allowStatus(404, CONVERSATION_PATH);
+  await openChannelMenu(page);
+  await page.getByTestId("conversation-menu-delete").click();
+  await confirmBeforeStepBack(page);
+  await expect(page).toHaveURL(conversationUrl(space.slug, main.id));
+  await expect(page.getByTestId("toast-channel-deleted")).toContainText(channel.name);
+  await expectConversation(page, main.name);
+  await expect(page.getByTestId("toast-conversation-gone")).toHaveCount(0);
 });
 
 test("when a channel becomes private, everyone who does not belong to it loses it", async ({

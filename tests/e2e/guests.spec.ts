@@ -6,6 +6,7 @@ import {
   confirmAlert,
   createSpace,
   expectInSpace,
+  followReads,
   invitationRow,
   inviteGuestByEmail,
   memberRow,
@@ -41,6 +42,8 @@ import { createGroup, groupRow } from "./support/groups.ts";
 import { newPerson } from "./support/sign-in.ts";
 
 // Guests: invited into single channels, they see only those and whoever belongs to them.
+
+const INVITATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations$/;
 
 /** A day in the calendar of the browser, `days` from today, as a date field holds it. */
 function dayFromNow(days: number): string {
@@ -362,10 +365,15 @@ test("what was filled in for a guest invites no member when the permissions chan
   await expect(bensPage.getByTestId("invite-role")).toHaveValue("guest");
   await expect(channel).toBeChecked();
   await expect(bensPage.getByTestId("invite-guest-until")).toHaveValue(until);
+  const listed = followReads(bensPage, INVITATION_LIST_PATH);
   await bensPage.getByTestId("invite-email-submit").click();
   await expect(bensPage.getByTestId("toast-invitation-sent")).toContainText(kim.email);
   await expect(invitationRow(bensPage, kim.email).getByTestId("guest-mark")).toBeVisible();
   await expect(form).toHaveAttribute("data-role", "member");
+
+  // The list loads again twice, after the answer and with the event. It needs the permission that goes next: a reload
+  // that is still on its way would get a 403.
+  await listed(2);
 
   // Back to guests alone, and then a plain member, who invites members here: he is told before anything goes out.
   await call(page, "PATCH", `${roles}/${host.id}`, { permissions: ["guests.manage"] }, both.etag);

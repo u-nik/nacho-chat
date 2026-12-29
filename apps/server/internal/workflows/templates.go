@@ -35,7 +35,8 @@ var templateKeys = []string{
 	"request-with-approval",
 }
 
-// templateLanguages are the languages a template is written in: those of the application (locale).
+// templateLanguages are the languages a template is written in. A template is a document and no text, so a further
+// language of the application (locale.Languages) brings none: whoever reads it gets the English ones.
 var templateLanguages = []string{locale.English, locale.German}
 
 // workflowTemplate is a template as the server keeps it: its document, with what its list shows and whether it calls

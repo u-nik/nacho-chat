@@ -1,4 +1,4 @@
-import { type EmojiNamed, encodeCustomEmoji, usedCustomEmoji } from "./custom-emoji.ts";
+import { type EmojiNamed, type EmojiPicture, encodeCustomEmoji, usedCustomEmoji } from "./custom-emoji.ts";
 import {
   decodedMentions,
   decodeMentions,
@@ -22,9 +22,9 @@ export interface MessageEdit {
   text: string;
   // Where the field names people and channels: the field holds names, the IDs behind them are stored.
   mentions: FieldMentions;
-  // The emoji of the Space the text showed as `:name:` when the edit started: saving turns these names back into the
-  // same emoji, also if one is removed meanwhile and another takes its name.
-  emoji: readonly EmojiNamed[];
+  // The emoji of the Space the text showed as `:name:` when the edit started, with their pictures: saving turns these
+  // names back into the same emoji, also if one is removed meanwhile and another takes its name.
+  emoji: readonly EmojiPicture[];
 }
 
 interface Editable {
@@ -35,7 +35,7 @@ interface Editable {
   groupMentions?: readonly { id: string; handle: string }[];
   // The emoji of the Space the message shows, a removed one included (Message.customEmoji); a scheduled message names
   // none, and a server from before them neither.
-  customEmoji?: readonly EmojiNamed[] | undefined;
+  customEmoji?: readonly EmojiPicture[] | undefined;
 }
 
 // What names a text refers to, and the names it carries itself.
@@ -96,14 +96,14 @@ export function lacksNames(message: Named): boolean {
 export function startedEdit(
   message: Editable,
   channelName: (id: string) => string | null,
-  emoji: readonly EmojiNamed[] = [],
+  emoji: readonly EmojiPicture[] = [],
 ): MessageEdit {
   const named = message.customEmoji ?? [];
   const known = [...named, ...emoji.filter((entry) => !named.some((own) => own.id === entry.id))];
   const used = usedCustomEmoji(message.body, known);
   const namesake = (entry: EmojiNamed) =>
     [...used, ...emoji].some((other) => other.name === entry.name && other.id !== entry.id);
-  const shown = used.filter((entry) => !namesake(entry)).map(({ id, name }) => ({ id, name }));
+  const shown = used.filter((entry) => !namesake(entry));
   const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions, shown);
   return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded), emoji: shown };
 }
@@ -158,9 +158,14 @@ export function closedEdit(edit: MessageEdit | null, messageId: string): Message
   return edit !== null && edit.messageId === messageId ? null : edit;
 }
 
+// The emoji the names in an edit stand for: those it started with, then the ones the Space has now (`emoji`).
+export function editEmoji<T extends EmojiNamed>(own: readonly T[], emoji: readonly T[] = []): T[] {
+  return [...own, ...emoji.filter((entry) => !own.some((known) => known.name === entry.name))];
+}
+
 // The text as the server would store it. `broadcast`: the person may use `@channel` and `@here` here; `emoji` are the
-// emoji the Space has now, below those the edit started with.
-export function editedBody(edit: MessageEdit, broadcast: boolean, emoji: readonly EmojiNamed[] = []): string {
-  const known = [...edit.emoji, ...emoji.filter((entry) => !edit.emoji.some((own) => own.name === entry.name))];
-  return storedText(encodeCustomEmoji(encodeMentions(edit.text, edit.mentions.ranges, broadcast), known));
+// emoji the Space has now.
+export function editedBody(edit: MessageEdit, broadcast: boolean, emoji: readonly EmojiPicture[] = []): string {
+  const encoded = encodeMentions(edit.text, edit.mentions.ranges, broadcast);
+  return storedText(encodeCustomEmoji(encoded, editEmoji(edit.emoji, emoji)));
 }

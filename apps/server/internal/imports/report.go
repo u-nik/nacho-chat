@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
@@ -100,122 +98,56 @@ func (w *ReportWorker) write(ctx context.Context, args ReportArgs) (*mail.Messag
 	return message, err
 }
 
-// number writes a number as the language does.
-func number(language string, value int64) string {
-	digits, separator := strconv.FormatInt(value, 10), ","
-	if language == locale.German {
-		separator = "."
-	}
-	var out strings.Builder
-	for i, digit := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			out.WriteString(separator)
-		}
-		out.WriteRune(digit)
-	}
-	return out.String()
-}
-
-// line is what a report says about a number, for one and for several; without any, it says nothing.
-type line struct {
-	count     int64
-	one, many string
-}
-
-func lines(language string, of ...line) []string {
-	var said []string
-	for _, one := range of {
-		switch one.count {
-		case 0:
-		case 1:
-			said = append(said, one.one)
-		default:
-			said = append(said, fmt.Sprintf(one.many, number(language, one.count)))
-		}
-	}
-	return said
-}
-
 func reportMail(language, to, space, link string, of openapi.SpaceImport, keptForever bool) mail.Message {
-	german := language == locale.German
 	if of.Status != openapi.SpaceImportDone {
 		return failedMail(language, to, space, link)
 	}
-	contents := of.Contents
-	if german {
-		paragraphs := []string{fmt.Sprintf("die Channels aus Slack sind jetzt im Space „%s“: für alle Mitglieder zu finden, mit dir als erstem Mitglied. Niemand wurde benachrichtigt.", space)}
-		if keptForever {
-			paragraphs = append(paragraphs, "Der Space hat eine Frist, nach der er Nachrichten in Channels löscht. Für die importierten Channels gilt sie nicht: Jeder bewahrt seine Nachrichten unbegrenzt auf, bis ein Owner in den Einstellungen des Channels unter „Aufbewahrung“ eine andere Frist setzt.")
-		}
-		return mail.Letter{
-			Language:   locale.German,
-			Subject:    fmt.Sprintf("Der Import in den Space „%s“ ist fertig", space),
-			Greeting:   "Hallo,",
-			Paragraphs: paragraphs,
-			List: lines(language,
-				line{int64(contents.Channels), "Importiert: 1 Channel", "Importiert: %s Channels"},
-				line{contents.Messages, "Importiert: 1 Nachricht", "Importiert: %s Nachrichten"},
-				line{int64(contents.Members), "Von 1 Person, die hier Mitglied ist", "Von %s Personen, die hier Mitglied sind"},
-				line{int64(contents.StandIns), "Von 1 Person oder App, die hier kein Mitglied ist", "Von %s Personen und Apps, die hier kein Mitglied sind"},
-				line{contents.Files, "Nicht importiert: 1 Datei, ihre Nachricht nennt sie", "Nicht importiert: %s Dateien, ihre Nachrichten nennen sie"},
-				line{contents.WorkspaceEmoji, "Nicht importiert: 1 Reaktion mit einem eigenen Emoji des Workspace", "Nicht importiert: %s Reaktionen mit eigenen Emojis des Workspace"},
-				line{contents.LeftOut, "Weggelassen: 1 Hinweis von Slack selbst", "Weggelassen: %s Hinweise von Slack selbst"},
-				line{contents.Unreadable, "Nicht lesbar: 1 Eintrag", "Nicht lesbar: %s Einträge"},
-				line{int64(contents.PrivateConversations), "Nicht importiert: 1 privates Gespräch", "Nicht importiert: %s private Gespräche"},
-			),
-			Action: &mail.Action{Label: "Zum Bericht", URL: link},
-			Notes:  []string{"Du bekommst diese Nachricht, weil du den Import gestartet hast."},
-		}.Message(to)
-	}
-	paragraphs := []string{fmt.Sprintf("the channels from Slack are now in the space “%s”: every member can find them, and you are their first member. Nobody was notified.", space)}
+	texts := locale.In(language)
+	paragraphs := []string{texts.Say("imports.done.text", "space", space)}
 	if keptForever {
-		paragraphs = append(paragraphs, "The space has a period after which it deletes messages in channels. It does not apply to the imported channels: each of them keeps its messages forever, until an owner sets another period in the settings of the channel, under “Retention”.")
+		paragraphs = append(paragraphs, texts.Say("imports.done.keptForever"))
+	}
+	contents := of.Contents
+	var list []string
+	// What there is none of is not mentioned.
+	for _, line := range []struct {
+		count int64
+		text  string
+	}{
+		{int64(contents.Channels), texts.Say("imports.lines.channels", "count", contents.Channels)},
+		{contents.Messages, texts.Say("imports.lines.messages", "count", contents.Messages)},
+		{int64(contents.Members), texts.Say("imports.lines.members", "count", contents.Members)},
+		{int64(contents.StandIns), texts.Say("imports.lines.standIns", "count", contents.StandIns)},
+		{contents.Files, texts.Say("imports.lines.files", "count", contents.Files)},
+		{contents.WorkspaceEmoji, texts.Say("imports.lines.emoji", "count", contents.WorkspaceEmoji)},
+		{contents.LeftOut, texts.Say("imports.lines.leftOut", "count", contents.LeftOut)},
+		{contents.Unreadable, texts.Say("imports.lines.unreadable", "count", contents.Unreadable)},
+		{int64(contents.PrivateConversations), texts.Say("imports.lines.privateConversations", "count", contents.PrivateConversations)},
+	} {
+		if line.count > 0 {
+			list = append(list, line.text)
+		}
 	}
 	return mail.Letter{
-		Language:   locale.English,
-		Subject:    fmt.Sprintf("The import into the space “%s” is finished", space),
-		Greeting:   "Hello,",
+		Language:   texts.Language(),
+		Subject:    texts.Say("imports.done.subject", "space", space),
+		Greeting:   texts.Say("letters.greeting"),
 		Paragraphs: paragraphs,
-		List: lines(language,
-			line{int64(contents.Channels), "Imported: 1 channel", "Imported: %s channels"},
-			line{contents.Messages, "Imported: 1 message", "Imported: %s messages"},
-			line{int64(contents.Members), "From 1 person who is a member here", "From %s people who are members here"},
-			line{int64(contents.StandIns), "From 1 person or app that is no member here", "From %s people and apps that are no members here"},
-			line{contents.Files, "Not imported: 1 file; its message names it", "Not imported: %s files; their messages name them"},
-			line{contents.WorkspaceEmoji, "Not imported: 1 reaction with a custom emoji of the workspace", "Not imported: %s reactions with custom emoji of the workspace"},
-			line{contents.LeftOut, "Left out: 1 note by Slack itself", "Left out: %s notes by Slack itself"},
-			line{contents.Unreadable, "Not readable: 1 entry", "Not readable: %s entries"},
-			line{int64(contents.PrivateConversations), "Not imported: 1 private conversation", "Not imported: %s private conversations"},
-		),
-		Action: &mail.Action{Label: "Open the report", URL: link},
-		Notes:  []string{"You get this message because you started the import."},
+		List:       list,
+		Action:     &mail.Action{Label: texts.Say("imports.done.action"), URL: link},
+		Notes:      []string{texts.Say("imports.why")},
 	}.Message(to)
 }
 
 // failedMail says that an import ended without a result. Why, the settings of the space say (SpaceImport.failure).
 func failedMail(language, to, space, link string) mail.Message {
-	if language == locale.German {
-		return mail.Letter{
-			Language: locale.German,
-			Subject:  fmt.Sprintf("Der Import in den Space „%s“ ist fehlgeschlagen", space),
-			Greeting: "Hallo,",
-			Paragraphs: []string{
-				fmt.Sprintf("der Import aus Slack in den Space „%s“ ließ sich nicht zu Ende bringen. Im Space hat sich nichts geändert.", space),
-				"Woran es lag, steht auf der Seite des Imports. Dort kannst du auch einen neuen beginnen.",
-			},
-			Action: &mail.Action{Label: "Zum Import", URL: link},
-			Notes:  []string{"Du bekommst diese Nachricht, weil du den Import gestartet hast."},
-		}.Message(to)
-	}
+	texts := locale.In(language)
 	return mail.Letter{
-		Language: locale.English,
-		Subject:  fmt.Sprintf("The import into the space “%s” has failed", space),
-		Greeting: "Hello,",
-		Paragraphs: []string{
-			fmt.Sprintf("the import from Slack into the space “%s” could not be finished. Nothing in the space has changed.", space),
-			"The page of the import says why. You can also begin a new one there.",
-		},
-		Action: &mail.Action{Label: "Open the import", URL: link},
-		Notes:  []string{"You get this message because you started the import."},
+		Language:   texts.Language(),
+		Subject:    texts.Say("imports.failed.subject", "space", space),
+		Greeting:   texts.Say("letters.greeting"),
+		Paragraphs: []string{texts.Say("imports.failed.text", "space", space), texts.Say("imports.failed.reason")},
+		Action:     &mail.Action{Label: texts.Say("imports.failed.action"), URL: link},
+		Notes:      []string{texts.Say("imports.why")},
 	}.Message(to)
 }
