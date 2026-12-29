@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { ErrorView } from "@/components/layout/error-view";
 import { buttonVariants } from "@/components/ui/button";
-import { useLocale, useMessages } from "@/messages";
+import { useLocale, useMessages, useProfileLanguage } from "@/messages";
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -17,6 +17,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 });
 
 function Root() {
+  useProfileLanguage();
   const locale = useLocale();
   // Screen readers and hyphenation follow the document's language; it follows the interface.
   useEffect(() => {

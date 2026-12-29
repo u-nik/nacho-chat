@@ -1,5 +1,5 @@
-// Turns the texts of the web client, ICU messages in src/messages/<language>.json, into a typed module per language
-// below src/messages/generated/ (docs/specification.md 5.12): a text without placeholders is a string, one with them a
+// Turns the texts of the web client, ICU messages in src/messages/<language>.json, into a typed module per language, and
+// one that loads them, below src/messages/generated/ (docs/specification.md 5.12): a text without placeholders is a string, one with them a
 // function with named arguments. `npm run messages:generate` writes them, typecheck, build and unit tests do so first,
 // and Vite does whenever a file changes; they are not committed, so that a pull request of a translation tool needs
 // nothing but its JSON.
@@ -311,6 +311,19 @@ export function compileMessages(files: Record<string, unknown>): Record<string, 
   );
 }
 
+// Loads the texts of a language when somebody asks for them: Vite makes each `import()` a chunk of its own.
+function loadersOf(languages: string[]): string {
+  return [
+    "// Written by scripts/messages.ts; do not edit.",
+    "export const loaders = {",
+    ...languages.map(
+      (language) => `${JSON.stringify(language)}: () => import("./${language}.ts").then((module) => module.messages),`,
+    ),
+    "};",
+    "",
+  ].join("\n");
+}
+
 // Reads the files and writes the modules that have changed: Vite reloads what is written. The module of a language that
 // is gone goes too, or `tsc` would go on checking it.
 export function writeMessages(): void {
@@ -325,6 +338,7 @@ export function writeMessages(): void {
   const target = `${MESSAGES}generated/`;
   mkdirSync(target, { recursive: true });
   const modules = new Map(Object.entries(compileMessages(files)).map(([language, code]) => [`${language}.ts`, code]));
+  modules.set("index.ts", loadersOf(Object.keys(files)));
   const before = new Set(readdirSync(target));
   for (const file of before) {
     if (!modules.has(file)) {
