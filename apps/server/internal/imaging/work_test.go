@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/imagingtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/racetest"
 )
 
 // previewBound is the bound for what the largest preview may decode into (internal/chat).
@@ -61,6 +62,7 @@ func TestAJPEGWithTooManyScansIsRefusedWithoutBeingDecoded(t *testing.T) {
 
 // Of a large JPEG in several passes, fewer scans are too many: what counts is how many samples they go over.
 func TestTheScansOfAJPEGMayGoOverOnlySoManySamples(t *testing.T) {
+	racetest.SkipCostly(t)
 	const side = 4000
 	most := maxScannedSamples / (side * side)
 	if most >= maxScans {
@@ -337,6 +339,7 @@ func encodeGIF(t *testing.T, img image.Image) []byte {
 // are within the bounds, each against its like. Compared, not timed, so that it holds on a busy machine; before the
 // scans were counted, the factor for a JPEG of 256 KiB was about 1000.
 func TestNoAcceptedImageCostsFarMoreThanAnOrdinaryOneOfItsSize(t *testing.T) {
+	racetest.SkipCostly(t)
 	const (
 		mostExpensive = 15
 		side          = 1024
