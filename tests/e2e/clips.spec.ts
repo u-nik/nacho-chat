@@ -24,7 +24,17 @@ import {
   sendMessage,
   spaceWithTwo,
 } from "./support/chat.ts";
-import { attachClip, clipPanel, expectPlays, player, positionOf, recordClip } from "./support/clips.ts";
+import {
+  addressOf,
+  attachClip,
+  clipPanel,
+  expectDiscarded,
+  expectPlays,
+  player,
+  positionOf,
+  recordClip,
+  watchDiscards,
+} from "./support/clips.ts";
 import { expectField } from "./support/composer.ts";
 import { fileRow } from "./support/conversation.ts";
 import { inDesktopApp } from "./support/desktop.ts";
@@ -798,6 +808,7 @@ test("where somebody may no longer post, their clip waits there until a new buil
   await openConversation(page, channel.name);
   await sendMessage(page, "Wer kommt am Montag?");
   await watchDevices(bensPage);
+  await watchDiscards(bensPage);
   await bensPage.clock.install();
   await bensPage.reload();
   await expectShell(bensPage, ben);
@@ -824,6 +835,7 @@ test("where somebody may no longer post, their clip waits there until a new buil
   await changeChannel(page, channel, { postingRestricted: false });
   await expect(channelsClip).toHaveAttribute("data-phase", "review");
   await expect(channelsClip.getByTestId("clip-ended")).toHaveAttribute("data-reason", "left");
+  const address = await addressOf(channelsClip);
   await changeChannel(page, channel, { postingRestricted: true });
   await expect(channelsClip).toHaveCount(0);
 
@@ -835,6 +847,9 @@ test("where somebody may no longer post, their clip waits there until a new buil
   const asked = bensPage.waitForResponse(THREAD_URL);
   await bensPage.clock.fastForward("01:00");
   await asked;
+  // The page asks about one place after the other and discards at the end. Whoever may post again before that has a
+  // composer again, and their clip rightly stays.
+  await expectDiscarded(bensPage, address);
   await expect(threadsClip).toHaveAttribute("data-phase", "review");
   expect(loads).toBe(0);
   await changeChannel(page, channel, { postingRestricted: false });
