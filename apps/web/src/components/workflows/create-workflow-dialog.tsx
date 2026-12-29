@@ -20,6 +20,7 @@ export function CreateWorkflowDialog({ space, open, onOpenChange, fallbackFocus 
       onOpenChange={onOpenChange}
       title={texts.title}
       description={texts.description}
+      size="xl"
       testId="create-workflow-dialog"
       fallbackFocus={fallbackFocus}
     >
