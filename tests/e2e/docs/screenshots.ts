@@ -858,7 +858,7 @@ picture("space/applications", async (stage) => {
   const page = await stage.as("anna", TALL);
   await openView(page, stage, "settings", "settings");
   const section = page.locator("section", { has: page.getByTestId("setting-membersMayConnectApps") }).last();
-  await section.scrollIntoViewIfNeeded();
+  await section.evaluate((element) => element.scrollIntoView({ block: "center" }));
   return { page, parts: [section] };
 });
 
