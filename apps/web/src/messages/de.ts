@@ -1697,7 +1697,6 @@ export const de = {
     },
   },
   webhooks: {
-    title: (name: string) => `Webhooks in #${name}`,
     description: "Adressen, an die ein Dienst mit einem einzigen HTTP-Aufruf als Bot in diesen Channel schreibt.",
     empty: "Dieser Channel hat noch keine Webhooks.",
     list: "Webhooks dieses Channels",
@@ -2703,7 +2702,6 @@ export const de = {
       cancelFailed: "Der Lauf wurde nicht abgebrochen",
     },
     channelDialog: {
-      title: (name: string) => `Workflows in #${name}`,
       description: "Was in diesem Channel läuft. Was von Hand startet, startest du am Eingabefeld mit dem Blitz.",
       list: "Workflows dieses Channels",
       empty: "In diesem Channel ist kein Workflow eingeschaltet.",

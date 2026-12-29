@@ -34,8 +34,9 @@ interface AddChannelMembersProps {
   busy: boolean;
 }
 
-// "Add" in the "Members" dialog: groups of the Space, whose active members join once, and the active members of the
-// Space who do not belong to the channel yet. The server knows who they are; neither list of members is loaded in full.
+// "Add" on the tab "Members" of a channel's dialog: groups of the Space, whose active members join once, and the active
+// members of the Space who do not belong to the channel yet. The server knows who they are; neither list of members is
+// loaded in full.
 export function AddChannelMembers({
   space,
   conversation,
@@ -66,7 +67,7 @@ export function AddChannelMembers({
   const nothing = selected.length === 0 && selectedGroups.length === 0;
   return (
     <form
-      className="flex flex-col gap-6"
+      className="flex flex-1 flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();
         if (!busy && !nothing) {

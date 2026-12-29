@@ -272,6 +272,28 @@ func (s *Server) DeleteChannelPoster(ctx context.Context, request openapi.Delete
 	return openapi.DeleteChannelPoster204Response{}, nil
 }
 
+func (s *Server) PutFavorite(ctx context.Context, request openapi.PutFavoriteRequestObject) (openapi.PutFavoriteResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.SetFavorite(ctx, who.AccountID, request.SpaceId, request.ConversationId, true); err != nil {
+		return nil, err
+	}
+	return openapi.PutFavorite204Response{}, nil
+}
+
+func (s *Server) DeleteFavorite(ctx context.Context, request openapi.DeleteFavoriteRequestObject) (openapi.DeleteFavoriteResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.SetFavorite(ctx, who.AccountID, request.SpaceId, request.ConversationId, false); err != nil {
+		return nil, err
+	}
+	return openapi.DeleteFavorite204Response{}, nil
+}
+
 func (s *Server) PutReadState(ctx context.Context, request openapi.PutReadStateRequestObject) (openapi.PutReadStateResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

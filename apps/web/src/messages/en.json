@@ -13,6 +13,21 @@
     "stay": "Continue in the browser",
     "invalid": "This link is not valid. Start the sign-in in the app again."
   },
+  "channelDialog": {
+    "tabs": "Areas of the channel",
+    "info": "Info",
+    "members": "Members",
+    "settings": "Settings",
+    "workflows": "Workflows",
+    "webhooks": "Webhooks",
+    "aboutInfo": "Name, topic and description of this channel.",
+    "aboutSettings": "Properties of this channel, who may post in it and for how long it keeps its messages.",
+    "levels": {
+      "all": "All messages",
+      "mentions": "Mentions only",
+      "muted": "Nothing (muted)"
+    }
+  },
   "retention": {
     "title": "Retention",
     "text": "After how many days this space deletes its messages, for everybody and for good. What counts is when a message was sent. In its settings, a channel can get a period of its own.",
@@ -107,6 +122,19 @@
       "title": "Remind me",
       "description": "Pick when you want to be reminded of this message.",
       "submit": "Set reminder"
+    }
+  },
+  "favorites": {
+    "title": "Favorites",
+    "button": "Favorite",
+    "add": "Add to favorites",
+    "remove": "Remove from favorites",
+    "failed": "The favorite could not be changed",
+    "elsewhere": {
+      "channels": "All your channels are in “Favorites” or in a group.",
+      "directs": "All your direct messages are in “Favorites” or in a group.",
+      "group": "The conversations of this group are in “Favorites”.",
+      "toAdd": "All your other conversations are in “Favorites”."
     }
   },
   "common": {
@@ -567,18 +595,19 @@
       "create": "Create",
       "save": "Save",
       "cancel": "Cancel",
-      "empty": "Drag channels here, or choose “Move to group” in a channel’s menu.",
-      "allGrouped": "All your channels are in groups. Drag one here, or choose “Remove from group” in its menu.",
+      "empty": "Drag channels and direct messages here, or choose “Move to group” in the menu of a conversation.",
+      "allChannelsGrouped": "All your channels are in groups. Drag one here, or choose “Remove from group” in its menu.",
+      "allDirectsGrouped": "All your direct messages are in groups. Drag one here, or choose “Remove from group” in its menu.",
       "actions": "Actions for the group {name}",
-      "addChannel": "Add a channel to the group {name}",
-      "nothingToAdd": "All your channels are in this group already.",
+      "add": "Add a conversation to the group {name}",
+      "nothingToAdd": "All your conversations are in this group already.",
       "rename": "Rename",
       "moveUp": "Move up",
       "moveDown": "Move down",
       "delete": "Delete group",
       "deleteConfirm": {
         "title": "Delete the group {name}?",
-        "text": "Its channels go back to “Channels”. You stay in them.",
+        "text": "Its channels go back to “Channels”, its direct messages to “Direct messages”. You stay in all of them.",
         "confirm": "Delete"
       },
       "failed": "The group could not be changed",
@@ -701,11 +730,11 @@
       "newGroup": "New group …",
       "removeFromGroup": "Remove from group",
       "newGroupTitle": "New group",
-      "newGroupText": "The channel #{name} goes into the new group. Nobody else sees your groups."
+      "newGroupText": "The channel #{name} goes into the new group. Nobody else sees your groups.",
+      "newGroupDirectText": "The direct message “{name}” goes into the new group. Nobody else sees your groups."
     },
     "settings": {
       "title": "#{name}",
-      "description": "Details and properties of this channel.",
       "readOnly": "You cannot change anything about this channel.",
       "readOnlyArchived": "This channel is archived. Whoever may manage channels can restore it.",
       "properties": "Properties",
@@ -791,7 +820,6 @@
       }
     },
     "members": {
-      "title": "Members of #{name}",
       "description": "Who belongs to this channel.",
       "count": "{count, plural, one {# member} other {# members}}",
       "add": "Add",

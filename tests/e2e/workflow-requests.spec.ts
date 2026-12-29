@@ -101,7 +101,7 @@ test("the editor builds a web request, shows its secret once, and the answer fil
   await openConversation(page, main.name);
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-workflows").click();
-  const channelDialog = page.getByTestId("channel-workflows-dialog");
+  const channelDialog = page.getByTestId("channel-dialog");
   await channelDialog.getByTestId("channel-workflow-choice").selectOption(saved?.id ?? "");
   await channelDialog.getByTestId("channel-workflow-activate").click();
   await confirmAlert(page);
