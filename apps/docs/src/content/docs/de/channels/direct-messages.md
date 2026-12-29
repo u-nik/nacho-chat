@@ -36,7 +36,7 @@ Eine Antwort in einem [Thread](../messages/threads.md) gilt nur dann als letzte 
 
 ## Dein Chat mit dir selbst
 
-In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter **Direktnachrichten** oder in der Gruppe, in die du sie gelegt hast, und in der Liste aller Direktnachrichten, mit deinem Namen und „(du)“. Nutze sie für Notizen, Aufgaben, Links und Dateien.
+In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter **Direktnachrichten**, in der Gruppe, in die du sie gelegt hast, oder mit einem Stern unter **Favoriten**, und immer in der Liste aller Direktnachrichten, mit deinem Namen und „(du)“. Nutze sie für Notizen, Aufgaben, Links und Dateien.
 
 - Sie ist von Anfang an da, auch für Gäste. Niemand muss sie erst öffnen.
 - Du kannst sie weder verlassen noch archivieren oder löschen, und niemand kann dazukommen. Einzelne Nachrichten darin löschst du wie überall.

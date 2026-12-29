@@ -270,9 +270,11 @@ test("a group keeps the places of its favorites: a channel dropped into it goes 
   // The "+" offers no favorite: it would not show here.
   await group.getByTestId("channel-group-add").focus();
   await page.keyboard.press("Enter");
+  // The channel in no group, and the chat with oneself.
   const offered = page.getByTestId("channel-group-add-item");
-  await expect(offered).toHaveCount(1);
-  await expect(offered).toHaveAttribute("data-name", main.name);
+  await expect(offered).toHaveCount(2);
+  await expect(offered.first()).toHaveAttribute("data-name", main.name);
+  await expect(offered.last()).toHaveAttribute("data-kind", "dm");
   await page.keyboard.press("Escape");
   await openConversation(page, "alpha");
   await page.getByTestId("conversation-favorite").click();
