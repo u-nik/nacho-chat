@@ -18,7 +18,8 @@ const SOURCE: &str = "en";
 /// The languages of the system, as they were when the app first asked: the menu does not change while it runs.
 static SYSTEM: LazyLock<Vec<String>> = LazyLock::new(|| sys_locale::get_locales().collect());
 
-/// What the app says itself. The names are the keys of the files, which hold no others; a test reads them.
+/// What the app says itself. The names are the keys of the English and the German file, which hold no others; a test reads
+/// them.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Texts {

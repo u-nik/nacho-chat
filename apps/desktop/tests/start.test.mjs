@@ -22,6 +22,19 @@ for (const { name, offered, wanted, gets } of JSON.parse(
   });
 }
 
+// On macOS and Windows its web view names only the first language of the system, and the menu goes by all of them.
+test("the first-run screen takes its texts and the languages of the system from the app", () => {
+  const [, given] = read("../src-tauri/src/texts.rs").match(/format!\("(window\.nacho[^"]+)"/);
+  const globals = (code) => [...code.matchAll(/window\.(nacho\w+)/g)].map(([, name]) => name).sort();
+  assert.deepEqual(globals(given), ["nachoLanguages", "nachoTexts"]);
+  // The one of its own is for the app to call.
+  assert.deepEqual(
+    globals(script).filter((name) => name !== "nachoStart"),
+    globals(given),
+  );
+  assert.doesNotMatch(script, /navigator\.language/);
+});
+
 test("the first-run screen shows every text of its own and no other", () => {
   const { errors, ...texts } = messages.en.start;
   const shown = [...page.matchAll(/data-text="(\w+)"/g), ...script.matchAll(/\bt\.(?!errors\b)(\w+)/g)];
