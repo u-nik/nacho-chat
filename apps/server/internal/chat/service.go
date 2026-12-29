@@ -261,6 +261,7 @@ func conversationView(viewer authz.Member, conversation dbgen.Conversation, own 
 			UnreadCount:       unread(conversation.LastSeq, readSeq),
 			MentionCount:      mentions,
 			NotificationLevel: notificationLevel(conversation, own.NotificationLevel),
+			Favorite:          &own.Favorite,
 		}
 	}
 	return view

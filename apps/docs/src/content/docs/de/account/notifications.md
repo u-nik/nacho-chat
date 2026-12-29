@@ -22,7 +22,7 @@ Was dich in den letzten 30 Tagen betraf, steht in deiner [Aktivität](../message
 
 ## Eine Unterhaltung ändern
 
-Klick auf die Glocke in der Kopfzeile der Unterhaltung.
+Klick auf die Glocke in der Kopfzeile der Unterhaltung. Bei einem Channel steht dieselbe Auswahl über den Tabs seiner [Einstellungen](../channels/manage.md#die-einstellungen-ändern).
 
 ![Das Menü der Glocke mit allen Nachrichten, nur Erwähnungen und nichts](../../../../assets/screenshots/de/account/notification-level.webp)
 

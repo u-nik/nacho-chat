@@ -329,7 +329,23 @@ neither the border nor the corners. The title, the close button and the buttons 
 them the note of a conflict, which says why "Save" is of no use. What a click on "Save" refuses scrolls into view. In a
 window lower than 480 px (`low:`), such as a phone on its side or above its on-screen keyboard, title and buttons scroll
 along with the content. The buttons stick to the lower edge of what contains them: a `DialogFooter` stands at the end of
-the whole content, not in a part of it.
+the whole content, not in a part of it. Where the dialog is higher than its content (`tall`, below), the content
+stretches (`flex-1`), and they stand at the lower edge of the dialog.
+
+The dialog of a channel has tabs (`Tabs`), and `tall` at `FormDialog` keeps it 640 px high from 640 px on, so that the
+tabs stay where they are when somebody changes between them; for the same reason the width of the scrollbar stays free.
+Below the title stand the quick buttons, `secondary` in `sm` with icon and text, the star first, and 16 px below them
+the tabs, with a tab's number as `caption` behind its name. Tabs that do not fit into one row wrap (`flex-wrap`, and
+`pointer-coarse:flex-auto` at each: the least width of a finger would otherwise let their names lie over each other);
+neither they nor the page scroll sideways. Both lie in a `DialogTop`, which stays in view while the content scrolls,
+except below 640 px and in a low window, where it would leave the content too little room.
+
+The star of a favorite is the first thing in a conversation's header, before the icon and the name: a `ghost` button of
+32 px (`Star`, 16 px, `muted`), moved 8 px to the left like the button of the drawer, so that the star itself stands at
+the header's edge. For a favorite it is filled and in `foreground`; the shape says it, not a color of its own. In the
+narrow layout the header has no star: "Add to favorites" (`Star`) and "Remove from favorites" (`StarOff`) are in the
+conversation's menu, in every layout. In a channel's dialog the star is the first quick button, with "Favorite" next to
+it whether it is one or not, so that the buttons behind it do not move.
 
 A conversation's links stand in a row of their own between its header and the history, with a border in `border` below
 it and no background: ghost buttons (`sm`, at most `max-w-56`, a longer title is cut) with their emoji or, without one,
@@ -384,16 +400,24 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   unread, with the marks of the sidebar and the time in `caption` and `muted` at the right edge; below it one line of the
   text in `caption` and `muted`, with the counters. Hovered and current it looks like any entry of the sidebar. In the
   narrow layout it is a page with a bordered list (`rounded-surface`), whose entries have 12 × 16 px padding.
-- Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
+- The favorites stand above the channel groups as a section of their own, only while there is one. Channels and direct
+  messages are one list there, each entry with its own icon or picture; nothing marks it as a favorite, the section says
+  so.
+- Channel groups of one's own and the sections "Favorites", "Channels" and "Direct messages" share one heading
   (`sidebar-heading.tsx`), 32 px tall: `caption` at 600 (`font-semibold`) in `muted`, a chevron that points down while
   the list is open, the name; hovered it shows `surface-glass`. The list follows right below it. Collapsed, the heading
   shows the sum of what the list holds as counters. A group's actions ("+" and "…") show on hover, with keyboard focus
   or while one of their menus is open, and always without a mouse (`pointer-fine` does not match); with a mouse they
   share one place with the counters at the right edge, so that the counters line up with those of the entries (8 px from
   the edge) and the actions take their place when they show. Without a mouse the counters stand before the actions. A
-  section's buttons always show, with "…" before them once something in it stays unread. Dragging a channel over a
-  group or "Channels" tints it with `surface-glass`, and a 2 px line in `accent` marks where the channel goes, between
-  two entries or before the text of an empty group.
+  section's buttons always show, with "…" before them once something in it stays unread. Dragging a channel or a
+  direct message over a group or over its own section tints that with `surface-glass`, and a 2 px line in `accent` marks
+  where it goes in a group, between two entries or before the text of an empty one. The other section and "Favorites"
+  show nothing.
+- In a group, channels and direct messages stand in one list, each entry as in its own section: a channel with its icon,
+  a direct message with its picture. The menu behind a group's "+" shows them the same way.
+- A group whose conversations are all among the favorites keeps its box, and the box says so, like an empty "Channels" or
+  "Direct messages".
 - The form for a new group is a card (`surface`, a border in `border`, `rounded-surface`, 8 px padding) with a button for
   an emoji, a 32 px field and Cancel and Create. An empty group's hint sits in a box with a dashed border in `control`
   (`rounded-control`).

@@ -44,6 +44,7 @@ import {
   threadInput,
 } from "./support/interaction.ts";
 import { expectProfileCard, profileCard, setOwnCard } from "./support/profile.ts";
+import { namesIn } from "./support/sidebar.ts";
 import { newPerson, type Person, register } from "./support/sign-in.ts";
 import { statusIn, statusOffer } from "./support/status.ts";
 
@@ -593,12 +594,27 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   // A dialog fills the screen, and back closes it.
   await page.getByTestId("conversation-menu").tap();
   await page.getByTestId("conversation-menu-details").tap();
-  const dialog = page.getByTestId("channel-settings-dialog");
+  const dialog = page.getByTestId("channel-dialog");
   await expect(dialog).toBeVisible();
   const viewport = page.viewportSize();
   // Once it has opened: it grows from 97 % (DESIGN.md, Focus and motion).
   await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(viewport?.width);
   await expectLayerEntry(page);
+  // At 320 px as well, every tab of the channel is within a finger's reach, and nothing scrolls sideways.
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const tab of ["info", "members", "settings", "workflows", "webhooks"]) {
+    await page.getByTestId(`channel-tab-${tab}`).tap();
+    await expect(page.getByTestId(`channel-tab-${tab}`)).toHaveAttribute("aria-selected", "true");
+    await expectTouchTargets(dialog);
+    await expectNoSidewaysScroll(page, "channel-dialog");
+  }
+  // They wrap instead of lying over each other: the name of each fits into it.
+  const names = await page
+    .getByTestId("channel-tabs")
+    .getByRole("tab")
+    .evaluateAll((tabs) => tabs.map((tab) => ({ name: tab.dataset.testid, cut: tab.scrollWidth - tab.clientWidth })));
+  expect(names.filter(({ cut }) => cut > 0)).toEqual([]);
+  await page.setViewportSize(viewport ?? { width: 390, height: 664 });
   await page.goBack();
   await expect(dialog).toBeHidden();
   await expectConversation(page, first.mainName);
@@ -632,6 +648,53 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("navigation-drawer")).toBeHidden();
   await expect(notFound).toHaveAttribute("data-probe", "stayed");
+});
+
+test("on a phone, a conversation's menu holds the star, and its favorites head the drawer, by touch", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  const { space, mainName } = await createSpaceOnPhone(page);
+  await createChannel(page, space, "ein-channel-mit-einem-besonders-langen-namen-ohne-luecke");
+  // The header has no room for it beside the name.
+  await expect(page.getByTestId("conversation-favorite")).toHaveCount(0);
+  const entry = page.getByTestId("conversation-menu-favorite");
+  await page.getByTestId("conversation-menu").tap();
+  await expect(entry).toHaveAttribute("data-favorite", "false");
+  await expectTouchTargets(page.getByTestId("conversation-menu-content"));
+  await entry.tap();
+  await expect(page.getByTestId("conversation-menu-content")).toHaveCount(0);
+
+  const drawer = await openDrawer(page);
+  const favorites = drawer.getByTestId("favorite-list-section");
+  await expect(namesIn(favorites)).toHaveText([mainName]);
+  await expectTouchTargets(favorites);
+  await favorites.getByTestId("favorite-list-toggle").tap();
+  await expect(favorites).toHaveAttribute("data-collapsed", "true");
+  await favorites.getByTestId("favorite-list-toggle").tap();
+  await expect(favorites).toHaveAttribute("data-collapsed", "false");
+  // A favorite with a long name too: from 320 px on, neither the drawer nor the conversation scrolls sideways.
+  await drawer.getByTestId("conversation-link").filter({ hasText: "ohne-luecke" }).tap();
+  await expect(drawer).toBeHidden();
+  await page.getByTestId("conversation-menu").tap();
+  await entry.tap();
+  await expect(page.getByTestId("conversation-menu-content")).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expectNoSidewaysScroll(page);
+  await openDrawer(page);
+  await expect(namesIn(favorites)).toHaveCount(2);
+  await expectNoSidewaysScroll(page, "navigation-drawer");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expectLayersClosed(page);
+
+  // A tablet has room for the star, which takes a finger, and the same tap takes it back.
+  await page.setViewportSize({ width: 820, height: 1100 });
+  const star = page.getByTestId("conversation-favorite");
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  const box = await star.boundingBox();
+  expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(43.5);
+  await star.tap();
+  await expect(star).toHaveAttribute("aria-pressed", "false");
+  await expect(namesIn(page.getByTestId("favorite-list-section"))).toHaveText([mainName]);
 });
 
 test("on a phone, a menu within a menu unfolds inside it and takes a finger", async ({ page }) => {

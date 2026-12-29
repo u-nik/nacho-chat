@@ -1790,7 +1790,6 @@ export const en: Messages = {
       cancelFailed: "The run was not cancelled",
     },
     channelDialog: {
-      title: (name) => `Workflows in #${name}`,
       description:
         "What runs in this channel. Those that start by hand start from the composer, with the lightning button.",
       list: "Workflows of this channel",

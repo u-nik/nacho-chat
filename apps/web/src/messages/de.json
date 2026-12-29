@@ -13,6 +13,21 @@
     "stay": "Im Browser weiter",
     "invalid": "Dieser Link gilt nicht. Starte die Anmeldung in der App noch einmal."
   },
+  "channelDialog": {
+    "tabs": "Bereiche des Channels",
+    "info": "Info",
+    "members": "Mitglieder",
+    "settings": "Einstellungen",
+    "workflows": "Workflows",
+    "webhooks": "Webhooks",
+    "aboutInfo": "Name, Thema und Beschreibung dieses Channels.",
+    "aboutSettings": "Eigenschaften dieses Channels, wer darin schreiben darf und wie lange er seine Nachrichten behält.",
+    "levels": {
+      "all": "Alle Nachrichten",
+      "mentions": "Nur Erwähnungen",
+      "muted": "Nichts (stumm)"
+    }
+  },
   "retention": {
     "title": "Aufbewahrung",
     "text": "Nach wie vielen Tagen dieser Space seine Nachrichten löscht, für alle und endgültig. Es zählt, wann eine Nachricht gesendet wurde. Ein Channel kann in seinen Einstellungen eine eigene Frist bekommen.",
@@ -107,6 +122,19 @@
       "title": "Erinnern",
       "description": "Wähle, wann du an diese Nachricht erinnert wirst.",
       "submit": "Erinnerung setzen"
+    }
+  },
+  "favorites": {
+    "title": "Favoriten",
+    "button": "Favorit",
+    "add": "Zu Favoriten hinzufügen",
+    "remove": "Aus Favoriten entfernen",
+    "failed": "Der Favorit konnte nicht geändert werden",
+    "elsewhere": {
+      "channels": "Alle deine Channels stehen in „Favoriten“ oder in einer Gruppe.",
+      "directs": "Alle deine Direktnachrichten stehen in „Favoriten“ oder in einer Gruppe.",
+      "group": "Die Unterhaltungen dieser Gruppe stehen in „Favoriten“.",
+      "toAdd": "Deine übrigen Unterhaltungen stehen in „Favoriten“."
     }
   },
   "common": {
@@ -567,18 +595,19 @@
       "create": "Anlegen",
       "save": "Speichern",
       "cancel": "Abbrechen",
-      "empty": "Ziehe Channels hierher oder wähle „In Gruppe verschieben“ im Menü eines Channels.",
-      "allGrouped": "Alle deine Channels stehen in Gruppen. Ziehe einen hierher oder wähle „Aus Gruppe entfernen“ in seinem Menü.",
+      "empty": "Ziehe Channels und Direktnachrichten hierher oder wähle „In Gruppe verschieben“ im Menü einer Unterhaltung.",
+      "allChannelsGrouped": "Alle deine Channels stehen in Gruppen. Ziehe einen hierher oder wähle „Aus Gruppe entfernen“ in seinem Menü.",
+      "allDirectsGrouped": "Alle deine Direktnachrichten stehen in Gruppen. Ziehe eine hierher oder wähle „Aus Gruppe entfernen“ in ihrem Menü.",
       "actions": "Aktionen für die Gruppe {name}",
-      "addChannel": "Channel zur Gruppe {name} hinzufügen",
-      "nothingToAdd": "Alle deine Channels stehen schon in dieser Gruppe.",
+      "add": "Unterhaltung zur Gruppe {name} hinzufügen",
+      "nothingToAdd": "Alle deine Unterhaltungen stehen schon in dieser Gruppe.",
       "rename": "Umbenennen",
       "moveUp": "Nach oben",
       "moveDown": "Nach unten",
       "delete": "Gruppe löschen",
       "deleteConfirm": {
         "title": "Gruppe {name} löschen?",
-        "text": "Ihre Channels stehen danach wieder unter „Channels“. Du bleibst in ihnen.",
+        "text": "Ihre Channels stehen danach wieder unter „Channels“, ihre Direktnachrichten unter „Direktnachrichten“. Du bleibst in allen.",
         "confirm": "Löschen"
       },
       "failed": "Die Gruppe ließ sich nicht ändern",
@@ -701,11 +730,11 @@
       "newGroup": "Neue Gruppe …",
       "removeFromGroup": "Aus Gruppe entfernen",
       "newGroupTitle": "Neue Gruppe",
-      "newGroupText": "Der Channel #{name} kommt in die neue Gruppe. Niemand sonst sieht deine Gruppen."
+      "newGroupText": "Der Channel #{name} kommt in die neue Gruppe. Niemand sonst sieht deine Gruppen.",
+      "newGroupDirectText": "Die Direktnachricht „{name}“ kommt in die neue Gruppe. Niemand sonst sieht deine Gruppen."
     },
     "settings": {
       "title": "#{name}",
-      "description": "Angaben und Eigenschaften dieses Channels.",
       "readOnly": "Du kannst an diesem Channel nichts ändern.",
       "readOnlyArchived": "Dieser Channel ist archiviert. Zurückholen kann ihn, wer Channels verwalten darf.",
       "properties": "Eigenschaften",
@@ -791,7 +820,6 @@
       }
     },
     "members": {
-      "title": "Mitglieder von #{name}",
       "description": "Wer diesem Channel angehört.",
       "count": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
       "add": "Hinzufügen",
@@ -2470,7 +2498,6 @@
     }
   },
   "webhooks": {
-    "title": "Webhooks in #{name}",
     "description": "Adressen, an die ein Dienst mit einem einzigen HTTP-Aufruf als Bot in diesen Channel schreibt.",
     "empty": "Dieser Channel hat noch keine Webhooks.",
     "list": "Webhooks dieses Channels",
