@@ -547,7 +547,8 @@ test("access that is given too late records nothing", async ({ page }) => {
   await page.getByTestId("call-start").click();
   await expect(panel).toHaveCount(0);
   await expect(page.getByTestId("call-stage")).toHaveAttribute("data-status", "live", { timeout: 30_000 });
-  expect(await usedDevices(page)).toEqual(["audio"]);
+  // The call is live a moment before its microphone is on.
+  await expect.poll(() => usedDevices(page)).toEqual(["audio"]);
   await page.getByTestId("call-leave").click();
   await expect.poll(() => usedDevices(page)).toEqual([]);
   await expect(page.getByTestId("composer-record-video")).toBeEnabled();

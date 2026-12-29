@@ -61,6 +61,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - A state that a view anchors something to when it opens (a thread's read state for the "New" divider) is discarded on
   an event if nobody is showing it at the moment, not just marked as stale: otherwise a view with `useSuspenseQuery`
   would show the old one first.
+- The counters of the Spaces (`unreadQueries.counts`) are written by hand only through `writeUnread` in
+  `src/lib/queries/unread-counts.ts`: `dataUpdatedAt` there says when the server last answered, not when the page last
+  wrote. `countUnread` asks for it, because an answer that has just arrived may include a new message already; whoever
+  wants to know whether the page has written since compares `cacheStamp`.
 - Ephemeral state (typing indicator, presence, connection status) lives in zustand stores under `src/lib/realtime/`, not
   in the query cache. What an event does not revoke expires there on its own: the server does not say that it no longer
   knows anything about someone. The rule for this is a pure function in `src/lib/` with a unit test (`typing.ts`,
