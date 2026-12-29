@@ -159,7 +159,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
       <div
         ref={scrollerRef}
         tabIndex={-1}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className="isolate flex min-h-0 flex-1 flex-col overflow-y-auto"
         onScroll={scroll.onScroll}
         data-testid="history-scroller"
       >
@@ -188,8 +188,9 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
                   key={item.key}
                   ref={virtualizer.measureElement}
                   data-index={item.index}
-                  className="absolute top-0 left-0 w-full"
-                  style={{ transform: `translateY(${item.start}px)` }}
+                  // Not by a transform: the message's actions could not stay in view or lie above the next row.
+                  className="absolute left-0 w-full"
+                  style={{ top: item.start }}
                 >
                   {item.index === 0 && !history.hasOlder && (
                     <HistoryStart space={space} conversation={conversation} creator={creator} />

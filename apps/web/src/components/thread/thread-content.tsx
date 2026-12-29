@@ -162,7 +162,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
         <div
           ref={scrollerRef}
           tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto py-3"
+          className="isolate min-h-0 flex-1 overflow-y-auto"
           onScroll={scroll.onScroll}
           data-testid="thread-scroller"
           data-at-bottom={scroll.atBottom}
@@ -170,75 +170,79 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
           data-first-seq={thread.replies[0]?.seq ?? 0}
           data-last-seq={thread.lastSeq}
         >
-          <div data-testid="thread-root">
-            <MessageRow row={rootRow} anchor={false} highlighted={false} {...rowProps(thread.root.id)} />
-          </div>
-          <div
-            className="flex items-center gap-3 px-4 md:px-6 py-2"
-            data-testid="thread-replies-count"
-            data-count={replyCount}
-          >
-            <span className="text-caption font-semibold text-muted">
-              {replyCount === 0 ? texts.none : texts.replies(replyCount)}
-            </span>
-            <span aria-hidden="true" className="h-px flex-1 line-fade-out" />
-          </div>
-          {thread.hasOlder && (
-            <div className="flex justify-center px-4 md:px-6 py-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={thread.loadingOlder}
-                onClick={() => {
-                  scroll.holdPosition();
-                  thread.loadOlder();
-                }}
-                data-testid="thread-load-older"
-              >
-                {thread.loadingOlder && <LoaderCircle aria-hidden="true" />}
-                {thread.loadingOlder ? messages.common.loadingMore : texts.loadOlder}
-              </Button>
+          {/* The space above and below belongs to the content, not to the scroller: what is sticky stays inside a
+              scroller's padding, and a message's actions would keep further from the upper edge than in the history. */}
+          <div className="flex flex-col py-3">
+            <div data-testid="thread-root">
+              <MessageRow row={rootRow} anchor={false} highlighted={false} {...rowProps(thread.root.id)} />
             </div>
-          )}
-          <ol ref={scroll.listRef} className="flex flex-col" data-testid="thread-replies">
-            {thread.rows.map((row) => (
-              <li key={row.key}>
-                {row.startsDay && (
-                  <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />
-                )}
-                {row.kind === "message" ? (
-                  <>
-                    {row.startsUnread && <UnreadDivider />}
-                    <MessageRow
-                      row={row}
-                      anchor={row.message.id === anchorId}
-                      highlighted={row.message.id === anchorId}
-                      {...rowProps(row.message.id)}
-                    />
-                  </>
-                ) : (
-                  <OutgoingMessage
-                    row={row}
-                    space={space}
-                    conversation={conversation}
-                    author={ownAuthor}
-                    onRetry={outgoing.retry}
-                    onDiscard={outgoing.discard}
-                  />
-                )}
-              </li>
-            ))}
-          </ol>
-          {thread.loadingNewer && (
-            <p
-              role="status"
-              className="flex items-center justify-center gap-2 px-6 py-2 text-caption text-muted"
-              data-testid="thread-loading-newer"
+            <div
+              className="flex items-center gap-3 px-4 md:px-6 py-2"
+              data-testid="thread-replies-count"
+              data-count={replyCount}
             >
-              <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
-              {texts.loadingNewer}
-            </p>
-          )}
+              <span className="text-caption font-semibold text-muted">
+                {replyCount === 0 ? texts.none : texts.replies(replyCount)}
+              </span>
+              <span aria-hidden="true" className="h-px flex-1 line-fade-out" />
+            </div>
+            {thread.hasOlder && (
+              <div className="flex justify-center px-4 md:px-6 py-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={thread.loadingOlder}
+                  onClick={() => {
+                    scroll.holdPosition();
+                    thread.loadOlder();
+                  }}
+                  data-testid="thread-load-older"
+                >
+                  {thread.loadingOlder && <LoaderCircle aria-hidden="true" />}
+                  {thread.loadingOlder ? messages.common.loadingMore : texts.loadOlder}
+                </Button>
+              </div>
+            )}
+            <ol ref={scroll.listRef} className="flex flex-col" data-testid="thread-replies">
+              {thread.rows.map((row) => (
+                <li key={row.key}>
+                  {row.startsDay && (
+                    <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />
+                  )}
+                  {row.kind === "message" ? (
+                    <>
+                      {row.startsUnread && <UnreadDivider />}
+                      <MessageRow
+                        row={row}
+                        anchor={row.message.id === anchorId}
+                        highlighted={row.message.id === anchorId}
+                        {...rowProps(row.message.id)}
+                      />
+                    </>
+                  ) : (
+                    <OutgoingMessage
+                      row={row}
+                      space={space}
+                      conversation={conversation}
+                      author={ownAuthor}
+                      onRetry={outgoing.retry}
+                      onDiscard={outgoing.discard}
+                    />
+                  )}
+                </li>
+              ))}
+            </ol>
+            {thread.loadingNewer && (
+              <p
+                role="status"
+                className="flex items-center justify-center gap-2 px-6 py-2 text-caption text-muted"
+                data-testid="thread-loading-newer"
+              >
+                <LoaderCircle aria-hidden="true" className="size-4 shrink-0" />
+                {texts.loadingNewer}
+              </p>
+            )}
+          </div>
         </div>
         {jumpOffered && (
           <Button

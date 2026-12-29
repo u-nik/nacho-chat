@@ -440,6 +440,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - A missing connection is visible, one that is up is not: without a connection, the UI shows a notice
   (`ConnectionBanner`, which also announces it), the composer stays usable, and sending is completed after reconnecting
   or marked as failed. Browser tests read the state from `data-status` of `connection-status`, the notice's live region.
+- What concerns the whole app and stands above the content (`ConnectionBanner`, `NotificationPrompt`, `CallDock`) is
+  drawn by `Bar` (`src/components/layout/`): it holds surface, border, corners and distances, and the caller passes
+  icon, tone, text and buttons.
 - Menus and selection panels use the popover components; modal layers use Dialog, AlertDialog or Sheet. No native
   `window.alert`, `window.confirm`, `window.prompt`; confirmation prompts go through `alert(...)` from
   `src/lib/alertdialog.ts`, or `alertWithChoice(...)` where a checkbox decides on something that goes along.

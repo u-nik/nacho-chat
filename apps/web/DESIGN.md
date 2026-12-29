@@ -91,7 +91,8 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   functions of `src/lib/color.ts` that the colors of one's own use too; whoever changes a token enters the new values
   here.
 - Notices and badges for a state sit on a tinted surface: `bg-warning/10` or `bg-danger/10` with a border in the same
-  color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color.
+  color. The text on it stays `foreground` or `muted`; only the border and the icon carry the status color. The bars
+  above the content are panels instead, and only their icon carries it (Spacing and sizes).
   `tests/unit/contrast.test.mjs` checks this in Nacho's colors: `foreground` and `muted` at 4.5:1 on `warning/10` and
   `danger/10` over `surface` and `surface-raised`, the border at 3:1 against it. Colors of one's own do not guarantee
   these pairs yet (#115).
@@ -172,8 +173,8 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   shell's color under its glow), `nav-sunken`, `nav-surface`, `nav-raised` (hover), and `nav-foreground`, `nav-muted`,
   `nav-border`, `nav-control`, `nav-focus`, `nav-danger`, `nav-success`, `nav-warning` on them, and the tones
   `nav-avatar-1` … `nav-avatar-6`. `tint-amber`, the glow of the shell, belongs to the navigation too. The rail, the
-  sidebar and the drawer carry the class `nav-scope`, as does whatever else lies on the shell (the offline banner, the
-  handles between the panels, the sidebar's column). It gives these values to the ordinary tokens (`--background`,
+  sidebar and the drawer carry the class `nav-scope`, as does whatever else lies on the shell (the handles between the
+  panels, the sidebar's column). It gives these values to the ordinary tokens (`--background`,
   `--sunken`, `--surface`, `--surface-raised`, `--foreground`, `--muted`, `--border`, `--control`, `--focus`, the
   status colors and the avatar tones) and sets the text color: the components inside use the ordinary tokens as
   everywhere else. Popovers and dialogs opened from the navigation are rendered outside it and keep the colors of the
@@ -344,8 +345,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   `rounded-full`, `foreground`), a 2 px border in `foreground` and `shadow-raised`; a hovered one `shadow-raised`.
   "Create a Space" is a dashed outline in `control`.
 - At the rail's foot is the account's avatar with one's presence in the open Space on its disc, and nothing else: the
-  connection shows only while it is missing, as a notice in `warning` across the top of the content. While one's
-  notifications are paused, a second disc of 16 px sits at the avatar's top right, with `CirclePause` in it.
+  connection shows only while it is missing, as a bar above the content. While one's notifications are paused, a second
+  disc of 16 px sits at the avatar's top right, with `CirclePause` in it.
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
   name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Workflows, Shared
   channels and Settings as far as the role allows, then "Mark all as read" while something is unread and the colors of
@@ -388,6 +389,15 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   warning icon in `danger`, and below it "Try again" with `RotateCcw` as an outline button (`outline`, a border in
   `control`), here on `surface`, as is "Create channel" in an empty "Channels". The emoji button of the group form is
   `outline` too.
+
+What concerns the whole app stands in a bar above the content (`Bar`), from the rail to the window's edge: a missing
+connection, the question for notifications and a running call while the person reads elsewhere, in this order and each
+only while there is something to say. A bar is a `panel` like those below it, 8 px from the window's edge and from what
+follows; in the narrow layout it is a strip of the full width with a line in `border` below it. It holds its icon
+(16 px), the text and then the buttons, with 8 × 16 px padding; where the text would have too little room beside the
+buttons, they stand below it. What a bar is about is said by the icon and its color, `warning` for the connection,
+`muted` for notifications, `success` for the call, never by a surface or a border of its own. `accent` stays with the
+view below: "Allow" is `secondary` and "Hide" `ghost`. A call has the buttons of its own view here, smaller.
 
 The shell fills the part of the window that is actually visible (`--app-top`, `--app-height`: `100dvh`, and above the
 on-screen keyboard the visual viewport) and keeps out of the safe areas of the device (`pt-safe`, `pr-safe`, `pb-safe`,
@@ -470,11 +480,13 @@ hidden from screen readers: the text says it. Its line is 24 px tall, whether so
 
 With a mouse, a message's actions (react, reply, menu) appear only on hover or with focus, as a floating pill
 (`rounded-surface`, `shadow-raised`, 4 px padding) at the top right of its row and halfway above it, so that they cover
-no text; while invisible, they accept no click. Without a mouse (`pointer-fine` does not match), they always sit next to
-the text, in the same pill without its shadow. On a touch screen in the narrow layout, only the menu button stays there,
-at the top right of a row at least 44 px tall; react and reply are in the menu, which a long press on the message also
-opens and which in the narrow layout is a sheet from the bottom. Nothing depends on hover. On a touch screen, a tap on
-a message without replies opens its thread; nothing marks that, since the menu offers the same.
+no text; while invisible, they accept no click. They are never cut off: where the row begins too close to the upper edge
+of the list, or above it, they stay 4 px below that edge (`actions-in-view`), over whatever text stands there. Without a
+mouse (`pointer-fine` does not match), they always sit next to the text, in the same pill without its shadow. On a touch
+screen in the narrow layout, only the menu button stays there, at the top right of a row at least 44 px tall; react and
+reply are in the menu, which a long press on the message also opens and which in the narrow layout is a sheet from the
+bottom. Nothing depends on hover. On a touch screen, a tap on a message without replies opens its thread; nothing marks
+that, since the menu offers the same.
 
 Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
 since it asks first. In the account menu, what holds about one's notifications stands above "Pause notifications" as a
