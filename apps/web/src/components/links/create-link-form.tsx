@@ -26,7 +26,7 @@ export function CreateLinkForm({ spaceId, conversationId }: CreateLinkFormProps)
         <ErrorNote
           error={form.error}
           testId="create-link-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.linksPerConversation) }}
+          overrides={{ limit_reached: texts.limitReached({ max: LIMITS.linksPerConversation }) }}
         />
       )}
       <DialogFooter>

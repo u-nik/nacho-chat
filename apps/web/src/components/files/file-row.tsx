@@ -33,9 +33,9 @@ export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProp
   // The server hands these out to be shown or played in place (specification 5.10). One of the previous release leaves
   // `media` out.
   const opens = file.thumbnail !== null || file.media != null;
-  const action = opens ? messages.files.open(file.name) : messages.files.download(file.name);
+  const action = opens ? messages.files.open({ name: file.name }) : messages.files.download({ name: file.name });
   const address = file.url === null || opens ? file.url : downloadUrl(file.url);
-  const showMessage = messages.conversationFiles.showMessage(file.name);
+  const showMessage = messages.conversationFiles.showMessage({ name: file.name });
   return (
     <li
       className="flex min-w-0 items-center gap-1 px-4 py-1 md:px-6"

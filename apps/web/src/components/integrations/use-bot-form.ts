@@ -44,7 +44,7 @@ export function useBotForm(space: Space, bot: Bot | null): BotForm {
     onSuccess: (created) => {
       queryClient.setQueryData(listKey, (list) => prependListItem(list, created));
       void reload();
-      toast.success(texts.create.created(created.name), { testId: "toast-bot-created" });
+      toast.success(texts.create.created({ name: created.name }), { testId: "toast-bot-created" });
       closeDialog();
     },
     onError: () => void reload(),

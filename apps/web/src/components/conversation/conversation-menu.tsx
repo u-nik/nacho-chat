@@ -56,7 +56,7 @@ export function ConversationMenu({ space, conversation, menu, actions, files }: 
       <DropdownMenu>
         <DropdownMenuTrigger
           ref={trigger}
-          aria-label={texts.label(conversation.name)}
+          aria-label={texts.label({ name: conversation.name })}
           disabled={actions.departing}
           className={buttonVariants({ variant: "ghost", size: "icon" })}
           data-testid="conversation-menu"

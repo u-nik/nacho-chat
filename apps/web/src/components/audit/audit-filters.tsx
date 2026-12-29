@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { AUDIT_GROUPS, type AuditGroup } from "@/constants/audit";
 import { actionChoice, actionsOfChoice, auditFilterCount } from "@/lib/audit";
+import { textAt } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useAuditFilters } from "./use-audit-filters";
@@ -36,13 +37,15 @@ export function AuditFilters({ space }: { space: Space }) {
           >
             <option value="">{texts.anyAction}</option>
             {/* A selection that only the URL can hold stays selected. */}
-            {choice === "custom" && <option value="custom">{texts.customActions(address.action?.length ?? 0)}</option>}
+            {choice === "custom" && (
+              <option value="custom">{texts.customActions({ count: address.action?.length ?? 0 })}</option>
+            )}
             {(Object.keys(AUDIT_GROUPS) as AuditGroup[]).map((group) => (
               <optgroup key={group} label={texts.groups[group]}>
                 <option value={`group:${group}`}>{texts.wholeGroup[group]}</option>
                 {AUDIT_GROUPS[group].map((action) => (
                   <option key={action} value={action}>
-                    {texts.actions[action]}
+                    {textAt(texts.actions, action)}
                   </option>
                 ))}
               </optgroup>

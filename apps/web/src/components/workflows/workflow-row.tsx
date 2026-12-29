@@ -16,8 +16,8 @@ export function WorkflowRow({ space, workflow }: { space: Space; workflow: Workf
   const note = scheduleNote(workflow);
   const details = [
     labelFor(texts.trigger, workflow.trigger.kind) ?? texts.triggerUnknown,
-    ...(note?.kind === "next" ? [texts.nextRun(formatDue(locale, note.at, new Date()))] : []),
-    texts.channelCount(workflow.channelCount),
+    ...(note?.kind === "next" ? [texts.nextRun({ when: formatDue(locale, note.at, new Date()) })] : []),
+    texts.channelCount({ count: workflow.channelCount }),
   ];
   return (
     <li

@@ -167,7 +167,7 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       form.discard();
       await navigate({ to: "/s/$slug/workflows", params: { slug: space.slug }, ignoreBlocker: true });
       queryClient.removeQueries({ queryKey: detail.queryKey, exact: true });
-      toast.success(texts.remove.removed(workflow.name), { testId: "toast-workflow-removed" });
+      toast.success(texts.remove.removed({ name: workflow.name }), { testId: "toast-workflow-removed" });
     },
     onError: reload,
   });
@@ -262,7 +262,7 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
       if (open.length > 0) {
         const confirmed = await alert({
           title: messages.workflows.gaps.publishTitle,
-          description: messages.workflows.gaps.publishText(open.length),
+          description: messages.workflows.gaps.publishText({ count: open.length }),
           confirm: texts.publish,
         });
         if (!confirmed) {
@@ -284,9 +284,9 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
         return;
       }
       const confirmed = await alert({
-        title: texts.remove.confirmTitle(workflow.name),
+        title: texts.remove.confirmTitle({ name: workflow.name }),
         // The activations loaded below know a switch just made; the record learns it with its next reload.
-        description: texts.remove.confirmText(channelCount()),
+        description: texts.remove.confirmText({ channels: channelCount() }),
         confirm: texts.remove.confirm,
         tone: "danger",
       });

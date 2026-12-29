@@ -54,7 +54,7 @@ export function useCreateSpaceForm(): CreateSpaceForm {
       queryClient.setQueryData(listKey, (list) => withSpace(list, space));
       void queryClient.invalidateQueries({ queryKey: listKey });
       await navigate({ to: "/s/$slug", params: { slug: space.slug } });
-      toast.success(messages.createSpace.created(space.name), { testId: "toast-space-created" });
+      toast.success(messages.createSpace.created({ name: space.name }), { testId: "toast-space-created" });
       closeDialog();
     },
     onError: (error) => {

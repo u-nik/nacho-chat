@@ -39,7 +39,7 @@ export function ThreadsLink({ space }: { space: Space }) {
           >
             {unreadBadge(unread)}
           </Badge>
-          <span className="sr-only">{texts.unreadTotal(unread)}</span>
+          <span className="sr-only">{texts.unreadTotal({ count: unread })}</span>
         </>
       )}
     </Link>

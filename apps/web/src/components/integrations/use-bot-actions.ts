@@ -59,7 +59,7 @@ export function useBotActions(space: Space): BotActions {
   return {
     remove: async (bot) => {
       const confirmed = await alert({
-        title: texts.remove.title(bot.name),
+        title: texts.remove.title({ name: bot.name }),
         description: texts.remove.text,
         confirm: texts.remove.confirm,
         tone: "danger",
@@ -67,13 +67,13 @@ export function useBotActions(space: Space): BotActions {
       if (confirmed) {
         removal.mutate(
           { params: { path: { spaceId: space.id, botId: bot.id } } },
-          { onSuccess: () => toast.success(texts.remove.removed(bot.name), { testId: "toast-bot-removed" }) },
+          { onSuccess: () => toast.success(texts.remove.removed({ name: bot.name }), { testId: "toast-bot-removed" }) },
         );
       }
     },
     revoke: async (bot, token) => {
       const confirmed = await alert({
-        title: texts.tokens.confirmRevoke.title(token.name),
+        title: texts.tokens.confirmRevoke.title({ name: token.name }),
         description: texts.tokens.confirmRevoke.text,
         confirm: texts.tokens.confirmRevoke.confirm,
         tone: "danger",

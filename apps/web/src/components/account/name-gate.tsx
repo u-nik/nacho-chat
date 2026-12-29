@@ -56,7 +56,7 @@ export function NameGate({ account }: { account: Account }) {
       </form>
       <div className="flex flex-col gap-3 border-t border-border pt-4">
         <p className="text-caption text-muted" data-testid="account-email" data-email={account.email}>
-          {messages.nameGate.signedInAs(account.email)}
+          {messages.nameGate.signedInAs({ email: account.email })}
         </p>
         <SignOutButton />
       </div>

@@ -131,12 +131,12 @@ export function ChannelWebhooks({ space, conversation }: ChannelWebhooksProps) {
             const pause = webhookPause(webhook, conversation);
             const bot = memberLabel(webhook.bot, messages.members.deletedAccount);
             const details = [
-              texts.createdBy(
-                memberLabel(webhook.createdBy, messages.members.deletedAccount),
-                formatDate(locale, webhook.createdAt),
-              ),
-              webhook.reissuedAt === null ? null : texts.reissued(formatDate(locale, webhook.reissuedAt)),
-              webhook.revokedAt === null ? null : texts.revokedOn(formatDate(locale, webhook.revokedAt)),
+              texts.createdBy({
+                name: memberLabel(webhook.createdBy, messages.members.deletedAccount),
+                date: formatDate(locale, webhook.createdAt),
+              }),
+              webhook.reissuedAt === null ? null : texts.reissued({ date: formatDate(locale, webhook.reissuedAt) }),
+              webhook.revokedAt === null ? null : texts.revokedOn({ date: formatDate(locale, webhook.revokedAt) }),
             ].filter((part) => part !== null);
             return (
               <li

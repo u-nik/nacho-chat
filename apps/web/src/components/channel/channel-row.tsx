@@ -58,7 +58,7 @@ export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
         </p>
         <p className="flex min-w-0 items-center gap-2 text-caption text-muted">
           <span className="shrink-0" data-testid="channel-row-members" data-count={channel.memberCount}>
-            {messages.conversation.members(channel.memberCount)}
+            {messages.conversation.members({ count: channel.memberCount })}
           </span>
           {about !== "" && (
             <span className="truncate" data-testid="channel-row-about">
@@ -73,7 +73,7 @@ export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
           <Button
             variant="ghost"
             size="sm"
-            aria-label={texts.leaveChannel(channel.name)}
+            aria-label={texts.leaveChannel({ name: channel.name })}
             aria-busy={leaving}
             disabled={actions.busy}
             onClick={() => actions.leave(channel)}
@@ -87,7 +87,7 @@ export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
           <Link
             to="/s/$slug/c/$conversationId"
             params={{ slug: space.slug, conversationId: channel.id }}
-            aria-label={texts.openChannel(channel.name)}
+            aria-label={texts.openChannel({ name: channel.name })}
             // Disabled for mouse and keyboard: without a target, Enter leads nowhere either.
             disabled={actions.busy}
             className={buttonVariants({ variant: "secondary", size: "sm" })}
@@ -98,7 +98,7 @@ export function ChannelRow({ space, channel, actions }: ChannelRowProps) {
         ) : (
           <Button
             size="sm"
-            aria-label={texts.joinChannel(channel.name)}
+            aria-label={texts.joinChannel({ name: channel.name })}
             aria-busy={joining}
             disabled={actions.busy}
             onClick={() => actions.join(channel)}

@@ -57,7 +57,7 @@ export function DeviceNotifications() {
           </p>
           {pushReference !== "" && (
             <p className="text-caption text-muted" data-testid="push-reference">
-              {messages.errorView.reference(pushReference)}
+              {messages.errorView.reference({ requestId: pushReference })}
             </p>
           )}
           {retryPush !== null && (

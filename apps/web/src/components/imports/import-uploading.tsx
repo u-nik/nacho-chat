@@ -23,7 +23,7 @@ export function ImportUploading({ spaceId, current }: { spaceId: string; current
   if (upload === null || upload.importId !== current.id) {
     return (
       <Notice title={texts.elsewhere.title} actions={cancelButton} testId="import-elsewhere">
-        {texts.elsewhere.text(memberLabel(current.startedBy, messages.members.deletedAccount))}
+        {texts.elsewhere.text({ name: memberLabel(current.startedBy, messages.members.deletedAccount) })}
       </Notice>
     );
   }
@@ -33,7 +33,7 @@ export function ImportUploading({ spaceId, current }: { spaceId: string; current
       <Notice
         tone="warning"
         role="alert"
-        title={texts.failed(failure.title)}
+        title={texts.failed({ reason: failure.title })}
         actions={
           <>
             <Button size="sm" disabled={busy} onClick={retry} data-testid="import-upload-retry">
@@ -45,7 +45,7 @@ export function ImportUploading({ spaceId, current }: { spaceId: string; current
         testId="import-upload-failed"
       >
         {current.fileName}
-        {failure.requestId !== "" && <p>{messages.errorView.reference(failure.requestId)}</p>}
+        {failure.requestId !== "" && <p>{messages.errorView.reference({ requestId: failure.requestId })}</p>}
       </Notice>
     );
   }
@@ -56,7 +56,7 @@ export function ImportUploading({ spaceId, current }: { spaceId: string; current
       <ImportProgress
         label={texts.title}
         percent={percent}
-        text={upload.arrived ? texts.confirming : texts.progress(percent)}
+        text={upload.arrived ? texts.confirming : texts.progress({ percent })}
       />
       <div>{cancelButton}</div>
     </Section>

@@ -38,6 +38,7 @@ import { useActivitySignal } from "@/lib/realtime/use-activity";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { readAccountValue, readDeviceAccount, writeDeviceAccount } from "@/lib/storage";
 import { cn } from "@/lib/utils";
+import { showMessages, startMessages } from "@/messages";
 
 // Before the first response, only the device knows which Space the URL shows: it remembers, per account, the ID for
 // each slug and the last opened Space.
@@ -55,6 +56,7 @@ function shownSpaceId(slug: string | undefined, atStart: boolean): string | null
 // Everything below this route requires a signed-in person.
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location, preload, matches }) => {
+    let locale: string;
     try {
       const slug = matches.find((match) => match.routeId === "/_app/s/$slug")?.params.slug;
       const before = readDeviceAccount();
@@ -64,6 +66,7 @@ export const Route = createFileRoute("/_app")({
         void showAppBadge(0);
       }
       writeDeviceAccount(account.id);
+      locale = account.locale;
     } catch (error) {
       // Preloading while hovering over a link must not send anyone to sign-in.
       if (preload || !hasErrorCode(error, "unauthenticated")) {
@@ -76,6 +79,17 @@ export const Route = createFileRoute("/_app")({
       throw redirect({ to: "/login-failed", search: { reason: "incomplete" } });
     }
     loginSucceeded();
+    if (preload) {
+      return;
+    }
+    if (matches.some((match) => match.routeId === "/_app" && match.status === "success")) {
+      // The app is on show and keeps the texts it has until those of the profile are there: no view waits for them, and
+      // none fails with them.
+      void showMessages(locale);
+    } else {
+      // The app does not appear in the browser's language first if the profile names another one.
+      await startMessages(locale);
+    }
   },
   loader: async ({ context }) => {
     // What the app shell shows first; the startup has already brought Spaces and counters. An error appears in the area

@@ -66,7 +66,7 @@ export function MemberRow({ space, member, roles, handlers, onRename }: MemberRo
             data-testid="member-guest-until"
             data-guest-until={member.guestUntil}
           >
-            {texts.guestUntil(formatDate(locale, guestLastDay(member.guestUntil)))}
+            {texts.guestUntil({ date: formatDate(locale, guestLastDay(member.guestUntil)) })}
           </p>
         )}
       </div>

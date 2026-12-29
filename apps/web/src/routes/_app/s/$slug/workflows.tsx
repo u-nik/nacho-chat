@@ -34,7 +34,7 @@ function Workflows() {
   return (
     <ContentPage title={texts.title} description={texts.description} testId="workflows" context={space.name}>
       {can(space, "integrations.manage") ? (
-        <Section title={texts.title} description={texts.text(LIMITS.workflowsPerSpace)}>
+        <Section title={texts.title} description={texts.text({ max: LIMITS.workflowsPerSpace })}>
           <FocusKeeper testId="workflows-region">
             <WorkflowList space={space} />
           </FocusKeeper>

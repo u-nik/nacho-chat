@@ -66,7 +66,7 @@ export function useSharedChannelActions(space: Space): SharedChannelActions {
       }
       const { title, text, confirm } = texts.confirmEnd;
       const confirmed = await alert({
-        title: title(channel.name, channel.spaceName),
+        title: title({ name: channel.name, space: channel.spaceName }),
         description: text,
         confirm,
         tone: "danger",
@@ -74,7 +74,7 @@ export function useSharedChannelActions(space: Space): SharedChannelActions {
       if (confirmed) {
         ending.mutate(
           { params: { path: { spaceId, conversationId: channel.conversationId } } },
-          { onSuccess: () => toast.success(texts.ended(channel.name), { testId: "toast-channel-unshared" }) },
+          { onSuccess: () => toast.success(texts.ended({ name: channel.name }), { testId: "toast-channel-unshared" }) },
         );
       }
     },

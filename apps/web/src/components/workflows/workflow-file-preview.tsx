@@ -2,7 +2,7 @@ import { Notice } from "@/components/layout/notice";
 import { LIMITS } from "@/constants/limits";
 import { cn } from "@/lib/utils";
 import type { FilePreview } from "@/lib/workflow-files";
-import { hostsCalled, labelFor, sendsMessageText, stepSummary, triggerDetail } from "@/lib/workflows";
+import { hostsCalled, labelFor, sendsMessageText, stepSummary, triggerDetail, unknownStepText } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import { useSummaryTexts } from "./use-summary-texts";
 
@@ -37,10 +37,10 @@ export function WorkflowFilePreview({ preview }: { preview: FilePreview }) {
         </p>
         {preview.description !== "" && <p className="text-caption text-muted">{preview.description}</p>}
       </div>
-      <p data-testid="workflow-file-trigger">{texts.form.starts(starts)}</p>
+      <p data-testid="workflow-file-trigger">{texts.form.starts({ trigger: starts })}</p>
       {preview.tooMany && (
         <p className="text-caption text-danger" data-testid="workflow-file-too-many">
-          {texts.form.tooManySteps(LIMITS.stepsPerWorkflow)}
+          {texts.form.tooManySteps({ max: LIMITS.stepsPerWorkflow })}
         </p>
       )}
       {preview.lines.length === 0 ? (
@@ -56,13 +56,13 @@ export function WorkflowFilePreview({ preview }: { preview: FilePreview }) {
             >
               {"step" in line
                 ? stepSummary(line.step, summaryTexts, preview.names, trigger, preview.steps)
-                : texts.form.unknownStep(line.unknown)}
+                : unknownStepText(texts.form.unknownStep, line.unknown)}
             </li>
           ))}
         </ol>
       )}
       {hosts.length > 0 && (
-        <Notice tone="warning" title={texts.form.calls(hosts.join(", "))} testId="workflow-file-hosts">
+        <Notice tone="warning" title={texts.form.calls({ hosts: hosts.join(", ") })} testId="workflow-file-hosts">
           {texts.form.callsWarning}
           {sendsMessageText(preview.steps) && ` ${texts.form.sendsMessageText}`}
         </Notice>

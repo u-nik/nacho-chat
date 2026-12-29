@@ -30,7 +30,7 @@ export function ScheduledNotice({ space, conversationId }: ScheduledNoticeProps)
         search={{ tab: "scheduled" }}
         className="rounded-control underline underline-offset-2 hover:text-foreground"
       >
-        {texts.inConversation(count)}
+        {texts.inConversation({ count })}
       </Link>
     </p>
   );

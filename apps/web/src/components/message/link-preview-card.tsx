@@ -19,7 +19,7 @@ export function LinkPreviewCard({ preview, onRemove }: LinkPreviewCardProps) {
   return (
     <article
       className="flex w-full max-w-120 gap-3 rounded-surface border border-border bg-surface p-3"
-      aria-label={texts.linkPreviews.label(name)}
+      aria-label={texts.linkPreviews.label({ name })}
       data-testid="link-preview"
       data-position={preview.position}
     >
@@ -63,7 +63,7 @@ export function LinkPreviewCard({ preview, onRemove }: LinkPreviewCardProps) {
           variant="ghost"
           size="icon"
           className="shrink-0"
-          aria-label={texts.linkPreviews.remove(name)}
+          aria-label={texts.linkPreviews.remove({ name })}
           title={texts.linkPreviews.removeShort}
           onClick={onRemove}
           data-testid="link-preview-remove"

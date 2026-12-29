@@ -38,7 +38,7 @@ export function ProviderChangeForm({ change, provider, hasPassword }: ProviderCh
         {change === "link" ? (
           <SubmitButton
             busy={form.busy}
-            label={texts.link.submit(provider.name)}
+            label={texts.link.submit({ name: provider.name })}
             busyLabel={texts.link.submitting}
             data-testid="provider-link-submit"
           />

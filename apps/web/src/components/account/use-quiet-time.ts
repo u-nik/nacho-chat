@@ -35,7 +35,7 @@ export function tellQuietTime(texts: Messages["notify"]["quiet"], locale: Locale
     return;
   }
   const { until } = saved.quietTime;
-  toast.success(until === null ? texts.resumed : texts.paused(formatUntil(locale, until, new Date())), {
+  toast.success(until === null ? texts.resumed : texts.paused({ until: formatUntil(locale, until, new Date()) }), {
     id: "quiet-time",
     testId: "toast-quiet-time",
   });

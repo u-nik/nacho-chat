@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { HOTKEYS, isHotkeyId } from "@/constants/hotkeys";
 import { onlyOutsideText } from "@/lib/hotkeys";
 import { activates, recordingProblem } from "@/lib/shortcuts";
+import { textAt } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import { useHotkeyFormat } from "./use-hotkey-label";
 
@@ -32,14 +33,14 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
   const { findConflicts, setCustomHotkey, resetCustomHotkey } = useCustomHotkeys();
   const [problem, setProblem] = useState<string | null>(null);
   const { id, hotkey } = item.appHotkey;
-  const name = texts.names[id];
+  const name = textAt(texts.names, id);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const stop = () => {
     setProblem(null);
     onRecording(false);
   };
   const taken = (conflict: { id: string }) =>
-    isHotkeyId(conflict.id) ? texts.conflict(texts.names[conflict.id]) : texts.rejected;
+    isHotkeyId(conflict.id) ? texts.conflict({ name: textAt(texts.names, conflict.id) }) : texts.rejected;
   const recorder = useHotkeyRecorder({
     maxSteps: 2,
     idleTimeoutMs: DEFAULT_SEQUENCE_TIMEOUT,
@@ -130,7 +131,7 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
           <Button
             variant="secondary"
             size="sm"
-            aria-label={texts.changeFor(name)}
+            aria-label={texts.changeFor({ name })}
             disabled={locked}
             onClick={() => {
               setProblem(null);
@@ -145,7 +146,7 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
         <Button
           variant="ghost"
           size="sm"
-          aria-label={texts.resetFor(name)}
+          aria-label={texts.resetFor({ name })}
           disabled={!item.isCustom || isRecording || locked}
           onClick={() => {
             // The default may belong to another shortcut by now: two with the same binding would both fire.

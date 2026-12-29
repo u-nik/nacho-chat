@@ -44,7 +44,7 @@ export function useCommandActions(space: Space): CommandActions {
   return {
     remove: async (command) => {
       const confirmed = await alert({
-        title: texts.remove.title(command.name),
+        title: texts.remove.title({ name: command.name }),
         description: texts.remove.text,
         confirm: texts.remove.confirm,
         tone: "danger",
@@ -53,7 +53,8 @@ export function useCommandActions(space: Space): CommandActions {
         removal.mutate(
           { params: { path: { spaceId: space.id, commandId: command.id } } },
           {
-            onSuccess: () => toast.success(texts.remove.removed(command.name), { testId: "toast-command-removed" }),
+            onSuccess: () =>
+              toast.success(texts.remove.removed({ name: command.name }), { testId: "toast-command-removed" }),
           },
         );
       }

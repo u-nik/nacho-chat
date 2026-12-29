@@ -36,7 +36,7 @@ export function RoleRow({ space, roleId, builtIn, name, description, memberCount
           {description !== "" && <span className="text-caption break-words text-muted">{description}</span>}
         </span>
         <span className="shrink-0 text-caption text-muted" data-testid="role-members">
-          {memberCount === 0 ? texts.nobody : texts.people(memberCount)}
+          {memberCount === 0 ? texts.nobody : texts.people({ count: memberCount })}
         </span>
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />
       </Link>

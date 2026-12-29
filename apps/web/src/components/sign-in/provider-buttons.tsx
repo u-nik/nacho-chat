@@ -31,7 +31,7 @@ export function ProviderButtons({ returnTo, divided, only, onLeave }: ProviderBu
           className={buttonVariants({ variant: "secondary" })}
           data-testid={`provider-${provider.id}`}
         >
-          {texts.continueWith(provider.name)}
+          {texts.continueWith({ name: provider.name })}
         </a>
       ))}
     </div>

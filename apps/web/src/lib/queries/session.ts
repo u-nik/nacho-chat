@@ -5,6 +5,7 @@ import { showAppBadge, tellWorker, unsubscribeFromPush } from "@/lib/browser-not
 import { leaveCall } from "@/lib/call-session";
 import { forgetClips } from "@/lib/clip-recorder";
 import { clearAccountStorage } from "@/lib/storage";
+import { showMessages } from "@/messages";
 import { accountQueries } from "./account";
 import { forgetDrafts } from "./draft-store";
 
@@ -33,4 +34,6 @@ export function forgetSession(queryClient: QueryClient): void {
   void showAppBadge(0);
   void unsubscribeFromPush();
   queryClient.clear();
+  // What comes next is a page without an account: it speaks the browser's language.
+  void showMessages(undefined);
 }

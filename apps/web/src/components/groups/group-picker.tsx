@@ -66,7 +66,7 @@ export function GroupPicker({ spaceId, selected, onToggle, disabled = false }: G
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-label">@{group.handle}</span>
                 <span className="truncate text-caption text-muted">
-                  {group.name} · {messages.groups.count(group.memberCount)}
+                  {group.name} · {messages.groups.count({ count: group.memberCount })}
                 </span>
               </span>
             </label>

@@ -9,6 +9,7 @@ import {
   channelCreate,
   channelDraft,
   channelLocks,
+  channelLockText,
   channelMenu,
   channelNameProblem,
   channelRights,
@@ -24,6 +25,8 @@ import {
 } from "../../src/lib/channels.ts";
 import { changedFields } from "../../src/lib/record-form.ts";
 import { trimSpace } from "../../src/lib/text.ts";
+import { messages as de } from "../../src/messages/generated/de.ts";
+import { messages as en } from "../../src/messages/generated/en.ts";
 import { allowed, standing } from "./support/standing.mjs";
 
 // The same cases as the server's `TestChannelNames` (apps/server/internal/chat/chat_test.go): the value as it
@@ -799,4 +802,15 @@ test("whoever restricts a channel names who may post in it, from inside and not 
   assert.equal(rights(OWNER, OUTSIDE), false);
   assert.equal(rights(OWNER, ARCHIVED), false);
   assert.equal(rights(OWNER, { ...CHANNEL, shared: SHARE }), false);
+});
+
+test("why a field is locked names the field where the reason has a sentence for it, and the reason alone otherwise", () => {
+  const text = (field, lock) => channelLockText(en.channel.settings.lock, field, lock);
+  assert.equal(text("name", "archived"), "This is not possible while the channel is archived.");
+  assert.equal(text("private", "private"), "A private channel cannot be made public again.");
+  assert.equal(text("default", "private"), "This is only possible for a public channel.");
+  assert.equal(text("topic", "right"), "Only members of the channel and whoever may manage channels change this.");
+  assert.equal(text("archived", "right"), "Only whoever may manage channels decides this.");
+  const german = channelLockText(de.channel.settings.lock, "postingRestricted", "shared");
+  assert.equal(german, "In einem geteilten Channel dürfen alle schreiben. Beende zuerst das Teilen.");
 });

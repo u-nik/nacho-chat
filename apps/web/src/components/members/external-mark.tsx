@@ -16,7 +16,7 @@ export function ExternalMark({ space }: { space: string | null }) {
       <span aria-hidden="true" className="truncate">
         {name}
       </span>
-      <span className="sr-only">{texts.of(name)}</span>
+      <span className="sr-only">{texts.of({ space: name })}</span>
     </Badge>
   );
 }

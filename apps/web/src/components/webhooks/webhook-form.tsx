@@ -83,7 +83,7 @@ export function WebhookForm({ space, conversation, onCreated, onBack }: WebhookF
               form.nameError === null
                 ? null
                 : form.nameError === "too_long"
-                  ? messages.integrations.form.tooLong(LIMITS.botNameLength)
+                  ? messages.integrations.form.tooLong({ max: LIMITS.botNameLength })
                   : messages.fieldErrors[form.nameError]
             }
             errorCode={form.nameError}
@@ -124,7 +124,9 @@ export function WebhookForm({ space, conversation, onCreated, onBack }: WebhookF
         <ErrorNote
           error={form.error}
           testId="webhook-form-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.webhooksPerChannel, LIMITS.botsPerSpace) }}
+          overrides={{
+            limit_reached: texts.limitReached({ webhooks: LIMITS.webhooksPerChannel, bots: LIMITS.botsPerSpace }),
+          }}
         />
       )}
       <DialogFooter>

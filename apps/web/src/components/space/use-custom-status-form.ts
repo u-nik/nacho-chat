@@ -22,6 +22,7 @@ import {
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { memberQueries } from "@/lib/queries/members";
 import { readAccountValue, writeAccountValue } from "@/lib/storage";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { CustomEmojiRef, Space } from "@/types";
 import { adoptOwnStatus } from "./use-own-custom-status";
@@ -148,9 +149,13 @@ export function useCustomStatusForm(space: Space): CustomStatusForm {
     customEmoji,
     pauseOffered: account.quietTime !== undefined,
     textProblem:
-      textCode === null ? null : { code: textCode, message: texts.textProblems(LIMITS.customStatusLength)[textCode] },
+      textCode === null
+        ? null
+        : { code: textCode, message: textWith(texts.textProblems[textCode], { max: LIMITS.customStatusLength }) },
     endProblem:
-      endCode === null ? null : { code: endCode, message: texts.endProblems(LIMITS.customStatusMaxDays)[endCode] },
+      endCode === null
+        ? null
+        : { code: endCode, message: textWith(texts.endProblems[endCode], { days: LIMITS.customStatusMaxDays }) },
     error: mutation.isError && !(refused && !hasOtherFieldErrors(mutation.error, FIELDS)) ? mutation.error : null,
     submit: () => {
       setChecked(true);

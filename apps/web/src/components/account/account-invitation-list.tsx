@@ -43,7 +43,7 @@ export function AccountInvitationList({ onAccepted }: AccountInvitationListProps
   const offers = offersQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const busy = acceptance.busy || joining.busy;
   const loadingMore = queries.some((query) => query.isFetchingNextPage);
-  const limitReached = messages.invitation.problems.limit.text(LIMITS.spacesPerAccount);
+  const limitReached = messages.invitation.problems.limit.text({ max: LIMITS.spacesPerAccount });
   return (
     <div className="flex flex-col gap-3" data-testid="account-invitations">
       {outdated !== undefined && <ErrorNote error={outdated.error} testId="account-invitations-error" />}
@@ -84,7 +84,8 @@ export function AccountInvitationList({ onAccepted }: AccountInvitationListProps
               role={invitation.role}
             >
               <p className="truncate text-caption text-muted">
-                {texts.invitedBy(invitation.invitedBy)} · {texts.expires(formatDate(locale, invitation.expiresAt))}
+                {texts.invitedBy({ name: invitation.invitedBy })} ·{" "}
+                {texts.expires({ date: formatDate(locale, invitation.expiresAt) })}
               </p>
               {invitation.role === "guest" && (
                 <p className="truncate text-caption text-muted" data-testid="account-invitation-guest">

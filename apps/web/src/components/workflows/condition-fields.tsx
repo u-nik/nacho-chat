@@ -24,9 +24,9 @@ export function ConditionFields({ step, path, context, onChange }: ConditionFiel
       available={variablesAt(context.trigger, context.root, step.id)}
       context={context}
       legend={texts.label}
-      hint={texts.hint(LIMITS.conditionsPerStep)}
+      hint={texts.hint({ max: LIMITS.conditionsPerStep })}
       listLabel={texts.list}
-      fullText={texts.full(LIMITS.conditionsPerStep)}
+      fullText={texts.full({ max: LIMITS.conditionsPerStep })}
       testId="condition-fields"
       onChange={(conditions) => onChange({ ...step, conditions })}
     />

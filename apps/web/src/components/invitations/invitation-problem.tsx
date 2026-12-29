@@ -23,11 +23,11 @@ export function InvitationProblem({ kind, error }: InvitationProblemProps) {
   const problems = messages.invitation.problems;
   const text = {
     gone: problems.gone.text,
-    notForYou: problems.notForYou.text(account.email),
+    notForYou: problems.notForYou.text({ email: account.email }),
     deactivated: problems.deactivated.text,
     ended: problems.ended.text,
     notFound: problems.notFound.text,
-    limit: problems.limit.text(LIMITS.spacesPerAccount),
+    limit: problems.limit.text({ max: LIMITS.spacesPerAccount }),
   }[kind];
   return (
     <CenteredPage title={problems[kind].title} testId="invitation-problem">
@@ -36,7 +36,7 @@ export function InvitationProblem({ kind, error }: InvitationProblemProps) {
       </p>
       {requestId !== "" && (
         <p className="text-caption text-muted" data-testid="invitation-problem-reference" data-request-id={requestId}>
-          {messages.errorView.reference(requestId)}
+          {messages.errorView.reference({ requestId })}
         </p>
       )}
       {/* Signed in with the wrong address: signing out is the way to the right one. */}

@@ -33,7 +33,7 @@ export function MemberMenu({ member, name, allowed, handlers, onRename }: Member
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={texts.actionsFor(name)}
+        aria-label={texts.actionsFor({ name })}
         disabled={handlers.busy}
         className={buttonVariants({ variant: "ghost", size: "icon" })}
         data-testid="member-menu"

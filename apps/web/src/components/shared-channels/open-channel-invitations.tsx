@@ -64,7 +64,7 @@ export function OpenChannelInvitations({ space }: { space: Space }) {
               <div className="flex min-w-0 flex-1 flex-col">
                 <p className="truncate text-label">#{invitation.channelName}</p>
                 <p className="truncate text-caption text-muted">
-                  {texts.validUntil(formatDate(locale, invitation.expiresAt))}
+                  {texts.validUntil({ date: formatDate(locale, invitation.expiresAt) })}
                 </p>
               </div>
               <Button

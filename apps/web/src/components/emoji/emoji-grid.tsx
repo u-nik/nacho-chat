@@ -101,7 +101,7 @@ export function EmojiGrid({ onPick, focusSearch }: EmojiGridProps) {
         <SkinToneMenu tone={tone} pending={pending} onChoose={choose} />
       </div>
       <p id={tonedHintId} className="sr-only">
-        {texts.skinTone.hint(tonesKeys)}
+        {tonesKeys === null ? texts.skinTone.hint : texts.skinTone.hintWithKeys({ keys: tonesKeys })}
       </p>
       <div
         ref={gridRef}
@@ -132,7 +132,7 @@ export function EmojiGrid({ onPick, focusSearch }: EmojiGridProps) {
               className="flex flex-col gap-1"
             >
               <h3 id={`${headingId}-${section.group}`} className="px-1 text-caption text-muted">
-                {texts.groups[section.group]}
+                {texts.groups[`group${section.group}`]}
               </h3>
               <EmojiButtons
                 options={section.options}

@@ -39,7 +39,7 @@ export function useDeleteSpace(space: Space): DeleteSpace {
       // deliver a deleted Space.
       void queryClient.invalidateQueries({ queryKey: spaceQueries.detail(space.id).queryKey, refetchType: "none" });
       void queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey, refetchType: "none" });
-      toast.success(messages.settings.danger.deleted(space.name), { testId: "toast-space-deleted" });
+      toast.success(messages.settings.danger.deleted({ name: space.name }), { testId: "toast-space-deleted" });
     },
     onError: (error) => {
       // Usually someone else has changed the person's own role in the meantime: the list shows what the interface may

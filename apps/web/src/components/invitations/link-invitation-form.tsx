@@ -55,7 +55,11 @@ export function LinkInvitationForm({ space }: { space: Space }) {
         <fieldset disabled={form.busy} className="flex flex-wrap items-start gap-4">
           <FormField
             label={texts.days}
-            error={form.daysInvalid ? texts.daysInvalid(INVITATION_LINK_DAYS.min, INVITATION_LINK_DAYS.max) : null}
+            error={
+              form.daysInvalid
+                ? texts.daysInvalid({ min: INVITATION_LINK_DAYS.min, max: INVITATION_LINK_DAYS.max })
+                : null
+            }
             testId="invite-link-days"
           >
             {(control) => (
@@ -74,7 +78,11 @@ export function LinkInvitationForm({ space }: { space: Space }) {
             label={texts.uses}
             note={messages.common.optional}
             hint={texts.usesHint}
-            error={form.usesInvalid ? texts.usesInvalid(INVITATION_LINK_USES.min, INVITATION_LINK_USES.max) : null}
+            error={
+              form.usesInvalid
+                ? texts.usesInvalid({ min: INVITATION_LINK_USES.min, max: INVITATION_LINK_USES.max })
+                : null
+            }
             testId="invite-link-uses"
           >
             {(control) => (
@@ -94,7 +102,9 @@ export function LinkInvitationForm({ space }: { space: Space }) {
           <ErrorNote
             error={form.error}
             testId="invite-link-error"
-            overrides={{ limit_reached: messages.invitations.limitReached(LIMITS.invitationsPerSpaceAndDay) }}
+            overrides={{
+              limit_reached: messages.invitations.limitReached({ perDay: LIMITS.invitationsPerSpaceAndDay }),
+            }}
           />
         )}
         <div className="flex flex-col gap-2">

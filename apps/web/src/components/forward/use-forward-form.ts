@@ -65,7 +65,7 @@ export function useForwardForm(space: Space, message: Message, target: Conversat
         return;
       }
       const name = target === null ? "" : nameOf(target);
-      toast.success(texts.sent(target !== null && isChannel(target) ? `#${name}` : name), {
+      toast.success(texts.sent({ name: target !== null && isChannel(target) ? `#${name}` : name }), {
         testId: "toast-forwarded",
         action: {
           label: texts.show,

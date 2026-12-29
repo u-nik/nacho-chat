@@ -75,7 +75,7 @@ function ChannelInvitationCard({ token, preview, spaces }: ChannelInvitationCard
   }
   return (
     <CenteredPage
-      title={texts.title(preview.spaceName)}
+      title={texts.title({ space: preview.spaceName })}
       testId="channel-invitation"
       media={<SpaceIcon id={null} name={preview.spaceName} icon={preview.spaceIcon} src={null} size="lg" />}
     >
@@ -85,14 +85,14 @@ function ChannelInvitationCard({ token, preview, spaces }: ChannelInvitationCard
         data-space={preview.spaceName}
         data-channel={preview.channelName}
       >
-        {texts.text(preview.channelName)}
+        {texts.text({ channel: preview.channelName })}
       </p>
       <p
         className="text-caption text-muted"
         data-testid="channel-invitation-expires"
         data-expires-at={preview.expiresAt}
       >
-        {texts.expires(formatDate(locale, preview.expiresAt))}
+        {texts.expires({ date: formatDate(locale, preview.expiresAt) })}
       </p>
       {eligible.length === 0 ? (
         <Notice tone="warning" testId="channel-invitation-no-space">

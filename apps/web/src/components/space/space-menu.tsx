@@ -42,7 +42,7 @@ export function SpaceMenu({ space }: { space: Space }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={messages.space.menu(space.name)}
+        aria-label={messages.space.menu({ name: space.name })}
         // On a touch screen the area for a finger grows, not the button, so that the status stays right below the name:
         // upward, as the status's grows downward, and the two do not overlap.
         className="flex max-w-full min-w-0 touch-target-up items-center gap-1 self-start rounded-control text-left"

@@ -27,7 +27,7 @@ export function useRestoreSpace(space: Space): RestoreSpace {
         withSpaceChange(list, space.id, (entry) => ({ ...entry, deletion: null })),
       );
       void queryClient.invalidateQueries({ queryKey: listKey });
-      toast.success(messages.space.deleted.restored(space.name), { testId: "toast-space-restored" });
+      toast.success(messages.space.deleted.restored({ name: space.name }), { testId: "toast-space-restored" });
     },
     // Usually someone else has restored the Space in the meantime, or the grace period is over: the list shows what
     // applies.

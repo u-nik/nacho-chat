@@ -4,8 +4,20 @@ import { MemberPicker } from "@/components/members/member-picker";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { canAddToChannel } from "@/lib/permissions";
-import { useMessages } from "@/messages";
+import { type Messages, useMessages } from "@/messages";
 import type { Conversation, Group, Member, Space } from "@/types";
+
+// "Add", with what is chosen.
+function submitLabel(
+  texts: Messages["channel"]["members"]["adding"]["submit"],
+  members: number,
+  groups: number,
+): string {
+  if (members > 0) {
+    return groups > 0 ? texts.both({ members, groups }) : texts.members({ members });
+  }
+  return groups > 0 ? texts.groups({ groups }) : texts.none;
+}
 
 interface AddChannelMembersProps {
   space: Space;
@@ -96,7 +108,7 @@ export function AddChannelMembers({
         <SubmitButton
           busy={busy}
           disabled={nothing}
-          label={texts.submit(selected.length, selectedGroups.length)}
+          label={submitLabel(texts.submit, selected.length, selectedGroups.length)}
           busyLabel={texts.submitting}
           data-testid="add-channel-members-submit"
         />

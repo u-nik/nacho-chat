@@ -37,7 +37,7 @@ export function MemberMenuItems({ space, conversation, files, onAddLink }: Membe
       )}
       {links.writable && links.full && (
         <DropdownMenuLabel data-testid="conversation-menu-links-full">
-          {messages.conversationLinks.limitReached(LIMITS.linksPerConversation)}
+          {messages.conversationLinks.limitReached({ max: LIMITS.linksPerConversation })}
         </DropdownMenuLabel>
       )}
     </>

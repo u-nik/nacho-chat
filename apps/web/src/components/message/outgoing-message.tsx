@@ -78,7 +78,9 @@ export function OutgoingMessage({ row, space, conversation, author, onRetry, onD
               <span className="text-muted">{failure.title}</span>
             </p>
             {failure.requestId !== "" && (
-              <p className="text-caption text-muted">{messages.errorView.reference(failure.requestId)}</p>
+              <p className="text-caption text-muted">
+                {messages.errorView.reference({ requestId: failure.requestId })}
+              </p>
             )}
             <Button variant="outline" size="sm" onClick={() => onRetry(entry)} data-testid="outgoing-retry">
               <RotateCcw aria-hidden="true" />

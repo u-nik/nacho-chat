@@ -29,7 +29,7 @@ export function OwnStatus({ space }: { space: Space }) {
   const { away, memberId } = space.membership;
   const current = away ? texts.away : texts.active;
   const hintId = useId();
-  const label = texts.menu(view === null ? current : `${current}, ${view.label}`);
+  const label = texts.menu({ status: view === null ? current : `${current}, ${view.label}` });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

@@ -10,7 +10,7 @@ interface Reading {
   region: string | undefined;
 }
 
-// Every component with texts asks for the language when it renders, always about the same few names.
+// Every navigation and every text outside React asks for the language, always about the same few names.
 const readings = new Map<string, Reading | undefined>();
 
 // A language with the script and the region that its name leaves open; undefined for what names none.

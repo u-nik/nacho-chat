@@ -58,7 +58,7 @@ export function DeleteAccountForm() {
   }
   return (
     <form onSubmit={form.submit} noValidate className="flex flex-col gap-6">
-      <FormField label={texts.confirmLabel(account.email)}>
+      <FormField label={texts.confirmLabel({ email: account.email })}>
         {(control) => (
           <Input
             {...control}

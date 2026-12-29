@@ -38,7 +38,7 @@ export function PasswordChangeForm({ hasPassword }: PasswordChangeFormProps) {
       )}
       <FormField
         label={texts.label}
-        hint={signIn.passwordRules(PASSWORD_MIN_LENGTH)}
+        hint={signIn.passwordRules({ min: PASSWORD_MIN_LENGTH })}
         error={nextError}
         errorCode={form.nextError}
         testId="password-change-new"

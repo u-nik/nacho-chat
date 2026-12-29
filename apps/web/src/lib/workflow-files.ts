@@ -658,8 +658,8 @@ export function filledNames(current: CreateNames, before: CreateNames, name: str
 export function refusedPlace(
   field: string,
   words: {
-    step: (position: number) => string;
-    branch: (position: number) => string;
+    step: (values: { position: number }) => string;
+    branch: (values: { position: number }) => string;
     otherwise: string;
     separator: string;
   },
@@ -674,9 +674,9 @@ export function refusedPlace(
     if (list === ".otherwise") {
       parts.push(words.otherwise);
     } else if (branch !== undefined) {
-      parts.push(words.branch(Number(branch) + 1));
+      parts.push(words.branch({ position: Number(branch) + 1 }));
     }
-    parts.push(words.step(Number(index) + 1));
+    parts.push(words.step({ position: Number(index) + 1 }));
   }
   return parts.join(words.separator);
 }

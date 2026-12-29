@@ -65,7 +65,7 @@ export function useCreateRoleForm(space: Space, roles: SpaceRoleList, from: stri
         replace: true,
         ignoreBlocker: true,
       });
-      toast.success(texts.created(role.name), { testId: "toast-role-created" });
+      toast.success(texts.created({ name: role.name }), { testId: "toast-role-created" });
     },
     // Usually somebody else has changed the roles in the meantime (a name, the limit), or the own one.
     onError: () => {

@@ -1,3 +1,8 @@
+// Several names or things as one list, as the language writes it: "Anna, Ben and Cleo".
+export function formatList(locale: string, items: readonly string[]): string {
+  return new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(items);
+}
+
 // A date without time in the UI language; an unreadable value stays visible instead of disappearing.
 export function formatDate(locale: string, iso: string): string {
   const date = new Date(iso);

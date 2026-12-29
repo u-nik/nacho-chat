@@ -240,7 +240,7 @@ test("the variables a step names: destination, whom it adds, who may choose, its
 
 test("a new step branch has two named branches with a comparison each and an empty otherwise", () => {
   const available = variablesAt(MANUAL, [], "");
-  const step = newStep("branch", "id", [], available, (position) => `Zweig ${position}`);
+  const step = newStep("branch", "id", [], available, ({ position }) => `Zweig ${position}`);
   assert.deepEqual(step, {
     id: "id",
     type: "branch",
@@ -250,7 +250,7 @@ test("a new step branch has two named branches with a comparison each and an emp
     ],
     otherwise: [],
   });
-  const name = (position) => `Zweig ${position}`;
+  const name = ({ position }) => `Zweig ${position}`;
   assert.equal(proposedBranchName(step.branches, name), "Zweig 3");
   assert.equal(proposedBranchName([branch("Zweig 3"), branch("B")], name), "Zweig 4");
 });
@@ -355,10 +355,10 @@ test("the history names where a step stands: its position in its list, the branc
 });
 
 const WITHIN = {
-  branch: (name) => `in „${name}“`,
-  numbered: (position) => `in Zweig ${position}`,
+  branch: ({ name }) => `in „${name}“`,
+  numbered: ({ position }) => `in Zweig ${position}`,
   otherwise: "in Sonst",
-  around: (within, outer) => `${within} ${outer}`,
+  around: ({ within, outer }) => `${within} ${outer}`,
 };
 
 test("the history says in which branch a step stands, with the one around it, by the name the run took", () => {
@@ -405,19 +405,22 @@ test("the history says in which branch a step stands, with the one around it, by
 
 const WORDS = {
   operators: { equals: "ist gleich", is: "ist", is_not: "ist nicht", is_empty: "ist leer" },
-  comparison: (variable, operator, value) =>
-    value === null ? `${variable} ${operator}` : `${variable} ${operator} ${value}`,
-  text: (value) => `„${value}“`,
-  channel: (name) => `#${name}`,
+  comparison: {
+    plain: ({ variable, operator }) => `${variable} ${operator}`,
+    value: ({ variable, operator, value }) => `${variable} ${operator} ${value}`,
+  },
+  text: ({ value }) => `„${value}“`,
+  channel: ({ name }) => `#${name}`,
   someChannel: "ein Channel",
   someMember: "ein Mitglied",
   someVariable: "eine Variable",
-  all: (parts) => `Wenn ${parts.join(" und ")}`,
+  all: ({ comparisons }) => `Wenn ${comparisons}`,
+  list: (items) => items.join(" und "),
   none: "Keine Bedingung",
 };
 const LABELS = {
   variables: { "trigger.member": "Wer gestartet hat" },
-  stepVariables: { button: (key) => `Button (${key})`, member: (key) => `Wer (${key})` },
+  stepVariables: { button: ({ key }) => `Button (${key})`, member: ({ key }) => `Wer (${key})` },
 };
 const NAMES = { channel: () => null, member: (memberId) => (memberId === "ben" ? "Ben" : null) };
 
@@ -458,7 +461,7 @@ test("a step branch's summary counts its branches", () => {
   const texts = {
     sendMessage: {},
     sendButtons: {},
-    other: { branch: (count) => `Verzweigen in ${count}` },
+    other: { branch: ({ count }) => `Verzweigen in ${count}` },
     variables: {},
     stepVariables: LABELS.stepVariables,
   };

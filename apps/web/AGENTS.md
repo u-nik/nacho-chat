@@ -296,13 +296,19 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   change, delete it from the other languages: they show the English one until it is translated again.
   - One message is a whole sentence. A sentence is never put together from pieces, because another language orders them
     differently: a condition chooses between two messages (`due`, `dueMore`), a count is a `plural` inside the message,
-    and a word that depends on a case a `select`.
+    and a word that depends on a case a `select`. Where a picture stands inside a sentence, `textAround`
+    (`src/lib/texts.ts`) says what comes before and after it.
+  - A group of texts of which only some name a value, such as the limit in `too_long`, is looked up through `textWith`.
   - A number is `{max, number}` or a `plural`, never a string the component has formatted. Dates come as text from
     `src/lib/format.ts`. Inside a `plural`, `#` is the number: a channel is `'#'{name}` there.
   - An apostrophe is `’`: a straight one right before a placeholder quotes it, and the generator refuses that.
-  - Keys consist of letters, digits and underscores; translation tools take a dot as a level.
-  - `de.ts` and `en.ts` hold the sections that have not moved yet (issue 316). They get no new section, and whoever
-    moves one compares every text before and after.
+  - Keys consist of letters, digits and underscores; translation tools take a dot as a level. An identifier of the API
+    with a dot or a colon (`message.deleted`, `messages:read`) leads over these levels, through `textAt`
+    (`src/lib/texts.ts`): one without a text does not compile. `findText` is for what a later server may send that this
+    client does not know, and says when there is no text.
+  - The page loads one language, so nothing imports a module of `src/messages/generated/` directly. Outside React,
+    `messagesFor` gives the texts on show as long as those of the language asked for are not there. Only a page that
+    shows nothing yet waits for a language (`startMessages`).
 - Tailwind CSS 4 and `src/globals.css` make up the styling. Icons come from `lucide-react`, notifications from `sonner`,
   validation from `zod`, always as `import * as z from "@/lib/schema"`: the module turns off the eval probe that the
   browser would otherwise report as a CSP violation. Biome forbids the direct import. Motion comes from CSS: the
@@ -318,8 +324,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   instance. Never put secrets there.
 - The browser picks up new versions on its own: if the WebSocket connection or `GET /api/version` reports a different
   build, the page reloads, but never while the composer is not empty, mutations or uploads are running, dialogs are open
-  or the composer has focus. At most one automatic reload per 30 minutes, so that mixed pods during a rollout do not
-  cause a loop.
+  or the composer has focus. At most one such reload per 30 minutes, so that mixed pods during a rollout do not cause a
+  loop. A page that shows nothing yet because the texts of its language did not load counts its own, by the same rule
+  (`startMessages`).
 - Until a tab reloads, pods of a newer build serve the chunks it loads on demand from the object store, for as long as
   they lie there: at least 90 days after a pod of its build last published them. Pods of the older build serve those of
   a newer document (`docs/specification.md` 5.12). For this, every file the build writes under
@@ -519,7 +526,7 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
   (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. `sessionStorage`, also through
-  `storage.ts` only, holds what belongs to one tab: two brakes against loops, and what was chosen on the page that
+  `storage.ts` only, holds what belongs to one tab: three brakes against loops, and what was chosen on the page that
   connects an application, for when `api` leads back to it (`connect-choice`), and the secret of the link of a sign-in
   through a provider, while the person signs in at another provider to confirm it (`identity-link`); both go with the
   tab, or when the person signs out there. Outside of this, only the service worker

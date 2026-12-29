@@ -7,6 +7,7 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useChannelNameInput } from "./use-channel-name-input";
@@ -25,7 +26,11 @@ export function CreateChannelForm({ space }: { space: Space }) {
         <FormField
           label={texts.name}
           hint={texts.nameHint}
-          error={form.nameError === null ? null : texts.nameErrors(LIMITS.channelNameLength)[form.nameError]}
+          error={
+            form.nameError === null
+              ? null
+              : textWith(texts.nameErrors[form.nameError], { max: LIMITS.channelNameLength })
+          }
           errorCode={form.nameError}
           testId="channel-name-input"
         >
@@ -62,7 +67,7 @@ export function CreateChannelForm({ space }: { space: Space }) {
             topicError === null
               ? null
               : topicError === "too_long"
-                ? texts.tooLong(LIMITS.channelTopicLength)
+                ? texts.tooLong({ max: LIMITS.channelTopicLength })
                 : messages.fieldErrors[topicError]
           }
           errorCode={topicError}
@@ -87,7 +92,7 @@ export function CreateChannelForm({ space }: { space: Space }) {
             descriptionError === null
               ? null
               : descriptionError === "too_long"
-                ? texts.tooLong(LIMITS.channelDescriptionLength)
+                ? texts.tooLong({ max: LIMITS.channelDescriptionLength })
                 : messages.fieldErrors[descriptionError]
           }
           errorCode={descriptionError}
@@ -109,7 +114,7 @@ export function CreateChannelForm({ space }: { space: Space }) {
         <ErrorNote
           error={form.error}
           testId="create-channel-error"
-          overrides={{ limit_reached: texts.create.limitReached(LIMITS.channelsPerSpace) }}
+          overrides={{ limit_reached: texts.create.limitReached({ perSpace: LIMITS.channelsPerSpace }) }}
         />
       )}
       <DialogFooter>

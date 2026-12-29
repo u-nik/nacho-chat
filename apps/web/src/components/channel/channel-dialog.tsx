@@ -19,7 +19,7 @@ export function ChannelDialog({ space, conversation, openAt, onOpenChange }: Cha
     <FormDialog
       open={openAt !== null}
       onOpenChange={onOpenChange}
-      title={texts.title(conversation.name)}
+      title={texts.title({ name: conversation.name })}
       description={null}
       size="xl"
       tall

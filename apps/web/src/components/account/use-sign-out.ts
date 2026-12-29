@@ -50,7 +50,10 @@ export function useSignOut(): SignOut {
       left.texts + left.deletions > 0 &&
       !(await alert({
         title: texts.title,
-        description: texts.text(left.texts, left.deletions),
+        description: [
+          ...(left.texts > 0 ? [texts.unsaved({ count: left.texts })] : []),
+          ...(left.deletions > 0 ? [texts.deleted({ count: left.deletions })] : []),
+        ].join(" "),
         confirm: texts.confirm,
         tone: "danger",
       }))

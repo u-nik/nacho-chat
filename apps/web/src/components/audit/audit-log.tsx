@@ -4,7 +4,7 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Button } from "@/components/ui/button";
 import { type AuditTexts, auditFilterCount, auditRequest } from "@/lib/audit";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatList } from "@/lib/format";
 import { auditQueries } from "@/lib/queries/audit";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
@@ -30,7 +30,8 @@ export function AuditLog({ space }: { space: Space }) {
     roles: messages.roles,
     fields: texts.fields,
     permissions: messages.permissions.texts,
-    list: texts.list,
+    applicationWithHost: texts.applicationWithHost,
+    list: (items) => formatList(locale, items),
     date: (iso) => formatDate(locale, iso),
     actions: texts.actions,
     unknown: texts.unknown,
@@ -83,7 +84,7 @@ export function AuditLog({ space }: { space: Space }) {
       {list.isError && <ErrorNote error={list.error} testId="audit-error" />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p role="status" className="text-caption text-muted" data-testid="audit-count">
-          {texts.count(events.length, list.hasNextPage)}
+          {list.hasNextPage ? texts.countMore({ count: events.length }) : texts.count({ count: events.length })}
         </p>
         {refresh}
       </div>

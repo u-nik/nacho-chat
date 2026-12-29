@@ -20,12 +20,12 @@ export function SwitcherEntry({ item }: { item: SwitcherItem }) {
           <BotBadge kind={item.bot ? "bot" : "person"} />
           {/* A muted conversation reports only its mentions; as in the sidebar, those carry their sign. */}
           {item.unread > 0 && item.mentionsOnly && (
-            <Badge variant="warning" className="ml-auto" aria-label={texts.mentions(item.unread)}>
+            <Badge variant="warning" className="ml-auto" aria-label={texts.mentions({ count: item.unread })}>
               @{unreadBadge(item.unread)}
             </Badge>
           )}
           {item.unread > 0 && !item.mentionsOnly && (
-            <Badge variant="accent" className="ml-auto" aria-label={texts.unread(item.unread)}>
+            <Badge variant="accent" className="ml-auto" aria-label={texts.unread({ count: item.unread })}>
               {unreadBadge(item.unread)}
             </Badge>
           )}

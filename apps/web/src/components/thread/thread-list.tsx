@@ -92,7 +92,7 @@ export function ThreadList({ space }: { space: Space }) {
                   )}
                   {thread.unreadCount > 0 && (
                     <Badge variant="new" className="ml-auto" data-testid="thread-unread">
-                      {texts.unread(thread.unreadCount)}
+                      {texts.unread({ count: thread.unreadCount })}
                     </Badge>
                   )}
                 </span>
@@ -135,8 +135,8 @@ export function ThreadList({ space }: { space: Space }) {
                 </span>
                 {summary !== null && (
                   <span className="text-caption text-muted">
-                    {messages.thread.replies(summary.replyCount)} ·{" "}
-                    {messages.thread.lastReply(formatRecent(locale, summary.lastReplyAt, now))}
+                    {messages.thread.replies({ count: summary.replyCount })} ·{" "}
+                    {messages.thread.lastReply({ when: formatRecent(locale, summary.lastReplyAt, now) })}
                   </span>
                 )}
               </Link>

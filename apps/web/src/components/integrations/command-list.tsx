@@ -94,11 +94,11 @@ function CommandRow({ space, command, actions, fallbackFocus }: CommandRowProps)
   const pause = commandPause(command);
   const bot = memberLabel(command.bot, messages.members.deletedAccount);
   const details = [
-    texts.answersAs(bot),
-    texts.createdBy(
-      memberLabel(command.createdBy, messages.members.deletedAccount),
-      formatDate(locale, command.createdAt),
-    ),
+    texts.answersAs({ bot }),
+    texts.createdBy({
+      name: memberLabel(command.createdBy, messages.members.deletedAccount),
+      date: formatDate(locale, command.createdAt),
+    }),
   ];
   return (
     <li

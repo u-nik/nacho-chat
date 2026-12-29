@@ -24,12 +24,12 @@ export function CallDock() {
         ? texts.reconnecting
         : speaking !== undefined
           ? speaking.name
-          : texts.people(people.length);
+          : texts.people({ count: people.length });
   return (
     <Bar
       icon={Phone}
       tone="success"
-      aria-label={texts.region(place.title)}
+      aria-label={texts.region({ name: place.title })}
       data-testid="call-dock"
       data-status={status}
     >

@@ -98,7 +98,7 @@ export function GroupList({ space }: { space: Space }) {
             setEditingId(null);
           }
         }}
-        title={editing === undefined ? "" : texts.edit.title(editing.handle)}
+        title={editing === undefined ? "" : texts.edit.title({ handle: editing.handle })}
         description={texts.edit.description}
         size="xl"
         testId="edit-group-dialog"
@@ -113,7 +113,7 @@ export function GroupList({ space }: { space: Space }) {
             setMembersId(null);
           }
         }}
-        title={showing === undefined ? "" : texts.members.title(showing.handle)}
+        title={showing === undefined ? "" : texts.members.title({ handle: showing.handle })}
         description={texts.members.description}
         size="xl"
         testId="group-members-dialog"

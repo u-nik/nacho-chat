@@ -38,9 +38,11 @@ export function SpaceRailItem({ space }: { space: Space }) {
     select: (params) => params.slug === space.slug && params.conversationId !== undefined,
   });
   const pop = usePop(badge, counts !== undefined && (!shown || list.data !== undefined) && !reading);
-  const name = deleted ? messages.shell.deletedSpace(space.name) : space.name;
-  const waiting = waitingIn(unread, threads, mentions).map((entry) => messages.shell.waiting[entry.kind](entry.count));
-  const label = messages.shell.spaceLabel(name, waiting);
+  const name = deleted ? messages.shell.deletedSpace({ name: space.name }) : space.name;
+  const waiting = waitingIn(unread, threads, mentions).map((entry) =>
+    messages.shell.waiting[entry.kind]({ count: entry.count }),
+  );
+  const label = [name, ...waiting].join(", ");
   return (
     <Link
       to="/s/$slug"

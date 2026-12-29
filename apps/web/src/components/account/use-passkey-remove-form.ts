@@ -37,7 +37,7 @@ export function usePasskeyRemoveForm(passkey: Passkey, hasPassword: boolean): Pa
       );
       // The recovery codes go with the last second factor: how many are left loads again.
       void queryClient.invalidateQueries({ queryKey: key });
-      toast.success(texts.done(passkey.name), { testId: "toast-passkey-removed" });
+      toast.success(texts.done({ name: passkey.name }), { testId: "toast-passkey-removed" });
       close();
     },
   });

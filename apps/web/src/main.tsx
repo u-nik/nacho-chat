@@ -8,6 +8,7 @@ import { listenForInstall } from "@/lib/browser-install";
 import { reportClientError, startErrorReporting } from "@/lib/error-reporting";
 import { queryClient } from "@/lib/queries/client";
 import { afterStepBack } from "@/lib/step-back";
+import { startMessages } from "@/messages";
 import { routeTree } from "./routeTree.gen";
 import "./globals.css";
 
@@ -60,10 +61,14 @@ if (!root) {
   throw new Error("#root is missing from the document");
 }
 
-createRoot(root).render(
-  <StrictMode>
-    <Providers>
-      <RouterProvider router={router} />
-    </Providers>
-  </StrictMode>,
+// Nothing appears before the texts are there, those of the browser's language: the route `_app` waits for the profile's.
+// If they cannot be loaded, the page stays empty, as without this script, and the error goes out as one nobody handles.
+void startMessages(undefined).then(() =>
+  createRoot(root).render(
+    <StrictMode>
+      <Providers>
+        <RouterProvider router={router} />
+      </Providers>
+    </StrictMode>,
+  ),
 );

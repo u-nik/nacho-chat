@@ -127,7 +127,7 @@ function Section({
           {unread && (
             <DropdownMenu>
               <DropdownMenuTrigger
-                aria-label={messages.sidebar.sectionActions(title)}
+                aria-label={messages.sidebar.sectionActions({ name: title })}
                 className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "text-muted hover:text-foreground")}
                 data-testid={`${testId}-menu`}
               >

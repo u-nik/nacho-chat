@@ -39,7 +39,7 @@ export function TimeFields({ draft, onChange, latest, message, code }: TimeField
       <div className="min-w-40 flex-1">
         <FormField
           label={texts.time}
-          hint={texts.zone(timeZoneName())}
+          hint={texts.zone({ zone: timeZoneName() })}
           error={message}
           errorCode={code}
           testId="schedule-time"

@@ -12,7 +12,7 @@ export function HomeScreenHint() {
   }
   return (
     <Notice title={messages.notify.device.homeScreen.title} testId="home-screen-hint">
-      {messages.notify.device.homeScreen.text(publicConfig.appName)}
+      {messages.notify.device.homeScreen.text({ app: publicConfig.appName })}
     </Notice>
   );
 }

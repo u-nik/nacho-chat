@@ -78,7 +78,7 @@ export function CreateRoleForm({ space, roles, from }: CreateRoleFormProps) {
           <ErrorNote
             error={form.error}
             testId="create-role-error"
-            overrides={{ limit_reached: texts.new.limitReached(LIMITS.rolesPerSpace) }}
+            overrides={{ limit_reached: texts.new.limitReached({ max: LIMITS.rolesPerSpace }) }}
           />
         )}
         <div>

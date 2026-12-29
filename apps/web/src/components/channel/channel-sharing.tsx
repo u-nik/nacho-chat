@@ -42,10 +42,10 @@ export function ChannelSharing({ conversation, offer, sharing }: ChannelSharingP
           <Link2 aria-hidden="true" className="size-4 shrink-0 text-muted" />
           <div className="flex min-w-0 flex-1 flex-col">
             <p className="truncate text-label" data-testid="channel-sharing-space">
-              {texts.sharedWith(shared.spaceName)}
+              {texts.sharedWith({ space: shared.spaceName })}
             </p>
             <p className="text-caption text-muted" data-testid="channel-sharing-since" data-since={shared.since}>
-              {(shared.origin ? texts.sharedSince : texts.acceptedSince)(formatDate(locale, shared.since))}
+              {(shared.origin ? texts.sharedSince : texts.acceptedSince)({ date: formatDate(locale, shared.since) })}
             </p>
           </div>
           <Button
@@ -75,12 +75,12 @@ export function ChannelSharing({ conversation, offer, sharing }: ChannelSharingP
         <h3 id={headingId} className="text-label">
           {texts.title}
         </h3>
-        <p className="text-caption text-muted">{texts.text(LIMITS.channelInvitationDays)}</p>
+        <p className="text-caption text-muted">{texts.text({ count: LIMITS.channelInvitationDays })}</p>
       </div>
       {created !== null && (
         <CreatedLink
           url={created.url ?? null}
-          note={texts.validUntil(formatDate(locale, created.expiresAt))}
+          note={texts.validUntil({ date: formatDate(locale, created.expiresAt) })}
           unconfirmed={sharing.unconfirmed}
           onCopied={sharing.confirmCopied}
           onDone={sharing.dismiss}
@@ -109,7 +109,9 @@ export function ChannelSharing({ conversation, offer, sharing }: ChannelSharingP
             >
               <div className="flex min-w-0 flex-1 flex-col">
                 <p className="text-label">{texts.openInvitation}</p>
-                <p className="text-caption text-muted">{texts.validUntil(formatDate(locale, invitation.expiresAt))}</p>
+                <p className="text-caption text-muted">
+                  {texts.validUntil({ date: formatDate(locale, invitation.expiresAt) })}
+                </p>
               </div>
               <Button
                 variant="dangerGhost"
