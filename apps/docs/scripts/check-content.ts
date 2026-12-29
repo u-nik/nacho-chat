@@ -117,6 +117,14 @@ for (const locale of LOCALES) {
   }
 }
 
+// The logo is a copy of the web client's.
+const [logo, original] = ["../public/favicon.svg", "../../web/public/favicon.svg"].map((path) =>
+  readFileSync(new URL(path, import.meta.url), "utf8"),
+);
+if (logo !== original) {
+  problems.push("public/favicon.svg is another logo than apps/web/public/favicon.svg: copy that one");
+}
+
 if (problems.length > 0) {
   process.stderr.write(`${problems.join("\n")}\n`);
   process.exit(1);
