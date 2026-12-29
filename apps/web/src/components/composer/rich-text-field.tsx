@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 import { createPortal } from "react-dom";
 import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
+import { emojiText } from "@/lib/custom-emoji";
 import { cn } from "@/lib/utils";
 import type { RichField } from "./use-rich-field";
 import type { ListProps } from "./use-suggestion-field";
@@ -68,7 +69,9 @@ export function RichTextField({
         data-field="rich"
         data-autofocus={autoFocus ? "" : undefined}
       />
-      {field.emoji.map(({ key, emoji, element }) => createPortal(<CustomEmojiImage emoji={emoji} />, element, key))}
+      {field.emoji.map(({ key, name, emoji, element }) =>
+        createPortal(emoji === null ? emojiText(name) : <CustomEmojiImage emoji={emoji} />, element, key),
+      )}
     </div>
   );
 }

@@ -56,8 +56,9 @@ export interface RichField {
   // attempt, which the next field makes.
   failed: boolean;
   view: RichView;
-  // The emoji in the field, each with its element and its pictures.
-  emoji: readonly (EmojiElement & { emoji: EmojiPicture })[];
+  // The emoji in the field, each with its element and its pictures. null: it left the Space while an input method writes,
+  // and the editor makes it text once that is done.
+  emoji: readonly (EmojiElement & { emoji: EmojiPicture | null })[];
   rootRef: RefCallback<HTMLDivElement>;
   root: RefObject<HTMLDivElement | null>;
   // The field that shows after a switch between the two takes focus, the caret at the end: the switch that had it is
@@ -201,9 +202,9 @@ export function useRichField(options: RichFieldOptions): RichField {
     focusShown.current = true;
   }, []);
 
-  const pictures = shown.flatMap((place) => {
-    const known = emoji.find((entry) => entry.name === place.name);
-    return known === undefined ? [] : [{ ...place, emoji: known }];
-  });
+  const pictures = shown.map((place) => ({
+    ...place,
+    emoji: emoji.find((entry) => entry.name === place.name) ?? null,
+  }));
   return { controller, failed, view, emoji: pictures, rootRef, root, focusAfterSwitch };
 }

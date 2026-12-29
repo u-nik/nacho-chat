@@ -123,9 +123,11 @@ test("what goes out as text stays text in the field: in code, in an address and 
   await expect(bodyAt(page, 1).getByTestId("custom-emoji")).toHaveCount(0);
 
   await input.click();
+  await input.pressSequentially("Mittag");
   await formatButton(page, "format.codeBlock").click();
-  await input.pressSequentially(":taco:");
-  await expect(input).toContainText(":taco:");
+  await expect(input.locator("code")).toHaveText("Mittag");
+  await input.pressSequentially(" :taco:");
+  await expect(input.locator("code")).toHaveText("Mittag :taco:");
   await expect(input.getByTestId("custom-emoji")).toHaveCount(0);
   await input.press("Enter");
   await expect(messageAt(page, 2)).toHaveAttribute("data-own", "true");
@@ -148,7 +150,7 @@ test("what goes out as text stays text in the field: in code, in an address and 
 
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([
     "`:taco:` und :pizza: und https://example.com/:taco:",
-    "```\n:taco:\n```",
+    "```\nMittag :taco:\n```",
     "`Mittag :taco:`",
   ]);
 });
@@ -254,6 +256,7 @@ test("an emoji that leaves the Space while an input method writes becomes its na
   await cdp.send("Input.imeSetComposition", { text: "にほ", selectionStart: 2, selectionEnd: 2 });
   await removeEmoji(page, main, taco);
   await expect(input.getByTestId("custom-emoji")).toHaveCount(0);
+  await expect(input.getByTestId("composer-emoji-unit")).toHaveText(":taco:");
   // It goes on with what it has written so far.
   await cdp.send("Input.imeSetComposition", { text: "にほん", selectionStart: 3, selectionEnd: 3 });
   await cdp.send("Input.insertText", { text: "日本" });
