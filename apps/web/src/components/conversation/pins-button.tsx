@@ -18,7 +18,7 @@ export function PinsButton({ conversation, control }: PinsButtonProps) {
   const texts = useMessages().pins;
   const keys = useHotkeyLabel("pins.toggle");
   const count = pinCountOf(conversation);
-  const label = texts.button(count);
+  const label = count === null ? texts.button : texts.buttonCount({ count });
 
   return (
     <Button

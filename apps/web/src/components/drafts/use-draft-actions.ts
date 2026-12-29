@@ -33,7 +33,8 @@ export function useDraftActions(): DraftActions {
     remove: async (entry) => {
       const { title, text, confirm } = messages.drafts.confirmDelete;
       const files = useAttachmentStore.getState().places[entry.key]?.items.length ?? 0;
-      const description = text(files, hasPendingClip(entry.key));
+      const clip = hasPendingClip(entry.key);
+      const description = files > 0 ? (clip ? text.filesAndClip : text.files)({ files }) : clip ? text.clip : text.only;
       if (await alert({ title, description, confirm, tone: "danger" })) {
         discardAttachments(new Set([entry.key]));
         discardClip(entry.key);

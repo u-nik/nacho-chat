@@ -31,8 +31,8 @@ export function PendingAttachments({ items, locked, onRetry, onRemove }: Pending
             ? describeError(item.error, messages.errors, {
                 unknown: texts.refusedByStore,
                 limit_reached: texts.quota,
-                storage_occupied: texts.occupied(LIMITS.deletedFileDays),
-                rate_limited: texts.uploadsPerHour(LIMITS.uploadsPerMemberAndHour),
+                storage_occupied: texts.occupied({ days: LIMITS.deletedFileDays }),
+                rate_limited: texts.uploadsPerHour({ perHour: LIMITS.uploadsPerMemberAndHour }),
               })
             : null;
         return (
@@ -56,9 +56,9 @@ export function PendingAttachments({ items, locked, onRetry, onRemove }: Pending
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={percent}
-                    aria-valuetext={texts.uploading(percent)}
+                    aria-valuetext={texts.uploading({ percent })}
                   >
-                    {texts.uploading(percent)}
+                    {texts.uploading({ percent })}
                   </span>
                 </span>
               )}
@@ -79,11 +79,11 @@ export function PendingAttachments({ items, locked, onRetry, onRemove }: Pending
                 <span role="alert" className="flex flex-col text-caption" data-code={failure.code}>
                   <span className="flex items-center gap-1">
                     <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
-                    {texts.failed(failure.title)}
+                    {texts.failed({ reason: failure.title })}
                   </span>
                   {failure.requestId !== "" && (
                     <span className="text-muted" data-testid="pending-attachment-reference">
-                      {messages.errorView.reference(failure.requestId)}
+                      {messages.errorView.reference({ requestId: failure.requestId })}
                     </span>
                   )}
                 </span>
@@ -105,8 +105,8 @@ export function PendingAttachments({ items, locked, onRetry, onRemove }: Pending
             <Button
               variant="ghost"
               size="icon"
-              aria-label={texts.remove(item.name)}
-              title={texts.remove(item.name)}
+              aria-label={texts.remove({ name: item.name })}
+              title={texts.remove({ name: item.name })}
               className="shrink-0 text-muted hover:text-foreground"
               disabled={locked}
               onClick={() => onRemove(item.localId)}

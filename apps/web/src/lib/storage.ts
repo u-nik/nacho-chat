@@ -2,7 +2,7 @@
 // API.
 const PREFIX = "nacho-";
 
-export type SessionKey = "login-redirect-at" | "reload-at";
+export type SessionKey = "login-redirect-at" | "reload-at" | "texts-reload-at";
 
 function sessionStore(): Storage | null {
   try {

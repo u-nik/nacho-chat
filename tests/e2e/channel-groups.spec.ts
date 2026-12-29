@@ -1,14 +1,16 @@
-import type { Locator, Page, Route } from "@playwright/test";
+import type { Locator, Page, Response, Route } from "@playwright/test";
 import {
   apiError,
   cancelAlert,
   chooseInSubmenu,
   confirmAlert,
   createSpace,
+  errorToast,
   expectLayersClosed,
   signUp,
 } from "./support/app.ts";
 import {
+  call,
   conversationLink,
   createChannel,
   expectConversation,
@@ -21,21 +23,12 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { pickEmoji } from "./support/interaction.ts";
+import { afterDeferredWork, pickEmoji } from "./support/interaction.ts";
+import { channelGroup as group, namesIn as names } from "./support/sidebar.ts";
 import { newPerson } from "./support/sign-in.ts";
 
-// Channel groups of one's own (docs/specification.md 3.24): each person sorts their channels into groups that nobody
-// else sees; the menu is the way that always works, dragging is an addition.
-
-/** A channel group in the sidebar, by its name. */
-function group(page: Page, name: string): Locator {
-  return page.locator(`[data-testid="channel-group"][data-name=${JSON.stringify(name)}]`);
-}
-
-/** The names of the channels in "Channels" or in a group, in their order. */
-function names(section: Locator): Locator {
-  return section.getByTestId("conversation-link-name");
-}
+// Channel groups of one's own (docs/specification.md 3.24): each person sorts their channels and direct messages into
+// groups that nobody else sees; the menu is the way that always works, dragging is an addition.
 
 /** Creates a group through the small form in the sidebar. */
 async function createGroup(page: Page, name: string): Promise<void> {
@@ -47,7 +40,7 @@ async function createGroup(page: Page, name: string): Promise<void> {
   await expect(group(page, name)).toBeVisible();
 }
 
-/** Opens "Move to group" in the menu of the open channel. */
+/** Opens "Move to group" in the menu of the open conversation. */
 async function openMoveToGroup(page: Page): Promise<Locator> {
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-group").click();
@@ -56,13 +49,69 @@ async function openMoveToGroup(page: Page): Promise<Locator> {
   return content;
 }
 
+/** The answer to the request that puts a conversation into a group: a reload before it would cut the request off. */
+function placed(page: Page, conversationId: string): Promise<Response> {
+  return page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" && new URL(response.url()).pathname.endsWith(`/channels/${conversationId}`),
+  );
+}
+
+/**
+ * Drops a conversation on a section that does not take it. On the way the group shows that it would, so the drag is
+ * under way; the section shows nothing.
+ */
+async function dropOnWrongSection(page: Page, dragged: Locator, onTheWay: Locator, section: Locator): Promise<void> {
+  // Moves over the heading of a section until it has heard of the drag: the browser reports a drag there only for moves,
+  // and not for each of them.
+  const dragOver = async (over: Locator) => {
+    const box = await over.boundingBox();
+    if (box === null) {
+      throw new Error("the section is not shown");
+    }
+    const heard = await over.evaluateHandle((element) => {
+      const state = { heard: false };
+      element.addEventListener("dragover", () => {
+        state.heard = true;
+      });
+      return state;
+    });
+    let x = box.x + 40;
+    await expect
+      .poll(async () => {
+        x += 1;
+        await page.mouse.move(x, box.y + 12);
+        return heard.evaluate((state) => state.heard);
+      })
+      .toBe(true);
+  };
+  await dragged.hover();
+  await page.mouse.down();
+  await dragOver(onTheWay);
+  await expect(onTheWay).toHaveAttribute("data-dropping", "true");
+  await dragOver(section);
+  await expect(onTheWay).toHaveAttribute("data-dropping", "false");
+  await expect(section).toHaveAttribute("data-dropping", "false");
+  await page.mouse.up();
+}
+
+/** Moves the focus of an open menu down to an entry with the keyboard. */
+async function focusWithArrows(page: Page, entry: Locator): Promise<void> {
+  for (let presses = 0; presses < 8 && !(await entry.evaluate((node) => node === document.activeElement)); presses++) {
+    await page.keyboard.press("ArrowDown");
+    // The menu moves focus after the key.
+    await afterDeferredWork(page);
+  }
+  await expect(entry).toBeFocused();
+}
+
 /**
  * Moves the open channel into a group through its menu and waits until the server has it: the sidebar shows it at once,
  * and a reload before the answer would cut the request off.
  */
 async function moveToGroup(page: Page, name: string): Promise<void> {
   const content = await openMoveToGroup(page);
-  const placed = page.waitForResponse(
+  const saved = page.waitForResponse(
     (response) =>
       response.request().method() === "PUT" &&
       /\/channel-groups\/[^/]+\/channels\/[^/]+$/.test(new URL(response.url()).pathname),
@@ -72,7 +121,7 @@ async function moveToGroup(page: Page, name: string): Promise<void> {
     content.locator(`[data-testid="conversation-menu-group-item"][data-name=${JSON.stringify(name)}]`),
   );
   await expect(page.getByTestId("conversation-menu-content")).toHaveCount(0);
-  expect((await placed).ok()).toBe(true);
+  expect((await saved).ok()).toBe(true);
 }
 
 test("a person sorts channels into groups through the menu: every tab follows, a collapsed group sums up, and nobody else sees them", async ({
@@ -222,13 +271,10 @@ test("channels are dragged into a group, to their place in it, and back out", as
   await expect(names(projects)).toHaveText(["alpha"]);
   // Dropped on the upper half of an entry, a channel goes in before it.
   // The sidebar shows the place at once; the reload waits until the server has it.
-  const placed = page.waitForResponse(
-    (response) =>
-      response.request().method() === "PUT" && new URL(response.url()).pathname.endsWith(`/channels/${beta.id}`),
-  );
+  const betaPlaced = placed(page, beta.id);
   await conversationLink(page, "beta").dragTo(conversationLink(page, "alpha"), { targetPosition: { x: 24, y: 4 } });
   await expect(names(projects)).toHaveText(["beta", "alpha"]);
-  expect((await placed).ok()).toBe(true);
+  expect((await betaPlaced).ok()).toBe(true);
   await page.reload();
   await expect(names(projects)).toHaveText(["beta", "alpha"]);
 
@@ -258,6 +304,176 @@ test("channels are dragged into a group, to their place in it, and back out", as
   await confirmAlert(page);
   await expect(projects).toHaveCount(0);
   await expect(names(channels)).toContainText(["alpha", "beta"]);
+});
+
+test("a direct message is dragged into a group, to its place between two channels, and back out; the wrong section takes nothing", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  const groupsPath = `/api/v1/spaces/${main.spaceId}/members/${await ownMemberId(page, space)}/channel-groups`;
+  const alpha = await createChannel(page, space, "alpha");
+  const beta = await createChannel(page, space, "beta");
+  const { id } = await call<{ id: string }>(page, "POST", groupsPath, { name: "Kunde Nord", conversationId: alpha.id });
+  const customer = group(page, "Kunde Nord");
+  const channels = page.getByTestId("channel-list-section");
+  const directs = page.getByTestId("direct-list-section");
+  await expect(names(customer)).toHaveText(["alpha"]);
+  const tab = await page.context().newPage();
+  await tab.goto(`/s/${space.slug}/c/${main.id}`);
+  await expectConversation(tab, main.name);
+
+  // Into the group, where it looks as it did, and out of "Direct messages", which keeps the chat with oneself.
+  const joined = placed(page, direct.id);
+  await conversationLink(page, ben.name).dragTo(conversationLink(page, "alpha"), { targetPosition: { x: 24, y: 4 } });
+  await expect(names(customer)).toHaveText([ben.name, "alpha"]);
+  await expect(customer.locator('[data-testid="conversation-link"][data-kind="dm"]')).toHaveCount(1);
+  await expect(names(directs)).toHaveCount(1);
+  expect((await joined).ok()).toBe(true);
+
+  // Between two channels.
+  await call(page, "PUT", `${groupsPath}/${id}/channels/${beta.id}`, {});
+  await expect(names(customer)).toHaveText([ben.name, "alpha", "beta"]);
+  const moved = placed(page, direct.id);
+  await conversationLink(page, ben.name).dragTo(conversationLink(page, "beta"), { targetPosition: { x: 24, y: 4 } });
+  await expect(names(customer)).toHaveText(["alpha", ben.name, "beta"]);
+  expect((await moved).ok()).toBe(true);
+
+  // The shortcuts go through it at that place, and only there.
+  await openConversation(page, "alpha");
+  for (const name of [ben.name, "beta", main.name]) {
+    await page.keyboard.press("Alt+ArrowDown");
+    await expectConversation(page, name);
+  }
+
+  // The other tab has followed, and a reload keeps it.
+  await expect(names(group(tab, "Kunde Nord"))).toHaveText(["alpha", ben.name, "beta"]);
+  await page.reload();
+  await expect(names(customer)).toHaveText(["alpha", ben.name, "beta"]);
+  await expect(names(directs)).toHaveCount(1);
+
+  // "Channels" takes no direct message, and "Direct messages" no channel, neither from the group nor from elsewhere.
+  const changes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().includes("/channel-groups")) {
+      changes.push(`${request.method()} ${request.url()}`);
+    }
+  });
+  await dropOnWrongSection(page, conversationLink(page, ben.name), customer, channels);
+  await dropOnWrongSection(page, conversationLink(page, "beta"), customer, directs);
+  await dropOnWrongSection(page, conversationLink(page, main.name), customer, directs);
+  await expect(names(customer)).toHaveText(["alpha", ben.name, "beta"]);
+  await expect(names(channels)).toHaveText([main.name]);
+  await expect(names(directs)).toHaveCount(1);
+  expect(changes).toEqual([]);
+
+  // Back out to where it came from.
+  await conversationLink(page, ben.name).dragTo(directs);
+  await expect(names(customer)).toHaveText(["alpha", "beta"]);
+  await expect(names(directs)).toContainText([ben.name]);
+  await expect(names(group(tab, "Kunde Nord"))).toHaveText(["alpha", "beta"]);
+  await expect(names(tab.getByTestId("direct-list-section"))).toHaveCount(2);
+});
+
+test("a direct message goes into a group and out of it with the keyboard, a collapsed group sums it up, and a server from before takes none", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { anna, ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(bensPage, space, [await ownMemberId(page, space)]);
+  await createChannel(page, space, "alpha");
+  await createGroup(page, "Kunde Nord");
+  const customer = group(page, "Kunde Nord");
+  const directs = page.getByTestId("direct-list-section");
+  const menu = page.getByTestId("conversation-menu");
+  /** Opens "Move to group" with the keyboard and chooses the entry there. */
+  async function choose(entry: Locator): Promise<void> {
+    await menu.press("Enter");
+    const opener = page.getByTestId("conversation-menu-group");
+    await expect(opener).toBeVisible();
+    await focusWithArrows(page, opener);
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("conversation-menu-group-content")).toBeVisible();
+    await focusWithArrows(page, entry);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("conversation-menu-content")).toHaveCount(0);
+  }
+
+  // A pod of the previous release refuses a direct message (specification section 9): it goes back, with a notice.
+  await openConversation(page, ben.name);
+  const placePath = /\/channel-groups\/[^/]+\/channels\/[^/]+$/;
+  const target = page.locator('[data-testid="conversation-menu-group-item"][data-name="Kunde Nord"]');
+  guard.allowStatus(400, placePath);
+  await page.route(
+    (url) => placePath.test(url.pathname),
+    (route) => route.fulfill(apiError(400, "invalid_request")),
+  );
+  await choose(target);
+  await expect(errorToast(page, "invalid_request")).toBeVisible();
+  await expect(customer.getByTestId("channel-group-empty")).toBeVisible();
+  await expect(names(directs)).toContainText([ben.name]);
+  await page.unrouteAll();
+
+  const saved = placed(page, direct.id);
+  await choose(target);
+  await expect(names(customer)).toHaveText([ben.name]);
+  await expect(menu).toBeFocused();
+  expect((await saved).ok()).toBe(true);
+  await page.reload();
+  await expect(names(customer)).toHaveText([ben.name]);
+
+  // The group's "+" offers the channels and then the direct messages; with the last one in a group, their section says
+  // so, and the list of all direct messages still has every one.
+  await customer.getByTestId("channel-group-add").press("Enter");
+  const offered = page.getByTestId("channel-group-add-item");
+  await expect(offered).toHaveCount(3);
+  expect(await offered.evaluateAll((items) => items.map((item) => item.getAttribute("data-kind")))).toEqual([
+    "public",
+    "public",
+    "dm",
+  ]);
+  // Typing finds it by its name.
+  await page.keyboard.type("e2e");
+  await expect(offered.last()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(names(customer)).toHaveText([ben.name, `${anna.name} (du)`]);
+  await expect(directs.getByTestId("direct-list-empty")).toBeVisible();
+  await page.getByTestId("nav-directs").click();
+  await expect(page.getByTestId("directs-entry")).toHaveCount(2);
+  await page.getByTestId("directs-back").click();
+
+  // Collapsed, the group sums up what waits in it; the section of the direct messages counts only its own.
+  await customer.getByTestId("channel-group-toggle").click();
+  await expect(customer).toHaveAttribute("data-collapsed", "true");
+  await directs.getByTestId("direct-list-toggle").click();
+  await expect(directs).toHaveAttribute("data-collapsed", "true");
+  await postMessages(bensPage, direct, ["Hast du kurz Zeit?"]);
+  await expect(customer.getByTestId("channel-group-unread")).toHaveText("1");
+  await expect(directs.getByTestId("direct-list-unread")).toHaveCount(0);
+  await customer.getByTestId("channel-group-menu").press("Enter");
+  await page.getByTestId("channel-group-mark-read").press("Enter");
+  await confirmAlert(page);
+  await expect(customer.getByTestId("channel-group-unread")).toHaveCount(0);
+  await directs.getByTestId("direct-list-toggle").click();
+  await customer.getByTestId("channel-group-toggle").click();
+
+  // "New group …" makes one with it in it, its name typed right away; "Remove from group" brings it back to its section.
+  await openConversation(page, ben.name);
+  await choose(page.getByTestId("conversation-menu-new-group"));
+  const dialog = page.getByTestId("channel-group-dialog");
+  await expect(dialog.getByTestId("channel-group-name-input")).toBeFocused();
+  await page.keyboard.type("Familie");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(menu).toBeFocused();
+  await expect(names(group(page, "Familie"))).toHaveText([ben.name]);
+  await expect(names(customer)).toHaveText([`${anna.name} (du)`]);
+  await choose(page.getByTestId("conversation-menu-ungroup"));
+  await expect(group(page, "Familie").getByTestId("channel-group-empty")).toBeVisible();
+  await expect(names(directs)).toHaveText([ben.name]);
+  await expect(menu).toBeFocused();
 });
 
 test("“Channels” and “Direktnachrichten” collapse and expand like a group, sum up what waits in them, and stay so after a reload", async ({

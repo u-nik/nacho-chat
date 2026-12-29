@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { createElement, type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { type RecordForm, useRecordForm } from "@/components/form/use-record-form";
 import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
@@ -12,8 +12,8 @@ import { memberKeys } from "@/lib/queries/members";
 import { hoursProblems } from "@/lib/quiet";
 import { trimSpace } from "@/lib/text";
 import { nameProblem } from "@/lib/validation";
-import { messagesFor } from "@/messages";
 import type { Account, ProfileDraft } from "@/types";
+import { ProfileSaved } from "./profile-saved";
 import { useSignedInAccount } from "./use-signed-in-account";
 import type { HoursErrors } from "./working-hours";
 
@@ -46,8 +46,7 @@ export function useProfileForm(): ProfileForm {
       form.adopt(saved);
       setChecked(false);
       queryClient.setQueryData(accountKey, saved);
-      // The confirmation already appears in the language just chosen.
-      toast.success(messagesFor(saved.locale).profile.saved, { testId: "toast-profile-saved" });
+      toast.success(createElement(ProfileSaved), { testId: "toast-profile-saved" });
       // The name from the profile appears in the member lists of all Spaces; the form does not wait for them.
       void queryClient.invalidateQueries({ queryKey: memberKeys.lists() });
     },

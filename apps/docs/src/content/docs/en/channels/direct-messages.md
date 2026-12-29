@@ -25,6 +25,7 @@ Choose **Direct messages** at the top of the sidebar, or press <kbd>Mod</kbd>+<k
 
 - **Unread only** leaves the conversations with something unread. A muted one is among them only if a message mentions you.
 - Type a name into the field at the top to narrow the list. Several names find a group. The text of messages is found with the [search](../messages/search.md).
+- The direct messages you have put into a [group of your own](./sidebar.md#put-conversations-into-a-group) are in the list too.
 - The plus sign starts a new direct message (**New direct message**).
 - New messages change the list at once. While you point at it, everything stays where it is.
 - With the keyboard, the arrow keys lead from the field into the list, and <kbd>Enter</kbd> opens a conversation. <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> go to the previous or next one in the list.
@@ -35,7 +36,7 @@ A reply in a [thread](../messages/threads.md) counts as the last message only if
 
 ## Your chat with yourself
 
-In every space there is a direct message that only you are in. It stands under **Direct messages** and in the list of all direct messages, with your name and "(you)". Use it for notes, to-dos, links and files.
+In every space there is a direct message that only you are in. It stands under **Direct messages**, in the group you put it into or, with a star, under **Favorites**, and always in the list of all direct messages, with your name and "(you)". Use it for notes, to-dos, links and files.
 
 - It is there from the start, for guests too. Nobody has to open it.
 - You cannot leave, archive or delete it, and nobody can be added. Single messages in it can be deleted as everywhere.
@@ -48,6 +49,7 @@ In every space there is a direct message that only you are in. It stands under *
 - A direct message notifies about every message by default, a channel only about mentions. The bell in the header changes that.
 - Everybody in it may use `@channel` and `@here`.
 - If somebody leaves the space, the conversation stays for the others.
+- The ones you need most often can stand at the top of your sidebar, as [favorites](./sidebar.md#mark-favorites).
 - Guests can write to the people they share a channel with.
 - Two people who share several spaces have a separate direct message in each.
 

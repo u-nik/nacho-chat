@@ -19,28 +19,39 @@ const ICONS = {
   muted: BellOff,
 } satisfies Record<NotificationLevel, typeof Bell>;
 
+interface NotificationLevelMenuProps {
+  space: Space;
+  conversation: Conversation;
+  // The button says the choice next to its icon, in the channel's dialog.
+  labelled?: boolean;
+}
+
 // A conversation's level in its header: what it notifies the person about. The icon shows the choice, the button's name
 // states it.
-export function NotificationLevelMenu({ space, conversation }: { space: Space; conversation: Conversation }) {
-  const texts = useMessages().notify.level;
+export function NotificationLevelMenu({ space, conversation, labelled = false }: NotificationLevelMenuProps) {
+  const messages = useMessages();
+  const texts = messages.notify.level;
   const { level, choose, pending } = useNotificationLevel(space, conversation);
   if (level === null) {
     return null;
   }
   const Icon = ICONS[level];
-  const label = texts.label(texts.levels[level]);
+  // On its own, the choice reads differently than below the menu's title in some languages.
+  const choice = (labelled ? messages.channelDialog.levels : texts.levels)[level];
+  const label = texts.label({ level: choice });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={label}
-        title={label}
-        className={buttonVariants({ variant: "ghost", size: "icon" })}
+        title={labelled ? undefined : label}
+        className={buttonVariants(labelled ? { variant: "secondary", size: "sm" } : { variant: "ghost", size: "icon" })}
         data-testid="notification-level"
         data-level={level}
       >
         <Icon aria-hidden="true" />
+        {labelled && choice}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72" data-testid="notification-level-content">
+      <DropdownMenuContent align={labelled ? "start" : "end"} className="w-72" data-testid="notification-level-content">
         <DropdownMenuLabel>{texts.title}</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={level}

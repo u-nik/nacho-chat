@@ -170,6 +170,8 @@ var limitedOperations = map[string]ratelimit.Class{
 	"PutPin":                         ratelimit.Reactions,
 	"PutSavedMessage":                ratelimit.Reactions,
 	"DeleteSavedMessage":             ratelimit.Reactions,
+	"PutFavorite":                    ratelimit.Reactions,
+	"DeleteFavorite":                 ratelimit.Reactions,
 	// Starting a call writes its entry in the history; joining one asks for a token each time.
 	"StartCall":                   ratelimit.Messages,
 	"CreateCallToken":             ratelimit.Reactions,

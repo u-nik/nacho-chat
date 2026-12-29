@@ -12,8 +12,10 @@ import {
   auditRequest,
   auditSentence,
 } from "../../src/lib/audit.ts";
-import { de } from "../../src/messages/de.ts";
-import { en } from "../../src/messages/en.ts";
+import { formatList } from "../../src/lib/format.ts";
+import { textAt } from "../../src/lib/texts.ts";
+import { messages as de } from "../../src/messages/generated/de.ts";
+import { messages as en } from "../../src/messages/generated/en.ts";
 
 const spec = parse(readFileSync(new URL("../../../server/openapi/openapi.yaml", import.meta.url), "utf8"));
 const ACTIONS = spec.components.schemas.AuditAction.enum;
@@ -29,7 +31,8 @@ function words(messages) {
     roles: messages.roles,
     fields: texts.fields,
     permissions: messages.permissions.texts,
-    list: texts.list,
+    applicationWithHost: texts.applicationWithHost,
+    list: (items) => formatList(messages === de ? "de" : "en", items),
     date: (iso) => iso.slice(0, 10),
     actions: texts.actions,
     unknown: texts.unknown,
@@ -54,9 +57,14 @@ function event(action, overrides = {}) {
 
 test("every action of the API description has a sentence and a name in both catalogs", () => {
   for (const [language, messages] of Object.entries(CATALOGS)) {
-    assert.deepEqual(Object.keys(messages.audit.actions).sort(), [...ACTIONS].sort(), language);
-    assert.deepEqual(Object.keys(messages.audit.filters.actions).sort(), [...ACTIONS].sort(), language);
+    for (const texts of [messages.audit.actions, messages.audit.filters.actions]) {
+      const known = Object.entries(texts).flatMap(([about, group]) =>
+        Object.keys(group).map((key) => `${about}.${key}`),
+      );
+      assert.deepEqual(known.sort(), [...ACTIONS].sort(), language);
+    }
     for (const action of ACTIONS) {
+      assert.equal(typeof textAt(messages.audit.filters.actions, action), "string", `${language} ${action}`);
       const sentence = auditSentence(event(action, { target: BEN }), words(messages));
       assert.equal(typeof sentence, "string", `${language} ${action}`);
       assert.notEqual(sentence, "", `${language} ${action}`);
@@ -115,7 +123,7 @@ test("a role of the Space goes by the name it had at the time", () => {
   });
   assert.equal(
     auditSentence(widened, words(de)),
-    `Ada hat die Rolle „Host“ geändert: Rechte (neu: ${de.permissions.texts["channels.manage"].label})`,
+    `Ada hat die Rolle „Host“ geändert: Rechte (neu: ${de.permissions.texts.channels.manage.label})`,
   );
   const gone = (members) => event("role.deleted", { target: { ...ROLE, name: null }, data: { name: "Host", members } });
   assert.equal(auditSentence(gone(0), words(en)), "Ada deleted the role Host");

@@ -47,7 +47,7 @@ export function ForwardedBlock({
   return (
     <article
       className="my-1 flex w-fit min-w-0 max-w-full flex-col gap-1 rounded-surface border border-border bg-surface px-3 py-2"
-      aria-label={texts.block(name)}
+      aria-label={texts.block({ author: name })}
       data-testid="forwarded"
       data-original-deleted={forwarded.originalDeleted}
     >

@@ -36,7 +36,7 @@ test("two spaces share a channel: each writes in its own, sees the other's peopl
   await sharing.getByTestId("created-link-done").click();
   await expect(sharing.getByTestId("channel-invitation-row")).toHaveCount(1);
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
 
   // Ben owns a Space of his own and accepts the link for it, under a name of his choosing.
   const bensPage = await newSession();

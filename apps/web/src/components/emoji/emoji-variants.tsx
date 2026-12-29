@@ -75,7 +75,7 @@ export function EmojiVariants({ offer, onPick, onClose }: EmojiVariantsProps) {
       {offer !== null && (
         <PopoverContent
           side="top"
-          aria-label={texts.variants(offer.entry.label)}
+          aria-label={texts.variants({ label: offer.entry.label })}
           className="w-auto p-2"
           // Lifting the finger after a long press focuses the emoji underneath it: that is no reason to close.
           onFocusOutside={(event) => {

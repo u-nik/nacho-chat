@@ -60,7 +60,7 @@ export function ChannelGroupForm({
     problem === null
       ? null
       : problem === "too_long"
-        ? texts.tooLong(LIMITS.channelGroupNameLength)
+        ? texts.tooLong({ max: LIMITS.channelGroupNameLength })
         : messages.fieldErrors[problem];
   useEffect(() => {
     input.current?.focus();

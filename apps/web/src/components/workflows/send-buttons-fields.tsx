@@ -48,8 +48,13 @@ export function SendButtonsFields({ step, path, context, onChange }: SendButtons
     <div className="flex flex-col gap-6" data-testid="send-buttons-fields">
       <FormField
         label={texts.key}
-        hint={texts.keyHint(placeholderFor(`steps.${shownKey}.button`), placeholderFor(`steps.${shownKey}.member`))}
-        error={keyError === "too_long" ? texts.tooLong(STEP_KEY_MAX_LENGTH) : message(keyError, texts.keyInvalid)}
+        hint={texts.keyHint({
+          button: placeholderFor(`steps.${shownKey}.button`),
+          member: placeholderFor(`steps.${shownKey}.member`),
+        })}
+        error={
+          keyError === "too_long" ? texts.tooLong({ max: STEP_KEY_MAX_LENGTH }) : message(keyError, texts.keyInvalid)
+        }
         errorCode={keyError}
         testId="step-key"
       >
@@ -114,7 +119,7 @@ function ButtonList({ step, path, problems, onChange }: ButtonListProps) {
         <p id={legend} className="text-label">
           {texts.buttons}
         </p>
-        <p className="text-caption text-muted">{texts.buttonsHint(LIMITS.buttonsPerMessage)}</p>
+        <p className="text-caption text-muted">{texts.buttonsHint({ max: LIMITS.buttonsPerMessage })}</p>
       </div>
       <FocusKeeper className="gap-3">
         {buttons.length > 0 && (
@@ -159,7 +164,7 @@ function ButtonList({ step, path, problems, onChange }: ButtonListProps) {
           </Button>
           {full && (
             <p className="text-caption text-muted" data-testid="step-buttons-full">
-              {texts.full(LIMITS.buttonsPerMessage)}
+              {texts.full({ max: LIMITS.buttonsPerMessage })}
             </p>
           )}
         </div>
@@ -167,7 +172,7 @@ function ButtonList({ step, path, problems, onChange }: ButtonListProps) {
       {listError !== null && (
         <p role="alert" className="text-caption text-danger" data-testid="step-buttons-error" data-code={listError}>
           {listError === "too_long"
-            ? texts.full(LIMITS.buttonsPerMessage)
+            ? texts.full({ max: LIMITS.buttonsPerMessage })
             : listError === "required"
               ? texts.buttonsRequired
               : messages.fieldErrors[listError]}
@@ -221,7 +226,7 @@ function ButtonRow({ button, index, count, path, problems, onChange, onMove, onR
           value={button.label}
           onChange={(event) => onChange({ ...button, label: event.target.value })}
           maxLength={BUTTON_LABEL_INPUT_MAX_LENGTH}
-          aria-label={texts.buttonLabel(position)}
+          aria-label={texts.buttonLabel({ position })}
           aria-invalid={labelError === null ? undefined : true}
           aria-describedby={error === null ? undefined : `${labelId}-error`}
           className="min-w-40 flex-1"
@@ -235,7 +240,7 @@ function ButtonRow({ button, index, count, path, problems, onChange, onMove, onR
               onChange({ ...button, style });
             }
           }}
-          aria-label={texts.buttonStyle(position)}
+          aria-label={texts.buttonStyle({ position })}
           aria-invalid={styleError === null ? undefined : true}
           className="w-40"
           data-testid="step-button-style"
@@ -249,7 +254,7 @@ function ButtonRow({ button, index, count, path, problems, onChange, onMove, onR
         <DropdownMenu>
           <DropdownMenuTrigger
             ref={menuButton}
-            aria-label={texts.buttonActions(position)}
+            aria-label={texts.buttonActions({ position })}
             className={buttonVariants({ variant: "ghost", size: "icon" })}
             data-testid="step-button-menu"
           >
@@ -281,7 +286,7 @@ function ButtonRow({ button, index, count, path, problems, onChange, onMove, onR
           data-code={error}
         >
           {error === "too_long"
-            ? texts.tooLong(LIMITS.buttonLabelLength)
+            ? texts.tooLong({ max: LIMITS.buttonLabelLength })
             : error === "invalid"
               ? texts.labelInvalid
               : messages.fieldErrors[error]}

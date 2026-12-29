@@ -64,7 +64,7 @@ export function useWebhookActions(
   return {
     reissue: async (webhook) => {
       const confirmed = await alert({
-        title: texts.confirmReissue.title(webhook.bot.name),
+        title: texts.confirmReissue.title({ bot: webhook.bot.name }),
         description: texts.confirmReissue.text,
         confirm: texts.confirmReissue.confirm,
         tone: "danger",
@@ -75,7 +75,7 @@ export function useWebhookActions(
     },
     revoke: async (webhook) => {
       const confirmed = await alert({
-        title: texts.confirmRevoke.title(webhook.bot.name),
+        title: texts.confirmRevoke.title({ bot: webhook.bot.name }),
         description: texts.confirmRevoke.text,
         confirm: texts.confirmRevoke.confirm,
         tone: "danger",

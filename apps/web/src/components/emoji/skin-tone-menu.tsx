@@ -22,7 +22,7 @@ interface SkinToneMenuProps {
 // The preferred skin tone in the picker's header: the hand shows the choice, the button's name states it.
 export function SkinToneMenu({ tone, pending, onChoose }: SkinToneMenuProps) {
   const texts = useMessages().emoji.skinTone;
-  const label = texts.label(texts.tones[tone]);
+  const label = texts.label({ tone: texts.tones[tone] });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

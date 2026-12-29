@@ -28,7 +28,7 @@ export function DeletedSpace({ space, deletion }: DeletedSpaceProps) {
   const removing = deletion.purgeStartedAt != null;
   return (
     <CenteredPage
-      title={messages.space.deleted.title(space.name)}
+      title={messages.space.deleted.title({ name: space.name })}
       testId="deleted-space"
       media={
         <div className="flex items-center gap-3">
@@ -46,13 +46,13 @@ export function DeletedSpace({ space, deletion }: DeletedSpaceProps) {
         >
           {removing
             ? messages.space.deleted.removing
-            : messages.space.deleted.text(formatDate(locale, deletion.purgeAt))}
+            : messages.space.deleted.text({ date: formatDate(locale, deletion.purgeAt) })}
         </p>
         {error !== null && !removing && (
           <ErrorNote
             error={error}
             testId="restore-error"
-            overrides={{ limit_reached: messages.space.deleted.limitReached(LIMITS.spacesPerAccount) }}
+            overrides={{ limit_reached: messages.space.deleted.limitReached({ perAccount: LIMITS.spacesPerAccount }) }}
           />
         )}
         {!removing && canDeleteSpace(space.membership.role) && (

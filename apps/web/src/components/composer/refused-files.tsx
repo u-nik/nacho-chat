@@ -31,10 +31,10 @@ export function RefusedFiles({ refused, onDismiss }: RefusedFilesProps) {
         {refused.map((entry) => (
           <li key={entry.id} className="break-words" data-reason={entry.reason}>
             {entry.reason === "too_large"
-              ? texts.refused.too_large(entry.name, limit)
+              ? texts.refused.too_large({ name: entry.name, limit })
               : entry.reason === "too_many"
-                ? texts.refused.too_many(entry.name, LIMITS.attachmentsPerMessage)
-                : texts.refused.empty(entry.name)}
+                ? texts.refused.too_many({ name: entry.name, limit: LIMITS.attachmentsPerMessage })
+                : texts.refused.empty({ name: entry.name })}
           </li>
         ))}
       </ul>

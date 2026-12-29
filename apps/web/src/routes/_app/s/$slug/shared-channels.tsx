@@ -40,7 +40,10 @@ function SharedChannels() {
               <SharedChannelList space={space} />
             </FocusKeeper>
           </Section>
-          <Section title={texts.invitations.title} description={texts.invitations.text(LIMITS.channelInvitationDays)}>
+          <Section
+            title={texts.invitations.title}
+            description={texts.invitations.text({ count: LIMITS.channelInvitationDays })}
+          >
             <FocusKeeper testId="open-channel-invitations-region">
               <OpenChannelInvitations space={space} />
             </FocusKeeper>

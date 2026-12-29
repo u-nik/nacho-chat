@@ -36,9 +36,9 @@ export function useReminderChoices(
   const label = (time: ReminderTime, clock: string) => {
     switch (time.kind) {
       case "tomorrow":
-        return later.tomorrowAt(clock);
+        return later.tomorrowAt({ time: clock });
       case "monday":
-        return later.weekdayAt(formatWeekday(locale, time.at), clock);
+        return later.weekdayAt({ weekday: formatWeekday(locale, time.at), time: clock });
       default:
         return texts.times[time.kind];
     }

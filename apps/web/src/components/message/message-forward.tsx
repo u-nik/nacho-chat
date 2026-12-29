@@ -42,10 +42,10 @@ function ForwardPlace({ space, message, forwarded }: PlaceProps) {
     conversation === undefined
       ? texts.origin.unnamed
       : isChannel(conversation)
-        ? texts.origin.channel(conversation.name)
+        ? texts.origin.channel({ name: conversation.name })
         : isOwnChat(conversation)
           ? texts.origin.own
-          : texts.origin.direct(nameOf(conversation));
+          : texts.origin.direct({ name: nameOf(conversation) });
   return (
     <p className="flex text-caption text-muted">
       <Link

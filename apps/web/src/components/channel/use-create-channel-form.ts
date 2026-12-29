@@ -43,7 +43,7 @@ export function useCreateChannelForm(space: Space): CreateChannelForm {
       // The new channel's view looks for it in the person's list: the response carries it.
       adoptConversation(queryClient, space.id, channel);
       await navigate({ to: "/s/$slug/c/$conversationId", params: { slug: space.slug, conversationId: channel.id } });
-      toast.success(texts.created(channel.name), { testId: "toast-channel-created" });
+      toast.success(texts.created({ name: channel.name }), { testId: "toast-channel-created" });
       closeDialog();
     },
   });

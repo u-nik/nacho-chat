@@ -150,7 +150,9 @@ export function CustomStatusForm({ space }: { space: Space }) {
                 {texts.pause}
               </Label>
               <p id={`${pauseId}-hint`} className="text-caption text-muted">
-                {draft.end === "never" ? texts.pauseNeedsEnd : texts.pauseHint(LIMITS.notificationPauseMaxDays)}
+                {draft.end === "never"
+                  ? texts.pauseNeedsEnd
+                  : texts.pauseHint({ days: LIMITS.notificationPauseMaxDays })}
               </p>
             </div>
           </div>

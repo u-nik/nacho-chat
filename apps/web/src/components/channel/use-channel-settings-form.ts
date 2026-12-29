@@ -26,7 +26,9 @@ import { trimSpace } from "@/lib/text";
 import { useMessages } from "@/messages";
 import type { ChannelDraft, Conversation, Space } from "@/types";
 
-const FIELDS = ["name", "topic", "description"];
+const FIELDS = ["name", "topic", "description"] as const;
+
+export type ChannelTextField = (typeof FIELDS)[number];
 
 interface ChannelSettingsForm {
   form: RecordForm<Conversation, ChannelDraft>;
@@ -42,6 +44,10 @@ interface ChannelSettingsForm {
   descriptionError: FieldErrorCode | null;
   // An error that is not attached to any of the fields; otherwise null.
   error: unknown;
+  // The first field the last attempt to save refused, until somebody has led to it; it can be on a tab that is not shown.
+  // `form`: the attempt failed for another reason.
+  refused: ChannelTextField | "form" | null;
+  clearRefused: () => void;
 }
 
 // What has to work before the form is saved. As long as there is something to do (`dirty`) it is enough on its own,
@@ -52,7 +58,8 @@ interface FirstStep extends FormDialogGuard {
 
 // A channel's details and properties as one form with If-Match: draft and ETag come from the same response. Only what
 // the person may change and what the server accepts in this combination can be operated. `alongside` is what else the
-// dialog holds (its retention, sharing the channel): closing it asks or waits for that too, and saving leaves it open.
+// tab holds (its retention, sharing the channel): closing it asks or waits for that too, and saving leaves it open, as
+// it does while another tab holds something.
 // Closing asks and waits for `first` as well, but once that is done nothing of it keeps the dialog open.
 export function useChannelSettingsForm(
   space: Space,
@@ -67,6 +74,7 @@ export function useChannelSettingsForm(
   // Errors at the fields appear only after the first attempt to save.
   const [checked, setChecked] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [refused, setRefused] = useState<ChannelTextField | "form" | null>(null);
   const spaceId = space.id;
   const conversationId = conversation.id;
 
@@ -78,7 +86,7 @@ export function useChannelSettingsForm(
   });
   // Everything here is saved. true: the dialog stays open for what else it holds.
   const stays = (): boolean => {
-    if (latest.current.alongside.dirty || latest.current.alongside.busy) {
+    if (latest.current.alongside.dirty || latest.current.alongside.busy || isHeldBeside()) {
       setChecked(false);
       return true;
     }
@@ -101,6 +109,10 @@ export function useChannelSettingsForm(
       toast.success(texts.saved, { testId: "toast-channel-saved" });
     },
     onError: async (error) => {
+      setRefused(
+        FIELDS.find((field) => fieldErrorCode(error, field) !== null) ??
+          (hasErrorCode(error, "channel_name_taken") ? "name" : "form"),
+      );
       // The server's state is fetched and the inputs stay: on a conflict the form lets the person choose, otherwise it
       // shows what can now be operated.
       const reloaded = reloadConversation(queryClient, spaceId, conversationId).catch(() => null);
@@ -121,7 +133,7 @@ export function useChannelSettingsForm(
   }
   const locks = channelLocks(rights, base, form.draft);
   const busy = mutation.isPending || mutation.isSuccess || confirming;
-  useFormDialogGuard({
+  const isHeldBeside = useFormDialogGuard({
     dirty: form.dirty || alongside.dirty || first.dirty,
     busy: busy || alongside.busy || first.busy,
   });
@@ -141,7 +153,7 @@ export function useChannelSettingsForm(
     description: fieldErrorCode(mutation.error, "description"),
   };
   const atField = server.name !== null || server.topic !== null || server.description !== null;
-  const fieldOnly = atField && !hasOtherFieldErrors(mutation.error, FIELDS);
+  const fieldOnly = atField && !hasOtherFieldErrors(mutation.error, [...FIELDS]);
   // The form itself shows the conflict as soon as the newer state is loaded.
   const conflictShown = hasErrorCode(mutation.error, "precondition_failed") && form.outdated;
 
@@ -155,13 +167,13 @@ export function useChannelSettingsForm(
   const confirmed = async (update: ReturnType<typeof channelUpdate>): Promise<boolean> => {
     if (update.main === true) {
       const { title, text, confirm } = texts.confirmMain;
-      if (!(await alert({ title: title(conversation.name), description: text, confirm }))) {
+      if (!(await alert({ title: title({ name: conversation.name }), description: text, confirm }))) {
         return false;
       }
     }
     if (update.private === true) {
       const { title, text, confirm } = texts.confirmPrivate;
-      return alert({ title: title(conversation.name), description: text, confirm, tone: "danger" });
+      return alert({ title: title({ name: conversation.name }), description: text, confirm, tone: "danger" });
     }
     return true;
   };
@@ -191,7 +203,9 @@ export function useChannelSettingsForm(
         return;
       }
       setChecked(true);
-      if (local.name !== null || local.topic !== null || local.description !== null) {
+      const wrong = FIELDS.find((field) => local[field] !== null) ?? null;
+      setRefused(wrong);
+      if (wrong !== null) {
         return;
       }
       const update = channelUpdate(changes);
@@ -213,5 +227,7 @@ export function useChannelSettingsForm(
     topicError: checked ? (local.topic ?? server.topic) : null,
     descriptionError: checked ? (local.description ?? server.description) : null,
     error: mutation.isError && !fieldOnly && !conflictShown ? mutation.error : null,
+    refused,
+    clearRefused: () => setRefused(null),
   };
 }

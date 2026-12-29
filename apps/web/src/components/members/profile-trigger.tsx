@@ -54,7 +54,7 @@ export function ProfileTrigger({
         ref={button}
         type="button"
         tabIndex={secondary ? -1 : undefined}
-        aria-label={messages.profileCard.open(shown ?? memberLabel(member, messages.members.deletedAccount))}
+        aria-label={messages.profileCard.open({ name: shown ?? memberLabel(member, messages.members.deletedAccount) })}
         aria-haspopup="dialog"
         aria-expanded={open}
         className={cn("cursor-pointer rounded-control text-start", className)}

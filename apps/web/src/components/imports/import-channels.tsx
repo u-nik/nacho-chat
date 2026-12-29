@@ -69,7 +69,7 @@ export function ImportChannels({ channels, choice }: ImportChannelsProps) {
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="alert" className="text-label" data-testid="import-name-problems">
-            {choice.problems.size > 0 && texts.problems(choice.problems.size)}
+            {choice.problems.size > 0 && texts.problems({ count: choice.problems.size })}
           </p>
           <Button variant="secondary" size="sm" onClick={choice.showAll} data-testid="import-show-all">
             {texts.showAll}
@@ -77,7 +77,7 @@ export function ImportChannels({ channels, choice }: ImportChannelsProps) {
         </div>
       )}
       <p role="status" className="text-caption text-muted" data-testid="import-chosen" data-count={choice.count}>
-        {texts.chosen(choice.count, channels.length)}
+        {texts.chosen({ count: choice.count, total: channels.length })}
       </p>
       {matching.length === 0 ? (
         <p className="text-muted" data-testid="import-no-match">

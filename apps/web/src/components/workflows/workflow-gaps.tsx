@@ -1,6 +1,6 @@
 import { Notice } from "@/components/layout/notice";
 import { gapKind, gapStep, valueAt } from "@/lib/workflow-files";
-import { locateStep, runWays, withinText } from "@/lib/workflows";
+import { locateStep, positionText, runWays } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Schema, WorkflowStep } from "@/types";
 import type { WorkflowEditor } from "./use-workflow-editor";
@@ -36,6 +36,15 @@ export function WorkflowGaps({ editor }: { editor: WorkflowEditor }) {
 
 type Texts = ReturnType<typeof useMessages>["workflows"];
 
+// What a place needs, with the name the original has there, if any.
+function gapText(
+  texts: { plain: (values: { step: string }) => string; named: (values: { step: string; name: string }) => string },
+  step: string,
+  name: string | null,
+): string {
+  return name === null ? texts.plain({ step }) : texts.named({ step, name });
+}
+
 // One place in a sentence: the step by its position, inside a step branch with that branch, and what it needs.
 function gapLine(gap: Schema<"WorkflowGap">, steps: readonly WorkflowStep[], texts: Texts): string {
   const path = gapStep(gap.field);
@@ -45,15 +54,15 @@ function gapLine(gap: Schema<"WorkflowGap">, steps: readonly WorkflowStep[], tex
   const step =
     location === null
       ? texts.runs.stepRemoved
-      : texts.runs.stepTitle(location.position, withinText(texts.runs.within, location.within, NO_WAYS));
+      : positionText(texts.runs.stepTitle, texts.runs.within, location, NO_WAYS);
   switch (gapKind(gap.field)) {
     case "channel":
-      return texts.gaps.channel(step, gap.name);
+      return gapText(texts.gaps.channel, step, gap.name);
     case "member":
-      return texts.gaps.member(step, gap.name);
+      return gapText(texts.gaps.member, step, gap.name);
     case "address":
-      return texts.gaps.address(step);
+      return texts.gaps.address({ step });
     case "text":
-      return texts.gaps.text(step, gap.name);
+      return gapText(texts.gaps.text, step, gap.name);
   }
 }

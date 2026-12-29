@@ -122,6 +122,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   addressed by a random ID. A test that changes something of the whole process (an environment variable, the default
   logger) or measures it stays sequential, with `//nolint:paralleltest` and the reason. `NACHO_TEST_PARALLEL` says how
   many run at once per package.
+- `task test:integration` runs the unit tests again, with the race detector, which makes computing about fifteen times
+  as long. A unit test that only computes in one goroutine and takes seconds with the detector begins with
+  `racetest.SkipCostly(t)`: it runs in `task check` alone.
 - If the API changes, `apps/server/openapi/openapi.yaml` is committed along with it and the generated code is
   regenerated on both sides: `task server:generate` and, in `apps/web`, `npm run api:generate`. The same applies to
   SQL under `apps/server/internal/db/`: `task server:generate` generates the Go code for it. `task check` fails if

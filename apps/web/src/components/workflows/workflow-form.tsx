@@ -52,7 +52,7 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
   // Only who may address everybody in a channel lets a workflow do it; leaving it set needs no right (3.25).
   const mayMention = canMentionChannel(space, "public");
   const fieldText = (code: FieldErrorCode | null, max: number) =>
-    code === null ? null : code === "too_long" ? texts.about.tooLong(max) : messages.fieldErrors[code];
+    code === null ? null : code === "too_long" ? texts.about.tooLong({ max }) : messages.fieldErrors[code];
   const nameError = problemAt(problems, "name");
   const emojiError = problemAt(problems, "emoji");
   const descriptionError = problemAt(problems, "description");
@@ -262,7 +262,7 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
         </Section>
         <Section
           title={texts.steps.title}
-          description={texts.steps.text(LIMITS.stepsPerWorkflow)}
+          description={texts.steps.text({ max: LIMITS.stepsPerWorkflow })}
           testId="workflow-steps"
         >
           <div ref={stepsRegion} className="contents">
@@ -276,8 +276,8 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
                 {stepsError !== "too_long"
                   ? texts.steps.empty
                   : allSteps(draft.steps).length > LIMITS.stepsPerWorkflow
-                    ? texts.steps.limitReached(LIMITS.stepsPerWorkflow)
-                    : texts.steps.requestsFull(LIMITS.webRequestStepsPerWorkflow)}
+                    ? texts.steps.limitReached({ max: LIMITS.stepsPerWorkflow })
+                    : texts.steps.requestsFull({ max: LIMITS.webRequestStepsPerWorkflow })}
               </p>
             )}
             <StepList
@@ -359,9 +359,9 @@ function ScheduleNoteLine({
     <div className="flex flex-col gap-1" data-testid="workflow-schedule-note" data-kind={note.kind}>
       <p role="status" className="text-label" data-at={"at" in note ? note.at : undefined}>
         {note.kind === "next"
-          ? texts.nextRun(formatDue(locale, note.at, now), timeZoneName())
+          ? texts.nextRun({ when: formatDue(locale, note.at, now), zone: timeZoneName() })
           : note.kind === "ran"
-            ? texts.ran(formatDue(locale, note.at, now))
+            ? texts.ran({ when: formatDue(locale, note.at, now) })
             : note.kind === "stopped"
               ? texts.stopped
               : texts.draft}

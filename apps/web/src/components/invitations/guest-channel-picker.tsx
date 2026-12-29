@@ -140,7 +140,7 @@ export function GuestChannelPicker({ space, selected, onToggle, disabled, error,
       </FocusKeeper>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-caption text-muted" data-testid="guest-channels-count" data-count={selected.length}>
-          {texts.channelsSelected(selected.length, max)}
+          {texts.channelsSelected({ count: selected.length, max })}
         </p>
         {directory.hasNextPage && !directory.isFetchNextPageError && (
           <Button
@@ -160,7 +160,7 @@ export function GuestChannelPicker({ space, selected, onToggle, disabled, error,
         </p>
       )}
       <p id={`${id}-hint`} className="text-caption text-muted">
-        {texts.channelsHint(max)}
+        {texts.channelsHint({ max })}
       </p>
       {error !== null && (
         <p

@@ -33,7 +33,7 @@ export function useCustomEmojiActions(space: Space): CustomEmojiActions {
         return;
       }
       const confirmed = await alert({
-        title: texts.confirm.title(emoji.name),
+        title: texts.confirm.title({ name: emoji.name }),
         description: texts.confirm.text,
         confirm: texts.confirm.confirm,
         tone: "danger",
@@ -41,7 +41,7 @@ export function useCustomEmojiActions(space: Space): CustomEmojiActions {
       if (confirmed) {
         removal.mutate(
           { params: { path: { spaceId: space.id, emojiId: emoji.id } } },
-          { onSuccess: () => toast.success(texts.done(emoji.name), { testId: "toast-emoji-removed" }) },
+          { onSuccess: () => toast.success(texts.done({ name: emoji.name }), { testId: "toast-emoji-removed" }) },
         );
       }
     },

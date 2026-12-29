@@ -98,7 +98,7 @@ export function WorkflowRuns({ space, workflow }: { space: Space; workflow: Work
       {list.isError && <ErrorNote error={list.error} testId="workflow-runs-error" />}
       {capped > 0 && (
         <Notice tone="warning" testId="workflow-runs-capped">
-          {texts.capped(capped)}
+          {texts.capped({ count: capped })}
         </Notice>
       )}
       {runs.length === 0 ? (

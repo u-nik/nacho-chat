@@ -22,7 +22,7 @@ export function ErrorPanel({ error, onRetry }: ErrorPanelProps) {
       <TriangleAlert aria-hidden="true" className="size-6 text-warning" />
       <p className="text-label">{description.title}</p>
       {description.requestId !== "" && (
-        <p className="text-caption text-muted">{messages.errorView.reference(description.requestId)}</p>
+        <p className="text-caption text-muted">{messages.errorView.reference({ requestId: description.requestId })}</p>
       )}
       <Button variant="secondary" size="sm" onClick={onRetry}>
         {messages.errorView.retry}

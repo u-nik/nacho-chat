@@ -106,6 +106,22 @@ export function DialogHeader({ className, ...props }: ComponentProps<"div">) {
   return <div data-slot="dialog-header" className={cn(DIALOG_HEADER, className)} {...props} />;
 }
 
+// What stands above everything that changes in the content, such as tabs: it stays in view while the rest scrolls. On a
+// phone, where it would take the room the on-screen keyboard leaves, it scrolls along. It sticks inside the padding of
+// the scrolling area: `-top-1` takes it to the edge, or the content would show in the gap above it.
+export function DialogTop({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="dialog-top"
+      className={cn(
+        "-top-1 z-10 -mx-1 -mt-1 -mb-2 flex flex-col gap-4 bg-surface px-1 pt-1 pb-2 sm:sticky low:static",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 // The content, the only part that scrolls.
 export function DialogBody({ className, ...props }: ComponentProps<"div">) {
   const body = useRef<HTMLDivElement>(null);
@@ -118,9 +134,11 @@ export function DialogBody({ className, ...props }: ComponentProps<"div">) {
       // The buttons at the end of the content bring the distance to the lower edge themselves.
       className={cn(
         DIALOG_BODY,
-        "pb-4 has-data-[slot=dialog-footer]:pb-0",
+        "pb-4 has-data-[slot=dialog-footer]:pb-0 sm:has-data-[slot=dialog-top]:scroll-pt-40",
         // With a note, they cover more of what has the focus.
         "has-data-note:scroll-pb-80 sm:has-data-note:scroll-pb-60",
+        // Where scrollbars are always shown, tabs would move whenever one of them needs none.
+        "has-data-[slot=dialog-top]:[scrollbar-gutter:stable]",
         className,
       )}
       {...props}
@@ -133,15 +151,16 @@ interface DialogFooterProps extends ComponentProps<"div"> {
   note?: ReactNode;
 }
 
-// The buttons at the end of a form or a list: they stay at the lower edge while what stands above them scrolls. They
-// begin at least 4 px below it, which is what the focus ring of the last field takes.
+// The buttons at the end of a form or a list: they stay at the lower edge while what stands above them scrolls, also
+// where the dialog is higher than its content needs. The strip above them covers what scrolls past; it ends at least 4 px
+// below the last field, which is what a focus ring takes.
 export function DialogFooter({ className, note, children, ...props }: DialogFooterProps) {
   return (
     <div
       data-slot="dialog-footer"
       data-note={note ? "" : undefined}
       className={cn(
-        "sticky bottom-0 z-10 -mx-1 -mt-3 flex flex-col gap-4 bg-surface px-1 pt-3 pb-4 low:static",
+        "sticky bottom-0 z-10 -mx-1 mt-auto flex flex-col gap-4 bg-surface px-1 pb-4 before:absolute before:inset-x-0 before:bottom-full before:h-3 before:bg-surface low:static low:before:hidden",
         className,
       )}
       {...props}

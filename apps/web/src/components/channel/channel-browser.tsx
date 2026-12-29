@@ -34,7 +34,7 @@ export function ChannelBrowser({ space }: { space: Space }) {
 
   const noMatch = (
     <p className="rounded-surface border border-border p-6 text-center text-muted" data-testid="channels-empty">
-      {query === "" ? texts.empty : texts.noMatch(query)}
+      {query === "" ? texts.empty : texts.noMatch({ query })}
     </p>
   );
 

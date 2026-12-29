@@ -39,16 +39,17 @@ export function useCallActions(space: Space): CallActions {
   });
   return {
     starting: start.isPending,
-    start: (conversation) =>
-      start.mutate(
-        { params: { path: { spaceId: space.id, conversationId: conversation.id } } },
-        {
-          onSuccess: (call) => {
-            join(conversation, call.id);
-            reloadConversation(queryClient, space.id, conversation.id).catch(() => {});
-          },
+    // Joins also where the button is gone by then: the dialog that had it closed for the call.
+    start: (conversation) => {
+      start.mutateAsync({ params: { path: { spaceId: space.id, conversationId: conversation.id } } }).then(
+        (call) => {
+          join(conversation, call.id);
+          reloadConversation(queryClient, space.id, conversation.id).catch(() => {});
         },
-      ),
+        // The query client has reported it (`errorToast`).
+        () => {},
+      );
+    },
     join,
   };
 }

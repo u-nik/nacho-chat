@@ -41,7 +41,7 @@ export function WorkflowAddress({ address, memberId, unconfirmed, onCopied, onDo
     <AddressNotice
       url={address.url}
       example={curlCall(address.url, hookCallExample(address.trigger, samples))}
-      texts={{ ...texts, title: texts.title(address.channelName) }}
+      texts={{ ...texts, title: texts.title({ channel: address.channelName }) }}
       testId="workflow-address"
       toastId="workflow-address"
       unconfirmed={unconfirmed}

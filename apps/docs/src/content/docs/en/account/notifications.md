@@ -22,7 +22,7 @@ What concerned you in the last 30 days is listed in your [activity](../messages/
 
 ## Change a conversation
 
-Click the bell in the header of the conversation.
+Click the bell in the header of the conversation. In a channel, the same choice is above the tabs of its [settings](../channels/manage.md#change-the-settings).
 
 ![The menu of the bell with all messages, mentions only and nothing](../../../../assets/screenshots/en/account/notification-level.webp)
 

@@ -36,7 +36,7 @@ export function useCreateGroupForm(space: Space): CreateGroupForm {
     onSuccess: (group) => {
       queryClient.setQueryData(listKey, (list) => withGroup(list, group));
       void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
-      toast.success(texts.created(group.handle), { testId: "toast-group-created" });
+      toast.success(texts.created({ handle: group.handle }), { testId: "toast-group-created" });
       closeDialog();
     },
     // Usually someone else has changed the groups in the meantime (a handle, the limit).

@@ -33,7 +33,7 @@ export function CallStage({ conversation, name }: CallStageProps) {
   );
   return (
     <section
-      aria-label={texts.region(name)}
+      aria-label={texts.region({ name })}
       className="flex max-h-[55%] min-h-56 shrink-0 flex-col gap-3 border-b border-border bg-surface p-3"
       data-testid="call-stage"
       data-status={status}
@@ -52,7 +52,7 @@ export function CallStage({ conversation, name }: CallStageProps) {
           >
             <CallVideo track={sharer.screen} fit="contain" />
             <figcaption className="absolute bottom-2 left-2 rounded-control bg-surface-glass px-2 py-0.5 text-caption">
-              {texts.sharing(sharer.local ? texts.you(sharer.name) : sharer.name)}
+              {texts.sharing({ name: sharer.local ? texts.you({ name: sharer.name }) : sharer.name })}
             </figcaption>
           </figure>
           <div className="flex w-40 shrink-0 flex-col gap-2 overflow-y-auto">

@@ -96,7 +96,9 @@ export function useMemberActions(
     meta: { errorToast: texts.roleFailed },
     onSuccess: (member) => {
       adopt(member);
-      toast.success(texts.roleChanged(nameOf(member), roleNameOf(member)), { testId: "toast-role-changed" });
+      toast.success(texts.roleChanged({ name: nameOf(member), role: roleNameOf(member) }), {
+        testId: "toast-role-changed",
+      });
     },
     onError: reload,
   });
@@ -106,7 +108,7 @@ export function useMemberActions(
     onSuccess: (member) => {
       adopt(member);
       const text = member.status === "active" ? texts.activated : texts.deactivated;
-      toast.success(text(nameOf(member)), { testId: "toast-status-changed" });
+      toast.success(text({ name: nameOf(member) }), { testId: "toast-status-changed" });
     },
     onError: reload,
   });
@@ -131,7 +133,7 @@ export function useMemberActions(
       // First out of the list, then to the start page: it decides from the list where to go.
       queryClient.setQueryData(spacesKey, (list) => withoutSpace(list, space.id));
       await navigate({ to: "/" });
-      toast.success(texts.left(space.name), { testId: "toast-space-left" });
+      toast.success(texts.left({ space: space.name }), { testId: "toast-space-left" });
       void queryClient.invalidateQueries({ queryKey: spacesKey });
     },
     onError: reload,
@@ -176,7 +178,7 @@ export function useMemberActions(
       // Whoever becomes a guest leaves the main channel and from then on sees only their own conversations.
       if (next.role === "guest") {
         const confirmed = await alert({
-          title: texts.confirmGuest.title(nameOf(member)),
+          title: texts.confirmGuest.title({ name: nameOf(member) }),
           description: texts.confirmGuest.text,
           confirm: texts.confirmGuest.confirm,
           tone: "danger",
@@ -187,7 +189,7 @@ export function useMemberActions(
       } else if (member.id === space.membership.memberId && isDemotion(space, next, roles)) {
         // Whoever demotes themselves cannot undo that themselves.
         const confirmed = await alert({
-          title: texts.confirmDemote.title(roleNameOf(next)),
+          title: texts.confirmDemote.title({ role: roleNameOf(next) }),
           description: texts.confirmDemote.text,
           confirm: texts.confirmDemote.confirm,
           tone: "danger",
@@ -212,7 +214,7 @@ export function useMemberActions(
         const count = fresh.privateChannelsAsOnlyActiveMember ?? 0;
         if (count > 0) {
           const confirmed = await alert({
-            title: texts.confirmDeactivate.title(nameOf(member)),
+            title: texts.confirmDeactivate.title({ name: nameOf(member) }),
             description: withConsequence(texts.confirmDeactivate.text, count, texts.confirmDeactivate.privateChannels),
             confirm: texts.confirmDeactivate.confirm,
             tone: "danger",
@@ -230,7 +232,7 @@ export function useMemberActions(
         return;
       }
       const question = {
-        title: texts.confirmRemove.title(nameOf(member)),
+        title: texts.confirmRemove.title({ name: nameOf(member) }),
         description: withConsequence(
           texts.confirmRemove.text,
           fresh.privateChannelsAsOnlyMember,
@@ -248,7 +250,7 @@ export function useMemberActions(
         return;
       }
       const revokeInvitations = await alertWithChoice(question, {
-        label: texts.confirmRemove.invitations(invitations),
+        label: texts.confirmRemove.invitations({ count: invitations }),
         checked: revokesInvitationsAtFirst(permissionsOf(fresh, space.settings, roles)),
       });
       if (revokeInvitations !== null) {
@@ -261,7 +263,7 @@ export function useMemberActions(
         return;
       }
       const confirmed = await alert({
-        title: texts.confirmLeave.title(space.name),
+        title: texts.confirmLeave.title({ space: space.name }),
         description: withConsequence(
           texts.confirmLeave.text,
           fresh.privateChannelsAsOnlyMember,

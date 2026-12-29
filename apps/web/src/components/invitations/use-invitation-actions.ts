@@ -55,7 +55,7 @@ export function useInvitationActions(space: Space): InvitationActions {
     meta: {
       errorToast: texts.resendFailed,
       // Sending again counts against the Space's limit like a new invitation.
-      errorTexts: { limit_reached: messages.invitations.limitReached(LIMITS.invitationsPerSpaceAndDay) },
+      errorTexts: { limit_reached: messages.invitations.limitReached({ perDay: LIMITS.invitationsPerSpaceAndDay }) },
     },
     onSuccess: (invitation) => {
       // The renewed invitation carries a new expiry; the response is the new state of the row.

@@ -27,7 +27,7 @@ export function WorkflowFileField({ file, onChoose, missing, refusal, disabled }
   const problem =
     reading !== null && !reading.ok
       ? reading.problem === "too_large"
-        ? texts.fileProblem.too_large(KILOBYTES)
+        ? texts.fileProblem.too_large({ kilobytes: KILOBYTES })
         : texts.fileProblem[reading.problem]
       : refusal !== null
         ? refusalText(texts.refused, refusal)
@@ -76,7 +76,7 @@ export function WorkflowFileField({ file, onChoose, missing, refusal, disabled }
         )}
       </div>
       <p id={`${id}-hint`} className="text-caption text-muted">
-        {texts.fileHint(KILOBYTES)}
+        {texts.fileHint({ kilobytes: KILOBYTES })}
       </p>
       {file !== null && reading === null && (
         <p role="status" className="text-caption text-muted" data-testid="workflow-file-reading">
@@ -105,15 +105,15 @@ type RefusalTexts = ReturnType<typeof useMessages>["workflows"]["form"]["refused
 export function refusalText(texts: RefusalTexts, refusal: SourceRefusal): string {
   switch (refusal.kind) {
     case "too_long":
-      return texts.tooLong(KILOBYTES);
+      return texts.tooLong({ kilobytes: KILOBYTES });
     case "step":
-      return texts.step(refusal.type);
+      return texts.step({ type: refusal.type });
     case "trigger":
-      return texts.trigger(refusal.type);
+      return texts.trigger({ kind: refusal.type });
     case "field":
-      return texts.field(refusedPlace(refusal.field, texts.place));
+      return texts.field({ field: refusedPlace(refusal.field, texts.place) });
     case "draft":
-      return texts.draft(refusedPlace(refusal.field, texts.place));
+      return texts.draft({ field: refusedPlace(refusal.field, texts.place) });
     case "draft_too_long":
       return texts.draftTooLong;
     default:

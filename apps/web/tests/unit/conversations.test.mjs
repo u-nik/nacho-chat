@@ -7,6 +7,7 @@ import {
   creationLine,
   directPeer,
   expired,
+  favoriteOf,
   hasUnread,
   inactiveParticipants,
   isChannel,
@@ -28,6 +29,7 @@ import {
   spaceMuted,
   spaceThreads,
   spaceUnread,
+  starred,
   startConversation,
   unreadBadge,
   unreadTotal,
@@ -37,6 +39,7 @@ import {
   withBot,
   withConversation,
   withExpiry,
+  withFavorite,
   withMessageSeq,
   withNotificationLevel,
   withoutConversation,
@@ -46,8 +49,8 @@ import {
   withSpaceThreads,
   withSpaceUnread,
 } from "../../src/lib/conversations.ts";
-import { de } from "../../src/messages/de.ts";
-import { en } from "../../src/messages/en.ts";
+import { messages as de } from "../../src/messages/generated/de.ts";
+import { messages as en } from "../../src/messages/generated/en.ts";
 
 const ADA = { id: "m-ada", name: "Ada", status: "active" };
 const BEN = { id: "m-ben", name: "Ben", status: "active" };
@@ -182,6 +185,43 @@ test("the sidebar separates channels and direct messages and sorts them by name"
     sections.directs.map((entry) => entry.id),
     ["d2", "d1"],
   );
+});
+
+test("the favorites stand together by name, channels and direct messages alike, and nowhere else", () => {
+  const favorite = (entry, value) => ({ ...entry, membership: { ...entry.membership, favorite: value } });
+  const sections = conversationSections(
+    [
+      favorite(channel("c1", "zentrale"), true),
+      favorite(channel("c2", "allgemein"), false),
+      favorite(direct("d1", [ADA, BEN]), true),
+      favorite(direct("d2", [ADA, CY]), false),
+      // A pod of the previous release says nothing about stars.
+      channel("c3", "technik"),
+    ],
+    nameOf,
+    "de",
+  );
+  const ids = (list) => list.map((entry) => entry.id);
+  assert.deepEqual(ids(sections.favorites), ["d1", "c1"]);
+  assert.deepEqual(ids(sections.channels), ["c2", "c3"]);
+  assert.deepEqual(ids(sections.directs), ["d2"]);
+});
+
+test("the star is the member's own: without a membership, or from an older server, there is none to set", () => {
+  const plain = channel("c1", "a", { membership: { lastReadSeq: 0, unreadCount: 0, favorite: false } });
+  assert.equal(favoriteOf(plain), false);
+  assert.equal(favoriteOf(channel("c2", "b", { membership: null })), null);
+  assert.equal(favoriteOf(channel("c3", "c")), null);
+  const before = { items: [plain, channel("c2", "b")] };
+  const after = withFavorite(before, "c1", true);
+  assert.equal(favoriteOf(after.items[0]), true);
+  assert.equal(after.items[1], before.items[1]);
+  assert.equal(favoriteOf(withFavorite(after, "c1", false).items[0]), false);
+  assert.equal(withFavorite(before, "fremd", true), before);
+  assert.equal(withFavorite(undefined, "c1", true), undefined);
+  assert.equal(starred(plain, false), plain);
+  const watched = channel("c3", "c", { membership: null });
+  assert.equal(starred(watched, true), watched);
 });
 
 test("equal names keep a stable order", () => {

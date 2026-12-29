@@ -10,7 +10,7 @@ export function usePasswordErrorText(code: PasswordErrorCode | null): string | n
     case null:
       return null;
     case "too_short":
-      return texts.too_short(PASSWORD_MIN_LENGTH);
+      return texts.too_short({ min: PASSWORD_MIN_LENGTH });
     case "too_long":
     case "not_allowed":
     case "too_common":

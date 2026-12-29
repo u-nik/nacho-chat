@@ -37,7 +37,7 @@ export function useDisconnectApplication(): DisconnectApplication {
   return {
     disconnect: async (application) => {
       const confirmed = await alert({
-        title: texts.title(application.name),
+        title: texts.title({ name: application.name }),
         description: texts.text,
         confirm: texts.button,
         tone: "danger",
@@ -48,7 +48,7 @@ export function useDisconnectApplication(): DisconnectApplication {
           {
             onSettled: (_nothing, error) => {
               if (ended(error)) {
-                toast.success(texts.done(application.name), { testId: "toast-application-disconnected" });
+                toast.success(texts.done({ name: application.name }), { testId: "toast-application-disconnected" });
               }
             },
           },

@@ -57,7 +57,7 @@ test("a message says its comment, and without one what it forwards", () => {
 });
 
 test("without text a message shows its files, and without either that it forwards something", () => {
-  const texts = { files: { count: (count) => `${count} files` }, forward: { message: "Forwarded" } };
+  const texts = { files: { count: ({ count }) => `${count} files` }, forward: { message: "Forwarded" } };
   assert.equal(withoutText(2, texts), "2 files");
   assert.equal(withoutText(0, texts), "Forwarded");
 });

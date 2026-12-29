@@ -36,13 +36,14 @@ export function useAnnouncement(
       const { body, attachments, customEmoji } = said(arrived);
       setAnnouncement({
         id: arrived.seq,
-        text: texts.history.announce(
-          memberLabel(arrived.author, texts.members.deletedAccount),
+        text: texts.history.announce({
+          author: memberLabel(arrived.author, texts.members.deletedAccount),
           // A message without text carries files: the announcement then says how many.
-          body === ""
-            ? withoutText(attachments.length, texts)
-            : summarize(withEmojiNames(body, customEmoji ?? []), ANNOUNCEMENT_LENGTH),
-        ),
+          text:
+            body === ""
+              ? withoutText(attachments.length, texts)
+              : summarize(withEmojiNames(body, customEmoji ?? []), ANNOUNCEMENT_LENGTH),
+        }),
       });
     }
   }, [messages, lastSeq, atEnd, ownMemberId, texts]);

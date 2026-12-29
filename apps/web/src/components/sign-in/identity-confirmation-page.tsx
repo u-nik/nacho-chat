@@ -88,7 +88,7 @@ function About({ link }: { link: IdentityLookup }) {
   return (
     <div className="flex flex-col gap-4">
       <p data-testid="confirm-identity-text">
-        {link.existing ? texts.existing(name) : texts.created(name, link.email)}
+        {link.existing ? texts.existing({ name }) : texts.created({ name, email: link.email })}
       </p>
       <dl className="flex flex-col gap-3 rounded-surface border border-border p-4">
         <Fact term={texts.provider} testId="confirm-identity-provider">
@@ -108,7 +108,7 @@ function About({ link }: { link: IdentityLookup }) {
       )}
       {link.signedInAs !== undefined && (
         <p className="text-muted" data-testid="confirm-identity-signed-in-as">
-          {texts.signedInAs(link.signedInAs)}
+          {texts.signedInAs({ email: link.signedInAs })}
         </p>
       )}
     </div>
@@ -126,7 +126,7 @@ function elsewhere(link: IdentityLookup, texts: Texts): string {
     return texts.otherBrowser;
   }
   const mayEnter = link.signIn.password || link.signIn.providers.length > 0;
-  return mayEnter ? texts.signInFirst(link.email) : texts.noWayIn;
+  return mayEnter ? texts.signInFirst({ email: link.email }) : texts.noWayIn;
 }
 
 interface AnswersProps {
@@ -176,7 +176,7 @@ function Linked({ provider, signedIn }: { provider: string; signedIn: boolean })
   return (
     <div className="flex flex-col gap-4">
       <p role="status" data-testid="confirm-identity-linked">
-        {signedIn ? texts.linkedHere(name) : texts.linked(name)}
+        {signedIn ? texts.linkedHere({ name }) : texts.linked({ name })}
       </p>
       <div>
         {/* A whole page load, also into the application: the document of this page carries the strict policy of the
@@ -186,7 +186,7 @@ function Linked({ provider, signedIn }: { provider: string; signedIn: boolean })
           className={buttonVariants()}
           data-testid="confirm-identity-continue"
         >
-          {signedIn ? texts.open : texts.continueWith(name)}
+          {signedIn ? texts.open : texts.continueWith({ name })}
         </a>
       </div>
     </div>

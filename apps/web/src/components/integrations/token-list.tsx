@@ -60,7 +60,7 @@ export function TokenList({ space, bot, busy, onRevoke }: TokenListProps) {
                 <span className="truncate text-label">{token.name}</span>
                 {expired && token.expiresAt != null && (
                   <Badge variant="warning" data-testid="token-expired">
-                    {texts.expired(formatDate(locale, token.expiresAt))}
+                    {texts.expired({ date: formatDate(locale, token.expiresAt) })}
                   </Badge>
                 )}
               </p>
@@ -75,13 +75,15 @@ export function TokenList({ space, bot, busy, onRevoke }: TokenListProps) {
               </ul>
               <p className="text-caption text-muted">
                 {[
-                  texts.created(formatDate(locale, token.createdAt)),
+                  texts.created({ date: formatDate(locale, token.createdAt) }),
                   expired
                     ? null
                     : token.expiresAt == null
                       ? texts.noExpiry
-                      : texts.expires(formatDate(locale, token.expiresAt)),
-                  token.lastUsedAt == null ? texts.neverUsed : texts.lastUsed(formatDate(locale, token.lastUsedAt)),
+                      : texts.expires({ date: formatDate(locale, token.expiresAt) }),
+                  token.lastUsedAt == null
+                    ? texts.neverUsed
+                    : texts.lastUsed({ date: formatDate(locale, token.lastUsedAt) }),
                 ]
                   .filter((part) => part !== null)
                   .join(" · ")}

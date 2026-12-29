@@ -42,7 +42,7 @@ export function ExpiryField({ step, path, context, onChange, hint }: ExpiryField
           >
             {offered.map((option) => (
               <option key={option} value={String(option)}>
-                {texts.hours(option)}
+                {option % 24 === 0 ? texts.days({ days: option / 24 }) : texts.hours({ hours: option })}
               </option>
             ))}
           </NativeSelect>

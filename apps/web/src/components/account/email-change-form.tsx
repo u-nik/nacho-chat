@@ -23,7 +23,7 @@ export function EmailChangeForm({ hasPassword }: EmailChangeFormProps) {
     return (
       <div className="flex flex-col gap-6">
         <p role="status" data-testid="email-change-sent">
-          {texts.sent(form.sentTo)}
+          {texts.sent({ email: form.sentTo })}
         </p>
         <DialogFooter>
           <DialogClose asChild>

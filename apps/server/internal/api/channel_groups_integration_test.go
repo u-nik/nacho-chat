@@ -356,45 +356,34 @@ func TestChannelGroupsAreClosedToOtherSpaces(t *testing.T) {
 	}
 }
 
-// Only channels the member belongs to go into a group, archived ones too; names are checked like other names.
-func TestAChannelGroupTakesOnlyChannelsOfTheMember(t *testing.T) {
+// What goes into a group is a rule of internal/chat, with its tests there. Here is how the routes answer: a direct
+// message goes in like a channel, somebody else's is not there, and names and places are checked like others.
+func TestTheRoutesOfAChannelGroupAnswerWhatTheyTake(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
-	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
 	bobMember := a.join(t, ada, acme, bob, "member")
+	cyMember := a.join(t, ada, acme, cy, "member")
 	group := a.channelGroup(t, bob, acme, bobMember.Id, object{"name": "Mine"})
-	direct := into[openapi.Conversation](t, a.call(t, bob, http.MethodPost, spacePath(acme, "/direct-conversations"),
-		object{"memberIds": []uuid.UUID{acme.Membership.MemberId}}), http.StatusCreated)
-	open := a.channel(t, ada, acme, "open", nil)
-	secret := a.channel(t, ada, acme, "secret", object{"private": true})
-	gone := a.channel(t, bob, acme, "gone", nil)
-	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, gone.Id), nil); got.status != http.StatusNoContent {
-		t.Fatalf("delete: status %d, body %q", got.status, got.body)
+	directWith := func(who *person, member uuid.UUID) openapi.Conversation {
+		t.Helper()
+		return into[openapi.Conversation](t, a.call(t, who, http.MethodPost, spacePath(acme, "/direct-conversations"),
+			object{"memberIds": []uuid.UUID{member}}), http.StatusCreated)
 	}
-	old := a.channel(t, bob, acme, "old", nil)
-	if got := a.patchChannel(t, ada, acme, old, object{"archived": true}); got.status != http.StatusOK {
-		t.Fatalf("archive: status %d, body %q", got.status, got.body)
-	}
+	direct, others := directWith(bob, acme.Membership.MemberId), directWith(ada, cyMember.Id)
 
 	before := a.fingerprint(t)
-	for name, test := range map[string]struct {
-		conversation uuid.UUID
-		status       int
-		code         string
+	for _, request := range []struct {
+		method, path string
+		body         object
 	}{
-		"a direct message":            {direct.Id, http.StatusBadRequest, "invalid_request"},
-		"a public channel not joined": {open.Id, http.StatusNotFound, "not_found"},
-		"a private channel of others": {secret.Id, http.StatusNotFound, "not_found"},
-		"a deleted channel":           {gone.Id, http.StatusNotFound, "not_found"},
-		"nothing":                     {uuid.New(), http.StatusNotFound, "not_found"},
+		{http.MethodPut, channelGroupChannelPath(acme, bobMember.Id, group.Id, others.Id), object{}},
+		{http.MethodDelete, channelGroupChannelPath(acme, bobMember.Id, group.Id, others.Id), nil},
+		{http.MethodPost, channelGroupsPath(acme, bobMember.Id), object{"name": "New", "conversationId": others.Id}},
 	} {
-		if got := a.call(t, bob, http.MethodPut, channelGroupChannelPath(acme, bobMember.Id, group.Id, test.conversation), object{}); !got.failed(t, test.status, test.code) {
-			t.Errorf("put %s: status %d, body %q", name, got.status, got.body)
-		}
-		created := a.call(t, bob, http.MethodPost, channelGroupsPath(acme, bobMember.Id), object{"name": "New", "conversationId": test.conversation})
-		if !created.failed(t, test.status, test.code) {
-			t.Errorf("create with %s: status %d, body %q", name, created.status, created.body)
+		if got := a.call(t, bob, request.method, request.path, request.body); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("%s with a direct message of others: status %d, body %q", request.method, got.status, got.body)
 		}
 	}
 	for name, test := range map[string]struct {
@@ -421,11 +410,11 @@ func TestAChannelGroupTakesOnlyChannelsOfTheMember(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		"a negative place of a channel": {http.MethodPut, channelGroupChannelPath(acme, bobMember.Id, group.Id, old.Id), object{"position": -1}},
-		"a negative place of a group":   {http.MethodPatch, channelGroupPath(acme, bobMember.Id, group.Id), object{"position": -1}},
-		"a place that is no number":     {http.MethodPut, channelGroupChannelPath(acme, bobMember.Id, group.Id, old.Id), object{"position": "first"}},
-		"a name that is no text":        {http.MethodPost, channelGroupsPath(acme, bobMember.Id), object{"name": 7}},
-		"no body":                       {http.MethodPut, channelGroupChannelPath(acme, bobMember.Id, group.Id, old.Id), nil},
+		"a negative place of an entry": {http.MethodPut, channelGroupChannelPath(acme, bobMember.Id, group.Id, direct.Id), object{"position": -1}},
+		"a negative place of a group":  {http.MethodPatch, channelGroupPath(acme, bobMember.Id, group.Id), object{"position": -1}},
+		"a place that is no number":    {http.MethodPut, channelGroupChannelPath(acme, bobMember.Id, group.Id, direct.Id), object{"position": "first"}},
+		"a name that is no text":       {http.MethodPost, channelGroupsPath(acme, bobMember.Id), object{"name": 7}},
+		"no body":                      {http.MethodPut, channelGroupChannelPath(acme, bobMember.Id, group.Id, direct.Id), nil},
 	} {
 		if got := a.call(t, bob, request.method, request.path, request.body); !got.failed(t, http.StatusBadRequest, "invalid_request") {
 			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
@@ -435,10 +424,17 @@ func TestAChannelGroupTakesOnlyChannelsOfTheMember(t *testing.T) {
 		t.Error("refused requests changed something in the database")
 	}
 
-	// An archived channel is still the member's; a name of 80 characters with an emoji fits.
-	if got := a.putIntoGroup(t, bob, acme, bobMember.Id, group.Id, old.Id, nil); !slices.Equal(got.ConversationIds, []uuid.UUID{old.Id}) {
-		t.Errorf("group with the archived channel = %+v", got)
+	if got := a.putIntoGroup(t, bob, acme, bobMember.Id, group.Id, direct.Id, nil); !slices.Equal(got.ConversationIds, []uuid.UUID{direct.Id}) {
+		t.Errorf("group with the direct message = %+v", got)
 	}
+	// "New group …" in its menu: out of the group it was in, into the new one.
+	if got := a.channelGroup(t, bob, acme, bobMember.Id, object{"name": "Ada", "conversationId": direct.Id}); !slices.Equal(got.ConversationIds, []uuid.UUID{direct.Id}) {
+		t.Errorf("group created with the direct message = %+v", got)
+	}
+	if got := layout(a.channelGroups(t, bob, acme, bobMember.Id), map[uuid.UUID]string{direct.Id: "ada"}); got != "Mine: | Ada: ada" {
+		t.Errorf("bob's groups = %s", got)
+	}
+	// A name of 80 characters with an emoji fits.
 	longest := strings.Repeat("a", 79) + "🚀"
 	if got := a.channelGroup(t, bob, acme, bobMember.Id, object{"name": longest}); got.Name != longest {
 		t.Errorf("longest name = %q", got.Name)

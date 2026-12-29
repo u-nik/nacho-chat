@@ -21,7 +21,7 @@ export function useEnterJoinedSpace(onEntered?: () => void): (space: Space) => P
     void queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey });
     void queryClient.invalidateQueries({ queryKey: accountQueries.joinableSpaces().queryKey });
     await navigate({ to: "/s/$slug", params: { slug: space.slug } });
-    toast.success(messages.invitation.joined(space.name), { testId: "toast-joined" });
+    toast.success(messages.invitation.joined({ space: space.name }), { testId: "toast-joined" });
     onEntered?.();
   };
 }

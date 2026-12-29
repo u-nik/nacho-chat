@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Ban, UserRoundMinus } from "lucide-react";
 import { useId, useState } from "react";
-import { useFormDialogGuard } from "@/components/form/form-dialog-context";
+import { useFormDialogGuard, useFormDialogUnsaved } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
@@ -10,6 +10,7 @@ import { ExternalMark } from "@/components/members/external-mark";
 import { MemberName } from "@/components/members/member-name";
 import { MemberPicture } from "@/components/members/member-picture";
 import { RoleBadge } from "@/components/members/role-badge";
+import { ProfileTriggersContext } from "@/components/members/use-profile-triggers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
@@ -27,7 +28,7 @@ interface ChannelMembersProps {
   conversation: Conversation;
 }
 
-// The content of a channel's "Members" dialog: the list across all pages of the API, plus adding and removing, as far
+// The tab "Members" of a channel's dialog: the list across all pages of the API, plus adding and removing, as far
 // as the person may.
 export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   const messages = useMessages();
@@ -39,6 +40,8 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   // The groups whose members are to be added.
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
   const id = useId();
+  // A profile card would lead away from what is not saved yet on another tab: then the names open none.
+  const unsaved = useFormDialogUnsaved();
   useFormDialogGuard({
     dirty: selected !== null && (selected.length > 0 || selectedGroups.length > 0),
     busy: actions.busy,
@@ -91,7 +94,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
   }
   const members = query.data.pages.flatMap((page) => page.items);
   return (
-    <div className="flex flex-col gap-4" data-testid="channel-members">
+    <div className="flex flex-1 flex-col gap-4" data-testid="channel-members">
       {query.isError && <ErrorNote error={query.error} testId="channel-members-error" />}
       <p
         id={`${id}-count`}
@@ -99,7 +102,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
         data-testid="channel-members-count"
         data-count={conversation.memberCount}
       >
-        {conversation.isMain ? texts.main : texts.count(conversation.memberCount)}
+        {conversation.isMain ? texts.main : texts.count({ count: conversation.memberCount })}
       </p>
       <ul
         aria-labelledby={`${id}-count`}
@@ -121,9 +124,13 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
               data-self={self}
               data-status={member.status}
             >
-              <MemberPicture member={member} size="sm" />
+              <ProfileTriggersContext value={!unsaved}>
+                <MemberPicture member={member} size="sm" />
+              </ProfileTriggersContext>
               <p className="flex min-w-32 flex-1 items-center gap-2 text-label">
-                <MemberName member={member} testId="channel-member-name" />
+                <ProfileTriggersContext value={!unsaved}>
+                  <MemberName member={member} testId="channel-member-name" />
+                </ProfileTriggersContext>
                 {self && <Badge variant="accent">{messages.members.you}</Badge>}
                 <BotBadge kind={member.kind} />
                 <ExternalMark space={externalSpaceOf(member)} />
@@ -140,8 +147,8 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
                 <Button
                   variant="dangerGhost"
                   size="icon"
-                  aria-label={texts.remove(name)}
-                  title={texts.remove(name)}
+                  aria-label={texts.remove({ name })}
+                  title={texts.remove({ name })}
                   disabled={actions.busy}
                   onClick={() => actions.remove(member)}
                   data-testid="channel-member-remove"

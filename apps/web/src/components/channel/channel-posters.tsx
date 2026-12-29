@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Ban, Plus, UserRoundMinus } from "lucide-react";
 import { useId } from "react";
+import { useFormDialogUnsaved } from "@/components/form/form-dialog-context";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
 import { CustomStatusMark } from "@/components/members/custom-status-mark";
@@ -25,17 +26,17 @@ interface ChannelPostersProps {
   conversation: Conversation;
   // Whether the person names them; otherwise they only see who it is.
   editable: boolean;
-  // Something in the settings around it is not saved yet: a profile card would lead away from it, so the names open none.
-  unsaved: boolean;
   posters: Posters;
 }
 
 // "Who may post" in a channel's settings (3.5): who of it may manage channels, who always may, and whom the channel names.
 // Whoever may restrict the channel adds and removes names; both hold at once.
-export function ChannelPosters({ space, conversation, editable, unsaved, posters }: ChannelPostersProps) {
+export function ChannelPosters({ space, conversation, editable, posters }: ChannelPostersProps) {
   const messages = useMessages();
   const texts = messages.channel.posters;
   const headingId = useId();
+  // A profile card would lead away from what is not saved yet, here or on another tab: then the names open none.
+  const unsaved = useFormDialogUnsaved();
   const query = useInfiniteQuery(conversationQueries.posters(space.id, conversation.id));
   const entries = query.data?.pages.flatMap((page) => page.items) ?? [];
   const { chosen } = posters;
@@ -108,8 +109,8 @@ export function ChannelPosters({ space, conversation, editable, unsaved, posters
                     <Button
                       variant="dangerGhost"
                       size="icon"
-                      aria-label={texts.remove(name)}
-                      title={texts.remove(name)}
+                      aria-label={texts.remove({ name })}
+                      title={texts.remove({ name })}
                       disabled={posters.busy}
                       onClick={() => posters.remove(member.id)}
                       data-testid="channel-poster-remove"
@@ -181,7 +182,7 @@ export function ChannelPosters({ space, conversation, editable, unsaved, posters
               onClick={() => void posters.add()}
               data-testid="channel-posters-submit"
             >
-              {posters.adding ? texts.adding.submitting : texts.adding.submit(chosen.length)}
+              {posters.adding ? texts.adding.submitting : texts.adding.submit({ count: chosen.length })}
             </Button>
           </div>
         </div>

@@ -35,7 +35,7 @@ export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: Passkeys
   const place = inDesktopApp() ? "app" : passkeysSupported() ? "here" : "unsupported";
   // Nothing else is left without the passkey to remove, also once it is gone from the list behind the dialog.
   const lastFactor = !hasOneTimeCodes && passkeys.every((passkey) => passkey.id === removing?.id);
-  const state = passkeys.length === 0 ? texts.none : texts.some(passkeys.length);
+  const state = passkeys.length === 0 ? texts.none : texts.some({ count: passkeys.length });
   return (
     <>
       <SecurityRow
@@ -85,7 +85,7 @@ export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: Passkeys
       <FormDialog
         open={dialog === "remove"}
         onOpenChange={(open) => setDialog(open ? "remove" : null)}
-        title={texts.remove.title(removing?.name ?? "")}
+        title={texts.remove.title({ name: removing?.name ?? "" })}
         description={lastFactor ? texts.remove.textLast : texts.remove.text}
         size="md"
         testId="passkey-remove-dialog"

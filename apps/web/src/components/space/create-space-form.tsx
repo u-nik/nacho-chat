@@ -13,6 +13,7 @@ import {
   SLUG_MIN_LENGTH,
 } from "@/constants/limits";
 import { SPACE_ICON_SUGGESTIONS } from "@/constants/space";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import { SpaceIcon } from "./space-icon";
 import { useCreateSpaceForm } from "./use-create-space-form";
@@ -50,8 +51,12 @@ export function CreateSpaceForm() {
         </FormField>
         <FormField
           label={texts.slug}
-          hint={texts.slugHint(path)}
-          error={form.slugError === null ? null : texts.slugErrors(SLUG_MIN_LENGTH, SLUG_MAX_LENGTH)[form.slugError]}
+          hint={texts.slugHint({ path })}
+          error={
+            form.slugError === null
+              ? null
+              : textWith(texts.slugErrors[form.slugError], { min: SLUG_MIN_LENGTH, max: SLUG_MAX_LENGTH })
+          }
           errorCode={form.slugError}
           testId="space-slug-input"
         >
@@ -94,7 +99,7 @@ export function CreateSpaceForm() {
                   key={emoji}
                   variant="ghost"
                   size="icon"
-                  aria-label={texts.pickIcon(emoji)}
+                  aria-label={texts.pickIcon({ emoji })}
                   aria-pressed={form.icon === emoji}
                   className="text-title aria-pressed:bg-surface-raised"
                   onClick={() => form.setIcon(emoji)}
@@ -112,7 +117,12 @@ export function CreateSpaceForm() {
         <ErrorNote
           error={form.error}
           testId="create-space-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.spacesPerAccount, LIMITS.spacesCreatedPerDay) }}
+          overrides={{
+            limit_reached: texts.limitReached({
+              perAccount: LIMITS.spacesPerAccount,
+              perDay: LIMITS.spacesCreatedPerDay,
+            }),
+          }}
         />
       )}
       <DialogFooter>

@@ -18,9 +18,9 @@ export function TypingNotice({ place, ownMemberId }: TypingNoticeProps) {
   } else if (notice?.kind === "named") {
     const [first = "", second, third] = notice.names;
     if (third !== undefined && second !== undefined) {
-      text = texts.three(first, second, third);
+      text = texts.three({ first, second, third });
     } else {
-      text = second === undefined ? texts.one(first) : texts.two(first, second);
+      text = second === undefined ? texts.one({ name: first }) : texts.two({ first, second });
     }
   }
   return (

@@ -60,7 +60,7 @@ export function useMarkRead(space: Space): MarkRead {
     conversation: (conversation) => mutate([conversation.id]),
     section: async (name, conversations, fallbackFocus) => {
       const confirmed = await alert({
-        title: texts.section.title(name),
+        title: texts.section.title({ name }),
         description: texts.section.text,
         confirm: texts.item,
         tone: "danger",
@@ -73,7 +73,7 @@ export function useMarkRead(space: Space): MarkRead {
     },
     everything: async () => {
       const confirmed = await alert({
-        title: texts.space.title(space.name),
+        title: texts.space.title({ name: space.name }),
         description: texts.space.text,
         confirm: texts.allItem,
         tone: "danger",

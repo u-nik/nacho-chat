@@ -28,7 +28,7 @@ export interface ChannelMemberActions {
 const MEMBERS_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members";
 const MEMBER_PATH = `${MEMBERS_PATH}/{memberId}` as const;
 
-// Adding and removing in a channel's "Members" dialog. The server decides what is allowed; errors appear as a toast.
+// Adding and removing on the tab "Members" of a channel's dialog. The server decides what is allowed; errors appear as a toast.
 export function useChannelMemberActions(space: Space, conversation: Conversation): ChannelMemberActions {
   const messages = useMessages();
   const texts = messages.channel.members;
@@ -94,7 +94,7 @@ export function useChannelMemberActions(space: Space, conversation: Conversation
       const name = memberLabel(member, messages.members.deletedAccount);
       const confirm = texts.confirmRemove;
       const confirmed = await alert({
-        title: confirm.title(name, conversation.name),
+        title: confirm.title({ name, channel: conversation.name }),
         description: conversation.kind === "private" ? confirm.private : confirm.public,
         confirm: confirm.confirm,
         tone: "danger",
@@ -102,7 +102,7 @@ export function useChannelMemberActions(space: Space, conversation: Conversation
       if (confirmed) {
         removal.mutate(
           { params: { path: { spaceId, conversationId, memberId: member.id } } },
-          { onSuccess: () => toast.success(texts.removed(name), { testId: "toast-channel-member-removed" }) },
+          { onSuccess: () => toast.success(texts.removed({ name }), { testId: "toast-channel-member-removed" }) },
         );
       }
     },
@@ -128,7 +128,7 @@ export function useChannelMemberActions(space: Space, conversation: Conversation
           added += 1;
           left = left.slice(1);
         }
-        toast.success(texts.adding.added(added), { testId: "toast-channel-members-added" });
+        toast.success(texts.adding.added({ count: added }), { testId: "toast-channel-members-added" });
         return { memberIds: [], groupIds: [] };
       } catch (error) {
         // The mutation's toast reports the error; whoever is already added appears in the list after the reload.

@@ -58,7 +58,7 @@ export function SearchResults({ space }: { space: Space }) {
     return (
       <div className="flex flex-col gap-1" data-testid="search-empty" data-filtered={filterCount(address) > 0}>
         {list.isError && <ErrorNote error={list.error} testId="search-error" />}
-        <p className="text-heading">{texts.empty.title(request.query)}</p>
+        <p className="text-heading">{texts.empty.title({ query: request.query })}</p>
         <p className="text-muted">{filterCount(address) > 0 ? texts.empty.filtered : texts.empty.text}</p>
       </div>
     );
@@ -68,10 +68,10 @@ export function SearchResults({ space }: { space: Space }) {
     <div className="flex flex-col gap-4">
       {list.isError && <ErrorNote error={list.error} testId="search-error" />}
       <div role="status" className="flex flex-col gap-1 text-caption text-muted">
-        <p data-testid="search-count">{texts.count(hits.length, list.hasNextPage)}</p>
+        <p data-testid="search-count">{(list.hasNextPage ? texts.countMore : texts.count)({ count: hits.length })}</p>
         {/* There are more matches than the server ranks; "load more" ends with these. */}
         {list.data.pages.some((page) => page.truncated) && (
-          <p data-testid="search-truncated">{texts.mostRelevantOf(LIMITS.rankedSearchResults)}</p>
+          <p data-testid="search-truncated">{texts.mostRelevantOf({ count: LIMITS.rankedSearchResults })}</p>
         )}
       </div>
       <ul

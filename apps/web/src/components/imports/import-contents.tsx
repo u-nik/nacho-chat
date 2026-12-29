@@ -28,7 +28,7 @@ export function ImportContents({ contents }: { contents: SpaceImportContents }) 
           <ul className="flex list-disc flex-col gap-1 pl-6 text-muted" data-testid="import-left-out">
             {leftOut.map(({ kind, count }) => (
               <li key={kind} data-kind={kind} data-count={count}>
-                {texts.kinds[kind](count)}
+                {texts.kinds[kind]({ count })}
               </li>
             ))}
           </ul>

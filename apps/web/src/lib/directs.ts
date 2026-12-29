@@ -134,7 +134,7 @@ export interface LineTexts {
   // Before one's own message.
   own: string;
   // Before that of somebody else, in a group.
-  by: (name: string) => string;
+  by: (values: { name: string }) => string;
   // Before what a message without a comment forwards, and for one that forwards nothing that is left.
   forwarded: string;
   forwardedMessage: string;
@@ -170,7 +170,7 @@ export function lastLine(
   if (message.author.id === ownMemberId) {
     before.push(texts.own);
   } else if (conversation.kind === "group_dm") {
-    before.push(texts.by(author));
+    before.push(texts.by({ name: author }));
   }
   if (what.length === 0) {
     what.push({ kind: "text", text: message.kind === "call" ? texts.call : texts.forwardedMessage });

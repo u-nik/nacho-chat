@@ -171,7 +171,7 @@ applicationTest(
 
     await other.getByTestId("connect-application-refuse").click();
     await expect(other).toHaveTitle("Test assistant");
-    expect(new URL(other.url()).pathname).toBe("/done");
+    await expect.poll(() => new URL(other.url()).pathname).toBe("/done");
     expect(application.answers.map((answer) => Object.fromEntries(answer))).toEqual([
       { error: "access_denied", state: application.state, iss: origin },
     ]);

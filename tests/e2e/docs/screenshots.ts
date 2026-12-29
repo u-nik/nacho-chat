@@ -4,6 +4,7 @@ import {
   channelRow,
   expectConversation,
   history,
+  openChannelInfo,
   openChannelMenu,
   openChannelSettings,
   openDirect,
@@ -11,6 +12,7 @@ import {
 } from "../support/chat.ts";
 import { attachClip, clipPanel, player } from "../support/clips.ts";
 import { holdSend } from "../support/interaction.ts";
+import { addFavorite } from "../support/sidebar.ts";
 import { openStatusForm, statusIn, statusOffer } from "../support/status.ts";
 import { askForAccess } from "./application.ts";
 import { PEOPLE } from "./content.ts";
@@ -399,21 +401,35 @@ picture("channels/menu", async (stage) => {
   return { parts: [page.getByTestId("conversation-header"), page.getByTestId("conversation-menu-content")] };
 });
 
+picture("channels/info", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.design);
+  await openChannelInfo(page);
+  return { parts: [page.getByTestId("channel-dialog")] };
+});
+
 picture("channels/settings", async (stage) => {
   const { page, demo } = stage;
   await openChannel(page, stage, demo.channels.design);
   await openChannelSettings(page);
-  return { parts: [page.getByTestId("channel-settings-dialog")] };
+  return { parts: [page.getByTestId("channel-dialog")] };
 });
 
 picture("channels/posting", async (stage) => {
   const page = await stage.as("clara", TALL);
   await openChannel(page, stage, stage.demo.channels.news);
   await openChannelSettings(page);
-  const [first, last] = [page.getByTestId("channel-setting-postingRestricted"), page.getByTestId("channel-posters")];
   await expect(page.getByTestId("channel-poster-row")).toHaveCount(2);
-  await page.getByTestId("channel-settings-save").scrollIntoViewIfNeeded();
-  return { page, parts: [first, last] };
+  // Right below the tabs stands the switch for the threads: from there on, the whole list of names fits.
+  await page.getByTestId("channel-setting-replies").evaluate((control) => {
+    const body = control.closest('[data-slot="dialog-body"]');
+    const tabs = body?.querySelector('[data-slot="dialog-top"]');
+    const row = control.closest("li");
+    if (body && tabs && row) {
+      body.scrollTop += row.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
+    }
+  });
+  return { page, parts: [page.getByTestId("channel-dialog")] };
 });
 
 picture("channels/posting-line", async (stage) => {
@@ -463,6 +479,18 @@ picture("channels/sidebar", async (stage) => {
   await group.getByTestId("channel-group-menu").click();
   await expect(page.getByTestId("channel-group-menu-content")).toBeVisible();
   return { parts: [page.getByTestId("space-sidebar")], padding: 0 };
+});
+
+picture("channels/favorites", async (stage) => {
+  const { demo } = stage;
+  // Ben's favorites stay: no other picture shows his sidebar.
+  const page = await stage.as("ben");
+  await addFavorite(page, demo.channels.design);
+  await addFavorite(page, await openDirect(page, demo.space, [demo.members.anna]));
+  await openChannel(page, stage, demo.channels.design);
+  await expect(page.getByTestId("favorite-list").getByTestId("conversation-link")).toHaveCount(2);
+  await expect(page.getByTestId("conversation-favorite")).toHaveAttribute("aria-pressed", "true");
+  return { page };
 });
 
 picture("channels/mark-read", async (stage) => {
@@ -830,7 +858,7 @@ picture("space/applications", async (stage) => {
   const page = await stage.as("anna", TALL);
   await openView(page, stage, "settings", "settings");
   const section = page.locator("section", { has: page.getByTestId("setting-membersMayConnectApps") }).last();
-  await section.scrollIntoViewIfNeeded();
+  await section.evaluate((element) => element.scrollIntoView({ block: "center" }));
   return { page, parts: [section] };
 });
 
@@ -907,7 +935,7 @@ picture("integrations/webhook-create", async (stage) => {
   await openChannel(page, stage, demo.channels.website);
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-webhooks").click();
-  const dialog = page.getByTestId("channel-webhooks-dialog");
+  const dialog = page.getByTestId("channel-dialog");
   await dialog.getByTestId("webhook-create").click();
   await dialog.getByTestId("webhook-name-input").fill(content.buildBot);
   return { parts: [dialog] };

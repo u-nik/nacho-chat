@@ -37,7 +37,7 @@ export function CreatedCommandSecret({ name, secret, onCopied, onDone }: Created
     <Notice
       tone="warning"
       role="status"
-      title={texts.title(name)}
+      title={texts.title({ name })}
       testId="created-command"
       actions={
         <Button variant="secondary" size="sm" onClick={onDone} data-testid="created-command-done">

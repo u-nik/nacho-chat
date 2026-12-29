@@ -28,7 +28,7 @@ export function ConnectedApplicationRow({ application, busy, onDisconnect }: Con
         <div className="flex min-w-0 flex-col gap-1">
           <h3 className="text-label wrap-anywhere">{name}</h3>
           <p className="text-caption text-muted wrap-anywhere">
-            {[host === null ? texts.named : texts.from(host), write ? texts.writes : texts.reads].join(" · ")}
+            {[host === null ? texts.named : texts.from({ host }), write ? texts.writes : texts.reads].join(" · ")}
           </p>
         </div>
         {spaces.length === 0 ? (
@@ -60,16 +60,20 @@ export function ConnectedApplicationRow({ application, busy, onDisconnect }: Con
         )}
         <p className="text-caption text-muted" data-testid="connected-application-times">
           {[
-            texts.connectedSince(formatDate(locale, connectedAt)),
-            lastUsedAt === null ? texts.neverUsed : texts.lastUsed(formatRecent(locale, lastUsedAt, new Date())),
-            renews ? texts.expires(formatDate(locale, expiresAt)) : texts.ends(formatDate(locale, expiresAt)),
+            texts.connectedSince({ date: formatDate(locale, connectedAt) }),
+            lastUsedAt === null
+              ? texts.neverUsed
+              : texts.lastUsed({ hour: formatRecent(locale, lastUsedAt, new Date()) }),
+            renews
+              ? texts.expires({ date: formatDate(locale, expiresAt) })
+              : texts.ends({ date: formatDate(locale, expiresAt) }),
           ].join(" · ")}
         </p>
       </div>
       <Button
         variant="secondary"
         disabled={busy}
-        aria-label={texts.disconnect.label(name)}
+        aria-label={texts.disconnect.label({ name })}
         onClick={onDisconnect}
         data-testid="connected-application-disconnect"
       >

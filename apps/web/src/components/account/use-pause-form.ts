@@ -8,6 +8,7 @@ import { fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/err
 import { accountQueries } from "@/lib/queries/account";
 import { pauseProblem } from "@/lib/quiet";
 import { draftInstant, inOneHour, type TimeDraft, timeDraft } from "@/lib/scheduling";
+import { textWith } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import { tellQuietTime } from "./use-quiet-time";
 import { useSignedInAccount } from "./use-signed-in-account";
@@ -69,7 +70,7 @@ export function usePauseForm(): PauseForm {
       setDraft(next);
     },
     field: {
-      message: code === null ? null : texts.dialog.problems(LIMITS.notificationPauseMaxDays)[code],
+      message: code === null ? null : textWith(texts.dialog.problems[code], { days: LIMITS.notificationPauseMaxDays }),
       code,
       other,
     },

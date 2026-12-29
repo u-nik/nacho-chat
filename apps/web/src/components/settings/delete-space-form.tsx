@@ -15,7 +15,7 @@ export function DeleteSpaceForm({ space }: { space: Space }) {
   const texts = messages.settings.danger.dialog;
   return (
     <form onSubmit={form.submit} noValidate className="flex flex-col gap-6">
-      <FormField label={texts.confirmLabel(space.slug)}>
+      <FormField label={texts.confirmLabel({ slug: space.slug })}>
         {(control) => (
           <Input
             {...control}

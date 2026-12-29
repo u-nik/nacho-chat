@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"golang.org/x/image/webp"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/racetest"
 )
 
 func TestALosslessWebPDecodesToTheImageItWasWrittenFrom(t *testing.T) {
@@ -28,6 +30,7 @@ func TestALosslessWebPDecodesToTheImageItWasWrittenFrom(t *testing.T) {
 }
 
 func TestASolidWebPIsSmallAndDecodesToItsColour(t *testing.T) {
+	racetest.SkipCostly(t)
 	data := Solid(3000, 2000, color.NRGBA{R: 10, G: 20, B: 30, A: 255})
 	if len(data) > 100 {
 		t.Errorf("%d bytes", len(data))
@@ -44,6 +47,7 @@ func TestASolidWebPIsSmallAndDecodesToItsColour(t *testing.T) {
 // The decoder of the crafted WebP builds about 140 MB of codes for an image of 204 × 204 pixels, whose
 // pixels take 166 kB; complete, it decodes, without its pixels it fails after the codes.
 func TestTheWebPWithManyTablesCostsItsDecoderFarMoreThanItsPixels(t *testing.T) {
+	racetest.SkipCostly(t)
 	for _, complete := range []bool{true, false} {
 		data := ManyTables(complete)
 		config, err := webp.DecodeConfig(bytes.NewReader(data))

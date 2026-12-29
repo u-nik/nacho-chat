@@ -97,7 +97,7 @@ export function ScheduledRow({
       </div>
       <p className="text-caption text-muted">
         <time dateTime={message.sendAt} title={formatDateTime(locale, message.sendAt)} data-testid="scheduled-time">
-          {failed ? texts.dueAt(when) : texts.scheduledFor(when)}
+          {failed ? texts.dueAt({ when }) : texts.scheduledFor({ when })}
         </time>
       </p>
       {message.body !== "" && (

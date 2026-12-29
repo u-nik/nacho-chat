@@ -43,7 +43,7 @@ export function AddDomainForm({ spaceId }: { spaceId: string }) {
         <ErrorNote
           error={form.error}
           testId="add-domain-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.domainsPerSpace) }}
+          overrides={{ limit_reached: texts.limitReached({ max: LIMITS.domainsPerSpace }) }}
         />
       )}
       <DialogFooter>

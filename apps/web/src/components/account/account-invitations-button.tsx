@@ -38,7 +38,7 @@ export function AccountInvitationsButton() {
   const label = failed
     ? messages.shell.invitationsFailed
     : loaded !== null && loaded > 0
-      ? messages.shell.invitationsWithCount(count)
+      ? messages.shell.invitationsWithCount({ count })
       : messages.shell.invitations;
   return (
     <Dialog open={open} onOpenChange={setOpen}>

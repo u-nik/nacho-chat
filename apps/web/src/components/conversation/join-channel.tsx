@@ -17,7 +17,7 @@ export function JoinChannel({ space, conversation }: JoinChannelProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto p-6" data-testid="join-channel">
       <div className="m-auto flex w-full max-w-md flex-col items-center gap-4 text-center">
-        <h2 className="text-heading">{texts.join.title(conversation.name)}</h2>
+        <h2 className="text-heading">{texts.join.title({ name: conversation.name })}</h2>
         {conversation.description !== "" && (
           <p className="whitespace-pre-wrap wrap-anywhere" data-testid="join-channel-description">
             {conversation.description}

@@ -38,7 +38,9 @@ function Profile() {
     if (linked === undefined) {
       return;
     }
-    toast.success(linkedText(providerName(publicConfig.providers, linked)), { testId: "toast-provider-linked" });
+    toast.success(linkedText({ name: providerName(publicConfig.providers, linked) }), {
+      testId: "toast-provider-linked",
+    });
     void navigate({ to: ".", search: {}, replace: true });
   }, [linked, linkedText, navigate]);
   return (

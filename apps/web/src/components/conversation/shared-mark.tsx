@@ -20,7 +20,7 @@ export function SharedMark({ conversation }: { conversation: Pick<Conversation, 
       data-origin={shared.origin}
     >
       <Link2 aria-hidden="true" />
-      <span className="truncate">{texts.sharedWith(shared.spaceName)}</span>
+      <span className="truncate">{texts.sharedWith({ space: shared.spaceName })}</span>
     </Badge>
   );
 }

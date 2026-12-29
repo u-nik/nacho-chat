@@ -2,6 +2,7 @@ import { FormField } from "@/components/form/form-field";
 import { Input } from "@/components/ui/input";
 import { LIMITS, ROLE_DESCRIPTION_INPUT_MAX_LENGTH, ROLE_NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import type { FieldErrorCode } from "@/lib/api/errors";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { RoleDraft } from "@/types";
 
@@ -26,7 +27,7 @@ export function RoleFields({ draft, setField, errors }: RoleFieldsProps) {
       <FormField
         label={texts.name}
         hint={texts.nameHint}
-        error={errors.name === null ? null : texts.nameErrors(LIMITS.roleNameLength)[errors.name]}
+        error={errors.name === null ? null : textWith(texts.nameErrors[errors.name], { max: LIMITS.roleNameLength })}
         errorCode={errors.name}
         testId="role-name-input"
       >
@@ -49,7 +50,7 @@ export function RoleFields({ draft, setField, errors }: RoleFieldsProps) {
           errors.description === null
             ? null
             : errors.description === "too_long"
-              ? texts.tooLong(LIMITS.roleDescriptionLength)
+              ? texts.tooLong({ max: LIMITS.roleDescriptionLength })
               : messages.fieldErrors[errors.description]
         }
         errorCode={errors.description}

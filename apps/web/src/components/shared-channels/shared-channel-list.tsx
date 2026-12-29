@@ -74,10 +74,17 @@ export function SharedChannelList({ space }: { space: Space }) {
                   {channel.name}
                 </Link>
                 <p className="truncate text-caption text-muted" data-testid="shared-channel-space">
-                  <Dotted parts={[texts.with(channel.spaceName), texts.since(formatDate(locale, channel.since))]} />
+                  <Dotted
+                    parts={[
+                      texts.with({ space: channel.spaceName }),
+                      texts.since({ date: formatDate(locale, channel.since) }),
+                    ]}
+                  />
                 </p>
                 <p className="truncate text-caption text-muted" data-testid="shared-channel-details">
-                  <Dotted parts={[channel.origin ? texts.origin : texts.copy, texts.members(channel.memberCount)]} />
+                  <Dotted
+                    parts={[channel.origin ? texts.origin : texts.copy, texts.members({ count: channel.memberCount })]}
+                  />
                 </p>
               </div>
               <Button

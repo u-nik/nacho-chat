@@ -11,6 +11,7 @@ import { PAUSE_CHOICES } from "@/constants/quiet";
 import { formatClock, formatUntil, timeZoneName } from "@/lib/format";
 import { showOverlay } from "@/lib/overlays";
 import { otherZone } from "@/lib/quiet";
+import { textWith } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import type { QuietTimeControl } from "./use-quiet-time";
 
@@ -34,8 +35,8 @@ export function QuietMenu({ control }: { control: QuietTimeControl }) {
         <>
           <DropdownMenuLabel role="status" data-testid="quiet-notice" data-kind={notice.kind}>
             {notice.kind === "paused"
-              ? texts.pausedUntil(formatUntil(locale, notice.until, now))
-              : texts.outsideUntil(formatUntil(locale, notice.until, now))}
+              ? texts.pausedUntil({ until: formatUntil(locale, notice.until, now) })
+              : texts.outsideUntil({ until: formatUntil(locale, notice.until, now) })}
           </DropdownMenuLabel>
           {notice.kind === "paused" && (
             <DropdownMenuItem disabled={pending} onSelect={control.resume} data-testid="quiet-resume">
@@ -64,7 +65,7 @@ export function QuietMenu({ control }: { control: QuietTimeControl }) {
               data-testid="quiet-choice"
               data-choice={choice}
             >
-              {texts.choices(formatClock(locale, MORNING))[choice]}
+              {textWith(texts.choices[choice], { morning: formatClock(locale, MORNING) })}
             </DropdownMenuItem>
           ))}
           <DropdownMenuItem onSelect={() => showOverlay("pause")} data-testid="quiet-custom">
@@ -72,7 +73,7 @@ export function QuietMenu({ control }: { control: QuietTimeControl }) {
             {texts.custom}
           </DropdownMenuItem>
           {/* "Tomorrow" and "Monday" go by the zone the person chose; elsewhere in the application the browser's counts. */}
-          {zone !== null && <DropdownMenuLabel data-testid="quiet-zone">{texts.zone(zone)}</DropdownMenuLabel>}
+          {zone !== null && <DropdownMenuLabel data-testid="quiet-zone">{texts.zone({ zone })}</DropdownMenuLabel>}
         </DropdownMenuSubContent>
       </DropdownMenuSub>
       <DropdownMenuSeparator />

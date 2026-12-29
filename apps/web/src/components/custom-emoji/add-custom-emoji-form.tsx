@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { LIMITS } from "@/constants/limits";
-import { useMessages } from "@/messages";
+import { formatList } from "@/lib/format";
+import { textWith } from "@/lib/texts";
+import { useLocale, useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { useAddCustomEmojiForm } from "./use-add-custom-emoji-form";
 
@@ -24,6 +26,7 @@ const ANIMATION_LIMITS = {
 export function AddCustomEmojiForm({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.customEmoji.add;
+  const locale = useLocale();
   const form = useAddCustomEmojiForm(space);
   const inputRef = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
@@ -35,10 +38,18 @@ export function AddCustomEmojiForm({ space }: { space: Space }) {
       : form.errors.animation.length > 0
         ? {
             code: form.errors.animation.join(" "),
-            text: texts.animationExceeds(form.errors.animation, ANIMATION_LIMITS),
+            text: texts.animationExceeds({
+              limits: formatList(
+                locale,
+                form.errors.animation.map((limit) => texts.animationLimits[limit](ANIMATION_LIMITS)),
+              ),
+            }),
           }
         : null;
-  const nameError = form.errors.name === null ? null : texts.nameErrors(LIMITS.customEmojiNameLength)[form.errors.name];
+  const nameError =
+    form.errors.name === null
+      ? null
+      : textWith(texts.nameErrors[form.errors.name], { max: LIMITS.customEmojiNameLength });
   return (
     <form onSubmit={form.submit} noValidate className="flex flex-col gap-6" data-testid="add-emoji-form">
       <fieldset disabled={form.busy} className="flex flex-col gap-4">
@@ -125,7 +136,7 @@ export function AddCustomEmojiForm({ space }: { space: Space }) {
         </fieldset>
         <FormField
           label={texts.name}
-          hint={texts.nameHint(LIMITS.customEmojiNameLength)}
+          hint={texts.nameHint({ max: LIMITS.customEmojiNameLength })}
           error={nameError}
           errorCode={form.errors.name}
           testId="add-emoji-name"
@@ -149,7 +160,7 @@ export function AddCustomEmojiForm({ space }: { space: Space }) {
         <ErrorNote
           error={form.error}
           testId="add-emoji-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.customEmojiPerSpace) }}
+          overrides={{ limit_reached: texts.limitReached({ max: LIMITS.customEmojiPerSpace }) }}
         />
       )}
       <DialogFooter>

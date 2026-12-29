@@ -130,13 +130,13 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
                 const label = variableLabel(variable.name, names, stepNames, false, context.root);
                 return (
                   <option key={variable.name} value={`${VARIABLE}${variable.name}`}>
-                    {variable.type === "channel" ? texts.channelVariable(label) : texts.variable(label)}
+                    {variable.type === "channel" ? texts.channelVariable({ label }) : texts.variable({ label })}
                   </option>
                 );
               })}
               {to?.kind === "variable" && !variableKnown && (
                 <option value={choice}>
-                  {texts.variable(variableLabel(to.variable ?? "", names, stepNames, false, context.root))}
+                  {texts.variable({ label: variableLabel(to.variable ?? "", names, stepNames, false, context.root) })}
                 </option>
               )}
               <option value="member">{texts.member}</option>
@@ -217,7 +217,7 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
               textError === null
                 ? null
                 : textError === "too_long"
-                  ? texts.tooLong(LIMITS.messageLength)
+                  ? texts.tooLong({ max: LIMITS.messageLength })
                   : message(textError, texts.textInvalid)
             }
             errorCode={textError}

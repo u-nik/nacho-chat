@@ -67,7 +67,7 @@ export function FormStepFields({ step, path, context, onChange }: FormStepFields
     code === null
       ? null
       : code === "too_long"
-        ? texts.tooLong(max)
+        ? texts.tooLong({ max })
         : code === "invalid" && invalid !== undefined
           ? invalid
           : messages.fieldErrors[code];
@@ -79,10 +79,10 @@ export function FormStepFields({ step, path, context, onChange }: FormStepFields
       </p>
       <FormField
         label={buttonTexts.key}
-        hint={texts.keyHint(
-          placeholderFor(`steps.${shownKey}.<…>`),
-          placeholderFor(`steps.${shownKey}.${FORM_FILLER}`),
-        )}
+        hint={texts.keyHint({
+          answer: placeholderFor(`steps.${shownKey}.<…>`),
+          member: placeholderFor(`steps.${shownKey}.${FORM_FILLER}`),
+        })}
         error={message(keyError, STEP_KEY_MAX_LENGTH, buttonTexts.keyInvalid)}
         errorCode={keyError}
         testId="step-key"
@@ -145,7 +145,7 @@ export function FormStepFields({ step, path, context, onChange }: FormStepFields
           <FormField
             label={texts.buttonLabel}
             note={texts.optional}
-            hint={texts.buttonLabelHint(DEFAULT_FORM_BUTTON)}
+            hint={texts.buttonLabelHint({ fallback: DEFAULT_FORM_BUTTON })}
             error={message(labelError, LIMITS.buttonLabelLength)}
             errorCode={labelError}
             testId="form-button-label"
@@ -209,7 +209,7 @@ function FieldList({ step, path, problems, onChange }: FieldListProps) {
         <p id={legend} className="text-label">
           {texts.fields}
         </p>
-        <p className="text-caption text-muted">{texts.fieldsHint(LIMITS.formFields)}</p>
+        <p className="text-caption text-muted">{texts.fieldsHint({ max: LIMITS.formFields })}</p>
       </div>
       <FocusKeeper className="gap-3">
         {fields.length > 0 && (
@@ -258,7 +258,7 @@ function FieldList({ step, path, problems, onChange }: FieldListProps) {
           </Button>
           {full && (
             <p className="text-caption text-muted" data-testid="form-fields-full">
-              {texts.full(LIMITS.formFields)}
+              {texts.full({ max: LIMITS.formFields })}
             </p>
           )}
         </div>
@@ -266,7 +266,7 @@ function FieldList({ step, path, problems, onChange }: FieldListProps) {
       {listError !== null && (
         <p role="alert" className="text-caption text-danger" data-testid="form-fields-error" data-code={listError}>
           {listError === "too_long"
-            ? texts.full(LIMITS.formFields)
+            ? texts.full({ max: LIMITS.formFields })
             : listError === "required"
               ? texts.fieldsRequired
               : messages.fieldErrors[listError]}
@@ -305,7 +305,7 @@ function FieldRow({ field, index, count, stepKey, path, problems, onChange, onMo
     code === null
       ? null
       : code === "too_long"
-        ? texts.tooLong(max)
+        ? texts.tooLong({ max })
         : code === "invalid" && invalid !== undefined
           ? invalid
           : messages.fieldErrors[code];
@@ -334,12 +334,12 @@ function FieldRow({ field, index, count, stepKey, path, problems, onChange, onMo
     >
       <div className="flex items-center gap-2">
         <p id={heading} className="min-w-0 flex-1 truncate text-label">
-          {texts.field(position)}
+          {texts.field({ position })}
         </p>
         <DropdownMenu>
           <DropdownMenuTrigger
             ref={menuButton}
-            aria-label={texts.fieldActions(position)}
+            aria-label={texts.fieldActions({ position })}
             className={buttonVariants({ variant: "ghost", size: "icon" })}
             data-testid="form-field-menu"
           >
@@ -403,7 +403,9 @@ function FieldRow({ field, index, count, stepKey, path, problems, onChange, onMo
         </FormField>
         <FormField
           label={texts.fieldKey}
-          hint={texts.fieldKeyHint(placeholderFor(`steps.${stepKey === "" ? "key" : stepKey}.${field.key}`))}
+          hint={texts.fieldKeyHint({
+            variable: placeholderFor(`steps.${stepKey === "" ? "key" : stepKey}.${field.key}`),
+          })}
           error={message(keyError, STEP_KEY_MAX_LENGTH, texts.fieldKeyInvalid)}
           errorCode={keyError}
           testId="form-field-key"
@@ -488,7 +490,9 @@ function OptionList({ field, position, path, problems, onChange }: OptionListPro
         <p id={legend} className="text-label">
           {texts.options}
         </p>
-        <p className="text-caption text-muted">{texts.optionsHint(LIMITS.formOptionsMin, LIMITS.formOptionsMax)}</p>
+        <p className="text-caption text-muted">
+          {texts.optionsHint({ min: LIMITS.formOptionsMin, max: LIMITS.formOptionsMax })}
+        </p>
       </div>
       <FocusKeeper className="gap-2">
         <ul className="flex flex-col gap-2">
@@ -507,7 +511,7 @@ function OptionList({ field, position, path, problems, onChange }: OptionListPro
                       )
                     }
                     maxLength={LIMITS.formOptionLength * 2}
-                    aria-label={texts.option(position, index + 1)}
+                    aria-label={texts.option({ field: position, position: index + 1 })}
                     aria-invalid={error === null ? undefined : true}
                     aria-describedby={error === null ? undefined : errorId}
                     autoComplete="off"
@@ -517,7 +521,7 @@ function OptionList({ field, position, path, problems, onChange }: OptionListPro
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={texts.removeOption(position, index + 1)}
+                    aria-label={texts.removeOption({ field: position, position: index + 1 })}
                     onClick={() =>
                       set(
                         options.filter((_, at) => at !== index),
@@ -538,7 +542,7 @@ function OptionList({ field, position, path, problems, onChange }: OptionListPro
                     data-code={error}
                   >
                     {error === "too_long"
-                      ? texts.tooLong(LIMITS.formOptionLength)
+                      ? texts.tooLong({ max: LIMITS.formOptionLength })
                       : error === "invalid" && repeatsOption(options, index)
                         ? texts.optionInvalid
                         : messages.fieldErrors[error]}
@@ -564,9 +568,9 @@ function OptionList({ field, position, path, problems, onChange }: OptionListPro
       {listError !== null && (
         <p role="alert" className="text-caption text-danger" data-testid="form-options-error" data-code={listError}>
           {listError === "too_short" || listError === "required"
-            ? texts.optionsTooShort(LIMITS.formOptionsMin)
+            ? texts.optionsTooShort({ min: LIMITS.formOptionsMin })
             : listError === "too_long"
-              ? texts.optionsFull(LIMITS.formOptionsMax)
+              ? texts.optionsFull({ max: LIMITS.formOptionsMax })
               : messages.fieldErrors[listError]}
         </p>
       )}

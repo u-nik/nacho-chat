@@ -314,6 +314,10 @@ fn window_builder<'a>(app: &'a AppHandle, label: &'a str, url: Url) -> WebviewWi
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(if title.trim().is_empty() { "Nacho" } else { &title });
         })
+        // The page takes what is dragged and dropped itself: conversations into groups, links to another place, files
+        // onto the composer. Tauri's own handler, whose events the app does not use, would keep all of it from the page
+        // on macOS and Windows.
+        .disable_drag_drop_handler()
 }
 
 fn policy(app: &AppHandle) -> Option<Policy> {

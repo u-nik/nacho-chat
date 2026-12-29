@@ -147,7 +147,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
   return (
     <section
       className="relative flex min-h-0 flex-1 flex-col"
-      aria-label={texts.label(name)}
+      aria-label={texts.label({ name })}
       data-testid="message-history"
       data-ready={scroll.positioned}
       data-at-bottom={scroll.atBottom}
@@ -171,7 +171,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
             <p className="text-heading">{expired ? texts.empty.expired : (own?.title ?? texts.empty.title)}</p>
             {(own !== null || !expired) && (
               <p className="max-w-prose text-muted">
-                {own?.text ?? (isChannel(conversation) ? texts.empty.channel(name) : texts.empty.direct(name))}
+                {own?.text ?? (isChannel(conversation) ? texts.empty.channel({ name }) : texts.empty.direct({ name }))}
               </p>
             )}
             <RetentionLine space={space} conversation={conversation} testId="history-retention" />
@@ -262,7 +262,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
             ref={jumpButton}
             variant="secondary"
             className="pointer-events-auto rounded-full shadow-raised"
-            aria-label={unread > 0 ? texts.newMessages(unread) : undefined}
+            aria-label={unread > 0 ? texts.newMessages({ count: unread }) : undefined}
             onClick={() => {
               history.readOn();
               scroll.jumpToEnd();

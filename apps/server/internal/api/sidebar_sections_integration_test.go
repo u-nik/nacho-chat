@@ -13,15 +13,15 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 )
 
-// The sections "Channels" and "Direct messages" of one's sidebar collapse like a channel group (docs/specification.md
-// 3.24).
+// The sections "Favorites", "Channels" and "Direct messages" of one's sidebar collapse like a channel group
+// (docs/specification.md 3.24).
 
 func sidebarSectionPath(space openapi.Space, member uuid.UUID, section string) string {
 	return memberPath(space, member) + "/sidebar-sections/" + section
 }
 
-// sidebarSections returns how the list of groups of member, as who reads it, shows the sections: "channels directs"
-// with "(collapsed)" after a collapsed one.
+// sidebarSections returns how the list of groups of member, as who reads it, shows the sections:
+// "favorites channels directs" with "(collapsed)" after a collapsed one.
 func (a *app) sidebarSections(t *testing.T, who *person, space openapi.Space, member uuid.UUID) string {
 	t.Helper()
 	list := into[openapi.ChannelGroupList](t, a.call(t, who, http.MethodGet, channelGroupsPath(space, member), nil), http.StatusOK)
@@ -49,7 +49,7 @@ func (a *app) collapse(t *testing.T, who *person, space openapi.Space, member uu
 	return a.call(t, who, http.MethodPut, sidebarSectionPath(space, member, section), object{"collapsed": collapsed})
 }
 
-// A member collapses and expands both sections; every tab of theirs hears each change and nobody else, and the same
+// A member collapses and expands every section; every tab of theirs hears each change and nobody else, and the same
 // state again tells nobody.
 func TestAMemberCollapsesTheSectionsOfTheirSidebar(t *testing.T) {
 	t.Parallel()
@@ -70,7 +70,7 @@ func TestAMemberCollapsesTheSectionsOfTheirSidebar(t *testing.T) {
 		l.quiet(t, adaTab, adaPhone, bobTab)
 	}
 
-	if got := a.sidebarSections(t, ada, acme, adaMember); got != "channels directs" {
+	if got := a.sidebarSections(t, ada, acme, adaMember); got != "favorites channels directs" {
 		t.Fatalf("sections of a new membership = %s", got)
 	}
 	got := into[openapi.SidebarSection](t, a.collapse(t, ada, acme, adaMember, "channels", true), http.StatusOK)
@@ -78,9 +78,17 @@ func TestAMemberCollapsesTheSectionsOfTheirSidebar(t *testing.T) {
 		t.Errorf("answer = %+v", got)
 	}
 	heard()
-	if got := a.sidebarSections(t, ada, acme, adaMember); got != "channels (collapsed) directs" {
+	if got := a.sidebarSections(t, ada, acme, adaMember); got != "favorites channels (collapsed) directs" {
 		t.Errorf("after collapsing channels: %s", got)
 	}
+	// It is there before the first favorite is, which the client shows it with.
+	a.collapse(t, ada, acme, adaMember, "favorites", true)
+	heard()
+	if got := a.sidebarSections(t, ada, acme, adaMember); got != "favorites (collapsed) channels (collapsed) directs" {
+		t.Errorf("after collapsing favorites: %s", got)
+	}
+	a.collapse(t, ada, acme, adaMember, "favorites", false)
+	heard()
 	// The same again changes nothing and tells nobody.
 	if got := into[openapi.SidebarSection](t, a.collapse(t, ada, acme, adaMember, "channels", true), http.StatusOK); !got.Collapsed {
 		t.Errorf("answer to the same state = %+v", got)
@@ -90,7 +98,7 @@ func TestAMemberCollapsesTheSectionsOfTheirSidebar(t *testing.T) {
 	heard()
 	a.collapse(t, ada, acme, adaMember, "channels", false)
 	heard()
-	if got := a.sidebarSections(t, ada, acme, adaMember); got != "channels directs (collapsed)" {
+	if got := a.sidebarSections(t, ada, acme, adaMember); got != "favorites channels directs (collapsed)" {
 		t.Errorf("after expanding channels again: %s", got)
 	}
 	// Expanding what is expanded, also without a row, tells nobody either.
@@ -99,7 +107,7 @@ func TestAMemberCollapsesTheSectionsOfTheirSidebar(t *testing.T) {
 	}
 	l.quiet(t, adaTab, adaPhone, bobTab)
 	// Bob's sidebar is his own.
-	if got := a.sidebarSections(t, bob, acme, bobMember.Id); got != "channels directs" {
+	if got := a.sidebarSections(t, bob, acme, bobMember.Id); got != "favorites channels directs" {
 		t.Errorf("bob's sections = %s", got)
 	}
 
@@ -150,7 +158,7 @@ func TestTheSectionsOfASidebarAreTheirsAlone(t *testing.T) {
 		{"an admin on a member's", cy, bobMember.Id},
 		{"an admin on the owner's", cy, acme.Membership.MemberId},
 	} {
-		for _, section := range []string{"channels", "directs"} {
+		for _, section := range []string{"favorites", "channels", "directs"} {
 			if got := a.collapse(t, attempt.who, acme, attempt.member, section, false); !got.failed(t, http.StatusForbidden, "forbidden") {
 				t.Errorf("%s, %s: status %d, body %q", attempt.name, section, got.status, got.body)
 			}
@@ -170,10 +178,10 @@ func TestTheSectionsOfASidebarAreTheirsAlone(t *testing.T) {
 		t.Error("refused requests changed something in the database")
 	}
 	l.quiet(t, adaTab, bobTab, cyTab, eveTab)
-	if got := a.sidebarSections(t, bob, acme, bobMember.Id); got != "channels directs (collapsed)" {
+	if got := a.sidebarSections(t, bob, acme, bobMember.Id); got != "favorites channels directs (collapsed)" {
 		t.Errorf("bob's sections = %s", got)
 	}
-	if got := a.sidebarSections(t, eve, globex, globex.Membership.MemberId); got != "channels directs" {
+	if got := a.sidebarSections(t, eve, globex, globex.Membership.MemberId); got != "favorites channels directs" {
 		t.Errorf("eve's sections in her own space = %s", got)
 	}
 }
@@ -189,6 +197,7 @@ func TestTheSectionsOfASidebarGoWithTheMembership(t *testing.T) {
 	for _, who := range []*person{bob, cy, dan} {
 		members[who] = a.join(t, ada, acme, who, "member").Id
 		a.collapse(t, who, acme, members[who], "channels", true)
+		a.collapse(t, who, acme, members[who], "favorites", true)
 	}
 	rows := func(who *person) int {
 		t.Helper()
@@ -208,7 +217,7 @@ func TestTheSectionsOfASidebarGoWithTheMembership(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, members[bob]), object{"status": "active"}); got.status != http.StatusOK {
 		t.Fatalf("reactivate: status %d, body %q", got.status, got.body)
 	}
-	if got := a.sidebarSections(t, bob, acme, members[bob]); got != "channels (collapsed) directs" {
+	if got := a.sidebarSections(t, bob, acme, members[bob]); got != "favorites (collapsed) channels (collapsed) directs" {
 		t.Errorf("after being deactivated and back: %s", got)
 	}
 
@@ -230,7 +239,7 @@ func TestTheSectionsOfASidebarGoWithTheMembership(t *testing.T) {
 		}
 	}
 	a.join(t, ada, acme, bob, "member")
-	if got := a.sidebarSections(t, bob, acme, members[bob]); got != "channels directs" {
+	if got := a.sidebarSections(t, bob, acme, members[bob]); got != "favorites channels directs" {
 		t.Errorf("bob came back with %s", got)
 	}
 }
@@ -249,7 +258,7 @@ func TestTheAccessRequestHoldsTheSectionsOfTheSidebarAndTheSpaceExportDoesNot(t 
 	if len(export.Spaces) != 1 {
 		t.Fatalf("%d spaces in the export", len(export.Spaces))
 	}
-	want := []openapi.SidebarSection{{Section: openapi.Channels}, {Section: openapi.Directs, Collapsed: true}}
+	want := []openapi.SidebarSection{{Section: openapi.Favorites}, {Section: openapi.Channels}, {Section: openapi.Directs, Collapsed: true}}
 	if got := export.Spaces[0].Membership.SidebarSections; !slices.Equal(got, want) {
 		t.Errorf("sections in the export = %+v, want %+v", got, want)
 	}

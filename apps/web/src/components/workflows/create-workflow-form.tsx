@@ -41,7 +41,7 @@ export function CreateWorkflowForm({ space, copyOf, copyName }: CreateWorkflowFo
   const bots = useInfiniteQuery(botQueries.list(space.id));
   const existing = bots.data?.pages.flatMap((page) => page.items) ?? [];
   const fieldError = (code: FieldErrorCode | null, max: number) =>
-    code === null ? null : code === "too_long" ? texts.tooLong(max) : messages.fieldErrors[code];
+    code === null ? null : code === "too_long" ? texts.tooLong({ max }) : messages.fieldErrors[code];
 
   return (
     <form
@@ -199,7 +199,9 @@ export function CreateWorkflowForm({ space, copyOf, copyName }: CreateWorkflowFo
         <ErrorNote
           error={form.error}
           testId="create-workflow-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.workflowsPerSpace, LIMITS.botsPerSpace) }}
+          overrides={{
+            limit_reached: texts.limitReached({ workflows: LIMITS.workflowsPerSpace, bots: LIMITS.botsPerSpace }),
+          }}
         />
       )}
       <DialogFooter>

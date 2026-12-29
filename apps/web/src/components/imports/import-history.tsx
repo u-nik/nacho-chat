@@ -27,16 +27,19 @@ export function ImportHistory({ entries }: { entries: readonly SpaceImport[] }) 
           >
             <span className="text-label wrap-anywhere">{entry.fileName}</span>
             <span className="text-caption text-muted">
-              {texts.startedBy(
-                memberLabel(entry.startedBy, messages.members.deletedAccount),
-                formatDate(locale, entry.createdAt),
-              )}
+              {texts.startedBy({
+                name: memberLabel(entry.startedBy, messages.members.deletedAccount),
+                date: formatDate(locale, entry.createdAt),
+              })}
             </span>
             <span className="text-caption text-muted">
               <Dotted
                 parts={
                   entry.status === "done"
-                    ? [texts.status.done, texts.summary(entry.contents.channels, entry.contents.messages)]
+                    ? [
+                        texts.status.done,
+                        texts.summary({ channelCount: entry.contents.channels, messageCount: entry.contents.messages }),
+                      ]
                     : [texts.status[entry.status]]
                 }
               />
