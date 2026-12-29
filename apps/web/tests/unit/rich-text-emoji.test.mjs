@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { $insertDataTransferForRichText } from "@lexical/clipboard";
-import { $getRoot, $getSelection, $isElementNode } from "lexical";
+import { $getRoot, $getSelection, $isElementNode, CONTROLLED_TEXT_INSERTION_COMMAND } from "lexical";
 import { encodeCustomEmoji, needsSpaceBefore } from "../../src/lib/custom-emoji.ts";
 import { emojiPlaces, encodeMentions, goesOutAsTyped } from "../../src/lib/mentions.ts";
 import { createRichController } from "../../src/lib/rich-text/controller.ts";
@@ -89,6 +89,11 @@ const TEXTS = [
   // Behind a sign too, as a message links it, and as the field spells an address next to a format.
   ['"www.x.example":taco: a,www.x.example!:taco:', '"www.x.example":taco: a,www.x.example!:taco:'],
   ['*www\\.x.example*:taco: www\\.x.example":taco:', 'www.x.example:taco: www.x.example":taco:'],
+  // A no-break space does not end an address where the message goes on with it.
+  [
+    '"www.x.example"\u00a0:taco: https://x.example\u00a0:taco:',
+    '"www.x.example"\u00a0:taco: https://x.example\u00a0[taco]',
+  ],
   // No emoji has the name.
   [":nope: :taco :taco_:", ":nope: :taco :taco_:"],
   // In code.
@@ -186,25 +191,109 @@ test("the caret in front of a name stays there when the name becomes its picture
   assert.equal(late.text(), "H:taco: hi");
 });
 
-test("a name spelled with escapes goes out as the emoji once the field shows its picture", () => {
-  const field = newField(":\\_x\\_: a", { emoji: [] });
-  assert.equal(field.shown(), ":_x_: a");
-  assert.equal(field.text(), ":\\_x\\_: a");
-  field.learn(EMOJI);
-  assert.equal(field.shown(), "[_x_] a");
-  assert.equal(field.text(), ":_x_: a");
-  assert.deepEqual(sent(field.body(EMOJI)), ["_x_"]);
+test("a name that is text by how it is spelled stays text, whenever the emoji come, until its paragraph changes", () => {
+  const text = "write :taco\\: or :\\_x\\_: __now__\n\nthen send";
+  const shown = "write :taco: or :_x_: now\n\nthen send";
+  for (const field of [newField(text), newField(text, { emoji: [] })]) {
+    field.learn(EMOJI);
+    field.learn([...EMOJI]);
+    assert.equal(field.shown(), shown);
+    assert.equal(field.text(), text);
+    // Typed in another paragraph.
+    field.edit(() => $getRoot().selectEnd());
+    field.type(" :taco:");
+    assert.equal(field.shown(), `${shown} [taco]`);
+    assert.equal(field.text(), `${text} :taco:`);
+    assert.deepEqual(sent(field.body(EMOJI)), ["taco"]);
+    // In its own, it reads as any name typed there.
+    field.edit(() => $getRoot().selectStart());
+    field.type("I ");
+    assert.equal(field.shown(), "I write [taco] or [_x_] now\n\nthen send [taco]");
+    assert.deepEqual(sent(field.body(EMOJI)), ["taco", "_x_", "taco"]);
+  }
 });
 
-test("behind an address and a no-break space the emoji and the mention are there when the text is read again", () => {
-  const text = '"www.x.example"\u00a0:taco:';
-  const field = newField(text);
-  assert.equal(field.shown(), '"www.x.example"\u00a0[taco]');
-  assert.deepEqual(sent(field.body()), ["taco"]);
-  const before = '"www.x.example"\u00a0';
-  const other = newField(`${before}@Anna Smith`, { ranges: [{ ...ANNA, at: before.length }] });
-  assert.equal(other.shown(), `${before}@Anna Smith`);
-  assert.equal(other.body(), `${before}<@${ANNA.id}>`);
+test("of the names in a paragraph, the late emoji show only the ones that go out", () => {
+  for (const [text, shown] of [
+    [":taco: :\\_x\\_: b", "[taco] :_x_: b"],
+    [":_x_: :taco\\: b", "[_x_] :taco: b"],
+  ]) {
+    const late = newField(text, { emoji: [] });
+    late.learn(EMOJI);
+    assert.equal(late.shown(), shown);
+    assert.equal(late.text(), text);
+    assert.deepEqual(sent(late.body(EMOJI)), pictures(shown));
+  }
+  // One emoji goes as the other comes.
+  const field = newField(":_x_: :taco:", { emoji: [EDGED] });
+  assert.equal(field.shown(), "[_x_] :taco:");
+  field.learn([TACO]);
+  assert.equal(field.shown(), ":_x_: [taco]");
+  assert.deepEqual(sent(field.body([TACO])), ["taco"]);
+  assert.equal(newField(field.text(), { emoji: [TACO] }).shown(), ":_x_: [taco]");
+});
+
+test("late emoji are nothing typed: what stands next to them does not become a format", () => {
+  const field = newField("a \\**:taco:** ", { emoji: [] });
+  field.edit(() => $getRoot().selectEnd());
+  field.type(" ");
+  const text = field.text();
+  field.learn(EMOJI);
+  assert.equal(field.shown().trimEnd(), "a **[taco]**");
+  assert.equal(field.text(), text);
+});
+
+test("the selection stays in its place when the text is read again for a late emoji", () => {
+  const text = "- a :_x_: hello\n- **you**\n\n:_x_:";
+  const late = () => newField(text, { emoji: [] });
+  const typedAt = (place) => {
+    const field = late();
+    field.edit(place);
+    field.learn(EMOJI);
+    field.type("Z");
+    return field.text();
+  };
+  assert.equal(
+    typedAt(() => $getRoot().getAllTextNodes()[2].selectEnd()),
+    "- a :_x_: helloZ\n- **you**\n\n:_x_:",
+  );
+  assert.equal(
+    typedAt(() => $getRoot().getAllTextNodes()[0].select(1, 1)),
+    "- aZ :_x_: hello\n- **you**\n\n:_x_:",
+  );
+  assert.equal(
+    typedAt(() => {
+      $getRoot().getAllTextNodes()[3].select(1, 1).format = BOLD;
+    }),
+    "- a :_x_: hello\n- **yZou**\n\n:_x_:",
+  );
+  assert.equal(
+    typedAt(() => $getRoot().selectEnd()),
+    "- a :_x_: hello\n- **you**\n\n:_x_:Z",
+  );
+  // What is selected is replaced.
+  assert.equal(
+    typedAt(() => {
+      const [, , hello, you] = $getRoot().getAllTextNodes();
+      const selection = hello.select(2, 2);
+      selection.focus.set(you.getKey(), 1, "text");
+    }),
+    "- a :_x_: Z**ou**\n\n:_x_:",
+  );
+});
+
+test("what is typed or pasted behind a link that ends with an emoji stands behind the link", () => {
+  const link = "see [docs :taco:](https://x.example)";
+  const typed = newField(link);
+  typed.edit(() => $getRoot().selectEnd());
+  typed.edit(() => typed.editor.dispatchCommand(CONTROLLED_TEXT_INSERTION_COMMAND, " please"));
+  assert.equal(typed.text(), `${link} please`);
+  assert.equal(typed.shown(), "see docs [taco] please");
+  // Between two pictures it stays in the link.
+  const inside = newField("[:taco: :taco:](https://x.example)");
+  inside.edit(() => $getRoot().getFirstDescendant().selectNext(0, 0));
+  inside.edit(() => inside.editor.dispatchCommand(CONTROLLED_TEXT_INSERTION_COMMAND, " and"));
+  assert.equal(inside.text(), "[:taco: and :taco:](https://x.example)");
 });
 
 test("an emoji whose name reads as emphasis goes out as the emoji from a block written anew", () => {

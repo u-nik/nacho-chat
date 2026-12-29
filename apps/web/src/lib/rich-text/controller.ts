@@ -11,7 +11,6 @@ import {
   COMMAND_PRIORITY_HIGH,
   CONTROLLED_TEXT_INSERTION_COMMAND,
   HISTORIC_TAG,
-  HISTORY_MERGE_TAG,
   INSERT_PARAGRAPH_COMMAND,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
@@ -32,6 +31,7 @@ import {
   $setLink,
   $settleEmoji,
   createComposerEditor,
+  EMOJI_ONLY,
   fieldOf,
   LOAD_TAG,
   loadField,
@@ -66,8 +66,8 @@ export interface RichController {
   setKnown: (picks: readonly MentionPick[]) => void;
   // The emoji whose names go out as emoji, and whether `@channel` and `@here` go out as IDs: the names show as pictures
   // exactly where sending turns them into emoji. Returns the field's text where that changed it: a name that lost its
-  // picture may need an escape to stay text. Called while a change is reported (it made the text a command, say), it
-  // takes effect right after that, and reports such a text as a change.
+  // picture may need an escape to stay text. Called while a change is reported (it made the text a command, say) or an
+  // input method writes, it takes effect right after that, and reports such a text as a change.
   setEmoji: (emoji: readonly EmojiNamed[], broadcast: boolean) => Field | null;
   // What the field shows, line by line, without Markdown: the text of a command whose arguments are no Markdown, as the
   // text field sends it as typed.
@@ -163,6 +163,19 @@ export function createRichController(callbacks: RichCallbacks): RichController {
     return field;
   };
 
+  // An update made while the editor tells of the one before waits for its end: what is read here would be old.
+  const showWaiting = () => {
+    if (waiting === null || editor.isComposing()) {
+      return;
+    }
+    const { emoji, broadcast } = waiting;
+    waiting = null;
+    const field = showEmoji(emoji, broadcast);
+    if (field !== null) {
+      callbacks.change(field);
+    }
+  };
+
   const unregister = [
     editor.registerDecoratorListener<{ name: string }>((decorators) =>
       callbacks.emoji(
@@ -174,9 +187,12 @@ export function createRichController(callbacks: RichCallbacks): RichController {
     ),
     editor.registerUpdateListener(({ dirtyElements, dirtyLeaves, tags }) => {
       callbacks.view(read($view));
+      if (waiting !== null) {
+        queueMicrotask(showWaiting);
+      }
       if (tags.has(HISTORIC_TAG)) {
         // What undo and redo bring back is as it was then: an emoji may be gone from the Space since.
-        editor.update($settleEmoji, { discrete: true, tag: HISTORY_MERGE_TAG });
+        editor.update($settleEmoji, { discrete: true, tag: EMOJI_ONLY });
       }
       if (tags.has(LOAD_TAG) || tags.has(EMOJI_TAG) || (dirtyElements.size === 0 && dirtyLeaves.size === 0)) {
         return;
@@ -256,22 +272,11 @@ export function createRichController(callbacks: RichCallbacks): RichController {
     setKnown: (picks) => setKnownNames(editor, picks),
     setEmoji: (emoji, broadcast) => {
       waiting = null;
-      if (!reporting) {
+      if (!reporting && !editor.isComposing()) {
         return showEmoji(emoji, broadcast);
       }
-      // An update made while the editor tells of the one before waits for its end: what is read here would be old.
-      const next = { emoji, broadcast };
-      waiting = next;
-      queueMicrotask(() => {
-        if (waiting !== next) {
-          return;
-        }
-        waiting = null;
-        const field = showEmoji(emoji, broadcast);
-        if (field !== null) {
-          callbacks.change(field);
-        }
-      });
+      waiting = { emoji, broadcast };
+      queueMicrotask(showWaiting);
       return null;
     },
     typedText: () =>

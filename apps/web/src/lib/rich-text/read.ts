@@ -36,9 +36,7 @@ function nameText(pick: NamePick): string {
 // (noncharacters). A mark the parser takes apart (in an address, say) cannot move the names after it.
 const DIGIT = 0xfdd0;
 const BASE = 32;
-// Behind an address the parser finds only after reading, a mark may lose its end to the text that follows (`inlines`).
-const MARKED = /<([\uFDD0-\uFDEF]+)(?:>|$)/gu;
-const MARK_CUT = /<[\uFDD0-\uFDEF]+$/u;
+const MARKED = /<([\uFDD0-\uFDEF]+)>/gu;
 // In code and addresses, what is left of a mark is a name too.
 const MARK_LEFT = /<?([\uFDD0-\uFDEF]+)>?/gu;
 
@@ -194,14 +192,11 @@ class Reader {
   }
 
   private inlines(nodes: readonly MarkdownNode[], format: number, into: Inline[]): void {
-    nodes.forEach((node, index) => {
+    for (const node of nodes) {
       switch (node.type) {
-        case "text": {
-          const before = nodes[index - 1];
-          const cut = before?.type === "link" && MARK_CUT.test(before.url ?? "");
-          this.text(cut ? (node.value ?? "").replace(/^>/u, "") : (node.value ?? ""), format, into);
+        case "text":
+          this.text(node.value ?? "", format, into);
           break;
-        }
         case "emphasis":
           this.inlines(node.children ?? [], format | ITALIC, into);
           break;
@@ -259,7 +254,7 @@ class Reader {
             this.inlines(node.children ?? [], format, into);
           }
       }
-    });
+    }
   }
 
   private phrasing(node: MarkdownNode): Inline[] {

@@ -240,6 +240,57 @@ test("an emoji that leaves the Space while it is in the field becomes its name, 
   expect((await storedMessages(page, main))[0]?.body).toBe("Mittag :taco: um eins!");
 });
 
+test("an emoji that leaves the Space while an input method writes becomes its name once that is done", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "The composition comes through the DevTools protocol of Chromium.");
+  const { main, taco } = await channelWithTaco(page);
+  const input = page.getByTestId("composer-input");
+  const cdp = await page.context().newCDPSession(page);
+  await input.click();
+  await input.pressSequentially("Mittag :taco: ");
+  await expect(customEmoji(input, taco.id)).toBeVisible();
+  await cdp.send("Input.imeSetComposition", { text: "にほ", selectionStart: 2, selectionEnd: 2 });
+  await removeEmoji(page, main, taco);
+  await expect(input.getByTestId("custom-emoji")).toHaveCount(0);
+  // It goes on with what it has written so far.
+  await cdp.send("Input.imeSetComposition", { text: "にほん", selectionStart: 3, selectionEnd: 3 });
+  await cdp.send("Input.insertText", { text: "日本" });
+  await expectField(input).toHaveValue("Mittag :taco: 日本");
+  await input.press("Enter");
+  await expect(bodyAt(page, 1)).toHaveText("Mittag :taco: 日本");
+});
+
+test("a message opened for editing keeps a name that is spelled as text, and typing behind a link that ends with an emoji goes on behind it", async ({
+  page,
+}) => {
+  const { main, taco } = await channelWithTaco(page);
+  const spelled = "Schreib :taco\\: für __einen__ Taco";
+  const link = `Siehe [Doku <:${taco.id}>](https://example.com/)`;
+  await postMessages(page, main, [spelled, link]);
+
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  const editor = page.getByTestId("message-editor-input");
+  await expectField(editor).toHaveValue("Schreib :taco: für einen Taco");
+  await expect(editor.getByTestId("custom-emoji")).toHaveCount(0);
+  await editor.press("Enter");
+  await expect(editor).toHaveCount(0);
+
+  await openMessageMenu(page, messageAt(page, 2));
+  await page.getByTestId("message-edit").click();
+  await expect(customEmoji(editor.locator("a"), taco.id)).toBeVisible();
+  await expect(editor).toBeFocused();
+  await editor.press("End");
+  await editor.pressSequentially(" bitte");
+  await expectField(editor).toHaveValue("Siehe Doku :taco: bitte");
+  await editor.press("Enter");
+  await expect(messageAt(page, 2)).toHaveAttribute("data-edited", "true");
+  await expect(messageAt(page, 1)).toHaveAttribute("data-edited", "false");
+  expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([spelled, `${link} bitte`]);
+});
+
 test("a command whose arguments name nobody keeps the names, and the caret stays while its name is corrected", async ({
   page,
 }) => {

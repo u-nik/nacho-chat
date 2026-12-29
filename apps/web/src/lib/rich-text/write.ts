@@ -845,6 +845,36 @@ function plainText(blocks: readonly Block[]): { marked: string; picks: NamePick[
   return { marked: lines.join("\n"), picks };
 }
 
+// Which of the blocks (by their index) are in a part that is as the text was read: it goes out as it was spelled there.
+export function unchangedBlocks(blocks: readonly Block[], source: Source | null): Set<number> {
+  const unchanged = new Set<number>();
+  if (source === null) {
+    return unchanged;
+  }
+  const whole = fingerprint(blocks) === source.whole;
+  let start = 0;
+  while (start < blocks.length) {
+    // Lines in a row form a paragraph, every other block is a part of its own.
+    let end = start + 1;
+    if (isLineOfText(blocks[start])) {
+      while (isLineOfText(blocks[end])) {
+        end += 1;
+      }
+    }
+    if (whole || source.parts.has(fingerprint(blocks.slice(start, end)))) {
+      for (let index = start; index < end; index += 1) {
+        unchanged.add(index);
+      }
+    }
+    start = end;
+  }
+  return unchanged;
+}
+
+function isLineOfText(block: Block | undefined): boolean {
+  return block?.type === "line" && !normalBlocks([block]).every(isBlank);
+}
+
 // What was written last: while a person types, settling the emoji (editor.ts) and reporting the field's text write the
 // same blocks one after the other.
 let written: { whole: string; source: Source | null; field: NamedText }[] = [];
