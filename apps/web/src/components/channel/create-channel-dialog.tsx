@@ -20,6 +20,7 @@ export function CreateChannelDialog({ space, open, onOpenChange, fallbackFocus }
       onOpenChange={onOpenChange}
       title={texts.title}
       description={texts.description}
+      size="xl"
       testId="create-channel-dialog"
       fallbackFocus={fallbackFocus}
     >

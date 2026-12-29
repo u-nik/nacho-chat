@@ -77,6 +77,7 @@ export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: Passkeys
         onOpenChange={(open) => setDialog(open ? "add" : null)}
         title={texts.add.title}
         description={firstFactor ? texts.add.textFirst : texts.add.text}
+        size="xl"
         testId="passkey-add-dialog"
       >
         <PasskeyAddForm hasPassword={hasPassword} onDone={() => setDialog(null)} />
@@ -86,6 +87,7 @@ export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: Passkeys
         onOpenChange={(open) => setDialog(open ? "remove" : null)}
         title={texts.remove.title({ name: removing?.name ?? "" })}
         description={lastFactor ? texts.remove.textLast : texts.remove.text}
+        size="md"
         testId="passkey-remove-dialog"
         fallbackFocus={() => row.current}
       >

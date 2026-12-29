@@ -1,7 +1,15 @@
 import { type ReactNode, useCallback, useMemo, useRef } from "react";
 import { Area } from "@/components/layout/area";
 import { ErrorPanel } from "@/components/layout/error-panel";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  type DialogSize,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { alert } from "@/lib/alertdialog";
 import { useMessages } from "@/messages";
 import { FormDialogContext, type FormDialogGuard, useFormDialogGuard } from "./form-dialog-context";
@@ -11,6 +19,8 @@ interface FormDialogProps {
   onOpenChange: (open: boolean) => void;
   title: string;
   description: ReactNode;
+  // `md` for one or two short fields, `xl` for lists, several fields and settings (DESIGN.md, Spacing and sizes).
+  size: Exclude<DialogSize, "lg">;
   testId: string;
   // Where focus goes on closing if the element that opened the dialog has disappeared (DialogContent).
   fallbackFocus?: () => HTMLElement | null;
@@ -35,6 +45,7 @@ export function FormDialog({
   onOpenChange,
   title,
   description,
+  size,
   testId,
   fallbackFocus,
   onCloseAutoFocus,
@@ -79,6 +90,7 @@ export function FormDialog({
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : void requestClose())}>
       <DialogContent
         closeLabel={messages.common.close}
+        size={size}
         fallbackFocus={fallbackFocus}
         // `data-autofocus` instead of React's autoFocus, which loses against the menu that opened the dialog.
         onOpenAutoFocus={(event) => {
@@ -99,12 +111,14 @@ export function FormDialog({
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <FormDialogContext value={controls}>
-          {/* If the content fails, the dialog and the page behind it stay usable. */}
-          <Area fallback={(error, retry) => <FormDialogFailure error={error} onRetry={retry} />}>{children}</Area>
-        </FormDialogContext>
+        <DialogBody>
+          <DialogDescription>{description}</DialogDescription>
+          <FormDialogContext value={controls}>
+            {/* If the content fails, the dialog and the page behind it stay usable. */}
+            <Area fallback={(error, retry) => <FormDialogFailure error={error} onRetry={retry} />}>{children}</Area>
+          </FormDialogContext>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

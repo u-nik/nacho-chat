@@ -28,7 +28,8 @@ export function MemberProfileForm({ form, waiting }: MemberProfileFormProps) {
     return { error: code === null ? null : messages.fieldErrors[code], errorCode: code };
   };
   return (
-    <form onSubmit={form.submit} noValidate className="flex flex-col gap-6">
+    // Without a box of its own: its buttons stick to the lower edge of the whole dialog, not only below its fields.
+    <form onSubmit={form.submit} noValidate className="contents">
       <fieldset disabled={form.busy} className="flex flex-col gap-4">
         <FormField
           label={texts.displayName}

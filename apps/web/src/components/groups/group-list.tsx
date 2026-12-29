@@ -84,6 +84,7 @@ export function GroupList({ space }: { space: Space }) {
         onOpenChange={setCreating}
         title={texts.create.title}
         description={texts.create.description}
+        size="xl"
         testId="create-group-dialog"
         // Members can lose the right to create groups while the dialog is open (membersMayManageGroups).
         fallbackFocus={() => area.current}
@@ -99,6 +100,7 @@ export function GroupList({ space }: { space: Space }) {
         }}
         title={editing === undefined ? "" : texts.edit.title({ handle: editing.handle })}
         description={texts.edit.description}
+        size="xl"
         testId="edit-group-dialog"
         fallbackFocus={() => area.current}
       >
@@ -113,6 +115,7 @@ export function GroupList({ space }: { space: Space }) {
         }}
         title={showing === undefined ? "" : texts.members.title({ handle: showing.handle })}
         description={texts.members.description}
+        size="xl"
         testId="group-members-dialog"
         fallbackFocus={() => area.current}
       >
