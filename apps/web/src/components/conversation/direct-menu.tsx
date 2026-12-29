@@ -6,6 +6,7 @@ import { useConversationLinks } from "@/components/links/use-conversation-links"
 import { useChannelGroups } from "@/components/sidebar/use-channel-groups";
 import { buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { favoriteOf } from "@/lib/conversations";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { type ColumnControl, useColumnButton } from "./column-control";
@@ -31,9 +32,9 @@ export function DirectMenu({ space, conversation, name, files }: DirectMenuProps
   const { writable } = useConversationLinks(space, conversation);
   const unread = useConversationUnread(space, conversation);
   const groups = useChannelGroups(space);
-  // While neither the links nor the groups are there, because they load or could not be loaded, only what is unread gives
-  // the menu an entry beside the header's button for the files.
-  if (files === null && !writable && !unread && groups.groups === null) {
+  // While neither the links nor the groups are there, because they load or could not be loaded, and a pod of an earlier
+  // release knows no stars, only what is unread gives the menu an entry beside the header's button for the files.
+  if (files === null && favoriteOf(conversation) === null && !writable && !unread && groups.groups === null) {
     return null;
   }
   const close = (open: boolean) => {

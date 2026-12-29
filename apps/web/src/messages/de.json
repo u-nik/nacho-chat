@@ -123,5 +123,18 @@
       "description": "Wähle, wann du an diese Nachricht erinnert wirst.",
       "submit": "Erinnerung setzen"
     }
+  },
+  "favorites": {
+    "title": "Favoriten",
+    "button": "Favorit",
+    "add": "Zu Favoriten hinzufügen",
+    "remove": "Aus Favoriten entfernen",
+    "failed": "Der Favorit konnte nicht geändert werden",
+    "elsewhere": {
+      "channels": "Alle deine Channels stehen in „Favoriten“ oder in einer Gruppe.",
+      "directs": "Alle deine Direktnachrichten stehen in „Favoriten“ oder in einer Gruppe.",
+      "group": "Die Unterhaltungen dieser Gruppe stehen in „Favoriten“.",
+      "toAdd": "Deine übrigen Unterhaltungen stehen in „Favoriten“."
+    }
   }
 }

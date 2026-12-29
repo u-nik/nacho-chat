@@ -6220,6 +6220,50 @@ paths:
                 $ref: "#/components/schemas/NotificationLevelState"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/favorite:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    put:
+      operationId: putFavorite
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [conversations]
+      summary: Mark a conversation as a favorite
+      description: |
+        Gives a channel or a direct message the star of the member, on all of their devices (specification 3.24); nobody
+        else sees it. `ConversationMembership.favorite` says whether it is there. It goes when the member leaves the
+        channel or the Space. Whoever does not belong to the conversation has no star to give (`forbidden` for a public
+        channel). The member's tabs learn of it through `conversation.changed`; a star that is there already changes
+        nothing and tells nobody.
+      x-guest: allowed
+      x-permission: none
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
+      responses:
+        "204":
+          description: The conversation is a favorite of the member.
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteFavorite
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [conversations]
+      summary: Take a conversation out of the favorites
+      description: |
+        The counterpart of `putFavorite`, with its rules. Taking back a star that is not there changes nothing.
+      x-guest: allowed
+      x-permission: none
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
+      responses:
+        "204":
+          description: The conversation is no favorite of the member.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -8002,11 +8046,11 @@ paths:
       tags: [members]
       summary: Collapse or expand a section of the sidebar
       description: |
-        Whether the sidebar shows "Channels" (`channels`) or "Direct messages" (`directs`) collapsed, on every
-        device of the member (specification 3.24). It is stored like a channel group's `collapsed` and comes back
-        with `listChannelGroups`. Only the member themselves (otherwise `forbidden`), and only an active one; a
-        section other than these two is `invalid_request`. The last change wins; the member's tabs learn of it
-        through `channel-groups.changed`, and the same state again tells nobody.
+        Whether the sidebar shows "Favorites" (`favorites`), "Channels" (`channels`) or "Direct messages" (`directs`)
+        collapsed, on every device of the member (specification 3.24). It is stored like a channel group's `collapsed`
+        and comes back with `listChannelGroups`. Only the member themselves (otherwise `forbidden`), and only an
+        active one; a section other than these three is `invalid_request`. The last change wins; the member's tabs
+        learn of it through `channel-groups.changed`, and the same state again tells nobody.
       x-guest: allowed
       x-permission: none
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
@@ -11699,7 +11743,9 @@ components:
             $ref: "#/components/schemas/ChannelGroup"
         sidebarSections:
           type: array
-          description: Both sections of the sidebar below the groups, each with whether the account has collapsed it.
+          description: |
+            The sections of the sidebar besides the groups, each with whether the account has collapsed it. `favorites` is
+            missing in a file of a pod of an earlier release.
           items:
             $ref: "#/components/schemas/SidebarSection"
         activityVisitedAt:
@@ -11746,6 +11792,10 @@ components:
           description: |
             Whether the channel names the account among those who may post while only certain people may. Missing in a
             file of a server that did not know it yet.
+        favorite:
+          type: boolean
+          description: |
+            Whether the account marked the conversation as a favorite. Missing in a file of a pod of an earlier release.
     ExportedOwnReaction:
       type: object
       required: [messageId, conversationId, emoji, createdAt]
@@ -15326,8 +15376,8 @@ components:
         sections:
           type: array
           description: |
-            Both sections of the sidebar below the groups, each with whether it is collapsed (since v0.41). A server
-            of the previous release leaves the field out: then neither is collapsed.
+            The sections of the sidebar besides the groups, in the order it shows them, each with whether it is collapsed.
+            A pod of an earlier release leaves out `favorites`: that section cannot be collapsed then.
           items:
             $ref: "#/components/schemas/SidebarSection"
     ChannelGroupCreate:
@@ -15433,10 +15483,11 @@ components:
           x-go-type-skip-optional-pointer: true
     SidebarSectionName:
       type: string
-      enum: [channels, directs]
+      enum: [favorites, channels, directs]
       description: |
-        A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
-        messages", the direct messages in none.
+        A section of the sidebar besides the channel groups: "Favorites" above them, and below them "Channels", the
+        channels in no group, and "Direct messages", the direct messages in none. What is a favorite stands only among
+        the favorites.
     SidebarSection:
       type: object
       description: |
@@ -15517,6 +15568,11 @@ components:
           description: |
             Whether the member may reply in the threads of the conversation, as `canPost` says for posting. Whoever may post
             may reply. Missing in the answers of a pod of an earlier release.
+        favorite:
+          type: boolean
+          description: |
+            Whether the member marked the conversation as a favorite (`putFavorite`), which nobody else sees. Missing in the
+            answers of a pod of an earlier release; a client then offers no star.
     Conversation:
       type: object
       required:
@@ -18690,7 +18746,8 @@ components:
         channel, otherwise to those of the conversation. Only the members of the conversation learn who joins and leaves, even for a public
         channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
         channel. If a member changes how much they want to hear from the conversation
-        (`putNotificationLevel`), the event goes only to this member, on all devices.
+        (`putNotificationLevel`), or marks it as a favorite or no longer does (`putFavorite`, `deleteFavorite`), the
+        event goes only to this member, on all devices.
       required: [type, spaceId, conversationId]
       properties:
         type:

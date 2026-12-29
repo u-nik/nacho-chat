@@ -14,6 +14,7 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { namesIn } from "./support/sidebar.ts";
 import { unique } from "./support/unique.ts";
 
 // The dialog of a channel: its tabs, the one form behind two of them and the quick buttons (docs/specification.md 3.5).
@@ -235,6 +236,38 @@ test("the conflict of the form shows on both of its tabs", async ({ page, newSes
   await page.getByTestId("channel-settings-save").click();
   await expect(page.getByTestId("channel-dialog")).toBeHidden();
   await expect(bensPage.getByTestId("conversation-topic")).toHaveText("Annas Thema");
+});
+
+test("the star is the first quick button and marks the channel as a favorite, in a narrow window too", async ({
+  page,
+  newSession,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  await expectConversation(page, main.name);
+  await openAt(page, "members", "members");
+  const buttons = page.getByTestId("channel-quick-buttons");
+  await expect(buttons.getByRole("button").first()).toHaveAttribute("data-testid", "conversation-favorite");
+  const star = buttons.getByTestId("conversation-favorite");
+  await expect(star).toHaveText("Favorit");
+  await expect(star).toHaveAttribute("aria-pressed", "false");
+  await star.click();
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  await expect(star).toBeFocused();
+  // The dialog stays; the sidebar and the star in the header follow behind it.
+  await expectChannelTab(page, "members");
+  await expect(namesIn(page.getByTestId("favorite-list"))).toHaveText([main.name]);
+  const inHeader = page.getByTestId("conversation-header").getByTestId("conversation-favorite");
+  await expect(inHeader).toHaveAttribute("aria-pressed", "true");
+
+  // The header of a narrow window has no star, the dialog keeps its own.
+  await page.setViewportSize({ width: 400, height: 720 });
+  await expect(inHeader).toHaveCount(0);
+  await star.click();
+  await expect(star).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
+  await openChannelMenu(page);
+  await expect(page.getByTestId("conversation-menu-favorite")).toHaveAttribute("data-favorite", "false");
 });
 
 test("the quick button for the notifications says the choice and opens the menu of the bell", async ({

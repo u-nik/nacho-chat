@@ -3635,6 +3635,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/favorite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a conversation as a favorite
+         * @description Gives a channel or a direct message the star of the member, on all of their devices (specification 3.24); nobody
+         *     else sees it. `ConversationMembership.favorite` says whether it is there. It goes when the member leaves the
+         *     channel or the Space. Whoever does not belong to the conversation has no star to give (`forbidden` for a public
+         *     channel). The member's tabs learn of it through `conversation.changed`; a star that is there already changes
+         *     nothing and tells nobody.
+         */
+        put: operations["putFavorite"];
+        post?: never;
+        /**
+         * Take a conversation out of the favorites
+         * @description The counterpart of `putFavorite`, with its rules. Taking back a star that is not there changes nothing.
+         */
+        delete: operations["deleteFavorite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages": {
         parameters: {
             query?: never;
@@ -4649,11 +4680,11 @@ export interface paths {
         get?: never;
         /**
          * Collapse or expand a section of the sidebar
-         * @description Whether the sidebar shows "Channels" (`channels`) or "Direct messages" (`directs`) collapsed, on every
-         *     device of the member (specification 3.24). It is stored like a channel group's `collapsed` and comes back
-         *     with `listChannelGroups`. Only the member themselves (otherwise `forbidden`), and only an active one; a
-         *     section other than these two is `invalid_request`. The last change wins; the member's tabs learn of it
-         *     through `channel-groups.changed`, and the same state again tells nobody.
+         * @description Whether the sidebar shows "Favorites" (`favorites`), "Channels" (`channels`) or "Direct messages" (`directs`)
+         *     collapsed, on every device of the member (specification 3.24). It is stored like a channel group's `collapsed`
+         *     and comes back with `listChannelGroups`. Only the member themselves (otherwise `forbidden`), and only an
+         *     active one; a section other than these three is `invalid_request`. The last change wins; the member's tabs
+         *     learn of it through `channel-groups.changed`, and the same state again tells nobody.
          */
         put: operations["putSidebarSection"];
         post?: never;
@@ -6698,7 +6729,10 @@ export interface components {
             customStatus?: components["schemas"]["CustomStatus"];
             /** @description The groups the account sorts its channels and direct messages into in the Space, in its order. */
             channelGroups: components["schemas"]["ChannelGroup"][];
-            /** @description Both sections of the sidebar below the groups, each with whether the account has collapsed it. */
+            /**
+             * @description The sections of the sidebar besides the groups, each with whether the account has collapsed it. `favorites` is
+             *     missing in a file of a pod of an earlier release.
+             */
             sidebarSections: components["schemas"]["SidebarSection"][];
             /**
              * Format: date-time
@@ -6730,6 +6764,8 @@ export interface components {
              *     file of a server that did not know it yet.
              */
             namedPoster?: boolean;
+            /** @description Whether the account marked the conversation as a favorite. Missing in a file of a pod of an earlier release. */
+            favorite?: boolean;
         };
         ExportedOwnReaction: {
             /** Format: uuid */
@@ -9132,8 +9168,8 @@ export interface components {
             /** @description All groups of the member in the Space, in the member's order; at most `channelGroupsPerMember`. */
             items: components["schemas"]["ChannelGroup"][];
             /**
-             * @description Both sections of the sidebar below the groups, each with whether it is collapsed (since v0.41). A server
-             *     of the previous release leaves the field out: then neither is collapsed.
+             * @description The sections of the sidebar besides the groups, in the order it shows them, each with whether it is collapsed.
+             *     A pod of an earlier release leaves out `favorites`: that section cannot be collapsed then.
              */
             sections?: components["schemas"]["SidebarSection"][];
         };
@@ -9200,11 +9236,12 @@ export interface components {
             value: unknown;
         };
         /**
-         * @description A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
-         *     messages", the direct messages in none.
+         * @description A section of the sidebar besides the channel groups: "Favorites" above them, and below them "Channels", the
+         *     channels in no group, and "Direct messages", the direct messages in none. What is a favorite stands only among
+         *     the favorites.
          * @enum {string}
          */
-        SidebarSectionName: "channels" | "directs";
+        SidebarSectionName: "favorites" | "channels" | "directs";
         /**
          * @description Whether the sidebar shows one of its sections collapsed (specification 3.24). It belongs to the membership,
          *     like a channel group: nobody else sees it.
@@ -9270,6 +9307,11 @@ export interface components {
              *     may reply. Missing in the answers of a pod of an earlier release.
              */
             canReply?: boolean;
+            /**
+             * @description Whether the member marked the conversation as a favorite (`putFavorite`), which nobody else sees. Missing in the
+             *     answers of a pod of an earlier release; a client then offers no star.
+             */
+            favorite?: boolean;
         };
         Conversation: {
             /** Format: uuid */
@@ -11301,7 +11343,8 @@ export interface components {
          *     channel, otherwise to those of the conversation. Only the members of the conversation learn who joins and leaves, even for a public
          *     channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
          *     channel. If a member changes how much they want to hear from the conversation
-         *     (`putNotificationLevel`), the event goes only to this member, on all devices.
+         *     (`putNotificationLevel`), or marks it as a favorite or no longer does (`putFavorite`, `deleteFavorite`), the
+         *     event goes only to this member, on all devices.
          */
         ConversationChangedEvent: {
             /** @enum {string} */
@@ -16662,6 +16705,50 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NotificationLevelState"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversation is a favorite of the member. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversation is no favorite of the member. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

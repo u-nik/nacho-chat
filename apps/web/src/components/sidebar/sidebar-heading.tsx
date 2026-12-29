@@ -22,9 +22,9 @@ interface SidebarHeadingProps {
   children?: ReactNode;
 }
 
-// The heading of a channel group and of the sections "Channels" and "Direct messages" alike (specification 3.24): a
-// button that collapses and expands the list below it, with a chevron that points down while it is open; hovered it
-// shows `surface-glass`.
+// The heading of a channel group and of the sections "Favorites", "Channels" and "Direct messages" alike (specification
+// 3.24): a button that collapses and expands the list below it, with a chevron that points down while it is open;
+// hovered it shows `surface-glass`.
 export function SidebarHeading({
   id,
   name,

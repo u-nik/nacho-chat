@@ -115,7 +115,9 @@ func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, s
 			return err
 		}
 		for _, row := range rows {
-			own := dbgen.GetConversationMemberRow{LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt, NotificationLevel: row.NotificationLevel, MayPost: row.MayPost}
+			own := dbgen.GetConversationMemberRow{
+				LastReadSeq: row.LastReadSeq, JoinedAt: row.JoinedAt, NotificationLevel: row.NotificationLevel, MayPost: row.MayPost, Favorite: row.Favorite,
+			}
 			id := row.Conversation.ID
 			list.Items = append(list.Items, conversationView(scope.Member, row.Conversation, &own, participants[id], mentions[id], pins[id], guests[id]))
 		}
@@ -216,9 +218,10 @@ func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceI
 		}
 		for _, row := range rows {
 			var own *dbgen.GetConversationMemberRow
-			if row.LastReadSeq != nil && row.JoinedAt != nil && row.MayPost != nil {
+			if row.LastReadSeq != nil && row.JoinedAt != nil && row.MayPost != nil && row.Favorite != nil {
 				own = &dbgen.GetConversationMemberRow{
 					LastReadSeq: *row.LastReadSeq, JoinedAt: *row.JoinedAt, NotificationLevel: row.NotificationLevel, MayPost: *row.MayPost,
+					Favorite: *row.Favorite,
 				}
 			}
 			id := row.Conversation.ID

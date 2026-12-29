@@ -105,7 +105,8 @@ where space_id = @space_id
   and conversation_id = @conversation_id;
 
 -- name: ListSidebarSectionsOfMember :many
--- Whether the member's sidebar shows "Channels" and "Direct messages" collapsed; a section without a row is expanded.
+-- Whether the member's sidebar shows "Favorites", "Channels" and "Direct messages" collapsed; a section without a row is
+-- expanded.
 select section, collapsed
 from sidebar_sections
 where space_id = @space_id

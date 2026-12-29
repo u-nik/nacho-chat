@@ -31,7 +31,7 @@ These rights apply to channels a person can see. A private channel is closed to 
 
 Open the menu and choose **Settings**, **Members**, **Webhooks** or **Workflows**. They all open the same dialog, each at its tab. The name, the topic and the description are under **Info**.
 
-![The dialog of a channel at Info, with the buttons for notifications and a call, the tabs, and the fields for name, topic and description](../../../../assets/screenshots/en/channels/info.webp)
+![The dialog of a channel at Info, with the buttons for the favorite, notifications and a call, the tabs, and the fields for name, topic and description](../../../../assets/screenshots/en/channels/info.webp)
 
 Under **Settings** you decide who can see the channel, who may post in it and how long it keeps its messages.
 
@@ -39,7 +39,7 @@ Under **Settings** you decide who can see the channel, who may post in it and ho
 
 Change what you need and choose **Save**. It saves **Info** and **Settings** together, and nothing you entered is lost when you change tabs. Links to the channel keep working after it is renamed.
 
-If you belong to the channel, you can also choose there [what it notifies you about](../account/notifications.md#change-a-conversation) and [start a call](../messages/calls.md): the buttons are above the tabs.
+If you belong to the channel, you can also mark it there as a [favorite](./sidebar.md#mark-favorites), choose [what it notifies you about](../account/notifications.md#change-a-conversation) and [start a call](../messages/calls.md): the buttons are above the tabs.
 
 ## Add and remove people
 

@@ -317,6 +317,7 @@ type ConversationMember struct {
 	JoinedAt          time.Time
 	NotificationLevel *string
 	MayPost           bool
+	Favorite          bool
 }
 
 type ConversationPeriod struct {

@@ -18,7 +18,7 @@ import {
 import { SECTION_UNREAD_SETTLE_MS } from "@/constants/chat";
 import { LIMITS } from "@/constants/limits";
 import { groupConversations, groupOf } from "@/lib/channel-groups";
-import { conversationSections, hasUnread, mentionTotal, unreadTotal } from "@/lib/conversations";
+import { conversationSections, hasUnread, isChannel, mentionTotal, unreadTotal } from "@/lib/conversations";
 import { can, seesWholeSpace } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { useLasting } from "@/lib/use-lasting";
@@ -38,7 +38,8 @@ import { type ConversationDrop, useConversationDrop } from "./use-conversation-d
 interface SectionProps {
   space: Space;
   title: string;
-  empty: ReactNode;
+  // Below the heading while there is nothing in it; without it, the section only stands while there is something.
+  empty?: ReactNode;
   conversations: Conversation[];
   nameOf: (conversation: Conversation) => string;
   testId: string;
@@ -49,17 +50,19 @@ interface SectionProps {
   action?: ReactNode;
   // Below the list: the way to whatever is not in it.
   children?: ReactNode;
-  // What is dragged out of a group goes back in here.
-  drop: ConversationDrop;
+  // What is dragged out of a group goes back in here; nothing goes into "Favorites" that way.
+  drop?: ConversationDrop;
+  // Where focus goes from the question about marking as read if the whole section has gone meanwhile.
+  fallbackFocus: () => HTMLElement | null;
 }
 
-// "Channels" or "Direct messages": a heading like a channel group's, which collapses the section like a group and
-// then sums up what waits in it (specification 3.24), and the list right below it. A menu to mark it as read stands there
-// while something in it stays unread.
+// "Favorites", "Channels" or "Direct messages": a heading like a channel group's, which collapses the section like a
+// group and then sums up what waits in it (specification 3.24), and the list right below it. A menu to mark it as read
+// stands there while something in it stays unread.
 function Section({
   space,
   title,
-  empty,
+  empty = null,
   conversations,
   nameOf,
   testId,
@@ -68,6 +71,7 @@ function Section({
   action,
   children,
   drop,
+  fallbackFocus,
 }: SectionProps) {
   const messages = useMessages();
   const markRead = useMarkRead(space);
@@ -91,8 +95,8 @@ function Section({
       className="flex min-w-0 flex-col rounded-surface transition-colors data-[dropping=true]:bg-surface-glass"
       data-testid={`${testId}-section`}
       data-collapsed={closed}
-      data-dropping={drop.insertion !== null}
-      {...drop.handlers}
+      data-dropping={drop !== undefined && drop.insertion !== null}
+      {...drop?.handlers}
     >
       <SidebarHeading
         id={titleId}
@@ -132,7 +136,7 @@ function Section({
               <DropdownMenuContent align="end" data-testid={`${testId}-menu-content`}>
                 <DropdownMenuItem
                   // The button of the menu goes if the section is read elsewhere while the question is open.
-                  onSelect={() => void markRead.section(title, conversations, () => area.current)}
+                  onSelect={() => void markRead.section(title, conversations, () => area.current ?? fallbackFocus())}
                   data-testid={`${testId}-mark-read`}
                 >
                   <CheckCheck aria-hidden="true" />
@@ -171,11 +175,19 @@ function Section({
   );
 }
 
+interface EmptyProps {
+  text: string;
+  testId: string;
+  // Whether what would stand here is among the favorites.
+  starred: boolean;
+  children?: ReactNode;
+}
+
 // What an empty section says, and what it offers to do about it.
-function Empty({ text, testId, children }: { text: string; testId: string; children?: ReactNode }) {
+function Empty({ text, testId, starred, children }: EmptyProps) {
   return (
     <div className="flex flex-col items-start gap-2 px-2 pt-1 pb-2">
-      <p className="text-caption text-muted" data-testid={testId}>
+      <p className="text-caption text-muted" data-testid={testId} data-starred={starred}>
         {text}
       </p>
       {children}
@@ -183,8 +195,10 @@ function Empty({ text, testId, children }: { text: string; testId: string; child
   );
 }
 
-// The person's own conversations of the Space in the sidebar: their channel groups in the person's order, then the
-// channels and the direct messages in none, each by name. New ones are created from here, and browsing starts here.
+// The person's own conversations of the Space in the sidebar: their favorites, their channel groups in the person's
+// order, then the channels and the direct messages in none; everything outside a group by name. A favorite stands only
+// among the favorites; the group or section it comes from says so once nothing else is left there. New ones are created
+// from here, and browsing starts here.
 export function ConversationNav({ space }: { space: Space }) {
   const messages = useMessages();
   const locale = useLocale();
@@ -194,6 +208,10 @@ export function ConversationNav({ space }: { space: Space }) {
   const groupActions = useChannelGroups(space);
   const groups = groupActions.groups ?? [];
   const grouped = groupConversations(groups, sections);
+  const starred = {
+    channels: sections.favorites.some(isChannel),
+    directs: sections.favorites.some((conversation) => !isChannel(conversation)),
+  };
   const [dialog, setDialog] = useState<"channel" | "direct" | null>(null);
   const [creating, setCreating] = useState(false);
   const nav = useRef<HTMLDivElement>(null);
@@ -230,6 +248,18 @@ export function ConversationNav({ space }: { space: Space }) {
             retryTestId="channel-groups-retry"
           />
         )}
+        {sections.favorites.length > 0 && (
+          <Section
+            space={space}
+            title={messages.favorites.title}
+            conversations={sections.favorites}
+            nameOf={nameOf}
+            testId="favorite-list"
+            fallbackFocus={() => nav.current}
+            collapsed={groupActions.sections.favorites}
+            onToggle={() => groupActions.toggleSection("favorites")}
+          />
+        )}
         {grouped.groups.map((view, index) => (
           <ChannelGroupSection
             key={view.group.id}
@@ -240,6 +270,7 @@ export function ConversationNav({ space }: { space: Space }) {
             actions={groupActions}
             nameOf={nameOf}
             conversations={[...sections.channels, ...sections.directs]}
+            starred={sections.favorites}
             fallbackFocus={() => nav.current}
           />
         ))}
@@ -258,10 +289,16 @@ export function ConversationNav({ space }: { space: Space }) {
           space={space}
           title={messages.sidebar.channels}
           empty={
-            sections.channels.length > 0 ? (
-              <Empty text={messages.sidebar.groups.allChannelsGrouped} testId="channel-list-empty" />
+            starred.channels || sections.channels.length > 0 ? (
+              <Empty
+                text={
+                  starred.channels ? messages.favorites.elsewhere.channels : messages.sidebar.groups.allChannelsGrouped
+                }
+                testId="channel-list-empty"
+                starred={starred.channels}
+              />
             ) : (
-              <Empty text={messages.sidebar.noChannels} testId="channel-list-empty">
+              <Empty text={messages.sidebar.noChannels} testId="channel-list-empty" starred={false}>
                 {mayCreateChannel && (
                   <Button
                     // On `surface`, as in the designs: it stands on the sidebar's glass.
@@ -281,7 +318,8 @@ export function ConversationNav({ space }: { space: Space }) {
           conversations={grouped.channels}
           nameOf={nameOf}
           testId="channel-list"
-          collapsed={groupActions.sections?.channels ?? null}
+          fallbackFocus={() => nav.current}
+          collapsed={groupActions.sections.channels}
           onToggle={() => groupActions.toggleSection("channels")}
           drop={channelDrop}
           action={
@@ -338,15 +376,21 @@ export function ConversationNav({ space }: { space: Space }) {
           empty={
             <Empty
               text={
-                sections.directs.length > 0 ? messages.sidebar.groups.allDirectsGrouped : messages.sidebar.noDirects
+                starred.directs
+                  ? messages.favorites.elsewhere.directs
+                  : sections.directs.length > 0
+                    ? messages.sidebar.groups.allDirectsGrouped
+                    : messages.sidebar.noDirects
               }
               testId="direct-list-empty"
+              starred={starred.directs}
             />
           }
           conversations={grouped.directs}
           nameOf={nameOf}
           testId="direct-list"
-          collapsed={groupActions.sections?.directs ?? null}
+          fallbackFocus={() => nav.current}
+          collapsed={groupActions.sections.directs}
           onToggle={() => groupActions.toggleSection("directs")}
           drop={directDrop}
           action={

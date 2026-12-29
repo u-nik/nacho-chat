@@ -69,12 +69,13 @@ const SPACE_MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 const UNREAD_PATH = "/api/v1/account/unread";
 
 /**
- * The menu in the header of a direct message: a link can be added there, and the direct message goes into a group;
+ * The menu in the header of a direct message: it becomes a favorite there, a link can be added, and it goes into a group;
  * nothing is managed, left or deleted.
  */
 async function expectDirectMenu(page: Page): Promise<void> {
   await page.getByTestId("conversation-menu").click();
-  await expect(page.getByTestId("conversation-menu-content").getByRole("menuitem")).toHaveCount(2);
+  await expect(page.getByTestId("conversation-menu-content").getByRole("menuitem")).toHaveCount(3);
+  await expect(page.getByTestId("conversation-menu-favorite")).toBeVisible();
   await expect(page.getByTestId("conversation-menu-add-link")).toBeVisible();
   await expect(page.getByTestId("conversation-menu-group")).toBeVisible();
   await page.keyboard.press("Escape");

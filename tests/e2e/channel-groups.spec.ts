@@ -24,20 +24,11 @@ import {
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { afterDeferredWork, pickEmoji } from "./support/interaction.ts";
+import { channelGroup as group, namesIn as names } from "./support/sidebar.ts";
 import { newPerson } from "./support/sign-in.ts";
 
 // Channel groups of one's own (docs/specification.md 3.24): each person sorts their channels and direct messages into
 // groups that nobody else sees; the menu is the way that always works, dragging is an addition.
-
-/** A channel group in the sidebar, by its name. */
-function group(page: Page, name: string): Locator {
-  return page.locator(`[data-testid="channel-group"][data-name=${JSON.stringify(name)}]`);
-}
-
-/** The names of the conversations in "Channels", in "Direct messages" or in a group, in their order. */
-function names(section: Locator): Locator {
-  return section.getByTestId("conversation-link-name");
-}
 
 /** Creates a group through the small form in the sidebar. */
 async function createGroup(page: Page, name: string): Promise<void> {

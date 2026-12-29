@@ -29,18 +29,18 @@ export interface GroupView {
   mentions: number;
 }
 
-// The person's groups, and next to them what is in none, in the order it came.
+// The person's groups, and next to them the favorites and what is in no group, in the order it came.
 export interface GroupedConversations extends ConversationSections {
   groups: GroupView[];
 }
 
 // The conversations of the sidebar with the person's groups (specification 3.24): the groups first, in their order, each
 // with its conversations in theirs, then the channels and the direct messages in no group. A group names only
-// conversations the person belongs to; one the list does not know (left, or not loaded yet) is left out, and a
-// conversation shows in one group at most.
+// conversations the person belongs to; one that is in neither list (left, not loaded yet, or shown in "Favorites") is
+// left out, and a conversation shows in one group at most.
 export function groupConversations(
   groups: readonly ChannelGroup[],
-  { channels, directs }: ConversationSections,
+  { favorites, channels, directs }: ConversationSections,
 ): GroupedConversations {
   const byId = new Map([...channels, ...directs].map((conversation) => [conversation.id, conversation]));
   const placed = new Set<string>();
@@ -56,13 +56,16 @@ export function groupConversations(
     return { group, conversations, unread: unreadTotal(conversations), mentions: mentionTotal(conversations) };
   });
   const inNone = (conversation: Conversation) => !placed.has(conversation.id);
-  return { groups: views, channels: channels.filter(inNone), directs: directs.filter(inNone) };
+  return { favorites, groups: views, channels: channels.filter(inNone), directs: directs.filter(inNone) };
 }
 
-// Whether the person has collapsed "Channels" or "Direct messages" (specification 3.24). A server of the previous
-// release does not say (`sections` missing): then both are open.
-export function sectionCollapsed(sections: readonly SidebarSection[] | undefined, name: SidebarSectionName): boolean {
-  return sections?.some((entry) => entry.section === name && entry.collapsed) ?? false;
+// Whether the person has collapsed "Favorites", "Channels" or "Direct messages" (specification 3.24). null: the server
+// does not name the section, as one of the previous release does not; then it is open and stays so.
+export function sectionState(
+  sections: readonly SidebarSection[] | undefined,
+  name: SidebarSectionName,
+): boolean | null {
+  return sections?.find((entry) => entry.section === name)?.collapsed ?? null;
 }
 
 // The sections with one of them collapsed or expanded, the others as they were.
@@ -86,11 +89,8 @@ export function sidebarOrder(
   const shown = (conversations: readonly Conversation[], collapsed: boolean) =>
     collapsed && !unreadOnly ? conversations.filter((conversation) => conversation.id === currentId) : conversations;
   const inGroups = grouped.groups.flatMap((view) => shown(view.conversations, view.group.collapsed));
-  return [
-    ...inGroups,
-    ...shown(grouped.channels, sectionCollapsed(sections, "channels")),
-    ...shown(grouped.directs, sectionCollapsed(sections, "directs")),
-  ];
+  const inSection = (name: SidebarSectionName) => shown(grouped[name], sectionState(sections, name) === true);
+  return [...inSection("favorites"), ...inGroups, ...inSection("channels"), ...inSection("directs")];
 }
 
 // The group a conversation is in; null for none.
@@ -150,6 +150,20 @@ export function moveGroup(groups: readonly ChannelGroup[], groupId: string, posi
 export function dropPosition(ids: readonly string[], draggedId: string, insertion: number): number {
   const from = ids.indexOf(draggedId);
   return from >= 0 && from < insertion ? insertion - 1 : insertion;
+}
+
+// The place in the whole group for a conversation that goes to `position` among those shown there, both counted without
+// it. A group also holds what "Favorites" shows meanwhile: the dropped one goes right before the shown conversation below
+// the gap, or to the group's end.
+export function placeInGroup(
+  group: Pick<ChannelGroup, "conversationIds">,
+  shownIds: readonly string[],
+  conversationId: string,
+  position: number,
+): number {
+  const others = group.conversationIds.filter((id) => id !== conversationId);
+  const next = shownIds.filter((id) => id !== conversationId)[position];
+  return next === undefined ? others.length : others.indexOf(next);
 }
 
 // Where the insertion line of a list that takes a dropped entry shows at the entry at `index` of `count`: above it

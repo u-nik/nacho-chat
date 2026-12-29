@@ -18,10 +18,12 @@ import {
   spaceMuted,
   spaceThreads,
   spaceUnread,
+  starred,
   unreadTotal,
   withAllRead,
   withConversation,
   withExpiry,
+  withFavorite,
   withNotificationLevel,
   withoutConversation,
   withPinCount,
@@ -558,19 +560,40 @@ export function applyNotificationLevel(
   // The activity shows nothing from a muted conversation.
   reloadActivitySoon(queryClient, spaceId, { mentions: true });
   changeList(queryClient, spaceId, (list) => withNotificationLevel(list, conversationId, level));
+  changeDetail(queryClient, spaceId, conversationId, (conversation) => levelled(conversation, level));
+}
+
+// Whether the person has marked a conversation with a star, from the response to their own choice (specification 3.24).
+export function applyFavorite(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  favorite: boolean,
+): void {
+  changeList(queryClient, spaceId, (list) => withFavorite(list, conversationId, favorite));
+  changeDetail(queryClient, spaceId, conversationId, (conversation) => starred(conversation, favorite));
+}
+
+// What the person has chosen for a conversation, in the one loaded by itself.
+function changeDetail(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  change: (conversation: Conversation) => Conversation,
+): void {
   const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
   if (queryClient.getQueryData(detailKey) === undefined) {
     // Nothing loaded yet: a single fetch in flight started before the choice and is made again.
     void queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
     return;
   }
-  // A single fetch still in flight started before the choice and would bring back the old level.
+  // A single fetch still in flight started before the choice and would bring back what was before it.
   const fetching = queryClient.isFetching({ queryKey: detailKey, exact: true }) > 0;
   if (fetching) {
     void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
   }
   queryClient.setQueryData(detailKey, (conversation) =>
-    conversation === undefined ? conversation : levelled(conversation, level),
+    conversation === undefined ? conversation : change(conversation),
   );
   if (fetching) {
     // What it would have brought besides (a concurrent `conversation.changed`: name, archive) is fetched by a new fetch

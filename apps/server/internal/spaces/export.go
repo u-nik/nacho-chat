@@ -304,6 +304,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 			}
 			joined := openapi.ExportedConversationMembership{
 				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, JoinedAt: *row.JoinedAt, NamedPoster: row.MayPost,
+				Favorite: row.Favorite,
 			}
 			if row.LastReadSeq != nil {
 				joined.LastReadSeq = *row.LastReadSeq

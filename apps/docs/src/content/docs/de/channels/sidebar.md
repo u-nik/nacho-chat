@@ -1,11 +1,27 @@
 ---
 title: Die Seitenleiste ordnen
-description: Wie du Channels und Direktnachrichten in eigene Gruppen sortierst, Bereiche einklappst, alles als gelesen markierst und schnell zwischen Unterhaltungen wechselst.
+description: Wie du Favoriten nach oben holst, Channels und Direktnachrichten in eigene Gruppen sortierst, Bereiche einklappst, alles als gelesen markierst und schnell zwischen Unterhaltungen wechselst.
 ---
 
-Wenn du vielen Channels angehörst oder mit vielen Personen schreibst, halten eigene Gruppen die Seitenleiste übersichtlich, zum Beispiel „Projekte“ oder „☕ Team“. In einer Gruppe stehen Channels und Direktnachrichten nebeneinander. Nur du siehst sie.
+Favoriten und eigene Gruppen halten die Seitenleiste übersichtlich: Was du am häufigsten brauchst, steht oben, und deine Channels und Direktnachrichten sind so sortiert, wie du arbeitest, zum Beispiel in „Projekte“ oder „☕ Team“. In einer Gruppe stehen beide nebeneinander. Nur du siehst, wie du sie ordnest.
 
 ![Die Seitenleiste mit einer eigenen Gruppe und dem geöffneten Menü der Gruppe](../../../../assets/screenshots/de/channels/sidebar.webp)
+
+## Favoriten markieren
+
+Ein Favorit steht oben in deiner Seitenleiste unter **Favoriten**, über deinen Gruppen. Jeder Channel, dem du angehörst, und jede Direktnachricht kann einer sein, auch der Chat mit dir selbst.
+
+1. Öffne die Unterhaltung.
+2. Klick auf den Stern links neben ihrem Namen. Auf dem Telefon öffnest du das Menü mit den drei Punkten und wählst **Zu Favoriten hinzufügen**.
+
+![Ein Channel mit gefülltem Stern vor dem Namen, daneben die Seitenleiste mit dem Bereich Favoriten ganz oben](../../../../assets/screenshots/de/channels/favorites.webp)
+
+Um den Stern zurückzunehmen, klick noch einmal darauf oder wähle **Aus Favoriten entfernen** im Menü.
+
+- Channels und Direktnachrichten stehen dort in einer Liste, nach Namen sortiert. Ein Favorit steht nur dort; ohne den Stern geht er dorthin zurück, wo er war, in einer Gruppe an seinen Platz.
+- Deine Favoriten sind auf allen deinen Geräten gleich. Niemand sonst sieht sie.
+- An den [Benachrichtigungen](../account/notifications.md) ändert ein Stern nichts.
+- Verlässt du einen Channel, geht sein Stern verloren. Verlässt du den Space, gehen alle verloren.
 
 ## Eine Gruppe anlegen
 
@@ -19,7 +35,7 @@ Wenn du vielen Channels angehörst oder mit vielen Personen schreibst, halten ei
 - Oder zeig auf die Überschrift der Gruppe und klick auf das Pluszeichen, um eine Unterhaltung auszuwählen.
 - Oder öffne die Unterhaltung, dann das Menü mit den drei Punkten in ihrer Kopfzeile, und wähle **In Gruppe verschieben**. Das geht auch ohne Maus.
 
-**Aus Gruppe entfernen** im selben Menü legt einen Channel zurück unter **Channels** und eine Direktnachricht zurück unter **Direktnachrichten**. Du kannst sie auch dorthin ziehen. Jede Unterhaltung steht in höchstens einer Gruppe. Die [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachrichten-in-einer-liste) zeigt jede, auch die in einer Gruppe.
+**Aus Gruppe entfernen** im selben Menü legt einen Channel zurück unter **Channels** und eine Direktnachricht zurück unter **Direktnachrichten**. Du kannst sie auch dorthin ziehen. Jede Unterhaltung steht in höchstens einer Gruppe. Auch ein Favorit lässt sich über sein Menü in eine Gruppe legen; er steht dort, sobald du seinen Stern zurücknimmst. Die [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachrichten-in-einer-liste) zeigt jede, auch die in einer Gruppe.
 
 ## Eine Gruppe ändern
 
@@ -27,7 +43,7 @@ Zeig auf ihre Überschrift und öffne das Menü mit den drei Punkten: **Umbenenn
 
 ## Bereiche einklappen
 
-Klick auf die Überschrift einer Gruppe, von **Channels** oder von **Direktnachrichten**. Ein eingeklappter Bereich zeigt, wie viel darin ungelesen ist. Der Zustand wird mit deinem Account gespeichert und ist auf allen Geräten gleich.
+Klick auf die Überschrift einer Gruppe, von **Favoriten**, von **Channels** oder von **Direktnachrichten**. Ein eingeklappter Bereich zeigt, wie viel darin ungelesen ist. Der Zustand wird mit deinem Account gespeichert und ist auf allen Geräten gleich.
 
 ## Alles als gelesen markieren
 
@@ -36,7 +52,7 @@ Nach dem Urlaub leert ein Schritt die Zähler. Du bestimmst, wie weit er reicht:
 | Was | Wo |
 | --- | --- |
 | Eine Unterhaltung | Öffne sie, dann das Menü mit den drei Punkten in ihrer Kopfzeile, und wähle **Als gelesen markieren**. |
-| Ein Bereich | Zeig auf die Überschrift einer Gruppe, öffne ihr Menü mit den drei Punkten und wähle **Als gelesen markieren**. **Channels** und **Direktnachrichten** zeigen dieses Menü auch, solange darin etwas ungelesen ist. |
+| Ein Bereich | Zeig auf die Überschrift einer Gruppe, öffne ihr Menü mit den drei Punkten und wähle **Als gelesen markieren**. **Favoriten**, **Channels** und **Direktnachrichten** zeigen dieses Menü auch, solange darin etwas ungelesen ist. |
 | Der ganze Space | Klick auf den Namen des Space und wähle **Alles als gelesen markieren**, oder drück <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>R</kbd>. |
 
 ![Die Rückfrage, bevor alles im Space als gelesen markiert wird](../../../../assets/screenshots/de/channels/mark-read.webp)
@@ -61,4 +77,4 @@ In der [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachricht
 ## Grenzen
 
 - Bis zu 50 Gruppen je Space.
-- In einer Gruppe bleiben Channels und Direktnachrichten in deiner Reihenfolge. **Channels** und **Direktnachrichten** sind nach Namen sortiert.
+- In einer Gruppe bleiben Channels und Direktnachrichten in deiner Reihenfolge. **Favoriten**, **Channels** und **Direktnachrichten** sind nach Namen sortiert.

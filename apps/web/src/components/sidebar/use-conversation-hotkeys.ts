@@ -37,8 +37,8 @@ export function useConversationHotkeys(space: Space): void {
     const ordered =
       directs === null
         ? sidebarOrder(grouped, currentId, unreadOnly, list?.sections)
-        : // That list holds every direct message, also the ones in a group.
-          directs.ids().flatMap((id) => sections.directs.find((conversation) => conversation.id === id) ?? []);
+        : // That list holds every direct message, also the ones among the favorites or in a group.
+          directs.ids().flatMap((id) => data?.items.find((conversation) => conversation.id === id) ?? []);
     const target = neighbourConversation(ordered, currentId, step, unreadOnly);
     if (target !== null) {
       requestComposerFocus(target.id);

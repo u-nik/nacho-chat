@@ -31,7 +31,7 @@ Diese Rechte gelten für Channels, die eine Person sehen kann. Ein privater Chan
 
 Öffne das Menü und wähle **Einstellungen**, **Mitglieder**, **Webhooks** oder **Workflows**. Alle vier öffnen denselben Dialog, jeder an seinem Tab. Name, Thema und Beschreibung stehen unter **Info**.
 
-![Der Dialog eines Channels unter Info, mit den Knöpfen für Benachrichtigungen und einen Anruf, den Tabs und den Feldern für Name, Thema und Beschreibung](../../../../assets/screenshots/de/channels/info.webp)
+![Der Dialog eines Channels unter Info, mit den Knöpfen für den Favoriten, Benachrichtigungen und einen Anruf, den Tabs und den Feldern für Name, Thema und Beschreibung](../../../../assets/screenshots/de/channels/info.webp)
 
 Unter **Einstellungen** legst du fest, wer den Channel sieht, wer darin schreiben darf und wie lange er seine Nachrichten behält.
 
@@ -39,7 +39,7 @@ Unter **Einstellungen** legst du fest, wer den Channel sieht, wer darin schreibe
 
 Ändere, was du brauchst, und wähle **Speichern**. Das speichert **Info** und **Einstellungen** zusammen, und beim Wechsel zwischen den Tabs geht nichts verloren, was du eingegeben hast. Links in den Channel gelten auch nach dem Umbenennen weiter.
 
-Gehörst du dem Channel an, wählst du dort auch, [worüber er dich benachrichtigt](../account/notifications.md#eine-unterhaltung-ändern), und [startest einen Anruf](../messages/calls.md): Die Knöpfe stehen über den Tabs.
+Gehörst du dem Channel an, markierst du ihn dort auch als [Favoriten](./sidebar.md#favoriten-markieren), wählst, [worüber er dich benachrichtigt](../account/notifications.md#eine-unterhaltung-ändern), und [startest einen Anruf](../messages/calls.md): Die Knöpfe stehen über den Tabs.
 
 ## Personen hinzufügen und entfernen
 

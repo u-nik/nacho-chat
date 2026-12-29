@@ -36,7 +36,7 @@ Eine Antwort in einem [Thread](../messages/threads.md) gilt nur dann als letzte 
 
 ## Dein Chat mit dir selbst
 
-In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter **Direktnachrichten** oder in der Gruppe, in die du sie gelegt hast, und in der Liste aller Direktnachrichten, mit deinem Namen und „(du)“. Nutze sie für Notizen, Aufgaben, Links und Dateien.
+In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter **Direktnachrichten**, in der Gruppe, in die du sie gelegt hast, oder mit einem Stern unter **Favoriten**, und immer in der Liste aller Direktnachrichten, mit deinem Namen und „(du)“. Nutze sie für Notizen, Aufgaben, Links und Dateien.
 
 - Sie ist von Anfang an da, auch für Gäste. Niemand muss sie erst öffnen.
 - Du kannst sie weder verlassen noch archivieren oder löschen, und niemand kann dazukommen. Einzelne Nachrichten darin löschst du wie überall.
@@ -49,6 +49,7 @@ In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter
 - Eine Direktnachricht benachrichtigt von Haus aus bei jeder Nachricht, ein Channel nur bei Erwähnungen. Die Glocke in der Kopfzeile ändert das.
 - Alle darin dürfen `@channel` und `@here` verwenden.
 - Verlässt jemand den Space, bleibt die Unterhaltung für die anderen.
+- Die, die du am häufigsten brauchst, können als [Favoriten](./sidebar.md#favoriten-markieren) oben in deiner Seitenleiste stehen.
 - Gäste können den Personen schreiben, mit denen sie einen Channel teilen.
 - Zwei Personen, die mehrere Spaces gemeinsam haben, haben in jedem eine eigene Direktnachricht.
 

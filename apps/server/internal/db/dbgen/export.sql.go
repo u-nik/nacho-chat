@@ -233,7 +233,7 @@ func (q *Queries) ListConversationMemberIDs(ctx context.Context, arg ListConvers
 const listConversationsForExport = `-- name: ListConversationsForExport :many
 select c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.created_by, c.created_at,
        c.archived_at, c.posting_restricted, c.replies_restricted, c.retention_own, c.retention_days, c.retention_before_own,
-       c.retention_before_days, c.retention_from, cm.joined_at, cm.last_read_seq, cm.notification_level, cm.may_post
+       c.retention_before_days, c.retention_from, cm.joined_at, cm.last_read_seq, cm.notification_level, cm.may_post, cm.favorite
 from conversations c
 left join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
 where c.space_id = $2
@@ -268,6 +268,7 @@ type ListConversationsForExportRow struct {
 	LastReadSeq         *int64
 	NotificationLevel   *string
 	MayPost             *bool
+	Favorite            *bool
 }
 
 // Every conversation of the Space that is not deleted, with the membership of @member_id in it, if there is
@@ -303,6 +304,7 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 			&i.LastReadSeq,
 			&i.NotificationLevel,
 			&i.MayPost,
+			&i.Favorite,
 		); err != nil {
 			return nil, err
 		}
