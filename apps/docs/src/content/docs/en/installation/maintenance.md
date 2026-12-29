@@ -117,7 +117,7 @@ The StorageClass has to allow it (`kubectl get storageclass`, column `ALLOWVOLUM
 
 The release notes say when a release brings one.
 
-With Docker Compose, the new PostgreSQL cannot read the old data. Stop Nacho with `docker compose stop caddy api realtime worker`, make a [backup](./backup.md#docker-compose), and restore it with the `compose.yaml` of the new release instead of the saved one.
+With Docker Compose, the new PostgreSQL cannot read the old data. Stop Nacho with `docker compose stop api realtime worker`, make a [backup](./backup.md#docker-compose), and restore it with the `compose.yaml` of the new release instead of the saved one.
 
 With Kubernetes, the database is converted during the update, and there is no way back except a restore:
 

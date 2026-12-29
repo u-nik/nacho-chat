@@ -117,7 +117,7 @@ Die StorageClass muss das erlauben (`kubectl get storageclass`, Spalte `ALLOWVOL
 
 Die Release Notes sagen, wenn eine Version eine mitbringt.
 
-Mit Docker Compose kann das neue PostgreSQL die alten Daten nicht lesen. Halte Nacho mit `docker compose stop caddy api realtime worker` an, mach eine [Sicherung](./backup.md#docker-compose) und stelle sie mit der `compose.yaml` der neuen Version statt der gesicherten wieder her.
+Mit Docker Compose kann das neue PostgreSQL die alten Daten nicht lesen. Halte Nacho mit `docker compose stop api realtime worker` an, mach eine [Sicherung](./backup.md#docker-compose) und stelle sie mit der `compose.yaml` der neuen Version statt der gesicherten wieder her.
 
 Mit Kubernetes wird die Datenbank während der Aktualisierung umgewandelt, und zurück geht es nur mit einer Wiederherstellung:
 

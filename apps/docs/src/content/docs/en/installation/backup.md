@@ -150,11 +150,12 @@ After a mistake or a lost volume. The files need nothing: Nacho keeps deleted fi
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
    kubectl get backups
+   kubectl exec service/nacho-postgres-rw -c postgres -- psql nacho --command 'select pg_switch_wal()'
    kubectl exec service/nacho-postgres-rw -c postgres -- psql nacho \
-     --command 'select pg_switch_wal()' --command 'select last_archived_time from pg_stat_archiver'
+     --command "select count(*) from pg_ls_archive_statusdir() where name like '%.ready'"
    ```
 
-   A backup from before that moment, but made since the last restore, has to show `completed`. The time that the last command shows has to be later than the moment; if it is earlier, wait a minute and repeat the command. As long as one of the two is missing, do not go on: the next step deletes the only copy.
+   A backup from before that moment, but made since the last restore, has to show `completed`. The last command counts what the database has not yet handed over to the backup, and has to show `0`; otherwise wait a minute and repeat it. As long as one of the two is missing, do not go on: the next step deletes the only copy.
 
    If the database is already lost, the last command has no answer. Then restore the latest state.
 

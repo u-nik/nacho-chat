@@ -150,11 +150,12 @@ Nach einem Fehler oder einem verlorenen Volume. Mit den Dateien musst du nichts 
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
    kubectl get backups
+   kubectl exec service/nacho-postgres-rw -c postgres -- psql nacho --command 'select pg_switch_wal()'
    kubectl exec service/nacho-postgres-rw -c postgres -- psql nacho \
-     --command 'select pg_switch_wal()' --command 'select last_archived_time from pg_stat_archiver'
+     --command "select count(*) from pg_ls_archive_statusdir() where name like '%.ready'"
    ```
 
-   Eine Sicherung von vor diesem Zeitpunkt, aber seit der letzten Wiederherstellung, muss `completed` zeigen. Die Zeit, die der letzte Befehl zeigt, muss nach dem Zeitpunkt liegen; liegt sie davor, warte eine Minute und wiederhole den Befehl. Solange eines von beiden fehlt, mach nicht weiter: Der nächste Schritt löscht die einzige Kopie.
+   Eine Sicherung von vor diesem Zeitpunkt, aber seit der letzten Wiederherstellung, muss `completed` zeigen. Der letzte Befehl zählt, was die Datenbank noch nicht an die Sicherung übergeben hat, und muss `0` zeigen; sonst warte eine Minute und wiederhole ihn. Solange eines von beiden fehlt, mach nicht weiter: Der nächste Schritt löscht die einzige Kopie.
 
    Ist die Datenbank schon verloren, antwortet der letzte Befehl nicht. Stelle dann den letzten Stand wieder her.
 
