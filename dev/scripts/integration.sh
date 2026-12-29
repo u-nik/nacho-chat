@@ -40,9 +40,9 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 # Nothing outlives the containers, so what PostgreSQL and the object storage write stays in memory (--tmpfs) and nobody
-# waits for the disk: with a database per test, those waits are most of what creating and dropping them costs. A disk
-# that others keep busy, such as the compiler on a CI runner, holds up every write for seconds. Queries then run into
-# their time limits, and RustFS answers 503 ServiceUnavailable once a write has held one of its locks for five seconds.
+# waits for the disk: with a database per test, those waits are most of what creating and dropping them costs. And with
+# other work keeping the disk busy, RustFS answered 503 ServiceUnavailable: a write that waits for the disk holds its
+# locks meanwhile, and RustFS gives up waiting for one after five seconds.
 # Every test holds the connections of a whole server, hence so many.
 docker run --detach --name "$postgres" --publish 127.0.0.1::5432 --tmpfs /var/lib/postgresql \
   --env POSTGRES_PASSWORD="$admin_password" "$postgres_image" \
