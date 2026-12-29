@@ -592,8 +592,9 @@ picture("account/profile-in-space", async (stage) => {
   await page.setViewportSize(TALL);
   await openView(page, stage, "members?profile=details", "display-name-dialog");
   await expect(page.getByTestId("member-phone-input")).toBeVisible();
-  // Without the picture and the colors above, which other pages show.
-  return { parts: [page.getByTestId("display-name-dialog").locator("form")] };
+  // Without the picture and the colors above, which other pages show. The form itself has no box (`contents`).
+  const form = page.getByTestId("display-name-dialog").locator("form");
+  return { parts: [form.locator("fieldset"), form.locator('[data-slot="dialog-footer"]')] };
 });
 
 picture("account/notification-level", async (stage) => {
@@ -842,7 +843,7 @@ picture("integrations/workflow-start", async (stage) => {
 });
 
 picture("integrations/workflow-form", async (stage) => {
-  const page = await stage.as("deniz");
+  const page = await stage.as("deniz", TALL);
   const { demo, content } = stage;
   await openChannel(page, stage, demo.channels.main);
   await page.getByTestId("composer-workflows").click();

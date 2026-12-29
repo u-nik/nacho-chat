@@ -57,6 +57,7 @@ export function ProviderRow({ provider, linkedSince, hasPassword }: ProviderRowP
         onOpenChange={(open) => setDialog(open ? change : null)}
         title={change === "link" ? texts.link.title(provider.name) : texts.unlink.title(provider.name)}
         description={change === "link" ? texts.link.text(provider.name) : unlinkText(provider.name)}
+        size="md"
         testId={`provider-${change}-dialog`}
         fallbackFocus={() => row.current}
       >

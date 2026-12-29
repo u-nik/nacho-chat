@@ -25,6 +25,7 @@ export function ReminderDialog({ spaceId, messageId, open, onOpenChange, fallbac
       onOpenChange={onOpenChange}
       title={texts.title}
       description={texts.description}
+      size="md"
       testId="reminder-dialog"
       {...(fallbackFocus === undefined ? {} : { fallbackFocus })}
     >

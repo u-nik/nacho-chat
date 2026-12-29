@@ -125,6 +125,7 @@ export function LinkBar({ space, conversation }: LinkBarProps) {
         }}
         title={texts.editTitle}
         description={texts.editDescription}
+        size="md"
         testId="edit-link-dialog"
         fallbackFocus={() => region.current}
       >

@@ -30,6 +30,7 @@ export function DangerZone({ space }: { space: Space }) {
         onOpenChange={setOpen}
         title={texts.dialog.title(space.name)}
         description={texts.dialog.text(SPACE_RESTORE_DAYS)}
+        size="md"
         testId="delete-space-dialog"
       >
         <DeleteSpaceForm space={space} />

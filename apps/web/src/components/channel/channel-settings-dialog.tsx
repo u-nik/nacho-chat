@@ -18,6 +18,7 @@ export function ChannelSettingsDialog({ space, conversation, open, onOpenChange 
       onOpenChange={onOpenChange}
       title={texts.title(conversation.name)}
       description={texts.description}
+      size="xl"
       testId="channel-settings-dialog"
     >
       <ChannelSettingsForm space={space} conversation={conversation} />

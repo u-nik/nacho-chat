@@ -21,6 +21,7 @@ export function DuplicateWorkflowDialog({ space, workflow, open, onOpenChange }:
       onOpenChange={onOpenChange}
       title={texts.title}
       description={texts.description}
+      size="xl"
       testId="duplicate-workflow-dialog"
     >
       <CreateWorkflowForm space={space} copyOf={workflow} copyName={proposedCopyName(workflow.name, texts.name)} />
