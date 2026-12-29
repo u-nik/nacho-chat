@@ -9,7 +9,7 @@ import (
 // Letter is what an e-mail of the application says, apart from how it looks. The plain text and the HTML
 // of a message are two renderings of the same letter, so that neither says more than the other.
 type Letter struct {
-	// Language is the language the letter is written in ("de", "en").
+	// Language is the language the letter is written in, as BCP 47 names it ("de", "zh-Hant").
 	Language string
 	Subject  string
 	Greeting string

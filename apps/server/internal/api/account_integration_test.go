@@ -108,7 +108,7 @@ func TestProfileChangesAreBasedOnTheStateThatWasRead(t *testing.T) {
 		"empty name":       {object{"name": "   "}, []string{"name: required"}},
 		"long name":        {object{"name": strings.Repeat("a", 81)}, []string{"name: too_long"}},
 		"name with break":  {object{"name": "A\nB"}, []string{"name: invalid"}},
-		"unknown language": {object{"locale": "fr"}, []string{"locale: invalid"}},
+		"unknown language": {object{"locale": "tlh"}, []string{"locale: invalid"}},
 		"both wrong":       {object{"name": "", "locale": "xx"}, []string{"name: required", "locale: invalid"}},
 	} {
 		got := a.call(t, ada, http.MethodPatch, "/api/v1/account", attempt.body, ifMatch(updated.Etag))
