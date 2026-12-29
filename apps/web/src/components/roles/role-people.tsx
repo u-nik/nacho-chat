@@ -26,7 +26,7 @@ export function RolePeople({ space, roleId, memberCount }: RolePeopleProps) {
         data-testid="role-people-link"
       >
         <Users aria-hidden="true" />
-        {nobody ? texts.give : texts.showMembers(memberCount)}
+        {nobody ? texts.give : texts.showMembers({ count: memberCount })}
       </Link>
     </div>
   );

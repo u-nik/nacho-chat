@@ -36,7 +36,7 @@ export function useDomainActions(spaceId: string): DomainActions {
         queryClient.setQueryData(listKey, (list) => withDomain(list, domain));
       }
       if (result === "found") {
-        toast.success(texts.found(domain.domain), { testId: "toast-domain-found" });
+        toast.success(texts.found({ domain: domain.domain }), { testId: "toast-domain-found" });
       }
     },
     onError: reload,
@@ -64,7 +64,7 @@ export function useDomainActions(spaceId: string): DomainActions {
         return;
       }
       const confirmed = await alert({
-        title: texts.remove.confirm.title(domain.domain),
+        title: texts.remove.confirm.title({ domain: domain.domain }),
         description: texts.remove.confirm.text,
         confirm: texts.remove.confirm.confirm,
         tone: "danger",
@@ -72,7 +72,10 @@ export function useDomainActions(spaceId: string): DomainActions {
       if (confirmed) {
         removal.mutate(
           { params: { path: { spaceId, domainId: domain.id } } },
-          { onSuccess: () => toast.success(texts.remove.done(domain.domain), { testId: "toast-domain-removed" }) },
+          {
+            onSuccess: () =>
+              toast.success(texts.remove.done({ domain: domain.domain }), { testId: "toast-domain-removed" }),
+          },
         );
       }
     },

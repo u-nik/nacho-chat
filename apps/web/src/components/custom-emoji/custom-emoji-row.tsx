@@ -32,8 +32,8 @@ export function CustomEmojiRow({ emoji, removable, busy, onRemove }: CustomEmoji
         <Button
           variant="dangerGhost"
           size="icon"
-          aria-label={texts.remove.open(emoji.name)}
-          title={texts.remove.open(emoji.name)}
+          aria-label={texts.remove.open({ name: emoji.name })}
+          title={texts.remove.open({ name: emoji.name })}
           disabled={busy}
           onClick={onRemove}
           data-testid="emoji-remove"

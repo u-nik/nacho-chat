@@ -63,7 +63,7 @@ export function useBuiltInRoleForm(
       // What the person may themselves is in the list of Spaces, and the list of roles says what each one allows.
       queryClient.setQueryData(spaceQueries.list().queryKey, (list) => withSpace(list, saved));
       void queryClient.invalidateQueries({ queryKey: roleQueries.list(space.id).queryKey });
-      toast.success(texts.saved(name), { testId: "toast-role-saved" });
+      toast.success(texts.saved({ name }), { testId: "toast-role-saved" });
     },
     onError: async (error) => {
       // The person's own role is in the list of Spaces: if the permission is missing by now, the page says so.

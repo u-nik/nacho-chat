@@ -60,19 +60,19 @@ function Choice({ space, current, channels }: ImportPreviewProps & { channels: r
         )}
         {choice.refusal !== null && (
           <p role="alert" className="text-label text-danger" data-testid="import-refusal" data-refusal={choice.refusal}>
-            {choice.refusal === "none" ? texts.none : texts.tooMany(LIMITS.channelsPerSpace)}
+            {choice.refusal === "none" ? texts.none : texts.tooMany({ max: LIMITS.channelsPerSpace })}
           </p>
         )}
         {choice.error !== null && (
           <ErrorNote
             error={choice.error}
             testId="import-start-refused"
-            overrides={{ limit_reached: texts.limitReached(LIMITS.channelsPerSpace) }}
+            overrides={{ limit_reached: texts.limitReached({ max: LIMITS.channelsPerSpace }) }}
           />
         )}
         <div className="flex flex-wrap gap-2">
           <Button disabled={choice.busy || busy} onClick={choice.start} data-testid="import-begin">
-            {choice.busy ? texts.starting : texts.start(choice.count)}
+            {choice.busy ? texts.starting : texts.start({ count: choice.count })}
           </Button>
           <Button
             variant="secondary"

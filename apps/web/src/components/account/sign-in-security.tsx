@@ -86,7 +86,9 @@ export function SignInSecurity() {
               }
             >
               <p>
-                {password === null ? texts.noPassword : texts.passwordChanged(formatDate(locale, password.changedAt))}
+                {password === null
+                  ? texts.noPassword
+                  : texts.passwordChanged({ date: formatDate(locale, password.changedAt) })}
               </p>
             </SecurityRow>
             <SecurityRow
@@ -113,7 +115,7 @@ export function SignInSecurity() {
             >
               <p data-testid="one-time-codes-state" data-state={oneTimeCodes === null ? "off" : "on"}>
                 {oneTimeCodes !== null
-                  ? texts.codesOn(formatDate(locale, oneTimeCodes.since))
+                  ? texts.codesOn({ date: formatDate(locale, oneTimeCodes.since) })
                   : hasPasskeys
                     ? texts.codesOffWithPasskeys
                     : texts.codesOff}
@@ -132,7 +134,7 @@ export function SignInSecurity() {
                   </Button>
                 }
               >
-                <p data-testid="recovery-codes-state">{texts.recovery.left(recoveryCodesLeft)}</p>
+                <p data-testid="recovery-codes-state">{texts.recovery.left({ count: recoveryCodesLeft })}</p>
               </SecurityRow>
             )}
           </>

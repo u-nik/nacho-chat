@@ -44,7 +44,7 @@ export function GroupRow({ group, manages, busy, onMembers, onEdit, onDelete }: 
           </p>
         )}
         <p className="text-caption text-muted" data-testid="group-count">
-          {texts.count(group.memberCount)}
+          {texts.count({ count: group.memberCount })}
         </p>
       </div>
       <Button variant="secondary" size="sm" onClick={onMembers} data-testid="group-members-open">

@@ -109,9 +109,9 @@ export function withMember(value: unknown, member: MemberLook): unknown {
 export function withConsequence(
   text: string,
   count: number | undefined,
-  consequence: (count: number) => string,
+  consequence: (values: { count: number }) => string,
 ): string {
-  return count === undefined || count <= 0 ? text : `${text} ${consequence(count)}`;
+  return count === undefined || count <= 0 ? text : `${text} ${consequence({ count })}`;
 }
 
 // Whether the offer to revoke the invitations of somebody who is removed starts out checked: whoever managed the Space or

@@ -81,7 +81,7 @@ export function useAddCustomEmojiForm(space: Space): AddCustomEmojiForm {
     onSuccess: (emoji) => {
       queryClient.setQueryData(listKey, (list) => withCustomEmoji(list, emoji));
       void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
-      toast.success(texts.added(emoji.name), { testId: "toast-emoji-added" });
+      toast.success(texts.added({ name: emoji.name }), { testId: "toast-emoji-added" });
       closeDialog();
     },
     // Usually someone else has changed the emoji in the meantime (a name, the limit).

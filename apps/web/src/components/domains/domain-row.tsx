@@ -29,12 +29,13 @@ export function DomainRow({ domain, actions }: DomainRowProps) {
   const checking = actions.checking === domain.id;
   const explanation = {
     pending: texts.explain.pending,
-    proven: unchecked === null ? texts.explain.proven : texts.explain.unchecked(formatDate(locale, unchecked)),
-    missing: texts.explain.missing(
-      formatDate(locale, domain.missingSince ?? ""),
-      formatDate(locale, domain.lapsesAt ?? ""),
-    ),
-    lapsed: texts.explain.lapsed(LIMITS.domainGraceDays),
+    proven:
+      unchecked === null ? texts.explain.proven : texts.explain.unchecked({ since: formatDate(locale, unchecked) }),
+    missing: texts.explain.missing({
+      since: formatDate(locale, domain.missingSince ?? ""),
+      lapses: formatDate(locale, domain.lapsesAt ?? ""),
+    }),
+    lapsed: texts.explain.lapsed({ count: LIMITS.domainGraceDays }),
   }[standing];
   return (
     <li
@@ -54,7 +55,7 @@ export function DomainRow({ domain, actions }: DomainRowProps) {
           <Button
             variant="secondary"
             size="sm"
-            aria-label={texts.checkDomain(domain.domain)}
+            aria-label={texts.checkDomain({ domain: domain.domain })}
             aria-busy={checking}
             disabled={actions.busy}
             onClick={() => actions.check(domain)}
@@ -65,7 +66,7 @@ export function DomainRow({ domain, actions }: DomainRowProps) {
           <Button
             variant="dangerGhost"
             size="sm"
-            aria-label={texts.remove.domain(domain.domain)}
+            aria-label={texts.remove.domain({ domain: domain.domain })}
             disabled={actions.busy}
             onClick={() => actions.remove(domain)}
             data-testid="domain-remove"

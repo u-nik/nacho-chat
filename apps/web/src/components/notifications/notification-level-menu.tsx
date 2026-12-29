@@ -38,7 +38,7 @@ export function NotificationLevelMenu({ space, conversation, labelled = false }:
   const Icon = ICONS[level];
   // On its own, the choice reads differently than below the menu's title in some languages.
   const choice = (labelled ? messages.channelDialog.levels : texts.levels)[level];
-  const label = texts.label(choice);
+  const label = texts.label({ level: choice });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

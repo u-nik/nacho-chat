@@ -12,8 +12,14 @@ import {
   auditRequest,
   auditSentence,
 } from "../../src/lib/audit.ts";
-import { de } from "../../src/messages/de.ts";
-import { en } from "../../src/messages/en.ts";
+import { de as remainingDe } from "../../src/messages/de.ts";
+import { en as remainingEn } from "../../src/messages/en.ts";
+import { messages as movedDe } from "../../src/messages/generated/de.ts";
+import { messages as movedEn } from "../../src/messages/generated/en.ts";
+
+// The sections that have moved to JSON, and those that have not (issue 316).
+const de = { ...remainingDe, ...movedDe };
+const en = { ...remainingEn, ...movedEn };
 
 const spec = parse(readFileSync(new URL("../../../server/openapi/openapi.yaml", import.meta.url), "utf8"));
 const ACTIONS = spec.components.schemas.AuditAction.enum;

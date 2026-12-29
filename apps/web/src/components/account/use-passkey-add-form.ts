@@ -87,7 +87,7 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
       );
       void queryClient.invalidateQueries({ queryKey: key });
       if (recoveryCodes === undefined) {
-        toast.success(texts.done(passkey.name), { testId: "toast-passkey-added" });
+        toast.success(texts.done({ name: passkey.name }), { testId: "toast-passkey-added" });
         close();
       }
     },

@@ -49,7 +49,7 @@ export function useProviderChange(
       void queryClient.invalidateQueries({ queryKey: key });
       // Those the person allowed while signed in through it end with it (3.30).
       void queryClient.invalidateQueries({ queryKey: accountQueries.connectedApplications().queryKey });
-      toast.success(texts.unlink.done(provider.name), { testId: "toast-provider-unlinked" });
+      toast.success(texts.unlink.done({ name: provider.name }), { testId: "toast-provider-unlinked" });
       close();
     },
   });

@@ -23,14 +23,14 @@ export function ImportReport({ space, ended }: { space: Space; ended: SpaceImpor
       {ended.status === "done" ? (
         <>
           <Notice title={texts.done} role="status" testId="import-done">
-            {texts.doneText(date)}
+            {texts.doneText({ date })}
           </Notice>
           <ImportContents contents={ended.contents} />
           <ImportedChannels space={space} ended={ended} />
         </>
       ) : ended.status === "cancelled" ? (
         <Notice title={texts.cancelled} role="status" testId="import-cancelled">
-          {texts.cancelledText(date)}
+          {texts.cancelledText({ date })}
         </Notice>
       ) : (
         <Notice tone="warning" title={texts.failed} role="status" testId="import-failed">
@@ -85,7 +85,9 @@ function ImportedChannels({ space, ended }: { space: Space; ended: SpaceImport }
                 #{channel.name}
               </Link>
             )}
-            <span className="text-caption text-muted">{texts.preview.channels.messages(channel.messages)}</span>
+            <span className="text-caption text-muted">
+              {texts.preview.channels.messages({ count: channel.messages })}
+            </span>
           </li>
         ))}
       </ul>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { LIMITS } from "@/constants/limits";
 import { formatFileSize } from "@/lib/files";
 import { type ArchiveProblem, archiveProblem } from "@/lib/imports";
+import { textWith } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import { useImportUpload } from "./use-import-upload";
 
@@ -76,7 +77,7 @@ export function ImportStart({ spaceId }: { spaceId: string }) {
           </Button>
         </div>
         <p id={`${id}-hint`} className="text-caption text-muted">
-          {texts.hint(size, LIMITS.importsPerSpaceAndDay, LIMITS.importArchiveDays)}
+          {texts.hint({ size, perDay: LIMITS.importsPerSpaceAndDay, keptDays: LIMITS.importArchiveDays })}
         </p>
         {problem !== null && (
           <p
@@ -86,7 +87,7 @@ export function ImportStart({ spaceId }: { spaceId: string }) {
             data-testid="import-file-error"
             data-problem={problem}
           >
-            {texts.problem(problem, size)}
+            {textWith(texts.problems[problem], { size })}
           </p>
         )}
       </fieldset>

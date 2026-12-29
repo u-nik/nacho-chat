@@ -62,7 +62,7 @@ export function useGroupMemberActions(space: Space, group: Group): GroupMemberAc
   const addition = $api.useMutation("put", MEMBER_PATH, {
     meta: {
       errorToast: texts.adding.failed,
-      errorTexts: { limit_reached: texts.limitReached(LIMITS.membersPerGroup) },
+      errorTexts: { limit_reached: texts.limitReached({ max: LIMITS.membersPerGroup }) },
     },
     onSuccess: (added) => {
       // Whoever is newly added appears at the top at once; they get their place by name with the reload.
@@ -92,7 +92,7 @@ export function useGroupMemberActions(space: Space, group: Group): GroupMemberAc
       }
       const name = memberLabel(member, messages.members.deletedAccount);
       const confirmed = await alert({
-        title: texts.confirmRemove.title(name, group.handle),
+        title: texts.confirmRemove.title({ name, handle: group.handle }),
         description: texts.confirmRemove.description,
         confirm: texts.confirmRemove.confirm,
         tone: "danger",
@@ -100,7 +100,7 @@ export function useGroupMemberActions(space: Space, group: Group): GroupMemberAc
       if (confirmed) {
         removal.mutate(
           { params: { path: { spaceId, groupId, memberId: member.id } } },
-          { onSuccess: () => toast.success(texts.removed(name), { testId: "toast-group-member-removed" }) },
+          { onSuccess: () => toast.success(texts.removed({ name }), { testId: "toast-group-member-removed" }) },
         );
       }
     },
@@ -115,7 +115,7 @@ export function useGroupMemberActions(space: Space, group: Group): GroupMemberAc
           await addition.mutateAsync({ params: { path: { spaceId, groupId, memberId } } });
           left = left.slice(1);
         }
-        toast.success(texts.adding.added(memberIds.length), { testId: "toast-group-members-added" });
+        toast.success(texts.adding.added({ count: memberIds.length }), { testId: "toast-group-members-added" });
         return [];
       } catch (error) {
         // The mutation's toast reports the error; whoever is already added appears in the list after the reload.

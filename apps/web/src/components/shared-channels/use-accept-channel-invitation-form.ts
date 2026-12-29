@@ -6,13 +6,14 @@ import { LIMITS } from "@/constants/limits";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { channelNameProblem } from "@/lib/channels";
+import { formatList } from "@/lib/format";
 import { toggleSelected } from "@/lib/participants";
 import { sharedChannelKeys } from "@/lib/queries/shared-channels";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { adoptConversation } from "@/lib/queries/sync";
 import { sharedChannelCreate, skippedNames } from "@/lib/shared-channels";
 import { trimSpace } from "@/lib/text";
-import { useMessages } from "@/messages";
+import { useLocale, useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 
 const FIELDS = ["name", "memberIds"];
@@ -46,6 +47,7 @@ export function useAcceptChannelInvitationForm(
 ): AcceptChannelInvitationForm {
   const messages = useMessages();
   const texts = messages.channelInvitation;
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   // With one Space to choose from, it is chosen; with several, the person picks one.
@@ -66,7 +68,10 @@ export function useAcceptChannelInvitationForm(
       void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.listOf(target.id) });
       const self = skippedMemberIds.includes(target.membership.memberId);
       const others = skippedNames(skippedMemberIds, selected);
-      const notes = [...(self ? [texts.skippedSelf] : []), ...(others.length > 0 ? [texts.skipped(others)] : [])];
+      const notes = [
+        ...(self ? [texts.skippedSelf] : []),
+        ...(others.length > 0 ? [texts.skipped({ count: others.length, names: formatList(locale, others) })] : []),
+      ];
       // Whoever takes part through the inviting Space does not belong to the new private channel and cannot see it: they
       // land in the Space, and the note says why.
       if (conversation.membership === null) {
@@ -80,7 +85,7 @@ export function useAcceptChannelInvitationForm(
           replace: true,
         });
       }
-      toast.success(texts.accepted(conversation.name), {
+      toast.success(texts.accepted({ name: conversation.name }), {
         ...(notes.length === 0 ? {} : { description: notes.join("\n") }),
         testId: "toast-shared-channel-accepted",
       });

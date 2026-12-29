@@ -24,15 +24,19 @@ export function SpaceStorage({ spaceId }: { spaceId: string }) {
   if (storage.firstRemovalAt !== undefined && storage.lastRemovalAt !== undefined) {
     const first = formatDate(locale, storage.firstRemovalAt);
     const last = formatDate(locale, storage.lastRemovalAt);
-    removal = first === last ? texts.removedOn(first) : texts.removedBetween(first, last);
+    removal = first === last ? texts.removedOn({ date: first }) : texts.removedBetween({ first, last });
   }
   const tile = "flex min-w-40 flex-col gap-1 rounded-surface border border-border p-4";
   return (
-    <Section title={texts.title} description={texts.description(LIMITS.deletedFileDays)} testId="space-storage">
+    <Section
+      title={texts.title}
+      description={texts.description({ days: LIMITS.deletedFileDays })}
+      testId="space-storage"
+    >
       <dl className="flex flex-wrap gap-4">
         <div className={tile} data-testid="space-storage-used" data-bytes={storage.used}>
           <dt className="text-caption text-muted">{texts.used}</dt>
-          <dd className="text-heading">{texts.of(size(storage.used), size(storage.quota))}</dd>
+          <dd className="text-heading">{texts.of({ size: size(storage.used), limit: size(storage.quota) })}</dd>
         </div>
         <div className={tile} data-testid="space-storage-kept" data-bytes={storage.kept}>
           <dt className="text-caption text-muted">{texts.kept}</dt>
@@ -45,7 +49,7 @@ export function SpaceStorage({ spaceId }: { spaceId: string }) {
         </div>
         <div className={tile} data-testid="space-storage-occupied" data-bytes={storage.occupied}>
           <dt className="text-caption text-muted">{texts.occupied}</dt>
-          <dd className="text-heading">{texts.of(size(storage.occupied), size(storage.limit))}</dd>
+          <dd className="text-heading">{texts.of({ size: size(storage.occupied), limit: size(storage.limit) })}</dd>
         </div>
       </dl>
     </Section>

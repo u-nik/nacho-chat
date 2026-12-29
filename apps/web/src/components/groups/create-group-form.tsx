@@ -22,7 +22,7 @@ export function CreateGroupForm({ space }: { space: Space }) {
         <ErrorNote
           error={form.error}
           testId="create-group-error"
-          overrides={{ limit_reached: texts.limitReached(LIMITS.groupsPerSpace) }}
+          overrides={{ limit_reached: texts.limitReached({ max: LIMITS.groupsPerSpace }) }}
         />
       )}
       <DialogFooter>

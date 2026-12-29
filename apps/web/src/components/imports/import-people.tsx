@@ -48,7 +48,10 @@ export function ImportPeople({ spaceId, importId }: { spaceId: string; importId:
                 <span className="truncate text-label">{person.name}</span>
                 <span className="text-caption text-muted wrap-anywhere">
                   <Dotted
-                    parts={[person.bot ? texts.bot : (person.email ?? texts.noEmail), texts.messages(person.messages)]}
+                    parts={[
+                      person.bot ? texts.bot : (person.email ?? texts.noEmail),
+                      texts.messages({ count: person.messages }),
+                    ]}
                   />
                 </span>
               </div>
@@ -58,7 +61,7 @@ export function ImportPeople({ spaceId, importId }: { spaceId: string; importId:
                 <Badge variant="neutral" className="max-w-full min-w-0" data-testid="import-person-member">
                   <Avatar id={person.member.id} name={person.member.name} src={person.member.avatarUrl} size="2xs" />
                   <span className="truncate">
-                    {texts.is(memberLabel(person.member, messages.members.deletedAccount))}
+                    {texts.is({ name: memberLabel(person.member, messages.members.deletedAccount) })}
                   </span>
                 </Badge>
               )}

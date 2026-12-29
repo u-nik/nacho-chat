@@ -84,7 +84,7 @@ export function GroupMembers({ space, group, manages }: GroupMembersProps) {
           <SubmitButton
             busy={actions.busy}
             disabled={selected.length === 0}
-            label={texts.adding.submit(selected.length)}
+            label={texts.adding.submit({ count: selected.length })}
             busyLabel={texts.adding.submitting}
             data-testid="add-group-members-submit"
           />
@@ -111,7 +111,7 @@ export function GroupMembers({ space, group, manages }: GroupMembersProps) {
         data-testid="group-members-count"
         data-count={group.memberCount}
       >
-        {messages.groups.count(group.memberCount)}
+        {messages.groups.count({ count: group.memberCount })}
       </p>
       {members.length === 0 ? (
         <p
@@ -159,8 +159,8 @@ export function GroupMembers({ space, group, manages }: GroupMembersProps) {
                   <Button
                     variant="dangerGhost"
                     size="icon"
-                    aria-label={texts.remove(name)}
-                    title={texts.remove(name)}
+                    aria-label={texts.remove({ name })}
+                    title={texts.remove({ name })}
                     disabled={actions.busy}
                     onClick={() => actions.remove(member)}
                     data-testid="group-member-remove"

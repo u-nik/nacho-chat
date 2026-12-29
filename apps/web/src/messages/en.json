@@ -1806,5 +1806,1420 @@
       "too_late": "Choose a time at most {days, number} days from now.",
       "server": "Choose a time in the next {days, number} days."
     }
+  },
+  "switcher": {
+    "title": "Quick switcher",
+    "description": "Switch to a conversation, a person or another space.",
+    "open": "Jump to …",
+    "placeholder": "Search for a channel, person or space",
+    "results": "Destinations",
+    "empty": "Nothing found",
+    "searching": "Searching …",
+    "groups": {
+      "conversations": "Conversations",
+      "people": "People",
+      "channels": "More channels",
+      "spaces": "Spaces"
+    },
+    "unread": "{count, number} unread",
+    "mentions": "{count, plural, one {# mention} other {# mentions}}",
+    "directFailed": "The direct message was not opened"
+  },
+  "roles": {
+    "owner": "Owner",
+    "admin": "Admin",
+    "member": "Member",
+    "guest": "Guest"
+  },
+  "roleEditor": {
+    "title": "Roles",
+    "description": "Who may what in this space.",
+    "builtIn": {
+      "title": "Built-in roles",
+      "text": "Every space has these four. They cannot be renamed or deleted.",
+      "hints": {
+        "owner": "May do everything, including what only owners may.",
+        "admin": "Has every permission except reading the audit log.",
+        "member": "What every member may. You decide some of it here.",
+        "guest": "Sees only their own conversations and who is in them."
+      }
+    },
+    "own": {
+      "title": "Roles of this space",
+      "text": "Up to {max, number} roles in addition to the built-in ones. Everybody has exactly one role, and what it does not allow, they may not do, even if all members may.",
+      "empty": "This space has no roles of its own yet.",
+      "readOnly": "Only owners create, change and delete them."
+    },
+    "people": "{count, plural, one {# person} other {# people}}",
+    "nobody": "Nobody",
+    "create": "New role",
+    "page": {
+      "description": "What this role allows in this space.",
+      "descriptionNew": "A role of this space, with permissions of its own.",
+      "pending": "Loading the role …",
+      "back": "All roles",
+      "gone": "This role no longer exists.",
+      "showMembers": "Show {count, plural, one {# person} other {# people}} with this role",
+      "nobody": "Nobody has this role.",
+      "give": "Give it in the member list",
+      "about": "About the role",
+      "name": "Name",
+      "nameHint": "Everybody in the space sees it, for example “Moderator”.",
+      "nameErrors": {
+        "required": "Please fill in this field.",
+        "too_short": "Please fill in this field.",
+        "too_long": "At most {max, number} characters.",
+        "invalid": "This name contains characters that are not allowed.",
+        "reserved": "A built-in role is called that. Please choose another name.",
+        "not_allowed": "This name is not allowed.",
+        "taken": "There is already a role with this name."
+      },
+      "descriptionLabel": "Description",
+      "tooLong": "At most {max, number} characters.",
+      "from": "Start with the permissions of",
+      "fromHint": "The new role is a copy: later changes to the other one do not reach it.",
+      "permissions": "Permissions",
+      "permissionsText": "What is switched off, whoever has the role may not do, even if all members may.",
+      "permissionsMember": "What everybody with the role Member may. Roles of this space have permissions of their own.",
+      "permissionsGuest": "What guests may, besides taking part in their own conversations.",
+      "guestsLock": "This applies only once members may use @channel and @here as well.",
+      "readOnly": "Only owners change the roles of a space. You see what this one allows.",
+      "fixed": {
+        "owner": "Owners have every permission. Nobody can change that.",
+        "admin": "What admins may is fixed. For less, create a role that starts with their permissions."
+      },
+      "switchLock": "You can only switch what your own role allows.",
+      "saved": "The role {name} is saved"
+    },
+    "new": {
+      "title": "New role",
+      "submit": "Create role",
+      "submitting": "Creating …",
+      "created": "The role {name} is created",
+      "limitReached": "This space already has {max, number} roles of its own. Delete one first."
+    },
+    "confirmTake": {
+      "title": "Take permissions from {name}?",
+      "text": "This affects {count, plural, one {# person} other {# people}}. No longer allowed from now on: {permissions}.",
+      "confirm": "Take away and save"
+    },
+    "delete": {
+      "action": "Delete role",
+      "title": "Delete the role {name}?",
+      "text": "{count, plural, =0 {Nobody has this role. It cannot be brought back.} one {This affects # person. Whoever has the role becomes a plain member and may only do what all members may. The role cannot be brought back.} other {This affects # people. Whoever has the role becomes a plain member and may only do what all members may. The role cannot be brought back.}}",
+      "confirm": "Delete role",
+      "done": "The role {name} is deleted",
+      "failed": "The role was not deleted"
+    },
+    "saveFailed": "The role was not saved",
+    "duplicate": "Duplicate",
+    "ownersOnly": {
+      "title": "Only owners",
+      "text": "No role allows any of this. Whoever is to do it has to be an owner.",
+      "items": {
+        "deleteSpace": "Delete and restore the space",
+        "exportSpace": "Export the space",
+        "importWorkspace": "Import a workspace from Slack",
+        "retention": "Decide for how long messages are kept",
+        "cleanUpPrivateChannels": "Clean up private channels one does not belong to",
+        "openToApplications": "Open the space to connected applications",
+        "appointOwners": "Appoint and demote owners",
+        "editRoles": "Create, change and delete roles"
+      }
+    }
+  },
+  "members": {
+    "title": "Members",
+    "description": "Who belongs to this space and which role each person has.",
+    "descriptionGuest": "Who shares a conversation with you.",
+    "filter": {
+      "label": "Role",
+      "all": "All roles",
+      "builtIn": "Built-in roles",
+      "own": "Roles of this space"
+    },
+    "noGuests": "This space has no guests.",
+    "nobody": "Nobody has this role.",
+    "rolesFailed": "The roles of this space could not be loaded.",
+    "guestUntil": "Guest until {date}",
+    "you": "You",
+    "bot": "Bot",
+    "external": {
+      "of": "Member of the space {space}",
+      "unnamed": "Another space"
+    },
+    "imported": "Imported",
+    "deletedAccount": "Deleted user",
+    "status": {
+      "active": "Active",
+      "deactivated": "Deactivated",
+      "removed": "Removed"
+    },
+    "actionsFor": "Actions for {name}",
+    "role": "Role",
+    "roleLocks": {
+      "owners": "Only owners appoint owners.",
+      "guests": "Only whoever may manage guests changes who is a guest.",
+      "beyond": "Allows more than your own role."
+    },
+    "deactivate": "Deactivate",
+    "activate": "Reactivate",
+    "remove": "Remove from space",
+    "rename": "Your profile in this space",
+    "leave": "Leave space",
+    "confirmRemove": {
+      "title": "Remove {name}?",
+      "text": "The person loses access to this space immediately. Their messages stay.",
+      "privateChannels": "{count, plural, one {This also deletes # private channel that has no other member.} other {This also deletes # private channels that have no other member.}}",
+      "invitations": "{count, plural, one {Also revoke # open invitation this person created} other {Also revoke # open invitations and links this person created}}",
+      "confirm": "Remove"
+    },
+    "confirmLeave": {
+      "title": "Leave {space}?",
+      "text": "You lose access to this space. You can only come back with a new invitation.",
+      "privateChannels": "{count, plural, one {This also deletes # private channel that has no other member.} other {This also deletes # private channels that have no other member.}}",
+      "confirm": "Leave"
+    },
+    "confirmDeactivate": {
+      "title": "Deactivate {name}?",
+      "text": "The person loses access to this space until somebody reactivates them.",
+      "privateChannels": "{count, plural, one {# private channel} other {# private channels}} will have no active person left.",
+      "confirm": "Deactivate"
+    },
+    "confirmDemote": {
+      "title": "Lower your own role to {role}?",
+      "text": "You give up permissions in this space and cannot give them back to yourself.",
+      "confirm": "Lower my role"
+    },
+    "confirmGuest": {
+      "title": "Make {name} a guest?",
+      "text": "The person leaves the main channel and from then on sees only the conversations they belong to and who is in them. They keep their other channels and direct messages.",
+      "confirm": "Make guest"
+    },
+    "roleChanged": "{name} is now {role}",
+    "deactivated": "{name} is deactivated",
+    "activated": "{name} is active again",
+    "removed": "The member has been removed",
+    "left": "You have left {space}",
+    "renamed": "Your profile in this space is saved",
+    "roleFailed": "The role was not changed",
+    "statusFailed": "The status was not changed",
+    "removeFailed": "The member was not removed",
+    "leaveFailed": "You have not left the space",
+    "profile": {
+      "title": "Your profile in this space",
+      "description": "This is how you appear in {space}. Without a name or picture of your own here, the ones from your profile apply.",
+      "displayName": "Display name",
+      "displayNameHint": "Your profile card shows the name of your account next to a different one.",
+      "memberTitle": "Title",
+      "memberTitleHint": "What you do here, for example “Design, Team Apollo”.",
+      "phone": "Phone",
+      "phoneHint": "Whoever sees your email address here sees this number as well.",
+      "picture": "Picture",
+      "pictureHint": "Shown next to your name in this space only, instead of your profile picture. Nacho crops it to a square.",
+      "colors": {
+        "title": "Colors",
+        "text": "Only you see them, and only in this space. Text stays readable on every color.",
+        "nacho": "Nacho",
+        "presets": {
+          "plum": "Plum",
+          "forest": "Forest",
+          "ocean": "Ocean",
+          "ember": "Ember",
+          "sand": "Sand",
+          "lagoon": "Lagoon",
+          "slate": "Slate",
+          "midnight": "Midnight",
+          "nightshade": "Nightshade"
+        },
+        "custom": "Custom colors …",
+        "selected": "(selected)",
+        "failed": "The colors were not saved."
+      },
+      "customColors": {
+        "title": "Custom colors",
+        "description": "Four colors for this space. Nacho derives all others from them.",
+        "readable": "Text stays readable on every color: where a color would have too little contrast, Nacho adjusts the text.",
+        "fields": {
+          "navigation": "Navigation",
+          "selected": "Selected",
+          "accent": "Accent",
+          "background": "Background"
+        },
+        "hints": {
+          "navigation": "Space rail and sidebar",
+          "selected": "The current entry in the sidebar",
+          "accent": "The main action, counters and highlights",
+          "background": "History, pages, cards and dialogs"
+        },
+        "picker": "{field}: pick a color",
+        "invalid": "A hex value such as {example}.",
+        "preview": "Preview",
+        "previewSpace": "Space",
+        "previewChannel": "general",
+        "previewOther": "random",
+        "previewAuthor": "Ada",
+        "previewMessage": "What do you think of this?",
+        "previewAction": "Send",
+        "shareCode": "Share code",
+        "shareHint": "The four colors in one line: copy your code, or paste somebody else's here.",
+        "codeInvalid": "A code of four colors such as {example}.",
+        "copy": "Copy code",
+        "copied": "Code copied",
+        "copyFailed": "The code was not copied",
+        "cancel": "Cancel",
+        "save": "Save",
+        "saving": "Saving …"
+      }
+    }
+  },
+  "profileCard": {
+    "open": "Show profile of {name}",
+    "label": "Profile of {name}",
+    "loading": "Loading the profile …",
+    "hidden": "You do not see more about this person.",
+    "former": "No longer in this space",
+    "accountName": "Account name: {name}",
+    "localTime": "Local time",
+    "localTimes": {
+      "same": "{time}, same time as you",
+      "ahead": {
+        "hours": "{time}, {hours, plural, one {# hour} other {# hours}} ahead of you",
+        "minutes": "{time}, {minutes, plural, one {# minute} other {# minutes}} ahead of you",
+        "both": "{time}, {hours, plural, one {# hour} other {# hours}} {minutes, plural, one {# minute} other {# minutes}} ahead of you"
+      },
+      "behind": {
+        "hours": "{time}, {hours, plural, one {# hour} other {# hours}} behind you",
+        "minutes": "{time}, {minutes, plural, one {# minute} other {# minutes}} behind you",
+        "both": "{time}, {hours, plural, one {# hour} other {# hours}} {minutes, plural, one {# minute} other {# minutes}} behind you"
+      }
+    },
+    "email": "Email address",
+    "phone": "Phone",
+    "memberSince": "Member since",
+    "message": "Message",
+    "mention": "Mention",
+    "edit": "Edit profile",
+    "manage": "Manage member",
+    "copyEmail": "Copy email address",
+    "emailCopied": "Email address copied",
+    "emailCopyFailed": "The email address was not copied"
+  },
+  "customEmoji": {
+    "title": "Emoji",
+    "description": "The emoji of this space: everyone here uses them in messages and as reactions, with :name:.",
+    "list": "Emoji of this space",
+    "empty": "This space has no emoji of its own yet.",
+    "add": {
+      "open": "Add emoji",
+      "title": "Add emoji",
+      "description": "A picture and a name under which everyone in this space uses it.",
+      "picture": "Picture",
+      "choose": "Choose picture",
+      "change": "Choose another",
+      "preparing": "Reading …",
+      "previewAlt": "Preview of the emoji",
+      "pictureHint": "PNG, JPEG, GIF or WebP. Nacho scales it down to at most {side, number} × {side, number} pixels. An animated GIF keeps moving if it has at most {side, number} × {side, number} pixels, {frames, number} frames and {kilobytes, number} KB.",
+      "animationExceeds": "This GIF cannot move as an emoji. It has {limits}. You can add its first frame as a still emoji.",
+      "animationLimits": {
+        "bytes": "more than {kilobytes, number} KB",
+        "side": "a side of more than {side, number} pixels",
+        "frames": "more than {frames, number} frames"
+      },
+      "useStill": "Use first frame",
+      "stillNote": "This emoji will stand still: only the first frame of the GIF is added.",
+      "imageErrors": {
+        "required": "Please choose a picture.",
+        "unreadable": "This file cannot be read as an image.",
+        "too_short": "This picture is not accepted.",
+        "too_long": "This picture is too large.",
+        "invalid": "This picture is not accepted.",
+        "reserved": "This picture is not accepted.",
+        "not_allowed": "This picture is not accepted."
+      },
+      "name": "Name",
+      "nameHint": "Lowercase letters, digits, - and _, 2 to {max, number} characters. Messages show the emoji as :name:.",
+      "namePlaceholder": "e.g. party_parrot",
+      "nameErrors": {
+        "required": "Please enter a name.",
+        "too_short": "At least 2 characters.",
+        "too_long": "At most {max, number} characters.",
+        "invalid": "Lowercase letters, digits, - and _ only.",
+        "reserved": "This name is reserved.",
+        "not_allowed": "This name is not allowed.",
+        "taken": "This space already has an emoji with this name."
+      },
+      "submit": "Add",
+      "submitting": "Adding …",
+      "added": ":{name}: has been added",
+      "limitReached": "A space has at most {max, number} emoji. Remove another one first."
+    },
+    "remove": {
+      "open": "Remove :{name}:",
+      "confirm": {
+        "title": "Remove :{name}:?",
+        "text": "Its name is free again afterwards. Messages and reactions that already use the emoji keep showing it; new ones cannot use it any more.",
+        "confirm": "Remove emoji"
+      },
+      "done": ":{name}: has been removed",
+      "failed": "The emoji was not removed"
+    }
+  },
+  "groups": {
+    "title": "Groups",
+    "description": "A group mentions everyone who belongs to it with one name.",
+    "list": "Groups of this space",
+    "empty": "There are no groups in this space yet.",
+    "failed": "The groups could not be loaded.",
+    "count": "{count, plural, one {# member} other {# members}}",
+    "actionsFor": "Actions for @{handle}",
+    "handle": "Handle",
+    "handleHint": "This is how the group is mentioned, with @ in front: lowercase letters, digits and hyphens.",
+    "handlePlaceholder": "e.g. design-team",
+    "handleErrors": {
+      "required": "Please enter a handle.",
+      "too_short": "This is too short.",
+      "too_long": "At most {max, number} characters.",
+      "invalid": "Lowercase letters, digits and hyphens only, and not hyphens alone.",
+      "reserved": "This handle is reserved. Please choose another one.",
+      "not_allowed": "This handle is not allowed.",
+      "taken": "There is already a group with this handle."
+    },
+    "name": "Name",
+    "namePlaceholder": "e.g. Design team",
+    "descriptionLabel": "Description",
+    "descriptionHint": "What the group stands for. Everyone in the space sees it.",
+    "tooLong": "At most {max, number} characters.",
+    "create": {
+      "open": "Create group",
+      "title": "Create group",
+      "description": "You add members afterwards.",
+      "submit": "Create group",
+      "submitting": "Creating …",
+      "created": "@{handle} has been created",
+      "limitReached": "A space has at most {max, number} groups. Delete another one first."
+    },
+    "edit": {
+      "open": "Edit",
+      "title": "Edit @{handle}",
+      "description": "Messages then mention the group under its new handle.",
+      "saved": "Group saved"
+    },
+    "delete": {
+      "open": "Delete",
+      "confirm": {
+        "title": "Delete @{handle}?",
+        "text": "Whoever the group mentioned in old messages stays mentioned; there it then appears only as text. This cannot be undone.",
+        "confirm": "Delete group"
+      },
+      "done": "@{handle} has been deleted",
+      "failed": "The group was not deleted"
+    },
+    "members": {
+      "open": "Members",
+      "title": "Members of @{handle}",
+      "description": "Who belongs to this group. Deactivated members stay in it but do not count.",
+      "empty": "The group has no members yet.",
+      "add": "Add",
+      "remove": "Remove {name} from the group",
+      "removed": "{name} no longer belongs to the group",
+      "removeFailed": "The member was not removed",
+      "confirmRemove": {
+        "title": "Remove {name} from @{handle}?",
+        "description": "Mentioning the group no longer reaches the person. Earlier messages stay as they are.",
+        "confirm": "Remove"
+      },
+      "limitReached": "A group has at most {max, number} members.",
+      "adding": {
+        "title": "Add members",
+        "none": "All active members of the space already belong to the group.",
+        "guestLocked": "Guests belong to no group.",
+        "submit": "{count, plural, =0 {Add} one {Add # member} other {Add # members}}",
+        "submitting": "Adding …",
+        "added": "{count, plural, one {# member} other {# members}} added",
+        "failed": "Not everyone was added"
+      }
+    }
+  },
+  "invitations": {
+    "title": "Invitations",
+    "description": "Invite people by email or share a link.",
+    "limitReached": "{perDay, number} invitations have already been sent in this space within the last 24 hours. More are possible once the oldest of them are a day old.",
+    "email": {
+      "title": "Invite by email",
+      "text": "The person receives a link that is valid for {count, plural, one {# day} other {# days}} and only works with this address.",
+      "label": "Email address",
+      "placeholder": "name@example.com",
+      "invalid": "Please enter a valid email address.",
+      "submit": "Invite",
+      "sent": "Invitation sent to {email}",
+      "guestNotInvited": "The guest was not invited: the server is being updated. Try again in a moment.",
+      "guestsLost": {
+        "title": "Nothing was sent",
+        "text": "You may no longer invite guests. The form now invites a member: check it and send it again."
+      },
+      "guestNotTakenBack": "The invitation was stored as one for a member and could not be taken back. Revoke it in the list.",
+      "role": "Invite as",
+      "roleHint": "A guest sees only the channels you choose for them and who belongs to them.",
+      "channels": "Channels",
+      "channelsHint": "The guest joins them, at most {max, number}. No guest sees the main channel.",
+      "channelSearch": "Search channels",
+      "channelSearchPlaceholder": "Part of the name",
+      "channelOptions": "Channels for the guest",
+      "channelsSelected": "{count, number} of {max, number} selected",
+      "channelsNone": "There is no channel you can invite a guest into.",
+      "channelsNoMatch": "No channel matches the search.",
+      "channelsSearching": "Searching channels …",
+      "channelErrors": {
+        "required": "Please choose at least one channel.",
+        "too_short": "Please choose at least one channel.",
+        "too_long": "At most {max, number} channels.",
+        "invalid": "At least one of the channels is archived or no longer visible to you. Please choose again.",
+        "reserved": "At least one of the channels cannot be chosen. Please choose again.",
+        "not_allowed": "No guest sees the main channel. Please choose other channels."
+      },
+      "until": "Guest until",
+      "untilHint": "Up to and including this day. After that the guest is deactivated. Without a date they stay until someone deactivates them.",
+      "untilInvalid": "Please choose today or a later day."
+    },
+    "link": {
+      "title": "Invitation link",
+      "text": "Anyone with the link can join until it expires, is used up or is revoked.",
+      "days": "Valid for (days)",
+      "daysInvalid": "Please enter a whole number from {min, number} to {max, number}.",
+      "uses": "Maximum number of uses",
+      "usesHint": "Leave empty for unlimited.",
+      "usesInvalid": "Please enter a whole number from {min, number} to {max, number}, or leave it empty.",
+      "submit": "Create link",
+      "disabled": "Invitation links are turned off for this space.",
+      "enable": "Turn on in settings",
+      "created": {
+        "title": "Your invitation link",
+        "warning": "Copy the link now. It cannot be shown again later.",
+        "label": "Invitation link",
+        "copy": "Copy",
+        "copied": "Link copied",
+        "copyFailed": "Copying was not possible. Select the link and copy it by hand.",
+        "done": "Done",
+        "missing": "The server did not return the link. Revoke the invitation and create a new one.",
+        "pending": "Copy the link above first, or confirm it with “Done”. A new link would replace it.",
+        "leave": {
+          "title": "Invitation link not copied yet",
+          "text": "The link cannot be shown again later. If you leave this page, it is gone.",
+          "confirm": "Leave",
+          "cancel": "Stay"
+        }
+      }
+    },
+    "list": {
+      "title": "Open invitations",
+      "empty": "Nobody is invited at the moment.",
+      "link": "Invitation link",
+      "expires": "Valid until {date}",
+      "uses": "Used {count, plural, one {# time} other {# times}}",
+      "usesOf": "{count, number} of {max, number} used",
+      "channels": "{count, plural, one {# channel} other {# channels}}",
+      "resend": "Send again",
+      "resent": "Invitation sent again",
+      "resendFailed": "The invitation was not sent again",
+      "revoke": "Revoke",
+      "revoked": "Invitation revoked",
+      "revokeFailed": "The invitation was not revoked",
+      "confirmRevoke": {
+        "title": "Revoke this invitation?",
+        "text": "The link stops working. Anyone who has already joined stays a member.",
+        "confirm": "Revoke"
+      }
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "description": "Name, icon and rules of this space.",
+    "general": "General",
+    "name": "Name",
+    "icon": "Icon",
+    "slug": "Address",
+    "slugHint": "The address has been fixed since the space was created.",
+    "picture": "Picture as icon",
+    "pictureHint": "Takes precedence over the emoji. Nacho crops it to a square.",
+    "invitations": "Invitations",
+    "messages": "Messages",
+    "switches": {
+      "invitationLinksEnabled": {
+        "label": "Allow invitation links",
+        "hint": "When turned off, invitation links can neither be created nor accepted."
+      },
+      "linkPreviews": {
+        "label": "Previews of links",
+        "hint": "Nacho fetches the page behind the first three links of a message and shows its title, description and picture below it."
+      },
+      "membersMayConnectApps": {
+        "label": "Open this space to applications",
+        "hint": "Everybody but guests may then connect an application. Whoever provides it receives what it reads: everything its person can see here, private channels and direct messages included. While this is off, no application reaches this space."
+      }
+    },
+    "applications": {
+      "title": "Connected applications",
+      "text": "An application, such as an AI assistant, that acts here as the member who connected it.",
+      "ownersOnly": "Only owners change this."
+    },
+    "usage": {
+      "title": "Members and guests",
+      "members": "Active members",
+      "guests": "Active guests"
+    },
+    "storage": {
+      "title": "Storage",
+      "description": "A deleted file stays in storage for another {days, number} days. Once the files in use, or all files together, reach their limit, nobody can upload anything.",
+      "used": "In use",
+      "of": "{size} of {limit}",
+      "kept": "Kept after deletion",
+      "removedOn": "Removed for good on {date}",
+      "removedBetween": "Removed for good between {first} and {last}",
+      "occupied": "All files together, with thumbnails"
+    },
+    "search": {
+      "title": "Search",
+      "language": "Search language",
+      "languageHint": "The search stems words in this language: “report” then finds “reports” as well. After a change it takes a moment until older messages are found that way.",
+      "languages": {
+        "de": "German",
+        "en": "English"
+      }
+    },
+    "saved": "Settings saved",
+    "emoji": {
+      "title": "Emoji",
+      "text": "Add and remove the emoji of this space. Who may do that is up to their role.",
+      "open": "Manage emoji"
+    },
+    "domains": {
+      "title": "Domains",
+      "text": "Everybody with a confirmed email address under one of these domains can join this space as a member, without an invitation. Only owners see and change this.",
+      "list": "Domains of this space",
+      "standing": {
+        "pending": "Not proven",
+        "proven": "Proven",
+        "missing": "Record missing",
+        "lapsed": "Lapsed"
+      },
+      "explain": {
+        "pending": "Add this record to the DNS of the domain to prove that it is yours, then check it. Until then the domain lets nobody in.",
+        "proven": "Leave the record in the DNS: Nacho looks for it every day.",
+        "unchecked": "Leave the record in the DNS. Nacho last found it on {since} and has not been able to check it since. The domain still lets people in.",
+        "missing": "The record has been missing since {since}. If it is not back by {lapses}, the domain no longer lets anybody in.",
+        "lapsed": "The record was missing for {count, plural, one {# day} other {# days}}, so the domain no longer lets anybody in. Whoever joined stays a member. Add the record again, then check it."
+      },
+      "record": {
+        "type": "Type",
+        "name": "Name",
+        "value": "Value",
+        "copyName": "Copy name",
+        "copyValue": "Copy value",
+        "nameCopied": "Name copied",
+        "valueCopied": "Value copied",
+        "copyFailed": "Copying did not work. Select the text and copy it yourself."
+      },
+      "check": "Check",
+      "checking": "Checking …",
+      "checkDomain": "Check {domain}",
+      "checkFailed": "The domain was not checked",
+      "found": "The record of {domain} is there",
+      "remarks": {
+        "missing": "The record was not found. It can take a few hours until a new record is visible everywhere.",
+        "no_answer": "The DNS gave no answer. Please try again later."
+      },
+      "add": {
+        "open": "Add domain",
+        "title": "Add a domain",
+        "description": "You then get a record for its DNS that proves that the domain is yours. A space has at most {max, number} domains.",
+        "domain": "Domain",
+        "domainHint": "What comes after the @ in the addresses. Subdomains are not included.",
+        "domainPlaceholder": "example.com",
+        "problems": {
+          "required": "Please enter a domain.",
+          "too_short": "This is not a domain.",
+          "too_long": "This domain is too long.",
+          "invalid": "Please enter a domain such as example.com.",
+          "reserved": "This domain is reserved.",
+          "not_allowed": "Anybody can get an address under this domain, so it cannot open a space.",
+          "taken": "This space already has this domain."
+        },
+        "limitReached": "This space already has {max, number} domains.",
+        "submit": "Add",
+        "submitting": "Adding …"
+      },
+      "remove": {
+        "open": "Remove",
+        "domain": "Remove {domain}",
+        "failed": "The domain was not removed",
+        "done": "{domain} is removed",
+        "confirm": {
+          "title": "Remove {domain}?",
+          "text": "Nobody can join through this domain any more. Whoever joined stays a member. If you add it again later, you prove it again with a new record.",
+          "confirm": "Remove domain"
+        }
+      }
+    },
+    "roles": {
+      "title": "Roles",
+      "text": "What members and guests may in this space, and roles with permissions of their own.",
+      "open": "Open roles"
+    },
+    "auditLog": {
+      "title": "Audit log",
+      "text": "Who changed members, roles, invitations, channels and settings, and when. Reading the log is not recorded in it.",
+      "open": "Open audit log"
+    },
+    "import": {
+      "title": "Import from Slack",
+      "text": "Brings the history of a Slack workspace’s public channels into this space, with people, times and threads. The search finds it from then on.",
+      "open": "Open import"
+    },
+    "export": {
+      "title": "Export",
+      "text": "A JSON file with settings, members and the audit log, with the public channels and the conversations you belong to, including their messages. Files appear as references. Every export is recorded in the audit log.",
+      "button": "Export space"
+    },
+    "danger": {
+      "title": "Danger zone",
+      "deleteTitle": "Delete space",
+      "deleteText": "Nobody can use the space afterwards. For {count, plural, one {# day} other {# days}} every owner can restore it, then it is removed for good.",
+      "deleteButton": "Delete space …",
+      "dialog": {
+        "title": "Delete {name}?",
+        "text": "All members lose access immediately, and all owners are told by email. After {count, plural, one {# day} other {# days}} the space is removed for good, with all messages and files.",
+        "confirmLabel": "To confirm, enter the address of the space: {slug}",
+        "confirm": "Delete space",
+        "deleting": "Deleting …"
+      },
+      "deleted": "{name} is deleted",
+      "deleteFailed": "The space was not deleted"
+    }
+  },
+  "webhooks": {
+    "description": "Addresses a service posts to as a bot in this channel, with a single HTTP call.",
+    "empty": "This channel has no webhooks yet.",
+    "list": "Webhooks of this channel",
+    "create": "Create webhook",
+    "archived": "This channel is archived: it takes no new webhooks, and its webhooks post nothing.",
+    "noCreate": "Whoever may add others to this channel creates a webhook here.",
+    "noPost": "Only those who may post in this channel create webhooks here or give one a new address.",
+    "createdBy": "Created by {name} on {date}",
+    "reissued": "Address replaced on {date}",
+    "revokedOn": "Revoked on {date}",
+    "state": {
+      "active": "Active",
+      "inactive": "Inactive",
+      "revoked": "Revoked"
+    },
+    "inactive": {
+      "botRemoved": "Its bot was removed from the space: the webhook posts nothing anymore. Revoke it to free its place.",
+      "botAway": "The bot is no longer in this channel. Add it again, and the webhook posts again."
+    },
+    "mentionChannel": "@channel and @here",
+    "reissue": "New address",
+    "revoke": "Revoke",
+    "revoked": "Webhook revoked",
+    "revokeFailed": "The webhook was not revoked",
+    "reissueFailed": "The address was not replaced",
+    "confirmReissue": {
+      "title": "New address for the webhook of {bot}?",
+      "text": "The current address stops working at once. The new one is shown once.",
+      "confirm": "Replace address"
+    },
+    "confirmRevoke": {
+      "title": "Revoke the webhook of {bot}?",
+      "text": "Its address stops working at once and for good. The bot and what it wrote stay.",
+      "confirm": "Revoke"
+    },
+    "form": {
+      "bot": "Posts as",
+      "newBot": "New bot",
+      "name": "Name of the bot",
+      "nameHint": "Appears next to every message of the webhook. The bot then also appears under Integrations.",
+      "chooseHint": "The bot joins this channel with the webhook.",
+      "mentionChannel": "May use @channel and @here",
+      "mentionChannelHint": "Messages through the webhook may then address everybody in the channel at once.",
+      "submit": "Create webhook",
+      "submitting": "Creating …",
+      "back": "Back",
+      "limitReached": "A limit has been reached: a channel has at most {webhooks, number} webhooks, a space at most {bots, number} bots."
+    },
+    "created": {
+      "title": "The address of the webhook",
+      "warning": "Copy the address now. It cannot be shown again later. Whoever knows it posts into this channel as the bot.",
+      "label": "Address",
+      "copy": "Copy",
+      "copied": "Address copied",
+      "copyFailed": "Copying was not possible. Select the address and copy it by hand.",
+      "example": "Example",
+      "exampleText": "Hello from a webhook",
+      "exampleHint": "text is required; username and iconEmoji are optional and appear next to the bot.",
+      "copyExample": "Copy example",
+      "exampleCopied": "Example copied",
+      "done": "Done"
+    }
+  },
+  "weekdays": {
+    "monday": "Monday",
+    "tuesday": "Tuesday",
+    "wednesday": "Wednesday",
+    "thursday": "Thursday",
+    "friday": "Friday",
+    "saturday": "Saturday",
+    "sunday": "Sunday"
+  },
+  "sharedChannels": {
+    "title": "Shared channels",
+    "description": "The channels this space shares with other spaces, and the open invitations of other spaces into its channels.",
+    "channels": {
+      "title": "Shared channels",
+      "text": "Private channels you do not belong to are not listed.",
+      "empty": "This space shares no channel.",
+      "with": "Shared with {space}",
+      "since": "since {date}",
+      "origin": "Shared by this space",
+      "copy": "Invitation accepted",
+      "members": "{count, plural, one {# member} other {# members}}",
+      "end": "End sharing"
+    },
+    "invitations": {
+      "title": "Open invitations",
+      "text": "Links for one use, valid for {count, plural, one {# day} other {# days}}. Create a new one in the settings of a channel.",
+      "empty": "No invitation is open.",
+      "validUntil": "Valid until {date}",
+      "revoke": "Revoke"
+    }
+  },
+  "imports": {
+    "title": "Import from Slack",
+    "description": "Bring the history of your public channels in Slack into this space.",
+    "start": {
+      "title": "Begin an import",
+      "text": "Nacho reads the export that Slack itself creates; there is no connection to Slack. Before anything appears in this space, you see what the export holds and choose from it.",
+      "steps": "How to get the export",
+      "slack": "In Slack, click “Admin” in the sidebar, then “Workspace settings”, “Security” and “Import & export data”. Only people who manage the workspace can do this.",
+      "range": "On the “Export” tab, choose the date range and click “Start Export”. Slack sends you an email once the export is ready.",
+      "download": "Download the ZIP file through the link in that email and choose it here just as it is: you do not have to unpack it.",
+      "scope": "Public channels are imported with their messages, threads, reactions and pinned messages. Private channels and direct messages stay in Slack, and of files only the name remains. Nobody is notified.",
+      "file": "Export",
+      "choose": "Choose ZIP file",
+      "hint": "At most {size}. Nacho deletes the file as soon as the import has ended, after {keptDays, plural, one {# day} other {# days}} at the latest. A space begins at most {perDay, number} imports a day.",
+      "problems": {
+        "not_zip": "This is not a ZIP file.",
+        "empty": "This file is empty.",
+        "too_large": "This file is larger than {size}."
+      }
+    },
+    "upload": {
+      "title": "The export is being uploaded",
+      "text": "Keep this tab open until the file has arrived. Meanwhile, you can go on elsewhere in Nacho.",
+      "progress": "{percent, number}% uploaded",
+      "confirming": "The file has arrived and is being handed over …",
+      "failed": "The upload broke off: {reason}",
+      "retry": "Upload again",
+      "elsewhere": {
+        "title": "This import is waiting for its file",
+        "text": "{name} started it. The file is being uploaded in another tab, or the upload broke off. In that case, cancel the import and begin again."
+      }
+    },
+    "working": {
+      "checking": {
+        "title": "Nacho is looking through the export",
+        "text": "Nothing in this space changes meanwhile. You can leave the page; afterwards you choose the channels here."
+      },
+      "importing": {
+        "title": "The import is running",
+        "text": "The channels appear together once all of them are finished; until then, nobody sees them. You can leave the page and get an email when the import has ended."
+      },
+      "cancelling": {
+        "title": "The import is being undone",
+        "text": "Nacho removes what was already written. Afterwards the space is as it was before."
+      },
+      "progress": "{percent, number}%"
+    },
+    "preview": {
+      "title": "What the export holds",
+      "text": "Nothing is imported yet. Choose the channels, and change their names if you like.",
+      "kept": {
+        "title": "Imported channels keep their messages",
+        "text": "This space has a period after which it deletes messages in channels. It does not apply to the channels you import: each of them keeps its messages forever, until an owner sets another period in the settings of the channel, under “Retention”."
+      },
+      "channels": {
+        "title": "Channels",
+        "text": "Every chosen channel is created new and public, at first with you as its only member. If its name is taken here, it gets the ending “-slack”.",
+        "filter": "Filter channels",
+        "all": "Choose all",
+        "none": "Choose none",
+        "chosen": "{count, number} of {total, number} chosen",
+        "choose": "Import #{name}",
+        "name": "Name of #{name} in this space",
+        "messages": "{count, plural, one {# message} other {# messages}}",
+        "empty": "no messages",
+        "archived": "archived",
+        "noMatch": "No channel matches the filter.",
+        "problems": "{count, plural, one {The name of # channel does not work like this.} other {The names of # channels do not work like this.}}",
+        "showAll": "Show all channels",
+        "problem": {
+          "required": "Please enter a name.",
+          "too_long": "This name is too long.",
+          "invalid": "Lower-case letters, digits and hyphens are allowed.",
+          "taken": "There is already a channel with this name."
+        }
+      },
+      "people": {
+        "title": "People",
+        "text": "Whoever has the address of an active member is that member. Everybody else stands next to their messages by name, marked “Imported”, without an account and without rights. If somebody with that confirmed address joins later, the messages become theirs.",
+        "messages": "{count, plural, one {# message} other {# messages}}",
+        "noEmail": "no address",
+        "bot": "Bot or app",
+        "is": "is {name}",
+        "empty": "Nobody wrote anything in the export."
+      },
+      "start": "{count, plural, one {Import # channel} other {Import # channels}}",
+      "starting": "The import begins …",
+      "none": "Choose at least one channel.",
+      "tooMany": "A space has at most {max, number} channels. Choose fewer.",
+      "limitReached": "This space has no room for that many channels: it has at most {max, number}. Choose fewer.",
+      "leave": {
+        "title": "Leave this page?",
+        "text": "What you have chosen is lost then. The import waits for you here.",
+        "confirm": "Leave",
+        "cancel": "Stay"
+      }
+    },
+    "contents": {
+      "channels": "Channels",
+      "messages": "Messages",
+      "members": "Members",
+      "standIns": "Imported people",
+      "leftOut": "What does not come along",
+      "kinds": {
+        "files": "{count, plural, one {# file; its message names it with its size} other {# files; their messages name them with their size}}",
+        "workspaceEmoji": "{count, plural, one {# reaction with a custom emoji of the workspace} other {# reactions with custom emoji of the workspace}}",
+        "privateConversations": "{count, plural, one {# private channel or direct message} other {# private channels and direct messages}}",
+        "leftOut": "{count, plural, one {# notice of Slack itself, such as who joined} other {# notices of Slack itself, such as who joined}}",
+        "unreadable": "{count, plural, one {# entry that Nacho could not read} other {# entries that Nacho could not read}}"
+      }
+    },
+    "cancel": {
+      "button": "Cancel import",
+      "failed": "The import was not cancelled",
+      "confirm": "Cancel import",
+      "keep": "Keep importing",
+      "title": "Cancel the import?",
+      "waiting": "The uploaded file is deleted. Nothing in this space has changed yet.",
+      "importing": "Everything already written is removed again, and the uploaded file is deleted."
+    },
+    "report": {
+      "title": "Latest import",
+      "done": "The import is finished",
+      "doneText": "Finished on {date}. The channels are public: whoever wants to read and search them joins them.",
+      "cancelled": "The import was cancelled",
+      "cancelledText": "Cancelled on {date}. Nothing of it is left in this space.",
+      "failed": "The import failed",
+      "failure": {
+        "no_export": "This file is not the export of a Slack workspace.",
+        "too_large": "There is more in this file than Nacho reads.",
+        "infected": "This file contains known malware.",
+        "expired": "The import was not finished in time, and its file is deleted.",
+        "error": "The server could not finish the import."
+      },
+      "nothingLeft": "Nothing of it is left in this space. You can begin again.",
+      "channels": "Imported channels"
+    },
+    "history": {
+      "title": "Earlier imports",
+      "startedBy": "Started by {name} on {date}",
+      "summary": "{channelCount, plural, one {# channel} other {# channels}}, {messageCount, plural, one {# message} other {# messages}}",
+      "status": {
+        "uploading": "Waiting for the file",
+        "checking": "Being read",
+        "ready": "Waiting for your choice",
+        "importing": "Running",
+        "cancelling": "Being undone",
+        "done": "Finished",
+        "cancelled": "Cancelled",
+        "failed": "Failed"
+      }
+    },
+    "showMore": "Show more"
+  },
+  "channelInvitation": {
+    "title": "{space} shares a channel",
+    "text": "The space invites one of your spaces into #{channel}. If you accept, your space gets a private channel of its own, and what is said in either channel is copied into the other.",
+    "expires": "The invitation is valid until {date}.",
+    "form": "Accept the invitation",
+    "space": "Your space",
+    "spaceChoose": "Choose a space",
+    "spaceHint": "Only spaces in which you may share channels can accept.",
+    "noSpace": "You may not share channels in any of your spaces. Send the link to somebody who may, such as an owner of your space: they accept the invitation.",
+    "name": "Name in your space",
+    "people": "Who joins besides you",
+    "peopleHint": "Active people of the space, at most {max, number}. Whoever is a member of the inviting space as well takes part there.",
+    "peopleNone": "Apart from you nobody is active in this space.",
+    "locks": {
+      "guest": "Guests do not join a shared channel.",
+      "bot": "Bots do not join a shared channel."
+    },
+    "selected": "{count, number} of {max, number} selected",
+    "full": "At most {max, number} people join at once. Add more afterwards.",
+    "submit": "Accept",
+    "submitting": "Accepting …",
+    "accepted": "#{name} is shared now",
+    "skipped": "{count, plural, one {{names} takes part through the other space and was not added.} other {{names} take part through the other space and were not added.}}",
+    "skippedSelf": "You take part through the other space yourself, so you do not belong to the new channel.",
+    "nobodyJoins": "Everybody chosen, you included, takes part through the other space already. Choose somebody of this space who joins the channel.",
+    "problems": {
+      "gone": {
+        "title": "This invitation is no longer valid",
+        "text": "It has expired, was revoked or used, or the channel is no longer available. Ask the other space for a new link."
+      },
+      "notFound": {
+        "title": "Invitation not found",
+        "text": "The link is incomplete or wrong. Copy it once more from the message it came with."
+      }
+    }
+  },
+  "invitation": {
+    "title": "Invitation to {space}",
+    "text": "You have been invited to join this space.",
+    "textGuest": "You have been invited as a guest: you see only the channels you are invited into and who belongs to them.",
+    "expires": "The invitation is valid until {date}.",
+    "join": "Join",
+    "joining": "Joining …",
+    "joined": "Welcome to {space}",
+    "alreadyMember": "You are already a member. One moment …",
+    "problems": {
+      "gone": {
+        "title": "This invitation is no longer valid",
+        "text": "It has expired, was revoked or is used up. Ask the person who invited you for a new one."
+      },
+      "notForYou": {
+        "title": "This invitation is for a different address",
+        "text": "You are signed in as {email}. The invitation only works for the address it was sent to. Sign out, open the link again and sign in with the invited address."
+      },
+      "deactivated": {
+        "title": "Your membership is deactivated",
+        "text": "Your membership in this space has been deactivated. Please contact somebody who manages its members."
+      },
+      "ended": {
+        "title": "You need a new invitation",
+        "text": "Your membership in this space ended after this invitation was made. Ask somebody in the space for a new one."
+      },
+      "notFound": {
+        "title": "Invitation not found",
+        "text": "The link is incomplete or wrong. It is best to open it straight from the email."
+      },
+      "limit": {
+        "title": "No more spaces",
+        "text": "An account can be a member of at most {max, number} spaces. Leave a space to join this one."
+      }
+    }
+  },
+  "picture": {
+    "choose": "Choose picture …",
+    "change": "Other picture …",
+    "remove": "Remove picture",
+    "saved": "Picture saved",
+    "removed": "Picture removed",
+    "unreadable": "This file cannot be read as a picture.",
+    "refused": "The picture was not accepted.",
+    "confirmRemove": {
+      "avatar": {
+        "title": "Remove your profile picture?",
+        "description": "Your initials will appear next to your name again in all spaces."
+      },
+      "icon": {
+        "title": "Remove the space icon?",
+        "description": "All members will see the emoji or the initials of the space again right away."
+      },
+      "bot": {
+        "title": "Remove the picture of the bot?",
+        "description": "Its initials will appear next to everything the bot wrote again."
+      },
+      "member": {
+        "title": "Remove your picture in this space?",
+        "description": "Your profile picture, or without one your initials, will appear next to your name here again."
+      },
+      "confirm": "Remove picture"
+    }
+  },
+  "accountInvitations": {
+    "title": "Open invitations",
+    "description": "Invitations sent to your email address, and spaces you can join with it.",
+    "empty": "There is no invitation for you at the moment.",
+    "throughDomain": "Open to your email address",
+    "notOffered": "This space is no longer open to your email address.",
+    "invitedBy": "Invited by {name}",
+    "asGuest": "As a guest",
+    "expires": "Valid until {date}",
+    "accept": "Join",
+    "acceptSpace": "Join {space}"
+  },
+  "keywords": {
+    "title": "Notifications",
+    "description": "What you are notified about in this space. How much you hear from a conversation, you choose at the conversation.",
+    "section": "Keywords",
+    "sectionText": "You are notified when somebody writes one of them in a conversation you are in, even where you otherwise only hear about mentions, but not in muted ones. They are highlighted in the messages. Only you see them.",
+    "label": "Your keywords",
+    "placeholder": "invoice\nrelease notes",
+    "hint": "One per line, at most {perMember, number}: a word, or up to {maxWords, number} words in a row. Only whole words match, in upper or lower case: “release” does not match “releases”. Code, the addresses of links and mentions do not count.",
+    "tooMany": "You can have at most {perMember, number} keywords.",
+    "problems": {
+      "too_short": "“{entry}” is too short: at least {minLength, number} letters or digits.",
+      "too_long": "“{entry}” is too long: at most {maxLength, number} characters.",
+      "no_word": "“{entry}” contains no word.",
+      "too_many_words": "“{entry}” has more than {maxWords, number} words; a hyphen separates words.",
+      "refused": "“{entry}” is not possible."
+    },
+    "saved": "Your keywords are saved"
+  },
+  "notify": {
+    "level": {
+      "label": "Notifications of this conversation: {level}",
+      "title": "Notify me about",
+      "levels": {
+        "all": "All messages",
+        "mentions": "Mentions only",
+        "muted": "Nothing (muted)"
+      },
+      "hints": {
+        "all": "Every new message notifies you.",
+        "mentions": "When somebody mentions you or writes one of your keywords, and for replies in threads you follow.",
+        "muted": "No notifications, not even for mentions and keywords. Unread messages do not count."
+      },
+      "failed": "The notifications were not changed",
+      "muted": "Muted"
+    },
+    "profile": {
+      "title": "Notifications",
+      "text": "The ways Nacho reaches you. What it notifies you about, you choose at each conversation, and your keywords under “Notifications” in the menu of each space.",
+      "browser": "In the browser",
+      "browserHint": "A notification while Nacho is open in a tab and you are not looking at it.",
+      "push": "Web push",
+      "pushHint": "Even when no tab is open, in every browser where you allowed notifications.",
+      "email": "Email",
+      "emailHint": "When something stays unread for 15 minutes and you are not on Nacho. The email says where something is waiting, not what was written.",
+      "sound": "Play a sound",
+      "soundHint": "With a notification in the browser, in a tab you have used, and in the desktop app. Notifications by web push sound as set in your system."
+    },
+    "quiet": {
+      "pause": "Pause notifications",
+      "choices": {
+        "thirty_minutes": "For 30 minutes",
+        "one_hour": "For 1 hour",
+        "two_hours": "For 2 hours",
+        "tomorrow": "Until tomorrow, {morning}",
+        "monday": "Until Monday, {morning}"
+      },
+      "custom": "Until …",
+      "zone": "Mornings in {zone}",
+      "pausedUntil": "Notifications paused until {until}",
+      "outsideUntil": "Outside your working hours until {until}",
+      "resume": "Resume",
+      "notifyAnyway": "Notify me anyway",
+      "paused": "Notifications are paused until {until}",
+      "resumed": "You are notified again",
+      "failed": "The pause was not changed",
+      "dialog": {
+        "title": "Pause notifications",
+        "description": "Pick when you want to be notified again. Until then nothing makes itself heard; the counters go on.",
+        "submit": "Pause",
+        "submitting": "Pausing …",
+        "problems": {
+          "invalid": "Please enter a date and a time.",
+          "past": "Pick a time that is still ahead.",
+          "too_late": "Pick a time at most {days, number} days from now.",
+          "server": "Pick a time in the next {days, number} days."
+        }
+      }
+    },
+    "hours": {
+      "title": "Working hours",
+      "text": "When Nacho may disturb you, in all your spaces and on all your devices. The others see that your notifications are paused, not until when.",
+      "enabled": "Notify me only during my working hours",
+      "enabledHint": "Outside of them there is no notification, no push, no email and no ringing. The counters go on, and an email about what is still unread comes once they begin.",
+      "weekdays": "Days",
+      "weekdaysRequired": "Please choose at least one day.",
+      "from": "From",
+      "to": "To",
+      "timeRequired": "Please enter a time.",
+      "span": {
+        "next_day": "On the next day",
+        "whole_day": "The whole day, up to the same time on the next"
+      },
+      "timeZone": "Time zone",
+      "timeZoneHint": "The working hours and the pauses “until tomorrow” and “until Monday” go by it.",
+      "timeZoneFollows": "Follows your browser until you choose one here. The working hours and pauses go by it.",
+      "automatic": "Automatic: {zone}",
+      "differs": "This browser is in another time zone, {zone}.",
+      "takeBrowserZone": "Use {zone}"
+    },
+    "device": {
+      "title": "This browser",
+      "text": "Whether a browser may show notifications is yours to decide in each browser.",
+      "access": {
+        "unsupported": "This browser cannot show notifications.",
+        "default": "Notifications are not allowed in this browser yet.",
+        "granted": "Notifications are allowed in this browser.",
+        "denied": "Notifications are blocked in this browser. You can allow them in its settings for this site."
+      },
+      "allow": "Allow notifications",
+      "asking": "The browser is asking …",
+      "push": {
+        "unsupported": "Web push: this browser cannot do it.",
+        "off": "Web push: off",
+        "pending": "Web push: being set up …",
+        "on": "Web push: set up",
+        "unavailable": "Web push: not set up in this environment.",
+        "refused": "Web push: the push service of this browser did not take the sign-up.",
+        "failed": "Web push: Nacho could not sign this browser up right now."
+      },
+      "retry": "Try again",
+      "homeScreen": {
+        "title": "On iPhone and iPad",
+        "text": "Notifications arrive here only in the app on the Home Screen. In Safari, tap “Share” and then “Add to Home Screen”, open {app} from there and allow notifications in the app."
+      }
+    },
+    "desktop": {
+      "title": "This app",
+      "text": "The app shows notifications while it runs, even when its window is closed.",
+      "access": "Whether the app may show notifications is set in your system's settings. Whether Nacho plays a sound with them, you choose above with “Play a sound”.",
+      "unknownTitle": "Nacho",
+      "unknownBody": "There is something new for you."
+    },
+    "prompt": {
+      "label": "Allow notifications",
+      "text": "Allow notifications so that Nacho tells you about direct messages, mentions and replies while you are elsewhere. You can also do this later in your profile.",
+      "allow": "Allow",
+      "dismiss": "Hide",
+      "allowed": "Notifications are allowed"
+    }
+  },
+  "profile": {
+    "title": "Profile",
+    "description": "Your name, language and notifications apply in all spaces.",
+    "name": "Name",
+    "locale": "Language",
+    "locales": {
+      "auto": "Same as browser",
+      "de": "Deutsch",
+      "en": "English"
+    },
+    "saved": "Profile saved",
+    "card": {
+      "title": "Profile card",
+      "localTime": "Show others my local time",
+      "localTimeHint": "It follows from your time zone. Switched off, nobody learns your time zone."
+    },
+    "picture": "Picture",
+    "pictureHint": "Shown next to your name in all spaces. Nacho crops it to a square.",
+    "appearance": {
+      "title": "Appearance",
+      "text": "Light or dark, on all your devices. A space with colors of your own shows those.",
+      "schemes": {
+        "system": "System",
+        "light": "Light",
+        "dark": "Dark"
+      },
+      "failed": "The appearance was not saved.",
+      "animatedEmoji": {
+        "label": "Play animated emoji",
+        "hint": "Animated emoji of your spaces move, on all your devices. If a device asks for reduced motion, they stand still there either way.",
+        "unknown": "This setting could not be loaded. Emoji stand still.",
+        "failed": "Whether animated emoji play was not saved."
+      }
+    },
+    "security": {
+      "title": "Sign-in and security",
+      "text": "Your email address, your password, and the one-time codes and passkeys that guard your sign-in as well.",
+      "email": "Email address",
+      "loading": "Loading …",
+      "password": "Password",
+      "passwordChanged": "Last changed on {date}.",
+      "noPassword": "No password: you sign in through a provider.",
+      "oneTimeCodes": "One-time codes",
+      "codesOff": "Off: signing in asks only for your password.",
+      "codesOffWithPasskeys": "Off: after your password, signing in asks for a passkey.",
+      "codesOn": "On since {date}.",
+      "currentPassword": "Current password",
+      "wrongPassword": "The password is not right, or the account is locked for a few minutes.",
+      "changeEmail": {
+        "button": "Change address",
+        "title": "Change your email address",
+        "text": "We send a link to the new address. Once you open it, the address is the one you sign in with and Nacho writes to.",
+        "label": "New email address",
+        "submit": "Send the link",
+        "submitting": "Sending …",
+        "sent": "Unless another account uses {email}, a link is on its way there. It is valid for 30 minutes; until then your address stays as it is.",
+        "same": "This is your address already.",
+        "notAllowed": "Nobody signs in here with this email address."
+      },
+      "changePassword": {
+        "button": "Change password",
+        "title": "Change your password",
+        "text": "With the new password, your sessions on other devices end; this one stays.",
+        "textWithApplications": "With the new password, your sessions on other devices end and your connected applications lose their access; this session stays.",
+        "label": "New password",
+        "submit": "Save the password",
+        "submitting": "Saving …",
+        "done": "Your new password is saved."
+      },
+      "setup": {
+        "button": "Set up",
+        "title": "Set up one-time codes",
+        "text": "An authenticator app makes a new code every 30 seconds, which signing in asks for after your password.",
+        "textWithPasskeys": "An authenticator app makes a new code every 30 seconds, which you can use instead of a passkey when you sign in. You also get new recovery codes; the old ones hold no more.",
+        "scan": "Scan the QR code with your authenticator app, or type in the key.",
+        "qr": "QR code for the authenticator app",
+        "qrFailed": "The QR code could not be loaded. Type in the key instead.",
+        "secret": "Key",
+        "code": "Code from the app",
+        "submit": "Turn on",
+        "submitting": "Turning on …",
+        "expired": "Setting up took too long. Start again with a new key.",
+        "restart": "Start again",
+        "failed": "Setting up could not begin.",
+        "wrongCode": "The code does not fit. Enter the current one from the app."
+      },
+      "recovery": {
+        "title": "Your recovery codes",
+        "text": "Without your authenticator app or your passkey, you sign in with one of these codes, each of them once. Keep them somewhere safe: Nacho shows them only now.",
+        "list": "Recovery codes",
+        "left": "{count, plural, one {1 code left.} other {# codes left.}}",
+        "copy": "Copy",
+        "copied": "The codes are copied.",
+        "copyFailed": "Copying did not work. Select the codes and copy them by hand.",
+        "download": "Download",
+        "fileName": "nacho-recovery-codes.txt",
+        "done": "Done",
+        "renew": "New codes",
+        "renewTitle": "New recovery codes",
+        "renewText": "The new codes replace the old ones; the old ones hold no more.",
+        "renewSubmit": "Make new codes",
+        "renewing": "Making …"
+      },
+      "passkeys": {
+        "title": "Passkeys",
+        "none": "None. A passkey signs you in after your password with your fingerprint, your face, a PIN or a security key.",
+        "some": "{count, plural, one {You use it after your password when you sign in.} other {You use any of them after your password when you sign in.}}",
+        "addInBrowser": "You add one in the browser, not in the app.",
+        "unsupported": "This browser cannot use passkeys here.",
+        "addedOn": "Added on {date}",
+        "add": {
+          "button": "Add a passkey",
+          "title": "Add a passkey",
+          "text": "Your browser asks you next for your fingerprint, your face, a PIN or a security key. After your password, this passkey then signs you in as well.",
+          "textFirst": "Your browser asks you next for your fingerprint, your face, a PIN or a security key. From then on, you sign in with your password and this passkey.",
+          "name": "Name",
+          "nameHint": "So that you recognize it later, for example the device it is on.",
+          "nameTooLong": "The name may have at most {max, number} characters.",
+          "submit": "Continue",
+          "submitting": "Waiting for your passkey …",
+          "done": "The passkey “{name}” is added.",
+          "limit": "An account has at most {max, number} passkeys. Remove one first.",
+          "notOffered": "Passkeys are not available here at the moment.",
+          "problems": {
+            "cancelled": "The browser did not make a passkey: it was cancelled, or it took too long.",
+            "exists": "This device or security key already has a passkey for your account.",
+            "failed": "The passkey could not be added. Try again, or use another device or security key.",
+            "expired": "Adding it took too long. Please try again."
+          }
+        },
+        "remove": {
+          "button": "Remove",
+          "label": "Remove the passkey “{name}”",
+          "title": "Remove the passkey “{name}”",
+          "text": "You then no longer sign in with it. On your device it stays until you delete it there.",
+          "textLast": "Signing in then asks only for your password, and your recovery codes hold no more. On your device the passkey stays until you delete it there.",
+          "submit": "Remove",
+          "submitting": "Removing …",
+          "done": "The passkey “{name}” is removed."
+        }
+      },
+      "providers": {
+        "linkedSince": "Linked since {date}.",
+        "notLinked": "Not linked.",
+        "linkInBrowser": "Not linked. Linking works in the browser, not in the app.",
+        "linked": "{name} is linked to your account now.",
+        "link": {
+          "button": "Link",
+          "title": "Link {name}",
+          "text": "Then you sign in with {name} as well. You go to {name} next and come back here afterwards.",
+          "submit": "Continue to {name}",
+          "submitting": "One moment …"
+        },
+        "unlink": {
+          "button": "Unlink",
+          "title": "Unlink {name}",
+          "text": "Then you no longer sign in with {name}; your other sessions through it end.",
+          "textWithApplications": "Then you no longer sign in with {name}; your other sessions through it end, and so does the access of the applications you connected in one.",
+          "submit": "Unlink",
+          "submitting": "Unlinking …",
+          "done": "{name} is unlinked."
+        }
+      },
+      "off": {
+        "button": "Turn off",
+        "title": "Turn off one-time codes",
+        "text": "Signing in then asks only for your password, and your recovery codes hold no more.",
+        "textWithPasskeys": "After your password, signing in then asks for a passkey. Your recovery codes stay as they are.",
+        "submit": "Turn off",
+        "submitting": "Turning off …",
+        "done": "One-time codes are off."
+      }
+    },
+    "applications": {
+      "title": "Connected applications",
+      "text": "Applications that act here as you, such as an AI assistant, in the spaces you chose for them.",
+      "endpoint": "Address for applications",
+      "endpointHint": "Enter it in the application. It then opens Nacho in your browser, where you decide what it may do.",
+      "copy": "Copy",
+      "copied": "Address copied",
+      "copyFailed": "Copying was not possible. Copy the selected address by hand.",
+      "loading": "Loading …",
+      "empty": "You have not connected any application.",
+      "from": "From {host}",
+      "named": "Named by whoever runs this installation",
+      "reads": "May read",
+      "writes": "May read and write",
+      "spaces": "Spaces it was allowed in",
+      "noSpaces": "It reaches none of your spaces.",
+      "closed": "(closed to applications at the moment)",
+      "guest": "(closed to applications, because you are a guest there)",
+      "connectedSince": "Connected since {date}",
+      "lastUsed": "last used around {hour}",
+      "neverUsed": "not used yet",
+      "expires": "ends on {date} unless it is used",
+      "ends": "ends on {date}",
+      "disconnect": {
+        "button": "Disconnect",
+        "label": "Disconnect {name}",
+        "title": "Disconnect {name}?",
+        "text": "From now on it gets nothing from Nacho any more. What it has read stays with whoever provides it.",
+        "done": "{name} is disconnected",
+        "failed": "The application was not disconnected"
+      }
+    },
+    "export": {
+      "title": "Your data",
+      "text": "A JSON file with your profile, your sign-ins and everything you wrote in your spaces. Passwords and other secrets are not in it.",
+      "button": "Download data"
+    },
+    "deletion": {
+      "title": "Delete account",
+      "text": "Removes your sign-in, your profile and your membership in all spaces. This cannot be undone.",
+      "button": "Delete account …",
+      "dialog": {
+        "title": "Delete account?",
+        "text": "You are signed out on all devices at once. Your messages and files stay in the spaces; instead of your name they show “Deleted user”. The chats with yourself are deleted, with everything in them.",
+        "lastOwner": "You are the only owner of these spaces. Make someone else an owner there or delete the space first, then you can delete your account.",
+        "confirmLabel": "To confirm, enter your email address: {email}",
+        "confirm": "Delete account",
+        "deleting": "Deleting …"
+      }
+    }
   }
 }

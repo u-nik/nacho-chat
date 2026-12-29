@@ -22,7 +22,7 @@ export function GroupMenu({ group, disabled, onEdit, onDelete }: GroupMenuProps)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={texts.actionsFor(group.handle)}
+        aria-label={texts.actionsFor({ handle: group.handle })}
         disabled={disabled}
         className={buttonVariants({ variant: "ghost", size: "icon" })}
         data-testid="group-menu"

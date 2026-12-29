@@ -123,7 +123,7 @@ export function WorkingHours({ account, form, errors, busy }: WorkingHoursProps)
               data-chosen={chosen}
             >
               {(account.timeZoneChosen !== true || !chosen) && (
-                <option value="">{texts.automatic(automaticZone(account, form.changes, browserZone))}</option>
+                <option value="">{texts.automatic({ zone: automaticZone(account, form.changes, browserZone) })}</option>
               )}
               {zones.map((zone) => (
                 <option key={zone} value={zone}>
@@ -143,11 +143,11 @@ export function WorkingHours({ account, form, errors, busy }: WorkingHoursProps)
               onClick={() => setField("timeZone", browserZone)}
               data-testid="profile-time-zone-use"
             >
-              {texts.takeBrowserZone(browserZone)}
+              {texts.takeBrowserZone({ zone: browserZone })}
             </Button>
           }
         >
-          {texts.differs(browserZone)}
+          {texts.differs({ zone: browserZone })}
         </Notice>
       )}
     </fieldset>

@@ -68,7 +68,7 @@ export function ProfileDetails({ subject, inMemberList, onLeave }: ProfileDetail
           </p>
           {facts?.accountName !== undefined && (
             <p className="text-caption wrap-anywhere text-muted" data-testid="profile-account-name">
-              {texts.accountName(facts.accountName)}
+              {texts.accountName({ name: facts.accountName })}
             </p>
           )}
           {facts?.title !== undefined && (

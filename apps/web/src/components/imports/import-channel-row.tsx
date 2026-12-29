@@ -25,7 +25,7 @@ export function ImportChannelRow(props: ImportChannelRowProps) {
   const texts = useMessages().imports.preview.channels;
   const locale = useLocale();
   const id = useId();
-  const facts = [channel.messages === 0 ? texts.empty : texts.messages(channel.messages)];
+  const facts = [channel.messages === 0 ? texts.empty : texts.messages({ count: channel.messages })];
   if (channel.firstAt !== null && channel.lastAt !== null) {
     facts.push(formatPeriod(locale, channel.firstAt, channel.lastAt));
   }
@@ -45,7 +45,7 @@ export function ImportChannelRow(props: ImportChannelRowProps) {
           checked={chosen}
           disabled={disabled}
           onCheckedChange={(checked) => onChoose(checked === true)}
-          aria-label={texts.choose(channel.sourceName)}
+          aria-label={texts.choose({ name: channel.sourceName })}
           aria-describedby={`${id}-facts`}
           data-testid="import-channel-choose"
         />
@@ -67,7 +67,7 @@ export function ImportChannelRow(props: ImportChannelRowProps) {
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            aria-label={texts.name(channel.sourceName)}
+            aria-label={texts.name({ name: channel.sourceName })}
             aria-invalid={problem === null ? undefined : true}
             aria-describedby={problem === null ? undefined : `${id}-problem`}
             onChange={(event) => onRename(normalizeChannelName(event.target.value))}

@@ -48,17 +48,19 @@ export function InvitationList({ space }: { space: Space }) {
           {invitations.map((invitation) => {
             const byEmail = invitation.kind === "email";
             const Icon = byEmail ? Mail : Link2;
-            const expires = texts.expires(formatDate(locale, invitation.expiresAt));
+            const expires = texts.expires({ date: formatDate(locale, invitation.expiresAt) });
+            const { uses, maxUses } = invitation;
+            const used = maxUses == null ? texts.uses({ count: uses }) : texts.usesOf({ count: uses, max: maxUses });
             const guest = invitation.role === "guest";
             // Of a private channel the person does not belong to, the invitation says only that it is one more.
             const channelCount = invitation.channelCount;
             // A guest invitation says into how many channels and until when; the expiry concerns the link itself.
             const guestTerms = guest
               ? [
-                  texts.channels(channelCount),
+                  texts.channels({ count: channelCount }),
                   ...(invitation.guestUntil == null
                     ? []
-                    : [messages.members.guestUntil(formatDate(locale, guestLastDay(invitation.guestUntil)))]),
+                    : [messages.members.guestUntil({ date: formatDate(locale, guestLastDay(invitation.guestUntil)) })]),
                 ].join(" · ")
               : null;
             return (
@@ -91,9 +93,7 @@ export function InvitationList({ space }: { space: Space }) {
                       {guestTerms}
                     </p>
                   )}
-                  <p className="truncate text-caption text-muted">
-                    {byEmail ? expires : `${expires} · ${texts.uses(invitation.uses, invitation.maxUses ?? null)}`}
-                  </p>
+                  <p className="truncate text-caption text-muted">{byEmail ? expires : `${expires} · ${used}`}</p>
                 </div>
                 <div className="flex shrink-0 gap-2">
                   {/* An invitation as a guest is sent again only by whoever may invite guests. */}

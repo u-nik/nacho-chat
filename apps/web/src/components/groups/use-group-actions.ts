@@ -33,7 +33,7 @@ export function useGroupActions(space: Space): GroupActions {
         return;
       }
       const confirmed = await alert({
-        title: texts.confirm.title(group.handle),
+        title: texts.confirm.title({ handle: group.handle }),
         description: texts.confirm.text,
         confirm: texts.confirm.confirm,
         tone: "danger",
@@ -41,7 +41,7 @@ export function useGroupActions(space: Space): GroupActions {
       if (confirmed) {
         removal.mutate(
           { params: { path: { spaceId: space.id, groupId: group.id } } },
-          { onSuccess: () => toast.success(texts.done(group.handle), { testId: "toast-group-deleted" }) },
+          { onSuccess: () => toast.success(texts.done({ handle: group.handle }), { testId: "toast-group-deleted" }) },
         );
       }
     },

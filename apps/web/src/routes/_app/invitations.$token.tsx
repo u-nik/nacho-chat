@@ -83,7 +83,7 @@ function InvitationPreview({ token }: { token: string }) {
   const { space, expiresAt, role } = preview.data;
   return (
     <CenteredPage
-      title={messages.invitation.title(space.name)}
+      title={messages.invitation.title({ space: space.name })}
       testId="invitation"
       media={<SpaceIcon id={null} name={space.name} icon={space.icon} src={space.iconUrl} size="lg" />}
     >
@@ -96,7 +96,9 @@ function InvitationPreview({ token }: { token: string }) {
           <p className="text-muted" data-testid="invitation-text" data-role={role}>
             {role === "guest" ? messages.invitation.textGuest : messages.invitation.text}
           </p>
-          <p className="text-caption text-muted">{messages.invitation.expires(formatDate(locale, expiresAt))}</p>
+          <p className="text-caption text-muted">
+            {messages.invitation.expires({ date: formatDate(locale, expiresAt) })}
+          </p>
         </>
       )}
       {acceptance.error !== null && (

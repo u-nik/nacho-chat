@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { GROUP_HANDLE_INPUT_MAX_LENGTH, LIMITS, NAME_INPUT_MAX_LENGTH, NAME_MAX_LENGTH } from "@/constants/limits";
 import type { FieldErrorCode } from "@/lib/api/errors";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { GroupDraft } from "@/types";
 
@@ -27,13 +28,15 @@ export function GroupFields({ draft, setField, errors }: GroupFieldsProps) {
   const texts = messages.groups;
   const onHandleChange = useChannelNameInput((handle) => setField("handle", handle));
   const lengthError = (code: FieldErrorCode | null, max: number) =>
-    code === null ? null : code === "too_long" ? texts.tooLong(max) : messages.fieldErrors[code];
+    code === null ? null : code === "too_long" ? texts.tooLong({ max }) : messages.fieldErrors[code];
   return (
     <>
       <FormField
         label={texts.handle}
         hint={texts.handleHint}
-        error={errors.handle === null ? null : texts.handleErrors(LIMITS.groupHandleLength)[errors.handle]}
+        error={
+          errors.handle === null ? null : textWith(texts.handleErrors[errors.handle], { max: LIMITS.groupHandleLength })
+        }
         errorCode={errors.handle}
         testId="group-handle-input"
       >
