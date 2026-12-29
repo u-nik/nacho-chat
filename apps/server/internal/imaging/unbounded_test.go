@@ -9,6 +9,8 @@ import (
 	"image/gif"
 	"image/png"
 	"testing"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/racetest"
 )
 
 // animation makes an animated WebP with a canvas of width by height pixels and still as its only frame,
@@ -57,6 +59,7 @@ func decodePreview(t *testing.T, preview Preview) image.Image {
 // Every kind of WebP gets a preview from MakeWebPPreview, which only a process with a memory limit of its
 // own calls: those the worker decodes itself, and the unbounded ones it leaves to that process.
 func TestEveryKindOfWebPGetsAPreviewInAProcessOfItsOwn(t *testing.T) {
+	racetest.SkipCostly(t)
 	lossy, lossless := readTestdata(t, "lossy.webp"), readTestdata(t, "lossless.webp")
 	for _, c := range []struct {
 		name          string

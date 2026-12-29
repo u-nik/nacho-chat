@@ -37,12 +37,13 @@ func (a *app) startCall(t *testing.T, who *person, space openapi.Space, conversa
 	return into[openapi.Call](t, started, started.status)
 }
 
-// checkCallsNow makes the next check of the running calls due now, once the last one has put it off.
+// checkCallsNow makes the next check of the running calls due now, once the last one has put it off. A job that is only
+// due, still scheduled, waits up to five seconds more until River's scheduler comes by.
 func (a *app) checkCallsNow(t *testing.T) {
 	t.Helper()
 	eventually(t, "a check of a call waiting", func() bool {
 		return a.count(t, `with due as (
-			update river.river_job set scheduled_at = now() where kind = 'call_check' and state = 'scheduled' returning 1)
+			update river.river_job set state = 'available', scheduled_at = now() where kind = 'call_check' and state = 'scheduled' returning 1)
 			select count(*) from due`) > 0
 	})
 }
