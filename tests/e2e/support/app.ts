@@ -391,13 +391,10 @@ export async function addMember(owner: Page, member: Page, space: SpaceSeed): Pr
 }
 
 /**
- * From its next load on, the page hears no more events: the connection is up, but nothing except the greeting arrives.
- * So its state stays outdated until it reloads by itself, as after a lost event.
- *
- * After the greeting the page reloads its start once. The returned function waits until that is done: whoever changes
- * something on the server before that still gets to see it with one of these responses.
+ * After the greeting of its connection a page reloads its start once. `greeted` says that the greeting is there; `done`
+ * waits until that reload is over.
  */
-export async function muteEvents(page: Page): Promise<() => Promise<void>> {
+function reloadAfterGreeting(page: Page): { greeted: () => void; done: () => Promise<void> } {
   const asked = new Set<Request>();
   let greeted = false;
   let reloaded = false;
@@ -413,22 +410,43 @@ export async function muteEvents(page: Page): Promise<() => Promise<void>> {
   };
   page.on("requestfinished", answered);
   page.on("requestfailed", answered);
+  return {
+    greeted: () => {
+      asked.clear();
+      greeted = true;
+      reloaded = false;
+    },
+    done: async () => {
+      await expect
+        .poll(() => reloaded && asked.size === 0, { message: "the page has reloaded after the greeting" })
+        .toBe(true);
+    },
+  };
+}
+
+function isGreeting(message: string | Buffer): boolean {
+  return typeof message === "string" && (JSON.parse(message) as { type?: string }).type === "hello";
+}
+
+/**
+ * From its next load on, the page hears no more events: the connection is up, but nothing except the greeting arrives.
+ * So its state stays outdated until it reloads by itself, as after a lost event.
+ *
+ * After the greeting the page reloads its start once. The returned function waits until that is done: whoever changes
+ * something on the server before that still gets to see it with one of these responses.
+ */
+export async function muteEvents(page: Page): Promise<() => Promise<void>> {
+  const reload = reloadAfterGreeting(page);
   await page.routeWebSocket(/\/ws$/, (socket) => {
     const server = socket.connectToServer();
     server.onMessage((message) => {
-      if (typeof message === "string" && (JSON.parse(message) as { type?: string }).type === "hello") {
-        asked.clear();
-        greeted = true;
-        reloaded = false;
+      if (isGreeting(message)) {
+        reload.greeted();
         socket.send(message);
       }
     });
   });
-  return async () => {
-    await expect
-      .poll(() => reloaded && asked.size === 0, { message: "the page has reloaded after the greeting" })
-      .toBe(true);
-  };
+  return reload.done;
 }
 
 /**
@@ -444,6 +462,57 @@ export async function loseEvents(page: Page, type: string): Promise<void> {
       }
     });
   });
+}
+
+/** New messages that a page holds back; in the page as `window.nachoHeldMessages`. */
+export interface HeldMessages {
+  /** How many wait. */
+  count: () => number;
+  /** Passes on the next ones, all in one go. */
+  letIn: (count: number) => void;
+}
+
+/**
+ * From its next load on, the page holds back new messages until a script in it lets them in. Unlike a route, that
+ * decides within a frame of the browser what comes before and after a message.
+ *
+ * The returned function waits until the page has reloaded its start after the greeting, like the one of `muteEvents`:
+ * the answers to that would bring a message past the hold.
+ */
+export async function holdMessages(page: Page): Promise<() => Promise<void>> {
+  const reload = reloadAfterGreeting(page);
+  page.on("websocket", (socket) => {
+    socket.on("framereceived", ({ payload }) => {
+      if (socket.url().endsWith("/ws") && isGreeting(payload)) {
+        reload.greeted();
+      }
+    });
+  });
+  await page.addInitScript(() => {
+    const held: (() => void)[] = [];
+    const messages: HeldMessages = {
+      count: () => held.length,
+      letIn: (count) => {
+        for (const pass of held.splice(0, count)) {
+          pass();
+        }
+      },
+    };
+    Object.assign(window, { nachoHeldMessages: messages });
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        // Before the page's own listeners. What is passed on later comes from here and not from the connection.
+        this.addEventListener("message", (event) => {
+          if (event.isTrusted && (JSON.parse(event.data) as { type?: string }).type === "message.created") {
+            event.stopImmediatePropagation();
+            held.push(() => this.dispatchEvent(new MessageEvent("message", { data: event.data })));
+          }
+        });
+      }
+    };
+  });
+  return reload.done;
 }
 
 /** The real-time connection of a page in the hands of the test. */
