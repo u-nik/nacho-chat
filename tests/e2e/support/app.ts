@@ -1,4 +1,12 @@
-import { expect, type Locator, type Page, type Request, type Route, type WebSocketRoute } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+  type Response,
+  type Route,
+  type WebSocketRoute,
+} from "@playwright/test";
 import { chooseComposer, projectComposer } from "./composer.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
 import { type Person, register } from "./sign-in.ts";
@@ -94,6 +102,49 @@ export async function expectLayerEntry(page: Page): Promise<void> {
 /** No history entry of a closed dialog or drawer is left: its step back does not race a reload or a new address. */
 export async function expectLayersClosed(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.history.state?.layer === true)).toBe(false);
+}
+
+/**
+ * Holds the client's own step back over the entry of a closed dialog or drawer until the test releases it, as a busy
+ * browser does; `page.goBack` is not held. The release waits until the step has arrived. The client waits a second for
+ * it at most, so it goes by itself shortly before.
+ */
+async function holdStepBack(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const back = window.history.back.bind(window.history);
+    window.history.back = () => {
+      const go = () => {
+        window.clearTimeout(limit);
+        window.removeEventListener("release-step-back", go);
+        window.addEventListener("popstate", () => (document.documentElement.dataset.stepBack = "arrived"), {
+          once: true,
+        });
+        back();
+      };
+      const limit = window.setTimeout(go, 700);
+      window.addEventListener("release-step-back", go);
+    };
+  });
+  return async () => {
+    // The page gets a moment for what the test has just waited for.
+    await page.evaluate(() => window.setTimeout(() => window.dispatchEvent(new Event("release-step-back")), 50));
+    await expect(page.locator("html")).toHaveAttribute("data-step-back", "arrived");
+  };
+}
+
+/**
+ * Confirms the prompt for a deletion that leads to another page. The dialog's step back arrives only after the answer to
+ * the deletion, or after the later one that `last` recognizes.
+ */
+export async function confirmBeforeStepBack(
+  page: Page,
+  last: (response: Response) => boolean = (response) => response.request().method() === "DELETE",
+): Promise<void> {
+  const release = await holdStepBack(page);
+  const answered = page.waitForResponse(last);
+  await confirmAlert(page);
+  await answered;
+  await release();
 }
 
 /** Waits until the view of the space is in place: it is marked in the rail, and its sidebar carries its name. */

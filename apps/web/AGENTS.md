@@ -444,9 +444,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   through `useLayer`; a layer built differently does so too. While one is open, `useLayerHistory` keeps an entry of its
   own in the browser's history (same address, `layer` in the state), so that the back button and the back gesture close
   the topmost layer instead of leaving the view. A layer leaves the stack only through its own `useLayer` cleanup, once
-  it has really closed. The open thread is a search param (`?thread=`): opening it from the
-  conversation adds an entry, closing it goes back to it. `useUnsavedGuard` does not ask on a step within the same
-  address.
+  it has really closed. The step back that takes the entry of a closed layer away goes only through `stepBack` in
+  `src/lib/step-back.ts`: the browser carries it out later, and `router.navigate`, through which every link and every
+  `useNavigate` goes, waits for it (`main.tsx`). A caller does nothing for that; a view that must not show for a moment
+  what a navigation leaves behind asks `heldNavigations` next to the router's state, as `SpaceLayout` does. The open
+  thread is a search param (`?thread=`): opening it from the conversation adds an entry, closing it goes back to it.
+  `useUnsavedGuard` does not ask on a step within the same address.
 - Read state is reported only for a history that is actually visible: `useHistoryVisible` in
   `src/components/message/use-history-visible.ts` is the one place that decides it (window visible and in the
   foreground, no layer open, not covered by a thread in the narrow layout through `CoveredContext`). A view that reports
