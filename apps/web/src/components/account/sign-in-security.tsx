@@ -151,6 +151,7 @@ export function SignInSecurity() {
         onOpenChange={opened("email")}
         title={texts.changeEmail.title}
         description={texts.changeEmail.text}
+        size="md"
         testId="email-change-dialog"
       >
         <EmailChangeForm hasPassword={hasPassword} />
@@ -162,6 +163,7 @@ export function SignInSecurity() {
         description={
           publicConfig.connectedApplications ? texts.changePassword.textWithApplications : texts.changePassword.text
         }
+        size="md"
         testId="password-change-dialog"
       >
         <PasswordChangeForm hasPassword={hasPassword} />
@@ -171,6 +173,7 @@ export function SignInSecurity() {
         onOpenChange={opened("setup")}
         title={texts.setup.title}
         description={hasPasskeys ? texts.setup.textWithPasskeys : texts.setup.text}
+        size="xl"
         testId="one-time-codes-dialog"
         fallbackFocus={() => codesRow.current}
       >
@@ -190,6 +193,7 @@ export function SignInSecurity() {
         onOpenChange={opened("renew")}
         title={texts.recovery.renewTitle}
         description={texts.recovery.renewText}
+        size="xl"
         testId="recovery-codes-dialog"
       >
         <SecondFactorChangeForm change="renew" hasPassword={hasPassword} onDone={close} />
@@ -199,6 +203,7 @@ export function SignInSecurity() {
         onOpenChange={opened("off")}
         title={texts.off.title}
         description={hasPasskeys ? texts.off.textWithPasskeys : texts.off.text}
+        size="md"
         testId="one-time-codes-off-dialog"
         fallbackFocus={() => codesRow.current}
       >

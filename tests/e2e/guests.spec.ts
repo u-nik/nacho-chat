@@ -6,6 +6,7 @@ import {
   confirmAlert,
   createSpace,
   expectInSpace,
+  followReads,
   invitationRow,
   inviteGuestByEmail,
   memberRow,
@@ -41,6 +42,8 @@ import { createGroup, groupRow } from "./support/groups.ts";
 import { newPerson } from "./support/sign-in.ts";
 
 // Guests: invited into single channels, they see only those and whoever belongs to them.
+
+const INVITATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations$/;
 
 /** A day in the calendar of the browser, `days` from today, as a date field holds it. */
 function dayFromNow(days: number): string {
@@ -116,8 +119,12 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(channelMemberRow(gilsPage, ben)).toBeVisible();
   await expect(channelMemberRow(gilsPage, gil).getByTestId("member-role")).toHaveAttribute("data-role", "guest");
   await expect(channelMemberRow(gilsPage, cleo)).toHaveCount(0);
+  // The dialog has no tab for what a guest does not see.
+  await expect(gilsPage.getByTestId("channel-tab-settings")).toBeVisible();
+  await expect(gilsPage.getByTestId("channel-tab-workflows")).toHaveCount(0);
+  await expect(gilsPage.getByTestId("channel-tab-webhooks")).toHaveCount(0);
   await gilsPage.keyboard.press("Escape");
-  await expect(gilsPage.getByTestId("channel-members-dialog")).toBeHidden();
+  await expect(gilsPage.getByTestId("channel-dialog")).toBeHidden();
 
   // The member list of the Space shows him only those he shares a channel with, and no filter by role.
   await openView(gilsPage, "members");
@@ -210,7 +217,7 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(page.getByTestId("channel-setting-main")).toBeDisabled();
   await expect(page.getByTestId("channel-setting-main-lock")).toHaveAttribute("data-lock", "guests");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
 
   // Anna, who sees the whole Space, filters the member list down to the guests: only Gil remains, with his last day.
   await openView(page, "members");
@@ -358,10 +365,15 @@ test("what was filled in for a guest invites no member when the permissions chan
   await expect(bensPage.getByTestId("invite-role")).toHaveValue("guest");
   await expect(channel).toBeChecked();
   await expect(bensPage.getByTestId("invite-guest-until")).toHaveValue(until);
+  const listed = followReads(bensPage, INVITATION_LIST_PATH);
   await bensPage.getByTestId("invite-email-submit").click();
   await expect(bensPage.getByTestId("toast-invitation-sent")).toContainText(kim.email);
   await expect(invitationRow(bensPage, kim.email).getByTestId("guest-mark")).toBeVisible();
   await expect(form).toHaveAttribute("data-role", "member");
+
+  // The list loads again twice, after the answer and with the event. It needs the permission that goes next: a reload
+  // that is still on its way would get a 403.
+  await listed(2);
 
   // Back to guests alone, and then a plain member, who invites members here: he is told before anything goes out.
   await call(page, "PATCH", `${roles}/${host.id}`, { permissions: ["guests.manage"] }, both.etag);

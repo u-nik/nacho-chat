@@ -12,6 +12,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
@@ -92,13 +93,14 @@ func TestChannelNames(t *testing.T) {
 }
 
 func TestTheMainChannelIsNamedInTheLanguageOfTheSpace(t *testing.T) {
-	for language, want := range map[string]string{"de": "allgemein", "en": "general", "": "general", "fr": "general", "DE": "general"} {
-		got := mainChannelName(language)
-		if got != want {
+	for language, want := range map[string]string{"de": "allgemein", "en": "general", "": "general", "tlh": "general", "DE": "general"} {
+		if got := mainChannelName(language); got != want {
 			t.Errorf("mainChannelName(%q) = %q, want %q", language, got, want)
 		}
-		if !validChannelName(got) {
-			t.Errorf("%q is no name a channel may have", got)
+	}
+	for _, language := range locale.Languages {
+		if got := mainChannelName(language); !validChannelName(got) {
+			t.Errorf("%q, the name in %q, is none a channel may have", got, language)
 		}
 	}
 }

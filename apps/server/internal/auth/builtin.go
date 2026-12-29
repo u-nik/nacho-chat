@@ -248,12 +248,7 @@ func (b *BuiltIn) Register(ctx context.Context, email, captchaPayload, language 
 }
 
 // mailLanguage returns the language of the page as one an email is written in.
-func mailLanguage(language string) string {
-	if language == locale.German {
-		return locale.German
-	}
-	return locale.English
-}
+func mailLanguage(language string) string { return locale.Resolve("", language) }
 
 func (b *BuiltIn) queue(ctx context.Context, tx pgx.Tx, args river.JobArgs) error {
 	if _, err := b.jobs.InsertTx(ctx, tx, args, nil); err != nil {

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type ReactNode, useRef } from "react";
 import { Area } from "@/components/layout/area";
@@ -18,7 +18,7 @@ import { RoleView } from "@/components/roles/role-view";
 import { useSpace } from "@/components/space/use-active-space";
 import { buttonVariants } from "@/components/ui/button";
 import { can, canEditRoles } from "@/lib/permissions";
-import { roleQueries } from "@/lib/queries/roles";
+import { ROLE_PATH, roleQueries } from "@/lib/queries/roles";
 import { loadSpaceBySlug, spaceQueries } from "@/lib/queries/spaces";
 import { builtInRole, isSwitched, listedPermissions, memberCountOf } from "@/lib/roles";
 import { useMessages } from "@/messages";
@@ -52,6 +52,8 @@ function RolePage() {
   const builtIn = builtInRole(roleId);
   const role = query.data?.items.find((entry) => entry.id === roleId);
   const count = query.data === undefined ? null : memberCountOf(query.data, roleId);
+  // Whoever has just deleted the role is on the way to the list and does not hear that it no longer exists.
+  const deleting = useIsMutating({ mutationKey: ["delete", ROLE_PATH] }) > 0;
   const editable = canEditRoles(space.membership.role);
   const region = useRef<HTMLDivElement>(null);
   const fallbackFocus = () => region.current;
@@ -97,7 +99,7 @@ function RolePage() {
           <Notice tone="warning" title={messages.noAccess.title} testId="no-access">
             {messages.noAccess.roles}
           </Notice>
-        ) : query.isPending ? (
+        ) : query.isPending || (count === null && deleting) ? (
           <LoadingLines label={texts.page.pending} testId="role-pending" />
         ) : query.data === undefined ? (
           <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />

@@ -773,7 +773,6 @@ export const en: Messages = {
     },
     settings: {
       title: (name) => `#${name}`,
-      description: "Details and properties of this channel.",
       readOnly: "You cannot change anything about this channel.",
       readOnlyArchived: "This channel is archived. Whoever may manage channels can restore it.",
       properties: "Properties",
@@ -821,7 +820,6 @@ export const en: Messages = {
       },
     },
     members: {
-      title: (name) => `Members of #${name}`,
       description: "Who belongs to this channel.",
       count: members,
       add: "Add",
@@ -3353,7 +3351,6 @@ export const en: Messages = {
     },
   },
   webhooks: {
-    title: (name) => `Webhooks in #${name}`,
     description: "Addresses a service posts to as a bot in this channel, with a single HTTP call.",
     empty: "This channel has no webhooks yet.",
     list: "Webhooks of this channel",
@@ -4337,7 +4334,6 @@ export const en: Messages = {
       cancelFailed: "The run was not cancelled",
     },
     channelDialog: {
-      title: (name) => `Workflows in #${name}`,
       description:
         "What runs in this channel. Those that start by hand start from the composer, with the lightning button.",
       list: "Workflows of this channel",

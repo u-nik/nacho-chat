@@ -106,9 +106,10 @@ func TestEveryCommandReadsInEveryLanguage(t *testing.T) {
 			t.Errorf("command %q is listed twice, not in lower case or does nothing", known.name)
 		}
 		seen[known.name] = true
-		for _, language := range []string{locale.German, locale.English} {
-			if !strings.HasPrefix(known.usage[language], "/"+known.name) || known.description[language] == "" {
-				t.Errorf("/%s lacks its call or description in %q", known.name, language)
+		for _, language := range locale.Languages {
+			usage, description := locale.In(language).Say(known.usage), locale.In(language).Say(known.description)
+			if !strings.HasPrefix(usage+" ", "/"+known.name+" ") || strings.Contains(usage, "`") || description == "" {
+				t.Errorf("/%s is called %q with the description %q in %q", known.name, usage, description, language)
 			}
 		}
 		if found, ok := find(known.name); !ok || found.name != known.name {
@@ -118,9 +119,11 @@ func TestEveryCommandReadsInEveryLanguage(t *testing.T) {
 	// What a command takes decides what a client sends and what the server refuses: text that is stored
 	// as typed carries no ids, and a command without arguments has a call that shows none.
 	for _, known := range builtin {
-		bare := known.usage[locale.English] == "/"+known.name
-		if bare != (known.args == noArgs) {
-			t.Errorf("/%s shows the call %q but takes arguments of kind %d", known.name, known.usage[locale.English], known.args)
+		for _, language := range locale.Languages {
+			usage := locale.In(language).Say(known.usage)
+			if bare := usage == "/"+known.name; bare != (known.args == noArgs) {
+				t.Errorf("/%s shows the call %q in %q but takes arguments of kind %d", known.name, usage, language, known.args)
+			}
 		}
 	}
 	for name, want := range map[string]argKind{"topic": plainArgs, "rename": plainArgs, "me": mentionArgs, "invite": mentionArgs, "leave": noArgs} {

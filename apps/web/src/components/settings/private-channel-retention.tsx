@@ -96,6 +96,7 @@ export function PrivateChannelRetention({ space }: { space: Space }) {
         }}
         title={texts.dialog({ name: chosen?.name ?? "" })}
         description={messages.retention.channelText}
+        size="md"
         testId="private-channel-retention-dialog"
       >
         {chosen?.etag !== undefined && (

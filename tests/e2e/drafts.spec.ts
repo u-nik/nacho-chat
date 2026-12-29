@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
   cancelAlert,
   confirmAlert,
+  confirmBeforeStepBack,
   createSpace,
   expectInSpace,
   expectLayersClosed,
@@ -293,8 +294,9 @@ test("signing out loses no draft, and asks when one could not be saved", async (
   await page.keyboard.press("Escape");
   await input.fill("");
   await page.getByTestId("account-menu").click();
+  await expectLayersClosed(page);
   await page.getByTestId("sign-out").click();
-  await confirmAlert(page);
+  await confirmBeforeStepBack(page);
   await expect(page.getByTestId("signed-out")).toBeVisible();
   expect(await onDevice()).toEqual([]);
   expect(afterwards).toEqual([]);

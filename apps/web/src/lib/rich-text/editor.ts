@@ -1,6 +1,6 @@
 import { $insertGeneratedNodes, ClipboardImportExtension, type ImportMimeTypeFunction } from "@lexical/clipboard";
 import { $createCodeNode, $isCodeNode, CodeExtension } from "@lexical/code-core";
-import { buildEditorFromExtensions, defineExtension } from "@lexical/extension";
+import { buildEditorFromExtensions, DecoratorTextNode, defineExtension } from "@lexical/extension";
 import { HistoryExtension } from "@lexical/history";
 import { $generateNodesFromDOM } from "@lexical/html";
 import {
@@ -50,6 +50,7 @@ import {
 } from "@lexical/rich-text";
 import { mergeRegister } from "@lexical/utils";
 import {
+  $addUpdateTag,
   $applyNodeReplacement,
   $createLineBreakNode,
   $createParagraphNode,
@@ -57,9 +58,11 @@ import {
   $createTabNode,
   $createTextNode,
   $getEditor,
+  $getNearestNodeFromDOMNode,
   $getRoot,
   $getSelection,
   $getState,
+  $hasUpdateTag,
   $isElementNode,
   $isLineBreakNode,
   $isParagraphNode,
@@ -71,35 +74,46 @@ import {
   $setSelection,
   $setState,
   type BaseSelection,
+  BEFORE_INPUT_COMMAND,
+  CLICK_COMMAND,
+  COLLABORATION_TAG,
+  COMMAND_PRIORITY_CRITICAL,
+  COMMAND_PRIORITY_LOW,
+  CONTROLLED_TEXT_INSERTION_COMMAND,
   createState,
+  type DOMExportOutput,
   type EditorConfig,
   type ElementNode,
   FORMAT_TEXT_COMMAND,
   type LexicalEditor,
   type LexicalNode,
+  PASTE_COMMAND,
   ParagraphNode,
   type PointType,
   type RangeSelection,
+  RootNode,
+  SELECTION_CHANGE_COMMAND,
   type SerializedTextNode,
   type TextFormatType,
   TextNode,
 } from "lexical";
+import { colonNames, type EmojiAt, type EmojiNamed, emojiText } from "../custom-emoji.ts";
 import { safeLinkTarget } from "../markdown.ts";
-import { type MentionPick, type MentionRange, pickText, placePicks, type Trigger } from "../mentions.ts";
+import { emojiPlaces, type MentionPick, type MentionRange, pickText, placePicks, type Trigger } from "../mentions.ts";
 import {
   type Block,
   CODE,
   FORMATS,
   fingerprint,
   type Inline,
+  type LinkInline,
   type ListBlock,
   type ListItem,
-  type TextRun,
   withoutMarks,
 } from "./document.ts";
 import { readField, type Source } from "./read.ts";
 import { type BlockKind, type CaretText, type Format, type FormatState, NO_FORMATS } from "./view.ts";
-import { type Field, writeField } from "./write.ts";
+import { type Field, unchangedBlocks, writeField } from "./write.ts";
 
 // The editor of the rich-text composer (specification 3.7, 5.12), built with Lexical: which nodes it knows, how the
 // blocks of document.ts go into it and come out of it, and what the composer does in it (suggestions, formats, lists,
@@ -176,6 +190,63 @@ export function $isMentionNode(node: LexicalNode | null | undefined): node is Me
   return node instanceof MentionNode;
 }
 
+const nameState = createState("name", { parse: (value) => (typeof value === "string" ? value : "") });
+
+// An emoji of the Space where its name goes out as one (`$settleEmoji`): one unit with its name as its text, like a
+// mention. The components draw its picture into the element (rich-text-field.tsx).
+export class EmojiNode extends DecoratorTextNode {
+  override $config() {
+    return this.config("emoji", {
+      extends: DecoratorTextNode,
+      stateConfigs: [{ flat: true, stateConfig: nameState }],
+    });
+  }
+
+  override createDOM(config: EditorConfig, editor: LexicalEditor): HTMLElement {
+    const dom = super.createDOM(config, editor);
+    dom.dataset.testid = "composer-emoji-unit";
+    return dom;
+  }
+
+  override updateDOM(): boolean {
+    return false;
+  }
+
+  // Other programs get the name, as the text of the field has it.
+  override exportDOM(): DOMExportOutput {
+    return { element: document.createTextNode(this.getTextContent()) };
+  }
+
+  override getTextContent(): string {
+    return emojiText(this.name());
+  }
+
+  // The caret passes it and Backspace removes it in one step, without selecting it first.
+  override isKeyboardSelectable(): boolean {
+    return false;
+  }
+
+  // A new value each time the element is built: whoever draws the pictures learns of the new element.
+  override decorate(): { name: string } {
+    return { name: this.name() };
+  }
+
+  name(): string {
+    return $getState(this, nameState);
+  }
+}
+
+export function $createEmojiNode(name: string, format = 0): EmojiNode {
+  const node = $applyNodeReplacement(new EmojiNode());
+  $setState(node, nameState, name);
+  node.setFormat(format & FORMATS);
+  return node;
+}
+
+export function $isEmojiNode(node: LexicalNode | null | undefined): node is EmojiNode {
+  return node instanceof EmojiNode;
+}
+
 // The classes of the editor's elements: as close to the rendered message (message-body.tsx) as the editor allows.
 export const THEME = {
   paragraph: "m-0",
@@ -220,10 +291,11 @@ const URL_MATCHER = createLinkMatcherWithRegExp(/(?:https?:\/\/|www\.)[^\s<]+[^\
 
 // What the editor takes in only as the subset knows it, whatever pasting or a shortcut of the browser brings: formats
 // beyond it, styles, alignment and indentation go, a heading becomes a line, and a link only stays one if the message
-// would show it as one.
+// would show it as one. An emoji that came into code is its name again. At the end of every update, the emoji are
+// settled.
 const SubsetExtension = defineExtension({
   name: "@nacho/composer-subset",
-  nodes: () => [MentionNode],
+  nodes: () => [MentionNode, EmojiNode],
   register: (editor) =>
     mergeRegister(
       editor.registerNodeTransform(TextNode, (node) => {
@@ -239,6 +311,20 @@ const SubsetExtension = defineExtension({
         ) {
           // A name that no longer reads as it was picked (an input method wrote into it) is text.
           node.replace($createTextNode(node.getTextContent()).setFormat(node.getFormat()));
+        }
+      }),
+      editor.registerNodeTransform(EmojiNode, (node) => {
+        if ((node.getFormat() & ~FORMATS) !== 0) {
+          node.setFormat(node.getFormat() & FORMATS);
+        }
+        if (node.hasFormat("code") || $ancestor(node, $isCodeNode) !== null) {
+          $showName(node);
+        }
+      }),
+      // The root's transform runs last in an update.
+      editor.registerNodeTransform(RootNode, () => {
+        if (!$hasUpdateTag(LOAD_TAG)) {
+          $settleEmoji();
         }
       }),
       editor.registerNodeTransform(ParagraphNode, (node) => {
@@ -258,6 +344,12 @@ const SubsetExtension = defineExtension({
           node.remove();
         }
       }),
+      editor.registerCommand(CLICK_COMMAND, $clickAtEmoji, COMMAND_PRIORITY_LOW),
+      editor.registerCommand(SELECTION_CHANGE_COMMAND, $selectToItsEnd, COMMAND_PRIORITY_LOW),
+      // Before input, the editor asks the browser for the selection again.
+      editor.registerCommand(BEFORE_INPUT_COMMAND, $selectToItsEnd, COMMAND_PRIORITY_LOW),
+      editor.registerCommand(CONTROLLED_TEXT_INSERTION_COMMAND, $leaveLink, COMMAND_PRIORITY_CRITICAL),
+      editor.registerCommand(PASTE_COMMAND, $leaveLink, COMMAND_PRIORITY_CRITICAL),
       registerMarkdownShortcuts(editor, SHORTCUTS),
     ),
 });
@@ -357,19 +449,318 @@ function $withNames(node: LexicalNode, known: readonly MentionPick[]): LexicalNo
   return [node];
 }
 
-// What stands before a point in its line.
+// --- Emoji of the Space -------------------------------------------------------------------------------------------
+
+// What decides which names go out as emoji (`emojiPlaces` in mentions.ts): the emoji the field knows, and whether
+// `@channel` and `@here` become IDs. `source`: what the editor read, for the text that is sent.
+interface Sending {
+  emoji: readonly EmojiNamed[];
+  broadcast: boolean;
+  source: Source | null;
+}
+
+const sending = new WeakMap<LexicalEditor, Sending>();
+
+function sendingOf(editor: LexicalEditor): Sending {
+  return sending.get(editor) ?? { emoji: [], broadcast: false, source: null };
+}
+
+// A name between colons that could be an emoji: in a run of text, or shown as one already.
+interface Candidate {
+  node: TextNode | EmojiNode;
+  at: number;
+  name: string;
+}
+
+// Looks for the names of `known` in the text while the blocks are read, except for `ruledOut`; what it finds, the
+// blocks have as emoji.
+interface Search {
+  known: ReadonlySet<string>;
+  ruledOut: ReadonlySet<string>;
+  found: Candidate[];
+}
+
+function placeOf({ node, at }: Pick<Candidate, "node" | "at">): string {
+  return `${node.getKey()}:${at}`;
+}
+
+// A click on a picture puts the caret on the side of it that is nearer: the browser finds no place for it there. The
+// second click selects the picture, as it would a word, and the third the line: the browser stops at a picture.
+function $clickAtEmoji(event: MouseEvent): boolean {
+  if (event.detail === 3) {
+    const selection = $getSelection();
+    const line = $isRangeSelection(selection) ? $lineOf(selection.anchor.getNode()) : null;
+    const units = line?.getChildren().flatMap((child) => ($isLinkNode(child) ? child.getChildren() : [child])) ?? [];
+    if (line === null || !units.some($isEmojiNode)) {
+      return false;
+    }
+    line.select(0, line.getChildrenSize());
+    return true;
+  }
+  const target = event.target instanceof Element ? event.target : null;
+  const node = target === null ? null : $getNearestNodeFromDOMNode(target);
+  if (target === null || !$isEmojiNode(node) || event.shiftKey) {
+    return false;
+  }
+  if (event.detail === 2) {
+    const at = node.getIndexWithinParent();
+    node.getParent()?.select(at, at + 1);
+    return true;
+  }
+  const { left, width } = target.getBoundingClientRect();
+  if (event.clientX < left + width / 2) {
+    node.selectPrevious();
+  } else {
+    node.selectNext(0, 0);
+  }
+  return true;
+}
+
+// Where a selection reaches the end of an element, not of its text ("Select all" of some browsers), and a picture is the
+// last thing in it, the editor would take the place behind the first child for that end.
+function $selectToItsEnd(): boolean {
+  const selection = $getSelection();
+  const dom = $getEditor().getRootElement()?.ownerDocument.getSelection() ?? null;
+  if (!$isRangeSelection(selection) || dom === null) {
+    return false;
+  }
+  const $correct = (point: PointType, container: Node | null, offset: number) => {
+    const element = container instanceof HTMLElement ? $getNearestNodeFromDOMNode(container) : null;
+    const last = $isElementNode(element) ? element.getLastDescendant() : null;
+    const parent = $isEmojiNode(last) ? last.getParent() : null;
+    if (parent !== null && offset === container?.childNodes.length && point.key === parent.getKey()) {
+      point.set(parent.getKey(), parent.getChildrenSize(), "element");
+    }
+  };
+  $correct(selection.anchor, dom.anchorNode, dom.anchorOffset);
+  $correct(selection.focus, dom.focusNode, dom.focusOffset);
+  return false;
+}
+
+// Behind a link that ends with a picture, what is typed or pasted goes on behind the link, as it does where the link
+// ends with text: the editor would put it in front of the link.
+function $leaveLink(): boolean {
+  const selection = $getSelection();
+  if ($isRangeSelection(selection) && selection.isCollapsed() && selection.anchor.type === "element") {
+    const link = selection.anchor.getNode();
+    if (
+      $isLinkNode(link) &&
+      selection.anchor.offset === link.getChildrenSize() &&
+      $isEmojiNode(link.getLastDescendant())
+    ) {
+      const behind = link.getIndexWithinParent() + 1;
+      link.getParent()?.select(behind, behind);
+    }
+  }
+  return false;
+}
+
+function $showName(node: EmojiNode): void {
+  const behind = { key: node.getParent()?.getKey(), offset: node.getIndexWithinParent() + 1 };
+  const name = $createTextNode(node.getTextContent()).setFormat(node.getFormat());
+  node.replace(name);
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) {
+    return;
+  }
+  // A caret right behind it stands in the text now, and keeps the format it goes on with.
+  for (const point of [selection.anchor, selection.focus]) {
+    if (point.type === "element" && point.key === behind.key && point.offset === behind.offset) {
+      point.set(name.getKey(), name.getTextContentSize(), "text");
+    }
+  }
+}
+
+function $showPicture({ node, at, name }: Candidate): void {
+  if ($isTextNode(node)) {
+    const text = node.splitText(at, at + emojiText(name).length)[at === 0 ? 0 : 1];
+    const picture = $createEmojiNode(name, node.getFormat());
+    const inFront = (point: PointType) => point.key === text?.getKey() && point.offset === 0;
+    const before = $getSelection();
+    const [anchor, focus] = $isRangeSelection(before) ? [inFront(before.anchor), inFront(before.focus)] : [];
+    text?.replace(picture);
+    const selection = $getSelection();
+    if ($isRangeSelection(selection)) {
+      // A caret in front of the name stays there: the editor would take it behind the picture.
+      const place = [picture.getParentOrThrow().getKey(), picture.getIndexWithinParent(), "element"] as const;
+      if (anchor) {
+        selection.anchor.set(...place);
+      }
+      if (focus) {
+        selection.focus.set(...place);
+      }
+    }
+  }
+}
+
+// Shows every name as its picture exactly where it goes out as the emoji, and every other one as text. Which these are
+// is up to the text that is sent: it is written with every candidate as an emoji, and the ones that do not go out as
+// one there are ruled out, until all of them do. A name in a part of the text that is as it was read stays text: it is
+// spelled so that it does not go out as the emoji (`:taco\:`).
+export function $settleEmoji(): void {
+  const editor = $getEditor();
+  // The text of an input method stays its own until it is done.
+  if (editor.isComposing()) {
+    return;
+  }
+  const { emoji, broadcast, source } = sendingOf(editor);
+  const known = new Set(emoji.map((entry) => entry.name));
+  $keepTypedName(emoji);
+  const spelled = $spelledAsText(known, source);
+  const ruledOut = new Set<string>(spelled);
+  for (;;) {
+    const search: Search = { known, ruledOut, found: [] };
+    const blocks = $readBlocks(search);
+    if (search.found.length === 0 && spelled.size === 0) {
+      return;
+    }
+    const field = writeField(blocks, source);
+    const places = new Set(emojiPlaces(field.text, field.ranges, broadcast, emoji).map((place) => place.at));
+    // The writer keeps the order.
+    const staying = search.found.filter((_, index) => !places.has(field.emoji[index]?.at ?? -1));
+    if (staying.length === 0 && places.size > search.found.length && spelled.size > 0) {
+      // Next to a new neighbour, such a part may be written anew after all (write.ts, `PASSES`).
+      for (const place of spelled) {
+        ruledOut.delete(place);
+      }
+      spelled.clear();
+      continue;
+    }
+    if (staying.length === 0) {
+      // From the back, so that the places before stay where they are.
+      search.found.reverse().forEach($showPicture);
+      return;
+    }
+    const shown = staying.map(({ node }) => node).filter($isEmojiNode);
+    if (shown.length > 0) {
+      // Their text joins the text around them: it is settled anew right after this.
+      shown.forEach($showName);
+      return;
+    }
+    for (const candidate of staying) {
+      ruledOut.add(placeOf(candidate));
+    }
+  }
+}
+
+// The names in the parts of the text that are as they were read (`placeOf`), also those that share a colon with the name
+// before them (`:_x_:_x_:`).
+function $spelledAsText(known: ReadonlySet<string>, source: Source | null): Set<string> {
+  const spelled = new Set<string>();
+  let unchanged: ReadonlySet<number> | null = null;
+  for (;;) {
+    const search: Search = { known, ruledOut: spelled, found: [] };
+    $readBlocks(search);
+    const names = search.found.filter(({ node }) => $isTextNode(node));
+    if (names.length === 0) {
+      return spelled;
+    }
+    // One block for each child of the root.
+    unchanged ??= unchangedBlocks($readBlocks(), source);
+    const before = spelled.size;
+    for (const name of names) {
+      if (unchanged.has(name.node.getTopLevelElement()?.getIndexWithinParent() ?? -1)) {
+        spelled.add(placeOf(name));
+      }
+    }
+    if (spelled.size === before) {
+      return spelled;
+    }
+  }
+}
+
+// The name of an emoji that begins with `_`, typed by hand: at its next `_` the signs around it would become italics
+// before its last colon is there. The shortcuts leave updates of others alone.
+function $keepTypedName(emoji: readonly EmojiNamed[]): void {
+  const names = emoji.filter((entry) => entry.name.startsWith("_"));
+  const typed = names.length === 0 ? undefined : /:(_[a-z0-9_-]*_)$/u.exec($caretText()?.text ?? "")?.[1];
+  if (typed !== undefined && names.some((entry) => entry.name.startsWith(typed))) {
+    $addUpdateTag(COLLABORATION_TAG);
+  }
+}
+
+function sameEmoji(left: readonly EmojiAt[], right: readonly EmojiAt[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every(({ at, name }, index) => at === right[index]?.at && name === right[index]?.name)
+  );
+}
+
+// Marks an update that only shows the emoji anew: nothing to undo, and nothing typed that the Markdown shortcuts look at.
+export const EMOJI_ONLY = ["history-merge", COLLABORATION_TAG];
+
+// What decides which names go out as emoji changed: the names in the field show anew. `field`: its text, which stays as
+// it is, with everything in it spelled as before, unless a name loses its picture: that one may need an escape to stay
+// text. Not while an input method writes. Returns what the field was read from (`loadField`); null: nothing is loaded or
+// written yet.
+export function setSending(
+  editor: LexicalEditor,
+  { emoji, broadcast }: Pick<Sending, "emoji" | "broadcast">,
+  field: Field,
+  tags: readonly string[] = [],
+): Source | null {
+  const { source: before } = sendingOf(editor);
+  if (before === null && field.text === "") {
+    sending.set(editor, { emoji, broadcast, source: null });
+    return null;
+  }
+  const places = emojiPlaces(field.text, field.ranges, broadcast, emoji);
+  const { source } = readField(field.text, field.ranges, places);
+  if (before?.text === field.text && sameEmoji(before.emoji, source.emoji)) {
+    // The same names as before.
+    sending.set(editor, { emoji, broadcast, source: before });
+    return before;
+  }
+  const $written = (known: Source | null) => writeField($readBlocks(), known);
+  const lost = editor
+    .read(() => $written(before))
+    .emoji.some(({ at }) => !source.emoji.some((other) => other.at === at));
+  sending.set(editor, { emoji, broadcast, source });
+  editor.update($settleEmoji, { discrete: true, tag: [...EMOJI_ONLY, ...tags] });
+  const now = editor.read(() => $written(source));
+  const wanted = lost ? emojiPlaces(now.text, now.ranges, broadcast, emoji) : source.emoji;
+  if (!sameEmoji(now.emoji, wanted)) {
+    // Not every name can turn into its picture where it stands: one was read as Markdown until now (`:_x_:`), or one
+    // spelled as text stands next to it.
+    const { text, ranges } = lost ? now : field;
+    return loadField(editor, text, ranges, [...EMOJI_ONLY, ...tags], true);
+  }
+  if (!lost) {
+    // As in loadField, what the editor made of the blocks on its own counts as unchanged.
+    source.whole = fingerprint(editor.read(() => $readBlocks()));
+  }
+  return source;
+}
+
+// --- Pasting -----------------------------------------------------------------------------------------------------
+
+// What the text has before a point in its line: an emoji as its name, a link with its address, a mention as one
+// character.
 function $lineBefore(point: PointType): string {
   const node = point.getNode();
   const line = $lineOf(node) ?? ($isElementNode(node) ? node : null);
-  if (line === null) {
-    return "";
+  let before = "";
+  // Whether the point is in the node: nothing behind it counts.
+  const visit = (current: LexicalNode): boolean => {
+    const here = current.is(node);
+    if (!$isElementNode(current)) {
+      const text = $isMentionNode(current) ? "\uFFFC" : current.getTextContent();
+      before += here ? text.slice(0, point.offset) : text;
+      return here;
+    }
+    const link = $isLinkNode(current) && !$isAutoLinkNode(current) ? current : null;
+    before += link === null ? "" : "[";
+    const children = current.getChildren();
+    if ((here ? children.slice(0, point.offset) : children).some(visit) || here) {
+      return true;
+    }
+    before += link === null ? "" : `](${link.getURL()})`;
+    return false;
+  };
+  if (line !== null) {
+    visit(line);
   }
-  if (point.type === "text") {
-    return $textBefore(line, node, point.offset);
-  }
-  const children = $isElementNode(node) ? node.getChildren().slice(0, point.offset) : [];
-  const before = children.map((child) => ($isLineBreakNode(child) ? "\n" : child.getTextContent())).join("");
-  return node.is(line) ? before : $textBefore(line, node, 0) + before;
+  return before;
 }
 
 // Pasted in the middle of a line, the text goes on with that line: its first line starts no block there (`2. Mai` after
@@ -418,7 +809,7 @@ function $plainAs(paragraph: ElementNode, text: string): boolean {
 
 // Adds a format to the text of a node, except to code.
 function $addFormat(node: LexicalNode, format: number): void {
-  if ($isTextNode(node)) {
+  if ($isTextNode(node) || $isEmojiNode(node)) {
     if (!node.hasFormat("code")) {
       node.setFormat(node.getFormat() | format);
     }
@@ -442,7 +833,9 @@ const $plainTextAsMarkdown: ImportMimeTypeFunction = (data, selection, $next) =>
   const start = selection.isBackward() ? selection.focus : selection.anchor;
   const opening = standIn($lineBefore(start));
   const read = opening + text;
-  const { blocks } = readField(read, placePicks(read, $known()));
+  const ranges = placePicks(read, $known());
+  const { emoji, broadcast } = sendingOf($getEditor());
+  const { blocks } = readField(read, ranges, emojiPlaces(read, ranges, broadcast, emoji));
   const nodes = blocks.map($blockNode);
   const first = nodes[0];
   if (first === undefined || (opening !== "" && !$isParagraphNode(first))) {
@@ -526,21 +919,19 @@ export function createComposerEditor(onError: (error: Error) => void): LexicalEd
 
 // --- Blocks into the editor --------------------------------------------------------------------------------------
 
-function $textNode(run: TextRun): LexicalNode {
-  return $createTextNode(run.text).setFormat(run.format & FORMATS);
-}
-
 function $inlineNode(inline: Inline): LexicalNode {
   switch (inline.type) {
     case "text":
-      return $textNode(inline);
+      return $createTextNode(inline.text).setFormat(inline.format & FORMATS);
+    case "emoji":
+      return $createEmojiNode(inline.name, inline.format);
     case "mention":
       return $createMentionNode(inline.pick, inline.format);
     case "break":
       return $createLineBreakNode();
     case "link": {
       const link = new LinkNode(inline.url);
-      link.append(...inline.children.map($textNode));
+      link.append(...inline.children.map($inlineNode));
       return link;
     }
   }
@@ -549,7 +940,7 @@ function $inlineNode(inline: Inline): LexicalNode {
 // An address written as itself is its text, with its formats: it becomes a link again as the editor recognizes it.
 function $inlineNodes(inlines: readonly Inline[]): LexicalNode[] {
   return inlines.flatMap((inline) =>
-    inline.type === "link" && inline.auto ? inline.children.map($textNode) : [$inlineNode(inline)],
+    inline.type === "link" && inline.auto ? inline.children.map($inlineNode) : [$inlineNode(inline)],
   );
 }
 
@@ -622,44 +1013,68 @@ export function $writeBlocks(blocks: readonly Block[]): void {
 
 // --- Blocks out of the editor ------------------------------------------------------------------------------------
 
-function $runs(nodes: readonly LexicalNode[], into: TextRun[]): void {
-  for (const node of nodes) {
-    if ($isMentionNode(node) || $isTextNode(node)) {
-      into.push({ type: "text", text: withoutMarks(node.getTextContent()), format: node.getFormat() & FORMATS });
-    } else if ($isElementNode(node)) {
-      $runs(node.getChildren(), into);
+// A run of text; with a search, the names it looks for in it as emoji.
+function $textInlines(node: TextNode, search: Search | null): LinkInline[] {
+  const text = withoutMarks(node.getTextContent());
+  const format = node.getFormat() & FORMATS;
+  const inlines: LinkInline[] = [];
+  let end = 0;
+  if (search !== null && (format & CODE) === 0) {
+    const looked = (name: string, at: number) => search.known.has(name) && !search.ruledOut.has(placeOf({ node, at }));
+    for (const { at, name } of colonNames(text, looked)) {
+      search.found.push({ node, at, name });
+      inlines.push({ type: "text", text: text.slice(end, at), format }, { type: "emoji", name, format });
+      end = at + emojiText(name).length;
     }
   }
+  inlines.push({ type: "text", text: text.slice(end), format });
+  return inlines;
 }
 
-function $inlines(nodes: readonly LexicalNode[]): Inline[] {
+function $emojiInline(node: EmojiNode, search: Search | null): LinkInline {
+  search?.found.push({ node, at: 0, name: node.name() });
+  return { type: "emoji", name: node.name(), format: node.getFormat() & FORMATS };
+}
+
+function $linkInlines(nodes: readonly LexicalNode[], search: Search | null): LinkInline[] {
+  return nodes.flatMap((node) => {
+    if ($isEmojiNode(node)) {
+      return [$emojiInline(node, search)];
+    }
+    if ($isTextNode(node)) {
+      return $textInlines(node, $isMentionNode(node) ? null : search);
+    }
+    return $isElementNode(node) ? $linkInlines(node.getChildren(), search) : [];
+  });
+}
+
+function $inlines(nodes: readonly LexicalNode[], search: Search | null): Inline[] {
   const inlines: Inline[] = [];
   for (const node of nodes) {
     if ($isMentionNode(node)) {
       const pick = node.pick();
       inlines.push(
-        pick === null
-          ? { type: "text", text: withoutMarks(node.getTextContent()), format: node.getFormat() & FORMATS }
-          : { type: "mention", pick, format: node.getFormat() & FORMATS },
+        ...(pick === null
+          ? $textInlines(node, null)
+          : [{ type: "mention" as const, pick, format: node.getFormat() & FORMATS }]),
       );
+    } else if ($isEmojiNode(node)) {
+      inlines.push($emojiInline(node, search));
     } else if ($isLineBreakNode(node)) {
       inlines.push({ type: "break" });
-    } else if ($isTabNode(node)) {
-      inlines.push({ type: "text", text: "\t", format: node.getFormat() & FORMATS });
     } else if ($isTextNode(node)) {
-      inlines.push({ type: "text", text: withoutMarks(node.getTextContent()), format: node.getFormat() & FORMATS });
+      inlines.push(...$textInlines(node, search));
     } else if ($isLinkNode(node)) {
-      const children: TextRun[] = [];
-      $runs(node.getChildren(), children);
+      const children = $linkInlines(node.getChildren(), search);
       inlines.push({ type: "link", url: withoutMarks(node.getURL()), auto: $isAutoLinkNode(node), children });
     } else if ($isElementNode(node)) {
-      inlines.push(...$inlines(node.getChildren()));
+      inlines.push(...$inlines(node.getChildren(), search));
     }
   }
   return inlines;
 }
 
-function $list(node: ListNode): ListBlock {
+function $list(node: ListNode, search: Search | null): ListBlock {
   const items: ListItem[] = [];
   for (const child of node.getChildren()) {
     if (!$isListItemNode(child)) {
@@ -667,7 +1082,7 @@ function $list(node: ListNode): ListBlock {
     }
     const [only] = child.getChildren();
     if (child.getChildrenSize() === 1 && $isListNode(only)) {
-      const nested = $list(only);
+      const nested = $list(only, search);
       const previous = items[items.length - 1];
       if (previous !== undefined && previous.list === null) {
         previous.list = nested;
@@ -676,7 +1091,8 @@ function $list(node: ListNode): ListBlock {
       }
       continue;
     }
-    items.push({ children: $inlines(child.getChildren().filter((inner) => !$isListNode(inner))), list: null });
+    const inner = child.getChildren().filter((entry) => !$isListNode(entry));
+    items.push({ children: $inlines(inner, search), list: null });
   }
   return {
     type: "list",
@@ -687,50 +1103,155 @@ function $list(node: ListNode): ListBlock {
   };
 }
 
-function $block(node: LexicalNode): Block[] {
+function $block(node: LexicalNode, search: Search | null): Block[] {
   if ($isListNode(node)) {
-    return [$list(node)];
+    return [$list(node, search)];
   }
   if ($isQuoteContainerNode(node)) {
-    return [{ type: "quote", children: node.getChildren().flatMap($block) }];
+    return [{ type: "quote", children: node.getChildren().flatMap((child) => $block(child, search)) }];
   }
   if ($isCodeNode(node)) {
     return [
       { type: "code", language: withoutMarks(node.getLanguage() ?? ""), text: withoutMarks(node.getTextContent()) },
     ];
   }
-  if ($isElementNode(node)) {
-    return [{ type: "line", children: $inlines(node.getChildren()) }];
-  }
-  return [{ type: "line", children: $inlines([node]) }];
+  return [{ type: "line", children: $inlines($isElementNode(node) ? node.getChildren() : [node], search) }];
 }
 
-// What the editor holds, as blocks.
-export function $readBlocks(): Block[] {
-  return $getRoot().getChildren().flatMap($block);
+// What the editor holds, as blocks; with a search, the names it looks for as emoji.
+export function $readBlocks(search: Search | null = null): Block[] {
+  return $getRoot()
+    .getChildren()
+    .flatMap((node) => $block(node, search));
 }
 
 // --- The field ---------------------------------------------------------------------------------------------------
 
+// Marks the update that loads a text from outside: it is not a change of the field, and its emoji are read from it.
+export const LOAD_TAG = "nacho-load";
+
+// What the editor shows, line by line, and where each node stands in it.
+interface Shown {
+  text: string;
+  nodes: { node: LexicalNode; start: number; end: number }[];
+}
+
+function $shown(): Shown {
+  const shown: Shown = { text: "", nodes: [] };
+  const visit = (node: LexicalNode): void => {
+    const place = { node, start: shown.text.length, end: 0 };
+    shown.nodes.push(place);
+    if ($isElementNode(node)) {
+      node.getChildren().forEach(visit);
+    } else {
+      shown.text += node.getTextContent();
+    }
+    place.end = shown.text.length;
+    if ($isElementNode(node) && !node.isInline()) {
+      shown.text += "\n";
+    }
+  };
+  visit($getRoot());
+  return shown;
+}
+
+function $offsetIn({ nodes }: Shown, point: PointType): number {
+  const node = point.getNode();
+  const child = $isElementNode(node) ? node.getChildAtIndex(point.offset) : null;
+  const place = nodes.find((entry) => entry.node.is(child ?? node));
+  if (point.type === "text") {
+    return (place?.start ?? 0) + point.offset;
+  }
+  return (child === null ? place?.end : place?.start) ?? 0;
+}
+
+function $goTo({ nodes }: Shown, point: PointType, offset: number): void {
+  const leaves = nodes.filter(({ node }) => !$isElementNode(node) || node.isEmpty());
+  // Between two lines (of two lists that the editor makes one right after this), the next one.
+  const place = leaves.find(({ end }) => offset <= end) ?? leaves[leaves.length - 1];
+  if (place === undefined) {
+    return;
+  }
+  const { node, start, end } = place;
+  if ($isElementNode(node)) {
+    point.set(node.getKey(), 0, "element");
+  } else if ($isTextNode(node) && !$isMentionNode(node)) {
+    point.set(node.getKey(), Math.min(Math.max(offset, start), end) - start, "text");
+  } else {
+    const index = node.getIndexWithinParent();
+    point.set(node.getParentOrThrow().getKey(), offset <= start ? index : index + 1, "element");
+  }
+}
+
+// Runs what reads the text anew and puts the selection back where it was in it. What was Markdown until now has its signs
+// as text then (`:x:` in italics becomes `:_x_:`), and spaces at the end of a line are gone, which the text of the field
+// does not have: where the person goes on typing, they stay.
+function $keepSelection(replace: () => void): void {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) {
+    replace();
+    return;
+  }
+  const { format } = selection;
+  const before = $shown();
+  const passed = [selection.anchor, selection.focus].map((point) => before.text.slice(0, $offsetIn(before, point)));
+  replace();
+  const after = $shown();
+  const next = $createRangeSelection();
+  let gone = "";
+  [next.anchor, next.focus].forEach((point, index) => {
+    let offset = 0;
+    gone = "";
+    for (const char of passed[index] ?? "") {
+      let at = offset;
+      while (!after.text.startsWith(char, at) && /[_\n]/u.test(after.text[at] ?? "")) {
+        at += 1;
+      }
+      if (after.text.startsWith(char, at)) {
+        offset = at + char.length;
+        gone = "";
+      } else {
+        gone += char;
+      }
+    }
+    $goTo(after, point, offset);
+  });
+  next.format = format;
+  $setSelection(next);
+  if (next.isCollapsed() && /^[ \t]+$/u.test(gone)) {
+    next.insertText(gone);
+  }
+}
+
 // Puts the field's text into the editor and returns what it was then: written back unchanged, it is the same text. What
 // the editor makes of the blocks on its own (two lists of a kind in a row become one) counts as unchanged.
+// `inPlace`: the text is the one the field holds, and the caret stays where it is.
 export function loadField(
   editor: LexicalEditor,
   text: string,
   ranges: readonly MentionRange[],
   tags: readonly string[] = [],
+  inPlace = false,
 ): Source {
-  const reading = readField(text, ranges);
-  editor.update(() => $writeBlocks(reading.blocks), {
+  const { emoji, broadcast } = sendingOf(editor);
+  const reading = readField(text, ranges, emojiPlaces(text, ranges, broadcast, emoji));
+  const $write = () => $writeBlocks(reading.blocks);
+  editor.update(inPlace ? () => $keepSelection($write) : $write, {
     discrete: true,
-    tag: ["history-merge", ...tags],
+    tag: ["history-merge", LOAD_TAG, ...tags],
   });
-  return { ...reading.source, whole: fingerprint(editor.read($readBlocks)) };
+  const source = { ...reading.source, whole: fingerprint(editor.read(() => $readBlocks())) };
+  sending.set(editor, { emoji, broadcast, source });
+  return source;
 }
 
 // The field's text and ranges for what the editor holds now.
 export function fieldOf(editor: LexicalEditor, source: Source | null): Field {
-  return writeField(editor.read($readBlocks), source);
+  const { text, ranges } = writeField(
+    editor.read(() => $readBlocks()),
+    source,
+  );
+  return { text, ranges };
 }
 
 // --- Suggestions -------------------------------------------------------------------------------------------------
@@ -758,7 +1279,7 @@ function $textBefore(line: ElementNode, anchor: LexicalNode, offset: number): st
       text += $isMentionNode(node) ? "\uFFFC" : node.getTextContent().slice(0, offset);
       return true;
     }
-    if ($isMentionNode(node)) {
+    if ($isMentionNode(node) || $isEmojiNode(node)) {
       text += "\uFFFC";
     } else if ($isLineBreakNode(node)) {
       text += "\n";
@@ -866,7 +1387,7 @@ export function $insertAtCaret(
 function $pointAt(line: ElementNode, offset: number): { node: TextNode; offset: number } | null {
   let rest = offset;
   const visit = (node: LexicalNode): { node: TextNode; offset: number } | null => {
-    if ($isMentionNode(node) || $isLineBreakNode(node)) {
+    if ($isMentionNode(node) || $isEmojiNode(node) || $isLineBreakNode(node)) {
       rest -= 1;
       return null;
     }
@@ -921,6 +1442,13 @@ function $replaceAcross(
   return true;
 }
 
+function $isAtEnd(link: LinkNode, { key, offset, type }: PointType): boolean {
+  const last = type === "text" ? link.getLastDescendant() : link;
+  return (
+    key === last?.getKey() && offset === ($isElementNode(last) ? last.getChildrenSize() : last.getTextContentSize())
+  );
+}
+
 // Inserts text at the caret (an emoji from the picker) in place of what is selected, with a space before it where
 // `spaced` asks for one, and a space after it as after a suggestion (insertAt in mentions.ts).
 export function $insertText(text: string, spaced: (before: string) => boolean): void {
@@ -931,8 +1459,13 @@ export function $insertText(text: string, spaced: (before: string) => boolean): 
   if (!selection.isCollapsed()) {
     selection.removeText();
   }
-  const context = $caretText();
-  selection.insertText(`${context !== null && spaced(context.text) ? " " : ""}${text}`);
+  const link = $ancestor(selection.anchor.getNode(), $isLinkNode);
+  if (link !== null && $isAtEnd(link, selection.anchor)) {
+    // Written there, it goes on behind the link: that is what the space is asked for.
+    link.selectNext(0, 0);
+  }
+  const glued = !$inCode(selection) && spaced($lineBefore(selection.anchor));
+  selection.insertText(`${glued ? " " : ""}${text}`);
   const after = $getSelection();
   if (!$isRangeSelection(after)) {
     return;

@@ -30,11 +30,10 @@ export function EditLinkForm({ spaceId, conversationId, link }: EditLinkFormProp
       <fieldset disabled={busy} className="flex flex-col gap-4">
         <LinkFields draft={form.draft} setField={setField} errors={errors} disabled={busy} />
       </fieldset>
-      {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
       {error !== null && (
         <ErrorNote error={error} testId="edit-link-error" overrides={{ not_found: messages.conversationLinks.gone }} />
       )}
-      <DialogFooter>
+      <DialogFooter note={form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}>
         <DialogClose asChild>
           <Button variant="secondary" disabled={busy}>
             {messages.common.cancel}

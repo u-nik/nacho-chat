@@ -33,7 +33,7 @@ export function ScheduledEditForm({ space, current, opened, broadcast }: Schedul
   const messages = useMessages();
   const texts = messages.scheduled.editDialog;
   const { record, gone } = useScheduledRecord(current, opened);
-  const { form, mentions, setText, submit, busy, conflict, remaining, textError, error } = useScheduledEditForm(
+  const { form, mentions, emoji, setText, submit, busy, conflict, remaining, textError, error } = useScheduledEditForm(
     space,
     record,
     gone,
@@ -47,6 +47,8 @@ export function ScheduledEditForm({ space, current, opened, broadcast }: Schedul
     text: form.draft.text,
     ranges: mentions.ranges,
     known: mentions.known,
+    emoji,
+    broadcast,
     locked,
     inputRef,
     change: (next, ranges) => setText(next, null, ranges),
@@ -128,9 +130,8 @@ export function ScheduledEditForm({ space, current, opened, broadcast }: Schedul
         </FormField>
         {remaining !== null && <CharacterCounter remaining={remaining} testId="scheduled-edit-counter" />}
       </fieldset>
-      {conflict && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
       {error != null && <ErrorNote error={error} testId="scheduled-edit-error" />}
-      <DialogFooter>
+      <DialogFooter note={conflict && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}>
         <DialogClose asChild>
           <Button variant="secondary" disabled={busy} data-testid="scheduled-edit-cancel">
             {messages.common.cancel}

@@ -4,6 +4,7 @@ import { useStore } from "zustand";
 import {
   AlertDialog,
   AlertDialogAction,
+  AlertDialogBody,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -69,25 +70,27 @@ function AlertDialogs() {
         >
           <AlertDialogHeader>
             <AlertDialogTitle>{request.title}</AlertDialogTitle>
-            <AlertDialogDescription>{request.description}</AlertDialogDescription>
           </AlertDialogHeader>
-          {request.choice !== undefined && (
-            <div className="flex items-center gap-3">
-              <Checkbox
-                ref={choice}
-                id={choiceId}
-                checked={request.choice.checked}
-                onCheckedChange={(checked) => checkAlertChoice(request.id, checked === true)}
-                data-testid="alert-choice"
-              />
-              <label
-                htmlFor={choiceId}
-                className="flex min-h-10 min-w-0 flex-1 items-center text-label pointer-coarse:min-h-touch"
-              >
-                {request.choice.label}
-              </label>
-            </div>
-          )}
+          <AlertDialogBody>
+            <AlertDialogDescription>{request.description}</AlertDialogDescription>
+            {request.choice !== undefined && (
+              <div className="flex items-center gap-3">
+                <Checkbox
+                  ref={choice}
+                  id={choiceId}
+                  checked={request.choice.checked}
+                  onCheckedChange={(checked) => checkAlertChoice(request.id, checked === true)}
+                  data-testid="alert-choice"
+                />
+                <label
+                  htmlFor={choiceId}
+                  className="flex min-h-10 min-w-0 flex-1 items-center text-label pointer-coarse:min-h-touch"
+                >
+                  {request.choice.label}
+                </label>
+              </div>
+            )}
+          </AlertDialogBody>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="alert-cancel">{request.cancel ?? messages.common.cancel}</AlertDialogCancel>
             <AlertDialogAction

@@ -30,6 +30,7 @@ export function SubscriptionDialog({
       onOpenChange={onOpenChange}
       title={subscription === null ? texts.create.title(bot.name) : texts.edit.title(bot.name)}
       description={subscription === null ? texts.create.description : texts.edit.description}
+      size="xl"
       testId={subscription === null ? "create-subscription-dialog" : "edit-subscription-dialog"}
       fallbackFocus={fallbackFocus}
     >

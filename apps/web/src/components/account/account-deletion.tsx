@@ -28,6 +28,7 @@ export function AccountDeletion() {
         onOpenChange={setOpen}
         title={texts.dialog.title}
         description={texts.dialog.text}
+        size="md"
         testId="delete-account-dialog"
       >
         <DeleteAccountForm />

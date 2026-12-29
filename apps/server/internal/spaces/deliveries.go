@@ -888,12 +888,6 @@ func (s *Service) postNotice(ctx context.Context, args EventSubscriptionNoticeAr
 // noticeText says that a subscription was disabled and where to enable it again, by the host of its address alone:
 // the rest of an address may hold a secret of the receiver.
 func noticeText(language, host, link string) string {
-	if language == locale.German {
-		return fmt.Sprintf("Das Event-Abonnement dieses Bots an **%s** ist abgeschaltet: Seit 24 Stunden ist keiner "+
-			"seiner Aufrufe angekommen. Wer Bots verwalten darf, schaltet es unter Integrationen wieder ein: %s\n\n"+
-			"Diese Nachricht schreibt die Anwendung. Eine Antwort hier erreicht den Bot wie jede Nachricht.", host, link)
-	}
-	return fmt.Sprintf("The event subscription of this bot to **%s** is switched off: none of its calls has arrived "+
-		"for 24 hours. Whoever may manage bots switches it on again under Integrations: %s\n\n"+
-		"The application writes this message. An answer here reaches the bot like any message.", host, link)
+	texts := locale.In(language)
+	return texts.Say("spaces.subscription.disabled", "host", host, "link", link) + "\n\n" + texts.Say("spaces.subscription.note")
 }
