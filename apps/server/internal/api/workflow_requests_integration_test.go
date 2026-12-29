@@ -430,7 +430,7 @@ func TestASlowSystemHoldsUpNoRunWithoutACall(t *testing.T) {
 
 // A new secret ends the old one at once: the next call is signed with it. Only whoever manages bots asks for one, and
 // the audit log notes it. A secret that the keys of the installation no longer open fails every call with
-// request_failed until the workflow gets a new one (docs/operations.md).
+// request_failed until the workflow gets a new one.
 func TestANewSecretEndsTheOldOne(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)

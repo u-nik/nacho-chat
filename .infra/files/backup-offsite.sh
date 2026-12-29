@@ -38,14 +38,14 @@ refuse() {
 }
 
 # The guard knows nothing of a source that is damaged but not emptied, nor of whoever deletes at the target itself:
-# against both, only the earlier versions there help (docs/operations.md, The target outside the cluster).
+# against both, only the earlier versions there help (docs/specification.md 7.4).
 versioning=$(rclone backend versioning "$RCLONE_CONFIG_OFFSITE_REMOTE") || versioning=""
 case $versioning in
   '"Enabled"') ;;
   "") echo "WARNING: whether the target keeps earlier versions cannot be read; check that versioning is on there" \
-    "(docs/operations.md, The target outside the cluster)" >&2 ;;
+    "(https://u-nik.github.io/nacho-chat/en/installation/backup/#a-backup-storage-in-the-cluster)" >&2 ;;
   *) echo "WARNING: versioning is off at the target ($versioning): what is overwritten or deleted there is lost" \
-    "(docs/operations.md, The target outside the cluster)" >&2 ;;
+    "(https://u-nik.github.io/nacho-chat/en/installation/backup/#a-backup-storage-in-the-cluster)" >&2 ;;
 esac
 
 for bucket in $BUCKETS; do
@@ -70,7 +70,7 @@ for bucket in $BUCKETS; do
     rclone cat "backup:$bucket" --include '/*/base/*/backup.info' >"$work/backups"
     if ! grep -q '^status=DONE$' "$work/backups"; then
       refuse "$bucket" "the backup storage holds no completed full backup of the database. Was it lost or emptied?\
- Check it, then make a full backup; until there is one, every run fails (docs/operations.md, The backup storage was emptied)."
+ Check it, then make a full backup; until there is one, every run fails (https://u-nik.github.io/nacho-chat/en/installation/backup/#the-copy-is-refused)."
       continue
     fi
   fi
@@ -105,7 +105,7 @@ for bucket in $BUCKETS; do
   if [ -n "$lost" ]; then
     refuse "$bucket" "$lost at the target are gone from the backup storage, more than $MAX_DELETE_PERCENT percent. Was\
  it lost or emptied? Check it; if the deletion is on purpose, let it pass with one run with MAX_DELETE_PERCENT=100\
- (docs/operations.md, The backup storage was emptied)."
+ (https://u-nik.github.io/nacho-chat/en/installation/backup/#the-copy-is-refused)."
   fi
 done
 

@@ -21,7 +21,8 @@ Once every pod is ready, check the installation from inside the cluster:
 
 Secrets: the job {{ $fullname }}-secrets created those that were missing and need nothing but random values
 (secrets.generate). They exist only in the cluster: keep a copy outside it. Without the session keys in
-{{ $secrets.app }}, a restored database cannot open what they sealed (docs/operations.md, Secrets).
+{{ $secrets.app }}, a restored database cannot open what they sealed
+(https://u-nik.github.io/nacho-chat/en/installation/backup/#keep-the-secrets).
 {{- end }}
 {{- if not $routed }}
 
@@ -75,7 +76,7 @@ this installation.
 {{- if and .Values.nats.enabled (not .Values.nats.credentials.required) }}
 
 NATS lets everybody in who reaches it (nats.credentials.required is false). Once the pods of api, realtime and worker
-run with this release, set it back to true (docs/operations.md, Upgrades).
+run with this release, set it back to true.
 {{- end }}
 {{- if $noBackup }}
 {{- $what := ternary (ternary "database and files are" "the database is" .Values.objectStore.enabled) "the files are" .Values.postgres.enabled }}
@@ -105,11 +106,12 @@ ingress controller, add the header there, for example through ingress.hostAnnota
 
 api.trustedProxies is 0: Nacho does not know the browsers' addresses. After too many failed sign-ins everybody's attempts
 wait two seconds, instead of those of one address being refused; a script that sends many at once is not stopped. Name
-the number of proxies in front of api, the ingress controller included (docs/operations.md, The brake per IP address).
+the number of proxies in front of api, the ingress controller included
+(https://u-nik.github.io/nacho-chat/en/installation/production/#tell-nacho-how-many-proxies-stand-in-front-of-it).
 {{- end }}
 {{- if $missing }}
 
 For production, values-production.yaml, which comes with the chart, switches on backup, virus scan, NetworkPolicies
 and the limit before sign-in, with more than one pod for the application, PostgreSQL, NATS and ClamAV
-(docs/operations.md, Values).
+(https://u-nik.github.io/nacho-chat/en/installation/production/).
 {{- end }}

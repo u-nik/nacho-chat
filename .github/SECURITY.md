@@ -20,8 +20,7 @@ against an installation of your own, never against somebody else's or with other
 ## Which versions get fixes
 
 A fix goes into `main` and the next release. Only the newest release gets fixes; there are none for earlier ones, so
-updating is the way to get one ([Operations](../docs/operations.md) describes how). There is no release yet: until the
-first one, only `main` counts.
+updating is the way to get one ([how to update](https://u-nik.github.io/nacho-chat/en/installation/maintenance/#update)).
 
 ## What to expect
 

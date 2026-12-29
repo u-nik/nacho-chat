@@ -21,6 +21,7 @@ description: Nacho ist ein Team-Chat mit Channels, Threads, Direktnachrichten, D
 | ein anderes System anbinden | [Integrationen: welche passt](./integrations/overview.md) |
 | wissen, wer was darf | [Rechte](./reference/permissions.md) |
 | ein Problem lösen | [Fehlerbehebung](./reference/troubleshooting.md) |
+| Nacho selbst betreiben | [Nacho installieren](./installation/overview.md) |
 
 ## Wie die Seiten aufgebaut sind
 
@@ -40,4 +41,4 @@ Jede Seite gibt es auch als reines Markdown: Folge „Als Markdown ansehen“ un
 
 ## Nacho selbst betreiben
 
-Nacho ist Software, die du auf deinem eigenen Kubernetes-Cluster installierst. Diese Seiten richten sich an alle, die Nacho benutzen; [Selbst betreiben](./reference/self-hosting.md) führt zu dem, was Administratoren einer Installation brauchen.
+Nacho ist Software, die du auf deinem eigenen Server oder Kubernetes-Cluster installierst. Wie das geht, mit Docker Compose oder Helm, steht unter [Nacho installieren](./installation/overview.md).

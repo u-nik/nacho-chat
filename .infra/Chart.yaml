@@ -23,8 +23,8 @@ annotations:
   # For Artifact Hub, which lists the chart from its OCI repository and shows README.md and values.schema.json.
   artifacthub.io/license: Apache-2.0
   artifacthub.io/links: |
-    - name: Operations guide
-      url: https://github.com/u-nik/nacho-chat/blob/main/docs/operations.md
+    - name: Installation guide
+      url: https://u-nik.github.io/nacho-chat/en/installation/overview/
     - name: Specification
       url: https://github.com/u-nik/nacho-chat/blob/main/docs/specification.md
     - name: Changelog

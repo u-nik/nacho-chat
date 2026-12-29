@@ -20,7 +20,7 @@ image=alpine/socat:1.8.0.3@sha256:beb4a68d9e4fe6b0f21ea774a0fde6c31f580dde636893
 node_port=30443
 
 warn() {
-  echo "turn-port.sh: $1; calls in the local browser connect without sound and picture (docs/operations.md, Calls)" >&2
+  echo "turn-port.sh: $1; calls in the local browser connect without sound and picture" >&2
 }
 
 case "$action" in

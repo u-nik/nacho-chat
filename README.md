@@ -1,13 +1,12 @@
 # Nacho
 
-Not another chat, obviously: a multi-tenant chat platform. It is open source, can be run in your own Kubernetes
-cluster, and will also be available as a hosted service. What is built and how is defined in
+Not another chat, obviously: a multi-tenant chat platform. It is open source, can be run on your own server or
+Kubernetes cluster, and will also be available as a hosted service. What is built and how is defined in
 [docs/specification.md](docs/specification.md); the working rules are in [AGENTS.md](AGENTS.md).
 
-Status: milestones M0 to M5 are implemented (specification 9), as is the chart for existing clusters. There is no
-release yet; with the first one, the Helm chart is published as an OCI artifact under `ghcr.io/u-nik/nacho-chat/`
-(specification 7.6). How to install and run it: [Operations](docs/operations.md). How to use it: the
-[user documentation](https://u-nik.github.io/nacho-chat/) in English and German.
+Status: milestones M0 to M5 are implemented (specification 9), as is the chart for existing clusters. The
+[documentation](https://u-nik.github.io/nacho-chat/) in English and German says how to use Nacho and
+[how to install it](https://u-nik.github.io/nacho-chat/en/installation/overview/), with Docker Compose or Helm.
 
 ## Structure
 
@@ -16,12 +15,12 @@ release yet; with the first one, the Helm chart is published as an OCI artifact 
 | `apps/server/` | Go: one program with the roles `api`, `realtime`, `worker`, and the command `migrate` |
 | `apps/web/` | Web client (React, Vite); served by `api` |
 | `apps/desktop/` | Desktop client (Tauri, Rust): a window onto an installation's web client, with a number on the icon, notifications and `nacho://` links; [its README](apps/desktop/README.md) |
-| `apps/docs/` | User documentation in English and German (Astro, Starlight), published to GitHub Pages; the rules for writing are in [its AGENTS.md](apps/docs/AGENTS.md) |
-| `.infra/` | Helm chart for every installation: local, hosted, self-hosted |
+| `apps/docs/` | Documentation for users and for whoever installs Nacho, in English and German (Astro, Starlight), published to GitHub Pages; the rules for writing are in [its AGENTS.md](apps/docs/AGENTS.md) |
+| `.infra/` | Helm chart for every installation: local, hosted, self-hosted; under `compose/`, the installation on a single server with Docker Compose |
 | `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts, and under `dev/install/` what the installations of `task test:install:…` run outside the chart |
 | `tests/e2e/` | Browser tests against the running stack; under `docs/`, the screenshots of the user documentation |
 | `tests/chart/` | Sets of values the chart checks render (`task chart:check`); under `install/`, what `task test:install:…` changes to install them in kind |
-| `docs/` | Specification; [Operations](docs/operations.md), the guide for every installation, with an example of its values; [Repository](docs/repository.md), how this repository is set up on GitHub |
+| `docs/` | Specification; an [example of the values](docs/values.example.yaml) of a production installation; [Repository](docs/repository.md), how this repository is set up on GitHub |
 
 ## Run locally
 
@@ -161,8 +160,8 @@ the user documentation (`apps/docs/`, `tests/e2e/docs/`), which is published on 
 the release: release-please creates the tag `vX.Y.Z` and a draft release with the changelog, and the tag starts
 `release.yml`, which publishes the image and the chart, builds the packages of the desktop client for macOS, Windows and
 Linux (`apps/desktop/README.md`) and attaches them, with their cosign signature bundles, `latest.json` for the apps'
-updates, the chart's package and one `SHA256SUMS`, to the draft. Its last job alone writes to the draft, and adds to its notes that the desktop packages are
-not signed for the systems yet (#148). The release notes are then written by hand (contract steps and the jobs they rely
+updates, the chart's package, the files for Docker Compose and one `SHA256SUMS`, to the draft. Its last job alone writes
+to the draft, and adds to its notes that the desktop packages are not signed for the systems yet (#148). The release notes are then written by hand (contract steps and the jobs they rely
 on; specification 7.6) before the draft is published.
 
 - The release pull request is merged only once CI has passed on `main`, browser tests included: the tag, and with it

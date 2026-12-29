@@ -1093,7 +1093,7 @@
       "type": "timeseries",
       "id": 23,
       "title": "Media traffic",
-      "description": "Bits per second the media server receives (incoming) and sends (outgoing), retransmissions included. Only with calls.enabled; sizing in docs/operations.md, Calls.",
+      "description": "Bits per second the media server receives (incoming) and sends (outgoing), retransmissions included. Only with calls.enabled.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

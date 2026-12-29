@@ -15,7 +15,7 @@ alter table accounts add column email_confirmed_at timestamptz not null default 
 
 -- One account per address (decision 4), without regard to case, among the accounts that are not deleted. Until now
 -- the address was a copy of Keycloak's that could lag behind, so that two accounts could carry one address. Whoever
--- runs the installation settles such a pair by hand (docs/operations.md, "Two accounts with one address"); the
+-- runs the installation settles such a pair by hand, with another address for one of them; the
 -- message names the accounts by their ID, not by the address. An account whose copy gave the address up to another one
 -- (auth.Manager while Keycloak runs) carries none until Keycloak tells it its own: an empty address counts for nobody.
 -- +goose StatementBegin
@@ -35,7 +35,7 @@ begin
     order by address
     limit 1;
     if pair is not null then
-        raise exception 'accounts % carry the same email address apart from case; settle this by hand before the upgrade (docs/operations.md, "Two accounts with one address")', pair;
+        raise exception 'accounts % carry the same email address apart from case; settle this by hand before the upgrade: give one of them another address in accounts.email', pair;
     end if;
 end $$;
 -- +goose StatementEnd

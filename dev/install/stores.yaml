@@ -37,7 +37,7 @@ spec:
             - ssl_cert_file=/etc/postgres-tls/tls.crt
             - -c
             - ssl_key_file=/etc/postgres-tls/tls.key
-            # What docs/operations.md, "Database connections", gives for one pod per role with the pools of the
+            # What the documentation (Production on Kubernetes, PostgreSQL) gives for one pod per role with the pools of the
             # production profile: 144.
             - -c
             - max_connections=150
@@ -78,7 +78,7 @@ spec:
           secret: { secretName: postgres-tls, defaultMode: 0440 }
 ---
 # The logins and the database of docs/specification.md 7.4, as an administrator creates them on an external server
-# (docs/operations.md).
+# (apps/docs, Production on Kubernetes).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -300,7 +300,7 @@ spec:
       port: 9000
       targetPort: s3
 ---
-# RustFS does not send the header that the file host needs (docs/operations.md, Existing clusters).
+# RustFS does not send the header that the file host needs (fileHost.nosniff in .infra/values.yaml).
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:

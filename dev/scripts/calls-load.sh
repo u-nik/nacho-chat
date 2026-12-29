@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Media load test against the local cluster (docs/operations.md, Calls). LiveKit's load tester (lk load-test) puts
+# Media load test against the local cluster. LiveKit's load tester (lk load-test) puts
 # simulated people into one call: publishers send generated video (and audio), and everyone receives the others. The
 # script measures what the media server needs once all of them are in: CPU from its cgroup, traffic from its network
 # interface, averaged over the time in between.

@@ -602,7 +602,7 @@ func (s *Service) PrepareCommandCall(ctx context.Context, actor Actor, spaceID, 
 		}
 		opened, err := s.box.Open(commandSecretPurpose, row.Secret)
 		if errors.Is(err, secret.ErrInvalid) {
-			// Sealed with a key the installation dropped since (docs/operations.md): only creating the command anew
+			// Sealed with a key the installation dropped since: only creating the command anew
 			// helps, and whoever ran it should hear that it failed, not that the server did.
 			return apierror.CommandFailed("the secret of the command can no longer be read; it has to be created again")
 		}

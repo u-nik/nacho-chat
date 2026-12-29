@@ -5,9 +5,8 @@ threads, files, search and notifications, and a sign-in of its own with password
 identity providers over OpenID Connect. This chart runs all of it on Kubernetes, the same way for a self-hosted
 installation, the hosted service and local development.
 
-Source, issues and the full documentation: <https://github.com/u-nik/nacho-chat>. The operations guide
-([docs/operations.md](https://github.com/u-nik/nacho-chat/blob/main/docs/operations.md)) is the reference for
-everything below.
+Source and issues: <https://github.com/u-nik/nacho-chat>. How to install Nacho step by step, back it up and update it:
+the [installation guide](https://u-nik.github.io/nacho-chat/en/installation/overview/).
 
 ## What the chart runs
 
@@ -54,11 +53,13 @@ such as the session keys and the passwords of the bundled PostgreSQL and storage
 before every installation and upgrade if they are missing (`secrets.generate`); it never changes one that exists. The
 others exist before the installation: SMTP, the identity providers, the copy outside the cluster, and the credentials of
 every external service. All of them can come from External Secrets instead (`externalSecrets`). The values exist only in
-the cluster: keep a copy of the generated Secrets outside it. The operations guide lists every field.
+the cluster: keep a copy of the generated Secrets outside it. Every field:
+[Secrets](https://u-nik.github.io/nacho-chat/en/installation/production/#secrets).
 
 ## Installing
 
-Every release publishes the chart and the images signed with cosign; the operations guide shows how to verify them.
+Every release publishes the chart and the images signed with cosign:
+[how to verify them](https://u-nik.github.io/nacho-chat/en/installation/maintenance/#check-the-signature).
 
 ```sh
 # The minimal setup
@@ -75,8 +76,7 @@ helm test nacho --namespace nacho
 
 With ArgoCD, the Application names `values-production.yaml` under `valueFiles`, before the environment's values.
 
-`helm test` asks `api` whether it is ready, which it is once it reaches its database. ArgoCD skips the test pod; the
-operations guide shows how to start it by hand there.
+`helm test` asks `api` whether it is ready, which it is once it reaches its database. ArgoCD skips the test pod.
 
 ## Values
 
@@ -114,14 +114,14 @@ environment over the profile is in
 ## Upgrades
 
 Chart and application share one version. Read the release notes of every release between the installed one and the
-target; the operations guide describes what skipping releases risks.
+target: they name what an upgrade needs, and what skipping releases risks.
 
 ## Uninstalling
 
 `helm uninstall` leaves the data: the database (the `Cluster` of CloudNativePG, `postgres.keepOnUninstall`), the volumes
 of the file storage and of the backup storage, and the generated Secrets. A new installation with the same release name
-in the same namespace goes on with them. The operations guide describes what stays, how to come back, also under another
-release name, and how to delete everything.
+in the same namespace goes on with them. How to come back under another
+release name, and how to delete everything: [Uninstall](https://u-nik.github.io/nacho-chat/en/installation/maintenance/#uninstall).
 
 ## License
 

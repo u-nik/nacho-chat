@@ -17,6 +17,7 @@
       "exclude-paths": ["apps/docs", "tests/e2e/docs"],
       "extra-files": [
         { "type": "generic", "path": ".infra/Chart.yaml" },
+        { "type": "generic", "path": ".infra/compose/compose.yaml" },
         { "type": "json", "path": "apps/desktop/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "apps/desktop/package-lock.json", "jsonpath": "$.version" },
         { "type": "json", "path": "apps/desktop/package-lock.json", "jsonpath": "$.packages[''].version" }

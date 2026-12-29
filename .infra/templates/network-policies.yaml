@@ -21,7 +21,7 @@ spec:
   podSelector: {}
   policyTypes: [Ingress]
 ---
-{{- /* With HTTP-01, cert-manager creates a solver in the namespace for every certificate check (docs/operations.md).
+{{- /* With HTTP-01, cert-manager creates a solver in the namespace for every certificate check.
 Let's Encrypt queries it through the ingress controller; without this rule the default deny would keep it out, and no
 certificate would be issued or renewed. */}}
 apiVersion: networking.k8s.io/v1
@@ -120,7 +120,7 @@ spec:
       ports:
         - port: http
         - port: turn
-    # The API for api and worker, and the media load test (task test:calls:load, docs/operations.md), which talks
+    # The API for api and worker, and the media load test (task test:calls:load), which talks
     # to the media server directly.
     - from:
         {{- range $component := list "api" "worker" "calls-load-test" }}

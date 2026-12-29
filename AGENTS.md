@@ -33,9 +33,10 @@ The root holds only these folders and the files that operate from there (`Taskfi
 AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, not into the root.
 
 - `apps/`: everything that ships: `server`, `web`, and `desktop`, the desktop client (Tauri, Rust), which shows an
-  installation's own web client in a window of its own; and `docs`, the user documentation in English and German,
-  published to GitHub Pages. Its rules are in `apps/docs/AGENTS.md`.
-- `.infra/`: Helm chart for every installation. ArgoCD expects it at this path; releases publish it from here.
+  installation's own web client in a window of its own; and `docs`, the documentation in English and German for users and for
+  whoever installs and runs Nacho, published to GitHub Pages. Its rules are in `apps/docs/AGENTS.md`.
+- `.infra/`: Helm chart for every installation. ArgoCD expects it at this path; releases publish it from here. Under
+  `.infra/compose/`, the installation on a single server with Docker Compose, which is no part of the chart.
 - `dev/`: only for local development, never in production: kind configuration, values, manifests (mailbox, development
   secrets), and scripts for the local cluster; under `dev/install/`, what the test installations run outside the chart.
   `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
@@ -48,7 +49,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - `.claude/skills/nacho-review/`: this repository's review skill.
 - `.github/`: CI, the release workflows, the configuration of release-please and Dependabot, the exceptions for known
   vulnerabilities and the security policy. Workflows name their actions by commit (`task workflows:check`), and the
-  `Dockerfile` and `.infra/files/image-values.yaml` their images by digest (`task images:check`).
+  `Dockerfile`, `.infra/files/image-values.yaml` and `.infra/compose/compose.yaml` their images by digest (`task
+  images:check`).
 
 ## Configuration and secrets
 
@@ -61,6 +63,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   is described in `values.yaml` and in `values.schema.json`, and nothing in the chart assumes the hosted service.
   Resource names come from `nacho.fullname`, never a fixed `nacho-`, and every pod gets the cluster settings through the
   helpers in `_helpers.tpl` (specification 7.1, 7.6).
+- A setting that `api`, `realtime` or `worker` cannot start without also goes into `.infra/compose/compose.yaml`: the
+  installation with Docker Compose runs the same image.
 - Uninstalling the chart, another name or ArgoCD's pruning never deletes data (specification 7.1). The database and what
   it writes its backup with carry `nacho.keepAnnotations`; the claims of a StatefulSet, which Helm leaves anyway, carry
   `nacho.argoKeepAnnotation`.
@@ -73,8 +77,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   time, and their test runs together are more than it can take. A local run stays allowed wherever it is necessary or
   useful, and needs no approval: a single test while working on it, a failure from CI to reproduce, or what CI does
   not run.
-- On every pull request, CI runs `task check`, `task test:integration` and `task vulnerabilities:image`, and
-  `task desktop:check` where it touches `apps/desktop` or the web client's end of its bridge.
+- On every pull request, CI runs `task check`, `task test:integration`, `task vulnerabilities:image` and `task
+  test:compose`, and `task desktop:check` where it touches `apps/desktop` or the web client's end of its bridge.
 - CI runs the browser tests and the checks of a running cluster (`task test:e2e`, `test:network`, `test:nats`,
   `test:chart`, `test:restore` and `test:install:minimal`) on `main` and by hand, not on a pull request. Whoever
   changes something they cover (the web client, what `api`, `realtime` or `worker` do, the `Dockerfile`, the chart,
@@ -337,7 +341,7 @@ findings:
   browser. Anything that goes to an entire Space makes every one of its browsers reload: only what concerns the
   entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
   subjects; NATS lets the roles use only those that the chart allows (`.infra/templates/_nats.tpl`), and a new one is
-  allowed there and named in `docs/operations.md` one release before the first pod uses it (specification 5.8). What
+  allowed there and named in the documentation (`installation/production`) one release before the first pod uses it (specification 5.8). What
   attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last event of a change
   when someone joins and the first when someone leaves: whoever joins is already listening when their browser reloads;
   whoever leaves no longer hears anything of what their departure triggers. Who hears an event is stated in the API

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rehearses what stays when the chart goes (docs/specification.md 7.1; docs/operations.md, Uninstalling), in the
+# Rehearses what stays when the chart goes (docs/specification.md 7.1), in the
 # installation of task test:install:reinstall. "uninstall" makes a backup, checks an upgrade over a StatefulSet from
 # before and that a changed name is refused, takes the release away and checks that the database, every volume and every
 # generated Secret are still there, and that a new installation under another name is refused. "check", after the new

@@ -302,6 +302,13 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: dist
+      # The installation with Docker Compose, with this release's image: its documentation fetches both files from the
+      # latest release.
+      - name: Add the files for Docker Compose
+        run: |
+          sed -E "s|^(  image: ghcr.io/u-nik/nacho-chat/server:)[^ ]+|\1$VERSION|" .infra/compose/compose.yaml > dist/compose.yaml
+          grep -q -x -F "  image: ghcr.io/u-nik/nacho-chat/server:$VERSION # x-release-please-version" dist/compose.yaml
+          cp .infra/compose/env.example dist/
       # What an installed desktop app reads to find this release: the version and, for each kind that installs its
       # update itself, the address of the package here and its signature (the job "updates"). Nothing is written unless
       # every signature is one of the key in tauri.conf.json for this version: the secret may be another key's, and the
