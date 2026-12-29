@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1618,5 +1619,78 @@ func TestTheMigrationOfTheProfileCardRunsAgainAfterAnInterruption(t *testing.T) 
 	var shown bool
 	if err := conn.QueryRowContext(ctx, "select show_local_time from accounts").Scan(&shown); err != nil || !shown {
 		t.Errorf("a new account shows its local time: %t (%v)", shown, err)
+	}
+}
+
+// Which languages there are is known to the server alone. The way back brings the list back, and leaves no account with
+// a language that the release before could not have written.
+func TestTheMigrationOfTheLanguagesRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	ada, bob := uuid.New(), uuid.New()
+	languages := func() []string {
+		t.Helper()
+		var found []string
+		for _, statement := range []string{"select locale from accounts order by email", "select locale from email_links order by email"} {
+			rows, err := conn.QueryContext(ctx, statement)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+				var one string
+				if err := rows.Scan(&one); err != nil {
+					t.Fatal(err)
+				}
+				found = append(found, one)
+			}
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return found
+	}
+	exec("insert into accounts (id, email, locale) values ($1, 'ada@example.com', 'tlh'), ($2, 'bob@example.com', 'de')", ada, bob)
+	exec(`insert into email_links (id, purpose, account_id, email, locale, expires_at)
+		values ($1, 'set_password', $2, 'ada@example.com', 'tlh', now()), ($3, 'set_password', $4, 'bob@example.com', 'de', now())`,
+		uuid.New(), ada, uuid.New(), bob)
+
+	if _, err := provider.DownTo(ctx, 100); err != nil {
+		t.Fatalf("down to 100: %v", err)
+	}
+	if got, want := languages(), []string{"auto", "de", "en", "de"}; !slices.Equal(got, want) {
+		t.Errorf("after the way back the languages are %v, want %v", got, want)
+	}
+	for _, statement := range []string{"update accounts set locale = 'tlh'", "update email_links set locale = 'tlh'"} {
+		if _, err := conn.ExecContext(ctx, statement); err == nil {
+			t.Errorf("%s: the release before has no such language", statement)
+		}
+	}
+
+	// As far as the pod got before it died.
+	exec("alter table accounts drop constraint accounts_locale_check")
+	if _, err := provider.UpTo(ctx, 101); err != nil {
+		t.Fatalf("up after an interruption: %v", err)
+	}
+	exec("update accounts set locale = 'tlh'")
+	exec("update email_links set locale = 'tlh'")
+	// The search has dictionaries for two languages, whatever the application has texts for.
+	if _, err := conn.ExecContext(ctx, "insert into spaces (id, slug, name, search_language) values ($1, 'acme', 'Acme', 'tlh')", uuid.New()); err == nil {
+		t.Error("a space searches in a language without a dictionary")
 	}
 }

@@ -415,6 +415,31 @@
   }
 }
 
+/* A message's actions with a mouse: at the upper edge of the list they stay 4 px below it instead of being cut off,
+   also below a row of which only a little is left in view (the negative margin, more than their height). Sticky only
+   until they have faded out: the browser gives everything sticky a layer of its own, and a list has hundreds of rows. */
+@utility actions-in-view {
+  @media (pointer: fine) {
+    top: --spacing(1);
+    z-index: 10;
+    margin-bottom: --spacing(-12);
+    transition:
+      opacity var(--dur-2) var(--ease-out),
+      scale var(--dur-2) var(--ease-out),
+      position var(--dur-2) step-end allow-discrete;
+
+    .group:is(:hover, :focus-within, :has([data-state="open"], [data-closing])) & {
+      position: sticky;
+      transition-duration: var(--dur-2), var(--dur-2), 0s;
+    }
+
+    /* Above those of a message that only has the focus: at the upper edge both stand in the same place. */
+    .group:hover & {
+      z-index: 11;
+    }
+  }
+}
+
 /* A box around a field that shows the focus ring as a whole: the composer. The field inside draws none of its own, also
    the rich-text field (an editable element). */
 @utility focus-box {

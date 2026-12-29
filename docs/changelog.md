@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.47.0](https://github.com/u-nik/nacho-chat/compare/v0.46.0...v0.47.0) (2026-12-28)
+
+
+### Features
+
+* a profile card behind every name and picture ([#297](https://github.com/u-nik/nacho-chat/issues/297)) ([90b1adf](https://github.com/u-nik/nacho-chat/commit/90b1adf80d6c8ff9e9b54961df579db73c8dc9c9))
+* a view with all direct messages, the latest first ([#306](https://github.com/u-nik/nacho-chat/issues/306)) ([370e602](https://github.com/u-nik/nacho-chat/commit/370e6025580d10b400cab16ea963dff581fe9ddf))
+* animated emoji of a Space ([#304](https://github.com/u-nik/nacho-chat/issues/304)) ([bfcfb87](https://github.com/u-nik/nacho-chat/commit/bfcfb87eb0441abc02044b703f1ec242478aa0c4))
+* be notified about keywords of one's own ([#289](https://github.com/u-nik/nacho-chat/issues/289)) ([f0d6660](https://github.com/u-nik/nacho-chat/commit/f0d6660c79107eef465f133b8841ea8008c448d6))
+* **desktop:** a switch to receive pre-release versions ([#309](https://github.com/u-nik/nacho-chat/issues/309)) ([5b0c6ea](https://github.com/u-nik/nacho-chat/commit/5b0c6ea90a46d1a0f737bb870de38f651c66892b))
+* **desktop:** look for updates, download them in the background and restart on request ([#298](https://github.com/u-nik/nacho-chat/issues/298)) ([0c0e272](https://github.com/u-nik/nacho-chat/commit/0c0e272e1892fc4d42b6f6dc15ca564df06a4422))
+* join a Space through the domain of one's email address ([#290](https://github.com/u-nik/nacho-chat/issues/290)) ([cda0025](https://github.com/u-nik/nacho-chat/commit/cda0025082bd32234610b75ad609accfd063028d))
+* list bots under Integrations only, not among the members of a space ([#314](https://github.com/u-nik/nacho-chat/issues/314)) ([d2870db](https://github.com/u-nik/nacho-chat/commit/d2870dbc00640851bc3d4e156fd04e2f32068a99))
+* record audio and video clips and play them in the conversation ([#288](https://github.com/u-nik/nacho-chat/issues/288)) ([a31fafb](https://github.com/u-nik/nacho-chat/commit/a31fafb5b3c656f05282643c7445c8a786f5cd41))
+* roles of a Space, phase 1: the permission layer ([#303](https://github.com/u-nik/nacho-chat/issues/303)) ([#308](https://github.com/u-nik/nacho-chat/issues/308)) ([c22913a](https://github.com/u-nik/nacho-chat/commit/c22913a1e7888dcfe39cfd78d0a12a0d16321002))
+* roles of a Space, phase 2: roles of its own on the server ([#303](https://github.com/u-nik/nacho-chat/issues/303)) ([#312](https://github.com/u-nik/nacho-chat/issues/312)) ([0f3eb2f](https://github.com/u-nik/nacho-chat/commit/0f3eb2f19b13d9e170acd0364239bb2261a0319f))
+* roles of a Space, phase 3: the editor in the web client and the documentation ([#303](https://github.com/u-nik/nacho-chat/issues/303)) ([#321](https://github.com/u-nik/nacho-chat/issues/321)) ([a7b05b6](https://github.com/u-nik/nacho-chat/commit/a7b05b6526cb93e1427561c8936b4159d961ffc4))
+
+
+### Bug Fixes
+
+* **deps:** bump the images group across 1 directory with 4 updates ([#235](https://github.com/u-nik/nacho-chat/issues/235)) ([1dd973f](https://github.com/u-nik/nacho-chat/commit/1dd973fc7845d3f56877333b06f83acc86cd6268))
+* **deps:** bump the server group across 1 directory with 10 updates ([#299](https://github.com/u-nik/nacho-chat/issues/299)) ([8a1a45b](https://github.com/u-nik/nacho-chat/commit/8a1a45b57df17e013602cccf4747068132bc6b14))
+* **infra:** the restore check waits until the restored copy answers ([#328](https://github.com/u-nik/nacho-chat/issues/328)) ([63260b1](https://github.com/u-nik/nacho-chat/commit/63260b1a2ced2026b8a556ec16bdaa11830dde0a))
+
+
+### Documentation
+
+* **spec:** name [#310](https://github.com/u-nik/nacho-chat/issues/310) for the open question of native clients ([#311](https://github.com/u-nik/nacho-chat/issues/311)) ([76f073b](https://github.com/u-nik/nacho-chat/commit/76f073b28326d6ad43faeb905857eb9a053bf104))
+
 ## [0.46.0](https://github.com/u-nik/nacho-chat/compare/v0.45.0...v0.46.0) (2026-12-27)
 
 

@@ -4,7 +4,10 @@ import {
   addMember,
   allowRole,
   confirmAlert,
+  confirmBeforeStepBack,
+  createSpace,
   errorToast,
+  expectLayerEntry,
   memberRow,
   muteEvents,
   openRole,
@@ -17,7 +20,15 @@ import {
   spacePath,
   takeFromRole,
 } from "./support/app.ts";
-import { call, messageAt, openMessageMenu, ownMemberId, postMessages, spaceWithTwo } from "./support/chat.ts";
+import {
+  call,
+  mainChannel,
+  messageAt,
+  openMessageMenu,
+  ownMemberId,
+  postMessages,
+  spaceWithTwo,
+} from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson, type Person } from "./support/sign-in.ts";
 
@@ -179,6 +190,44 @@ test("a deleted role leaves its people as plain members", async ({ page, newSess
   await expect(bensPage.getByTestId("own-role")).toHaveText("Mitglied");
   // The page Ben has open closes for him.
   await expect(bensPage.getByTestId("invitations").getByTestId("no-access")).toBeVisible();
+});
+
+test("a deleted role leads to the list even if the browser is late with the step back from the question", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const role = await createRole(page, (await mainChannel(page, space)).spaceId, "Redaktion", []);
+  await openRole(page, "Redaktion");
+  // Whether the page has said that the role no longer exists.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="role-gone"]') !== null) {
+        document.documentElement.dataset.roleGone = "shown";
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByTestId("role-delete").click();
+  await expect(page.getByTestId("alert-dialog")).toBeVisible();
+  // By then the page also knows the roles without this one.
+  await confirmBeforeStepBack(page, (response) => ROLE_LIST_PATH.test(new URL(response.url()).pathname));
+  await expect(page).toHaveURL(new RegExp(`${spacePath(space.slug, "roles")}$`));
+  await expect(page.getByTestId("toast-role-deleted")).toBeVisible();
+  await expect(page.getByTestId("roles-empty")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-role-gone", "shown");
+
+  // Going back closes what is in front first; afterwards it leads to the page before, once.
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("quick-switcher")).toBeVisible();
+  await expectLayerEntry(page);
+  await page.goBack();
+  await expect(page.getByTestId("quick-switcher")).toHaveCount(0);
+  await expect(page.getByTestId("roles-empty")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`${spacePath(space.slug, "roles")}/${role.id}$`));
+  await expect(page.getByTestId("role-gone")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("roles-empty")).toBeVisible();
 });
 
 test("whoever looks after the Space sees its roles locked and gives only what their own allows", async ({
@@ -427,9 +476,16 @@ test("another role to begin with keeps what was changed, and stays chosen when i
   await expect(page.getByTestId("permission-channels.create")).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("permission-messages.moderate")).toHaveAttribute("aria-checked", "true");
 
-  const reloaded = page.waitForResponse((response) => ROLE_LIST_PATH.test(new URL(response.url()).pathname));
+  // The client can ask twice and drop the first request, whose answer then has no body to read.
+  const reloaded = page.waitForResponse(async (response) => {
+    if (!ROLE_LIST_PATH.test(new URL(response.url()).pathname)) {
+      return false;
+    }
+    const list = (await response.json().catch(() => null)) as { items: Role[] } | null;
+    return list?.items.length === 0;
+  });
   await call(page, "DELETE", `/api/v1/spaces/${main.spaceId}/roles/${support.id}`, undefined, support.etag);
-  expect(((await (await reloaded).json()) as { items: Role[] }).items).toEqual([]);
+  await reloaded;
   await expect(page.getByTestId("role-from")).toHaveValue(support.id);
   await expect(page.getByTestId("permission-members.invite")).toHaveAttribute("aria-checked", "true");
 });

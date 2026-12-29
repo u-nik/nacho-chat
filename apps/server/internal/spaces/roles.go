@@ -17,6 +17,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -31,9 +32,14 @@ const (
 // reservedRoleNames are what the clients call the four roles every space has, in every language: a role of the space with
 // such a name would read like one of them, and whoever gives it would give something else.
 var reservedRoleNames = func() []string {
-	names := []string{"mitglied", "gast"}
+	var names []string
 	for _, role := range authz.Roles() {
 		names = append(names, string(role))
+	}
+	for _, language := range locale.Languages {
+		for _, name := range []string{"roles.owner", "roles.admin", "roles.member", "roles.guest"} {
+			names = append(names, strings.ToLower(locale.In(language).Say(name)))
+		}
 	}
 	return names
 }()

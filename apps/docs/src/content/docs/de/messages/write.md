@@ -5,7 +5,7 @@ description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und l�
 
 Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels und dort, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen).
 
-![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, den Knöpfen zum Aufnehmen von Audio und Video, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
+![Das Eingabefeld mit einer Nachricht, die mit einem Emoji des Space endet, der Leiste zum Formatieren, der Büroklammer, den Knöpfen zum Aufnehmen von Audio und Video, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
 
 ## Eine Nachricht senden
 
@@ -45,7 +45,7 @@ Wenn du lieber die Zeichen als das Ergebnis siehst, schalte **Formatierter Text*
 
 ## Emoji
 
-Wähle **Emoji einfügen** oder tippe `:` und einen Teil eines Namens, etwa `:party`, und wähle aus der Liste. Die Emoji deines Space stehen im Tab **Dieser Space**: [Emoji eines Space](../space/emoji.md). Eine Nachricht aus ein bis drei Emoji und sonst nichts zeigt sie groß.
+Wähle **Emoji einfügen** oder tippe `:` und einen Teil eines Namens, etwa `:party`, und wähle aus der Liste. Die Emoji deines Space stehen im Tab **Dieser Space**: [Emoji eines Space](../space/emoji.md). Du siehst sie schon beim Schreiben als Bild; das einfache Feld zeigt ihren Namen, etwa `:party:`. Eine Nachricht aus ein bis drei Emoji und sonst nichts zeigt sie groß.
 
 Deine Hautfarbe für alle Emoji wählst du oben in der Emoji-Auswahl. Halte ein Emoji gedrückt oder klick mit der rechten Maustaste darauf, um einmal einen anderen Ton zu nehmen.
 

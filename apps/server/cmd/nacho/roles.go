@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -133,11 +134,24 @@ func readiness(cfg config.Database, pool *pgxpool.Pool, registry *prometheus.Reg
 	}, nil
 }
 
+// listen opens the port of a server. The tests of the roles hand over ports they have opened themselves: one they only
+// looked for could be taken by the time the role gets to it.
+var listen = (&net.ListenConfig{}).Listen
+
+// serveOne runs one server of a role on its address until ctx ends or it fails.
+func serveOne(ctx context.Context, server *http.Server) error {
+	listener, err := listen(ctx, "tcp", server.Addr)
+	if err != nil {
+		return err
+	}
+	return httpx.Serve(ctx, listener, server, shutdownGrace)
+}
+
 // serve runs the public server of a role next to its internal one until ctx ends or one of them fails.
 func serve(ctx context.Context, public, internal *http.Server) error {
 	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() error { return httpx.Serve(groupCtx, internal, shutdownGrace) })
-	group.Go(func() error { return httpx.Serve(groupCtx, public, shutdownGrace) })
+	group.Go(func() error { return serveOne(groupCtx, internal) })
+	group.Go(func() error { return serveOne(groupCtx, public) })
 	return group.Wait()
 }
 
@@ -474,7 +488,7 @@ func runWorker(ctx context.Context) error {
 	slog.Info("worker started")
 
 	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() error { return httpx.Serve(groupCtx, internal, shutdownGrace) })
+	group.Go(func() error { return serveOne(groupCtx, internal) })
 	group.Go(func() error { return worker.Run(groupCtx, client) })
 	return group.Wait()
 }

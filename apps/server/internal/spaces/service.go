@@ -215,7 +215,7 @@ type Actor struct {
 	Bot uuid.UUID
 	// Connection is the connection of the application the person acts through; uuid.Nil without one.
 	Connection uuid.UUID
-	// Language is what the browser of the request prefers, "de" or "en". It only counts while the account
+	// Language is what the browser of the request prefers, one of locale.Languages. It only counts while the account
 	// has not chosen a language itself (languageOf).
 	Language string
 	// PlatformAdmin says whether the session of the request belongs to a platform admin.

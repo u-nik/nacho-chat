@@ -100,7 +100,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     }
     actions.handlers.startEdit(message, returnFocus);
     // Out of view, the row is not in the document; once it is, the field keeps itself in view.
-    virtualizer.scrollToIndex(history.rows.findIndex((row) => row.kind === "message" && row.message.id === message.id));
+    scroll.goToMessage(history.rows.findIndex((row) => row.kind === "message" && row.message.id === message.id));
     return true;
   });
   const outgoing = useSendMessage(space.id, conversation.id);
@@ -159,7 +159,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
       <div
         ref={scrollerRef}
         tabIndex={-1}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className="isolate flex min-h-0 flex-1 flex-col overflow-y-auto"
         onScroll={scroll.onScroll}
         data-testid="history-scroller"
       >
@@ -188,8 +188,9 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
                   key={item.key}
                   ref={virtualizer.measureElement}
                   data-index={item.index}
-                  className="absolute top-0 left-0 w-full"
-                  style={{ transform: `translateY(${item.start}px)` }}
+                  // Not by a transform: the message's actions could not stay in view or lie above the next row.
+                  className="absolute left-0 w-full"
+                  style={{ top: item.start }}
                 >
                   {item.index === 0 && !history.hasOlder && (
                     <HistoryStart space={space} conversation={conversation} creator={creator} />
@@ -213,6 +214,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
                         editMentions={actions.edit?.messageId === row.message.id ? actions.edit.mentions : null}
                         editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}
+                        editEmoji={actions.edit?.messageId === row.message.id ? actions.editEmoji : null}
                         editTurn={actions.edit?.messageId === row.message.id ? actions.editTurn : 0}
                         saving={actions.savingId === row.message.id}
                         editError={actions.edit?.messageId === row.message.id ? actions.editError : null}
