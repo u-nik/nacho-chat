@@ -672,11 +672,11 @@ func presenceEvent(spaceID uuid.UUID, members []openapi.MemberPresence) []byte {
 }
 
 // watch makes a connection hear the status of members of a space: of all of them now, and of each when it
-// changes. With its answer it replaces what the connection watched before: a change that comes earlier is in
-// the answer and no event of its own ahead of it, and a store that is slow to answer holds up no change of
-// whom the connection already watches. Only who belongs to the space watches it, and a guest only whom they
-// see, as of the last time the connection learned who that is: anybody else is left out as if the pod knew
-// nothing about them.
+// changes. What the connection watched before in the same space, it hears until the answer: a store that is
+// slow to answer holds up nothing about them. Of whom it did not watch yet, the answer is the first it hears,
+// with whatever has changed in the meantime. Only who belongs to the space watches it, and a guest only whom
+// they see, as of the last time the connection learned who that is: anybody else is left out as if the pod
+// knew nothing about them.
 func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memberIDs []uuid.UUID) {
 	if len(memberIDs) > MaxWatchedMembers {
 		memberIDs = memberIDs[:MaxWatchedMembers]
@@ -751,6 +751,10 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 		conn := p.conns[c]
 		if conn == nil {
 			// The connection has ended.
+			return
+		}
+		if _, member := conn.members[spaceID]; !member {
+			// The account has left the space while the store was asked.
 			return
 		}
 		// Whom a guest sees may have shrunk while the store was asked (attach): the answer leaves out whoever

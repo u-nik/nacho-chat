@@ -452,8 +452,8 @@ func TestAConnectionHearsTheStatusOfWhomItWatches(t *testing.T) {
 	}
 }
 
-// The answer to a list comes before any change: one that arrives while the pod still asks the store is in the answer,
-// also where the store then fails, and no event of its own ahead of it.
+// Of whom a connection did not watch yet, it hears with the answer first: a change that arrives while the pod still asks
+// the store is in the answer, also where the store then fails, and no event of its own ahead of it.
 func TestAChangeWhileTheStoreIsAskedIsInTheAnswer(t *testing.T) {
 	for name, failure := range map[string]error{"the store answers": nil, "the store fails": errors.New("no store")} {
 		w := newWorld(t)
@@ -500,6 +500,40 @@ func TestAListAppliesFromItsAnswerOn(t *testing.T) {
 	if got := handed(t, watching); len(got) != 1 || got[grace] != openapi.Offline {
 		t.Fatalf("the second answer = %v, want grace offline", got)
 	}
+}
+
+// Whoever leaves the space while the store is asked gets no answer about its members, and the pod goes on.
+func TestWhoLeavesTheSpaceWhileTheStoreIsAskedGetsNoAnswer(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	watching := w.connection(pod, uuid.New())
+	w.store.beforeNextGet(func() { pod.attach(watching, nil) })
+	pod.watch(context.Background(), watching, w.space, []uuid.UUID{uuid.New()})
+	pod.asking.Wait()
+	nothingHanded(t, watching, "after the account left the space")
+}
+
+// A list for another space ends the one before at once, also while that one is still being answered.
+func TestAListForAnotherSpaceEndsTheOneBefore(t *testing.T) {
+	w := newWorld(t)
+	here, bus := w.pod()
+	there, _ := w.pod()
+	ada, elsewhere := uuid.New(), uuid.New()
+	watching := newClient(uuid.New())
+	here.attach(watching, []events.Member{{SpaceID: w.space, ID: uuid.New()}, {SpaceID: elsewhere, ID: uuid.New()}})
+	w.store.beforeNextGet(func() { here.watch(context.Background(), watching, elsewhere, nil) })
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+	here.asking.Wait()
+	if now, _ := bus.listening(events.ToPresence(w.space)); now {
+		t.Error("the pod still listens for the changes of the space the connection turned away from")
+	}
+	for range 2 {
+		handed(t, watching)
+	}
+	w.connection(there, ada)
+	w.clock.advance(joinDelay)
+	step(there)
+	nothingHanded(t, watching, "after a change in the space the connection turned away from")
 }
 
 // Of two lists the later one applies, also where the store answers the earlier one last.
