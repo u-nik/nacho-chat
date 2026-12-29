@@ -56,9 +56,9 @@ export async function expectFieldMode(field: Locator): Promise<void> {
 
 /**
  * What the composer or the edit field holds now, in either field. Of the rich-text field, its paragraphs one per line
- * as the text field holds them: spaces as typed, without what the editor adds only for showing (the line break in an
- * empty paragraph, the zero-width space behind what an input method composes); other blocks (lists, quotes, code) as
- * a reader sees them.
+ * as the text field holds them: spaces as typed, the picture of an emoji as its name, without what the editor adds only
+ * for showing (the line break in an empty paragraph, the zero-width space behind what an input method composes); other
+ * blocks (lists, quotes, code) as a reader sees them.
  */
 export function fieldText(field: Locator): Promise<string> {
   return field.evaluate((element) => {
@@ -68,6 +68,9 @@ export function fieldText(field: Locator): Promise<string> {
     const line = (node: Node): string => {
       if (node instanceof HTMLBRElement) {
         return node.dataset.lexicalManagedLinebreak === "true" ? "" : "\n";
+      }
+      if (node instanceof HTMLImageElement) {
+        return node.alt;
       }
       return node.nodeType === Node.TEXT_NODE
         ? (node.textContent ?? "").replaceAll("\u200b", "")

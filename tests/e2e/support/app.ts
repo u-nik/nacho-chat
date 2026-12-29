@@ -1,4 +1,12 @@
-import { expect, type Locator, type Page, type Request, type Route, type WebSocketRoute } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+  type Response,
+  type Route,
+  type WebSocketRoute,
+} from "@playwright/test";
 import { chooseComposer, projectComposer } from "./composer.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
 import { type Person, register } from "./sign-in.ts";
@@ -9,6 +17,7 @@ const APP_ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:
 const INVITATION_PREFIX = `${APP_ORIGIN}/invitations/`;
 // The start of the application: account, spaces and the conversations of the displayed space in one request.
 const BOOTSTRAP_PATH = /^\/api\/v1\/bootstrap$/;
+const ACCOUNT_PATH = "/api/v1/account";
 
 export interface SpaceSeed {
   name: string;
@@ -43,12 +52,34 @@ export async function expectShell(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
 }
 
-/** Answers the question for the name that comes before the first step in the application. */
+/**
+ * The answer to the page saving the time zone of the browser, which it does by itself once a new account has a name.
+ * Asked for before the step that gives it one, and awaited before the page is loaded again: otherwise the server may
+ * still carry out what the old page has sent, and the new one saves the zone once more for the account from before,
+ * which gets a 412.
+ */
+export function timeZoneSaved(page: Page): Promise<Response> {
+  return page.waitForResponse((response) => {
+    const request = response.request();
+    return (
+      request.method() === "PATCH" &&
+      new URL(request.url()).pathname === ACCOUNT_PATH &&
+      (request.postDataJSON() as { timeZone?: string }).timeZone !== undefined
+    );
+  });
+}
+
+/**
+ * Answers the question for the name that comes before the first step in the application. Afterwards the time zone of the
+ * browser is saved as well.
+ */
 export async function answerName(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("name-gate")).toBeVisible();
   await page.getByTestId("name-input").fill(person.name);
+  const saved = timeZoneSaved(page);
   await page.getByTestId("name-submit").click();
   await expect(page.getByTestId("name-gate")).toBeHidden();
+  expect((await saved).status()).toBe(200);
 }
 
 /**
@@ -94,6 +125,49 @@ export async function expectLayerEntry(page: Page): Promise<void> {
 /** No history entry of a closed dialog or drawer is left: its step back does not race a reload or a new address. */
 export async function expectLayersClosed(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.history.state?.layer === true)).toBe(false);
+}
+
+/**
+ * Holds the client's own step back over the entry of a closed dialog or drawer until the test releases it, as a busy
+ * browser does; `page.goBack` is not held. The release waits until the step has arrived. The client waits a second for
+ * it at most, so it goes by itself shortly before.
+ */
+async function holdStepBack(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const back = window.history.back.bind(window.history);
+    window.history.back = () => {
+      const go = () => {
+        window.clearTimeout(limit);
+        window.removeEventListener("release-step-back", go);
+        window.addEventListener("popstate", () => (document.documentElement.dataset.stepBack = "arrived"), {
+          once: true,
+        });
+        back();
+      };
+      const limit = window.setTimeout(go, 700);
+      window.addEventListener("release-step-back", go);
+    };
+  });
+  return async () => {
+    // The page gets a moment for what the test has just waited for.
+    await page.evaluate(() => window.setTimeout(() => window.dispatchEvent(new Event("release-step-back")), 50));
+    await expect(page.locator("html")).toHaveAttribute("data-step-back", "arrived");
+  };
+}
+
+/**
+ * Confirms the prompt for a deletion that leads to another page. The dialog's step back arrives only after the answer to
+ * the deletion, or after the later one that `last` recognizes.
+ */
+export async function confirmBeforeStepBack(
+  page: Page,
+  last: (response: Response) => boolean = (response) => response.request().method() === "DELETE",
+): Promise<void> {
+  const release = await holdStepBack(page);
+  const answered = page.waitForResponse(last);
+  await confirmAlert(page);
+  await answered;
+  await release();
 }
 
 /** Waits until the view of the space is in place: it is marked in the rail, and its sidebar carries its name. */
@@ -317,13 +391,10 @@ export async function addMember(owner: Page, member: Page, space: SpaceSeed): Pr
 }
 
 /**
- * From its next load on, the page hears no more events: the connection is up, but nothing except the greeting arrives.
- * So its state stays outdated until it reloads by itself, as after a lost event.
- *
- * After the greeting the page reloads its start once. The returned function waits until that is done: whoever changes
- * something on the server before that still gets to see it with one of these responses.
+ * After the greeting of its connection a page reloads its start once. `greeted` says that the greeting is there; `done`
+ * waits until that reload is over.
  */
-export async function muteEvents(page: Page): Promise<() => Promise<void>> {
+function reloadAfterGreeting(page: Page): { greeted: () => void; done: () => Promise<void> } {
   const asked = new Set<Request>();
   let greeted = false;
   let reloaded = false;
@@ -339,22 +410,43 @@ export async function muteEvents(page: Page): Promise<() => Promise<void>> {
   };
   page.on("requestfinished", answered);
   page.on("requestfailed", answered);
+  return {
+    greeted: () => {
+      asked.clear();
+      greeted = true;
+      reloaded = false;
+    },
+    done: async () => {
+      await expect
+        .poll(() => reloaded && asked.size === 0, { message: "the page has reloaded after the greeting" })
+        .toBe(true);
+    },
+  };
+}
+
+function isGreeting(message: string | Buffer): boolean {
+  return typeof message === "string" && (JSON.parse(message) as { type?: string }).type === "hello";
+}
+
+/**
+ * From its next load on, the page hears no more events: the connection is up, but nothing except the greeting arrives.
+ * So its state stays outdated until it reloads by itself, as after a lost event.
+ *
+ * After the greeting the page reloads its start once. The returned function waits until that is done: whoever changes
+ * something on the server before that still gets to see it with one of these responses.
+ */
+export async function muteEvents(page: Page): Promise<() => Promise<void>> {
+  const reload = reloadAfterGreeting(page);
   await page.routeWebSocket(/\/ws$/, (socket) => {
     const server = socket.connectToServer();
     server.onMessage((message) => {
-      if (typeof message === "string" && (JSON.parse(message) as { type?: string }).type === "hello") {
-        asked.clear();
-        greeted = true;
-        reloaded = false;
+      if (isGreeting(message)) {
+        reload.greeted();
         socket.send(message);
       }
     });
   });
-  return async () => {
-    await expect
-      .poll(() => reloaded && asked.size === 0, { message: "the page has reloaded after the greeting" })
-      .toBe(true);
-  };
+  return reload.done;
 }
 
 /**
@@ -372,40 +464,55 @@ export async function loseEvents(page: Page, type: string): Promise<void> {
   });
 }
 
-/** Events of one type that are there and that the test still holds back. */
-export interface HeldEvents {
-  /** This many events have not reached the page yet. */
-  waiting: () => number;
-  /** Hands them to the page in their order; from then on, nothing is held back. */
-  release: () => void;
+/** New messages that a page holds back; in the page as `window.nachoHeldMessages`. */
+export interface HeldMessages {
+  /** How many wait. */
+  count: () => number;
+  /** Passes on the next ones, all in one go. */
+  letIn: (count: number) => void;
 }
 
 /**
- * From its next load on, holds back the events of the given type, while all others arrive: as when a response overtakes
- * the event about what it includes already.
+ * From its next load on, the page holds back new messages until a script in it lets them in. Unlike a route, that
+ * decides within a frame of the browser what comes before and after a message.
+ *
+ * The returned function waits until the page has reloaded its start after the greeting, like the one of `muteEvents`:
+ * the answers to that would bring a message past the hold.
  */
-export async function holdEvents(page: Page, type: string): Promise<HeldEvents> {
-  const held: (() => void)[] = [];
-  let released = false;
-  await page.routeWebSocket(/\/ws$/, (socket) => {
-    const server = socket.connectToServer();
-    server.onMessage((message) => {
-      if (!released && typeof message === "string" && (JSON.parse(message) as { type?: string }).type === type) {
-        held.push(() => socket.send(message));
-        return;
+export async function holdMessages(page: Page): Promise<() => Promise<void>> {
+  const reload = reloadAfterGreeting(page);
+  page.on("websocket", (socket) => {
+    socket.on("framereceived", ({ payload }) => {
+      if (socket.url().endsWith("/ws") && isGreeting(payload)) {
+        reload.greeted();
       }
-      socket.send(message);
     });
   });
-  return {
-    waiting: () => held.length,
-    release: () => {
-      released = true;
-      for (const send of held.splice(0)) {
-        send();
+  await page.addInitScript(() => {
+    const held: (() => void)[] = [];
+    const messages: HeldMessages = {
+      count: () => held.length,
+      letIn: (count) => {
+        for (const pass of held.splice(0, count)) {
+          pass();
+        }
+      },
+    };
+    Object.assign(window, { nachoHeldMessages: messages });
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        // Before the page's own listeners. What is passed on later comes from here and not from the connection.
+        this.addEventListener("message", (event) => {
+          if (event.isTrusted && (JSON.parse(event.data) as { type?: string }).type === "message.created") {
+            event.stopImmediatePropagation();
+            held.push(() => this.dispatchEvent(new MessageEvent("message", { data: event.data })));
+          }
+        });
       }
-    },
-  };
+    };
+  });
+  return reload.done;
 }
 
 /** The real-time connection of a page in the hands of the test. */
@@ -597,15 +704,26 @@ export function countReads(page: Page, path: RegExp): () => number {
   return () => reads;
 }
 
-/** Counts how often the page has been answered under this path from now on. */
-export function countResponses(page: Page, path: RegExp): () => number {
-  let responses = 0;
-  page.on("requestfinished", (request) => {
-    if (path.test(new URL(request.url()).pathname)) {
-      responses += 1;
+/**
+ * Follows what the page reads under this path from now on. The returned function waits until the page has asked at least
+ * `count` times and no request is on its way any more: what somebody may no longer read after that, no late one asks for.
+ */
+export function followReads(page: Page, path: RegExp): (count: number) => Promise<void> {
+  const open = new Set<Request>();
+  let asked = 0;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && path.test(new URL(request.url()).pathname)) {
+      asked += 1;
+      open.add(request);
     }
   });
-  return () => responses;
+  page.on("requestfinished", (request) => open.delete(request));
+  page.on("requestfailed", (request) => open.delete(request));
+  return async (count) => {
+    await expect
+      .poll(() => asked >= count && open.size === 0, { message: `the page has read ${path} ${count} times` })
+      .toBe(true);
+  };
 }
 
 /** An error response of the API in the uniform format, for tests that play it to the client (`route.fulfill`). */

@@ -209,12 +209,8 @@ func Wrap(next http.Handler, metrics *Metrics, onPanic func(http.ResponseWriter,
 	})
 }
 
-// Serve runs srv until ctx ends, then lets running requests finish within grace.
-func Serve(ctx context.Context, srv *http.Server, grace time.Duration) error {
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", srv.Addr)
-	if err != nil {
-		return err
-	}
+// Serve runs srv on listener until ctx ends, then lets running requests finish within grace.
+func Serve(ctx context.Context, listener net.Listener, srv *http.Server, grace time.Duration) error {
 	failed := make(chan error, 1)
 	go func() {
 		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -8,6 +8,7 @@ import { $api } from "@/lib/api/client";
 import { type CommandAttempt, nextAttempt } from "@/lib/command-attempt";
 import { bodyProblem, remainingNearLimit } from "@/lib/composer";
 import { isChannel } from "@/lib/conversations";
+import type { EmojiPicture } from "@/lib/custom-emoji";
 import { copiedMentions, type MentionPick, type MentionRange, NO_MENTIONS, type Trigger } from "@/lib/mentions";
 import { editedBody, type MessageEdit, pickedEdit, typedEdit } from "@/lib/message-edit";
 import { canMentionChannel } from "@/lib/permissions";
@@ -19,6 +20,9 @@ import type { Conversation, Message, Space } from "@/types";
 export interface ForwardFormState {
   // The comment as it is in its field, with the names in it (message-edit.ts); it stays while the target changes.
   comment: MessageEdit;
+  // The emoji the names in it stand for, and whether `@channel` and `@here` mean everyone in the target.
+  emoji: readonly EmojiPicture[];
+  broadcast: boolean;
   // `caret` is where the caret is after the change; the rich-text field reports where its names are instead.
   setComment: (text: string, caret: number | null, ranges?: readonly MentionRange[]) => void;
   insert: (range: Pick<Trigger, "start" | "end">, inserted: string, pick: MentionPick | null) => void;
@@ -31,6 +35,8 @@ export interface ForwardFormState {
   error: unknown;
 }
 
+const NO_EMOJI: EmojiPicture[] = [];
+
 // The comment on a message that is forwarded, and sending both to the target.
 export function useForwardForm(space: Space, message: Message, target: Conversation | null): ForwardFormState {
   const texts = useMessages().forward;
@@ -38,7 +44,7 @@ export function useForwardForm(space: Space, message: Message, target: Conversat
   const navigate = useNavigate();
   const nameOf = useConversationName(space);
   const closeDialog = useCloseFormDialog();
-  const customEmoji = useQuery(customEmojiQueries.list(space.id)).data?.items;
+  const customEmoji = useQuery(customEmojiQueries.list(space.id)).data?.items ?? NO_EMOJI;
   const [comment, setComment] = useState<MessageEdit>({
     messageId: message.id,
     text: "",
@@ -85,6 +91,8 @@ export function useForwardForm(space: Space, message: Message, target: Conversat
 
   return {
     comment,
+    emoji: customEmoji,
+    broadcast,
     setComment: (text, caret, ranges) => change((current) => typedEdit(current, message.id, text, caret, ranges)),
     insert: (range, inserted, pick) => change((current) => pickedEdit(current, message.id, range, inserted, pick)),
     copy: (start, end) =>

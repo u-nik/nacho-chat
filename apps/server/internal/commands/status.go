@@ -16,12 +16,8 @@ import (
 // clearStatus is what /status takes instead of a status to clear the one there is, in every language.
 const clearStatus = "clear"
 
-var (
-	clearStatusLabel = texts("Status löschen", "Clear your status")
-
-	// typedEmoji is an emoji of the space as the input shows it.
-	typedEmoji = regexp.MustCompile(`^:([a-z0-9_-]+):$`)
-)
+// typedEmoji is an emoji of the space as the input shows it.
+var typedEmoji = regexp.MustCompile(`^:([a-z0-9_-]+):$`)
 
 // readStatus reads what follows /status: an emoji, a text or both (docs/specification.md 3.13). emojiNamed is the name
 // of an emoji of the space at the start, as it is typed; whoever calls puts its ID in its place.

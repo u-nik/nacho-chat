@@ -44,6 +44,8 @@ export function ForwardComment({ space, target, form, describedBy }: ForwardComm
     text,
     ranges: mentions.ranges,
     known: mentions.known,
+    emoji: form.emoji,
+    broadcast: form.broadcast,
     locked: form.busy,
     inputRef,
     change: (next, ranges) => form.setComment(next, null, ranges),

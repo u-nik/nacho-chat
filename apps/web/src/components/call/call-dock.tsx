@@ -1,10 +1,11 @@
 import { Link, useParams } from "@tanstack/react-router";
 import { Phone } from "lucide-react";
+import { Bar } from "@/components/layout/bar";
 import { useCallStore } from "@/lib/call-session";
 import { useMessages } from "@/messages";
 import { CallControls } from "./call-controls";
 
-// The call while the person reads elsewhere: a narrow strip above the content with the conversation, who speaks and
+// The call while the person reads elsewhere: a bar above the content with the conversation, who speaks and
 // the buttons. The conversation of the call has the call's own view instead.
 export function CallDock() {
   const texts = useMessages().call;
@@ -25,14 +26,14 @@ export function CallDock() {
           ? speaking.name
           : texts.people(people.length);
   return (
-    <section
+    <Bar
+      icon={Phone}
+      tone="success"
       aria-label={texts.region(place.title)}
-      className="flex shrink-0 items-center gap-3 border-b border-border bg-surface px-4 py-2"
       data-testid="call-dock"
       data-status={status}
     >
-      <Phone aria-hidden="true" className="size-4 shrink-0 text-success" />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 basis-32 flex-col">
         <Link
           to="/s/$slug/c/$conversationId"
           params={{ slug: place.slug, conversationId: place.conversationId }}
@@ -47,6 +48,6 @@ export function CallDock() {
         </span>
       </div>
       <CallControls compact />
-    </section>
+    </Bar>
   );
 }
