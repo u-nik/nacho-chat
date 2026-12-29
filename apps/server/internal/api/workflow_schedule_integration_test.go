@@ -544,7 +544,7 @@ func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
 		t.Errorf("the schedule ended although ending it was refused")
 	}
 	a.sql(t, "drop trigger refuse_ending on workflows")
-	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where id = $1", last.id)
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where id = $1 and state = 'scheduled'", last.id)
 	eventually(t, "the job to be given up", func() bool {
 		return a.count(t, "select count(*) from river.river_job where id = $1 and state = 'discarded'", last.id) == 1 && ended(broken.Id)
 	})
