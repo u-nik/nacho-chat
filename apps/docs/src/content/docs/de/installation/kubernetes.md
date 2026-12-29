@@ -102,10 +102,10 @@ Der Helm-Chart installiert alles, was zu Nacho gehört: die Anwendung, PostgreSQ
    helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --namespace nacho --values values.yaml
    ```
 
-4. Warte, bis alle Pods bereit sind, das dauert ein bis zwei Minuten, und teste die Installation:
+4. Warte, bis Nacho läuft, das dauert ein bis zwei Minuten, und teste die Installation:
 
    ```sh
-   kubectl get pods --namespace nacho --watch
+   kubectl wait deployment --all --for=condition=Available --namespace nacho --timeout=5m
    helm test nacho --namespace nacho --logs
    ```
 

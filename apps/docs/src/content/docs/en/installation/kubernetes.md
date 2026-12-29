@@ -102,10 +102,10 @@ Skip what your cluster already has.
    helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --namespace nacho --values values.yaml
    ```
 
-4. Wait until every pod is ready, which takes one or two minutes, and test the installation:
+4. Wait until Nacho runs, which takes one or two minutes, and test the installation:
 
    ```sh
-   kubectl get pods --namespace nacho --watch
+   kubectl wait deployment --all --for=condition=Available --namespace nacho --timeout=5m
    helm test nacho --namespace nacho --logs
    ```
 

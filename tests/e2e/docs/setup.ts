@@ -42,7 +42,7 @@ import { hourBehindZone } from "./time.ts";
 // Fills a Space with the people, channels and messages the pictures show (content.ts). Everything is created anew on
 // every run; earlier runs leave their Spaces behind in the local cluster.
 const HOURS = 60 * 60 * 1000;
-const LOGO = new URL("../../../apps/docs/src/assets/logo.svg", import.meta.url);
+const LOGO = new URL("../../../apps/docs/public/favicon.svg", import.meta.url);
 
 function message(conversation: Conversation, id: string): string {
   return `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${id}`;

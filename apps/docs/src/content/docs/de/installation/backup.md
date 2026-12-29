@@ -101,13 +101,13 @@ Der Chart sichert in einen S3-Speicher: die Datenbank laufend, sodass höchstens
          region: eu-central-1
    ```
 
-5. Warte nicht auf die erste Nacht. Speichere das als `first-backup.yaml`:
+5. Warte nicht auf die erste Nacht, sondern mach eine vollständige Sicherung. Speichere das als `full-backup.yaml`:
 
    ```yaml
    apiVersion: postgresql.cnpg.io/v1
    kind: Backup
    metadata:
-     name: nacho-first
+     generateName: nacho-full-
      namespace: nacho
    spec:
      cluster:
@@ -117,12 +117,17 @@ Der Chart sichert in einen S3-Speicher: die Datenbank laufend, sodass höchstens
        name: barman-cloud.cloudnative-pg.io
    ```
 
-   Sichere dann alles und lass den Chart prüfen, ob es sich wiederherstellen lässt. Das dauert etwa zehn Minuten:
+   Diese Befehle machen bei jedem Aufruf eine neue vollständige Sicherung:
 
    ```sh
    kubectl config set-context --current --namespace nacho
-   kubectl apply -f first-backup.yaml
-   kubectl wait backup/nacho-first --for=jsonpath='{.status.phase}'=completed --timeout=10m
+   backup=$(kubectl create -f full-backup.yaml --output name)
+   kubectl wait "$backup" --for=jsonpath='{.status.phase}'=completed --timeout=10m
+   ```
+
+6. Sichere auch die Dateien und lass den Chart prüfen, ob sich alles wiederherstellen lässt. Das dauert etwa zehn Minuten:
+
+   ```sh
    kubectl create job nacho-files-first --from=cronjob/nacho-backup-files
    kubectl create job nacho-check-first --from=cronjob/nacho-restore-check
    kubectl wait job/nacho-files-first job/nacho-check-first --for=condition=complete --timeout=1h
@@ -143,7 +148,7 @@ Leg die Datei in einen Passwortmanager oder an einen anderen sicheren Ort, zusam
 
 ### Die Datenbank wiederherstellen
 
-Nach einem Fehler oder einem verlorenen Volume. Mit den Dateien musst du nichts tun: Nacho behält gelöschte Dateien 30 Tage. Mit ArgoCD schalte zuerst die automatische Synchronisierung ab.
+Nach einem Fehler oder einem verlorenen Volume. Mit den Dateien musst du nichts tun, wenn der Zeitpunkt in den letzten 30 Tagen liegt, denn so lange behält Nacho gelöschte Dateien. Liegt er weiter zurück, kopiere auch jeden Ordner `nacho-files/deleted/<Tag>` seitdem zurück, wie in Schritt 2 unter [Die Dateien wiederherstellen](#die-dateien-wiederherstellen). Mit ArgoCD schalte zuerst die automatische Synchronisierung ab.
 
 1. Halte Nacho an und vergewissere dich, dass die Sicherung bis zu dem Zeitpunkt reicht, den du zurückhaben willst:
 
@@ -181,7 +186,7 @@ Nach einem Fehler oder einem verlorenen Volume. Mit den Dateien musst du nichts 
 
 4. Führe [`helm upgrade`](./kubernetes.md#festlegen-wer-sich-registrieren-darf) aus. Nach ein bis zwei Minuten zeigt `kubectl get cluster nacho-postgres` eine gesunde Datenbank, und die Pods starten. Eine Rolle mit Autoscaling musst du von Hand starten: `kubectl scale deployment nacho-worker --replicas=1`, die anderen ebenso.
 
-5. Mach sofort eine vollständige Sicherung wie in Schritt 5 der [Einrichtung](#die-sicherung-einrichten), mit einem anderen Namen als `nacho-first`.
+5. Mach sofort eine vollständige Sicherung wie in Schritt 5 der [Einrichtung](#die-sicherung-einrichten).
 
 Lass die Werte unter `recovery` stehen; sie zählen nur, wenn die Datenbank angelegt wird. Bei der nächsten Wiederherstellung ist `recovery.serverName` dann `nacho-postgres-2`, und `backup.serverName` bekommt einen dritten Namen.
 
@@ -222,7 +227,7 @@ Wenn der Speicher für Dateien verloren ist:
 2. Lege die Secrets an: `kubectl apply -f nacho-secrets.json`, danach `nacho-smtp`, `nacho-backup-store` und alle anderen, die du selbst angelegt hattest.
 3. Ergänze `values.yaml` wie oben um `postgres.recovery` und einen neuen `backup.serverName`, ohne `targetTime`.
 4. Führe `helm install` aus wie bei der ersten Installation und stelle sofort die Dateien wieder her.
-5. Mach eine vollständige Sicherung.
+5. Mach eine vollständige Sicherung wie in Schritt 5 der [Einrichtung](#die-sicherung-einrichten).
 
 ### Ein Sicherungsspeicher im Cluster
 

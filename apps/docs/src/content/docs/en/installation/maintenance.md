@@ -122,7 +122,7 @@ With Docker Compose, the new PostgreSQL cannot read the old data. Stop Nacho wit
 With Kubernetes, the database is converted during the update, and there is no way back except a restore:
 
 1. Stop Nacho: `kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0 --namespace nacho`
-2. Make a [full backup](./backup.md#set-up-the-backup).
+2. Make a full backup, as in step 5 of [the setup](./backup.md#set-up-the-backup).
 3. Give `backup.serverName` a new name in `values.yaml`, and update.
 4. Make another full backup.
 

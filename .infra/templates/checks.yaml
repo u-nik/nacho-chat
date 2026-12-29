@@ -62,7 +62,7 @@ and say nothing about a move.
 {{- end }}
 {{- if and $others (not $found) }}
 {{- $old := first $others }}
-{{- fail (printf "the database of the release %s is the Cluster %s, but with the name prefix %q the chart would create another one, %s, next to it. Set fullnameOverride to %q to keep the database. To start with an empty one and leave the old one running, take it out of the release first, with postgres.keepOnUninstall on: kubectl label cluster %s app.kubernetes.io/instance-" .Release.Name $old (include "nacho.fullname" .) $name (trimSuffix "-postgres" $old) $old) }}
+{{- fail (printf "the database of the release %s is the Cluster %s, but with the name prefix %q the chart would create another one, %s, next to it. Set fullnameOverride to %q to keep the database. To start with an empty one and leave the old one running, take it out of the release first, with postgres.keepOnUninstall on: kubectl label cluster %s --namespace %s app.kubernetes.io/instance-" .Release.Name $old (include "nacho.fullname" .) $name (trimSuffix "-postgres" $old) $old .Release.Namespace) }}
 {{- end }}
 {{- end }}
 {{- if .Values.postgres.enabled }}

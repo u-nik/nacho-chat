@@ -101,13 +101,13 @@ The chart backs up into an S3 storage: the database continuously, so that at mos
          region: eu-central-1
    ```
 
-5. Do not wait for the first night. Save this as `first-backup.yaml`:
+5. Do not wait for the first night, and make a full backup. Save this as `full-backup.yaml`:
 
    ```yaml
    apiVersion: postgresql.cnpg.io/v1
    kind: Backup
    metadata:
-     name: nacho-first
+     generateName: nacho-full-
      namespace: nacho
    spec:
      cluster:
@@ -117,12 +117,17 @@ The chart backs up into an S3 storage: the database continuously, so that at mos
        name: barman-cloud.cloudnative-pg.io
    ```
 
-   Then back up everything and let the chart check that it can be restored, which takes about ten minutes:
+   These commands make a new full backup each time you run them:
 
    ```sh
    kubectl config set-context --current --namespace nacho
-   kubectl apply -f first-backup.yaml
-   kubectl wait backup/nacho-first --for=jsonpath='{.status.phase}'=completed --timeout=10m
+   backup=$(kubectl create -f full-backup.yaml --output name)
+   kubectl wait "$backup" --for=jsonpath='{.status.phase}'=completed --timeout=10m
+   ```
+
+6. Back up the files as well, and let the chart check that everything can be restored, which takes about ten minutes:
+
+   ```sh
    kubectl create job nacho-files-first --from=cronjob/nacho-backup-files
    kubectl create job nacho-check-first --from=cronjob/nacho-restore-check
    kubectl wait job/nacho-files-first job/nacho-check-first --for=condition=complete --timeout=1h
@@ -143,7 +148,7 @@ Put the file into a password manager or another safe place, together with `value
 
 ### Restore the database
 
-After a mistake or a lost volume. The files need nothing: Nacho keeps deleted files for 30 days. With ArgoCD, switch off its automatic sync first.
+After a mistake or a lost volume. The files need nothing if the moment lies within the last 30 days, because Nacho keeps deleted files that long. For an earlier one, also copy every folder `nacho-files/deleted/<day>` since then back, as in step 2 of [Restore the files](#restore-the-files). With ArgoCD, switch off its automatic sync first.
 
 1. Stop Nacho, and make sure that the backup reaches the moment you want back:
 
@@ -181,7 +186,7 @@ After a mistake or a lost volume. The files need nothing: Nacho keeps deleted fi
 
 4. Run [`helm upgrade`](./kubernetes.md#decide-who-may-register). After one or two minutes, `kubectl get cluster nacho-postgres` shows a healthy database, and the pods start. A role with autoscaling has to be started by hand: `kubectl scale deployment nacho-worker --replicas=1`, likewise the others.
 
-5. Make a full backup at once, as in step 5 of [the setup](#set-up-the-backup), with another name than `nacho-first`.
+5. Make a full backup at once, as in step 5 of [the setup](#set-up-the-backup).
 
 Leave the values under `recovery` as they are; they count only when the database is created. At the next restore, `recovery.serverName` is `nacho-postgres-2`, and `backup.serverName` gets a third name.
 
@@ -222,7 +227,7 @@ If the storage for files is lost:
 2. Create the Secrets: `kubectl apply -f nacho-secrets.json`, then `nacho-smtp`, `nacho-backup-store` and any other you created yourself.
 3. Add `postgres.recovery` and a new `backup.serverName` to `values.yaml` as above, without `targetTime`.
 4. Run `helm install` as for the first installation, and restore the files at once.
-5. Make a full backup.
+5. Make a full backup, as in step 5 of [the setup](#set-up-the-backup).
 
 ### A backup storage in the cluster
 

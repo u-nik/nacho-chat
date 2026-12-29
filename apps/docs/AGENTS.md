@@ -44,8 +44,8 @@ the people who use Nacho, and in the section "Installation" for those who run it
   text at the first and refuses the second.
 - The section "Installation" is for administrators with a server or a cluster and little time: the simple way first, one
   step after the other, with commands that can be copied and were tried. What a setting does in detail stays in the
-  comments of `.infra/values.yaml`. `task test:compose` runs the commands of the pages for Docker Compose; a change of
-  one goes into `dev/scripts/compose-test.sh` as well.
+  comments of `.infra/values.yaml`. `task test:compose` runs the commands of the pages for Docker Compose, except for the
+  downloads; a change of one goes into `dev/scripts/compose-test.sh` as well.
 - Examples use `https://chat.example.com` and other addresses under `example.com`. Never a real address, name or key.
 
 ## Languages

@@ -27,22 +27,20 @@ description: Audio- und Videoanrufe auf einer Kubernetes-Installation einschalte
        name: letsencrypt
    ```
 
-4. Ersetze in `values.yaml` die Abschnitte `hosts` und `ingress` durch diese, ergänze `calls`, und führe [`helm upgrade`](./kubernetes.md#festlegen-wer-sich-registrieren-darf) aus:
+4. Ergänze in `values.yaml` die als neu markierten Zeilen, jede in ihrem Abschnitt, lass die anderen dort, wie sie sind, und führe [`helm upgrade`](./kubernetes.md#festlegen-wer-sich-registrieren-darf) aus:
 
    ```yaml
    hosts:
      app: chat.example.com
      files: files.chat.example.com
-     calls: calls.chat.example.com
-     turn: turn.chat.example.com
+     calls: calls.chat.example.com   # neu
+     turn: turn.chat.example.com     # neu
    ingress:
-     annotations:
-       cert-manager.io/cluster-issuer: letsencrypt
      tlsSecrets:
        app: nacho-app-tls
        files: nacho-files-tls
-       calls: nacho-calls-tls
-   calls:
+       calls: nacho-calls-tls        # neu
+   calls:                            # neu
      enabled: true
      turn:
        tlsSecret: nacho-turn-tls
@@ -84,7 +82,7 @@ calls:
 - Lege das Secret `nacho-calls` mit den Feldern `apiKey` und `apiSecret` an, einem Schlüsselpaar, das dieses LiveKit kennt.
 - Lass LiveKit an `http://nacho-api.nacho.svc:9090/calls/events` melden, mit diesem Schlüssel signiert (`webhook.urls`, `webhook.api_key`).
 - Lass es Räume selbst anlegen (`room.auto_create: true`), sie 20 Sekunden nach dem letzten Teilnehmer schließen (`room.departure_timeout: 20`) und auf `calls.maxParticipants` begrenzen (`room.max_participants`).
-- Benutze es nur für Nacho, oder gib anderen Anwendungen andere Schlüssel: Wer einen Schlüssel hat, kommt in jeden Anruf.
+- Benutze es nur für diese Installation: Wer einen seiner Schlüssel hat, kommt in jeden Anruf.
 
 ## Verwandte Seiten
 

@@ -122,7 +122,7 @@ Mit Docker Compose kann das neue PostgreSQL die alten Daten nicht lesen. Halte N
 Mit Kubernetes wird die Datenbank während der Aktualisierung umgewandelt, und zurück geht es nur mit einer Wiederherstellung:
 
 1. Halte Nacho an: `kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0 --namespace nacho`
-2. Mach eine [vollständige Sicherung](./backup.md#die-sicherung-einrichten).
+2. Mach eine vollständige Sicherung wie in Schritt 5 der [Einrichtung](./backup.md#die-sicherung-einrichten).
 3. Gib `backup.serverName` in `values.yaml` einen neuen Namen und aktualisiere.
 4. Mach noch eine vollständige Sicherung.
 

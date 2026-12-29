@@ -27,22 +27,20 @@ description: Switch on audio and video calls on a Kubernetes installation, with 
        name: letsencrypt
    ```
 
-4. In `values.yaml`, replace `hosts` and `ingress` with this, add `calls`, and run [`helm upgrade`](./kubernetes.md#decide-who-may-register):
+4. Add the lines marked as new to `values.yaml`, each in its section, leave the others there as they are, and run [`helm upgrade`](./kubernetes.md#decide-who-may-register):
 
    ```yaml
    hosts:
      app: chat.example.com
      files: files.chat.example.com
-     calls: calls.chat.example.com
-     turn: turn.chat.example.com
+     calls: calls.chat.example.com   # new
+     turn: turn.chat.example.com     # new
    ingress:
-     annotations:
-       cert-manager.io/cluster-issuer: letsencrypt
      tlsSecrets:
        app: nacho-app-tls
        files: nacho-files-tls
-       calls: nacho-calls-tls
-   calls:
+       calls: nacho-calls-tls        # new
+   calls:                            # new
      enabled: true
      turn:
        tlsSecret: nacho-turn-tls
@@ -84,7 +82,7 @@ calls:
 - Create the Secret `nacho-calls` with the fields `apiKey` and `apiSecret`, a key pair that this LiveKit knows.
 - Let LiveKit report to `http://nacho-api.nacho.svc:9090/calls/events`, signed with that key (`webhook.urls`, `webhook.api_key`).
 - Let it create rooms by itself (`room.auto_create: true`), close them 20 seconds after the last person left (`room.departure_timeout: 20`), and limit them to `calls.maxParticipants` (`room.max_participants`).
-- Use it for Nacho alone, or give other applications other keys: whoever has a key can enter every call.
+- Use it for this installation alone: whoever has one of its keys can enter every call.
 
 ## Related pages
 

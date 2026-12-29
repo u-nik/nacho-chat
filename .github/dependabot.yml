@@ -103,6 +103,6 @@ updates:
     groups:
       compose: { patterns: ["*"] }
     ignore:
-      - { dependency-name: ghcr.io/u-nik/nacho-chat/server }
+      - { dependency-name: u-nik/nacho-chat/server }
       # As for the chart: a new version of PostgreSQL does not read the data of the old one.
-      - { dependency-name: postgres, update-types: ["version-update:semver-major"] }
+      - { dependency-name: library/postgres, update-types: ["version-update:semver-major"] }
