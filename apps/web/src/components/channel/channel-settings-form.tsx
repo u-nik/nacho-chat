@@ -264,29 +264,26 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
         <RetentionLine space={space} conversation={conversation} testId="channel-settings-retention" />
       )}
       {offer !== "absent" && <ChannelSharing conversation={conversation} offer={offer} sharing={sharing} />}
-      <div className="flex flex-col gap-4">
-        {/* The conflict shows as soon as the newer state arrives, at the latest after the click on "Save"; the notice
-            therefore sits there. */}
-        {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
-        {error !== null && <ErrorNote error={error} testId="channel-settings-error" />}
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button variant="secondary" disabled={busy} data-testid="channel-settings-close">
-              {readOnly ? messages.common.close : messages.common.cancel}
-            </Button>
-          </DialogClose>
-          {!readOnly && (
-            <SubmitButton
-              form={formId}
-              busy={busy}
-              disabled={(!form.dirty && !ticked) || form.outdated || (posters.busy && !busy)}
-              label={messages.common.save}
-              busyLabel={messages.common.saving}
-              data-testid="channel-settings-save"
-            />
-          )}
-        </DialogFooter>
-      </div>
+      {error !== null && <ErrorNote error={error} testId="channel-settings-error" />}
+      {/* The conflict shows as soon as the newer state arrives, at the latest after the click on "Save"; the notice
+          therefore sits there. */}
+      <DialogFooter note={form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}>
+        <DialogClose asChild>
+          <Button variant="secondary" disabled={busy} data-testid="channel-settings-close">
+            {readOnly ? messages.common.close : messages.common.cancel}
+          </Button>
+        </DialogClose>
+        {!readOnly && (
+          <SubmitButton
+            form={formId}
+            busy={busy}
+            disabled={(!form.dirty && !ticked) || form.outdated || (posters.busy && !busy)}
+            label={messages.common.save}
+            busyLabel={messages.common.saving}
+            data-testid="channel-settings-save"
+          />
+        )}
+      </DialogFooter>
     </div>
   );
 }

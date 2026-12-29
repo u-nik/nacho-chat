@@ -22,6 +22,7 @@ export function CommandDialog({ space, command, open, onOpenChange, fallbackFocu
       onOpenChange={onOpenChange}
       title={command === null ? texts.create.title : texts.edit.title({ name: command.name })}
       description={command === null ? texts.create.description : texts.edit.description}
+      size="xl"
       testId={command === null ? "create-command-dialog" : "edit-command-dialog"}
       fallbackFocus={fallbackFocus}
     >

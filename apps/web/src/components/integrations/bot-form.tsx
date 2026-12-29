@@ -57,7 +57,6 @@ export function BotForm({ space, bot }: { space: Space; bot: Bot | null }) {
           )}
         </FormField>
       </fieldset>
-      {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
       {flow.error !== null && (
         <ErrorNote
           error={flow.error}
@@ -65,7 +64,7 @@ export function BotForm({ space, bot }: { space: Space; bot: Bot | null }) {
           overrides={{ limit_reached: texts.create.limitReached({ max: LIMITS.botsPerSpace }) }}
         />
       )}
-      <DialogFooter>
+      <DialogFooter note={form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}>
         <DialogClose asChild>
           <Button variant="secondary" disabled={flow.busy}>
             {messages.common.cancel}

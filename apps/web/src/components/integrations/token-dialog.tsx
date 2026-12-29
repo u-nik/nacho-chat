@@ -20,6 +20,7 @@ export function TokenDialog({ space, bot, open, onOpenChange, fallbackFocus }: T
       onOpenChange={onOpenChange}
       title={texts.title({ bot: bot.name })}
       description={texts.description}
+      size="xl"
       testId="token-dialog"
       fallbackFocus={fallbackFocus}
     >

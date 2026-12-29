@@ -24,6 +24,7 @@ export function SubscriptionSecretDialog({ secret, onClose, fallbackFocus }: Sub
       }}
       title={texts.dialogTitle}
       description={texts.dialogDescription}
+      size="md"
       testId="subscription-secret-dialog"
       fallbackFocus={fallbackFocus}
     >

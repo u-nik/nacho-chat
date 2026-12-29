@@ -1,5 +1,12 @@
 import { Area } from "@/components/layout/area";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useMessages } from "@/messages";
 import type { CustomEmojiRef } from "@/types";
 import { ReactionMembers } from "./reaction-members";
@@ -26,21 +33,23 @@ export function ReactionsDialog({ spaceId, conversationId, messageId, customEmoj
         }
       }}
     >
-      <DialogContent closeLabel={messages.common.close} data-testid="reactions-dialog">
+      <DialogContent closeLabel={messages.common.close} size="xl" data-testid="reactions-dialog">
         <DialogHeader>
           <DialogTitle>{texts.title}</DialogTitle>
-          <DialogDescription>{texts.description}</DialogDescription>
         </DialogHeader>
-        <Area>
-          {messageId !== null && (
-            <ReactionMembers
-              spaceId={spaceId}
-              conversationId={conversationId}
-              messageId={messageId}
-              customEmoji={customEmoji}
-            />
-          )}
-        </Area>
+        <DialogBody>
+          <DialogDescription>{texts.description}</DialogDescription>
+          <Area>
+            {messageId !== null && (
+              <ReactionMembers
+                spaceId={spaceId}
+                conversationId={conversationId}
+                messageId={messageId}
+                customEmoji={customEmoji}
+              />
+            )}
+          </Area>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

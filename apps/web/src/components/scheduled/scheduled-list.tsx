@@ -91,6 +91,7 @@ export function ScheduledList({ space }: { space: Space }) {
         onOpenChange={close}
         title={texts.editDialog.title}
         description={texts.editDialog.description}
+        size="xl"
         testId="scheduled-edit-dialog"
         fallbackFocus={fallbackFocus}
       >
@@ -103,6 +104,7 @@ export function ScheduledList({ space }: { space: Space }) {
         onOpenChange={close}
         title={texts.rescheduleDialog.title}
         description={texts.rescheduleDialog.description}
+        size="md"
         testId="reschedule-dialog"
         fallbackFocus={fallbackFocus}
       >

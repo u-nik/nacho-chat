@@ -29,6 +29,7 @@ export function ForwardDialog({ space, conversation, message, open, onClose, lis
       }}
       title={texts.title}
       description={texts.description}
+      size="xl"
       testId="forward-dialog"
       fallbackFocus={list}
     >

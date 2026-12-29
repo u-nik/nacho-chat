@@ -226,7 +226,6 @@ export function CommandForm({ space, command }: { space: Space; command: CustomC
           </>
         )}
       </fieldset>
-      {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
       {flow.error !== null && (
         <ErrorNote
           error={flow.error}
@@ -236,7 +235,7 @@ export function CommandForm({ space, command }: { space: Space; command: CustomC
           }}
         />
       )}
-      <DialogFooter>
+      <DialogFooter note={form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}>
         <DialogClose asChild>
           <Button variant="secondary" disabled={flow.busy}>
             {messages.common.cancel}
