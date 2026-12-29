@@ -86,6 +86,9 @@ const TEXTS = [
   // Behind a letter, a digit or a slash, and in an address.
   ["a:taco: 10:taco:30 /:taco:", "a:taco: 10:taco:30 /:taco:"],
   ["https://x.example/:taco: www.x.example/a,:taco:", "https://x.example/:taco: www.x.example/a,:taco:"],
+  // Behind a sign too, as a message links it, and as the field spells an address next to a format.
+  ['"www.x.example":taco: a,www.x.example!:taco:', '"www.x.example":taco: a,www.x.example!:taco:'],
+  ['*www\\.x.example*:taco: www\\.x.example":taco:', 'www.x.example:taco: www.x.example":taco:'],
   // No emoji has the name.
   [":nope: :taco :taco_:", ":nope: :taco :taco_:"],
   // In code.
@@ -137,6 +140,21 @@ test("a name typed by hand becomes the picture with its closing colon", () => {
   const other = newField();
   other.type(":_y_:");
   assert.equal(other.text(), ":*y*:");
+});
+
+test("a name typed behind an address stays text, also in a format and when the text is read again", () => {
+  for (const typed of [
+    '"www.x.example":taco:',
+    "_www.x.example_:taco: x",
+    "**www.x.example**:taco:",
+    "(www.x.example):taco:!",
+  ]) {
+    const field = newField();
+    field.type(typed);
+    assert.doesNotMatch(field.shown(), /\[taco\]/u, typed);
+    assert.deepEqual(sent(field.body()), [], typed);
+    assert.equal(newField(field.text()).shown(), field.shown(), typed);
+  }
 });
 
 test("a letter typed before a name makes it text, and taken away again its picture", () => {
@@ -276,6 +294,34 @@ test("the controller reports the text where a name needs an escape to stay text,
   assert.deepEqual(controller.setEmoji([], false), { text: "/me :taco: :\\_x\\_:", ranges: [] });
   // Whoever asked for it has the text; it is not reported as typed.
   assert.deepEqual(reported, []);
+  controller.dispose();
+});
+
+test("emoji that change with the text the editor reports are shown right after, and the text is reported again", async () => {
+  let reported = [];
+  const controller = createRichController({
+    change: (field) => {
+      reported.push(field.text);
+      // As the composer: the arguments of this command name nobody.
+      controller.setEmoji(field.text.startsWith("/topic") ? [] : EMOJI, false);
+    },
+    view() {},
+    emoji() {},
+    key() {},
+    paste: () => false,
+  });
+  controller.setEmoji(EMOJI, false);
+  controller.load(":_x_: x", []);
+  controller.insertMention({ kind: "channel", id: idOf(8), name: "a" });
+  await Promise.resolve();
+  assert.deepEqual(reported, [":_x_: x #a"]);
+  controller.load("", []);
+  reported = [];
+  controller.insertText("/topic :_x_:", () => false);
+  assert.deepEqual(reported, ["/topic :_x_:"]);
+  await Promise.resolve();
+  assert.deepEqual(reported, ["/topic :_x_:", "/topic :\\_x\\_:"]);
+  assert.equal(controller.typedText(), "/topic :_x_: ");
   controller.dispose();
 });
 

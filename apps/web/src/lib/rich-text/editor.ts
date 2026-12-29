@@ -480,7 +480,7 @@ function placeOf({ node, at }: Pick<Candidate, "node" | "at">): string {
 }
 
 // A click on a picture puts the caret on the side of it that is nearer: the browser finds no place for it there. The
-// third click selects the line: the browser stops at a picture.
+// second click selects the picture, as it would a word, and the third the line: the browser stops at a picture.
 function $clickAtEmoji(event: MouseEvent): boolean {
   if (event.detail === 3) {
     const selection = $getSelection();
@@ -496,6 +496,11 @@ function $clickAtEmoji(event: MouseEvent): boolean {
   const node = target === null ? null : $getNearestNodeFromDOMNode(target);
   if (target === null || !$isEmojiNode(node) || event.shiftKey) {
     return false;
+  }
+  if (event.detail === 2) {
+    const at = node.getIndexWithinParent();
+    node.getParent()?.select(at, at + 1);
+    return true;
   }
   const { left, width } = target.getBoundingClientRect();
   if (event.clientX < left + width / 2) {

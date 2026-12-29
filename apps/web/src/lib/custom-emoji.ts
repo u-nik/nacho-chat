@@ -19,6 +19,9 @@ const TOKENS = new RegExp(CUSTOM_EMOJI_TOKEN, "g");
 const COLON_NAME = /:([a-z0-9_-]+)(?=:)/g;
 const WORD = /[\p{L}\p{N}]/u;
 const NAME_CHARS = /^[a-z0-9_-]+$/;
+// The start of an address without a scheme, also as the rich-text field may spell it (write.ts: its dot escaped, its
+// first letter as a character reference): a message links it all the same.
+const WWW = /(?:^|[\W_])(?:w|&#(?:119|87);)ww\\?\./iu;
 
 export const EMOJI_NAME_MIN_LENGTH = 2;
 
@@ -39,7 +42,8 @@ export interface EmojiNamed {
 export type EmojiPicture = Pick<components["schemas"]["CustomEmojiRef"], "id" | "name" | "imageUrl" | "animationUrl">;
 
 // Whether a name between colons that starts at `index` stands on its own: not right behind a letter or a digit (a time of
-// day) or a slash, and not in an address (a word with `://` or that starts with `www.`), whose link it would break.
+// day) or a slash, and not in an address, whose link it would break: a word with `://`, or with `www.` at its start or
+// behind a sign.
 export function emojiStandsAlone(text: string, index: number): boolean {
   const before = text[index - 1] ?? "";
   if (WORD.test(before) || before === "/") {
@@ -51,7 +55,7 @@ export function emojiStandsAlone(text: string, index: number): boolean {
     start -= 1;
   }
   const word = text.slice(start, index);
-  return !word.includes("://") && !/^\W*www\./iu.test(word);
+  return !word.includes("://") && !WWW.test(word);
 }
 
 // Whether the name of an emoji inserted at `at` needs a space in front to stand on its own, as encodeCustomEmoji wants

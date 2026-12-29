@@ -66,7 +66,8 @@ export interface RichController {
   setKnown: (picks: readonly MentionPick[]) => void;
   // The emoji whose names go out as emoji, and whether `@channel` and `@here` go out as IDs: the names show as pictures
   // exactly where sending turns them into emoji. Returns the field's text where that changed it: a name that lost its
-  // picture may need an escape to stay text.
+  // picture may need an escape to stay text. Called while a change is reported (it made the text a command, say), it
+  // takes effect right after that, and reports such a text as a change.
   setEmoji: (emoji: readonly EmojiNamed[], broadcast: boolean) => Field | null;
   // What the field shows, line by line, without Markdown: the text of a command whose arguments are no Markdown, as the
   // text field sends it as typed.
@@ -139,6 +140,8 @@ export function createRichController(callbacks: RichCallbacks): RichController {
   let source: Source | null = null;
   let last: Field = { text: "", ranges: [] };
   let kept: RangeSelection | null = null;
+  let reporting = false;
+  let waiting: { emoji: readonly EmojiNamed[]; broadcast: boolean } | null = null;
 
   const read = <T>(fn: () => T): T => editor.read(fn);
   const discrete = (fn: () => void) => editor.update(fn, { discrete: true });
@@ -148,6 +151,16 @@ export function createRichController(callbacks: RichCallbacks): RichController {
   const withoutFocus = (): string[] => {
     const root = editor.getRootElement();
     return root !== null && !root.contains(document.activeElement) ? [SKIP_DOM_SELECTION_TAG] : [];
+  };
+
+  const showEmoji = (emoji: readonly EmojiNamed[], broadcast: boolean): Field | null => {
+    source = setSending(editor, { emoji, broadcast }, last, [EMOJI_TAG, ...withoutFocus()]);
+    const field = source === null ? last : fieldOf(editor, source);
+    if (sameField(last, field.text, field.ranges)) {
+      return null;
+    }
+    last = field;
+    return field;
   };
 
   const unregister = [
@@ -171,7 +184,12 @@ export function createRichController(callbacks: RichCallbacks): RichController {
       const field = fieldOf(editor, source);
       if (!sameField(last, field.text, field.ranges)) {
         last = field;
-        callbacks.change(field);
+        reporting = true;
+        try {
+          callbacks.change(field);
+        } finally {
+          reporting = false;
+        }
       }
     }),
     editor.registerCommand(
@@ -237,13 +255,24 @@ export function createRichController(callbacks: RichCallbacks): RichController {
     attach: (root) => editor.setRootElement(root),
     setKnown: (picks) => setKnownNames(editor, picks),
     setEmoji: (emoji, broadcast) => {
-      source = setSending(editor, { emoji, broadcast }, last, [EMOJI_TAG, ...withoutFocus()]);
-      const field = source === null ? last : fieldOf(editor, source);
-      if (sameField(last, field.text, field.ranges)) {
-        return null;
+      waiting = null;
+      if (!reporting) {
+        return showEmoji(emoji, broadcast);
       }
-      last = field;
-      return field;
+      // An update made while the editor tells of the one before waits for its end: what is read here would be old.
+      const next = { emoji, broadcast };
+      waiting = next;
+      queueMicrotask(() => {
+        if (waiting !== next) {
+          return;
+        }
+        waiting = null;
+        const field = showEmoji(emoji, broadcast);
+        if (field !== null) {
+          callbacks.change(field);
+        }
+      });
+      return null;
     },
     typedText: () =>
       read(() =>
@@ -326,6 +355,7 @@ export function createRichController(callbacks: RichCallbacks): RichController {
       return formats();
     },
     dispose: () => {
+      waiting = null;
       for (const stop of unregister) {
         stop();
       }

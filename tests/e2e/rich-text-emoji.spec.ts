@@ -240,6 +240,31 @@ test("an emoji that leaves the Space while it is in the field becomes its name, 
   expect((await storedMessages(page, main))[0]?.body).toBe("Mittag :taco: um eins!");
 });
 
+test("a command whose arguments name nobody keeps the names, and the caret stays while its name is corrected", async ({
+  page,
+}) => {
+  const { taco } = await channelWithTaco(page);
+  const input = page.getByTestId("composer-input");
+  await input.click();
+  await input.pressSequentially("/topic :taco: heute");
+  await expectField(input).toHaveValue("/topic :taco: heute");
+  await expect(input.getByTestId("custom-emoji")).toHaveCount(0);
+
+  // No command any more: the text would go out as a message.
+  await input.press("Home");
+  for (let step = 0; step < "/topic".length; step++) {
+    await input.press("ArrowRight");
+  }
+  await input.press("Backspace");
+  await expect(customEmoji(input, taco.id)).toBeVisible();
+  await input.pressSequentially("k");
+  await expectField(input).toHaveValue("/topik :taco: heute");
+  await input.press("Backspace");
+  await input.pressSequentially("c");
+  await expectField(input).toHaveValue("/topic :taco: heute");
+  await expect(input.getByTestId("custom-emoji")).toHaveCount(0);
+});
+
 test("a copied picture is its name in other programs, and the picture again in the field", async ({
   page,
   context,
@@ -264,6 +289,11 @@ test("a copied picture is its name in other programs, and the picture again in t
   await expect(customEmoji(input, taco.id)).toBeVisible();
   await expectField(input).toHaveValue("Mittag :taco:");
 
+  // Two clicks on the picture select it alone.
+  await customEmoji(input, taco.id).dblclick();
+  await input.pressSequentially(":taco:!");
+  await expectField(input).toHaveValue("Mittag :taco:!");
+
   // Text from another program that names the emoji becomes the picture as well. Three clicks select the line with it.
   await input.click({ clickCount: 3 });
   await page.evaluate(() => navigator.clipboard.writeText("Abend :taco: und :pizza:"));
@@ -285,6 +315,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     await input.click();
     await input.pressSequentially("Mittag ");
+    await expect(page.getByTestId("composer-toolbar")).toBeVisible();
     const before = await height();
     await input.pressSequentially(":taco:");
     await expectPicture(shown, "moving");
