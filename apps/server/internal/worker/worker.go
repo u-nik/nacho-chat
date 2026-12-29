@@ -145,6 +145,8 @@ type Dependencies struct {
 	// Sandbox makes the previews of the images whose header does not bound what decoding takes, in a
 	// process of its own; nil, and such an image stays without a preview.
 	Sandbox chat.Sandbox
+	// UnscannedThumbnails lets images that nobody scanned get a thumbnail too; without it they stay files to download.
+	UnscannedThumbnails bool
 	// DNS looks up the records that prove the domains of the spaces.
 	DNS spaces.DomainProof
 	// Installation says who may register, which the e-mail of an invitation tells.
@@ -362,6 +364,9 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	}
 	if deps.Calls != nil {
 		chatService.UseMedia(deps.Calls, deps.CallPeople)
+	}
+	if deps.UnscannedThumbnails {
+		chatService.UnscannedThumbnails()
 	}
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
 	spacesService.Domains(deps.DNS, nil)

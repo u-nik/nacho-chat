@@ -177,6 +177,30 @@ func TestTheFilesOfACopyChangeTogether(t *testing.T) {
 	}
 }
 
+// A file that nothing scanned says so in the other space as well: its copy is not scanned there, and without the mark
+// an image that the installation lets have a thumbnail (docs/specification.md 3.11) would look checked.
+func TestAFileNobodyScannedStaysMarkedInTheOtherSpace(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.Scanner = nil
+	a.UnscannedThumbnails = true
+	s := a.sharing(t)
+	chart := a.upload(t, s.ada, s.acme, s.launch.Id, "chart.png", pngOf(t, 64, 48))
+	notes := a.upload(t, s.ada, s.acme, s.launch.Id, "notes.txt", []byte("the plan for the launch"))
+	a.sayWith(t, s.ada, s.acme, s.launch.Id, "the chart and the notes", chart.Id, notes.Id)
+
+	// With the thumbnail, which the copy gets once acme has made it.
+	copy := a.copied(t, s.tim, s.globex, s.copy.Id, "the files in globex", func(message openapi.Message) bool {
+		return message.Body == "the chart and the notes" && len(message.Attachments) == 2 &&
+			slices.ContainsFunc(message.Attachments, func(file openapi.File) bool { return file.Name == "chart.png" && file.Thumbnail != nil })
+	})
+	for _, file := range copy.Attachments {
+		if !file.Unscanned {
+			t.Errorf("the copy of %s in globex is %+v, want it marked as not checked like its original", file.Name, file)
+		}
+	}
+}
+
 // A file the scan blocks never reaches the other space: the copy gets the released file of its message and nothing
 // of the blocked one, not even a record.
 func TestABlockedFileIsNeverCopiedToTheOtherSpace(t *testing.T) {

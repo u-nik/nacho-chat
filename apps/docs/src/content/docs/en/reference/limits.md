@@ -33,6 +33,7 @@ These limits are the same for every space. Only the number of people in a call c
 | --- | --- |
 | Files per message | 10 |
 | Size of a file | 100 MB |
+| Picture shown in the history | PNG, JPEG, GIF or WebP of up to 25 MB; a larger one, or one with very many pixels, appears as a card |
 | Files per person and hour in a space | 200 |
 | Length of an [audio or video clip](../messages/clips.md) recorded in Nacho | 5 minutes |
 | Picture of a video clip recorded in Nacho | 720p, 30 pictures per second |

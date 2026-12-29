@@ -205,7 +205,7 @@ func (s *Service) releaseForwardedFile(ctx context.Context, scope *tenant.Scope,
 	if err != nil {
 		return false, fmt.Errorf("release forwarded file: %w", err)
 	}
-	if released.ThumbnailKey == nil && previewable(released) {
+	if released.ThumbnailKey == nil && s.previewable(released) {
 		// The original was forwarded before its own thumbnail was there, or that could not be copied.
 		args := FileThumbnailArgs{SpaceID: scope.Space.ID, FileID: released.ID}
 		if _, err := s.jobs.InsertTx(ctx, scope.Tx, args, &river.InsertOpts{Queue: QueueImages}); err != nil {

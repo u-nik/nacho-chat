@@ -33,6 +33,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | --- | --- |
 | Dateien je Nachricht | 10 |
 | Größe einer Datei | 100 MB |
+| Bild, das im Verlauf erscheint | PNG, JPEG, GIF oder WebP bis 25 MB; ein größeres, oder eines mit sehr vielen Bildpunkten, erscheint als Karte |
 | Dateien je Person und Stunde in einem Space | 200 |
 | Länge eines in Nacho aufgenommenen [Audio- oder Videoclips](../messages/clips.md) | 5 Minuten |
 | Bild eines in Nacho aufgenommenen Videoclips | 720p, 30 Bilder je Sekunde |

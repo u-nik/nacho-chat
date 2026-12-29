@@ -100,6 +100,8 @@ type Service struct {
 	// be in one call at once (UseMedia).
 	media         Media
 	maxCallPeople int
+	// unscannedThumbnails says that an image nobody scanned gets a thumbnail like any other (UnscannedThumbnails).
+	unscannedThumbnails bool
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, public *urls.Public, store Store) *Service {

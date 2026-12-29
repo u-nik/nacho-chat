@@ -218,7 +218,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// release makes the file available. Only now is an image read for its preview (previewable).
+// release makes the file available. Only now is an image read for its preview (Service.previewable).
 func (w *FileScanWorker) release(ctx context.Context, file dbgen.File, unscanned bool) error {
 	err := w.service.tenants.InSpaceAsSystem(ctx, file.SpaceID, func(scope *tenant.Scope) error {
 		released, err := scope.Queries.ReleaseFile(ctx, dbgen.ReleaseFileParams{SpaceID: file.SpaceID, ID: file.ID, Unscanned: unscanned})
@@ -229,7 +229,7 @@ func (w *FileScanWorker) release(ctx context.Context, file dbgen.File, unscanned
 		if err != nil {
 			return fmt.Errorf("release file: %w", err)
 		}
-		if previewable(released) {
+		if w.service.previewable(released) {
 			args := FileThumbnailArgs{SpaceID: file.SpaceID, FileID: file.ID}
 			if _, err := w.service.jobs.InsertTx(ctx, scope.Tx, args, &river.InsertOpts{Queue: QueueImages}); err != nil {
 				return fmt.Errorf("queue preview: %w", err)
@@ -345,7 +345,9 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 	if err != nil {
 		return fmt.Errorf("load file: %w", err)
 	}
-	if file.Status != fileReleased || file.ThumbnailKey != nil {
+	// Asked once more, right before the image is read: the installation may have changed its mind about images nobody
+	// scanned since the job was queued.
+	if file.Status != fileReleased || file.ThumbnailKey != nil || !w.service.previewable(file) {
 		return nil
 	}
 	data, err := w.service.readObject(ctx, file.ObjectKey, maxPreviewSource)

@@ -95,6 +95,37 @@ test("a file goes out with the message, is cleared and can be fetched by the oth
   await anonymous?.close();
 });
 
+test("an image that nothing has scanned says so where the installation shows it all the same", async ({ page }) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  const photo = pngFile("Skizze.png", 320, 200);
+  await attach(page, [photo]);
+  await expect(pending(page, photo.name)).toHaveAttribute("data-status", "ready");
+  const sent = await sendMessage(page, "Ohne Prüfung");
+  const image = sent.getByTestId("attachment-image");
+  await expectImageLoaded(image);
+  await expect(image).toHaveAttribute("data-unscanned", "false");
+  await expect(sent.getByTestId("image-notice")).toHaveCount(0);
+
+  // As an installation answers that has no virus scanner and has thumbnails made of such images too.
+  await page.route(/\/conversations\/[^/]+\/messages\?/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({
+      response: answer,
+      body: (await answer.text()).replaceAll('"unscanned":false', '"unscanned":true'),
+    });
+  });
+  await page.reload();
+  await expectImageLoaded(image);
+  await expect(image).toHaveAttribute("data-unscanned", "true");
+  await expect(sent.getByTestId("image-notice")).toHaveText("Nicht geprüft");
+  // The image opens and its menu works as on any other.
+  await expect(image).toHaveAttribute("href", /\/content$/);
+  await image.hover();
+  await sent.getByTestId("attachment-menu").click();
+  await expect(page.getByTestId("attachment-remove")).toBeVisible();
+});
+
 test("what the virus scan finds does not go out, and only whoever uploaded it learns why", { tag: "@stores" }, async ({
   page,
   newSession,

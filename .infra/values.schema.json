@@ -1889,6 +1889,18 @@
         "enabled"
       ]
     },
+    "unscannedThumbnails": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
     "backup": {
       "type": "object",
       "properties": {

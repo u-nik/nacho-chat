@@ -817,6 +817,15 @@ clamav:
   external:
     address: ""
 
+# Thumbnails of images that nobody scanned (docs/specification.md 3.11, 5.10). A file is cleared as "not scanned" where
+# there is no scanner (clamav above), and where clamd cannot look into it. Of such an image worker makes no thumbnail,
+# and it shows as a file to download instead of a picture: an image decoder would read what nobody has checked.
+# enabled: true is the decision of whoever runs the installation to have them decoded all the same, within the same
+# bounds of memory and work as a scanned image. The image keeps its notice "not scanned". It holds for images cleared
+# from then on; those cleared before stay files to download.
+unscannedThumbnails:
+  enabled: false
+
 # Backup (docs/specification.md 7.4): an object storage of its own in the cluster, separate from database and
 # files. The write-ahead log goes there continuously, along with a daily full backup of the database
 # (CloudNativePG's Barman Cloud plugin) and an hourly sync of the files; the restore is rehearsed weekly.

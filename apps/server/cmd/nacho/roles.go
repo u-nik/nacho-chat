@@ -413,6 +413,9 @@ func runWorker(ctx context.Context) error {
 	} else {
 		slog.Warn("no virus scanner: uploaded files are released as not checked")
 	}
+	if cfg.UnscannedThumbnails {
+		slog.Info("thumbnails of images that nobody scanned switched on")
+	}
 	store := objectStore(cfg.ObjectStore)
 	// The images whose header does not bound what decoding takes go to the binary itself, in a process of
 	// its own (docs/specification.md 3.11).
@@ -477,6 +480,7 @@ func runWorker(ctx context.Context) error {
 			From:     cfg.Mail.From,
 			FromName: cfg.Mail.FromName,
 		}),
+		UnscannedThumbnails: cfg.UnscannedThumbnails,
 	})
 	if err != nil {
 		return err

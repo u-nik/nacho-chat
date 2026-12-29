@@ -216,6 +216,9 @@ type Worker struct {
 	// ClamdAddress is host:port of clamd. Empty: there is no scanner, and worker releases every file as not
 	// checked.
 	ClamdAddress string
+	// UnscannedThumbnails lets worker make the thumbnail of an image that nobody scanned, as it does of a scanned one
+	// (docs/specification.md 3.11). Off, such an image stays a file to download.
+	UnscannedThumbnails bool
 	// Installation is who may register, which the e-mail of an invitation tells, and who may create Spaces.
 	Installation installation.Settings
 	// LinkPreviews is the switch of the installation for link previews; Outbound is how worker calls the
@@ -614,6 +617,18 @@ func (r *reader) switchOn(name string) bool {
 	return false
 }
 
+// switchOff reads a switch that is off unless it says true.
+func (r *reader) switchOff(name string) bool {
+	switch r.optional(name, "false") {
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+	r.fail(name, "expected true or false")
+	return false
+}
+
 // hosts reads a list of host names, separated by commas.
 func (r *reader) hosts(name string) []string {
 	var hosts []string
@@ -826,6 +841,7 @@ func LoadWorker() (Worker, error) {
 		Outbound:     r.outbound(),
 	}
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
+	cfg.UnscannedThumbnails = r.switchOff("NACHO_UNSCANNED_THUMBNAILS")
 	cfg.SignIn = r.signIn()
 	cfg.Calls = r.calls()
 	return cfg, r.err()
