@@ -274,10 +274,10 @@ fn release_page(address: &Url, version: Option<&str>) -> Url {
 
 fn entry(state: &State, busy: bool, t: &Texts) -> Entry {
     match state {
-        State::Current => Entry { text: t.check_for_updates.to_owned(), enabled: !busy },
-        State::Downloading(version) => Entry { text: (t.downloading_update)(version), enabled: false },
-        State::Ready(version) => Entry { text: (t.restart_to_update)(version), enabled: true },
-        State::Available(version) => Entry { text: (t.update_available)(version), enabled: true },
+        State::Current => Entry { text: t.updates.check.to_owned(), enabled: !busy },
+        State::Downloading(version) => Entry { text: t.updates.downloading.with(version), enabled: false },
+        State::Ready(version) => Entry { text: t.updates.restart.with(version), enabled: true },
+        State::Available(version) => Entry { text: t.updates.available.with(version), enabled: true },
     }
 }
 
@@ -397,21 +397,14 @@ pub fn switch_chosen(app: &AppHandle) {
     if !may_ask {
         return;
     }
-    let t = texts();
+    let t = &texts().prereleases;
     let answered = app.clone();
-    choose(
-        app,
-        t.turn_on_prereleases.to_owned(),
-        t.turn_on_prereleases_text.to_owned(),
-        t.turn_on,
-        t.cancel,
-        move |turn_on| {
-            asked(&answered);
-            if turn_on {
-                switch(&answered, true);
-            }
-        },
-    );
+    choose(app, t.question.to_owned(), t.question_text.to_owned(), &t.turn_on, &t.cancel, move |turn_on| {
+        asked(&answered);
+        if turn_on {
+            switch(&answered, true);
+        }
+    });
 }
 
 /// Turns the switch on or off and looks again: what a check found with the other choice counts no more (`switched`).
@@ -474,7 +467,7 @@ async fn look(app: &AppHandle, asked: Option<Asked>) {
     refresh(app);
     let rehearsal = std::env::var_os(REHEARSAL).is_some();
     let found = find_highest(app, address.clone(), prereleases).await;
-    let t = texts();
+    let t = &texts().updates;
     let update = match found {
         Ok(Found::Package(update)) if failed.as_deref() != Some(update.version.as_str()) => *update,
         Ok(found) => {
@@ -484,7 +477,7 @@ async fn look(app: &AppHandle, asked: Option<Asked>) {
                 announce(app, by_hand);
             } else if by_hand {
                 let version = app.package_info().version.to_string();
-                tell(app, t.up_to_date.to_owned(), answer((t.up_to_date_text)(&version), rehearsal, &address));
+                tell(app, t.up_to_date.to_owned(), answer(t.up_to_date_text.with(&version), rehearsal, &address));
             }
             return;
         }
@@ -722,12 +715,12 @@ fn announce(app: &AppHandle, by_hand: bool) {
         _ => None,
     });
     if let Some(version) = ready {
-        let t = texts();
+        let t = &texts().updates;
         let shown = app
             .notification()
             .builder()
-            .title((t.update_ready)(&version))
-            .body(t.update_ready_notification)
+            .title(t.ready.with(&version))
+            .body(&t.ready_notification)
             .extra(NOTIFICATION, version)
             .show();
         if let Err(error) = shown {
@@ -768,30 +761,25 @@ fn ask(app: &AppHandle, because: Because) -> bool {
     }) else {
         return false;
     };
-    let t = texts();
+    let t = &texts().updates;
     let answered = app.clone();
     match question {
-        Question::Restart(version) => choose(
-            app,
-            (t.update_ready)(&version),
-            t.update_ready_text.to_owned(),
-            t.restart_now,
-            t.later,
-            move |restart_now| {
+        Question::Restart(version) => {
+            choose(app, t.ready.with(&version), t.ready_text.to_owned(), &t.restart_now, &t.later, move |restart_now| {
                 asked(&answered);
                 if restart_now {
                     restart(&answered);
                 }
-            },
-        ),
+            })
+        }
         Question::Page(version) => {
             shell::note_told_of_update(app, &version);
             choose(
                 app,
-                (t.update_exists)(&version),
-                t.update_exists_text.to_owned(),
-                t.open_release_page,
-                t.later,
+                t.exists.with(&version),
+                t.exists_text.to_owned(),
+                &t.open_release_page,
+                &t.later,
                 move |open| {
                     asked(&answered);
                     if open {
@@ -803,9 +791,9 @@ fn ask(app: &AppHandle, because: Because) -> bool {
         Question::NotInstalled(version) => choose(
             app,
             t.install_failed.to_owned(),
-            (t.install_failed_text)(&version),
-            t.open_release_page,
-            t.later,
+            t.install_failed_text.with(&version),
+            &t.open_release_page,
+            &t.later,
             move |open| {
                 asked(&answered);
                 if open {

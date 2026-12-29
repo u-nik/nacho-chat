@@ -1,8 +1,8 @@
 # The desktop client (docs/specification.md 3.16, 7.5): `task desktop:check` (Biome, rustfmt, Clippy, the unit tests)
 # and the packages on macOS, Windows and Linux, for pull requests that touch the app, the web client's end of its bridge,
-# these workflows or the Taskfile they call, for main and by hand. Much of the app is cfg(target_os), so a check on one
-# system misses the others. The packages stay as workflow artifacts for 14 days, to be tried with the checklist in
-# apps/desktop/README.md.
+# the examples for matching languages that its tests read, these workflows or the Taskfile they call, for main and by
+# hand. Much of the app is cfg(target_os), so a check on one system misses the others. The packages stay as workflow
+# artifacts for 14 days, to be tried with the checklist in apps/desktop/README.md.
 #
 # Not a required check: with the path filter, a pull request that does not touch the app would wait for it forever.
 name: Desktop client
@@ -12,6 +12,7 @@ on:
     paths:
       - apps/desktop/**
       - apps/web/src/lib/desktop*.ts
+      - apps/server/internal/locale/testdata/languages.json
       - .github/workflows/desktop.yml
       - .github/workflows/desktop-build.yml
       - Taskfile.yml
@@ -20,6 +21,7 @@ on:
     paths:
       - apps/desktop/**
       - apps/web/src/lib/desktop*.ts
+      - apps/server/internal/locale/testdata/languages.json
       - .github/workflows/desktop.yml
       - .github/workflows/desktop-build.yml
       - Taskfile.yml

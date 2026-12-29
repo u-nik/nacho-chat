@@ -1,206 +1,201 @@
-//! The texts of the menu, the tray and the app's updates in the language of the operating system: German or English,
-//! like the web client (docs/specification.md 3.16). The first-run screen has its own (src/start.js).
+//! The app's own texts in the language of the operating system: the menu, the tray, the updates and the first-run screen
+//! (src/start.js). Each language is a file, src/messages/<language>.json, in the format of the web client's and the
+//! server's with nothing but placeholders in it (docs/specification.md 3.16, 5.12). A further one takes only its file.
 
+use std::sync::LazyLock;
+
+use icu_locale::{LanguageIdentifier, Locale, LocaleExpander};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+/// The files with the names of their languages, in the order of these; build.rs writes the list.
+const FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/messages.rs"));
+
+/// The language whose text shows where another one lacks it, and where the app has none of the person's languages.
+const SOURCE: &str = "en";
+
+/// What the app says itself. The names are the keys of the files; those under `start` belong to src/start.js.
+#[derive(Deserialize)]
 pub struct Texts {
-    pub about: &'static str,
-    pub services: &'static str,
-    pub hide: &'static str,
-    pub hide_others: &'static str,
-    pub show_all: &'static str,
-    pub quit: &'static str,
-    pub file: &'static str,
-    pub start_at_login: &'static str,
-    pub switch_installation: &'static str,
-    pub close_window: &'static str,
-    pub edit: &'static str,
-    pub undo: &'static str,
-    pub redo: &'static str,
-    pub cut: &'static str,
-    pub copy: &'static str,
-    pub paste: &'static str,
-    pub select_all: &'static str,
-    pub view: &'static str,
-    pub reload: &'static str,
-    pub actual_size: &'static str,
-    pub zoom_in: &'static str,
-    pub zoom_out: &'static str,
-    pub fullscreen: &'static str,
-    pub go: &'static str,
-    pub quick_switcher: &'static str,
-    pub shortcuts: &'static str,
-    pub window: &'static str,
-    pub minimize: &'static str,
-    pub maximize: &'static str,
-    pub open: &'static str,
-    pub unread: fn(i64) -> String,
-    // The app's own updates (src/update.rs): the entry of the menu and the tray in its four states, then the dialogs.
-    pub check_for_updates: &'static str,
-    pub downloading_update: fn(&str) -> String,
-    pub restart_to_update: fn(&str) -> String,
-    pub update_available: fn(&str) -> String,
-    pub update_ready: fn(&str) -> String,
-    pub update_ready_text: &'static str,
-    pub update_ready_notification: &'static str,
-    pub restart_now: &'static str,
-    pub later: &'static str,
-    pub update_exists: fn(&str) -> String,
-    pub update_exists_text: &'static str,
-    pub open_release_page: &'static str,
-    pub up_to_date: &'static str,
-    pub up_to_date_text: fn(&str) -> String,
-    pub check_failed: &'static str,
-    pub check_failed_text: &'static str,
-    pub download_failed: &'static str,
-    pub download_failed_text: &'static str,
-    pub install_failed: &'static str,
-    pub install_failed_text: fn(&str) -> String,
-    // The switch for pre-release versions: its entry in the menu, then the question before it turns on.
-    pub receive_prereleases: &'static str,
-    pub turn_on_prereleases: &'static str,
-    pub turn_on_prereleases_text: &'static str,
-    pub turn_on: &'static str,
-    pub cancel: &'static str,
+    pub menu: Menu,
+    pub tray: Tray,
+    pub updates: Updates,
+    pub prereleases: Prereleases,
 }
 
-static DE: Texts = Texts {
-    about: "Über Nacho",
-    services: "Dienste",
-    hide: "Nacho ausblenden",
-    hide_others: "Andere ausblenden",
-    show_all: "Alle einblenden",
-    quit: "Nacho beenden",
-    file: "Datei",
-    start_at_login: "Bei der Anmeldung starten",
-    switch_installation: "Installation wechseln …",
-    close_window: "Fenster schließen",
-    edit: "Bearbeiten",
-    undo: "Widerrufen",
-    redo: "Wiederholen",
-    cut: "Ausschneiden",
-    copy: "Kopieren",
-    paste: "Einsetzen",
-    select_all: "Alles auswählen",
-    view: "Darstellung",
-    reload: "Neu laden",
-    actual_size: "Originalgröße",
-    zoom_in: "Vergrößern",
-    zoom_out: "Verkleinern",
-    fullscreen: "Vollbild",
-    go: "Gehe zu",
-    quick_switcher: "Schnellwechsel",
-    shortcuts: "Tastenkürzel",
-    window: "Fenster",
-    minimize: "Im Dock ablegen",
-    maximize: "Zoomen",
-    open: "Nacho öffnen",
-    unread: |count| format!("Nacho – {count} ungelesen"),
-    check_for_updates: "Nach Updates suchen …",
-    downloading_update: |version| format!("Nacho {version} wird geladen …"),
-    restart_to_update: |version| format!("Neu starten und auf {version} aktualisieren"),
-    update_available: |version| format!("Nacho {version} ist verfügbar …"),
-    update_ready: |version| format!("Nacho {version} ist bereit"),
-    update_ready_text: "Nacho jetzt neu starten, um zu aktualisieren? Du bleibst angemeldet.",
-    update_ready_notification: "Starte Nacho neu, um zu aktualisieren.",
-    restart_now: "Jetzt neu starten",
-    later: "Später",
-    update_exists: |version| format!("Nacho {version} ist verfügbar"),
-    update_exists_text: "Diese App aktualisiert sich nicht selbst. Die neue Version steht auf der Seite des Releases.",
-    open_release_page: "Seite des Releases öffnen",
-    up_to_date: "Nacho ist aktuell",
-    up_to_date_text: |version| format!("Du hast die neueste Version, {version}."),
-    check_failed: "Die Suche nach Updates ist fehlgeschlagen",
-    check_failed_text: "Nacho hat keine Antwort bekommen. Versuche es später noch einmal.",
-    download_failed: "Das Update wurde nicht geladen",
-    download_failed_text: "Nacho versucht es später von selbst noch einmal.",
-    install_failed: "Nacho konnte das Update nicht installieren",
-    install_failed_text: |version| {
-        format!("Lade Nacho {version} von der Seite des Releases und installiere es über diese Version.")
-    },
-    receive_prereleases: "Vorabversionen erhalten",
-    turn_on_prereleases: "Vorabversionen erhalten?",
-    turn_on_prereleases_text: "Vorabversionen erscheinen vor einem Release und können Fehler enthalten. Nacho kehrt nicht zu einer älteren Version zurück.",
-    turn_on: "Einschalten",
-    cancel: "Abbrechen",
-};
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Menu {
+    pub about: String,
+    pub services: String,
+    pub hide: String,
+    pub hide_others: String,
+    pub show_all: String,
+    pub quit: String,
+    pub file: String,
+    pub start_at_login: String,
+    pub switch_installation: String,
+    pub close_window: String,
+    pub edit: String,
+    pub undo: String,
+    pub redo: String,
+    pub cut: String,
+    pub copy: String,
+    pub paste: String,
+    pub select_all: String,
+    pub view: String,
+    pub reload: String,
+    pub actual_size: String,
+    pub zoom_in: String,
+    pub zoom_out: String,
+    pub fullscreen: String,
+    pub go: String,
+    pub quick_switcher: String,
+    pub shortcuts: String,
+    pub window: String,
+    pub minimize: String,
+    pub maximize: String,
+}
 
-static EN: Texts = Texts {
-    about: "About Nacho",
-    services: "Services",
-    hide: "Hide Nacho",
-    hide_others: "Hide Others",
-    show_all: "Show All",
-    quit: "Quit Nacho",
-    file: "File",
-    start_at_login: "Start at Login",
-    switch_installation: "Switch Installation…",
-    close_window: "Close Window",
-    edit: "Edit",
-    undo: "Undo",
-    redo: "Redo",
-    cut: "Cut",
-    copy: "Copy",
-    paste: "Paste",
-    select_all: "Select All",
-    view: "View",
-    reload: "Reload",
-    actual_size: "Actual Size",
-    zoom_in: "Zoom In",
-    zoom_out: "Zoom Out",
-    fullscreen: "Full Screen",
-    go: "Go",
-    quick_switcher: "Quick Switcher",
-    shortcuts: "Keyboard Shortcuts",
-    window: "Window",
-    minimize: "Minimize",
-    maximize: "Zoom",
-    open: "Open Nacho",
-    unread: |count| format!("Nacho – {count} unread"),
-    check_for_updates: "Check for Updates…",
-    downloading_update: |version| format!("Downloading Nacho {version}…"),
-    restart_to_update: |version| format!("Restart to Update to {version}"),
-    update_available: |version| format!("Nacho {version} Is Available…"),
-    update_ready: |version| format!("Nacho {version} is ready"),
-    update_ready_text: "Restart Nacho now to update? You stay signed in.",
-    update_ready_notification: "Restart Nacho to update.",
-    restart_now: "Restart Now",
-    later: "Later",
-    update_exists: |version| format!("Nacho {version} is available"),
-    update_exists_text: "This app does not update itself. The new version is on the release page.",
-    open_release_page: "Open Release Page",
-    up_to_date: "Nacho is up to date",
-    up_to_date_text: |version| format!("You have the latest version, {version}."),
-    check_failed: "Could not check for updates",
-    check_failed_text: "Nacho got no answer. Try again later.",
-    download_failed: "The update was not downloaded",
-    download_failed_text: "Nacho will try again later by itself.",
-    install_failed: "Nacho could not install the update",
-    install_failed_text: |version| {
-        format!("Download Nacho {version} from the release page and install it over this version.")
-    },
-    receive_prereleases: "Receive Pre-release Versions",
-    turn_on_prereleases: "Receive pre-release versions?",
-    turn_on_prereleases_text: "Pre-release versions come before a release and may have errors. Nacho does not go back to an older version.",
-    turn_on: "Turn On",
-    cancel: "Cancel",
-};
+#[derive(Deserialize)]
+pub struct Tray {
+    pub open: String,
+    pub unread: WithCount,
+}
 
+/// The app's own updates (src/update.rs): the entry of the menu and the tray in its four states, then the dialogs.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Updates {
+    pub check: String,
+    pub downloading: WithVersion,
+    pub restart: WithVersion,
+    pub available: WithVersion,
+    pub ready: WithVersion,
+    pub ready_text: String,
+    pub ready_notification: String,
+    pub restart_now: String,
+    pub later: String,
+    pub exists: WithVersion,
+    pub exists_text: String,
+    pub open_release_page: String,
+    pub up_to_date: String,
+    pub up_to_date_text: WithVersion,
+    pub check_failed: String,
+    pub check_failed_text: String,
+    pub download_failed: String,
+    pub download_failed_text: String,
+    pub install_failed: String,
+    pub install_failed_text: WithVersion,
+}
+
+/// The switch for pre-release versions: its entry in the menu, then the question before it turns on.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Prereleases {
+    pub receive: String,
+    pub question: String,
+    pub question_text: String,
+    pub turn_on: String,
+    pub cancel: String,
+}
+
+/// A text with the placeholder `{version}`.
+#[derive(Deserialize)]
+pub struct WithVersion(String);
+
+impl WithVersion {
+    pub fn with(&self, version: &str) -> String {
+        self.0.replace("{version}", version)
+    }
+}
+
+/// A text with the placeholder `{count}`. It has no plural forms, so its words have to fit every number.
+#[derive(Deserialize)]
+pub struct WithCount(String);
+
+impl WithCount {
+    pub fn with(&self, count: i64) -> String {
+        self.0.replace("{count}", &count.to_string())
+    }
+}
+
+/// The texts in the language of the system, as it was when the app first asked.
 pub fn texts() -> &'static Texts {
-    if german(sys_locale::get_locales()) { &DE } else { &EN }
+    static TEXTS: LazyLock<Texts> = LazyLock::new(|| texts_in(language_for(sys_locale::get_locales())));
+    &TEXTS
 }
 
 /// The English texts, whatever the language of the machine that runs the tests.
 #[cfg(test)]
 pub fn english() -> &'static Texts {
-    &EN
+    static ENGLISH: LazyLock<Texts> = LazyLock::new(|| texts_in(SOURCE));
+    &ENGLISH
 }
 
-/// Whether German comes before English among the person's languages; neither counts as English.
-fn german(locales: impl IntoIterator<Item = String>) -> bool {
-    locales
-        .into_iter()
-        .map(|locale| locale.to_ascii_lowercase())
-        .find(|locale| locale.starts_with("de") || locale.starts_with("en"))
-        .is_some_and(|locale| locale.starts_with("de"))
+/// The texts of the first-run screen in every language, as a script that runs before those of the page: it has no build
+/// step, and picks its language itself (src/language.js).
+pub fn start_script() -> String {
+    let texts: Map<String, Value> =
+        FILES.iter().map(|(language, _)| ((*language).to_owned(), tree_of(language)["start"].take())).collect();
+    format!("window.nachoTexts = {};", Value::Object(texts))
+}
+
+fn texts_in(language: &str) -> Texts {
+    // Cannot fail: every text is there in English, and the tests read every file.
+    serde_json::from_value(tree_of(language)).expect("src/messages/en.json lacks a text")
+}
+
+/// Everything a language says, in English where it lacks a text.
+fn tree_of(language: &str) -> Value {
+    let read = |wanted: &str| {
+        let (_, file) = FILES.iter().find(|(name, _)| *name == wanted).expect("no such file in src/messages");
+        serde_json::from_str::<Value>(file).expect("a file in src/messages is no JSON")
+    };
+    let mut tree = read(SOURCE);
+    translate(&mut tree, read(language));
+    tree
+}
+
+/// Puts the texts of a translation in the place of the English ones. One that is missing or empty leaves the English one.
+fn translate(source: &mut Value, translation: Value) {
+    match (source, translation) {
+        (Value::Object(source), Value::Object(mut translation)) => {
+            for (key, text) in source {
+                if let Some(translated) = translation.remove(key) {
+                    translate(text, translated);
+                }
+            }
+        }
+        (Value::String(source), Value::String(text)) if !text.is_empty() => *source = text,
+        _ => {}
+    }
+}
+
+fn language_for(wanted: impl IntoIterator<Item = String>) -> &'static str {
+    let offered: Vec<_> = FILES.iter().map(|(language, _)| *language).collect();
+    matched(&offered, wanted).unwrap_or(SOURCE)
+}
+
+/// The first wish for a language that is offered, by its BCP 47 name: one that is written the same way (zh-TW reads
+/// zh-Hant, not zh-Hans), and among several that of the same region first. The first-run screen (src/language.js), the web
+/// client and the server do the same, against the same examples (apps/server/internal/locale/testdata/languages.json).
+fn matched<'a>(offered: &[&'a str], wanted: impl IntoIterator<Item = String>) -> Option<&'a str> {
+    let offered: Vec<_> = offered.iter().filter_map(|name| Some((*name, reading(name)?))).collect();
+    wanted.into_iter().filter_map(|wish| reading(&wish)).find_map(|wish| {
+        let readable = || offered.iter().filter(|(_, one)| one.language == wish.language && one.script == wish.script);
+        readable().find(|(_, one)| one.region == wish.region).or_else(|| readable().next()).map(|(name, _)| *name)
+    })
+}
+
+/// A language with the script and the region that its name leaves open; none for what names no language.
+fn reading(name: &str) -> Option<LanguageIdentifier> {
+    let mut language = name.parse::<Locale>().ok()?.id;
+    if language.language.is_unknown() {
+        return None;
+    }
+    LocaleExpander::new_extended().maximize(&mut language);
+    Some(language)
 }
 
 /// The dictionaries for the spell check of Linux's web view (`de_DE`, `en_US`), from the person's languages in BCP 47.
@@ -222,18 +217,234 @@ pub fn dictionaries(locales: impl IntoIterator<Item = String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// Written along with the source. Every other language may lack a text.
+    const COMPLETE: &[&str] = &["de"];
 
     fn locales(list: &[&str]) -> Vec<String> {
         list.iter().map(|locale| (*locale).to_owned()).collect()
     }
 
     #[test]
-    fn german_when_it_comes_first() {
-        assert!(german(locales(&["de-DE"])));
-        assert!(german(locales(&["fr-FR", "de-AT", "en-US"])));
-        assert!(!german(locales(&["en-GB", "de-DE"])));
-        assert!(!german(locales(&["fr-FR"])));
-        assert!(!german(locales(&[])));
+    fn a_language_is_matched_like_in_the_web_client_and_on_the_server() {
+        #[derive(Deserialize)]
+        struct Example {
+            name: String,
+            offered: Vec<String>,
+            wanted: Vec<String>,
+            gets: String,
+        }
+        let examples: Vec<Example> =
+            serde_json::from_str(include_str!("../../../server/internal/locale/testdata/languages.json")).unwrap();
+        assert!(examples.len() >= 10, "only {} examples", examples.len());
+        for Example { name, offered, wanted, gets } in examples {
+            let offered: Vec<_> = offered.iter().map(String::as_str).collect();
+            assert_eq!(matched(&offered, wanted).unwrap_or(SOURCE), gets, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_language_of_the_system_picks_the_file() {
+        assert_eq!(language_for(locales(&["de-AT"])), "de");
+        assert_eq!(language_for(locales(&["tlh", "de-CH", "en-US"])), "de");
+        assert_eq!(language_for(locales(&["en-GB", "de-DE"])), "en");
+        // Without a file, without a language, and what Linux names where nobody set one.
+        assert_eq!(language_for(locales(&["tlh"])), "en");
+        assert_eq!(language_for(locales(&[])), "en");
+        assert_eq!(language_for(locales(&["C", "POSIX"])), "en");
+        assert_eq!(texts_in("de").menu.quit, "Nacho beenden");
+        assert_eq!(texts_in("en").menu.quit, "Quit Nacho");
+    }
+
+    #[test]
+    fn a_missing_text_is_english() {
+        let mut texts = serde_json::json!({ "a": "Save", "b": "Close", "c": { "d": "Done", "e": "Open", "f": "Go" } });
+        translate(&mut texts, serde_json::json!({ "b": "", "c": { "d": "Gotowe", "e": ["?"], "old": "Stare" } }));
+        assert_eq!(
+            texts,
+            serde_json::json!({ "a": "Save", "b": "Close", "c": { "d": "Gotowe", "e": "Open", "f": "Go" } })
+        );
+    }
+
+    #[test]
+    fn every_language_fills_its_placeholders() {
+        let own = |tree: Value| {
+            let texts = texts_of(&tree, &mut Vec::new());
+            texts.into_iter().filter(|(key, text)| !key.starts_with("start.") && text.contains('{')).count()
+        };
+        for (language, _) in FILES {
+            let Texts { tray, updates, .. } = texts_in(language);
+            let version = [
+                &updates.downloading,
+                &updates.restart,
+                &updates.available,
+                &updates.ready,
+                &updates.exists,
+                &updates.up_to_date_text,
+                &updates.install_failed_text,
+            ];
+            for text in version {
+                let said = text.with("1.5.0-rc.1");
+                assert!(said.contains("1.5.0-rc.1") && !said.contains(['{', '}']), "{language}: {said}");
+            }
+            let said = tray.unread.with(1204);
+            assert!(said.contains("1204") && !said.contains(['{', '}']), "{language}: {said}");
+            // Any other text with a placeholder would be shown as it is written.
+            assert_eq!(own(tree_of(language)), version.len() + 1, "{language}: another text has a placeholder");
+        }
+    }
+
+    #[test]
+    fn the_first_run_screen_gets_every_language() {
+        let script = start_script();
+        let texts = script.strip_prefix("window.nachoTexts = ").and_then(|rest| rest.strip_suffix(';')).unwrap();
+        let texts: BTreeMap<String, Value> = serde_json::from_str(texts).unwrap();
+        assert!(texts.keys().map(String::as_str).eq(FILES.iter().map(|(language, _)| *language)));
+        assert_eq!(texts["de"]["connect"], "Verbinden");
+        assert_eq!(texts["en"]["connect"], "Connect");
+    }
+
+    /// The files as they are. A pull request with a translation carries nothing but its file, and this is what looks at it.
+    #[test]
+    fn the_files_are_valid() {
+        assert_eq!(problems(FILES), Vec::<String>::new());
+    }
+
+    /// The words are those of the web client's generator (apps/web/scripts/messages.ts) where it refuses the same.
+    #[test]
+    fn a_broken_file_is_refused() {
+        const ENGLISH: &str = r#"{ "a": "Open {host}", "b": { "c": "Close" } }"#;
+        let cases: &[(&str, &str, &[&str])] = &[
+            ("pl", r#"{ "a": "Otwórz {host}", "b": { "c": "" } }"#, &[]),
+            ("fr", r#"{ "a": "Ouvrir l'adresse {host}" }"#, &[]),
+            ("pl", r#"{ "a": "Otwórz {host}, "#, &["pl.json: is no JSON"]),
+            ("pl", r#"{ "a": 1 }"#, &["pl.json: a is neither a text nor a group of texts"]),
+            ("pl", r#"{ "b": { "c.d": "x" } }"#, &["pl.json: b.c.d has a key with something else than letters"]),
+            ("pl", r#"{ "a": "Otwórz" }"#, &["pl.json: a lacks the placeholder {host}"]),
+            ("pl", r#"{ "b": { "c": "{host}" } }"#, &["pl.json: b.c has the placeholder {host}, which the English"]),
+            ("pl", r#"{ "a": "{host, select, other {x}}" }"#, &["pl.json: a has more than placeholders"]),
+            ("pl", r#"{ "a": "Otwórz {host" }"#, &["pl.json: a has more than placeholders"]),
+            ("pl", r#"{ "a": "Otwórz host}" }"#, &["pl.json: a has more than placeholders"]),
+            ("fr", r#"{ "a": "l'{host}" }"#, &["fr.json: a has a straight apostrophe"]),
+            ("fr", r#"{ "a": "l''adresse {host}" }"#, &["fr.json: a has a straight apostrophe"]),
+            ("polish", "{}", &["polish.json: is not named after a language"]),
+            ("zh-hant", "{}", &["zh-hant.json: is not named after a language"]),
+            ("xx", "{}", &["xx.json: is not named after a language"]),
+            ("de", r#"{ "a": "{host} öffnen", "x": "Alt" }"#, &["de.json: b.c is missing", "de.json: x is not in en"]),
+        ];
+        for (language, file, expected) in cases {
+            let found = problems(&[("en", ENGLISH), (language, file)]);
+            let same =
+                found.len() == expected.len() && found.iter().zip(*expected).all(|(one, of)| one.starts_with(of));
+            assert!(same, "{language}: {file} gives {found:?}");
+        }
+        assert_eq!(problems(&[("en", r#"{ "a": "" }"#)]), ["en.json: a is empty"]);
+    }
+
+    /// What is wrong with the files of the languages.
+    fn problems(files: &[(&str, &str)]) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut trees = BTreeMap::new();
+        for (language, file) in files {
+            match serde_json::from_str::<Value>(file) {
+                Ok(tree) => _ = trees.insert(*language, tree),
+                Err(error) => problems.push(format!("{language}.json: is no JSON: {error}")),
+            }
+        }
+        let mut texts = BTreeMap::new();
+        for (language, tree) in &trees {
+            let mut found = Vec::new();
+            texts.insert(*language, texts_of(tree, &mut found));
+            problems.extend(found.into_iter().map(|problem| format!("{language}.json: {problem}")));
+        }
+        let source = &texts[SOURCE];
+        for (language, texts) in &texts {
+            // As BCP 47 writes it, and one of which somebody knows how it is written.
+            if reading(language).is_none_or(|read| read.script.is_none())
+                || language.parse::<Locale>().is_ok_and(|read| read.to_string() != *language)
+            {
+                problems.push(format!("{language}.json: is not named after a language, such as \"pl\" or \"zh-Hant\""));
+                continue;
+            }
+            for (key, english) in source {
+                let text = texts.get(key).copied().unwrap_or_default();
+                let problem = if text.is_empty() {
+                    match *language {
+                        SOURCE => Some("is empty".to_owned()),
+                        _ => COMPLETE.contains(language).then(|| "is missing".to_owned()),
+                    }
+                } else {
+                    // What is wrong with the English text is said once, and not for each translation as well.
+                    match (placeholders(english), placeholders(text)) {
+                        (Ok(expected), Ok(own)) => differs(&expected, &own),
+                        (Err(problem), _) if *language == SOURCE => Some(problem.to_owned()),
+                        (Err(_), _) => None,
+                        (_, Err(problem)) => Some(problem.to_owned()),
+                    }
+                };
+                problems.extend(problem.map(|problem| format!("{language}.json: {key} {problem}")));
+            }
+            for key in texts.keys().filter(|key| COMPLETE.contains(language) && !source.contains_key(*key)) {
+                problems.push(format!("{language}.json: {key} is not in {SOURCE}.json"));
+            }
+        }
+        problems
+    }
+
+    /// The texts of a file by their path, `start.errors.empty`.
+    fn texts_of<'a>(tree: &'a Value, problems: &mut Vec<String>) -> BTreeMap<String, &'a str> {
+        let mut texts = BTreeMap::new();
+        let mut left = vec![(String::new(), tree)];
+        while let Some((path, value)) = left.pop() {
+            match value {
+                Value::String(text) if !path.is_empty() => _ = texts.insert(path, text.as_str()),
+                Value::Object(group) => {
+                    for (key, value) in group {
+                        let path = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
+                        if is_name(key) {
+                            left.push((path, value));
+                        } else {
+                            // A translation tool takes a dot as a level.
+                            problems.push(format!(
+                                "{path} has a key with something else than letters, digits and underscores"
+                            ));
+                        }
+                    }
+                }
+                _ => problems.push(format!("{path} is neither a text nor a group of texts")),
+            }
+        }
+        texts
+    }
+
+    fn is_name(text: &str) -> bool {
+        text.starts_with(|first: char| first.is_ascii_alphabetic())
+            && text.chars().all(|one| one.is_ascii_alphanumeric() || one == '_')
+    }
+
+    /// The placeholders of a text. The app knows nothing else of an ICU message, and a translation tool knows all of it.
+    fn placeholders(text: &str) -> Result<BTreeSet<&str>, &'static str> {
+        if ["'{", "'}", "''"].iter().any(|quoted| text.contains(quoted)) {
+            return Err("has a straight apostrophe that begins a quotation in an ICU message: write ’ instead");
+        }
+        let mut found = BTreeSet::new();
+        let mut rest = text;
+        while let Some(at) = rest.find(['{', '}']) {
+            let name = rest[at..].strip_prefix('{').and_then(|rest| rest.split_once('}')).map(|(name, _)| name);
+            let name = name.filter(|name| is_name(name)).ok_or("has more than placeholders such as {host}")?;
+            found.insert(name);
+            rest = &rest[at + name.len() + 2..];
+        }
+        Ok(found)
+    }
+
+    fn differs(source: &BTreeSet<&str>, own: &BTreeSet<&str>) -> Option<String> {
+        if let Some(name) = own.difference(source).next() {
+            return Some(format!("has the placeholder {{{name}}}, which the English text does not have"));
+        }
+        let missing = source.difference(own).next()?;
+        Some(format!("lacks the placeholder {{{missing}}}"))
     }
 
     #[test]

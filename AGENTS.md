@@ -74,7 +74,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   useful, and needs no approval: a single test while working on it, a failure from CI to reproduce, or what CI does
   not run.
 - On every pull request, CI runs `task check`, `task test:integration` and `task vulnerabilities:image`, and
-  `task desktop:check` where it touches `apps/desktop` or the web client's end of its bridge.
+  `task desktop:check` where it touches `apps/desktop`, the web client's end of its bridge or the shared examples for
+  matching languages (`apps/server/internal/locale/testdata/languages.json`).
 - CI runs the browser tests and the checks of a running cluster (`task test:e2e`, `test:network`, `test:nats`,
   `test:chart`, `test:restore` and `test:install:minimal`) on `main` and by hand, not on a pull request. Whoever
   changes something they cover (the web client, what `api`, `realtime` or `worker` do, the `Dockerfile`, the chart,
@@ -168,6 +169,9 @@ findings:
   the web client's (`apps/web/AGENTS.md`, specification 5.12): whole sentences, a new or changed text in `en.json` and
   `de.json`, and one whose placeholders change deleted from the other languages. Code names a text by its key as a
   literal and never compares a language to choose one. Only the templates of workflows are documents per language.
+- What the desktop client says itself (menu, tray, updates, first-run screen) is in
+  `apps/desktop/src/messages/<language>.json` by the same rules, with placeholders such as `{version}` and nothing else of
+  an ICU message: no plural forms, so a text that counts fits every number (specification 5.12).
 - A change that people using Nacho see (a feature, a label, a limit, a right) also updates the user documentation in
   `apps/docs/`, in both languages, with new screenshots where the picture has changed (`apps/docs/AGENTS.md`).
 - Keep the existing structure and versions; new dependencies and new building blocks in the cluster only with a

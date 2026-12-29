@@ -315,6 +315,7 @@ tasks:
     deps: [desktop:install]
     cmds:
       - npm run lint
+      - npm test
       - cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- --deny warnings
       - cargo test --manifest-path src-tauri/Cargo.toml --locked

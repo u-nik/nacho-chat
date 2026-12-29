@@ -29,6 +29,7 @@ use crate::menu;
 use crate::policy::{Decision, NewWindow, Policy};
 use crate::settings::{Installation, Settings};
 use crate::signin::{self, Exchange, PendingSignIn};
+use crate::texts;
 use crate::update;
 
 pub const START: &str = "start";
@@ -447,6 +448,7 @@ pub fn open_start(app: &AppHandle) {
             }
             local
         })
+        .initialization_script(texts::start_script())
         .build();
     match window {
         Ok(window) => show_window(&window),
