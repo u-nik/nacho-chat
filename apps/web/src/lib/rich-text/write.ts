@@ -852,6 +852,8 @@ export function unchangedBlocks(blocks: readonly Block[], source: Source | null)
     return unchanged;
   }
   const whole = fingerprint(blocks) === source.whole;
+  // Of parts that are the same, as many as the read text had (`Writer.spelling`).
+  const used = new Map<string, number>();
   let start = 0;
   while (start < blocks.length) {
     // Lines in a row form a paragraph, every other block is a part of its own.
@@ -861,7 +863,10 @@ export function unchangedBlocks(blocks: readonly Block[], source: Source | null)
         end += 1;
       }
     }
-    if (whole || source.parts.has(fingerprint(blocks.slice(start, end)))) {
+    const key = fingerprint(blocks.slice(start, end));
+    const before = used.get(key) ?? 0;
+    used.set(key, before + 1);
+    if (whole || before < (source.parts.get(key)?.length ?? 0)) {
       for (let index = start; index < end; index += 1) {
         unchanged.add(index);
       }

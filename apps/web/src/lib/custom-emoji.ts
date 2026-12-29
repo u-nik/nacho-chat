@@ -49,14 +49,13 @@ export function emojiStandsAlone(text: string, index: number): boolean {
   if (WORD.test(before) || before === "/") {
     return false;
   }
-  // Back to the last whitespace, once: the composer asks on every keystroke, also behind a long line. An address with
-  // `www.` ends only at the spaces of ASCII, as the message links it: a no-break space goes on with it.
+  // Back to the last whitespace, once: the composer asks on every keystroke, also behind a long line.
   let start = index;
-  while (start > 0 && !/[ \t\r\n]/u.test(text[start - 1] ?? "")) {
+  while (start > 0 && !/\s/u.test(text[start - 1] ?? "")) {
     start -= 1;
   }
   const word = text.slice(start, index);
-  return !/:\/\/\S*$/u.test(word) && !WWW.test(word);
+  return !word.includes("://") && !WWW.test(word);
 }
 
 // Whether the name of an emoji inserted at `at` needs a space in front to stand on its own, as encodeCustomEmoji wants

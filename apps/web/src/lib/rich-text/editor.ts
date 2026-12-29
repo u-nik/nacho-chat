@@ -643,21 +643,30 @@ export function $settleEmoji(): void {
   }
 }
 
-// The names in the parts of the text that are as they were read (`placeOf`).
+// The names in the parts of the text that are as they were read (`placeOf`), also those that share a colon with the name
+// before them (`:_x_:_x_:`).
 function $spelledAsText(known: ReadonlySet<string>, source: Source | null): Set<string> {
-  const search: Search = { known, ruledOut: new Set(), found: [] };
-  $readBlocks(search);
-  const names = search.found.filter(({ node }) => $isTextNode(node));
-  if (names.length === 0) {
-    return new Set();
+  const spelled = new Set<string>();
+  let unchanged: ReadonlySet<number> | null = null;
+  for (;;) {
+    const search: Search = { known, ruledOut: spelled, found: [] };
+    $readBlocks(search);
+    const names = search.found.filter(({ node }) => $isTextNode(node));
+    if (names.length === 0) {
+      return spelled;
+    }
+    // One block for each child of the root.
+    unchanged ??= unchangedBlocks($readBlocks(), source);
+    const before = spelled.size;
+    for (const name of names) {
+      if (unchanged.has(name.node.getTopLevelElement()?.getIndexWithinParent() ?? -1)) {
+        spelled.add(placeOf(name));
+      }
+    }
+    if (spelled.size === before) {
+      return spelled;
+    }
   }
-  // One block for each child of the root.
-  const unchanged = unchangedBlocks($readBlocks(), source);
-  return new Set(
-    names
-      .filter(({ node }) => unchanged.has(node.getTopLevelElement()?.getIndexWithinParent() ?? -1))
-      .map((candidate) => placeOf(candidate)),
-  );
 }
 
 // The name of an emoji that begins with `_`, typed by hand: at its next `_` the signs around it would become italics
@@ -670,8 +679,11 @@ function $keepTypedName(emoji: readonly EmojiNamed[]): void {
   }
 }
 
-function sameNames(left: readonly EmojiAt[], right: readonly EmojiAt[]): boolean {
-  return left.length === right.length && left.every(({ name }, index) => name === right[index]?.name);
+function sameEmoji(left: readonly EmojiAt[], right: readonly EmojiAt[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every(({ at, name }, index) => at === right[index]?.at && name === right[index]?.name)
+  );
 }
 
 // Marks an update that only shows the emoji anew: nothing to undo, and nothing typed that the Markdown shortcuts look at.
@@ -694,6 +706,11 @@ export function setSending(
   }
   const places = emojiPlaces(field.text, field.ranges, broadcast, emoji);
   const { source } = readField(field.text, field.ranges, places);
+  if (before?.text === field.text && sameEmoji(before.emoji, source.emoji)) {
+    // The same names as before.
+    sending.set(editor, { emoji, broadcast, source: before });
+    return before;
+  }
   const $written = (known: Source | null) => writeField($readBlocks(), known);
   const lost = editor
     .read(() => $written(before))
@@ -702,7 +719,7 @@ export function setSending(
   editor.update($settleEmoji, { discrete: true, tag: [...EMOJI_ONLY, ...tags] });
   const now = editor.read(() => $written(source));
   const wanted = lost ? emojiPlaces(now.text, now.ranges, broadcast, emoji) : source.emoji;
-  if (!sameNames(now.emoji, wanted)) {
+  if (!sameEmoji(now.emoji, wanted)) {
     // Not every name can turn into its picture where it stands: one was read as Markdown until now (`:_x_:`), or one
     // spelled as text stands next to it.
     const { text, ranges } = lost ? now : field;
@@ -1149,22 +1166,26 @@ function $offsetIn({ nodes }: Shown, point: PointType): number {
 }
 
 function $goTo({ nodes }: Shown, point: PointType, offset: number): void {
-  for (const { node, start, end } of nodes) {
-    const here = offset >= start && offset <= end && (!$isElementNode(node) || node.isEmpty());
-    if (here && ($isElementNode(node) || ($isTextNode(node) && !$isMentionNode(node)))) {
-      point.set(node.getKey(), offset - start, $isElementNode(node) ? "element" : "text");
-      return;
-    }
-    if (here) {
-      const index = node.getIndexWithinParent();
-      point.set(node.getParentOrThrow().getKey(), offset === start ? index : index + 1, "element");
-      return;
-    }
+  const leaves = nodes.filter(({ node }) => !$isElementNode(node) || node.isEmpty());
+  // Between two lines (of two lists that the editor makes one right after this), the next one.
+  const place = leaves.find(({ end }) => offset <= end) ?? leaves[leaves.length - 1];
+  if (place === undefined) {
+    return;
+  }
+  const { node, start, end } = place;
+  if ($isElementNode(node)) {
+    point.set(node.getKey(), 0, "element");
+  } else if ($isTextNode(node) && !$isMentionNode(node)) {
+    point.set(node.getKey(), Math.min(Math.max(offset, start), end) - start, "text");
+  } else {
+    const index = node.getIndexWithinParent();
+    point.set(node.getParentOrThrow().getKey(), offset <= start ? index : index + 1, "element");
   }
 }
 
 // Runs what reads the text anew and puts the selection back where it was in it. What was Markdown until now has its signs
-// as text then (`:x:` in italics becomes `:_x_:`): the text that shows only gains characters.
+// as text then (`:x:` in italics becomes `:_x_:`), and spaces at the end of a line are gone, which the text of the field
+// does not have: where the person goes on typing, they stay.
 function $keepSelection(replace: () => void): void {
   const selection = $getSelection();
   if (!$isRangeSelection(selection)) {
@@ -1177,15 +1198,29 @@ function $keepSelection(replace: () => void): void {
   replace();
   const after = $shown();
   const next = $createRangeSelection();
+  let gone = "";
   [next.anchor, next.focus].forEach((point, index) => {
     let offset = 0;
+    gone = "";
     for (const char of passed[index] ?? "") {
-      offset = Math.max(offset, after.text.indexOf(char, offset) + char.length);
+      let at = offset;
+      while (!after.text.startsWith(char, at) && /[_\n]/u.test(after.text[at] ?? "")) {
+        at += 1;
+      }
+      if (after.text.startsWith(char, at)) {
+        offset = at + char.length;
+        gone = "";
+      } else {
+        gone += char;
+      }
     }
     $goTo(after, point, offset);
   });
   next.format = format;
   $setSelection(next);
+  if (next.isCollapsed() && /^[ \t]+$/u.test(gone)) {
+    next.insertText(gone);
+  }
 }
 
 // Puts the field's text into the editor and returns what it was then: written back unchanged, it is the same text. What

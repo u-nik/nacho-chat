@@ -89,11 +89,6 @@ const TEXTS = [
   // Behind a sign too, as a message links it, and as the field spells an address next to a format.
   ['"www.x.example":taco: a,www.x.example!:taco:', '"www.x.example":taco: a,www.x.example!:taco:'],
   ['*www\\.x.example*:taco: www\\.x.example":taco:', 'www.x.example:taco: www.x.example":taco:'],
-  // A no-break space does not end an address where the message goes on with it.
-  [
-    '"www.x.example"\u00a0:taco: https://x.example\u00a0:taco:',
-    '"www.x.example"\u00a0:taco: https://x.example\u00a0[taco]',
-  ],
   // No emoji has the name.
   [":nope: :taco :taco_:", ":nope: :taco :taco_:"],
   // In code.
@@ -213,10 +208,19 @@ test("a name that is text by how it is spelled stays text, whenever the emoji co
   }
 });
 
+test("two names spelled as text that share a colon both stay text", () => {
+  const field = newField(":\\_x\\_:\\_x\\_:\n\nz");
+  field.edit(() => $getRoot().selectEnd());
+  field.type("b");
+  assert.equal(field.shown(), ":_x_:_x_:\n\nzb");
+  assert.equal(field.text(), ":\\_x\\_:\\_x\\_:\n\nzb");
+});
+
 test("of the names in a paragraph, the late emoji show only the ones that go out", () => {
   for (const [text, shown] of [
     [":taco: :\\_x\\_: b", "[taco] :_x_: b"],
     [":_x_: :taco\\: b", "[_x_] :taco: b"],
+    [":_x_: or :\\_x\\_:", "[_x_] or :_x_:"],
   ]) {
     const late = newField(text, { emoji: [] });
     late.learn(EMOJI);
@@ -241,6 +245,35 @@ test("late emoji are nothing typed: what stands next to them does not become a f
   field.learn(EMOJI);
   assert.equal(field.shown().trimEnd(), "a **[taco]**");
   assert.equal(field.text(), text);
+});
+
+test("behind an address and a space the parser does not end it at, a name stays what it is when the text is read again", () => {
+  // The parser finds these addresses only after reading, and goes on with them behind a no-break space.
+  for (const before of ['"www.x.example"\u00a0', "[https://x.example\u00a0"]) {
+    const field = newField(`${before}:taco:]`);
+    assert.equal(field.shown(), `${before}[taco]]`);
+    assert.deepEqual(sent(field.body()), ["taco"]);
+    field.edit(() => $getRoot().selectEnd());
+    field.type(" x");
+    assert.equal(field.shown(), `${before}[taco]] x`);
+    assert.deepEqual(sent(field.body()), ["taco"]);
+    const named = `${before}@Anna Smith]`;
+    const other = newField(named, { ranges: [{ ...ANNA, at: before.length }] });
+    assert.equal(other.shown(), named);
+    assert.equal(other.body(), `${before}<@${ANNA.id}>]`);
+  }
+  // These end at any space.
+  for (const before of ["Siehe www.x.example\u00a0", "www.x.example\u3000参照\u3000", "https://x.example\u00a0"]) {
+    assert.equal(newField(`${before}:taco:`).shown(), `${before}[taco]`);
+  }
+});
+
+test("a paragraph that becomes the same as another one leaves that one as it was spelled", () => {
+  const field = newField(":taco\\:\n\nx");
+  field.edit(() => $getRoot().getLastDescendant().select(0, 1).removeText());
+  field.type(":taco:");
+  assert.equal(field.shown(), ":taco:\n\n[taco]");
+  assert.equal(field.text(), ":taco\\:\n\n:taco:");
 });
 
 test("the selection stays in its place when the text is read again for a late emoji", () => {
@@ -271,6 +304,29 @@ test("the selection stays in its place when the text is read again for a late em
     typedAt(() => $getRoot().selectEnd()),
     "- a :_x_: hello\n- **you**\n\n:_x_:Z",
   );
+  // In a list the editor makes of two.
+  const two = newField("* first\n- hello\n- :_x_:", { emoji: [] });
+  two.edit(() => $getRoot().getAllTextNodes()[1].select(0, 0));
+  two.learn(EMOJI);
+  two.type("Z");
+  assert.equal(two.shown(), "firstZhello[_x_]");
+  // Spaces at the end of a line are not in the text, but the person goes on behind them.
+  for (const [text, typed] of [
+    [":_x_:\n\nMorgen\n\na b", " um "],
+    [":_x_: Morgen\n\na b", " "],
+  ]) {
+    const typing = newField(text, { emoji: [] });
+    typing.edit(() =>
+      $getRoot()
+        .getAllTextNodes()
+        .find((node) => node.getTextContent().endsWith("Morgen"))
+        .selectEnd(),
+    );
+    typing.type(typed);
+    typing.learn(EMOJI);
+    typing.type("neun");
+    assert.equal(typing.text(), text.replace("Morgen", `Morgen${typed}neun`));
+  }
   // What is selected is replaced.
   assert.equal(
     typedAt(() => {
