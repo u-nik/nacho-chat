@@ -131,7 +131,7 @@ export function MemberFilter({ space, value, onChange, texts, testId }: MemberFi
           testId={`${testId}s-error`}
         >
           <p>{error.title}</p>
-          {error.requestId !== "" && <p>{messages.errorView.reference(error.requestId)}</p>}
+          {error.requestId !== "" && <p>{messages.errorView.reference({ requestId: error.requestId })}</p>}
         </Notice>
       )}
     </div>

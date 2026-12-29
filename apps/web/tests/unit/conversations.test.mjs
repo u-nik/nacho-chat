@@ -49,8 +49,8 @@ import {
   withSpaceThreads,
   withSpaceUnread,
 } from "../../src/lib/conversations.ts";
-import { de } from "../../src/messages/de.ts";
-import { en } from "../../src/messages/en.ts";
+import { messages as de } from "../../src/messages/generated/de.ts";
+import { messages as en } from "../../src/messages/generated/en.ts";
 
 const ADA = { id: "m-ada", name: "Ada", status: "active" };
 const BEN = { id: "m-ben", name: "Ben", status: "active" };

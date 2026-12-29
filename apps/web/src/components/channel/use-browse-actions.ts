@@ -82,7 +82,7 @@ export function useBrowseActions(space: Space): BrowseActions {
       }
       setConfirming(true);
       const confirmed = await alert({
-        title: texts.confirm.title(channel.name),
+        title: texts.confirm.title({ name: channel.name }),
         description: texts.confirm[leaveWarning(channel)],
         confirm: texts.confirm.confirm,
         tone: "danger",
@@ -91,7 +91,7 @@ export function useBrowseActions(space: Space): BrowseActions {
       if (confirmed) {
         departure.mutate(
           { params: { path: path(channel) } },
-          { onSuccess: () => toast.success(texts.done(channel.name), { testId: "toast-channel-left" }) },
+          { onSuccess: () => toast.success(texts.done({ name: channel.name }), { testId: "toast-channel-left" }) },
         );
       }
     },

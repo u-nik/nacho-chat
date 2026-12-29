@@ -28,7 +28,7 @@ export function NewPasswordForm({ secret, reset }: NewPasswordFormProps) {
       {reset && <p className="text-muted">{texts.newPassword.resetNote}</p>}
       <FormField
         label={texts.newPassword.label}
-        hint={texts.passwordRules(PASSWORD_MIN_LENGTH)}
+        hint={texts.passwordRules({ min: PASSWORD_MIN_LENGTH })}
         error={passwordError}
         errorCode={form.passwordError}
         testId="new-password"

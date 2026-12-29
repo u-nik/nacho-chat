@@ -59,7 +59,7 @@ export function useScheduleMessage(
       void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
       onScheduled();
       // The time the server stored: after a repeated attempt it is the one of the first.
-      toast.success(texts.scheduledFor(formatDue(locale, scheduled.sendAt, new Date())), {
+      toast.success(texts.scheduledFor({ when: formatDue(locale, scheduled.sendAt, new Date()) }), {
         testId: "toast-scheduled",
         action: {
           label: texts.show,

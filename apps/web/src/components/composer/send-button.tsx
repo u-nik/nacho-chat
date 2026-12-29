@@ -99,9 +99,9 @@ export function SendButton({
       case "inOneHour":
         return later.inOneHour;
       case "tomorrow":
-        return later.tomorrowAt(clock);
+        return later.tomorrowAt({ time: clock });
       case "monday":
-        return later.weekdayAt(formatWeekday(locale, time.at), clock);
+        return later.weekdayAt({ weekday: formatWeekday(locale, time.at), time: clock });
     }
   };
 
@@ -142,7 +142,7 @@ export function SendButton({
         <Send aria-hidden="true" />
       </Button>
       <p id={hintId} className="sr-only">
-        {texts.sendHoldHint(keys)}
+        {keys === null ? texts.sendHoldHint : texts.sendHoldHintWithKeys({ keys })}
       </p>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         {/* Only the menu's place and its name: Send itself opens it. */}

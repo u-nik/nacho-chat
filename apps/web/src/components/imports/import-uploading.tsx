@@ -45,7 +45,7 @@ export function ImportUploading({ spaceId, current }: { spaceId: string; current
         testId="import-upload-failed"
       >
         {current.fileName}
-        {failure.requestId !== "" && <p>{messages.errorView.reference(failure.requestId)}</p>}
+        {failure.requestId !== "" && <p>{messages.errorView.reference({ requestId: failure.requestId })}</p>}
       </Notice>
     );
   }

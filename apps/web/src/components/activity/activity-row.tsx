@@ -12,6 +12,7 @@ import { formatDateTime, formatRecent } from "@/lib/format";
 import { said, withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { decodeMentions } from "@/lib/mentions";
+import { textAround } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import type { ActivityEntry, Conversation, Space } from "@/types";
 import { ActivityActors } from "./activity-actors";
@@ -45,7 +46,7 @@ export function ActivityRow({
   const locale = useLocale();
   const { message, reactions } = entry;
   const actor = reactions?.members[0] ?? message.author;
-  const reacted = texts.reacted(reactions?.memberCount ?? 0);
+  const [reacted, reactedAfter] = textAround((emoji) => texts.reacted({ count: reactions?.memberCount ?? 0, emoji }));
   const text = textOf(entry, messages, channelName);
   // Told as a reply, it is read in its thread, also if it was sent to the conversation as well: there it would stay
   // unread. The page of any other message leads to where that is itself.
@@ -83,14 +84,14 @@ export function ActivityRow({
                 </>
               ) : (
                 <>
-                  <ActivityActors {...shownReactors(reactions)} /> {reacted.before}
-                  {reactions.emoji.map((emoji) => (
+                  <ActivityActors {...shownReactors(reactions)} /> {reacted}
+                  {reactions.emoji.map((emoji, index) => (
                     <Fragment key={emoji}>
-                      {" "}
+                      {index > 0 && " "}
                       <ReactionEmoji emoji={emoji} customEmoji={message.customEmoji} named />
                     </Fragment>
                   ))}
-                  {reacted.after !== "" && ` ${reacted.after}`}
+                  {reactedAfter}
                 </>
               )}
             </span>

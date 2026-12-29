@@ -47,7 +47,7 @@ export function DirectMenu({ space, conversation, name, files }: DirectMenuProps
       <DropdownMenu>
         <DropdownMenuTrigger
           ref={trigger}
-          aria-label={texts.actionsFor(name)}
+          aria-label={texts.actionsFor({ name })}
           className={buttonVariants({ variant: "ghost", size: "icon" })}
           data-testid="conversation-menu"
         >

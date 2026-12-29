@@ -19,7 +19,7 @@ export function ForgotPasswordForm({ email }: ForgotPasswordFormProps) {
   if (form.sent !== null) {
     return (
       <CheckEmail
-        text={texts.checkEmail.reset(form.sent)}
+        text={texts.checkEmail.reset({ email: form.sent })}
         again={form.again}
         busy={form.busy}
         sentAgain={form.sentAgain}

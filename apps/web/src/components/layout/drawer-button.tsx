@@ -18,7 +18,8 @@ export function DrawerButton() {
 function OpenDrawer() {
   const texts = useMessages().shell;
   const waiting = useWaiting();
-  const label = texts.navigationLabel(waiting.map((entry) => texts.waiting[entry.kind](entry.count)));
+  const counts = waiting.map(({ kind, count }) => texts.waiting[kind]({ count }));
+  const label = [texts.navigationLabel, ...counts].join(", ");
   return (
     <Button
       variant="ghost"

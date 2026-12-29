@@ -54,7 +54,7 @@ export function GroupMention({ spaceId, ownMemberId, group, className }: GroupMe
         <button
           type="button"
           className={cn(className, "cursor-default")}
-          aria-label={texts.label(group.handle)}
+          aria-label={texts.label({ handle: group.handle })}
           onPointerEnter={show}
           onPointerLeave={hideSoon}
           onFocus={show}
@@ -91,7 +91,7 @@ export function GroupMention({ spaceId, ownMemberId, group, className }: GroupMe
           </p>
           {known !== undefined && (
             <p className="truncate text-caption text-muted" data-testid="group-mention-detail">
-              <Dotted parts={texts.detail(group.handle, known.memberCount)} />
+              <Dotted parts={[`@${group.handle}`, texts.memberCount({ count: known.memberCount })]} />
             </p>
           )}
         </div>
@@ -118,7 +118,9 @@ export function GroupMention({ spaceId, ownMemberId, group, className }: GroupMe
                   data-name={name}
                 >
                   <Avatar id={member.id} name={member.name} src={member.avatarUrl} size="xs" />
-                  <span className="min-w-0 flex-1 truncate">{member.id === ownMemberId ? texts.own(name) : name}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {member.id === ownMemberId ? texts.own({ name }) : name}
+                  </span>
                   <BotBadge kind={member.kind} />
                   <ExternalMark space={externalSpaceOf(member)} />
                   {member.status === "active" ? (

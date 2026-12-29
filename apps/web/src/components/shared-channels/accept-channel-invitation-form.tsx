@@ -6,6 +6,7 @@ import { MemberPicker } from "@/components/members/member-picker";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
+import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
 import type { Member, Space } from "@/types";
 import type { AcceptChannelInvitationForm as Form } from "./use-accept-channel-invitation-form";
@@ -68,7 +69,11 @@ export function AcceptChannelInvitationForm({ spaces, form }: AcceptChannelInvit
         <FormField
           label={texts.name}
           hint={messages.channel.nameHint}
-          error={form.nameError === null ? null : messages.channel.nameErrors(LIMITS.channelNameLength)[form.nameError]}
+          error={
+            form.nameError === null
+              ? null
+              : textWith(messages.channel.nameErrors[form.nameError], { max: LIMITS.channelNameLength })
+          }
           errorCode={form.nameError}
           testId="channel-invitation-name"
         >
@@ -120,7 +125,7 @@ export function AcceptChannelInvitationForm({ spaces, form }: AcceptChannelInvit
           error={form.error}
           testId="channel-invitation-error"
           overrides={{
-            limit_reached: messages.channel.create.limitReached(LIMITS.channelsPerSpace),
+            limit_reached: messages.channel.create.limitReached({ perSpace: LIMITS.channelsPerSpace }),
             member_of_other_space: texts.nobodyJoins,
           }}
         />

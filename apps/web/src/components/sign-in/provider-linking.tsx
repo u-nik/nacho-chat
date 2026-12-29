@@ -18,8 +18,8 @@ export function ProviderLinking({ provider, linking, email }: ProviderLinkingPro
     <Notice role="status" testId="sign-in-linking">
       <p data-linking={linking}>
         {linking === "account" && !publicConfig.passwordSignIn
-          ? texts.accountLinkOnly(name, email)
-          : texts[linking](name, email)}
+          ? texts.accountLinkOnly({ name, email })
+          : texts[linking]({ name, email })}
       </p>
     </Notice>
   );

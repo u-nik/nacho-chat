@@ -9,9 +9,10 @@ import { useFocusHandover } from "@/components/layout/use-focus-handover";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { formatList } from "@/lib/format";
 import { canReply, namedPosters } from "@/lib/posting";
 import { conversationQueries } from "@/lib/queries/conversations";
-import { useMessages } from "@/messages";
+import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { TypingNotice } from "./typing-notice";
 
@@ -28,6 +29,7 @@ interface PostingNoticeProps {
 // they may post again.
 export function PostingNotice({ ref, space, conversation, threadRootId }: PostingNoticeProps) {
   const messages = useMessages();
+  const locale = useLocale();
   const texts = messages.conversation.posting;
   const conversationId = conversation.id;
   const posters = useInfiniteQuery(conversationQueries.posters(space.id, conversationId));
@@ -43,7 +45,7 @@ export function PostingNotice({ ref, space, conversation, threadRootId }: Postin
   // Until the names are there, or without them, the line alone says what matters.
   const { names, more } = namedPosters(posters.data?.pages.flatMap((page) => page.items) ?? [], posters.hasNextPage);
   const lines = [
-    ...(names.length === 0 ? [] : [texts.who(names, more)]),
+    ...(names.length === 0 ? [] : [texts.who({ names: formatList(locale, more ? [...names, texts.others] : names) })]),
     ...(threadRootId === null && canReply(conversation) ? [texts.reply] : []),
   ];
 

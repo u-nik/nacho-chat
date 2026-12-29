@@ -13,8 +13,8 @@ export function DownloadLink({ name, url }: { name: string; url: string }) {
       href={downloadUrl(url)}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={`${texts.files.download(name)} ${texts.message.newTab}`}
-      title={texts.files.download(name)}
+      aria-label={`${texts.files.download({ name })} ${texts.message.newTab}`}
+      title={texts.files.download({ name })}
       className={cn(buttonVariants({ variant: "secondary", size: "icon" }), "shrink-0")}
       data-testid="attachment-download"
     >

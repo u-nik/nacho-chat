@@ -39,7 +39,9 @@ export function NewDirectForm({ space }: { space: Space }) {
           data-count={form.selected.length}
           data-full={form.full}
         >
-          {form.full ? texts.full(DIRECT_OTHERS_MAX) : texts.selected(form.selected.length, DIRECT_OTHERS_MAX)}
+          {form.full
+            ? texts.full({ max: DIRECT_OTHERS_MAX })
+            : texts.selected({ count: form.selected.length, max: DIRECT_OTHERS_MAX })}
         </p>
       </div>
       {form.error !== null && (

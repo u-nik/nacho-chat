@@ -14,7 +14,7 @@ export function FilesElsewhere({ count }: { count: number }) {
       data-count={count}
     >
       <Paperclip aria-hidden="true" className="size-4 shrink-0" />
-      {texts.filesElsewhere(count)}
+      {texts.filesElsewhere({ count })}
     </p>
   );
 }

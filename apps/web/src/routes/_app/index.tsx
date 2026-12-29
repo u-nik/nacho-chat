@@ -44,7 +44,11 @@ function Start() {
   }
   const mayCreate = canCreateSpaces(account);
   return (
-    <CenteredPage title={messages.start.title(account.name)} windowTitle={messages.start.pageTitle} testId="start">
+    <CenteredPage
+      title={messages.start.title({ name: account.name })}
+      windowTitle={messages.start.pageTitle}
+      testId="start"
+    >
       <p className="text-muted" data-testid="start-text">
         {mayCreate ? messages.start.text : messages.start.textWithoutCreating}
       </p>

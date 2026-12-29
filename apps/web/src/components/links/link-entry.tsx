@@ -96,8 +96,8 @@ export function LinkEntry({ link, index, count, writable, mark, onEdit, onMove, 
         <DropdownMenu>
           <DropdownMenuTrigger
             ref={menuButton}
-            aria-label={texts.actionsFor(link.title)}
-            title={texts.actionsFor(link.title)}
+            aria-label={texts.actionsFor({ title: link.title })}
+            title={texts.actionsFor({ title: link.title })}
             className={cn(buttonVariants({ variant: "ghost", size: "icon" }), MENU)}
             data-testid="link-menu"
           >

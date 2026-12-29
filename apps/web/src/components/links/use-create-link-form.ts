@@ -43,7 +43,7 @@ export function useCreateLinkForm(spaceId: string, conversationId: string): Crea
     onSuccess: (link) => {
       queryClient.setQueryData<ConversationLinkList | null>(listKey, (list) => withLink(list, link));
       void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
-      toast.success(texts.added(link.title), { testId: "toast-link-added" });
+      toast.success(texts.added({ title: link.title }), { testId: "toast-link-added" });
       closeDialog();
     },
     // Usually somebody else has changed the links in the meantime (the limit).

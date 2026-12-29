@@ -94,7 +94,9 @@ function SuggestionContent({ suggestion, query, spaceId, active }: SuggestionCon
               @<Marked text={suggestion.handle} query={query} />
             </span>
             <span className="truncate text-caption text-muted" data-testid="suggestion-detail">
-              <Dotted parts={texts.group(suggestion.name, suggestion.memberCount)} />
+              <Dotted
+                parts={[texts.group({ name: suggestion.name }), texts.memberCount({ count: suggestion.memberCount })]}
+              />
             </span>
           </span>
         </>
@@ -149,7 +151,13 @@ function SuggestionContent({ suggestion, query, spaceId, active }: SuggestionCon
             {suggestion.bot === null ? (
               suggestion.description
             ) : (
-              <Dotted parts={texts.commandBot(suggestion.description, suggestion.bot)} />
+              <Dotted
+                parts={
+                  suggestion.description === ""
+                    ? [texts.commandBot({ bot: suggestion.bot })]
+                    : [suggestion.description, texts.commandBotAfter({ bot: suggestion.bot })]
+                }
+              />
             )}
           </span>
         </span>

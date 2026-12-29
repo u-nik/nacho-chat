@@ -27,7 +27,7 @@ export function NewGroupDialog({ conversation, name, groups, open, onOpenChange,
       open={open}
       onOpenChange={onOpenChange}
       title={texts.newGroupTitle}
-      description={isChannel(conversation) ? texts.newGroupText(name) : texts.newGroupDirectText(name)}
+      description={isChannel(conversation) ? texts.newGroupText({ name }) : texts.newGroupDirectText({ name })}
       size="md"
       testId="channel-group-dialog"
       fallbackFocus={fallbackFocus}

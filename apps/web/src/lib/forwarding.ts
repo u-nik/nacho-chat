@@ -27,9 +27,9 @@ export function said(message: Said & Pick<Message, "forwarded">): Said {
 // original is deleted, or if none of its files went along.
 export function withoutText(
   files: number,
-  texts: { files: { count: (count: number) => string }; forward: { message: string } },
+  texts: { files: { count: (values: { count: number }) => string }; forward: { message: string } },
 ): string {
-  return files === 0 ? texts.forward.message : texts.files.count(files);
+  return files === 0 ? texts.forward.message : texts.files.count({ count: files });
 }
 
 // The block of a message that is passed on without a comment: what it forwards is forwarded again, blocks do not nest.

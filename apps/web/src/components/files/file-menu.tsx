@@ -22,8 +22,8 @@ export function FileMenu({ file, onRemove, className }: FileMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={texts.actionsFor(file.name)}
-        title={texts.actionsFor(file.name)}
+        aria-label={texts.actionsFor({ name: file.name })}
+        title={texts.actionsFor({ name: file.name })}
         className={cn(buttonVariants({ variant: "secondary", size: "icon" }), "shrink-0", className)}
         data-testid="attachment-menu"
       >

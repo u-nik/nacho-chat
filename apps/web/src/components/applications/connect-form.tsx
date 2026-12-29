@@ -92,13 +92,13 @@ export function ConnectForm({ request, asked, account, problem, signInHref }: Co
 
       <div className="flex flex-col gap-4">
         {problem === "account" && <Warning testId="connect-application-changed">{texts.problems.account}</Warning>}
-        <p data-testid="connect-application-question">{texts.question(name, account.email)}</p>
+        <p data-testid="connect-application-question">{texts.question({ name, email: account.email })}</p>
         <dl className="flex flex-col gap-3 rounded-surface border border-border p-4">
           <Fact term={texts.from} testId="connect-application-host">
             {host ?? texts.named}
           </Fact>
           <Fact term={texts.back} testId="connect-application-return">
-            {asked.returnsToDevice ? texts.device(asked.returnHost) : asked.returnHost}
+            {asked.returnsToDevice ? texts.device({ host: asked.returnHost }) : asked.returnHost}
           </Fact>
         </dl>
         {asked.returnsToDevice ? (
@@ -119,7 +119,7 @@ export function ConnectForm({ request, asked, account, problem, signInHref }: Co
           />
           <WriteChoice checked={write} onCheckedChange={setWrite} />
           <p className="text-muted" data-testid="connect-application-reads">
-            {texts.reads(name)}
+            {texts.reads({ name })}
           </p>
         </>
       )}

@@ -1,8 +1,7 @@
 import { MessageSquare } from "lucide-react";
 import { Avatar } from "@/components/account/avatar";
 import { Badge } from "@/components/ui/badge";
-import { listNames } from "@/lib/conversations";
-import { formatRecent } from "@/lib/format";
+import { formatList, formatRecent } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
@@ -28,9 +27,9 @@ export function ThreadSummary({ message, unread, onOpen }: ThreadSummaryProps) {
   if (thread === null) {
     return null;
   }
-  const names = listNames(
-    thread.participants.map((member) => memberLabel(member, messages.members.deletedAccount)),
+  const names = formatList(
     locale,
+    thread.participants.map((member) => memberLabel(member, messages.members.deletedAccount)),
   );
   return (
     <button
@@ -62,17 +61,19 @@ export function ThreadSummary({ message, unread, onOpen }: ThreadSummaryProps) {
               className={cn("ring-2 ring-surface", index >= NARROW_PARTICIPANTS && "max-md:hidden")}
             />
           ))}
-          <span className="sr-only">{texts.participants(names)}</span>
+          <span className="sr-only">{texts.participants({ names })}</span>
         </span>
       )}
-      <span className="shrink-0 text-label font-semibold text-foreground">{texts.replies(thread.replyCount)}</span>
+      <span className="shrink-0 text-label font-semibold text-foreground">
+        {texts.replies({ count: thread.replyCount })}
+      </span>
       {unread > 0 && (
         <Badge variant="new" data-testid="thread-summary-unread">
-          {texts.unread(unread)}
+          {texts.unread({ count: unread })}
         </Badge>
       )}
       <span className="min-w-0 truncate text-caption max-md:hidden" data-testid="thread-summary-last">
-        {texts.lastReply(formatRecent(locale, thread.lastReplyAt, new Date()))}
+        {texts.lastReply({ when: formatRecent(locale, thread.lastReplyAt, new Date()) })}
       </span>
     </button>
   );

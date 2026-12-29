@@ -34,7 +34,10 @@ export function MessageReactions({ message, spaceId, canReact, onToggle }: Messa
             <button
               type="button"
               aria-pressed={reacted}
-              aria-label={texts.toggle(reactionLabel(reaction.emoji, message.customEmoji), reaction.count)}
+              aria-label={texts.toggle({
+                emoji: reactionLabel(reaction.emoji, message.customEmoji),
+                count: reaction.count,
+              })}
               disabled={!canReact}
               className={CHIP}
               onClick={() => onToggle(reaction.emoji)}

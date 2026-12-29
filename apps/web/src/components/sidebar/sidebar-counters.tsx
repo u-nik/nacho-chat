@@ -39,7 +39,7 @@ export function SidebarCounters({ counts, pop, testIds, className }: SidebarCoun
             {kind === "mentions" && "@"}
             {unreadBadge(counts[kind])}
           </Badge>
-          <span className="sr-only">{texts[kind](counts[kind])}</span>
+          <span className="sr-only">{texts[kind]({ count: counts[kind] })}</span>
         </Fragment>
       ))}
     </span>

@@ -15,7 +15,7 @@ interface CallTileProps {
 // One person in the call: their camera or their picture, with their name; a ring while they speak.
 export function CallTile({ person, avatarUrl, className }: CallTileProps) {
   const texts = useMessages().call;
-  const name = person.local ? texts.you(person.name) : person.name;
+  const name = person.local ? texts.you({ name: person.name }) : person.name;
   return (
     <figure
       className={cn(

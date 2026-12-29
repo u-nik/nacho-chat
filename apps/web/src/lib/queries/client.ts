@@ -28,7 +28,7 @@ export function reportMutationError(title: string, error: unknown, texts?: Error
   const description = describeError(error, messages.errors, texts);
   const lines = [description.title];
   if (description.requestId !== "") {
-    lines.push(messages.errorView.reference(description.requestId));
+    lines.push(messages.errorView.reference({ requestId: description.requestId }));
   }
   toast.error(title, {
     description: lines.join("\n"),

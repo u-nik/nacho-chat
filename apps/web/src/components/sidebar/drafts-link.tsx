@@ -27,6 +27,16 @@ export function DraftsLink({ space }: { space: Space }) {
   const loaded = data !== undefined && saved !== undefined;
   const failedPop = usePop(String(failed), loaded);
   const totalPop = usePop(String(total), loaded);
+  const counts = [
+    ...(drafts > 0 ? [texts.count({ count: drafts })] : []),
+    ...(scheduled > 0
+      ? [
+          failed > 0
+            ? messages.scheduled.countFailed({ total: scheduled, failed })
+            : messages.scheduled.count({ total: scheduled }),
+        ]
+      : []),
+  ];
   return (
     <Link
       to="/s/$slug/drafts"
@@ -44,9 +54,7 @@ export function DraftsLink({ space }: { space: Space }) {
       <span className="truncate">{texts.title}</span>
       {total > 0 && (
         <span className="ml-auto flex items-center gap-1">
-          <span className="sr-only">
-            {texts.count(drafts, scheduled > 0 ? messages.scheduled.count(scheduled, failed) : null)}
-          </span>
+          <span className="sr-only">{counts.join(", ")}</span>
           {failed > 0 && (
             <Badge
               key={`failed-${failedPop}`}

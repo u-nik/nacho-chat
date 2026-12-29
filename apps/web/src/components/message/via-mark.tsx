@@ -11,10 +11,10 @@ export function ViaMark({ via }: { via: string | null | undefined }) {
   return (
     <span
       className="min-w-0 truncate text-caption font-normal text-muted"
-      title={messages.message.viaHint(via)}
+      title={messages.message.viaHint({ application: via })}
       data-testid="message-via"
     >
-      {messages.message.via(via)}
+      {messages.message.via({ application: via })}
     </span>
   );
 }

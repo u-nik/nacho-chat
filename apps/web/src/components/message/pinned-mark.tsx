@@ -14,7 +14,7 @@ export function PinnedMark({ pin }: { pin: MessagePin }) {
       data-pinned-by={pin.by.id}
     >
       <Pin aria-hidden="true" className="size-3 shrink-0" />
-      <span className="truncate">{messages.pins.pinnedBy(name)}</span>
+      <span className="truncate">{messages.pins.pinnedBy({ name })}</span>
     </p>
   );
 }

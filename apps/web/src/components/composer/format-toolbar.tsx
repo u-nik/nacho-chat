@@ -97,7 +97,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
 
   const announce = (name: string, on: boolean) =>
-    setAnnounced((current) => ({ id: (current?.id ?? 0) + 1, text: on ? texts.on(name) : texts.off(name) }));
+    setAnnounced((current) => ({ id: (current?.id ?? 0) + 1, text: on ? texts.on({ name }) : texts.off({ name }) }));
 
   const openLink = () => {
     if (controller === null || locked) {

@@ -68,7 +68,7 @@ export function CallRinging({ space }: { space: Space }) {
       noteRung(call.id);
       shown.current.set(call.id, conversation);
       const { texts: words, nameOf: name } = latest.current;
-      toast(words.ringing(name(conversation)), {
+      toast(words.ringing({ name: name(conversation) }), {
         id: `call-${call.id}`,
         description: words.ringingText,
         duration: CALL_RING_MS,

@@ -66,7 +66,7 @@ export function SearchForm({ space }: { space: Space }) {
           </p>
         ) : (
           <p id={`${id}-hint`} role="alert" className="text-caption text-danger" data-testid="search-input-error">
-            {texts.tooLong(LIMITS.searchQueryLength)}
+            {texts.tooLong({ max: LIMITS.searchQueryLength })}
           </p>
         )}
       </form>

@@ -35,7 +35,7 @@ export function RegistrationForm({ email, returnTo }: RegistrationFormProps) {
     return (
       <>
         <CheckEmail
-          text={texts.checkEmail.registered(form.sent)}
+          text={texts.checkEmail.registered({ email: form.sent })}
           again={form.again}
           busy={form.busy}
           sentAgain={form.sentAgain}

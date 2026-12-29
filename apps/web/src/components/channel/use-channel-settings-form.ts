@@ -167,13 +167,13 @@ export function useChannelSettingsForm(
   const confirmed = async (update: ReturnType<typeof channelUpdate>): Promise<boolean> => {
     if (update.main === true) {
       const { title, text, confirm } = texts.confirmMain;
-      if (!(await alert({ title: title(conversation.name), description: text, confirm }))) {
+      if (!(await alert({ title: title({ name: conversation.name }), description: text, confirm }))) {
         return false;
       }
     }
     if (update.private === true) {
       const { title, text, confirm } = texts.confirmPrivate;
-      return alert({ title: title(conversation.name), description: text, confirm, tone: "danger" });
+      return alert({ title: title({ name: conversation.name }), description: text, confirm, tone: "danger" });
     }
     return true;
   };

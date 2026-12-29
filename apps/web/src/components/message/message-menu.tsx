@@ -214,7 +214,7 @@ export function MessageMenu({
       event.preventDefault();
     }
   };
-  const label = texts.actionsFor(author);
+  const label = texts.actionsFor({ author });
 
   if (sheet) {
     return (

@@ -62,7 +62,7 @@ export function useChannelActions(space: Space): ChannelActions {
       onMutate: (variables) => nameOf(variables.params.path.conversationId),
       onSuccess: async (_nothing, variables, context) => {
         await depart(variables.params.path.conversationId);
-        toast.success(texts.leave.done(context.name), { testId: "toast-channel-left" });
+        toast.success(texts.leave.done({ name: context.name }), { testId: "toast-channel-left" });
       },
       onError: (_error, variables) => reload(variables.params.path.conversationId),
     },
@@ -73,7 +73,7 @@ export function useChannelActions(space: Space): ChannelActions {
     onMutate: (variables) => nameOf(variables.params.path.conversationId),
     onSuccess: async (_nothing, variables, context) => {
       await depart(variables.params.path.conversationId);
-      toast.success(texts.delete.done(context.name), { testId: "toast-channel-deleted" });
+      toast.success(texts.delete.done({ name: context.name }), { testId: "toast-channel-deleted" });
     },
     onError: (_error, variables) => reload(variables.params.path.conversationId),
   });
@@ -87,7 +87,7 @@ export function useChannelActions(space: Space): ChannelActions {
       }
       const confirm = texts.leave.confirm;
       const confirmed = await alert({
-        title: confirm.title(conversation.name),
+        title: confirm.title({ name: conversation.name }),
         description: confirm[leaveWarning(conversation)],
         confirm: confirm.confirm,
         tone: "danger",
@@ -103,8 +103,8 @@ export function useChannelActions(space: Space): ChannelActions {
       }
       const confirm = texts.delete.confirm;
       const confirmed = await alert({
-        title: confirm.title(conversation.name),
-        description: confirm.text(conversation.name),
+        title: confirm.title({ name: conversation.name }),
+        description: confirm.text({ name: conversation.name }),
         confirm: confirm.confirm,
         tone: "danger",
       });

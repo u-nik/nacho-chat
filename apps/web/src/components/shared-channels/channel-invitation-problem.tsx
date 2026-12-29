@@ -16,7 +16,7 @@ export function ChannelInvitationProblem({ kind, error }: { kind: "gone" | "notF
       </p>
       {requestId !== "" && (
         <p className="text-caption text-muted" data-request-id={requestId}>
-          {messages.errorView.reference(requestId)}
+          {messages.errorView.reference({ requestId })}
         </p>
       )}
       <div>

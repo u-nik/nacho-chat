@@ -38,7 +38,7 @@ export function ConversationMarks({ space, conversation, draft }: ConversationMa
       {shared !== null && (
         <>
           <Link2 aria-hidden="true" data-testid="conversation-link-shared" data-space={shared.spaceName} />
-          <span className="sr-only">{messages.conversation.sharedWith(shared.spaceName)}</span>
+          <span className="sr-only">{messages.conversation.sharedWith({ space: shared.spaceName })}</span>
         </>
       )}
       {isMuted(conversation) && (
