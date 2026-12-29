@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expectShell, signOut } from "./support/app.ts";
+import { expectShell, signOut, timeZoneSaved } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import {
   createAtProvider,
@@ -45,7 +45,10 @@ test("the sign-in leads straight to Keycloak, and a new person arrives with the 
   // Without a session the application meets 401 before it leads to the sign-in.
   guard.allowSignedOut();
   const person = await atProvider(newPerson());
+  // The account has its name from the start, so the page saves the time zone right after the sign-in.
+  const saved = timeZoneSaved(page);
   await signInThroughKeycloak(page, person);
+  expect((await saved).status()).toBe(200);
 
   await page.getByTestId("account-menu").click();
   await expect(page.getByTestId("account-name")).toHaveText(person.name);

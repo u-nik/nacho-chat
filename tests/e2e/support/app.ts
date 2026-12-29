@@ -17,6 +17,7 @@ const APP_ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:
 const INVITATION_PREFIX = `${APP_ORIGIN}/invitations/`;
 // The start of the application: account, spaces and the conversations of the displayed space in one request.
 const BOOTSTRAP_PATH = /^\/api\/v1\/bootstrap$/;
+const ACCOUNT_PATH = "/api/v1/account";
 
 export interface SpaceSeed {
   name: string;
@@ -51,12 +52,34 @@ export async function expectShell(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
 }
 
-/** Answers the question for the name that comes before the first step in the application. */
+/**
+ * The answer to the page saving the time zone of the browser, which it does by itself once a new account has a name.
+ * Asked for before the step that gives it one, and awaited before the page is loaded again: otherwise the server may
+ * still carry out what the old page has sent, and the new one saves the zone once more for the account from before,
+ * which gets a 412.
+ */
+export function timeZoneSaved(page: Page): Promise<Response> {
+  return page.waitForResponse((response) => {
+    const request = response.request();
+    return (
+      request.method() === "PATCH" &&
+      new URL(request.url()).pathname === ACCOUNT_PATH &&
+      (request.postDataJSON() as { timeZone?: string }).timeZone !== undefined
+    );
+  });
+}
+
+/**
+ * Answers the question for the name that comes before the first step in the application. Afterwards the time zone of the
+ * browser is saved as well.
+ */
 export async function answerName(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("name-gate")).toBeVisible();
   await page.getByTestId("name-input").fill(person.name);
+  const saved = timeZoneSaved(page);
   await page.getByTestId("name-submit").click();
   await expect(page.getByTestId("name-gate")).toBeHidden();
+  expect((await saved).status()).toBe(200);
 }
 
 /**
@@ -610,6 +633,28 @@ export function countReads(page: Page, path: RegExp): () => number {
     }
   });
   return () => reads;
+}
+
+/**
+ * Follows what the page reads under this path from now on. The returned function waits until the page has asked at least
+ * `count` times and no request is on its way any more: what somebody may no longer read after that, no late one asks for.
+ */
+export function followReads(page: Page, path: RegExp): (count: number) => Promise<void> {
+  const open = new Set<Request>();
+  let asked = 0;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && path.test(new URL(request.url()).pathname)) {
+      asked += 1;
+      open.add(request);
+    }
+  });
+  page.on("requestfinished", (request) => open.delete(request));
+  page.on("requestfailed", (request) => open.delete(request));
+  return async (count) => {
+    await expect
+      .poll(() => asked >= count && open.size === 0, { message: `the page has read ${path} ${count} times` })
+      .toBe(true);
+  };
 }
 
 /** An error response of the API in the uniform format, for tests that play it to the client (`route.fulfill`). */
