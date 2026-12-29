@@ -167,6 +167,46 @@ test("a letter typed before a name makes it text, and taken away again its pictu
   assert.equal(field.shown(), "[taco] x");
 });
 
+test("the caret in front of a name stays there when the name becomes its picture", () => {
+  const field = newField(":taco: :party_parrot:");
+  const atStart = () => $getRoot().selectStart();
+  field.edit(atStart);
+  field.type("k");
+  assert.equal(field.shown(), "k:taco: [party_parrot]");
+  field.edit(() => $getRoot().getAllTextNodes()[0].select(0, 1).removeText());
+  assert.equal(field.shown(), "[taco] [party_parrot]");
+  field.type("H");
+  assert.equal(field.text(), "H:taco: :party_parrot:");
+  // The same when the Space's emoji come late.
+  const late = newField(":taco: hi", { emoji: [] });
+  late.edit(atStart);
+  late.learn(EMOJI);
+  assert.equal(late.shown(), "[taco] hi");
+  late.type("H");
+  assert.equal(late.text(), "H:taco: hi");
+});
+
+test("a name spelled with escapes goes out as the emoji once the field shows its picture", () => {
+  const field = newField(":\\_x\\_: a", { emoji: [] });
+  assert.equal(field.shown(), ":_x_: a");
+  assert.equal(field.text(), ":\\_x\\_: a");
+  field.learn(EMOJI);
+  assert.equal(field.shown(), "[_x_] a");
+  assert.equal(field.text(), ":_x_: a");
+  assert.deepEqual(sent(field.body(EMOJI)), ["_x_"]);
+});
+
+test("behind an address and a no-break space the emoji and the mention are there when the text is read again", () => {
+  const text = '"www.x.example"\u00a0:taco:';
+  const field = newField(text);
+  assert.equal(field.shown(), '"www.x.example"\u00a0[taco]');
+  assert.deepEqual(sent(field.body()), ["taco"]);
+  const before = '"www.x.example"\u00a0';
+  const other = newField(`${before}@Anna Smith`, { ranges: [{ ...ANNA, at: before.length }] });
+  assert.equal(other.shown(), `${before}@Anna Smith`);
+  assert.equal(other.body(), `${before}<@${ANNA.id}>`);
+});
+
 test("an emoji whose name reads as emphasis goes out as the emoji from a block written anew", () => {
   const line = { type: "line", children: [{ type: "emoji", name: "_x_", format: BOLD }] };
   const written = writeField([line], null);

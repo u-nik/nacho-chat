@@ -550,8 +550,23 @@ function $showName(node: EmojiNode): void {
 
 function $showPicture({ node, at, name }: Candidate): void {
   if ($isTextNode(node)) {
-    const parts = node.splitText(at, at + emojiText(name).length);
-    parts[at === 0 ? 0 : 1]?.replace($createEmojiNode(name, node.getFormat()));
+    const text = node.splitText(at, at + emojiText(name).length)[at === 0 ? 0 : 1];
+    const picture = $createEmojiNode(name, node.getFormat());
+    const inFront = (point: PointType) => point.key === text?.getKey() && point.offset === 0;
+    const before = $getSelection();
+    const [anchor, focus] = $isRangeSelection(before) ? [inFront(before.anchor), inFront(before.focus)] : [];
+    text?.replace(picture);
+    const selection = $getSelection();
+    if ($isRangeSelection(selection)) {
+      // A caret in front of the name stays there: the editor would take it behind the picture.
+      const place = [picture.getParentOrThrow().getKey(), picture.getIndexWithinParent(), "element"] as const;
+      if (anchor) {
+        selection.anchor.set(...place);
+      }
+      if (focus) {
+        selection.focus.set(...place);
+      }
+    }
   }
 }
 
@@ -635,8 +650,9 @@ export function setSending(
     return loadField(editor, field.text, field.ranges, tags);
   }
   // As in loadField, what the editor made of the blocks on its own counts as unchanged. A name that lost its picture
-  // may read as Markdown now, and is written anew.
-  if (held === before?.whole && emojiCount(holds) >= emojiCount(held)) {
+  // may read as Markdown now, and one that has it now may be spelled with escapes: both are written anew.
+  const unchanged = held === before?.whole && emojiCount(holds) >= emojiCount(held);
+  if (unchanged && emojiCount(holds) === emojiCount(source.whole)) {
     source.whole = holds;
   }
   return source;
