@@ -18,6 +18,7 @@ Eine Sicherung von Nacho hat drei Teile: die Datenbank, die hochgeladenen Dateie
    cd "$(dirname "$0")"
    day=backup/$(date +%F)
    target=backup/unfinished
+   trap 'rm -rf "$target"' EXIT
    rm -rf "$target"
    mkdir -p "$target"
    for file in .env nacho.env compose.yaml compose.override.yaml backup.sh; do
@@ -25,7 +26,11 @@ Eine Sicherung von Nacho hat drei Teile: die Datenbank, die hochgeladenen Dateie
    done
    # Erst die Datenbank, dann die Dateien: So ist jede Datei da, die die Datenbank kennt.
    docker compose exec -T postgres pg_dump --username postgres --format custom nacho > "$target/nacho.dump"
-   docker compose exec -T object-store tar -cf - -C /data --exclude ./.rustfs.sys/tmp . > "$target/files.tar"
+   # Notfalls zweimal: Eine Datei, die Nacho in diesem Moment entfernt, beendet den ersten Versuch.
+   save_files() {
+     docker compose exec -T object-store tar -cf - -C /data --exclude ./.rustfs.sys/tmp . > "$target/files.tar"
+   }
+   save_files || save_files
    # Nur eine vollständige Sicherung bekommt ihr Datum als Namen.
    rm -rf "$day"
    mv "$target" "$day"
@@ -58,7 +63,7 @@ Auf einem neuen Server oder nach `docker compose down --volumes` auf dem alten, 
    docker compose up --detach --wait
    ```
 
-3. Richte die nächtliche Sicherung wieder ein, wie oben in Schritt 2.
+3. Richte die nächtliche Sicherung wieder ein, wie in Schritt 2 unter [Sichern](#sichern).
 
 Alles ist wie zum Zeitpunkt der Sicherung. Die Leute bleiben angemeldet.
 
@@ -145,9 +150,13 @@ Nach einem Fehler oder einem verlorenen Volume. Mit den Dateien musst du nichts 
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
    kubectl get backups
+   kubectl exec service/nacho-postgres-rw -c postgres -- psql nacho \
+     --command 'select pg_switch_wal()' --command 'select last_archived_time from pg_stat_archiver'
    ```
 
-   Eine Sicherung von davor muss `completed` zeigen, und der Zeitpunkt muss mindestens zehn Minuten zurückliegen. Ist es noch nicht so weit, warte. Ohne eine solche Sicherung mach nicht weiter: Der nächste Schritt löscht die einzige Kopie.
+   Eine Sicherung von vor diesem Zeitpunkt, aber seit der letzten Wiederherstellung, muss `completed` zeigen. Die Zeit, die der letzte Befehl zeigt, muss nach dem Zeitpunkt liegen; liegt sie davor, warte eine Minute und wiederhole den Befehl. Solange eines von beiden fehlt, mach nicht weiter: Der nächste Schritt löscht die einzige Kopie.
+
+   Ist die Datenbank schon verloren, antwortet der letzte Befehl nicht. Stelle dann den letzten Stand wieder her.
 
 2. Lösche die Datenbank. Die Sicherung bleibt.
 
@@ -200,7 +209,7 @@ Wenn der Speicher für Dateien verloren ist:
 
 3. Ist schon eine Sicherung mit dem leeren Speicher gelaufen, liegen die Dateien in `nacho-files/deleted/<Tag>`. Wiederhole dann Schritt 2 mit `backup:nacho-files/deleted/<Tag>` und einem anderen Namen für den Job.
 
-4. Erst wenn `kubectl get jobs` diese Jobs als `Complete` zeigt, schalte die Sicherung wieder ein. Sonst hielte sie für gelöscht, was noch fehlt. Ist ein Job gescheitert, nennt `kubectl logs job/nacho-restore-files` den Grund.
+4. Erst wenn `kubectl wait` für jede Kopie `condition met` gemeldet hat, schalte die Sicherung wieder ein. Sonst hielte sie für gelöscht, was noch fehlt. Ist ein Job gescheitert, nennt `kubectl logs job/nacho-restore-files` den Grund.
 
    ```sh
    kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": false}}'

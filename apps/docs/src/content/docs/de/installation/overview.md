@@ -21,7 +21,7 @@ Es gibt kein Werkzeug, das eine Installation vom einen Weg auf den anderen umzie
 - Zwei Hostnamen, die auf den Server oder den Cluster zeigen, zum Beispiel `chat.example.com` für Nacho und `files.chat.example.com` für hochgeladene Dateien.
 - Die Ports 80 und 443, erreichbar für alle, die Nacho benutzen. Für Zertifikate von Let's Encrypt müssen sie aus dem Internet erreichbar sein.
 - Einen SMTP-Server, der E-Mails verschickt. Ohne ihn kann niemand eine Adresse bestätigen oder ein Passwort zurücksetzen.
-- 2 CPU-Kerne, 4 GB Arbeitsspeicher und 40 GB Speicherplatz für ein kleines Team. Den meisten Platz brauchen Dateien: Ein Space fasst bis zu 5 GB, und gelöschte Dateien zählen noch 30 Tage mit. Mit Docker Compose braucht die [Sicherung](./backup.md#docker-compose) auf demselben Server noch einmal das Dreifache.
+- 2 CPU-Kerne, 4 GB Arbeitsspeicher und 40 GB Speicherplatz für ein kleines Team. Den meisten Platz brauchen Dateien: Ein Space fasst bis zu 5 GB, und gelöschte Dateien zählen noch 30 Tage mit. Mit Docker Compose braucht die [Sicherung](./backup.md#docker-compose) auf demselben Server noch einmal bis zum Vierfachen.
 
 ## Was eine Installation festlegt
 

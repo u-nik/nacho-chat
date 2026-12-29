@@ -66,7 +66,7 @@ NACHO_SIGN_IN_PROVIDER_SECRET_GOOGLE='…'
 NACHO_SIGN_IN_PROVIDER_SECRET_COMPANY='…'
 ```
 
-Für Microsoft hat der Eintrag `"kind":"microsoft"`, `"issuer":"https://login.microsoftonline.com/organizations/v2.0"` `"emailTrusted":false` und `"accounts":"registration"`. Ohne das Letzte bekommen alle einen Account, die ein Geschäftskonto bei Microsoft haben.
+Für Microsoft hat der Eintrag `"kind":"microsoft"`, `"issuer":"https://login.microsoftonline.com/organizations/v2.0"`, `"emailTrusted":false` und `"accounts":"registration"`. Ohne das Letzte bekommen alle einen Account, die ein Geschäftskonto bei Microsoft haben.
 
 ### Was die Felder eines Anbieters bedeuten
 

@@ -18,6 +18,7 @@ A backup of Nacho has three parts: the database, the uploaded files, and the pas
    cd "$(dirname "$0")"
    day=backup/$(date +%F)
    target=backup/unfinished
+   trap 'rm -rf "$target"' EXIT
    rm -rf "$target"
    mkdir -p "$target"
    for file in .env nacho.env compose.yaml compose.override.yaml backup.sh; do
@@ -25,7 +26,11 @@ A backup of Nacho has three parts: the database, the uploaded files, and the pas
    done
    # First the database, then the files: so every file the database knows is there.
    docker compose exec -T postgres pg_dump --username postgres --format custom nacho > "$target/nacho.dump"
-   docker compose exec -T object-store tar -cf - -C /data --exclude ./.rustfs.sys/tmp . > "$target/files.tar"
+   # Twice if need be: a file that Nacho removes at this moment ends the first try.
+   save_files() {
+     docker compose exec -T object-store tar -cf - -C /data --exclude ./.rustfs.sys/tmp . > "$target/files.tar"
+   }
+   save_files || save_files
    # Only a complete backup gets its date as a name.
    rm -rf "$day"
    mv "$target" "$day"
@@ -58,7 +63,7 @@ On a new server, or after `docker compose down --volumes` on the old one, which 
    docker compose up --detach --wait
    ```
 
-3. Set up the nightly backup again, as in step 2 above.
+3. Set up the nightly backup again, as in step 2 of [the backup](#back-up).
 
 Everything is as it was at the time of the backup. People stay signed in.
 
@@ -145,9 +150,13 @@ After a mistake or a lost volume. The files need nothing: Nacho keeps deleted fi
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
    kubectl get backups
+   kubectl exec service/nacho-postgres-rw -c postgres -- psql nacho \
+     --command 'select pg_switch_wal()' --command 'select last_archived_time from pg_stat_archiver'
    ```
 
-   A backup from before that moment has to show `completed`, and the moment has to lie at least ten minutes in the past. If it does not yet, wait. Without such a backup, do not go on: the next step deletes the only copy.
+   A backup from before that moment, but made since the last restore, has to show `completed`. The time that the last command shows has to be later than the moment; if it is earlier, wait a minute and repeat the command. As long as one of the two is missing, do not go on: the next step deletes the only copy.
+
+   If the database is already lost, the last command has no answer. Then restore the latest state.
 
 2. Delete the database. The backup stays.
 
@@ -200,7 +209,7 @@ If the storage for files is lost:
 
 3. If a backup has already run with the empty storage, the files are in `nacho-files/deleted/<day>`. Then repeat step 2 with `backup:nacho-files/deleted/<day>` and another name for the job.
 
-4. Only when `kubectl get jobs` shows these jobs as `Complete`, switch the backup on again. Otherwise it would take what is still missing for deleted. `kubectl logs job/nacho-restore-files` names the reason if a job failed.
+4. Only when `kubectl wait` has said `condition met` for every copy, switch the backup on again. Otherwise it would take what is still missing for deleted. `kubectl logs job/nacho-restore-files` names the reason if a job failed.
 
    ```sh
    kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": false}}'

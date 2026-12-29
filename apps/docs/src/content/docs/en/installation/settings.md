@@ -66,7 +66,7 @@ NACHO_SIGN_IN_PROVIDER_SECRET_GOOGLE='…'
 NACHO_SIGN_IN_PROVIDER_SECRET_COMPANY='…'
 ```
 
-For Microsoft, the entry has `"kind":"microsoft"`, `"issuer":"https://login.microsoftonline.com/organizations/v2.0"` `"emailTrusted":false` and `"accounts":"registration"`. Without the last one, everybody with a work account at Microsoft gets an account.
+For Microsoft, the entry has `"kind":"microsoft"`, `"issuer":"https://login.microsoftonline.com/organizations/v2.0"`, `"emailTrusted":false` and `"accounts":"registration"`. Without the last one, everybody with a work account at Microsoft gets an account.
 
 ### What the fields of a provider mean
 

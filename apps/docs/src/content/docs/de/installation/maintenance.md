@@ -35,7 +35,7 @@ Nur die Version direkt vor der aktuellen passt zur geänderten Datenbank. Nichts
 - Docker Compose: Hol `compose.yaml` von `https://github.com/u-nik/nacho-chat/releases/download/v<Version>/compose.yaml` und starte sie wie bei einer Aktualisierung.
 - Kubernetes: `helm history nacho --namespace nacho` zeigt die Revisionen, `helm rollback nacho <Revision> --namespace nacho` geht zurück.
 
-Nach einer Wiederherstellung der Datenbank nimm nicht `helm rollback`, denn das nähme auch den Namen der Sicherung zurück. Führe stattdessen `helm upgrade` mit der älteren `--version` aus.
+Nach einer Wiederherstellung der Datenbank nimm nicht `helm rollback`, denn das nähme auch den Namen der Sicherung zurück. Führe stattdessen `helm upgrade` mit der älteren `--version` aus; mit dem Produktionsprofil hol zuerst den älteren Chart mit `helm pull … --version`.
 
 ### Die Signatur prüfen
 
@@ -108,7 +108,7 @@ Mit Kubernetes beginnt der Befehl mit `kubectl exec service/nacho-postgres-rw -c
 Lösche nie Dateien in den Volumes von Hand, weder die der Datenbank noch die des Speichers. Vergrößere das Volume:
 
 - Docker Compose: mehr Platz auf der Festplatte des Servers. `docker system df` zeigt, was Docker belegt, `docker image prune --all` entfernt alle Images, die kein Container benutzt, zum Beispiel die früherer Versionen.
-- Kubernetes, Datenbank: Erhöhe `postgres.storage.size` und führe `helm upgrade` aus. Steht die Datenbank schon, vergrößere auch ihr Volume: `kubectl patch pvc nacho-postgres-1 --namespace nacho --patch '{"spec": {"resources": {"requests": {"storage": "40Gi"}}}}'`.
+- Kubernetes, Datenbank: Erhöhe `postgres.storage.size` und führe `helm upgrade` aus. Steht die Datenbank schon, vergrößere auch ihr Volume, bei mehreren Instanzen jedes: `kubectl patch pvc nacho-postgres-1 --namespace nacho --patch '{"spec": {"resources": {"requests": {"storage": "40Gi"}}}}'`.
 - Kubernetes, Dateien und Sicherung: Vergrößere die Volumes `data-nacho-object-store-0` und `data-nacho-backup-store-0` genauso. Lass die Größe in `values.yaml`, wie sie ist, denn Kubernetes verweigert die Änderung.
 
 Die StorageClass muss das erlauben (`kubectl get storageclass`, Spalte `ALLOWVOLUMEEXPANSION`).
@@ -117,7 +117,7 @@ Die StorageClass muss das erlauben (`kubectl get storageclass`, Spalte `ALLOWVOL
 
 Die Release Notes sagen, wenn eine Version eine mitbringt.
 
-Mit Docker Compose kann das neue PostgreSQL die alten Daten nicht lesen. Mach vor der Aktualisierung eine [Sicherung](./backup.md#docker-compose) und stelle sie mit der `compose.yaml` der neuen Version statt der gesicherten wieder her.
+Mit Docker Compose kann das neue PostgreSQL die alten Daten nicht lesen. Halte Nacho mit `docker compose stop caddy api realtime worker` an, mach eine [Sicherung](./backup.md#docker-compose) und stelle sie mit der `compose.yaml` der neuen Version statt der gesicherten wieder her.
 
 Mit Kubernetes wird die Datenbank während der Aktualisierung umgewandelt, und zurück geht es nur mit einer Wiederherstellung:
 
