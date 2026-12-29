@@ -156,6 +156,7 @@ function CustomColorsDialog({ open, onOpenChange, space, initial }: CustomColors
       onOpenChange={onOpenChange}
       title={texts.title}
       description={texts.description}
+      size="xl"
       testId="custom-colors-dialog"
     >
       <CustomColorsForm space={space} initial={initial} />

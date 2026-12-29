@@ -18,6 +18,7 @@ export function ChannelWebhooksDialog({ space, conversation, open, onOpenChange 
       onOpenChange={onOpenChange}
       title={texts.title({ name: conversation.name })}
       description={texts.description}
+      size="xl"
       testId="channel-webhooks-dialog"
     >
       <ChannelWebhooks space={space} conversation={conversation} />

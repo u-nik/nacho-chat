@@ -234,6 +234,7 @@ export function ConversationMenu({ space, conversation, menu, actions, files }: 
           onOpenChange={close}
           title={texts.newGroupTitle}
           description={texts.newGroupText({ name: conversation.name })}
+          size="md"
           testId="channel-group-dialog"
           // The entry that opened it sat in the inner menu, which is gone by then.
           fallbackFocus={() => trigger.current}
