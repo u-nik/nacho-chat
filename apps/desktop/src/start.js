@@ -4,10 +4,10 @@
 
 import { matchLanguage } from "./language.js";
 
-// The app hands over the texts of every language it has, complete with the English ones where a language lacks some
-// (src-tauri/src/texts.rs, start_script). They are in messages/, under `start`.
+// The app hands over the languages of the system and the texts of every language it has, complete with the English ones
+// where a language lacks some (src-tauri/src/texts.rs, start_script). They are in messages/, under `start`.
 const texts = window.nachoTexts;
-const language = matchLanguage(Object.keys(texts), navigator.languages) ?? "en";
+const language = matchLanguage(Object.keys(texts), window.nachoLanguages) ?? "en";
 const t = texts[language];
 // The app's codes for what is wrong with an address (src-tauri/src/commands.rs, start_add).
 const ERRORS = {

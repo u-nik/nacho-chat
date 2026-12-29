@@ -38,16 +38,18 @@ fn version() {
 fn messages() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/messages");
     println!("cargo:rerun-if-changed={}", folder.display());
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
+    let mut files: Vec<(String, PathBuf)> = std::fs::read_dir(&folder)
         .expect("src/messages cannot be read")
         .map(|entry| entry.expect("src/messages cannot be read").path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+        .map(|path| (path.file_stem().and_then(|name| name.to_str()).expect("the name is no UTF-8").to_owned(), path))
         .collect();
+    // By the language and not by the path, where pt-BR.json comes before pt.json: of several that a person reads equally
+    // well, the first counts, and the first-run screen gets them in this order as well.
     files.sort();
     let list: String = files
         .iter()
-        .map(|path| {
-            let language = path.file_stem().and_then(|name| name.to_str()).expect("a file in src/messages has no name");
+        .map(|(language, path)| {
             format!("({language:?}, include_str!({:?})),\n", path.to_str().expect("the path is no UTF-8"))
         })
         .collect();

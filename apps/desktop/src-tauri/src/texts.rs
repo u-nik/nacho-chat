@@ -4,8 +4,9 @@
 
 use std::sync::LazyLock;
 
-use icu_locale::{LanguageIdentifier, Locale, LocaleExpander};
+use icu_locale::{LanguageIdentifier, Locale, LocaleCanonicalizer, LocaleExpander};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 
 /// The files with the names of their languages, in the order of these; build.rs writes the list.
@@ -14,17 +15,24 @@ const FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/messages.rs")
 /// The language whose text shows where another one lacks it, and where the app has none of the person's languages.
 const SOURCE: &str = "en";
 
-/// What the app says itself. The names are the keys of the files; those under `start` belong to src/start.js.
+/// The languages of the system, as they were when the app first asked: the menu does not change while it runs.
+static SYSTEM: LazyLock<Vec<String>> = LazyLock::new(|| sys_locale::get_locales().collect());
+
+/// What the app says itself. The names are the keys of the files, which hold no others; a test reads them.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Texts {
     pub menu: Menu,
     pub tray: Tray,
     pub updates: Updates,
     pub prereleases: Prereleases,
+    /// Those of the first-run screen, which src/start.js takes (`start_script`).
+    #[serde(rename = "start")]
+    _start: IgnoredAny,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Menu {
     pub about: String,
     pub services: String,
@@ -58,6 +66,7 @@ pub struct Menu {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Tray {
     pub open: String,
     pub unread: WithCount,
@@ -65,7 +74,7 @@ pub struct Tray {
 
 /// The app's own updates (src/update.rs): the entry of the menu and the tray in its four states, then the dialogs.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Updates {
     pub check: String,
     pub downloading: WithVersion,
@@ -91,7 +100,7 @@ pub struct Updates {
 
 /// The switch for pre-release versions: its entry in the menu, then the question before it turns on.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Prereleases {
     pub receive: String,
     pub question: String,
@@ -120,9 +129,9 @@ impl WithCount {
     }
 }
 
-/// The texts in the language of the system, as it was when the app first asked.
+/// The texts in the language of the system.
 pub fn texts() -> &'static Texts {
-    static TEXTS: LazyLock<Texts> = LazyLock::new(|| texts_in(language_for(sys_locale::get_locales())));
+    static TEXTS: LazyLock<Texts> = LazyLock::new(|| texts_in(language_for(&SYSTEM)));
     &TEXTS
 }
 
@@ -133,17 +142,22 @@ pub fn english() -> &'static Texts {
     &ENGLISH
 }
 
-/// The texts of the first-run screen in every language, as a script that runs before those of the page: it has no build
-/// step, and picks its language itself (src/language.js).
+/// What the first-run screen speaks with, as a script that runs before those of the page: its texts in every language and
+/// the languages of the system, between which it picks one itself (src/language.js). Its web view would name only the
+/// first of them on macOS and Windows.
 pub fn start_script() -> String {
+    start_script_for(&SYSTEM)
+}
+
+fn start_script_for(system: &[String]) -> String {
     let texts: Map<String, Value> =
         FILES.iter().map(|(language, _)| ((*language).to_owned(), tree_of(language)["start"].take())).collect();
-    format!("window.nachoTexts = {};", Value::Object(texts))
+    format!("window.nachoTexts = {}; window.nachoLanguages = {};", Value::Object(texts), Value::from(system))
 }
 
 fn texts_in(language: &str) -> Texts {
-    // Cannot fail: every text is there in English, and the tests read every file.
-    serde_json::from_value(tree_of(language)).expect("src/messages/en.json lacks a text")
+    // Cannot fail: the texts are part of the app, and the tests read every file.
+    serde_json::from_value(tree_of(language)).expect("src/messages/en.json does not hold the texts of the app")
 }
 
 /// Everything a language says, in English where it lacks a text.
@@ -172,7 +186,7 @@ fn translate(source: &mut Value, translation: Value) {
     }
 }
 
-fn language_for(wanted: impl IntoIterator<Item = String>) -> &'static str {
+fn language_for(wanted: &[String]) -> &'static str {
     let offered: Vec<_> = FILES.iter().map(|(language, _)| *language).collect();
     matched(&offered, wanted).unwrap_or(SOURCE)
 }
@@ -180,17 +194,20 @@ fn language_for(wanted: impl IntoIterator<Item = String>) -> &'static str {
 /// The first wish for a language that is offered, by its BCP 47 name: one that is written the same way (zh-TW reads
 /// zh-Hant, not zh-Hans), and among several that of the same region first. The first-run screen (src/language.js), the web
 /// client and the server do the same, against the same examples (apps/server/internal/locale/testdata/languages.json).
-fn matched<'a>(offered: &[&'a str], wanted: impl IntoIterator<Item = String>) -> Option<&'a str> {
+fn matched<'a>(offered: &[&'a str], wanted: &[String]) -> Option<&'a str> {
     let offered: Vec<_> = offered.iter().filter_map(|name| Some((*name, reading(name)?))).collect();
-    wanted.into_iter().filter_map(|wish| reading(&wish)).find_map(|wish| {
+    wanted.iter().filter_map(|wish| reading(wish)).find_map(|wish| {
         let readable = || offered.iter().filter(|(_, one)| one.language == wish.language && one.script == wish.script);
         readable().find(|(_, one)| one.region == wish.region).or_else(|| readable().next()).map(|(name, _)| *name)
     })
 }
 
-/// A language with the script and the region that its name leaves open; none for what names no language.
+/// A language by its present name (`he` for `iw`), with the script and the region that it leaves open; none for what names
+/// no language.
 fn reading(name: &str) -> Option<LanguageIdentifier> {
-    let mut language = name.parse::<Locale>().ok()?.id;
+    let mut locale = name.parse::<Locale>().ok()?;
+    LocaleCanonicalizer::new_extended().canonicalize(&mut locale);
+    let mut language = locale.id;
     if language.language.is_unknown() {
         return None;
     }
@@ -240,19 +257,25 @@ mod tests {
         assert!(examples.len() >= 10, "only {} examples", examples.len());
         for Example { name, offered, wanted, gets } in examples {
             let offered: Vec<_> = offered.iter().map(String::as_str).collect();
-            assert_eq!(matched(&offered, wanted).unwrap_or(SOURCE), gets, "{name}");
+            assert_eq!(matched(&offered, &wanted).unwrap_or(SOURCE), gets, "{name}");
         }
     }
 
     #[test]
     fn the_language_of_the_system_picks_the_file() {
-        assert_eq!(language_for(locales(&["de-AT"])), "de");
-        assert_eq!(language_for(locales(&["tlh", "de-CH", "en-US"])), "de");
-        assert_eq!(language_for(locales(&["en-GB", "de-DE"])), "en");
+        // Files that may be there one day, so that the next one does not change what this says.
+        let file = |system: &[&str]| matched(&["de", "en", "pt", "pt-BR", "zh-Hans", "zh-Hant"], &locales(system));
+        assert_eq!(file(&["de-AT"]), Some("de"));
+        assert_eq!(file(&["zh-TW"]), Some("zh-Hant"));
+        assert_eq!(file(&["tlh", "de-CH", "en-US"]), Some("de"));
+        assert_eq!(file(&["en-GB", "de-DE"]), Some("en"));
+        assert_eq!(file(&["pt-AO"]), Some("pt"));
         // Without a file, without a language, and what Linux names where nobody set one.
-        assert_eq!(language_for(locales(&["tlh"])), "en");
-        assert_eq!(language_for(locales(&[])), "en");
-        assert_eq!(language_for(locales(&["C", "POSIX"])), "en");
+        for system in [&["tlh"] as &[&str], &[], &["C", "POSIX"]] {
+            assert_eq!(file(system), None);
+            assert_eq!(language_for(&locales(system)), "en");
+        }
+        assert_eq!(language_for(&locales(&["de"])), "de");
         assert_eq!(texts_in("de").menu.quit, "Nacho beenden");
         assert_eq!(texts_in("en").menu.quit, "Quit Nacho");
     }
@@ -297,9 +320,15 @@ mod tests {
 
     #[test]
     fn the_first_run_screen_gets_every_language() {
-        let script = start_script();
-        let texts = script.strip_prefix("window.nachoTexts = ").and_then(|rest| rest.strip_suffix(';')).unwrap();
+        let script = start_script_for(&locales(&["fr-FR", "de-DE", "\"; alert(1)"]));
+        let (texts, languages) = script
+            .strip_prefix("window.nachoTexts = ")
+            .and_then(|rest| rest.strip_suffix(';')?.split_once("; window.nachoLanguages = "))
+            .unwrap();
+        let languages: Vec<String> = serde_json::from_str(languages).unwrap();
+        assert_eq!(languages, ["fr-FR", "de-DE", "\"; alert(1)"]);
         let texts: BTreeMap<String, Value> = serde_json::from_str(texts).unwrap();
+        // In the order in which the menu goes through them.
         assert!(texts.keys().map(String::as_str).eq(FILES.iter().map(|(language, _)| *language)));
         assert_eq!(texts["de"]["connect"], "Verbinden");
         assert_eq!(texts["en"]["connect"], "Connect");
