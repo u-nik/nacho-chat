@@ -171,10 +171,12 @@ type presence struct {
 	// pod names this process among the parts of an entry.
 	pod string
 	now func() time.Time
-	// grace, delay and pace are leaveGrace, joinDelay and how often run looks what is due; tests shorten them.
-	grace time.Duration
-	delay time.Duration
-	pace  time.Duration
+	// grace, delay and pace are leaveGrace, joinDelay and how often run looks what is due; tests shorten them. timeout is
+	// storeTimeout; tests that hold a step in the store lengthen it.
+	grace   time.Duration
+	delay   time.Duration
+	pace    time.Duration
+	timeout time.Duration
 
 	mu     sync.Mutex
 	conns  map[*client]*attached
@@ -207,6 +209,7 @@ func newPresence(store Store, bus Bus, failures prometheus.Counter) *presence {
 		grace:    leaveGrace,
 		delay:    joinDelay,
 		pace:     time.Second,
+		timeout:  storeTimeout,
 		conns:    map[*client]*attached{},
 		served:   map[memberKey]*served{},
 		due:      map[memberKey]time.Time{},
@@ -537,7 +540,7 @@ func (p *presence) pause(ctx context.Context, err error) time.Time {
 func (p *presence) put(ctx context.Context, key memberKey, current parts, revision uint64, want openapi.PresenceStatus, now time.Time) (parts, uint64, error) {
 	var err error
 	for range writeAttempts {
-		stepCtx, cancel := context.WithTimeout(ctx, storeTimeout)
+		stepCtx, cancel := context.WithTimeout(ctx, p.timeout)
 		if revision == 0 {
 			var value []byte
 			value, revision, err = p.store.Get(stepCtx, key.store())
@@ -802,7 +805,7 @@ func (p *presence) read(ctx context.Context, key memberKey) {
 		return
 	}
 	p.mu.Unlock()
-	stepCtx, cancel := context.WithTimeout(ctx, storeTimeout)
+	stepCtx, cancel := context.WithTimeout(ctx, p.timeout)
 	value, revision, err := p.store.Get(stepCtx, key.store())
 	cancel()
 

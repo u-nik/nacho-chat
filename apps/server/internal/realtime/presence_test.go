@@ -47,7 +47,8 @@ func newWorld(t *testing.T) *world {
 	return &world{t: t, store: newFakeStore(), clock: &clock{at: time.Unix(1_800_000_000, 0)}, space: uuid.New()}
 }
 
-// pod adds a pod. Its timing is the one of production; the tests move the clock instead.
+// pod adds a pod. Its timing is the one of production; the tests move the clock instead. Only the limit of a step in the
+// store goes by the clock of the machine, and a busy one must not reach it while a test holds a step.
 func (w *world) pod() (*presence, *fakeBus) {
 	bus := newFakeBus()
 	for _, other := range w.buses {
@@ -57,6 +58,7 @@ func (w *world) pod() (*presence, *fakeBus) {
 	w.buses = append(w.buses, bus)
 	p := newPresence(w.store, bus, prometheus.NewCounter(prometheus.CounterOpts{Name: "test_presence_store_failures_total"}))
 	p.now = w.clock.now
+	p.timeout = time.Minute
 	return p, bus
 }
 
