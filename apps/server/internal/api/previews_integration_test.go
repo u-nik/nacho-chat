@@ -419,7 +419,7 @@ func TestASpaceFetchesAtMost60PagesAMinute(t *testing.T) {
 	}
 	// The next minute, without waiting for it.
 	a.sql(t, "update link_preview_budgets set window_start = now() - interval '2 minutes' where space_id = $1", acme.Id)
-	a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'link_preview' and state = 'scheduled'")
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where kind = 'link_preview' and state = 'scheduled'")
 	a.settled(t, sent.Id)
 	if a.previewStates(t, sent.Id) != "ready" || pages.hitsOf("/article") != 1 {
 		t.Errorf("in the next minute: state %q, %d fetches", a.previewStates(t, sent.Id), pages.hitsOf("/article"))
@@ -590,7 +590,7 @@ func TestASecondJobLeavesALinkHeldByAnotherAlone(t *testing.T) {
 	}
 	// The holder is gone and its hold ran out; the jobs come back without waiting the two minutes here.
 	a.sql(t, "update link_previews set claimed_at = now() - interval '3 minutes' where message_id = $1", sent.Id)
-	a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'link_preview' and state = 'scheduled'")
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where kind = 'link_preview' and state = 'scheduled'")
 	// One of them takes the link over; the other finds it held or done, and fetches nothing.
 	a.settled(t, sent.Id)
 	if a.previewStates(t, sent.Id) != "ready" || pages.hitsOf("/article") != 1 {
