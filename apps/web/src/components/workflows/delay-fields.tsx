@@ -79,11 +79,11 @@ export function DelayFields({ step, path, context, onChange }: DelayFieldsProps)
         </NativeSelect>
       </div>
       <p id={hint} className="text-caption text-muted">
-        {texts.hint(LIMITS.delayMaxDays)}
+        {texts.hint({ max: LIMITS.delayMaxDays })}
       </p>
       {code !== null && (
         <p id={error} role="alert" className="text-caption text-danger" data-testid="delay-error" data-code={code}>
-          {code === "required" ? messages.fieldErrors.required : texts.invalid(LIMITS.delayMaxDays)}
+          {code === "required" ? messages.fieldErrors.required : texts.invalid({ max: LIMITS.delayMaxDays })}
         </p>
       )}
     </fieldset>

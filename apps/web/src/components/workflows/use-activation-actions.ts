@@ -3,10 +3,11 @@ import { toast } from "sonner";
 import { LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
+import { formatList } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
-import { useMessages } from "@/messages";
+import { useLocale, useMessages } from "@/messages";
 import type { ChannelWorkflow, Space, WorkflowTrigger } from "@/types";
 import type { ShownAddress } from "./workflow-address";
 
@@ -44,6 +45,7 @@ interface ActivationActions {
 // workflow with its count, the channel's members. An address is in that one answer only: `onAddress` shows it.
 export function useActivationActions(space: Space, onAddress?: (address: ShownAddress) => void): ActivationActions {
   const messages = useMessages();
+  const locale = useLocale();
   const texts = messages.workflows.channels;
   const queryClient = useQueryClient();
   const changed = (workflowId: string, conversationId: string) => {
@@ -52,7 +54,12 @@ export function useActivationActions(space: Space, onAddress?: (address: ShownAd
     void queryClient.invalidateQueries({ queryKey: workflowQueries.detail(space.id, workflowId).queryKey });
     void queryClient.invalidateQueries({ queryKey: workflowKeys.ofSpace(space.id) });
   };
-  const errorTexts = { limit_reached: texts.limitReached(LIMITS.channelsPerWorkflow, LIMITS.workflowsPerChannel) };
+  const errorTexts = {
+    limit_reached: texts.limitReached({
+      perWorkflow: LIMITS.channelsPerWorkflow,
+      perChannel: LIMITS.workflowsPerChannel,
+    }),
+  };
 
   const activation = $api.useMutation(
     "put",
@@ -123,15 +130,17 @@ export function useActivationActions(space: Space, onAddress?: (address: ShownAd
   return {
     activate: async (target, conversationId, channelName) => {
       const confirm = texts.confirm;
-      const description = [confirm.text(memberLabel({ name: target.botName }, messages.members.deletedAccount))];
+      const description = [
+        confirm.text({ bot: memberLabel({ name: target.botName }, messages.members.deletedAccount) }),
+      ];
       if (target.hosts.length > 0) {
-        description.push(confirm.calls(target.hosts));
+        description.push(confirm.calls({ hosts: formatList(locale, target.hosts) }));
         if (target.sendsMessageText) {
           description.push(confirm.messageText);
         }
       }
       const confirmed = await alert({
-        title: confirm.title(channelName),
+        title: confirm.title({ channel: channelName }),
         description: description.join(" "),
         confirm: confirm.confirm,
       });
@@ -151,7 +160,7 @@ export function useActivationActions(space: Space, onAddress?: (address: ShownAd
                   : { items: [...list.items, listed] },
               );
               void queryClient.invalidateQueries({ queryKey: channel, exact: true });
-              toast.success(texts.activated(channelName), { testId: "toast-workflow-activated" });
+              toast.success(texts.activated({ name: channelName }), { testId: "toast-workflow-activated" });
               if (activation.url !== undefined) {
                 onAddress?.({
                   url: activation.url,
@@ -171,7 +180,7 @@ export function useActivationActions(space: Space, onAddress?: (address: ShownAd
     readdress: async (target, conversationId, channelName, first) => {
       const confirm = texts.readdressConfirm;
       const confirmed = await alert({
-        title: confirm.title(channelName),
+        title: confirm.title({ channel: channelName }),
         description: first ? confirm.textFirst : confirm.text,
         confirm: confirm.confirm,
         // Replacing an address stops every service that calls the old one; giving the first one stops nothing.

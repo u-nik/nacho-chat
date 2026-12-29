@@ -129,10 +129,10 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                 <div className="flex min-w-40 flex-1 flex-col gap-1">
                   <p className="truncate text-label">#{name}</p>
                   <p className="text-caption text-muted">
-                    {texts.activatedBy(
-                      memberLabel(item.activatedBy, messages.members.deletedAccount),
-                      formatDate(locale, item.activatedAt),
-                    )}
+                    {texts.activatedBy({
+                      name: memberLabel(item.activatedBy, messages.members.deletedAccount),
+                      date: formatDate(locale, item.activatedAt),
+                    })}
                   </p>
                   {reason !== null && (
                     <p className="text-caption text-muted" data-testid="workflow-channel-reason" data-reason={reason}>
@@ -152,7 +152,7 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                       variant="secondary"
                       size="sm"
                       disabled={busy}
-                      aria-label={texts.readdressLabel(`#${name}`)}
+                      aria-label={texts.readdressLabel({ channel: `#${name}` })}
                       ref={(element) => {
                         if (element === null) {
                           readdressButtons.current.delete(item.conversationId);
@@ -177,7 +177,7 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
                     variant="dangerGhost"
                     size="sm"
                     disabled={busy}
-                    aria-label={messages.workflows.channelDialog.deactivateLabel(`#${name}`)}
+                    aria-label={messages.workflows.channelDialog.deactivateLabel({ name: `#${name}` })}
                     onClick={() => actions.deactivate(workflow.id, item.conversationId)}
                     data-testid="workflow-channel-deactivate"
                   >
@@ -193,14 +193,14 @@ export function WorkflowChannels({ space, workflow }: { space: Space; workflow: 
               data-testid="workflow-channels-hidden"
               data-count={hidden}
             >
-              {texts.hidden(hidden)}
+              {texts.hidden({ count: hidden })}
             </li>
           )}
         </ul>
       )}
       {full ? (
         <p className="text-caption text-muted" data-testid="workflow-channels-full">
-          {texts.full(LIMITS.channelsPerWorkflow)}
+          {texts.full({ max: LIMITS.channelsPerWorkflow })}
         </p>
       ) : offered.length === 0 ? (
         <p className="text-caption text-muted" data-testid="workflow-channels-none">

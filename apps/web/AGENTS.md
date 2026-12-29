@@ -302,9 +302,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   - A number is `{max, number}` or a `plural`, never a string the component has formatted. Dates come as text from
     `src/lib/format.ts`. Inside a `plural`, `#` is the number: a channel is `'#'{name}` there.
   - An apostrophe is `’`: a straight one right before a placeholder quotes it, and the generator refuses that.
-  - Keys consist of letters, digits and underscores; translation tools take a dot as a level.
-  - `de.ts` and `en.ts` hold the sections that have not moved yet (issue 316). They get no new section, and whoever
-    moves one compares every text before and after.
+  - Keys consist of letters, digits and underscores; translation tools take a dot as a level. An identifier of the API
+    with a dot or a colon (`message.deleted`, `messages:read`) leads over these levels, through `textAt`
+    (`src/lib/texts.ts`): one without a text does not compile. `findText` is for what a later server may send that this
+    client does not know, and says when there is no text.
 - Tailwind CSS 4 and `src/globals.css` make up the styling. Icons come from `lucide-react`, notifications from `sonner`,
   validation from `zod`, always as `import * as z from "@/lib/schema"`: the module turns off the eval probe that the
   browser would otherwise report as a CSP violation. Biome forbids the direct import. Motion comes from CSS: the

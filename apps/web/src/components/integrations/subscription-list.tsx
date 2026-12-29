@@ -12,6 +12,7 @@ import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { publicConfig } from "@/lib/public-config";
 import { eventSubscriptionQueries } from "@/lib/queries/event-subscriptions";
+import { findText } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import type { Bot, EventSubscription, Space } from "@/types";
 import { DeliveryList } from "./delivery-list";
@@ -49,7 +50,7 @@ export function SubscriptionList({ space, bot }: SubscriptionListProps) {
         <h3 id={titleId} className="text-label">
           {texts.title}
         </h3>
-        <p className="text-caption text-muted">{texts.text(LIMITS.eventSubscriptionsPerBot)}</p>
+        <p className="text-caption text-muted">{texts.text({ max: LIMITS.eventSubscriptionsPerBot })}</p>
       </div>
       <Button
         variant="secondary"
@@ -151,13 +152,22 @@ function SubscriptionRow({ space, bot, subscription, actions, fallbackFocus }: S
   const state = subscriptionState(subscription);
   const note =
     state === "disabled" && subscription.disabledAt !== null
-      ? texts.notes.disabled(formatDateTime(locale, subscription.disabledAt), LIMITS.eventDeliveryRetryHours)
+      ? texts.notes.disabled({
+          date: formatDateTime(locale, subscription.disabledAt),
+          hours: LIMITS.eventDeliveryRetryHours,
+        })
       : state === "paused" && subscription.pausedUntil !== null
-        ? texts.notes.paused(formatTime(locale, subscription.pausedUntil), LIMITS.eventDeliveriesWaiting)
+        ? texts.notes.paused({
+            time: formatTime(locale, subscription.pausedUntil),
+            waiting: LIMITS.eventDeliveriesWaiting,
+          })
         : state === "off"
           ? texts.notes.off
           : subscription.failingSince !== null
-            ? texts.notes.failing(formatDateTime(locale, subscription.failingSince), LIMITS.eventDeliveryRetryHours)
+            ? texts.notes.failing({
+                date: formatDateTime(locale, subscription.failingSince),
+                hours: LIMITS.eventDeliveryRetryHours,
+              })
             : null;
   return (
     <li
@@ -180,15 +190,15 @@ function SubscriptionRow({ space, bot, subscription, actions, fallbackFocus }: S
       <ul aria-label={texts.form.types} className="flex flex-wrap gap-1" data-testid="subscription-types-shown">
         {subscription.eventTypes.map((type) => (
           <li key={type}>
-            <Badge variant="muted">{Object.hasOwn(texts.types, type) ? texts.types[type] : type}</Badge>
+            <Badge variant="muted">{findText(texts.types, type) ?? type}</Badge>
           </li>
         ))}
       </ul>
       <p className="text-caption text-muted">
-        {texts.createdBy(
-          memberLabel(subscription.createdBy, messages.members.deletedAccount),
-          formatDate(locale, subscription.createdAt),
-        )}
+        {texts.createdBy({
+          name: memberLabel(subscription.createdBy, messages.members.deletedAccount),
+          date: formatDate(locale, subscription.createdAt),
+        })}
       </p>
       {note !== null && (
         <p className="text-caption" data-testid="subscription-note">

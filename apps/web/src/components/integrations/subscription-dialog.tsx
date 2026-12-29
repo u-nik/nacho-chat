@@ -28,7 +28,7 @@ export function SubscriptionDialog({
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={subscription === null ? texts.create.title(bot.name) : texts.edit.title(bot.name)}
+      title={subscription === null ? texts.create.title({ bot: bot.name }) : texts.edit.title({ bot: bot.name })}
       description={subscription === null ? texts.create.description : texts.edit.description}
       size="xl"
       testId={subscription === null ? "create-subscription-dialog" : "edit-subscription-dialog"}

@@ -50,7 +50,7 @@ export function useStartWorkflow(space: Space, conversationId: string): StartWor
         },
         {
           onSuccess: () => {
-            toast.success(texts.started(workflow.name), { testId: "toast-workflow-started" });
+            toast.success(texts.started({ name: workflow.name }), { testId: "toast-workflow-started" });
             onStarted?.();
           },
         },

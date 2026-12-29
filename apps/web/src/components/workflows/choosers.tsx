@@ -206,14 +206,14 @@ export function Choosers({ step, path, context, onChange, label, direct, reset }
             )}
           </div>
           <p className="text-caption text-muted" data-testid="step-choosers-count">
-            {texts.choosersCount(count, LIMITS.choosersPerMessage)}
+            {texts.choosersCount({ count, max: LIMITS.choosersPerMessage })}
           </p>
         </fieldset>
       )}
       {listError !== null && (
         <p role="alert" className="text-caption text-danger" data-testid="step-choosers-error" data-code={listError}>
           {listError === "too_long"
-            ? texts.choosersFull(LIMITS.choosersPerMessage)
+            ? texts.choosersFull({ max: LIMITS.choosersPerMessage })
             : listError === "required"
               ? texts.choosersRequired
               : listError === "invalid"

@@ -8,6 +8,7 @@ import { LIMITS } from "@/constants/limits";
 import { deliveryError, deliveryOutcome } from "@/lib/event-subscriptions";
 import { formatDateTime } from "@/lib/format";
 import { eventSubscriptionQueries } from "@/lib/queries/event-subscriptions";
+import { findText } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import type { EventDelivery, EventSubscription, Space } from "@/types";
 
@@ -53,7 +54,7 @@ export function DeliveryList({ space, subscription }: DeliveryListProps) {
     <div className="flex flex-col gap-2" data-testid="deliveries" aria-busy={query.isFetching}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-caption text-muted">
-          {texts.text(LIMITS.eventDeliveriesListed, LIMITS.eventDeliveriesKeptDays)}
+          {texts.text({ max: LIMITS.eventDeliveriesListed, days: LIMITS.eventDeliveriesKeptDays })}
         </p>
         {/* Calls are made in the background and no event announces them: the list reloads on demand, and with it the
             state of the subscription. */}
@@ -84,18 +85,17 @@ function DeliveryRow({ delivery }: { delivery: EventDelivery }) {
   const texts = messages.integrations.subscriptions.deliveries;
   const outcome = deliveryOutcome(delivery);
   const error = deliveryError(delivery);
-  const type: string = delivery.type;
-  const typeName = Object.hasOwn(texts.types, type) ? texts.types[type as keyof typeof texts.types] : type;
+  const typeName = findText(texts.types, delivery.type) ?? delivery.type;
   const details = [
     error === null
       ? delivery.status === null
         ? null
-        : texts.status(delivery.status)
+        : texts.status({ status: delivery.status })
       : error === "status" && delivery.status !== null
-        ? texts.status(delivery.status)
+        ? texts.status({ status: delivery.status })
         : texts.errors[error],
-    delivery.durationMs === null ? null : texts.duration(delivery.durationMs),
-    delivery.attempts > 1 ? texts.attempts(delivery.attempts) : null,
+    delivery.durationMs === null ? null : texts.duration({ ms: delivery.durationMs }),
+    delivery.attempts > 1 ? texts.attempts({ count: delivery.attempts }) : null,
   ].filter((part): part is string => part !== null);
   return (
     <li

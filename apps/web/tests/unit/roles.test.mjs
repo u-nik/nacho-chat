@@ -41,15 +41,10 @@ import {
   withPermissionsOf,
   withRole,
 } from "../../src/lib/roles.ts";
-import { de as remainingDe } from "../../src/messages/de.ts";
-import { en as remainingEn } from "../../src/messages/en.ts";
-import { messages as movedDe } from "../../src/messages/generated/de.ts";
-import { messages as movedEn } from "../../src/messages/generated/en.ts";
+import { textAt } from "../../src/lib/texts.ts";
+import { messages as de } from "../../src/messages/generated/de.ts";
+import { messages as en } from "../../src/messages/generated/en.ts";
 import { allowed, standing } from "./support/standing.mjs";
-
-// The sections that have moved to JSON, and those that have not (issue 316).
-const de = { ...remainingDe, ...movedDe };
-const en = { ...remainingEn, ...movedEn };
 
 const spec = parse(readFileSync(new URL("../../../server/openapi/openapi.yaml", import.meta.url), "utf8"));
 const NAMES = [...spec.components.schemas.Permission.enum].sort();
@@ -86,15 +81,18 @@ test("every permission is in exactly one group of the editor", () => {
 
 test("every permission, group and right of owners has its texts in both catalogs", () => {
   for (const [language, messages] of Object.entries({ de, en })) {
-    assert.deepEqual(Object.keys(messages.permissions.texts).sort(), NAMES, language);
-    for (const [name, { label, hint }] of Object.entries(messages.permissions.texts)) {
+    const { texts } = messages.permissions;
+    const known = Object.entries(texts).flatMap(([about, group]) => Object.keys(group).map((key) => `${about}.${key}`));
+    assert.deepEqual(known.sort(), NAMES, language);
+    for (const name of NAMES) {
+      const { label, hint } = textAt(texts, name);
       assert.ok(label.length > 0 && hint.length > 0, `${language} ${name}`);
     }
     assert.deepEqual(Object.keys(messages.permissions.groups).sort(), Object.keys(PERMISSION_GROUPS).sort(), language);
     assert.deepEqual(Object.keys(messages.roleEditor.ownersOnly.items).sort(), [...OWNER_ONLY].sort(), language);
     // What they open up is said where they are switched on.
     for (const name of ["members.manage", "integrations.manage"]) {
-      assert.ok(messages.permissions.texts[name].note.length > 0, `${language} ${name}`);
+      assert.ok(textAt(texts, name).note.length > 0, `${language} ${name}`);
     }
   }
 });

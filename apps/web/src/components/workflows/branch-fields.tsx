@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { BRANCH_NAME_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
+import { formatList } from "@/lib/format";
 import { trimSpace } from "@/lib/text";
 import {
   allSteps,
@@ -23,7 +24,7 @@ import {
   proposedBranchName,
   variablesAt,
 } from "@/lib/workflows";
-import { useMessages } from "@/messages";
+import { useLocale, useMessages } from "@/messages";
 import type { WorkflowBranch, WorkflowStep } from "@/types";
 import { ComparisonList } from "./comparison-list";
 import type { StepContext } from "./step-context";
@@ -47,6 +48,7 @@ interface BranchFieldsProps {
 // has no ID of its own: the list keeps one per branch, so that a branch keeps its fields when one above it goes.
 export function BranchFields({ step, path, level, context, onChange, onEdit }: BranchFieldsProps) {
   const messages = useMessages();
+  const locale = useLocale();
   const editor = messages.workflows.editor;
   const texts = editor.branch;
   const legend = useId();
@@ -88,14 +90,17 @@ export function BranchFields({ step, path, level, context, onChange, onEdit }: B
     onChange({ ...step, branches: moveItem(branches, index, index + offset) });
     setFocusAt(index + offset);
   };
+  // A branch without a name goes by its position.
+  const headingOf = (index: number, branch: WorkflowBranch) =>
+    trimSpace(branch.name) || texts.heading({ position: index + 1 });
   const remove = async (index: number) => {
     const branch = branches[index];
     if (branch === undefined) {
       return;
     }
     const confirmed = await alert({
-      title: texts.removeConfirm.title(texts.heading(index + 1, trimSpace(branch.name))),
-      description: texts.removeConfirm.text(allSteps(branch.steps).length),
+      title: texts.removeConfirm.title({ name: headingOf(index, branch) }),
+      description: texts.removeConfirm.text({ count: allSteps(branch.steps).length }),
       confirm: texts.removeConfirm.confirm,
       tone: "danger",
     });
@@ -111,7 +116,11 @@ export function BranchFields({ step, path, level, context, onChange, onEdit }: B
     variables: variableNames,
     stepVariables: editor.stepVariableNames,
   };
-  const words = { ...texts.summary, operators: editor.condition.operators };
+  const words = {
+    ...texts.summary,
+    operators: editor.condition.operators,
+    list: (items: readonly string[]) => formatList(locale, items),
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-6" data-testid="branch-fields">
@@ -119,13 +128,12 @@ export function BranchFields({ step, path, level, context, onChange, onEdit }: B
         <p id={legend} className="text-label">
           {texts.label}
         </p>
-        <p className="text-caption text-muted">{texts.hint(LIMITS.branchesPerStep)}</p>
+        <p className="text-caption text-muted">{texts.hint({ max: LIMITS.branchesPerStep })}</p>
       </div>
       <ol aria-labelledby={legend} className="flex flex-col gap-6" data-testid="branch-list">
         {branches.map((branch, index) => {
           const at = `${path}.branches[${index}]`;
-          const name = trimSpace(branch.name);
-          const heading = texts.heading(index + 1, name);
+          const heading = headingOf(index, branch);
           const nameError = problemAt(context.problems, `${at}.name`);
           return (
             <BranchSection
@@ -141,7 +149,7 @@ export function BranchFields({ step, path, level, context, onChange, onEdit }: B
                     ref={(element) => {
                       menus.current[index] = element;
                     }}
-                    aria-label={texts.actions(index + 1)}
+                    aria-label={texts.actions({ position: index + 1 })}
                     className={buttonVariants({ variant: "ghost", size: "icon" })}
                     data-testid="branch-menu"
                   >
@@ -170,12 +178,12 @@ export function BranchFields({ step, path, level, context, onChange, onEdit }: B
               }
             >
               <FormField
-                label={texts.name(index + 1)}
+                label={texts.name({ position: index + 1 })}
                 error={
                   nameError === null
                     ? null
                     : nameError === "too_long"
-                      ? texts.tooLong(LIMITS.branchNameLength)
+                      ? texts.tooLong({ max: LIMITS.branchNameLength })
                       : nameError === "required"
                         ? texts.nameRequired
                         : messages.fieldErrors[nameError]
@@ -202,9 +210,9 @@ export function BranchFields({ step, path, level, context, onChange, onEdit }: B
                 available={available}
                 context={context}
                 legend={texts.conditions}
-                hint={texts.conditionsHint(LIMITS.conditionsPerStep)}
-                listLabel={texts.conditionList(heading)}
-                fullText={texts.conditionsFull(LIMITS.conditionsPerStep)}
+                hint={texts.conditionsHint({ max: LIMITS.conditionsPerStep })}
+                listLabel={texts.conditionList({ name: heading })}
+                fullText={texts.conditionsFull({ max: LIMITS.conditionsPerStep })}
                 testId="branch-conditions"
                 onChange={(conditions) => setBranch(index, { ...branch, conditions })}
               />
@@ -212,7 +220,7 @@ export function BranchFields({ step, path, level, context, onChange, onEdit }: B
                 steps={branch.steps}
                 path={`${at}.steps`}
                 level={level + 1}
-                label={editor.steps.inBranch(heading)}
+                label={editor.steps.inBranch({ name: heading })}
                 context={context}
                 onChange={(edit) =>
                   editBranches((current) =>
@@ -247,16 +255,16 @@ export function BranchFields({ step, path, level, context, onChange, onEdit }: B
         </Button>
         {full && (
           <p className="text-caption text-muted" data-testid="branch-full">
-            {texts.full(LIMITS.branchesPerStep)}
+            {texts.full({ max: LIMITS.branchesPerStep })}
           </p>
         )}
       </div>
       {listError !== null && (
         <p role="alert" className="text-caption text-danger" data-testid="branch-error" data-code={listError}>
           {listError === "too_long"
-            ? texts.full(LIMITS.branchesPerStep)
+            ? texts.full({ max: LIMITS.branchesPerStep })
             : listError === "too_short"
-              ? texts.tooFew(LIMITS.branchesMinPerStep)
+              ? texts.tooFew({ min: LIMITS.branchesMinPerStep })
               : messages.fieldErrors[listError]}
         </p>
       )}

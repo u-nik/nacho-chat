@@ -10,15 +10,7 @@ import { PAGES } from "../src/structure.ts";
 const DOCS = fileURLToPath(new URL("../src/content/docs/", import.meta.url));
 const MESSAGES = new URL("../../web/src/messages/", import.meta.url);
 
-type Catalog = { [key: string]: Catalog | string | ((...values: never[]) => string) };
-
-// The texts in the source of a function that puts a value into one: what stands in quotation marks as a whole, and of
-// a template the parts around its values, without the punctuation that leads to them.
-function parts(source: string): string[] {
-  const quoted = [...source.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map(([, text = ""]) => text);
-  const templates = [...source.matchAll(/`((?:[^`\\]|\\.)*)`/g)].flatMap(([, text = ""]) => text.split(/\$\{[^}]*\}/));
-  return [...quoted, ...trimmed(templates)].filter((text) => text !== "");
-}
+type Catalog = { [key: string]: Catalog | string };
 
 function trimmed(texts: string[]): string[] {
   return texts.map((text) => text.replace(/^[\s:]+|[\s:]+$/g, ""));
@@ -34,10 +26,6 @@ function texts(catalog: Catalog): Set<string> {
         const pieces = value.replace(/\{\w+(, \w+)?\}/g, "{}").split(/\{\w+, \w+,|=?\w+ \{(?!\})|[{}]/);
         for (const label of [value, ...trimmed(pieces)]) {
           labels.add(label);
-        }
-      } else if (typeof value === "function") {
-        for (const part of parts(String(value))) {
-          labels.add(part);
         }
       } else {
         walk(value);
@@ -98,10 +86,7 @@ function read(locale: Locale, slug: string, labels: Set<string>): Content | null
 
 const contents = new Map<Locale, Map<string, Content | null>>();
 for (const locale of LOCALES) {
-  const catalog: Record<string, Catalog> = await import(new URL(`${locale}.ts`, MESSAGES).href);
-  // The sections that have moved to JSON, and those that have not (issue 316).
-  const moved: Catalog = JSON.parse(readFileSync(new URL(`${locale}.json`, MESSAGES), "utf8"));
-  const labels = texts({ ...catalog[locale], ...moved });
+  const labels = texts(JSON.parse(readFileSync(new URL(`${locale}.json`, MESSAGES), "utf8")));
   contents.set(locale, new Map(PAGES.map((slug) => [slug, read(locale, slug, labels)])));
 }
 

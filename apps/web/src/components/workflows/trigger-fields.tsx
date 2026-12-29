@@ -93,7 +93,7 @@ function KeywordFields({
     code === null
       ? null
       : code === "too_long"
-        ? texts.keywordTooLong(LIMITS.triggerKeywordLength)
+        ? texts.keywordTooLong({ max: LIMITS.triggerKeywordLength })
         : code === "required"
           ? messages.fieldErrors.required
           : messages.fieldErrors[code];
@@ -105,7 +105,7 @@ function KeywordFields({
           {texts.keywords}
         </p>
         <p id={hint} className="text-caption text-muted">
-          {texts.keywordsHint(LIMITS.triggerKeywords, LIMITS.triggerKeywordLength)}
+          {texts.keywordsHint({ max: LIMITS.triggerKeywords, length: LIMITS.triggerKeywordLength })}
         </p>
         {keywords.length === 0 ? (
           <p className="text-caption text-muted" data-testid="trigger-keywords-empty">
@@ -125,7 +125,7 @@ function KeywordFields({
                       ref={(element) => {
                         inputs.current[index] = element;
                       }}
-                      aria-label={texts.keyword(index + 1)}
+                      aria-label={texts.keyword({ position: index + 1 })}
                       aria-invalid={error === null ? undefined : true}
                       aria-describedby={error === null ? undefined : errorId}
                       value={keyword}
@@ -140,8 +140,8 @@ function KeywordFields({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label={texts.removeKeyword(index + 1)}
-                      title={texts.removeKeyword(index + 1)}
+                      aria-label={texts.removeKeyword({ position: index + 1 })}
+                      title={texts.removeKeyword({ position: index + 1 })}
                       onClick={() => {
                         setKeywords(keywords.filter((_, at) => at !== index));
                         // The next entry takes its place; without one, the previous, and without any, "Add".
@@ -175,7 +175,7 @@ function KeywordFields({
             data-testid="trigger-keywords-error"
             data-code={listError}
           >
-            {listError === "too_long" ? texts.keywordsFull(LIMITS.triggerKeywords) : texts.keywordsRequired}
+            {listError === "too_long" ? texts.keywordsFull({ max: LIMITS.triggerKeywords }) : texts.keywordsRequired}
           </p>
         )}
         <div>
@@ -307,7 +307,7 @@ function VariableFields({
     code === null
       ? null
       : code === "too_long"
-        ? texts.keyTooLong(LIMITS.triggerVariableKeyLength)
+        ? texts.keyTooLong({ max: LIMITS.triggerVariableKeyLength })
         : code === "invalid"
           ? texts.keyInvalid
           : messages.fieldErrors[code];
@@ -323,7 +323,7 @@ function VariableFields({
         {texts.variables}
       </p>
       <p id={hint} className="text-caption text-muted">
-        {texts.variablesHint(LIMITS.triggerVariables, LIMITS.triggerVariableKeyLength)}
+        {texts.variablesHint({ max: LIMITS.triggerVariables, length: LIMITS.triggerVariableKeyLength })}
       </p>
       {variables.length === 0 ? (
         <p className="text-caption text-muted" data-testid="trigger-variables-empty">
@@ -355,7 +355,7 @@ function VariableFields({
                       ref={(element) => {
                         keys.current[index] = element;
                       }}
-                      aria-label={texts.keyOf(position)}
+                      aria-label={texts.keyOf({ position })}
                       aria-invalid={error === null ? undefined : true}
                       aria-describedby={error === null ? undefined : errorId}
                       value={variable.key}
@@ -368,7 +368,7 @@ function VariableFields({
                     />
                     <div className="order-last col-span-2 sm:order-none sm:col-span-1">
                       <NativeSelect
-                        aria-label={texts.typeOf(position)}
+                        aria-label={texts.typeOf({ position })}
                         aria-invalid={typeCode === null ? undefined : true}
                         value={variable.type}
                         onChange={(event) => {
@@ -388,7 +388,7 @@ function VariableFields({
                     </div>
                     <div className="order-last flex items-center gap-2 sm:order-none">
                       <Switch
-                        aria-label={texts.requiredOf(position)}
+                        aria-label={texts.requiredOf({ position })}
                         checked={variable.required}
                         onCheckedChange={(checked) => change(index, { required: checked })}
                         data-testid="trigger-variable-required"
@@ -401,8 +401,8 @@ function VariableFields({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label={texts.removeVariable(position)}
-                      title={texts.removeVariable(position)}
+                      aria-label={texts.removeVariable({ position })}
+                      title={texts.removeVariable({ position })}
                       onClick={() => {
                         setVariables(variables.filter((_, at) => at !== index));
                         setFocusAt(variables.length === 1 ? "add" : Math.min(index, variables.length - 2));
@@ -436,7 +436,7 @@ function VariableFields({
           data-testid="trigger-variables-error"
           data-code={listError}
         >
-          {texts.variablesFull(LIMITS.triggerVariables)}
+          {texts.variablesFull({ max: LIMITS.triggerVariables })}
         </p>
       )}
       <div>
@@ -578,7 +578,7 @@ function ScheduleFields({
                 {trigger.dayOfMonth === undefined && <option value="" disabled />}
                 {DAYS_OF_MONTH.map((day) => (
                   <option key={day} value={day}>
-                    {texts.day(day)}
+                    {texts.day({ day })}
                   </option>
                 ))}
                 <option value={LAST_DAY_OF_MONTH}>{texts.lastDay}</option>
@@ -606,7 +606,7 @@ function ScheduleFields({
               data-testid="trigger-time"
             />
             <span className="text-caption text-muted" data-testid="trigger-time-zone" data-zone={timeZone}>
-              {texts.timeZone(timeZone)}
+              {texts.timeZone({ zone: timeZone })}
             </span>
             <Button
               variant="ghost"
