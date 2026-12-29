@@ -14,7 +14,7 @@ import { MemberName } from "@/components/members/member-name";
 import { MemberPicture } from "@/components/members/member-picture";
 import { Button } from "@/components/ui/button";
 import { isChannel } from "@/lib/conversations";
-import { customEmojiToken } from "@/lib/custom-emoji";
+import { customEmojiToken, type EmojiPicture } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
 import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
@@ -46,6 +46,8 @@ import type { MessageActionHandlers } from "./use-message-actions";
 import { KEEPS_TAPS, usePress } from "./use-press";
 import { ViaMark } from "./via-mark";
 
+const NO_EMOJI: EmojiPicture[] = [];
+
 interface MessageRowProps {
   row: MessageRowData;
   space: Space;
@@ -68,6 +70,8 @@ interface MessageRowProps {
   editMentions: FieldMentions | null;
   // The same text as the server would store it.
   editBody: string | null;
+  // The emoji the names in it stand for.
+  editEmoji: readonly EmojiPicture[] | null;
   // Whenever it changes, the field takes the focus again.
   editTurn: number;
   saving: boolean;
@@ -120,6 +124,7 @@ export const MessageRow = memo(function MessageRow({
   editText,
   editMentions,
   editBody,
+  editEmoji,
   editTurn,
   saving,
   editError,
@@ -296,6 +301,7 @@ export const MessageRow = memo(function MessageRow({
             text={editText}
             ranges={(editMentions ?? NO_MENTIONS).ranges}
             known={(editMentions ?? NO_MENTIONS).known}
+            emoji={editEmoji ?? NO_EMOJI}
             body={editBody ?? editText}
             canBeEmpty={message.attachments.length > 0 || message.forwarded != null}
             attachments={message.attachments}

@@ -1,4 +1,6 @@
 import type { Ref } from "react";
+import { createPortal } from "react-dom";
+import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
 import { cn } from "@/lib/utils";
 import type { RichField } from "./use-rich-field";
 import type { ListProps } from "./use-suggestion-field";
@@ -22,7 +24,8 @@ interface RichTextFieldProps {
 }
 
 // The editable element of the rich-text field (specification 3.7): a text box for assistive technology, with the
-// label, the hint and the suggestion list of the text area it stands in for. The editor writes into it.
+// label, the hint and the suggestion list of the text area it stands in for. The editor writes into it; the pictures of
+// the emoji in the text are drawn into the elements it holds for them.
 export function RichTextField({
   ref,
   field,
@@ -65,6 +68,7 @@ export function RichTextField({
         data-field="rich"
         data-autofocus={autoFocus ? "" : undefined}
       />
+      {field.emoji.map(({ key, emoji, element }) => createPortal(<CustomEmojiImage emoji={emoji} />, element, key))}
     </div>
   );
 }

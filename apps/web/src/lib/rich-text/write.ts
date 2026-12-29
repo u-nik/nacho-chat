@@ -1,5 +1,5 @@
 import { MARKDOWN_LENGTH_MAX } from "../../constants/chat.ts";
-import type { MentionPick, MentionRange } from "../mentions.ts";
+import type { MentionRange } from "../mentions.ts";
 import {
   type Block,
   BOLD,
@@ -8,15 +8,17 @@ import {
   type Inline,
   ITALIC,
   isBlank,
+  type LinkInline,
   type ListBlock,
   normalBlocks,
   STRIKETHROUGH,
-  type TextRun,
 } from "./document.ts";
 import {
   markNames,
   markOf,
   marksIn,
+  type NamedText,
+  type NamePick,
   needsBlankLine,
   readMarked,
   type Source,
@@ -26,7 +28,7 @@ import {
 } from "./read.ts";
 
 // Writes the blocks of the rich-text composer (document.ts) as the Markdown of the composer's field: the text with the
-// names of members, groups and channels and where they stand (their ranges). A text that has not changed is written
+// names of members, groups, channels and emoji and where they stand. A text that has not changed is written
 // back as it was, and so is every part of it that has not changed. What changed is written as a careful person would
 // type it, and read back with the parser of the rendering: only if that shows the same is it taken. Otherwise that part
 // alone (a line, a paragraph, a block) is written with every sign escaped that could mean something; the parts around it
@@ -321,7 +323,7 @@ function leadingChar(inline: Inline | undefined): string {
   if (inline.type === "text") {
     return (inline.format & CODE) !== 0 ? "`" : firstChar(inline.text);
   }
-  return inline.type === "mention" ? "<" : "[";
+  return inline.type === "link" ? "[" : "<";
 }
 
 // The signs that close and open formats between two runs. Markdown reads a sign as closing only if it follows other
@@ -411,7 +413,7 @@ interface Part {
 }
 
 class Writer {
-  readonly picks: MentionPick[] = [];
+  readonly picks: NamePick[] = [];
   private readonly spellings: Map<string, SourcePart[]> | null;
   private readonly used = new Map<string, number>();
   // Whether each part written anew is read back on its own, and which unchanged parts keep their spelling (`PASSES`).
@@ -443,7 +445,7 @@ class Writer {
     return markdown;
   }
 
-  private mention(pick: MentionPick): string {
+  private name(pick: NamePick): string {
     const mark = markOf(this.picks.length);
     this.picks.push(pick);
     return mark;
@@ -469,7 +471,7 @@ class Writer {
     let markdown = "";
     let end = 0;
     for (const mark of marksIn(spelling.markdown, spelling.picks)) {
-      markdown += spelling.markdown.slice(end, mark.index) + (mark.pick === undefined ? "" : this.mention(mark.pick));
+      markdown += spelling.markdown.slice(end, mark.index) + (mark.pick === undefined ? "" : this.name(mark.pick));
       end = mark.index + mark.length;
     }
     return markdown + spelling.markdown.slice(end);
@@ -584,10 +586,12 @@ class Writer {
       case "text":
         return (inline.format & CODE) !== 0 ? codeSpan(inline.text) : escapeText(inline.text, context);
       case "mention":
-        return this.mention(inline.pick);
+        return this.name(inline.pick);
+      case "emoji":
+        return this.name({ kind: "emoji", name: inline.name });
       case "link": {
         const outer = outerFormat(inline);
-        const children = inline.children.map((run): TextRun => ({ ...run, format: run.format & ~outer }));
+        const children = inline.children.map((run): LinkInline => ({ ...run, format: run.format & ~outer }));
         return `[${this.line(children, context.escaping, { link: true, lineStart: false })}](${destination(inline.url)})`;
       }
       case "break":
@@ -811,40 +815,56 @@ class Writer {
 }
 
 // Lines as they are, names as marks; null where there is more than lines.
-function plainText(blocks: readonly Block[]): { marked: string; picks: MentionPick[] } | null {
-  const picks: MentionPick[] = [];
+function plainText(blocks: readonly Block[]): { marked: string; picks: NamePick[] } | null {
+  const picks: NamePick[] = [];
   const lines: string[] = [];
+  const mark = (pick: NamePick): string => {
+    picks.push(pick);
+    return markOf(picks.length - 1);
+  };
+  const plain = (inline: Inline): string => {
+    switch (inline.type) {
+      case "text":
+        return inline.text;
+      case "mention":
+        return mark(inline.pick);
+      case "emoji":
+        return mark({ kind: "emoji", name: inline.name });
+      case "link":
+        return inline.children.map(plain).join("");
+      case "break":
+        return "\n";
+    }
+  };
   for (const block of blocks) {
     if (block.type !== "line") {
       return null;
     }
-    lines.push(
-      block.children
-        .map((inline) => {
-          if (inline.type === "mention") {
-            picks.push(inline.pick);
-            return markOf(picks.length - 1);
-          }
-          return inline.type === "text"
-            ? inline.text
-            : inline.type === "link"
-              ? inline.children.map((run) => run.text).join("")
-              : "\n";
-        })
-        .join(""),
-    );
+    lines.push(block.children.map(plain).join(""));
   }
   return { marked: lines.join("\n"), picks };
 }
 
-// Writes the editor's blocks as the field's text and ranges. `source`: what the editor read; what has not changed since
-// is written back as it was.
-export function writeField(blocks: readonly Block[], source: Source | null): Field {
+// What was written last: while a person types, settling the emoji (editor.ts) and reporting the field's text write the
+// same blocks one after the other.
+let written: { whole: string; source: Source | null; field: NamedText }[] = [];
+const WRITTEN_FIELDS_MAX = 4;
+
+// Writes the editor's blocks as the field's text and where the names in it stand. `source`: what the editor read; what
+// has not changed since is written back as it was.
+export function writeField(blocks: readonly Block[], source: Source | null): NamedText {
   const normal = normalBlocks(blocks);
   const whole = JSON.stringify(normal);
   if (source !== null && whole === source.whole) {
-    return { text: source.text, ranges: source.ranges };
+    return { text: source.text, ranges: source.ranges, emoji: source.emoji };
   }
+  const known = written.find((entry) => entry.whole === whole && entry.source === source);
+  const field = known?.field ?? writeBlocks(normal, whole, source);
+  written = [{ whole, source, field }, ...written.filter((entry) => entry !== known)].slice(0, WRITTEN_FIELDS_MAX);
+  return field;
+}
+
+function writeBlocks(normal: readonly Block[], whole: string, source: Source | null): NamedText {
   // A text too long for the parser shows as typed (markdown-syntax.ts): the editor read it line by line, and so it is
   // written.
   const plain = plainText(normal);
@@ -853,7 +873,7 @@ export function writeField(blocks: readonly Block[], source: Source | null): Fie
   }
   // Where no pass reads back, the text of the first checking pass whose blocks differ least (the first pass escapes no
   // part further where it does not read back), where no text can be read, the first.
-  let best: { field: Field; differing: number } | null = null;
+  let best: { field: NamedText; differing: number } | null = null;
   // Each text written, read as it is when loaded (`readField`: the names numbered by place), so that a pass writing what
   // an earlier one wrote (in a new text every part is new) is neither read nor compared again. `read` is `null` for a
   // text too long for the parser: it reads back line by line (markdown-syntax.ts) and shows none of the blocks.
@@ -864,7 +884,7 @@ export function writeField(blocks: readonly Block[], source: Source | null): Fie
     const key = JSON.stringify(field);
     let reading = tried.get(key);
     if (reading === undefined) {
-      const { marked, picks } = markNames(field.text, field.ranges);
+      const { marked, picks } = markNames(field.text, field.ranges, field.emoji);
       const read = marked.length > MARKDOWN_LENGTH_MAX ? null : readMarked(marked, picks).blocks;
       if (read !== null && fingerprint(read) === whole) {
         return field;
@@ -882,5 +902,5 @@ export function writeField(blocks: readonly Block[], source: Source | null): Fie
     }
   }
   // `PASSES` is never empty: some pass has written the text.
-  return best?.field ?? { text: "", ranges: [] };
+  return best?.field ?? { text: "", ranges: [], emoji: [] };
 }

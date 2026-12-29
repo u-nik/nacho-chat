@@ -227,6 +227,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   typed and addresses (outside the text of a link) keep where they lead in every escaping. The editor's key handlers let
   the shortcuts list decide: they prevent the default of no key the app's hotkeys handle (`ignoreDefaultPrevented`),
   and formats come only from the toolbar, its shortcuts and typed Markdown.
+- In the rich-text field an emoji of the Space is a unit (`EmojiNode`) exactly where sending writes its token:
+  `$settleEmoji` in `src/lib/rich-text/editor.ts` asks `emojiPlaces` from `src/lib/mentions.ts`, and nothing else
+  decides it. Whoever shows the field hands it what its text is sent with (`emoji` and `broadcast` of `useRichField`),
+  in an edit the emoji the message names first (`editEmoji`). The editor holds only names; `rich-text-field.tsx` draws
+  the pictures into its elements with `CustomEmojiImage`.
 - The composer is one line high until someone writes in it: `useComposerActive` decides it, with the rule in
   `src/lib/composer-activity.ts` (`docs/specification.md` 3.16). It follows the focus events React passes up, from menus
   and popovers too: whatever belongs to the composer therefore stays inside its form in the tree, or keeps it open like
@@ -240,8 +245,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   and P intercepts the app's keyboard shortcuts. A list gets its name through the `label` prop on `CommandList`; cmdk
   sets `aria-label` and `id` itself and overrides whatever is passed to it. Whoever refers to the list from outside
   (`aria-controls`, `aria-activedescendant`) therefore reads its `id` from the element.
-- The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`, and `<:…>` for an emoji of the Space, shown as
-  `:name:`). Translation happens only in `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`) and, for the
+- The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`, and `<:…>` for an emoji of the Space, `:name:` in
+  the field's text). Translation happens only in `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`) and, for the
   emoji, `src/lib/custom-emoji.ts` (`encodeCustomEmoji`); no component builds or reads IDs itself. They are rendered
   through the Markdown plugin `markMentions` and the `Mention` component. The channels a message refers to that the
   person's list does not know are looked up together, one call per message (`conversationQueries.references`). Its

@@ -1,8 +1,9 @@
 import { type RefCallback, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import type { EmojiPicture } from "@/lib/custom-emoji";
 import type { MentionPick, MentionRange } from "@/lib/mentions";
 import type { RichController } from "@/lib/rich-text/controller";
-import { EMPTY_VIEW, type FieldKey, type RichView, sameView } from "@/lib/rich-text/view";
+import { EMPTY_VIEW, type EmojiElement, type FieldKey, type RichView, sameView } from "@/lib/rich-text/view";
 
 type RichTextModule = typeof import("@/lib/rich-text/controller");
 
@@ -34,6 +35,10 @@ interface RichFieldOptions {
   ranges: readonly MentionRange[];
   // Whom the field has named so far: a name that comes back in one piece (pasted, inserted) means them again.
   known: readonly MentionPick[];
+  // The emoji whose names go out as emoji: the field shows their pictures.
+  emoji: readonly EmojiPicture[];
+  // Whether `@channel` and `@here` go out as IDs.
+  broadcast: boolean;
   // What is on its way no longer changes.
   locked: boolean;
   // The text area shown before: whoever writes in it goes on writing in the editor.
@@ -51,6 +56,8 @@ export interface RichField {
   // attempt, which the next field makes.
   failed: boolean;
   view: RichView;
+  // The emoji in the field, each with its element and its pictures.
+  emoji: readonly (EmojiElement & { emoji: EmojiPicture })[];
   rootRef: RefCallback<HTMLDivElement>;
   root: RefObject<HTMLDivElement | null>;
   // The field that shows after a switch between the two takes focus, the caret at the end: the switch that had it is
@@ -62,11 +69,12 @@ export interface RichField {
 // names. The editor reports every change as the field's text with the names in it; a text from outside (an emptied
 // field after sending) replaces what it holds.
 export function useRichField(options: RichFieldOptions): RichField {
-  const { wanted, text, ranges, known, locked, inputRef } = options;
+  const { wanted, text, ranges, known, emoji, broadcast, locked, inputRef } = options;
   const [module, setModule] = useState<RichTextModule | null>(loaded);
   const [controller, setController] = useState<RichController | null>(null);
   const [failed, setFailed] = useState(false);
   const [view, setView] = useState<RichView>(EMPTY_VIEW);
+  const [shown, setShown] = useState<readonly EmojiElement[]>([]);
   const latest = useRef(options);
   const root = useRef<HTMLDivElement | null>(null);
   const focusOnAttach = useRef(false);
@@ -109,6 +117,7 @@ export function useRichField(options: RichFieldOptions): RichField {
       // At once, as a text area's input: Enter right after the last character sends the text with it.
       change: (field) => flushSync(() => latest.current.change(field.text, field.ranges)),
       view: (next) => setView((current) => (sameView(current, next) ? current : next)),
+      emoji: setShown,
       key: (event) =>
         latest.current.key({
           key: event.key,
@@ -119,18 +128,28 @@ export function useRichField(options: RichFieldOptions): RichField {
       paste: (event) => event.clipboardData !== null && (latest.current.paste?.(event.clipboardData) ?? false),
     });
     focusOnAttach.current = inputRef.current !== null && document.activeElement === inputRef.current;
+    created.setEmoji(latest.current.emoji, latest.current.broadcast);
     created.load(latest.current.text, latest.current.ranges);
     setController(created);
     return () => {
       created.dispose();
       setController(null);
       setView(EMPTY_VIEW);
+      setShown([]);
     };
   }, [wanted, module, inputRef]);
 
   useLayoutEffect(() => {
     controller?.load(text, ranges);
   }, [controller, text, ranges]);
+
+  // After a new text: the one before it is not looked at anew.
+  useLayoutEffect(() => {
+    const changed = controller?.setEmoji(emoji, broadcast) ?? null;
+    if (changed !== null) {
+      latest.current.change(changed.text, changed.ranges);
+    }
+  }, [controller, emoji, broadcast]);
 
   useLayoutEffect(() => {
     controller?.setKnown(known);
@@ -182,5 +201,9 @@ export function useRichField(options: RichFieldOptions): RichField {
     focusShown.current = true;
   }, []);
 
-  return { controller, failed, view, rootRef, root, focusAfterSwitch };
+  const pictures = shown.flatMap((place) => {
+    const known = emoji.find((entry) => entry.name === place.name);
+    return known === undefined ? [] : [{ ...place, emoji: known }];
+  });
+  return { controller, failed, view, emoji: pictures, rootRef, root, focusAfterSwitch };
 }
