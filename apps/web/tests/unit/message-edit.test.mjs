@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   closedEdit,
+  editEmoji,
   editedBody,
   lacksNames,
   pickedEdit,
@@ -153,7 +154,7 @@ test("an edit shows the space's emoji by name and saves them as the same emoji, 
   const edit = startedEdit(message, unknown, [{ id: PARTY, name: "party", imageUrl: "/p" }]);
   // Only the emoji the space has become names; the token of one it removed stays as it is.
   assert.equal(edit.text, `Hurra :party: und <:${GONE}>`);
-  assert.deepEqual(edit.emoji, [{ id: PARTY, name: "party" }]);
+  assert.deepEqual(edit.emoji, [{ id: PARTY, name: "party", imageUrl: "/p" }]);
   assert.equal(editedBody(edit, false, [{ id: PARTY, name: "party" }]), message.body);
   // Removed while the edit is open, and the name taken by a new emoji: saving keeps the emoji the message had.
   assert.equal(editedBody(edit, false, [{ id: NEWER, name: "party" }]), message.body);
@@ -175,6 +176,8 @@ test("an edit shows a removed emoji the message names by its name and saves it a
   const edit = startedEdit(message, unknown, others);
   assert.equal(edit.text, "Hurra :party:");
   assert.equal(editedBody(edit, false, others), message.body);
+  // The field shows it with the picture the message names, next to the emoji the Space has now.
+  assert.deepEqual(editEmoji(edit.emoji, others), [...message.customEmoji, ...others]);
   // The Space has a newer emoji of that name: the removed one keeps its token, and the name means the newer one.
   const live = [{ id: NEW, name: "party", imageUrl: "/new" }];
   const taken = startedEdit(message, unknown, live);

@@ -6,12 +6,14 @@ import { LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
+import type { EmojiPicture } from "@/lib/custom-emoji";
 import { said } from "@/lib/forwarding";
 import { previewPosition } from "@/lib/link-previews";
 import { memberLabel } from "@/lib/members";
 import { copiedMentions, type MentionPick, type MentionRange, type Trigger } from "@/lib/mentions";
 import {
   closedEdit,
+  editEmoji,
   editedBody,
   type KnownNames,
   type MessageEdit,
@@ -123,6 +125,8 @@ interface MessageActions {
   editTurn: number;
   // The text of the open edit as the server would store it: with IDs instead of names.
   editBody: string | null;
+  // The emoji the names in the open edit stand for.
+  editEmoji: readonly EmojiPicture[] | null;
   // The message whose change is on its way to the server right now.
   savingId: string | null;
   // What saving the open edit failed on.
@@ -552,6 +556,11 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     customEmoji,
   ]);
 
+  const ownEmoji = edit?.emoji;
+  const emojiOfEdit = useMemo(
+    () => (ownEmoji === undefined ? null : editEmoji(ownEmoji, customEmoji)),
+    [ownEmoji, customEmoji],
+  );
   const editBody = useMemo(
     () => (edit === null ? null : editedBody(edit, broadcast, customEmoji)),
     [edit, broadcast, customEmoji],
@@ -562,6 +571,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     edit,
     editTurn,
     editBody,
+    editEmoji: emojiOfEdit,
     savingId: saving ? savedId : null,
     editError: edit !== null && edit.messageId === savedId ? saveError : null,
     reactionsOf: reactionsOf?.id ?? null,

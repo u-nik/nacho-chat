@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
@@ -59,7 +60,8 @@ func (a *app) cleanFiles(t *testing.T) {
 	t.Helper()
 	id := a.count(t, `insert into river.river_job (kind, args, queue, max_attempts, priority, state)
 		values ('file_cleanup', '{}', 'default', 25, 1, 'available') returning id`)
-	eventually(t, "a run of the cleanup", func() bool {
+	// It removes object by object, and one test has more than a thousand of them.
+	apptest.EventuallyWithin(t, time.Minute, "a run of the cleanup", func() bool {
 		return a.count(t, "select count(*) from river.river_job where id = $1 and state = 'completed'", id) == 1
 	})
 }

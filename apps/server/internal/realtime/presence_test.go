@@ -47,7 +47,8 @@ func newWorld(t *testing.T) *world {
 	return &world{t: t, store: newFakeStore(), clock: &clock{at: time.Unix(1_800_000_000, 0)}, space: uuid.New()}
 }
 
-// pod adds a pod. Its timing is the one of production; the tests move the clock instead.
+// pod adds a pod. Its timing is the one of production; the tests move the clock instead. Only the limit of a step in the
+// store goes by the clock of the machine, and a busy one must not reach it while a test holds a step.
 func (w *world) pod() (*presence, *fakeBus) {
 	bus := newFakeBus()
 	for _, other := range w.buses {
@@ -57,6 +58,7 @@ func (w *world) pod() (*presence, *fakeBus) {
 	w.buses = append(w.buses, bus)
 	p := newPresence(w.store, bus, prometheus.NewCounter(prometheus.CounterOpts{Name: "test_presence_store_failures_total"}))
 	p.now = w.clock.now
+	p.timeout = time.Minute
 	return p, bus
 }
 
@@ -450,6 +452,178 @@ func TestAConnectionHearsTheStatusOfWhomItWatches(t *testing.T) {
 	if now, _ := bus.listening(events.ToPresence(w.space)); now {
 		t.Error("the pod still listens for the changes of a space nobody watches")
 	}
+}
+
+// Of whom a connection did not watch yet, it hears with the answer first: a change that arrives while the pod still asks
+// the store is in the answer, also where the store then fails, and no event of its own ahead of it.
+func TestAChangeWhileTheStoreIsAskedIsInTheAnswer(t *testing.T) {
+	for name, failure := range map[string]error{"the store answers": nil, "the store fails": errors.New("no store")} {
+		w := newWorld(t)
+		here, _ := w.pod()
+		there, _ := w.pod()
+		ada := uuid.New()
+		w.connection(there, ada)
+		watching := w.connection(here, uuid.New())
+		w.store.beforeNextGet(func() {
+			w.clock.advance(joinDelay)
+			step(there)
+			w.store.failing(failure)
+		})
+		here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+		if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Away {
+			t.Errorf("%s: the answer = %v, want ada away", name, got)
+		}
+		here.asking.Wait()
+		nothingHanded(t, watching, name+", after the answer")
+	}
+}
+
+// A list takes the place of the one before with its answer: until then the connection hears the changes of that one, so
+// that a slow store holds up nobody who is on the screen already.
+func TestAListAppliesFromItsAnswerOn(t *testing.T) {
+	w := newWorld(t)
+	here, _ := w.pod()
+	there, _ := w.pod()
+	ada, grace := uuid.New(), uuid.New()
+	watching := w.connection(here, uuid.New())
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Offline {
+		t.Fatalf("the first answer = %v, want ada offline", got)
+	}
+	w.connection(there, ada)
+	w.store.beforeNextGet(func() {
+		w.clock.advance(joinDelay)
+		step(there)
+	})
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{grace})
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Away {
+		t.Fatalf("while the store is asked about grace: %v, want ada away", got)
+	}
+	if got := handed(t, watching); len(got) != 1 || got[grace] != openapi.Offline {
+		t.Fatalf("the second answer = %v, want grace offline", got)
+	}
+}
+
+// Whoever leaves the space while the store is asked gets no answer about its members, and the pod goes on.
+func TestWhoLeavesTheSpaceWhileTheStoreIsAskedGetsNoAnswer(t *testing.T) {
+	w := newWorld(t)
+	pod, _ := w.pod()
+	watching := w.connection(pod, uuid.New())
+	w.store.beforeNextGet(func() { pod.attach(watching, nil) })
+	pod.watch(context.Background(), watching, w.space, []uuid.UUID{uuid.New()})
+	pod.asking.Wait()
+	nothingHanded(t, watching, "after the account left the space")
+}
+
+// A list for another space ends the one before at once, also while that one is still being answered.
+func TestAListForAnotherSpaceEndsTheOneBefore(t *testing.T) {
+	w := newWorld(t)
+	here, bus := w.pod()
+	there, _ := w.pod()
+	ada, elsewhere := uuid.New(), uuid.New()
+	watching := newClient(uuid.New())
+	here.attach(watching, []events.Member{{SpaceID: w.space, ID: uuid.New()}, {SpaceID: elsewhere, ID: uuid.New()}})
+	w.store.beforeNextGet(func() { here.watch(context.Background(), watching, elsewhere, nil) })
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+	here.asking.Wait()
+	if now, _ := bus.listening(events.ToPresence(w.space)); now {
+		t.Error("the pod still listens for the changes of the space the connection turned away from")
+	}
+	for range 2 {
+		handed(t, watching)
+	}
+	w.connection(there, ada)
+	w.clock.advance(joinDelay)
+	step(there)
+	nothingHanded(t, watching, "after a change in the space the connection turned away from")
+}
+
+// Whoever is let in again in the meantime does not watch any more what they asked for before they left.
+func TestAListFromBeforeTheAccountLeftDoesNotApplyWhenItIsBack(t *testing.T) {
+	w := newWorld(t)
+	pod, bus := w.pod()
+	watching := newClient(uuid.New())
+	member := []events.Member{{SpaceID: w.space, ID: uuid.New()}}
+	pod.attach(watching, member)
+	w.store.beforeNextGet(func() {
+		pod.attach(watching, nil)
+		pod.attach(watching, member)
+	})
+	pod.watch(context.Background(), watching, w.space, []uuid.UUID{uuid.New()})
+	pod.asking.Wait()
+	if now, _ := bus.listening(events.ToPresence(w.space)); now {
+		t.Error("the pod listens for the changes of a space none of its connections watches")
+	}
+}
+
+// A list applies from its answer on although a later one is still being answered: lists that follow each other faster
+// than the store answers hold up no change.
+func TestAListAppliesWhileALaterOneIsAsked(t *testing.T) {
+	w := newWorld(t)
+	here, _ := w.pod()
+	there, _ := w.pod()
+	ada, grace := uuid.New(), uuid.New()
+	watching := w.connection(here, uuid.New())
+	hold := func() (asked, release chan struct{}) {
+		asked, release = make(chan struct{}), make(chan struct{})
+		w.store.beforeNextGet(func() {
+			close(asked)
+			<-release
+		})
+		return asked, release
+	}
+	askedFirst, releaseFirst := hold()
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+	<-askedFirst
+	askedSecond, releaseSecond := hold()
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada, grace})
+	<-askedSecond
+	close(releaseFirst)
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Offline {
+		t.Fatalf("the first answer = %v, want ada offline", got)
+	}
+	w.connection(there, ada)
+	w.clock.advance(joinDelay)
+	step(there)
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Away {
+		t.Fatalf("while the second list is asked about: %v, want ada away", got)
+	}
+	close(releaseSecond)
+	if got := handed(t, watching); len(got) != 2 || got[ada] != openapi.Away || got[grace] != openapi.Offline {
+		t.Fatalf("the second answer = %v, want ada away and grace offline", got)
+	}
+}
+
+// Of two lists the later one applies, also where the store answers the earlier one last.
+func TestAnEarlierListAnsweredLaterDoesNotApply(t *testing.T) {
+	w := newWorld(t)
+	here, _ := w.pod()
+	there, _ := w.pod()
+	ada, grace := uuid.New(), uuid.New()
+	watching := w.connection(here, uuid.New())
+	asked, release := make(chan struct{}), make(chan struct{})
+	w.store.beforeNextGet(func() {
+		close(asked)
+		<-release
+	})
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+	<-asked
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{grace})
+	if got := handed(t, watching); len(got) != 1 || got[grace] != openapi.Offline {
+		t.Fatalf("the answer to the later list = %v, want grace offline", got)
+	}
+	close(release)
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Offline {
+		t.Fatalf("the answer to the earlier list = %v, want ada offline", got)
+	}
+	w.connection(there, ada)
+	w.connection(there, grace)
+	w.clock.advance(joinDelay)
+	step(there)
+	if got := handed(t, watching); len(got) != 1 || got[grace] != openapi.Away {
+		t.Fatalf("after both connected: %v, want grace away", got)
+	}
+	nothingHanded(t, watching, "after a change of the list that applies")
 }
 
 // The status of a member is what the store last said. Two changes may arrive in the wrong order.

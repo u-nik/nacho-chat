@@ -6,12 +6,13 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
+import { LOCALES } from "@/lib/locale";
 import { useMessages } from "@/messages";
 import type { LocaleSetting } from "@/types";
 import { useProfileForm } from "./use-profile-form";
 import { WorkingHours } from "./working-hours";
 
-const LOCALE_SETTINGS = ["auto", "de", "en"] as const satisfies readonly LocaleSetting[];
+const LOCALE_SETTINGS = ["auto", ...LOCALES] as const satisfies readonly LocaleSetting[];
 
 // Name and language of the account, the ways in which it is notified and when.
 export function ProfileForm() {

@@ -1,4 +1,4 @@
-import { emojiStandsAlone } from "./custom-emoji.ts";
+import { customEmojiPlaces, type EmojiNamed, type EmojiPlace, emojiStandsAlone, emojiText } from "./custom-emoji.ts";
 import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
 
 type CodeOf = (text: string) => readonly CodeRange[];
@@ -328,19 +328,37 @@ export function copiedMentions(mentions: FieldMentions, start: number, end: numb
   return copied.length === 0 ? mentions : { ...mentions, known: touched(mentions.known, copied) };
 }
 
-// Turns the field's text into the one the server stores: every name whose range is intact becomes the ID behind it.
-// `broadcast`: the person may use `@channel` and `@here` here; otherwise both stay text. In code, everything stays as
-// typed: the history shows no names for IDs there.
-export function encodeMentions(text: string, ranges: readonly MentionRange[], broadcast: boolean): string {
+// What goes out in place of a name in the field's text.
+interface Replacement {
+  at: number;
+  // How much of the text it replaces.
+  length: number;
+  token: string;
+}
+
+function replaced(text: string, replacements: readonly Replacement[]): string {
+  let result = "";
+  let end = 0;
+  for (const { at, length, token } of replacements) {
+    result += text.slice(end, at) + token;
+    end = at + length;
+  }
+  return result + text.slice(end);
+}
+
+// The names in the field's text that go out as an ID, from front to back: every name whose range is intact, and
+// `@channel` and `@here` where the person may use them (`broadcast`). In code, everything stays as typed: the history
+// shows no names for IDs there.
+function mentionPlaces(text: string, ranges: readonly MentionRange[], broadcast: boolean): Replacement[] {
   const at = new Map(ranges.map((range) => [range.at, range]));
   // What would become an ID at this position, and how much text it replaces.
-  const tokenAt = (index: number): { token: string; length: number } | null => {
+  const tokenAt = (index: number): Replacement | null => {
     const range = at.get(index);
     if (range !== undefined && standsAt(text, index, pickText(range))) {
-      return { token: pickToken(range), length: pickText(range).length };
+      return { at: index, token: pickToken(range), length: pickText(range).length };
     }
     const scope = broadcast ? BROADCAST.find((word) => standsAt(text, index, `@${word}`)) : undefined;
-    return scope === undefined ? null : { token: `<@${scope}>`, length: scope.length + 1 };
+    return scope === undefined ? null : { at: index, token: `<@${scope}>`, length: scope.length + 1 };
   };
   // Whether the position is in code. The text is parsed only when it matters: the composer asks on every keystroke, and
   // usually nothing there would become an ID. The positions come from front to back, and so do the ranges.
@@ -354,17 +372,48 @@ export function encodeMentions(text: string, ranges: readonly MentionRange[], br
     const range = code[next];
     return range !== undefined && range[0] <= index;
   };
-  let encoded = "";
+  const places: Replacement[] = [];
   let end = 0;
   for (const { index } of text.matchAll(SIGN)) {
     // A character in the name that was just replaced starts nothing.
     const found = index < end ? null : tokenAt(index);
     if (found !== null && !inCode(index)) {
-      encoded += text.slice(end, index) + found.token;
+      places.push(found);
       end = index + found.length;
     }
   }
-  return encoded + text.slice(end);
+  return places;
+}
+
+// Turns the field's text into the one the server stores: every name whose range is intact becomes the ID behind it.
+// `broadcast`: the person may use `@channel` and `@here` here; otherwise both stay text.
+export function encodeMentions(text: string, ranges: readonly MentionRange[], broadcast: boolean): string {
+  return replaced(text, mentionPlaces(text, ranges, broadcast));
+}
+
+// Where in the field's text the name of an emoji goes out as that emoji: the places encodeCustomEmoji finds once the
+// names of people and channels are IDs (right behind `@Anna`, an emoji stands on its own; right behind a word it does
+// not), counted in the field's text.
+export function emojiPlaces(
+  text: string,
+  ranges: readonly MentionRange[],
+  broadcast: boolean,
+  emoji: readonly EmojiNamed[],
+): EmojiPlace[] {
+  if (emoji.length === 0 || !text.includes(":")) {
+    return [];
+  }
+  const names = mentionPlaces(text, ranges, broadcast);
+  // How much longer the text got up to the place, by the names before it.
+  let shift = 0;
+  let next = 0;
+  return customEmojiPlaces(replaced(text, names), emoji).map((place) => {
+    for (let name = names[next]; name !== undefined && name.at + shift < place.at; name = names[next]) {
+      shift += name.token.length - name.length;
+      next += 1;
+    }
+    return { ...place, at: place.at - shift };
+  });
 }
 
 // The members a stored text mentions, with the names the field showed for them: until the server confirms a message,
@@ -466,7 +515,7 @@ export function decodeMentions(
           // A name stands for one emoji of the Space: it needs no range of its own. Where saving would leave the name
           // as text (behind a letter, in an address), the token stays.
           const known = emoji.find((entry) => entry.id === part.id);
-          text += known === undefined || !emojiStandsAlone(text, text.length) ? `<:${part.id}>` : `:${known.name}:`;
+          text += known === undefined || !emojiStandsAlone(text, text.length) ? `<:${part.id}>` : emojiText(known.name);
           break;
         }
       }
@@ -594,14 +643,19 @@ export function commandName(text: string): string {
   return (/^\/(\S*)/u.exec(text)?.[1] ?? "").toLowerCase();
 }
 
-// The text with which a command goes out. It carries IDs only where the arguments name members and channels (`mentions`
-// in the server's list); the text of `/topic` stays as typed. The server judges a command that the list does not know.
-export function commandText(
-  typed: string,
-  encoded: string,
-  commands: readonly { name: string; mentions: boolean }[],
-): string {
+interface CommandNames {
+  name: string;
+  mentions: boolean;
+}
+
+// Whether a command goes out as typed, the names of emoji included: where its arguments name no members and channels
+// (`mentions` in the server's list), like the text of `/topic`. The server judges a command that the list does not know.
+export function goesOutAsTyped(typed: string, commands: readonly CommandNames[]): boolean {
   const name = commandName(typed);
-  const known = commands.find((command) => command.name.toLowerCase() === name);
-  return known?.mentions === false ? typed : encoded;
+  return commands.find((command) => command.name.toLowerCase() === name)?.mentions === false;
+}
+
+// The text with which a command goes out: with IDs, unless it goes out as typed.
+export function commandText(typed: string, encoded: string, commands: readonly CommandNames[]): string {
+  return goesOutAsTyped(typed, commands) ? typed : encoded;
 }

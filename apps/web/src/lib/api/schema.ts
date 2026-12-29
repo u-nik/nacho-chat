@@ -11693,8 +11693,9 @@ export interface components {
         };
         /**
          * @description The members of a Space whose status the connection is currently showing. Each report replaces the
-         *     previous one, including one for another Space, and is answered with a `PresenceEvent` that names those
-         *     the server knows something about. The client repeats it once per minute: this way it notices whose
+         *     previous one, one for another Space at once and one for the same Space with its answer: until then the
+         *     changes of those the last answered report named still arrive. It is answered with a `PresenceEvent` that
+         *     names those the server knows something about. The client repeats it once per minute: this way it notices whose
          *     status has expired. The server accepts no more than `presenceWatchMembers` members, and of the reports
          *     of a connection five at once and, over time, one per second; anything beyond that is dropped without a
          *     response. On the connection of a bot, it counts only with the scope `members:read`; otherwise it is

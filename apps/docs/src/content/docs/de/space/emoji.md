@@ -20,7 +20,7 @@ Hinzufügen können alle Mitglieder, solange ihre [Rolle](./members-and-roles.md
 
 ## Ein Emoji hinzufügen, das sich bewegt
 
-Wähle ein animiertes GIF: Es bewegt sich in Nachrichten, in Reaktionen und auf der Seite **Emoji**. In der Emoji-Auswahl und in der Liste nach `:` bewegt sich nur das Emoji, auf das du zeigst oder das du mit der Tastatur erreichst.
+Wähle ein animiertes GIF: Es bewegt sich in Nachrichten, schon beim Schreiben, in Reaktionen und auf der Seite **Emoji**. In der Emoji-Auswahl und in der Liste nach `:` bewegt sich nur das Emoji, auf das du zeigst oder das du mit der Tastatur erreichst.
 
 Ein animiertes GIF verkleinert Nacho nicht. Ist es zu groß oder zu lang, sagt es das Formular: Wähle **Erstes Bild verwenden** und dann **Hinzufügen**, um es als stehendes Emoji hinzuzufügen. Animierte Dateien in WebP und PNG werden immer zu stehenden Emoji.
 
@@ -28,12 +28,15 @@ Du möchtest nicht, dass sich Emoji bewegen? Schalte es [in deinem Profil](../ac
 
 ## Ein Emoji verwenden
 
-- Tippe in einer Nachricht `:` und den Anfang des Namens.
+- Tippe in einer Nachricht `:` und den Anfang des Namens und wähle es aus der Liste.
+- Tippe den ganzen Namen zwischen Doppelpunkten, etwa `:party:`.
 - Oder öffne die Emoji-Auswahl und wähle den Tab **Dieser Space**. Denselben Tab gibt es für Reaktionen.
+
+Du siehst das Bild schon beim Schreiben, so wie die Nachricht es zeigen wird. Was ein Name bleibt, geht als Text hinaus: ein Name, den kein Emoji hat, oder einer in Code. Das [einfache Feld](../messages/write.md#markdown-in-einem-einfachen-feld-schreiben) zeigt immer den Namen.
 
 ## Ein Emoji entfernen
 
-Klick auf den Papierkorb neben dem Emoji und wähle **Emoji entfernen**. Die, die du hinzugefügt hast, kannst du immer entfernen; Owner, Admins und alle, deren Rolle **Emoji anderer entfernen** erlaubt, können jedes entfernen. Nachrichten, die es schon verwenden, zeigen es weiterhin, und der Name ist wieder frei.
+Klick auf den Papierkorb neben dem Emoji und wähle **Emoji entfernen**. Die, die du hinzugefügt hast, kannst du immer entfernen; Owner, Admins und alle, deren Rolle **Emoji anderer entfernen** erlaubt, können jedes entfernen. Nachrichten, die es schon verwenden, zeigen es weiterhin, und der Name ist wieder frei. In einer Nachricht, die du gerade schreibst, steht statt des Bildes wieder sein Name.
 
 ## Grenzen
 

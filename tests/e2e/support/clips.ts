@@ -42,3 +42,38 @@ export async function expectPlays(scope: Locator): Promise<void> {
   await expect(scope).toHaveAttribute("data-playing", "true");
   await expect.poll(() => positionOf(scope)).toBeGreaterThan(0);
 }
+
+/** From its next load on, the page keeps the addresses of what it has let go of. Goes with `expectDiscarded`. */
+export async function watchDiscards(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const discarded: string[] = [];
+    Object.assign(window, { nachoE2eDiscarded: discarded });
+    const original = URL.revokeObjectURL.bind(URL);
+    URL.revokeObjectURL = (address) => {
+      discarded.push(address);
+      original(address);
+    };
+  });
+}
+
+/** The address from which the clip that waits in this panel plays, in this tab alone. */
+export async function addressOf(panel: Locator): Promise<string> {
+  const element = panel.getByTestId("media-element");
+  await expect(element).toHaveAttribute("src", /^blob:/);
+  return (await element.getAttribute("src")) ?? "";
+}
+
+/**
+ * The page has discarded the clip that played from this address. Without a composer nothing on the page tells: a clip
+ * that is gone and one that waits for its composer to come back look the same.
+ */
+export async function expectDiscarded(page: Page, address: string): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (sought) => (window as unknown as { nachoE2eDiscarded: string[] }).nachoE2eDiscarded.includes(sought),
+        address,
+      ),
+    )
+    .toBe(true);
+}
