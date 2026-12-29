@@ -39,7 +39,7 @@ export function WebhookForm({ space, conversation, onCreated, onBack }: WebhookF
   const existing = bots.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
-    <form onSubmit={form.submit} noValidate className="flex flex-col gap-6" data-testid="webhook-form">
+    <form onSubmit={form.submit} noValidate className="flex flex-1 flex-col gap-6" data-testid="webhook-form">
       <fieldset disabled={form.busy} className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor={botId}>{texts.bot}</Label>

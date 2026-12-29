@@ -1,7 +1,12 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
-import { type FormDialogGuard, useFormDialogGuard } from "@/components/form/form-dialog-context";
+import {
+  type FormDialogGuard,
+  useFormDialogGuard,
+  useFormDialogUnsaved,
+  useMayLeaveFormDialog,
+} from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -38,7 +43,7 @@ function AddressGuard(guard: FormDialogGuard) {
   return null;
 }
 
-// The content of a channel's "Workflows" dialog: what is switched on there, with what starts each one, for everybody in
+// The tab "Workflows" of a channel's dialog: what is switched on there, with what starts each one, for everybody in
 // the channel except guests. Whoever manages workflows also switches them on and off here and follows a link to the editor.
 // Switching on one that starts from a webhook shows its address once, in place of the list; "Done" brings the list back
 // with the focus on that workflow's "Edit", or on "Close" without one.
@@ -60,6 +65,9 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
   });
   const [choice, setChoice] = useState("");
   const selectId = useId();
+  const unsaved = useFormDialogUnsaved();
+  const mayLeave = useMayLeaveFormDialog();
+  const navigate = useNavigate();
   const channelName = conversation.name ?? "";
   const guard = <AddressGuard dirty={address !== null && !confirmed} busy={actions.busy} />;
   const editLinks = useRef(new Map<string, HTMLAnchorElement>());
@@ -109,7 +117,7 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
   const selected = offered.find((workflow) => workflow.id === choice);
 
   return (
-    <div className="flex flex-col gap-4" data-testid="channel-workflows">
+    <div className="flex flex-1 flex-col gap-4" data-testid="channel-workflows">
       {guard}
       {query.isError && <ErrorNote error={query.error} testId="channel-workflows-error" />}
       {workflows.length === 0 ? (
@@ -174,6 +182,21 @@ export function ChannelWorkflows({ space, conversation }: ChannelWorkflowsProps)
                     to="/s/$slug/workflows/$workflowId"
                     params={{ slug: space.slug, workflowId: workflow.id }}
                     aria-label={texts.editLabel({ name: workflow.name })}
+                    onClick={(event) => {
+                      // The editor takes the place of the page, and what is not saved on another tab would go with it.
+                      if (!unsaved || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+                        return;
+                      }
+                      event.preventDefault();
+                      void mayLeave().then((leaves) => {
+                        if (leaves) {
+                          void navigate({
+                            to: "/s/$slug/workflows/$workflowId",
+                            params: { slug: space.slug, workflowId: workflow.id },
+                          });
+                        }
+                      });
+                    }}
                     ref={(element) => {
                       if (element === null) {
                         editLinks.current.delete(workflow.id);

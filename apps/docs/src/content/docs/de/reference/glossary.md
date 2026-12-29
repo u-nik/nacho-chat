@@ -18,6 +18,7 @@ Die Begriffe sind nach dem Alphabet sortiert.
 | Eingabefeld | Das Feld, in dem du Nachrichten schreibst. [Nachrichten schreiben](../messages/write.md) |
 | Erwähnung | Ein Name mit `@` in einer Nachricht, der die Person benachrichtigt. [Erwähnungen](../messages/mentions.md) |
 | Event-Abonnement | Lässt Nacho eine Adresse von euch aufrufen, sobald etwas passiert. [Event-Abonnements](../integrations/event-subscriptions.md) |
+| Favorit | Ein Channel oder eine Direktnachricht mit deinem Stern. Er steht oben in deiner Seitenleiste. [Die Seitenleiste ordnen](../channels/sidebar.md#favoriten-markieren) |
 | Gast | Eine Person von außen, die nur die für sie gewählten Channels sieht. [Gäste](../space/guests.md) |
 | Gespeicherte Nachricht | Eine Nachricht, die du für dich aufhebst, auf Wunsch mit Erinnerung. [Nachrichten für später speichern](../messages/saved.md) |
 | Geteilter Channel | Ein Channel, den zwei Spaces gemeinsam benutzen. [Geteilte Channels](../channels/shared-channels.md) |

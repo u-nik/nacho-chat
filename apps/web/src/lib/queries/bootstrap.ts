@@ -4,7 +4,7 @@ import { shownSpace } from "@/lib/spaces";
 import type { Account, ConversationList, SpaceList } from "@/types";
 import { accountQueries } from "./account";
 import { catchUpActivity } from "./activity";
-import { reloadAfterFetch, reloadShownOrDrop } from "./changes";
+import { cacheStamp, reloadAfterFetch, reloadShownOrDrop } from "./changes";
 import { conversationFileKeys } from "./conversation-files";
 import { conversationLinkKeys } from "./conversation-links";
 import { conversationQueries, fetchConversations } from "./conversations";
@@ -129,6 +129,8 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
   catchUpActivity(queryClient);
   const listKey = shown === null ? null : conversationQueries.list(shown.id).queryKey;
   const sentAt = Date.now();
+  // The time of the counters is that of the server's last answer: it does not tell of a message counted since.
+  const unreadBefore = cacheStamp(queryClient, unreadKey);
   try {
     const start = await queryClient.fetchQuery(bootstrapQueries.start(shown?.id ?? null));
     if (changedSince(queryClient, accountKey, sentAt)) {
@@ -136,7 +138,7 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
     } else {
       queryClient.setQueryData(accountKey, start.account);
     }
-    if (changedSince(queryClient, unreadKey, sentAt)) {
+    if (cacheStamp(queryClient, unreadKey) !== unreadBefore) {
       reload(queryClient, unreadKey);
     } else {
       queryClient.setQueryData(unreadKey, start.unread);

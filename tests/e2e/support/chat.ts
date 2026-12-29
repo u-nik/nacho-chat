@@ -449,11 +449,35 @@ export async function openChannelMenu(page: Page): Promise<void> {
   await expect(page.getByTestId("conversation-menu-content")).toBeVisible();
 }
 
-/** Opens the dialog with its details and properties through the menu of the open channel. */
+/** The tabs of a channel's dialog. */
+export type ChannelTab = "info" | "members" | "settings" | "workflows" | "webhooks";
+
+/** The dialog of a channel shows this tab. */
+export async function expectChannelTab(page: Page, tab: ChannelTab): Promise<void> {
+  await expect(page.getByTestId("channel-dialog")).toBeVisible();
+  await expect(page.getByTestId(`channel-tab-${tab}`)).toHaveAttribute("aria-selected", "true");
+}
+
+/** Changes to a tab of the open dialog of a channel. */
+export async function openChannelTab(page: Page, tab: ChannelTab): Promise<void> {
+  await page.getByTestId(`channel-tab-${tab}`).click();
+  await expectChannelTab(page, tab);
+}
+
+/**
+ * Opens the dialog of the open channel through its menu: at its settings, or at its details for whoever may not change
+ * anything.
+ */
 export async function openChannelSettings(page: Page): Promise<void> {
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-details").click();
-  await expect(page.getByTestId("channel-settings-dialog")).toBeVisible();
+  await expect(page.getByTestId("channel-dialog")).toBeVisible();
+}
+
+/** Opens the dialog of the open channel at its name, topic and description. */
+export async function openChannelInfo(page: Page): Promise<void> {
+  await openChannelSettings(page);
+  await openChannelTab(page, "info");
 }
 
 /**
@@ -461,19 +485,19 @@ export async function openChannelSettings(page: Page): Promise<void> {
  */
 export async function saveChannelSettings(page: Page): Promise<void> {
   await page.getByTestId("channel-settings-save").click();
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
   await expect(page.getByTestId("toast-channel-saved").last()).toBeVisible();
 }
 
-/** Opens the "Members" dialog through the menu of the open channel and waits for its list. */
+/** Opens the dialog of the open channel at its members through the menu and waits for their list. */
 export async function openChannelMembers(page: Page): Promise<void> {
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-members").click();
-  await expect(page.getByTestId("channel-members-dialog")).toBeVisible();
+  await expectChannelTab(page, "members");
   await expect(page.getByTestId("channel-member-list")).toBeVisible();
 }
 
-/** The row of a person in the "Members" dialog of a channel. */
+/** The row of a person on the tab "Members" of a channel's dialog. */
 export function channelMemberRow(page: Page, person: Pick<Person, "name">): Locator {
   return page.locator(`[data-testid="channel-member-row"][data-name=${JSON.stringify(person.name)}]`);
 }

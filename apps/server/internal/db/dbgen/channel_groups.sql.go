@@ -58,7 +58,7 @@ type DeleteChannelGroupParams struct {
 	MemberID uuid.UUID
 }
 
-// Its entries go with it: the channels are in no group then.
+// Its entries go with it: the conversations are in no group then.
 func (q *Queries) DeleteChannelGroup(ctx context.Context, arg DeleteChannelGroupParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteChannelGroup, arg.SpaceID, arg.ID, arg.MemberID)
 	if err != nil {
@@ -172,7 +172,7 @@ type GetChannelGroupEntryParams struct {
 	ConversationID uuid.UUID
 }
 
-// The group the channel is in for the member, if any.
+// The group the conversation is in for the member, if any.
 func (q *Queries) GetChannelGroupEntry(ctx context.Context, arg GetChannelGroupEntryParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, getChannelGroupEntry, arg.SpaceID, arg.MemberID, arg.ConversationID)
 	var group_id uuid.UUID
@@ -197,7 +197,7 @@ type ListChannelGroupEntriesParams struct {
 	GroupID  uuid.UUID
 }
 
-// The channels in one of the member's groups in their order, as ListChannelGroupEntriesOfMember shows them.
+// The conversations in one of the member's groups in their order, as ListChannelGroupEntriesOfMember shows them.
 func (q *Queries) ListChannelGroupEntries(ctx context.Context, arg ListChannelGroupEntriesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listChannelGroupEntries, arg.SpaceID, arg.MemberID, arg.GroupID)
 	if err != nil {
@@ -238,8 +238,8 @@ type ListChannelGroupEntriesOfMemberRow struct {
 	ConversationID uuid.UUID
 }
 
-// The channels in the member's groups, each group's in their order. Whoever left a channel has no entry for it
-// any more; a deleted channel keeps its entries until its purge takes them along, and is left out until then.
+// The conversations in the member's groups, each group's in their order. Whoever left a channel has no entry for it
+// any more; a deleted conversation keeps its entries until its purge takes them along, and is left out until then.
 func (q *Queries) ListChannelGroupEntriesOfMember(ctx context.Context, arg ListChannelGroupEntriesOfMemberParams) ([]ListChannelGroupEntriesOfMemberRow, error) {
 	rows, err := q.db.Query(ctx, listChannelGroupEntriesOfMember, arg.SpaceID, arg.MemberID)
 	if err != nil {
@@ -319,7 +319,8 @@ type ListSidebarSectionsOfMemberRow struct {
 	Collapsed bool
 }
 
-// Whether the member's sidebar shows "Channels" and "Direct messages" collapsed; a section without a row is expanded.
+// Whether the member's sidebar shows "Favorites", "Channels" and "Direct messages" collapsed; a section without a row is
+// expanded.
 func (q *Queries) ListSidebarSectionsOfMember(ctx context.Context, arg ListSidebarSectionsOfMemberParams) ([]ListSidebarSectionsOfMemberRow, error) {
 	rows, err := q.db.Query(ctx, listSidebarSectionsOfMember, arg.SpaceID, arg.MemberID)
 	if err != nil {
@@ -357,7 +358,7 @@ type OrderChannelGroupEntriesParams struct {
 	ConversationIds []uuid.UUID
 }
 
-// Numbers the channels of one of the member's groups in the order of @conversation_ids from 0.
+// Numbers the entries of one of the member's groups in the order of @conversation_ids from 0.
 func (q *Queries) OrderChannelGroupEntries(ctx context.Context, arg OrderChannelGroupEntriesParams) error {
 	_, err := q.db.Exec(ctx, orderChannelGroupEntries,
 		arg.SpaceID,
@@ -405,7 +406,7 @@ type PutChannelGroupEntryParams struct {
 	Position       int32
 }
 
-// Into the group, out of any other group of the member: a channel is in one at most.
+// Into the group, out of any other group of the member: a conversation is in one at most.
 func (q *Queries) PutChannelGroupEntry(ctx context.Context, arg PutChannelGroupEntryParams) error {
 	_, err := q.db.Exec(ctx, putChannelGroupEntry,
 		arg.SpaceID,

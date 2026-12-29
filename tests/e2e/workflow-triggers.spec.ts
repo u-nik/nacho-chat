@@ -54,11 +54,11 @@ async function saveAndSwitchOn(page: Page, editor: Locator, channel: Conversatio
   await expect(page.getByTestId("toast-workflow-activated")).toBeVisible();
 }
 
-/** The channel's "Workflows" dialog of the page, open, with the workflow of this name in it. */
+/** The tab "Workflows" of the channel's dialog, open, with the workflow of this name in it. */
 async function listedInChannel(page: Page, name: string): Promise<Locator> {
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-workflows").click();
-  return page.getByTestId("channel-workflows-dialog").locator(`[data-testid="channel-workflow"][data-name="${name}"]`);
+  return page.getByTestId("channel-dialog").locator(`[data-testid="channel-workflow"][data-name="${name}"]`);
 }
 
 test("a workflow that welcomes whoever joins greets a colleague by name", async ({ page, newSession }) => {
@@ -318,12 +318,12 @@ test("a service calls the address of a workflow, and the run posts what the call
   expect((await call(latest, { who: ben.email, what: "wieder grün" })).status()).toBe(202);
   await expect(bensPage.locator('[data-testid="message"]', { hasText: "Build kaputt: wieder grün" })).toBeVisible();
 
-  // In the channel's "Workflows" dialog, switching on shows the address in place of the list; closing asks first, and
+  // On the tab "Workflows" of the channel's dialog, switching on shows the address in place of the list; closing asks first, and
   // "Done" brings the list back with the focus on the workflow's "Edit".
   await openConversation(page, main.name);
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-workflows").click();
-  const dialog = page.getByTestId("channel-workflows-dialog");
+  const dialog = page.getByTestId("channel-dialog");
   const listed = dialog.locator(`[data-testid="channel-workflow"][data-workflow-id="${workflowId}"]`);
   await listed.getByTestId("channel-workflow-deactivate").click();
   await expect(listed).toHaveCount(0);

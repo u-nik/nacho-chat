@@ -469,7 +469,7 @@ func (q *Queries) GetConversationByDMKey(ctx context.Context, arg GetConversatio
 }
 
 const getConversationMember = `-- name: GetConversationMember :one
-select last_read_seq, joined_at, notification_level, may_post
+select last_read_seq, joined_at, notification_level, may_post, favorite
 from conversation_members
 where space_id = $1
   and conversation_id = $2
@@ -487,6 +487,7 @@ type GetConversationMemberRow struct {
 	JoinedAt          time.Time
 	NotificationLevel *string
 	MayPost           bool
+	Favorite          bool
 }
 
 func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversationMemberParams) (GetConversationMemberRow, error) {
@@ -497,6 +498,7 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 		&i.JoinedAt,
 		&i.NotificationLevel,
 		&i.MayPost,
+		&i.Favorite,
 	)
 	return i, err
 }
@@ -843,7 +845,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 }
 
 const listConversationsOfMember = `-- name: ListConversationsOfMember :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, c.importing, c.imported_at, c.posting_restricted, c.replies_restricted, cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, c.importing, c.imported_at, c.posting_restricted, c.replies_restricted, cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post, cm.favorite
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = $1
@@ -867,6 +869,7 @@ type ListConversationsOfMemberRow struct {
 	JoinedAt          time.Time
 	NotificationLevel *string
 	MayPost           bool
+	Favorite          bool
 }
 
 // The conversations the member belongs to, with their read state; after_id is the last entry of the previous
@@ -918,6 +921,7 @@ func (q *Queries) ListConversationsOfMember(ctx context.Context, arg ListConvers
 			&i.JoinedAt,
 			&i.NotificationLevel,
 			&i.MayPost,
+			&i.Favorite,
 		); err != nil {
 			return nil, err
 		}
@@ -1387,7 +1391,7 @@ func (q *Queries) ListPrivateChannelsOutside(ctx context.Context, arg ListPrivat
 }
 
 const listPublicChannels = `-- name: ListPublicChannels :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, c.importing, c.imported_at, c.posting_restricted, c.replies_restricted, cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, c.importing, c.imported_at, c.posting_restricted, c.replies_restricted, cm.last_read_seq, cm.joined_at, cm.notification_level, cm.may_post, cm.favorite
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
@@ -1419,6 +1423,7 @@ type ListPublicChannelsRow struct {
 	JoinedAt          *time.Time
 	NotificationLevel *string
 	MayPost           *bool
+	Favorite          *bool
 }
 
 // All public channels of a Space by name, including archived ones; with the read state where the member
@@ -1475,6 +1480,7 @@ func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannels
 			&i.JoinedAt,
 			&i.NotificationLevel,
 			&i.MayPost,
+			&i.Favorite,
 		); err != nil {
 			return nil, err
 		}
@@ -1910,17 +1916,29 @@ func (q *Queries) RemoveConversationMember(ctx context.Context, arg RemoveConver
 }
 
 const removeMemberFromChannels = `-- name: RemoveMemberFromChannels :many
+with held as (
+    select cm.conversation_id, c.kind
+    from conversation_members cm
+    join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+    where cm.space_id = $1
+      and cm.member_id = $2
+      and (c.kind in ('public', 'private') or cm.favorite)
+    order by cm.conversation_id
+    for update of cm),
+unstarred as (
+    update conversation_members u
+    set favorite = false
+    from held h
+    where u.space_id = $1
+      and u.member_id = $2
+      and u.conversation_id = h.conversation_id
+      and h.kind not in ('public', 'private'))
 delete from conversation_members d
+using held h
 where d.space_id = $1
   and d.member_id = $2
-  and d.conversation_id in (select cm.conversation_id
-                            from conversation_members cm
-                            join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
-                            where cm.space_id = $1
-                              and cm.member_id = $2
-                              and c.kind in ('public', 'private')
-                            order by cm.conversation_id
-                            for update of cm)
+  and d.conversation_id = h.conversation_id
+  and h.kind in ('public', 'private')
 returning d.conversation_id
 `
 
@@ -1929,7 +1947,8 @@ type RemoveMemberFromChannelsParams struct {
 	MemberID uuid.UUID
 }
 
-// Whoever leaves the Space leaves their channels; direct messages keep their participants.
+// Whoever leaves the Space leaves their channels; direct messages keep their participants, but not the star the member
+// gave them. Both in one statement, which locks the rows in one order before it writes any.
 func (q *Queries) RemoveMemberFromChannels(ctx context.Context, arg RemoveMemberFromChannelsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, removeMemberFromChannels, arg.SpaceID, arg.MemberID)
 	if err != nil {
@@ -1948,6 +1967,35 @@ func (q *Queries) RemoveMemberFromChannels(ctx context.Context, arg RemoveMember
 		return nil, err
 	}
 	return items, nil
+}
+
+const setFavorite = `-- name: SetFavorite :execrows
+update conversation_members
+set favorite = $1
+where space_id = $2
+  and conversation_id = $3
+  and member_id = $4
+`
+
+type SetFavoriteParams struct {
+	Favorite       bool
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// Gives the conversation the member's star, or takes it back.
+func (q *Queries) SetFavorite(ctx context.Context, arg SetFavoriteParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setFavorite,
+		arg.Favorite,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.MemberID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setLastReadSeq = `-- name: SetLastReadSeq :exec

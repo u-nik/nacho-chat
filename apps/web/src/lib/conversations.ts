@@ -130,13 +130,21 @@ export function withBot(conversation: Pick<Conversation, "kind" | "participants"
   return others.length === 1 && others[0]?.kind === "bot";
 }
 
+// Whether the person has marked the conversation with a star, for themselves alone (specification 3.24). null: there is
+// nothing to mark, as they do not belong to it, or a pod of the previous release answered, which knows no stars.
+export function favoriteOf(conversation: Pick<Conversation, "membership">): boolean | null {
+  return conversation.membership?.favorite ?? null;
+}
+
 export interface ConversationSections {
+  // The channels and direct messages with a star: they stand here and in neither of the other two.
+  favorites: Conversation[];
   channels: Conversation[];
   directs: Conversation[];
 }
 
-// The sidebar: channels and direct messages each by name in the language's order; on a tie the ID decides, so that
-// nothing jumps.
+// The sidebar: favorites, channels and direct messages each by name in the language's order; on a tie the ID decides,
+// so that nothing jumps.
 export function conversationSections(
   items: readonly Conversation[],
   nameOf: (conversation: Conversation) => string,
@@ -145,9 +153,11 @@ export function conversationSections(
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
   const byName = (left: Conversation, right: Conversation) =>
     collator.compare(nameOf(left), nameOf(right)) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+  const others = items.filter((conversation) => favoriteOf(conversation) !== true);
   return {
-    channels: items.filter((conversation) => isChannel(conversation)).sort(byName),
-    directs: items.filter((conversation) => !isChannel(conversation)).sort(byName),
+    favorites: items.filter((conversation) => favoriteOf(conversation) === true).sort(byName),
+    channels: others.filter((conversation) => isChannel(conversation)).sort(byName),
+    directs: others.filter((conversation) => !isChannel(conversation)).sort(byName),
   };
 }
 
@@ -436,6 +446,22 @@ export function withNotificationLevel(
   level: NotificationLevel,
 ): ConversationList | undefined {
   return changed(list, conversationId, (conversation) => levelled(conversation, level));
+}
+
+// Whether the member has marked a conversation with a star, once the server has taken it.
+export function withFavorite(
+  list: ConversationList | undefined,
+  conversationId: string,
+  favorite: boolean,
+): ConversationList | undefined {
+  return changed(list, conversationId, (conversation) => starred(conversation, favorite));
+}
+
+export function starred(conversation: Conversation, favorite: boolean): Conversation {
+  if (conversation.membership === null || conversation.membership.favorite === favorite) {
+    return conversation;
+  }
+  return { ...conversation, membership: { ...conversation.membership, favorite } };
 }
 
 // The number of pins an event names for a conversation after a change (`PinChange.pinCount`).
