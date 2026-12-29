@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/racetest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/slack/slacktest"
 )
 
@@ -291,6 +292,7 @@ func (c *breaking) ReadAt(p []byte, off int64) (int, error) {
 // A connection that breaks off says so with an error that wraps io.EOF. That is not the end of the file, wherever it
 // happens: messages would be missing, and nobody would try again.
 func TestAConnectionThatBreaksOffIsNotTheEndOfAFile(t *testing.T) {
+	racetest.SkipCostly(t)
 	entries := make([]string, 40)
 	for i := range entries {
 		entries[i] = fmt.Sprintf(`{"type": "message", "user": "U1", "ts": "17000000%02d.000100", "text": "%x"}`, i, sha256.Sum256([]byte{byte(i)}))

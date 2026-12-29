@@ -40,10 +40,12 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 # Nothing outlives the container, so PostgreSQL need not wait for the disk: with a database per test, those waits are
-# most of what creating and dropping them costs. Every test holds the connections of a whole server, hence so many.
+# most of what creating and dropping them costs. Every test holds the connections of a whole server, hence so many. Each
+# of them signs in, and hashing the password 4096 times took the tests a tenth of their processor time.
 docker run --detach --name "$postgres" --publish 127.0.0.1::5432 \
   --env POSTGRES_PASSWORD="$admin_password" "$postgres_image" \
-  -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=600 >/dev/null
+  -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=600 \
+  -c scram_iterations=1 >/dev/null
 # With JetStream: it holds who is online (specification 5.8). Without a volume, as in the cluster.
 docker run --detach --name "$nats" --publish 127.0.0.1::4222 "$nats_image" --jetstream >/dev/null
 # Without a volume: the objects of a run disappear with the container.
@@ -101,8 +103,10 @@ done
 
 cd apps/server
 [ "$#" -gt 0 ] || set -- ./...
-# internal/api takes about four minutes with -race on the CI runner; go test's own limit of ten per package leaves room for
-# a slow one. With few tests at once it needs more: `-timeout 20m ./...`. Arguments given to this script come later and win.
+# The limit is per package and ends a test that hangs, with the list of what was running. internal/api, the longest,
+# took between five and ten minutes with -race on the CI runners (#346): go test's own limit of ten was too few for a
+# slow one. The job in .github/workflows/ci.yml has to last longer than this limit and all that comes before the last
+# package. With few tests at once it needs more: `-timeout 30m ./...`. Arguments given to this script come later and win.
 NACHO_TEST_DB_HOST=127.0.0.1 \
 NACHO_TEST_DB_PORT="$postgres_port" \
 NACHO_TEST_DB_ADMIN_PASSWORD="$admin_password" \
@@ -111,4 +115,4 @@ NACHO_TEST_S3_ENDPOINT="http://127.0.0.1:$object_store_port" \
 NACHO_TEST_S3_ACCESS_KEY="$object_store_key" \
 NACHO_TEST_S3_SECRET_KEY="$object_store_secret" \
 NACHO_TEST_CLAMD_ADDRESS="127.0.0.1:$clamd_port" \
-  go test -tags integration -race -count=1 -parallel "$parallel" "$@"
+  go test -tags integration -race -count=1 -timeout 15m -parallel "$parallel" "$@"
