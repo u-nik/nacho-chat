@@ -16,19 +16,19 @@ export function namesIn(section: Locator): Locator {
   return section.getByTestId("conversation-link-name");
 }
 
-/** Puts channels into a new group of the person of the page, in this order, as another device would do. */
+/** Puts conversations into a new group of the person of the page, in this order, as another device would do. */
 export async function groupInSidebar(
   page: Page,
   space: SpaceSeed,
   name: string,
-  channels: Conversation[],
+  conversations: Conversation[],
 ): Promise<void> {
-  const spaceId = channels[0]?.spaceId;
-  expect(spaceId, "a group starts with a channel").toBeDefined();
+  const spaceId = conversations[0]?.spaceId;
+  expect(spaceId, "a group starts with a conversation").toBeDefined();
   const groups = `/api/v1/spaces/${spaceId}/members/${await ownMemberId(page, space)}/channel-groups`;
   const { id } = await call<{ id: string }>(page, "POST", groups, { name });
-  for (const channel of channels) {
-    await call(page, "PUT", `${groups}/${id}/channels/${channel.id}`, {});
+  for (const conversation of conversations) {
+    await call(page, "PUT", `${groups}/${id}/channels/${conversation.id}`, {});
   }
 }
 

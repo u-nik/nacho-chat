@@ -287,6 +287,76 @@ test("a group keeps the places of its favorites: a channel dropped into it goes 
   await expect(group.getByTestId("channel-group-empty")).toHaveAttribute("data-starred", "true");
 });
 
+test("a direct message with a star leaves its group in every tab, with what it counts there, and returns to its place", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const direct = await openDirect(page, space, [bensId]);
+  const alpha = await createChannel(page, space, "alpha");
+  const beta = await createChannel(page, space, "beta");
+  await addToChannel(page, alpha, bensId);
+  await groupInSidebar(page, space, "Projekte", [alpha, direct, beta]);
+  await openConversation(page, ben.name);
+  const tab = await secondTab(page, `/s/${space.slug}/c/${direct.id}`, ben.name);
+  for (const each of [page, tab]) {
+    await expect(namesIn(channelGroup(each, "Projekte"))).toHaveText(["alpha", ben.name, "beta"]);
+  }
+
+  await page.getByTestId("conversation-favorite").click();
+  for (const each of [page, tab]) {
+    await expect(namesIn(each.getByTestId("favorite-list"))).toHaveText([ben.name]);
+    await expect(namesIn(channelGroup(each, "Projekte"))).toHaveText(["alpha", "beta"]);
+    await expect(conversationLink(each, ben.name)).toHaveCount(1);
+  }
+  // The "+" does not offer it: it would not show here.
+  const group = channelGroup(page, "Projekte");
+  await group.getByTestId("channel-group-add").focus();
+  await page.keyboard.press("Enter");
+  const offered = page.getByTestId("channel-group-add-item");
+  await expect(offered.first()).toBeVisible();
+  await expect(page.locator(`[data-testid="channel-group-add-item"][data-name="${ben.name}"]`)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(offered).toHaveCount(0);
+
+  // The shortcuts pass it once, among the favorites.
+  await openView(tab, "channels");
+  await openView(page, "channels");
+  for (const name of [ben.name, "alpha", "beta"]) {
+    await page.keyboard.press("Alt+ArrowDown");
+    await expectConversation(page, name);
+  }
+
+  // Collapsed, the group sums up what stands in it, and only that is marked as read there.
+  await group.getByTestId("channel-group-toggle").click();
+  for (const each of [page, tab]) {
+    await expect(channelGroup(each, "Projekte")).toHaveAttribute("data-collapsed", "true");
+  }
+  await postMessages(bensPage, alpha, ["eins"]);
+  await postMessages(bensPage, direct, ["zwei", "drei"]);
+  await expect(conversationLink(page, ben.name)).toHaveAttribute("data-unread", "2");
+  await expect(group.getByTestId("channel-group-unread")).toHaveText("1");
+  await group.getByTestId("channel-group-menu").focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("channel-group-mark-read").click();
+  await confirmAlert(page);
+  await expect(group.getByTestId("channel-group-unread")).toHaveCount(0);
+  await expect(conversationLink(page, ben.name)).toHaveAttribute("data-unread", "2");
+
+  // Another device takes the star back: it is at its place again, and the group counts it.
+  await call(page, "DELETE", `/api/v1/spaces/${direct.spaceId}/conversations/${direct.id}/favorite`);
+  for (const each of [page, tab]) {
+    await expect(each.getByTestId("favorite-list-section")).toHaveCount(0);
+    await expect(channelGroup(each, "Projekte").getByTestId("channel-group-unread")).toHaveText("2");
+  }
+  await group.getByTestId("channel-group-toggle").click();
+  for (const each of [page, tab]) {
+    await expect(channelGroup(each, "Projekte")).toHaveAttribute("data-collapsed", "false");
+    await expect(namesIn(channelGroup(each, "Projekte"))).toHaveText(["alpha", ben.name, "beta"]);
+  }
+});
+
 test("star and menu choose one after the other: a late answer to the first does not bring the star back", async ({
   page,
   newSession,

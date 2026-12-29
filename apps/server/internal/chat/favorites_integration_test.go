@@ -3,6 +3,7 @@
 package chat_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -238,8 +239,45 @@ func TestTheStarsGoWithTheMembership(t *testing.T) {
 }
 
 // Whoever is removed leaves no star behind, also not one that is being given at that moment: in a direct message only
-// the lock of the member keeps the two apart.
-func TestMarkingWhileBeingRemovedLeavesNoStar(t *testing.T) {
+// the lock of the member keeps the two apart. With it, the star waits for the removal and then marks nothing.
+func TestMarkingDuringTheRemovalLeavesNoStar(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	member := d.Join(t, ada, acme, bob).Id
+	direct, _, err := open(t, d, bob.Principal(), acme, acme.Membership.MemberId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remover := d.Database.Owner(t)
+	tx, err := remover.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "update memberships set status = 'removed', ended_at = now() where id = $1", member); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- d.Chat.SetFavorite(context.Background(), bob.AccountID, acme.Id, direct.Id, true) }()
+	apptest.Eventually(t, "the star waiting for the removal", func() bool {
+		return d.Count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", remover.PgConn().PID()) > 0
+	})
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !apptest.Refused(err, apierror.CodeNotFound) {
+		t.Errorf("a star during the removal: %v, want not found", err)
+	}
+	if n := d.Count(t, "select count(*) from conversation_members where favorite"); n != 0 {
+		t.Errorf("%d stars of a removed member are left", n)
+	}
+}
+
+// The removal itself and stars in several conversations at once: whichever comes first, nothing fails but the star that
+// comes too late.
+func TestMarkingAndRemovingAtTheSameTime(t *testing.T) {
 	t.Parallel()
 	d := apptest.NewDomain(t)
 	ada := d.Person(t, "ada")
