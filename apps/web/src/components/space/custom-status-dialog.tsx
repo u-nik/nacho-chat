@@ -29,6 +29,7 @@ export function CustomStatusDialog({ open, onOpenChange, fallbackFocus }: Custom
       onOpenChange={onOpenChange}
       title={texts.title}
       description={space === null ? "" : texts.description(space.name)}
+      size="xl"
       testId="custom-status-dialog"
       fallbackFocus={fallbackFocus}
     >

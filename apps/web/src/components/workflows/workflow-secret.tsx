@@ -56,6 +56,7 @@ export function WorkflowSecret({ workflow, editor }: WorkflowSecretProps) {
         }}
         title={texts.dialogTitle}
         description={texts.dialogDescription}
+        size="md"
         testId="workflow-secret-dialog"
         fallbackFocus={() => region.current}
       >

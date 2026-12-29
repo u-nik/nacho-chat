@@ -19,6 +19,7 @@ export function ChannelWorkflowsDialog({ space, conversation, open, onOpenChange
       onOpenChange={onOpenChange}
       title={texts.title(conversation.name ?? "")}
       description={texts.description}
+      size="xl"
       testId="channel-workflows-dialog"
     >
       {/* Switching off takes the row with the focused button away: focus goes to the same button of the next row. */}

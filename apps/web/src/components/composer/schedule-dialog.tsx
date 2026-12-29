@@ -33,6 +33,7 @@ export function ScheduleDialog({
       title={texts.title}
       description={texts.description}
       onCloseAutoFocus={onCloseAutoFocus}
+      size="md"
       testId="schedule-dialog"
     >
       <ScheduleDialogForm schedule={schedule} inThread={inThread} onScheduled={onScheduled} />
