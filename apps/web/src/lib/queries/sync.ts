@@ -5,7 +5,6 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { wasAltered } from "@/lib/activity";
 import { hasErrorCode } from "@/lib/api/errors";
 import { carriedFiles, endMoved, withMessageFiles } from "@/lib/conversation-files";
@@ -16,14 +15,15 @@ import {
   mentionTotal,
   mutedTotal,
   pinned,
-  spaceMentions,
   spaceMuted,
   spaceThreads,
   spaceUnread,
+  starred,
   unreadTotal,
   withAllRead,
   withConversation,
   withExpiry,
+  withFavorite,
   withNotificationLevel,
   withoutConversation,
   withPinCount,
@@ -71,6 +71,7 @@ import { savedKeys } from "./saved";
 import { ownMemberIdIn, ownRoleIn } from "./spaces";
 import { threadKeys, threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
+import { countUnread, reloadUnreadPaced, writeUnread } from "./unread-counts";
 
 // The single place that writes messages, read states and conversations into the cache: for the responses to the
 // client's own calls and for events (src/lib/realtime). Both arrive in any order and therefore run through the same
@@ -95,27 +96,26 @@ export function forgetList(queryClient: QueryClient, spaceId: string): void {
   queryClient.removeQueries({ queryKey: listKey, exact: true, type: "inactive" });
 }
 
-// A Space's counter is the sum over its conversations; if someone shows their list, the counter follows it.
-function adoptList(queryClient: QueryClient, spaceId: string, list: ConversationList): void {
-  // Counters first, then the list: if watchMuting reloads the counters along with the list, reloadAfterFetch does not
-  // take this fetch for an older one, and no later write removes their "stale" mark.
-  const unreadKey = unreadQueries.counts().queryKey;
-  queryClient.setQueryData(unreadKey, (counts) =>
-    withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items), mutedTotal(list.items)),
+// A Space's counter is the sum over its conversations; if someone shows their list, the counter follows it. `message`:
+// the list has changed because of somebody else's new message (writeUnread).
+function adoptList(
+  queryClient: QueryClient,
+  spaceId: string,
+  list: ConversationList,
+  { message = false }: { message?: boolean } = {},
+): void {
+  // Counters first, then the list: if watchMuting reloads the counters along with the list, writeUnread does not take
+  // this fetch for an older one, and no later write removes their "stale" mark.
+  writeUnread(
+    queryClient,
+    unreadQueries.counts().queryKey,
+    (counts) =>
+      withSpaceUnread(counts, spaceId, unreadTotal(list.items), mentionTotal(list.items), mutedTotal(list.items)),
+    { message },
   );
-  reloadAfterFetch(queryClient, unreadKey);
   const listKey = conversationQueries.list(spaceId).queryKey;
   queryClient.setQueryData(listKey, list);
   reloadAfterFetch(queryClient, listKey);
-}
-
-// Without the Space's list, its counters can only be updated in place or fetched again.
-function bumpSpaceUnread(queryClient: QueryClient, spaceId: string, mentions: number): void {
-  const unreadKey = unreadQueries.counts().queryKey;
-  queryClient.setQueryData(unreadKey, (counts) =>
-    withSpaceUnread(counts, spaceId, spaceUnread(counts, spaceId) + 1, spaceMentions(counts, spaceId) + mentions),
-  );
-  reloadAfterFetch(queryClient, unreadKey);
 }
 
 export function reloadUnread(queryClient: QueryClient): void {
@@ -516,7 +516,8 @@ export function applyMessage(
   switch (counted.kind) {
     case "listed":
       if (counted.list !== list) {
-        adoptList(queryClient, spaceId, counted.list);
+        // The person's own message may have read what came before it: that does not wait.
+        adoptList(queryClient, spaceId, counted.list, { message: !own });
       }
       return;
     case "missing":
@@ -527,7 +528,8 @@ export function applyMessage(
     case "unlisted":
       forgetList(queryClient, spaceId);
       if (counted.unread > 0) {
-        bumpSpaceUnread(queryClient, spaceId, counted.mentions);
+        // Without the Space's list, its counters can only be updated in place or fetched again.
+        countUnread(queryClient, unreadQueries.counts().queryKey, spaceId, counted.mentions);
       } else if (own) {
         // With the person's own message (from another tab), the read state moves to the end: what was unread there no
         // longer counts, and only the server knows how much that was.
@@ -541,18 +543,10 @@ export function applyMessage(
   }
 }
 
-let unreadReload: ReturnType<typeof setTimeout> | null = null;
-
 // Asks for the counters again, once for everything that arrives until then: otherwise every message in a busy muted
 // conversation would ask.
 export function reloadUnreadSoon(queryClient: QueryClient): void {
-  if (unreadReload !== null) {
-    return;
-  }
-  unreadReload = setTimeout(() => {
-    unreadReload = null;
-    reloadUnread(queryClient);
-  }, UNREAD_RELOAD_PACE_MS);
+  reloadUnreadPaced(queryClient, unreadQueries.counts().queryKey);
 }
 
 // The level the person has chosen for a conversation, from the response to their own choice: it changes what counts as
@@ -566,19 +560,40 @@ export function applyNotificationLevel(
   // The activity shows nothing from a muted conversation.
   reloadActivitySoon(queryClient, spaceId, { mentions: true });
   changeList(queryClient, spaceId, (list) => withNotificationLevel(list, conversationId, level));
+  changeDetail(queryClient, spaceId, conversationId, (conversation) => levelled(conversation, level));
+}
+
+// Whether the person has marked a conversation with a star, from the response to their own choice (specification 3.24).
+export function applyFavorite(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  favorite: boolean,
+): void {
+  changeList(queryClient, spaceId, (list) => withFavorite(list, conversationId, favorite));
+  changeDetail(queryClient, spaceId, conversationId, (conversation) => starred(conversation, favorite));
+}
+
+// What the person has chosen for a conversation, in the one loaded by itself.
+function changeDetail(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  change: (conversation: Conversation) => Conversation,
+): void {
   const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
   if (queryClient.getQueryData(detailKey) === undefined) {
     // Nothing loaded yet: a single fetch in flight started before the choice and is made again.
     void queryClient.invalidateQueries({ queryKey: detailKey, exact: true });
     return;
   }
-  // A single fetch still in flight started before the choice and would bring back the old level.
+  // A single fetch still in flight started before the choice and would bring back what was before it.
   const fetching = queryClient.isFetching({ queryKey: detailKey, exact: true }) > 0;
   if (fetching) {
     void queryClient.cancelQueries({ queryKey: detailKey, exact: true });
   }
   queryClient.setQueryData(detailKey, (conversation) =>
-    conversation === undefined ? conversation : levelled(conversation, level),
+    conversation === undefined ? conversation : change(conversation),
   );
   if (fetching) {
     // What it would have brought besides (a concurrent `conversation.changed`: name, archive) is fetched by a new fetch
@@ -653,7 +668,7 @@ export async function showAllRead(
 ): Promise<() => void> {
   const unreadKey = unreadQueries.counts().queryKey;
   const setThreads = (count: number) =>
-    queryClient.setQueryData(unreadKey, (counts) => withSpaceThreads(counts, spaceId, count));
+    writeUnread(queryClient, unreadKey, (counts) => withSpaceThreads(counts, spaceId, count));
   const activityKey = activityQueries.unread(spaceId).queryKey;
   const inActivity = () => queryClient.getQueryData(activityKey)?.mentionCount ?? 0;
   const setInActivity = (mentionCount: number) => queryClient.setQueryData(activityKey, { mentionCount });

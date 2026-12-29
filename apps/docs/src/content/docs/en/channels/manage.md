@@ -29,11 +29,17 @@ These rights apply to channels a person can see. A private channel is closed to 
 
 ## Change the settings
 
-Open the menu and choose **Settings**.
+Open the menu and choose **Settings**, **Members**, **Webhooks** or **Workflows**. They all open the same dialog, each at its tab. The name, the topic and the description are under **Info**.
 
-![The settings of a channel with name, topic, description and properties](../../../../assets/screenshots/en/channels/settings.webp)
+![The dialog of a channel at Info, with the buttons for the favorite, notifications and a call, the tabs, and the fields for name, topic and description](../../../../assets/screenshots/en/channels/info.webp)
 
-Change what you need and choose **Save**. Links to the channel keep working after it is renamed.
+Under **Settings** you decide who can see the channel, who may post in it and how long it keeps its messages.
+
+![The dialog of a channel at Settings, with its properties](../../../../assets/screenshots/en/channels/settings.webp)
+
+Change what you need and choose **Save**. It saves **Info** and **Settings** together, and nothing you entered is lost when you change tabs. Links to the channel keep working after it is renamed.
+
+If you belong to the channel, you can also mark it there as a [favorite](./sidebar.md#mark-favorites), choose [what it notifies you about](../account/notifications.md#change-a-conversation) and [start a call](../messages/calls.md): the buttons are above the tabs.
 
 ## Add and remove people
 
@@ -53,7 +59,7 @@ In a channel for announcements a few people post and everybody reads. That way n
 3. Switch off **Everybody may reply in threads** if questions belong somewhere else.
 4. Choose **Save**.
 
-![The part of the channel settings that lets only certain people post, with the list of those who may](../../../../assets/screenshots/en/channels/posting.webp)
+![The settings of a channel in which only certain people post, with the switch for replies in threads and the list of those who may post](../../../../assets/screenshots/en/channels/posting.webp)
 
 Whoever belongs to the channel and is an owner or admin, or has a role that allows **Manage channels**, may always post. Names you add or remove apply at once, without saving, and are kept while everybody may post. Whoever leaves the channel loses their name there.
 

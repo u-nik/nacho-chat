@@ -63,8 +63,15 @@ export function ConversationAvatar({ space, conversation, size = "xs" }: Convers
         size={size}
         className={cn(!active && "opacity-50 grayscale")}
       />
+      {/* The entries of a menu size their icons at 16 px (ChannelGroupSection); the moon for away keeps its 10 px (`>`
+          outranks it, being later). */}
       {present && (
-        <MemberPresence spaceId={space.id} memberId={first.id} badge className="absolute -right-1 -bottom-1" />
+        <MemberPresence
+          spaceId={space.id}
+          memberId={first.id}
+          badge
+          className="absolute -right-1 -bottom-1 [&>svg]:size-2.5"
+        />
       )}
     </span>
   );

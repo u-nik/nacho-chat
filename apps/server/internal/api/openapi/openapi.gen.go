@@ -1914,8 +1914,9 @@ func (e SecondFactor) Valid() bool {
 
 // Defines values for SidebarSectionName.
 const (
-	Channels SidebarSectionName = "channels"
-	Directs  SidebarSectionName = "directs"
+	Channels  SidebarSectionName = "channels"
+	Directs   SidebarSectionName = "directs"
+	Favorites SidebarSectionName = "favorites"
 )
 
 // Valid indicates whether the value is a known member of the SidebarSectionName enum.
@@ -1924,6 +1925,8 @@ func (e SidebarSectionName) Valid() bool {
 	case Channels:
 		return true
 	case Directs:
+		return true
+	case Favorites:
 		return true
 	default:
 		return false
@@ -3521,14 +3524,14 @@ type ChannelCreate struct {
 	Topic   *string `json:"topic,omitempty"`
 }
 
-// ChannelGroup A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
-// membership: nobody else sees it.
+// ChannelGroup A group a member sorts their channels and direct messages into in the sidebar (specification 3.24). It belongs
+// to the membership: nobody else sees it.
 type ChannelGroup struct {
 	// Collapsed Whether the sidebar shows the group collapsed, on every device of the member.
 	Collapsed bool `json:"collapsed"`
 
-	// ConversationIds The channels in the group, in the member's order: only channels the member belongs to, and none that
-	// is deleted. Leaving a channel takes it out.
+	// ConversationIds The channels and direct messages in the group, in the member's order: only conversations the member belongs
+	// to, and none that is deleted. Leaving a channel takes it out.
 	ConversationIds []openapi_types.UUID `json:"conversationIds"`
 	Id              openapi_types.UUID   `json:"id"`
 
@@ -3538,15 +3541,15 @@ type ChannelGroup struct {
 
 // ChannelGroupCreate defines model for ChannelGroupCreate.
 type ChannelGroupCreate struct {
-	// ConversationId A channel to put into the new group at once, out of any group it was in.
+	// ConversationId A channel or a direct message to put into the new group at once, out of any group it was in.
 	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
 	Name           string              `json:"name"`
 }
 
 // ChannelGroupEntry defines model for ChannelGroupEntry.
 type ChannelGroupEntry struct {
-	// Position The channel's place in the group, counted from 0, as the group is without it; without, or beyond the end,
-	// it goes last.
+	// Position The conversation's place in the group, counted from 0, as the group is without it; without, or beyond the
+	// end, it goes last.
 	Position *int `json:"position,omitempty"`
 }
 
@@ -3555,8 +3558,8 @@ type ChannelGroupList struct {
 	// Items All groups of the member in the Space, in the member's order; at most `channelGroupsPerMember`.
 	Items []ChannelGroup `json:"items"`
 
-	// Sections Both sections of the sidebar below the groups, each with whether it is collapsed (since v0.41). A server
-	// of the previous release leaves the field out: then neither is collapsed.
+	// Sections The sections of the sidebar besides the groups, in the order it shows them, each with whether it is collapsed.
+	// A pod of an earlier release leaves out `favorites`: that section cannot be collapsed then.
 	Sections *[]SidebarSection `json:"sections,omitempty"`
 }
 
@@ -3570,8 +3573,8 @@ type ChannelGroupUpdate struct {
 }
 
 // ChannelGroupsChangedEvent The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
-// or deleted, a channel went into a group or out of one, or a section of the sidebar was collapsed or
-// expanded (`putSidebarSection`). The client reloads them (`listChannelGroups`).
+// or deleted, a channel or a direct message went into a group or out of one, or a section of the sidebar was
+// collapsed or expanded (`putSidebarSection`). The client reloads them (`listChannelGroups`).
 // Goes only to this member, on all devices. Leaving a channel takes it out of its group without this event:
 // the client reloads the groups with `conversations.changed` as well.
 type ChannelGroupsChangedEvent struct {
@@ -3896,7 +3899,8 @@ type Conversation struct {
 // channel, otherwise to those of the conversation. Only the members of the conversation learn who joins and leaves, even for a public
 // channel; if someone joins or leaves the Space, there is `members.changed` instead of one event per
 // channel. If a member changes how much they want to hear from the conversation
-// (`putNotificationLevel`), the event goes only to this member, on all devices.
+// (`putNotificationLevel`), or marks it as a favorite or no longer does (`putFavorite`, `deleteFavorite`), the
+// event goes only to this member, on all devices.
 type ConversationChangedEvent struct {
 	ConversationId openapi_types.UUID           `json:"conversationId"`
 	SpaceId        openapi_types.UUID           `json:"spaceId"`
@@ -4051,7 +4055,11 @@ type ConversationMembership struct {
 
 	// CanReply Whether the member may reply in the threads of the conversation, as `canPost` says for posting. Whoever may post
 	// may reply. Missing in the answers of a pod of an earlier release.
-	CanReply *bool     `json:"canReply,omitempty"`
+	CanReply *bool `json:"canReply,omitempty"`
+
+	// Favorite Whether the member marked the conversation as a favorite (`putFavorite`), which nobody else sees. Missing in the
+	// answers of a pod of an earlier release; a client then offers no star.
+	Favorite *bool     `json:"favorite,omitempty"`
 	JoinedAt time.Time `json:"joinedAt"`
 
 	// LastReadSeq Sequence number of the last read message; 0 if none has been read yet. At least `expiredSeq` of the
@@ -5060,6 +5068,8 @@ type ExportedConversation struct {
 
 // ExportedConversationMembership defines model for ExportedConversationMembership.
 type ExportedConversationMembership struct {
+	// Favorite Whether the account marked the conversation as a favorite. Missing in a file of a pod of an earlier release.
+	Favorite *bool              `json:"favorite,omitempty"`
 	Id       openapi_types.UUID `json:"id"`
 	JoinedAt time.Time          `json:"joinedAt"`
 
@@ -5254,7 +5264,7 @@ type ExportedMembership struct {
 	Avatar *ExportedPicture `json:"avatar"`
 	Away   bool             `json:"away"`
 
-	// ChannelGroups The groups the account sorts its channels into in the Space, in its order.
+	// ChannelGroups The groups the account sorts its channels and direct messages into in the Space, in its order.
 	ChannelGroups []ChannelGroup `json:"channelGroups"`
 
 	// Colors The colors of one's own in the Space; empty without.
@@ -5292,7 +5302,8 @@ type ExportedMembership struct {
 	// `member` here, and `customRole` of the member names that role.
 	Role Role `json:"role"`
 
-	// SidebarSections Both sections of the sidebar below the groups, each with whether the account has collapsed it.
+	// SidebarSections The sections of the sidebar besides the groups, each with whether the account has collapsed it. `favorites` is
+	// missing in a file of a pod of an earlier release.
 	SidebarSections []SidebarSection `json:"sidebarSections"`
 
 	// Title What the member says they do; empty without.
@@ -7873,13 +7884,15 @@ type SidebarSection struct {
 	// Collapsed Whether the sidebar shows the section collapsed, on every device of the member.
 	Collapsed bool `json:"collapsed"`
 
-	// Section A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
-	// messages".
+	// Section A section of the sidebar besides the channel groups: "Favorites" above them, and below them "Channels", the
+	// channels in no group, and "Direct messages", the direct messages in none. What is a favorite stands only among
+	// the favorites.
 	Section SidebarSectionName `json:"section"`
 }
 
-// SidebarSectionName A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
-// messages".
+// SidebarSectionName A section of the sidebar besides the channel groups: "Favorites" above them, and below them "Channels", the
+// channels in no group, and "Direct messages", the direct messages in none. What is a favorite stands only among
+// the favorites.
 type SidebarSectionName string
 
 // SidebarSectionUpdate defines model for SidebarSectionUpdate.
@@ -9793,8 +9806,9 @@ type RunId = openapi_types.UUID
 // ScheduledMessageId defines model for ScheduledMessageId.
 type ScheduledMessageId = openapi_types.UUID
 
-// Section A section of the sidebar below the channel groups: "Channels", the channels in no group, or "Direct
-// messages".
+// Section A section of the sidebar besides the channel groups: "Favorites" above them, and below them "Channels", the
+// channels in no group, and "Direct messages", the direct messages in none. What is a favorite stands only among
+// the favorites.
 type Section = SidebarSectionName
 
 // SpaceId defines model for SpaceId.
@@ -11636,6 +11650,12 @@ type ServerInterface interface {
 	// PutDraft Save the draft of a conversation
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/draft)
 	PutDraft(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// DeleteFavorite Take a conversation out of the favorites
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/favorite)
+	DeleteFavorite(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// PutFavorite Mark a conversation as a favorite
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/favorite)
+	PutFavorite(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// ListConversationFiles All files of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
 	ListConversationFiles(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListConversationFilesParams)
@@ -11990,10 +12010,10 @@ type ServerInterface interface {
 	// UpdateChannelGroup Rename, collapse or move a channel group
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
 	UpdateChannelGroup(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId)
-	// DeleteChannelGroupChannel Take a channel out of a channel group
+	// DeleteChannelGroupChannel Take a channel or a direct message out of a channel group
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	DeleteChannelGroupChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId, conversationId ConversationId)
-	// PutChannelGroupChannel Put a channel into a channel group
+	// PutChannelGroupChannel Put a channel or a direct message into a channel group
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	PutChannelGroupChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, channelGroupId ChannelGroupId, conversationId ConversationId)
 	// PutSidebarSection Collapse or expand a section of the sidebar
@@ -15161,6 +15181,76 @@ func (siw *ServerInterfaceWrapper) PutDraft(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutDraft(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteFavorite operation middleware
+func (siw *ServerInterfaceWrapper) DeleteFavorite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteFavorite(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutFavorite operation middleware
+func (siw *ServerInterfaceWrapper) PutFavorite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutFavorite(w, r, spaceId, conversationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23164,6 +23254,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/read-all", wrapper.MarkAllRead)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state", wrapper.PutReadState)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level", wrapper.PutNotificationLevel)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/favorite", wrapper.DeleteFavorite)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/favorite", wrapper.PutFavorite)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", wrapper.ListMessages)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", wrapper.CreateMessage)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}", wrapper.DeleteMessage)
@@ -27098,6 +27190,74 @@ type PutDraftdefaultJSONResponse struct {
 }
 
 func (response PutDraftdefaultJSONResponse) VisitPutDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFavoriteRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type DeleteFavoriteResponseObject interface {
+	VisitDeleteFavoriteResponse(w http.ResponseWriter) error
+}
+
+type DeleteFavorite204Response struct {
+}
+
+func (response DeleteFavorite204Response) VisitDeleteFavoriteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteFavoritedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteFavoritedefaultJSONResponse) VisitDeleteFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutFavoriteRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type PutFavoriteResponseObject interface {
+	VisitPutFavoriteResponse(w http.ResponseWriter) error
+}
+
+type PutFavorite204Response struct {
+}
+
+func (response PutFavorite204Response) VisitPutFavoriteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type PutFavoritedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutFavoritedefaultJSONResponse) VisitPutFavoriteResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -35330,6 +35490,12 @@ type StrictServerInterface interface {
 	// PutDraft Save the draft of a conversation
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/draft)
 	PutDraft(ctx context.Context, request PutDraftRequestObject) (PutDraftResponseObject, error)
+	// DeleteFavorite Take a conversation out of the favorites
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/favorite)
+	DeleteFavorite(ctx context.Context, request DeleteFavoriteRequestObject) (DeleteFavoriteResponseObject, error)
+	// PutFavorite Mark a conversation as a favorite
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/favorite)
+	PutFavorite(ctx context.Context, request PutFavoriteRequestObject) (PutFavoriteResponseObject, error)
 	// ListConversationFiles All files of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
 	ListConversationFiles(ctx context.Context, request ListConversationFilesRequestObject) (ListConversationFilesResponseObject, error)
@@ -35684,10 +35850,10 @@ type StrictServerInterface interface {
 	// UpdateChannelGroup Rename, collapse or move a channel group
 	// (PATCH /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId})
 	UpdateChannelGroup(ctx context.Context, request UpdateChannelGroupRequestObject) (UpdateChannelGroupResponseObject, error)
-	// DeleteChannelGroupChannel Take a channel out of a channel group
+	// DeleteChannelGroupChannel Take a channel or a direct message out of a channel group
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	DeleteChannelGroupChannel(ctx context.Context, request DeleteChannelGroupChannelRequestObject) (DeleteChannelGroupChannelResponseObject, error)
-	// PutChannelGroupChannel Put a channel into a channel group
+	// PutChannelGroupChannel Put a channel or a direct message into a channel group
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}/channels/{conversationId})
 	PutChannelGroupChannel(ctx context.Context, request PutChannelGroupChannelRequestObject) (PutChannelGroupChannelResponseObject, error)
 	// PutSidebarSection Collapse or expand a section of the sidebar
@@ -38393,6 +38559,60 @@ func (sh *strictHandler) PutDraft(w http.ResponseWriter, r *http.Request, spaceI
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutDraftResponseObject); ok {
 		if err := validResponse.VisitPutDraftResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteFavorite operation middleware
+func (sh *strictHandler) DeleteFavorite(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request DeleteFavoriteRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteFavorite(ctx, request.(DeleteFavoriteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteFavorite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteFavoriteResponseObject); ok {
+		if err := validResponse.VisitDeleteFavoriteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutFavorite operation middleware
+func (sh *strictHandler) PutFavorite(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request PutFavoriteRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutFavorite(ctx, request.(PutFavoriteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutFavorite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutFavoriteResponseObject); ok {
+		if err := validResponse.VisitPutFavoriteResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

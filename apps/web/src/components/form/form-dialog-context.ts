@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useCallback, useContext, useEffect, useId } from "react";
 
 export interface FormDialogGuard {
   // Unsaved input: closing asks first.
@@ -9,7 +9,14 @@ export interface FormDialogGuard {
 
 interface FormDialogControls {
   close: () => void;
-  report: (guard: FormDialogGuard) => void;
+  // Asks about unsaved input, as closing does. false: the person stays, or something is being saved.
+  mayLeave: () => Promise<boolean>;
+  // What a content reports under a name of its own; null takes it back.
+  report: (source: string, guard: FormDialogGuard | null) => void;
+  // Whether a content other than this one has unsaved input or is saving.
+  isHeldBeside: (source: string) => boolean;
+  // Any content has unsaved input.
+  unsaved: boolean;
 }
 
 export const FormDialogContext = createContext<FormDialogControls | null>(null);
@@ -27,10 +34,25 @@ export function useCloseFormDialog(): () => void {
   return useControls().close;
 }
 
-// Tells the surrounding FormDialog whether input is pending or saving is in progress.
-export function useFormDialogGuard({ dirty, busy }: FormDialogGuard): void {
-  const { report } = useControls();
+// For what leads away from the dialog other than by closing it: asks first if there is unsaved input.
+export function useMayLeaveFormDialog(): () => Promise<boolean> {
+  return useControls().mayLeave;
+}
+
+// Whether anything in the dialog is not saved yet, also on a tab that is not shown.
+export function useFormDialogUnsaved(): boolean {
+  return useControls().unsaved;
+}
+
+// Tells the surrounding FormDialog whether input is pending or saving is in progress, for as long as the content is
+// there. Contents side by side, such as the tabs of a channel, each report for themselves; the returned function says
+// whether another one holds the dialog open.
+export function useFormDialogGuard({ dirty, busy }: FormDialogGuard): () => boolean {
+  const { report, isHeldBeside } = useControls();
+  const source = useId();
   useEffect(() => {
-    report({ dirty, busy });
-  }, [report, dirty, busy]);
+    report(source, { dirty, busy });
+  }, [report, source, dirty, busy]);
+  useEffect(() => () => report(source, null), [report, source]);
+  return useCallback(() => isHeldBeside(source), [isHeldBeside, source]);
 }

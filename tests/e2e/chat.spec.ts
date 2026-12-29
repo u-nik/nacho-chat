@@ -64,6 +64,7 @@ const MESSAGE_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/mess
 const MESSAGE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+$/;
 const CONVERSATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+$/;
 const READ_STATE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/read-state$/;
+const UNREAD_PATH = /^\/api\/v1\/account\/unread$/;
 
 /** Sends through the API and waits until the pages show the last of the messages. */
 async function postAndShow(author: Page, conversation: Conversation, texts: string[], ...views: Page[]): Promise<void> {
@@ -253,6 +254,16 @@ function fourLines(count: number): string[] {
   return numbered(count).map((text) => `${text}\nmit\nvier\nZeilen`);
 }
 
+/** How many messages a page with `holdMessages` holds back. */
+function heldMessages(page: Page): Promise<number> {
+  return page.evaluate(() => (Reflect.get(window, "nachoHeldMessages") as HeldMessages).count());
+}
+
+/** Passes on the next message that a page with `holdMessages` holds back. */
+function letMessageIn(page: Page): Promise<void> {
+  return page.evaluate(() => (Reflect.get(window, "nachoHeldMessages") as HeldMessages).letIn(1));
+}
+
 /** A history at its end that is higher than its view, and messages that the page holds back. */
 async function historyWithHeld(page: Page, held: string[]): Promise<void> {
   await signUp(page, newPerson());
@@ -264,9 +275,7 @@ async function historyWithHeld(page: Page, held: string[]): Promise<void> {
   await caughtUp();
   await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
   await postMessages(page, main, held);
-  await expect
-    .poll(() => page.evaluate(() => (Reflect.get(window, "nachoHeldMessages") as HeldMessages).count()))
-    .toBe(held.length);
+  await expect.poll(() => heldMessages(page)).toBe(held.length);
 }
 
 // Between the moment the view goes to the end and the browser's word about it, which comes with the next frame. A message
@@ -512,6 +521,54 @@ test("unread messages from a channel someone was just added to also count on the
   await expectConversation(bensPage, main.name);
   await expect(conversationLink(bensPage, closed.name)).toHaveAttribute("data-unread", "3");
   await expect(rail).toHaveAttribute("data-unread", "3");
+});
+
+test("a message that the server has counted before the page hears of it counts once on the space the page does not show", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const rail = railItem(bensPage, space.slug);
+  const elsewhere = await createSpace(bensPage);
+  const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
+  const caughtUp = await holdMessages(bensPage);
+  await bensPage.reload();
+  await expectInSpace(bensPage, elsewhere);
+  // The page asks for the counters at its start and once more after the greeting of the connection. Only then does
+  // nothing else ask for them.
+  await caughtUp();
+  await expect(rail).toHaveAttribute("data-unread", "0");
+
+  // Anna mentions Ben; the event is on its way. When she adds him to a channel, the page asks for the counters, and the
+  // answer includes the message.
+  const asksForCounters = () =>
+    bensPage.waitForResponse((response) => UNREAD_PATH.test(new URL(response.url()).pathname));
+  await postMessages(page, main, [`<@${bensId}> eins`]);
+  await expect.poll(() => heldMessages(bensPage)).toBe(1);
+  await expect(rail).toHaveAttribute("data-unread", "0");
+  // The page takes an event for one that may be late only shortly after the answer: its clock stands still, so that a
+  // slow run does not use that time up. Timers go on.
+  await bensPage.clock.setFixedTime(new Date());
+  const counted = asksForCounters();
+  await addToChannel(page, closed, bensId);
+  await counted;
+  await expect(rail).toHaveAttribute("data-unread", "1");
+  await expect(rail).toHaveAttribute("data-mentions", "1");
+
+  // Only now does the event arrive. The page cannot tell and asks once more.
+  const checked = asksForCounters();
+  await letMessageIn(bensPage);
+  await checked;
+  await expect(rail).toHaveAttribute("data-unread", "1");
+  await expect(rail).toHaveAttribute("data-mentions", "1");
+
+  // What it hears of next counts on from there.
+  await postMessages(page, main, [`<@${bensId}> zwei`]);
+  await expect.poll(() => heldMessages(bensPage)).toBe(1);
+  await letMessageIn(bensPage);
+  await expect(rail).toHaveAttribute("data-unread", "2");
+  await expect(rail).toHaveAttribute("data-mentions", "2");
 });
 
 test("if someone is added to a channel while the page switches to its space for the first time, the channel then appears in the sidebar", async ({

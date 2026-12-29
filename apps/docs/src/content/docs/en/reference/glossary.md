@@ -20,6 +20,7 @@ Terms are sorted by the alphabet.
 | Default channel | A channel that everybody who joins the space is added to. [Manage a channel](../channels/manage.md#default-channels-and-the-main-channel) |
 | Direct message | A conversation between you and one to seven others. [Direct messages](../channels/direct-messages.md) |
 | Event subscription | Has Nacho call an address of yours whenever something happens. [Event subscriptions](../integrations/event-subscriptions.md) |
+| Favorite | A channel or a direct message that you marked with a star. It stands at the top of your sidebar. [Sort the sidebar](../channels/sidebar.md#mark-favorites) |
 | Group | Several members under one name, to mention them together. [Groups](../space/groups.md) – not to be confused with the groups in your [sidebar](../channels/sidebar.md) |
 | Guest | A person from outside who sees only the channels chosen for them. [Guests](../space/guests.md) |
 | Imported | The mark on somebody who wrote in a Slack workspace that was imported and does not belong to the space. [Import from Slack](../space/import.md#whose-messages-they-are) |
