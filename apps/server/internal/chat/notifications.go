@@ -237,7 +237,7 @@ func (s *Service) notificationView(ctx context.Context, scope *tenant.Scope, who
 	case noteReminder:
 		title = reminderTitle(reads, title)
 	case noteKeyword:
-		title += ": " + note.Keyword
+		title = keywordTitle(reads, title, note.Keyword)
 	}
 	result = openapi.Notification{
 		SpaceId:        spaceID,

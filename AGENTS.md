@@ -166,6 +166,11 @@ findings:
 - Always commit with `git commit --no-gpg-sign`. Signing happens only at review by a human.
 - Documentation in English; code, identifiers, and commit types in English. Code comments in English as well
   (proposed, specification decision 30). User-facing texts live in the language catalogs.
+- What the server writes to people (emails, notifications, answers of commands) are ICU messages in
+  `apps/server/internal/locale/messages/<language>.json`, with English as the source, in the format and by the rules of
+  the web client's (`apps/web/AGENTS.md`, specification 5.12): whole sentences, a new or changed text in `en.json` and
+  `de.json`, and one whose placeholders change deleted from the other languages. Code names a text by its key as a
+  literal and never compares a language to choose one. Only the templates of workflows are documents per language.
 - A change that people using Nacho see (a feature, a label, a limit, a right) also updates the user documentation in
   `apps/docs/`, in both languages, with new screenshots where the picture has changed (`apps/docs/AGENTS.md`).
 - Keep the existing structure and versions; new dependencies and new building blocks in the cluster only with a

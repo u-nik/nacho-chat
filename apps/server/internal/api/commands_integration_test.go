@@ -79,6 +79,19 @@ func TestCommandsAreListedInTheLanguageOfWhoAsks(t *testing.T) {
 		t.Errorf("with English chosen the command reads %+v", got)
 	}
 
+	// While a release with a further language is rolled out, a pod of this one reads it from an account: the browser decides,
+	// and the profile keeps what was chosen.
+	a.sql(t, "update accounts set locale = 'tlh' where email = $1", ada.email)
+	foreign := into[openapi.CommandList](t, a.call(t, ada, http.MethodGet, spacePath(acme, "/commands"), nil, german), http.StatusOK)
+	if got := foreign.Items[2]; got.Usage != "/dm @mitglied [Text]" {
+		t.Errorf("with a language nobody here knows the command reads %+v", got)
+	}
+	kept := into[openapi.Account](t, a.call(t, ada, http.MethodGet, "/api/v1/account", nil), http.StatusOK)
+	renamed := into[openapi.Account](t, a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"name": "Countess"}, ifMatch(kept.Etag)), http.StatusOK)
+	if kept.Locale != "tlh" || renamed.Locale != "tlh" {
+		t.Errorf("the profile names %q and, after another name, %q, want tlh", kept.Locale, renamed.Locale)
+	}
+
 	if got := a.call(t, eve, http.MethodGet, spacePath(acme, "/commands"), nil); !got.failed(t, http.StatusNotFound, "not_found") {
 		t.Errorf("commands for an outsider: status %d, body %q", got.status, got.body)
 	}

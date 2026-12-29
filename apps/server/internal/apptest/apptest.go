@@ -255,7 +255,13 @@ func (a *App) Count(t *testing.T, statement string, args ...any) (n int) {
 // Eventually waits for something another goroutine brings about, such as a worked job.
 func Eventually(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	EventuallyWithin(t, 20*time.Second, what, done)
+}
+
+// EventuallyWithin is Eventually with a limit of its own, for work that takes long on a busy machine.
+func EventuallyWithin(t *testing.T, limit time.Duration, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(limit)
 	for !done() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

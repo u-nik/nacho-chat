@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -42,7 +43,8 @@ type process struct {
 // startRole runs a role with every option on, against the services of the test run.
 func startRole(t *testing.T, run func(context.Context) error, database *testenv.DB, change map[string]string) *process {
 	t.Helper()
-	p := &process{public: freeAddress(t), internal: freeAddress(t), spans: &atomic.Int32{}}
+	ports := openPorts(t, 2)
+	p := &process{public: ports[0], internal: ports[1], spans: &atomic.Int32{}}
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/traces" {
 			p.spans.Add(1)
@@ -98,15 +100,32 @@ func startRole(t *testing.T, run func(context.Context) error, database *testenv.
 	return p
 }
 
-// freeAddress is a port of this machine nobody listens on.
-func freeAddress(t *testing.T) string {
+// openPorts opens n ports of this machine and returns their addresses. The role gets the open port when it listens on
+// one of them, so nothing else can take it before: not another test, and not a connection that needs a port to go out.
+func openPorts(t *testing.T, n int) []string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	open := map[string]net.Listener{}
+	addresses := make([]string, 0, n)
+	for range n {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = listener.Close() })
+		address := listener.Addr().String()
+		open[address] = listener
+		addresses = append(addresses, address)
 	}
-	defer func() { _ = listener.Close() }()
-	return listener.Addr().String()
+	before := listen
+	t.Cleanup(func() { listen = before })
+	listen = func(_ context.Context, network, address string) (net.Listener, error) {
+		listener, ok := open[address]
+		if !ok {
+			return nil, fmt.Errorf("the role listens on %s %s, which its configuration does not name", network, address)
+		}
+		return listener, nil
+	}
+	return addresses
 }
 
 func within(t *testing.T, limit time.Duration, what string, met func() bool) {
@@ -164,6 +183,19 @@ func (p *process) ended(t *testing.T) {
 	p.stop()
 	if p.spans.Load() == 0 {
 		t.Error("the role sent no traces")
+	}
+}
+
+// The ports of a role are taken from the moment the test names them, and the role still gets them.
+func TestNobodyTakesThePortsOfARoleBeforeItDoes(t *testing.T) { //nolint:paralleltest // sets how the process listens
+	for _, address := range openPorts(t, 2) {
+		if thief, err := net.Listen("tcp", address); err == nil {
+			_ = thief.Close()
+			t.Errorf("somebody else can listen on %s", address)
+		}
+		if _, err := listen(t.Context(), "tcp", address); err != nil {
+			t.Errorf("the role listens on %s: %v", address, err)
+		}
 	}
 }
 

@@ -7,21 +7,22 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
-// pauses are the pauses /pause offers, those of the account menu (docs/specification.md 3.14): what somebody types
-// for each, by language, and what it means.
+// pauses are the pauses /pause offers, those of the account menu (docs/specification.md 3.14): the texts that say what
+// somebody types for each and what it means.
 var pauses = []struct {
 	choice openapi.PauseChoice
-	value  map[string]string
-	label  map[string]string
+	value  string
+	label  string
 }{
-	{openapi.PauseHalfHour, both("30m"), texts("30 Minuten", "30 minutes")},
-	{openapi.PauseHour, both("1h"), texts("1 Stunde", "1 hour")},
-	{openapi.PauseTwoHours, both("2h"), texts("2 Stunden", "2 hours")},
-	{openapi.PauseTomorrow, texts("morgen", "tomorrow"), texts("Bis morgen, 9:00 Uhr", "Until tomorrow, 9:00")},
-	{openapi.PauseMonday, texts("montag", "monday"), texts("Bis Montag, 9:00 Uhr", "Until Monday, 9:00")},
+	{openapi.PauseHalfHour, "commands.choices.halfHour.value", "commands.choices.halfHour.label"},
+	{openapi.PauseHour, "commands.choices.hour.value", "commands.choices.hour.label"},
+	{openapi.PauseTwoHours, "commands.choices.twoHours.value", "commands.choices.twoHours.label"},
+	{openapi.PauseTomorrow, "commands.choices.tomorrow.value", "commands.choices.tomorrow.label"},
+	{openapi.PauseMonday, "commands.choices.monday.value", "commands.choices.monday.label"},
 }
 
 // readPause reads what follows /pause: one of the pauses, in any language, or a time of day, which counts for the next
@@ -32,8 +33,8 @@ func readPause(args string, now time.Time, timeZone string) (openapi.AccountUpda
 	}
 	typed := strings.ToLower(args)
 	for _, pause := range pauses {
-		for _, value := range pause.value {
-			if typed == value {
+		for _, language := range locale.Languages {
+			if typed == locale.In(language).Say(pause.value) {
 				return openapi.AccountUpdate{PauseFor: &pause.choice}, nil
 			}
 		}

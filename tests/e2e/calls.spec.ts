@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
-import { conversationUrl, openView, signOut } from "./support/app.ts";
+import { controlEvents, conversationUrl, openSpaceMenu, openView, signOut } from "./support/app.ts";
+import { expectFloatingBars, expectStrips } from "./support/bars.ts";
 import {
   addToChannel,
   conversationLink,
@@ -16,6 +17,7 @@ import { desktopOf, inDesktopApp } from "./support/desktop.ts";
 import { usedDevices, watchDevices } from "./support/devices.ts";
 import { expect, test } from "./support/fixtures.ts";
 import type { PageGuard } from "./support/guard.ts";
+import { fakeBrowser } from "./support/notifications.ts";
 import { expectNotice, pauseFor, resume } from "./support/quiet.ts";
 import { unique } from "./support/unique.ts";
 
@@ -123,6 +125,34 @@ test("two people talk in a channel, one shares the screen, and the call ends wit
   await expect(bensPage.getByTestId("call-entry")).toHaveAttribute("data-running", "false");
   await expect(bensPage.getByTestId("call-bar")).toHaveCount(0);
   await expect(page.getByTestId("call-entry")).toContainText("2 Personen");
+});
+
+test("elsewhere in the app a call stands in a bar like the others, also with all of them at once", async ({
+  page,
+  newSession,
+}) => {
+  await fakeBrowser(page, { access: "default" });
+  const line = await controlEvents(page);
+  await spaceWithTwo(page, newSession);
+  await page.getByTestId("call-start").click();
+  await expectLive(page);
+  await openView(page, "members");
+  const members = page.getByTestId("members");
+  await expectFloatingBars(page, ["notification-prompt", "call-dock"], members);
+  await line.cut();
+  await expectFloatingBars(page, ["connection-banner", "notification-prompt", "call-dock"], members);
+  // The same in a Space with colors of one's own.
+  await openSpaceMenu(page);
+  await page.getByTestId("space-colors-link").click();
+  const plum = page.locator('[data-testid="space-colors-tile"][data-preset="plum"]');
+  await plum.click();
+  await expect(plum).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("display-name-dialog")).toBeHidden();
+  await expectFloatingBars(page, ["connection-banner", "notification-prompt", "call-dock"], members);
+  await expectStrips(page, ["connection-banner", "notification-prompt", "call-dock"]);
+  await page.getByTestId("call-leave").click();
+  await expect(page.getByTestId("call-dock")).toHaveCount(0);
 });
 
 test("a call in a direct message rings for the other person, who joins from there", async ({ page, newSession }) => {

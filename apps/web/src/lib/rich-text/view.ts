@@ -21,8 +21,15 @@ export const NO_FORMATS: FormatState = {
   codeBlock: false,
 };
 
+// An emoji of the Space in the field: its name, and the element its picture goes into.
+export interface EmojiElement {
+  key: string;
+  name: string;
+  element: HTMLElement;
+}
+
 // What is typed at the caret, as the suggestion lists read it (triggerAt in mentions.ts): the line up to the caret, a
-// mention in it as one character that starts nothing. `commands`: a `/` here opens the commands, at the start of the
+// mention or an emoji in it as one character that starts nothing. `commands`: a `/` here opens the commands, at the start of the
 // first line only.
 export interface CaretText {
   text: string;

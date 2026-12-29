@@ -10,6 +10,7 @@ import {
   COMMAND_PRIORITY_CRITICAL,
   COMMAND_PRIORITY_HIGH,
   CONTROLLED_TEXT_INSERTION_COMMAND,
+  HISTORIC_TAG,
   INSERT_PARAGRAPH_COMMAND,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
@@ -18,6 +19,7 @@ import {
   type RangeSelection,
   SKIP_DOM_SELECTION_TAG,
 } from "lexical";
+import type { EmojiNamed } from "../custom-emoji.ts";
 import type { MentionPick, MentionRange, Trigger } from "../mentions.ts";
 import {
   $caretText,
@@ -27,15 +29,19 @@ import {
   $insertText,
   $insertWithNames,
   $setLink,
+  $settleEmoji,
   createComposerEditor,
+  EMOJI_ONLY,
   fieldOf,
+  LOAD_TAG,
   loadField,
   setKnownNames,
+  setSending,
   toggleBlock,
   toggleFormat,
 } from "./editor.ts";
 import type { Source } from "./read.ts";
-import type { BlockKind, Format, FormatState, RichView } from "./view.ts";
+import type { BlockKind, EmojiElement, Format, FormatState, RichView } from "./view.ts";
 import type { Field } from "./write.ts";
 
 // The rich-text field as the composer and the edit field drive it, without React. The components load this module on
@@ -45,6 +51,8 @@ export interface RichCallbacks {
   // The text changed in the editor (typing, pasting, a format, undo): the field's text and the names in it.
   change: (field: Field) => void;
   view: (view: RichView) => void;
+  // The emoji the field shows changed, or their elements: whoever drives the field draws their pictures.
+  emoji: (emoji: readonly EmojiElement[]) => void;
   // A key before the editor acts on it. Whatever prevents its default takes it from the editor.
   key: (event: KeyboardEvent) => void;
   // Pasting; true: taken (files for the message).
@@ -56,6 +64,11 @@ export interface RichController {
   attach: (root: HTMLElement | null) => void;
   // Whom the field has named so far (`FieldMentions.known`): a name that comes back in one piece means them again.
   setKnown: (picks: readonly MentionPick[]) => void;
+  // The emoji whose names go out as emoji, and whether `@channel` and `@here` go out as IDs: the names show as pictures
+  // exactly where sending turns them into emoji. Returns the field's text where that changed it: a name that lost its
+  // picture may need an escape to stay text. Called while a change is reported (it made the text a command, say) or an
+  // input method writes, it takes effect right after that, and reports such a text as a change.
+  setEmoji: (emoji: readonly EmojiNamed[], broadcast: boolean) => Field | null;
   // What the field shows, line by line, without Markdown: the text of a command whose arguments are no Markdown, as the
   // text field sends it as typed.
   typedText: () => string;
@@ -82,8 +95,8 @@ export interface RichController {
   dispose: () => void;
 }
 
-// Marks the update that loads a text from outside: it is not a change of the field.
-const LOAD_TAG = "nacho-load";
+// Marks the update that shows the emoji anew: whoever asked for it learns of the text from `setEmoji`.
+const EMOJI_TAG = "nacho-emoji";
 
 function sameField(left: Field, text: string, ranges: readonly MentionRange[]): boolean {
   return (
@@ -127,20 +140,72 @@ export function createRichController(callbacks: RichCallbacks): RichController {
   let source: Source | null = null;
   let last: Field = { text: "", ranges: [] };
   let kept: RangeSelection | null = null;
+  let reporting = false;
+  let waiting: { emoji: readonly EmojiNamed[]; broadcast: boolean } | null = null;
 
   const read = <T>(fn: () => T): T => editor.read(fn);
   const discrete = (fn: () => void) => editor.update(fn, { discrete: true });
 
+  // Lexical would put its caret into a new text and take focus with it: from a button that sent the text, on a phone with
+  // the on-screen keyboard.
+  const withoutFocus = (): string[] => {
+    const root = editor.getRootElement();
+    return root !== null && !root.contains(document.activeElement) ? [SKIP_DOM_SELECTION_TAG] : [];
+  };
+
+  const showEmoji = (emoji: readonly EmojiNamed[], broadcast: boolean): Field | null => {
+    source = setSending(editor, { emoji, broadcast }, last, [EMOJI_TAG, ...withoutFocus()]);
+    const field = source === null ? last : fieldOf(editor, source);
+    if (sameField(last, field.text, field.ranges)) {
+      return null;
+    }
+    last = field;
+    return field;
+  };
+
+  // An update made while the editor tells of the one before waits for its end: what is read here would be old.
+  const showWaiting = () => {
+    if (waiting === null || editor.isComposing()) {
+      return;
+    }
+    const { emoji, broadcast } = waiting;
+    waiting = null;
+    const field = showEmoji(emoji, broadcast);
+    if (field !== null) {
+      callbacks.change(field);
+    }
+  };
+
   const unregister = [
+    editor.registerDecoratorListener<{ name: string }>((decorators) =>
+      callbacks.emoji(
+        Object.entries(decorators).flatMap(([key, { name }]) => {
+          const element = editor.getElementByKey(key);
+          return element === null ? [] : [{ key, name, element }];
+        }),
+      ),
+    ),
     editor.registerUpdateListener(({ dirtyElements, dirtyLeaves, tags }) => {
       callbacks.view(read($view));
-      if (tags.has(LOAD_TAG) || (dirtyElements.size === 0 && dirtyLeaves.size === 0)) {
+      if (waiting !== null) {
+        queueMicrotask(showWaiting);
+      }
+      if (tags.has(HISTORIC_TAG)) {
+        // What undo and redo bring back is as it was then: an emoji may be gone from the Space since.
+        editor.update($settleEmoji, { discrete: true, tag: EMOJI_ONLY });
+      }
+      if (tags.has(LOAD_TAG) || tags.has(EMOJI_TAG) || (dirtyElements.size === 0 && dirtyLeaves.size === 0)) {
         return;
       }
       const field = fieldOf(editor, source);
       if (!sameField(last, field.text, field.ranges)) {
         last = field;
-        callbacks.change(field);
+        reporting = true;
+        try {
+          callbacks.change(field);
+        } finally {
+          reporting = false;
+        }
       }
     }),
     editor.registerCommand(
@@ -205,6 +270,15 @@ export function createRichController(callbacks: RichCallbacks): RichController {
   return {
     attach: (root) => editor.setRootElement(root),
     setKnown: (picks) => setKnownNames(editor, picks),
+    setEmoji: (emoji, broadcast) => {
+      waiting = null;
+      if (!reporting && !editor.isComposing()) {
+        return showEmoji(emoji, broadcast);
+      }
+      waiting = { emoji, broadcast };
+      queueMicrotask(showWaiting);
+      return null;
+    },
     typedText: () =>
       read(() =>
         $getRoot()
@@ -217,11 +291,7 @@ export function createRichController(callbacks: RichCallbacks): RichController {
         return;
       }
       last = { text, ranges: [...ranges] };
-      // Lexical would put its caret into the new text and take focus with it: from a button that sent the text, on a phone
-      // with the on-screen keyboard.
-      const root = editor.getRootElement();
-      const elsewhere = root !== null && !root.contains(document.activeElement);
-      source = loadField(editor, text, ranges, elsewhere ? [LOAD_TAG, SKIP_DOM_SELECTION_TAG] : [LOAD_TAG]);
+      source = loadField(editor, text, ranges, withoutFocus());
       editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
     },
     setEditable: (editable) => editor.setEditable(editable),
@@ -290,6 +360,7 @@ export function createRichController(callbacks: RichCallbacks): RichController {
       return formats();
     },
     dispose: () => {
+      waiting = null;
       for (const stop of unregister) {
         stop();
       }

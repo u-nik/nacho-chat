@@ -9,6 +9,7 @@ import {
   commandText,
   copiedMentions,
   encodeMentions,
+  goesOutAsTyped,
   insertMention,
   type MentionPick,
   mentionedGroups,
@@ -203,6 +204,9 @@ export function useComposer(
     text,
     ranges: mentions.ranges,
     known: mentions.known,
+    // Where the names go out as typed, they show as typed.
+    emoji: isCommand && goesOutAsTyped(submission.text, commands ?? []) ? NO_EMOJI : customEmoji,
+    broadcast,
     locked: running,
     inputRef,
     change: (next, ranges) => {
