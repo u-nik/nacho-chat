@@ -1,22 +1,9 @@
-import {
-  DoorOpen,
-  Ellipsis,
-  FolderInput,
-  Info,
-  Plus,
-  Settings,
-  Trash2,
-  Users,
-  Webhook,
-  Workflow,
-  X,
-} from "lucide-react";
+import { DoorOpen, Ellipsis, Info, Settings, Trash2, Users, Webhook, Workflow } from "lucide-react";
 import { useState } from "react";
 import { ChannelDialog } from "@/components/channel/channel-dialog";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
-import { FormDialog } from "@/components/form/form-dialog";
+import { useMenuHandover } from "@/components/layout/use-menu-handover";
 import { CreateLinkDialog } from "@/components/links/create-link-dialog";
-import { ChannelGroupForm } from "@/components/sidebar/channel-group-form";
 import { useChannelGroups } from "@/components/sidebar/use-channel-groups";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -24,23 +11,18 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { LIMITS } from "@/constants/limits";
 import { type ChannelTab, channelTabs } from "@/lib/channel-dialog";
-import { groupOf } from "@/lib/channel-groups";
 import type { ChannelMenu } from "@/lib/channels";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { type ColumnControl, useColumnButton } from "./column-control";
+import { GroupSubmenu } from "./group-submenu";
 import { MarkReadItem } from "./mark-read-item";
 import { MemberMenuItems } from "./member-menu-items";
+import { NewGroupDialog } from "./new-group-dialog";
 
 interface ConversationMenuProps {
   space: Space;
@@ -54,17 +36,13 @@ interface ConversationMenuProps {
 // The menu in a channel's header; it shows only what `channelMenu` allows this person on this channel. Whatever the
 // server refuses in principle appears as a sentence instead of an entry.
 export function ConversationMenu({ space, conversation, menu, actions, files }: ConversationMenuProps) {
-  const messages = useMessages();
-  const texts = messages.channel.menu;
+  const texts = useMessages().channel.menu;
   const [dialog, setDialog] = useState<"group" | "link" | null>(null);
   // The tab the channel's dialog opens at.
   const [tab, setTab] = useState<ChannelTab | null>(null);
   const trigger = useColumnButton(files);
-  // "Move to group" is the way that always works, also without dragging (3.24): for a channel the person is in, once
-  // their groups are there.
-  const { groups, create, place, release } = useChannelGroups(space);
-  const grouping = conversation.membership !== null ? groups : null;
-  const current = grouping === null ? null : groupOf(grouping, conversation.id);
+  const handover = useMenuHandover();
+  const groups = useChannelGroups(space);
   const DetailsIcon = menu.editable ? Settings : Info;
   const ending = menu.leave !== "absent" || menu.remove !== "absent";
   const tabs = channelTabs(space, conversation);
@@ -85,7 +63,12 @@ export function ConversationMenu({ space, conversation, menu, actions, files }: 
         >
           <Ellipsis aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-w-xs" data-testid="conversation-menu-content">
+        <DropdownMenuContent
+          align="end"
+          className="max-w-xs"
+          onCloseAutoFocus={handover.onCloseAutoFocus}
+          data-testid="conversation-menu-content"
+        >
           <MarkReadItem space={space} conversation={conversation} />
           <DropdownMenuItem
             onSelect={() => setTab(menu.editable ? "settings" : "info")}
@@ -119,58 +102,14 @@ export function ConversationMenu({ space, conversation, menu, actions, files }: 
               {texts.workflows}
             </DropdownMenuItem>
           )}
-          {grouping !== null && (
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger data-testid="conversation-menu-group" data-group-id={current?.id}>
-                <FolderInput aria-hidden="true" />
-                {texts.moveToGroup}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="max-w-xs" data-testid="conversation-menu-group-content">
-                {grouping.length > 0 && (
-                  <>
-                    <DropdownMenuRadioGroup
-                      value={current?.id ?? ""}
-                      onValueChange={(groupId) => {
-                        if (groupId !== current?.id) {
-                          place(conversation.id, groupId);
-                        }
-                      }}
-                    >
-                      {grouping.map((group) => (
-                        <DropdownMenuRadioItem
-                          key={group.id}
-                          value={group.id}
-                          data-testid="conversation-menu-group-item"
-                          data-group-id={group.id}
-                          data-name={group.name}
-                        >
-                          <span className="truncate">{group.name}</span>
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                    <DropdownMenuSeparator />
-                  </>
-                )}
-                <DropdownMenuItem
-                  disabled={grouping.length >= LIMITS.channelGroupsPerMember}
-                  onSelect={() => setDialog("group")}
-                  data-testid="conversation-menu-new-group"
-                >
-                  <Plus aria-hidden="true" />
-                  {texts.newGroup}
-                </DropdownMenuItem>
-                {current !== null && (
-                  <DropdownMenuItem
-                    onSelect={() => release(conversation.id, current.id)}
-                    data-testid="conversation-menu-ungroup"
-                  >
-                    <X aria-hidden="true" />
-                    {texts.removeFromGroup}
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          )}
+          <GroupSubmenu
+            conversation={conversation}
+            groups={groups}
+            onNewGroup={() => {
+              handover.handOver();
+              setDialog("group");
+            }}
+          />
           {ending && <DropdownMenuSeparator />}
           {menu.leave === "offered" && (
             <DropdownMenuItem
@@ -219,26 +158,14 @@ export function ConversationMenu({ space, conversation, menu, actions, files }: 
         onOpenChange={close}
         fallbackFocus={() => trigger.current}
       />
-      {grouping !== null && (
-        <FormDialog
-          open={dialog === "group"}
-          onOpenChange={close}
-          title={texts.newGroupTitle}
-          description={texts.newGroupText(conversation.name)}
-          size="md"
-          testId="channel-group-dialog"
-          // The entry that opened it sat in the inner menu, which is gone by then.
-          fallbackFocus={() => trigger.current}
-        >
-          <ChannelGroupForm
-            submitLabel={messages.sidebar.groups.create}
-            onSubmit={(name) => create(name, conversation.id)}
-            onClose={() => setDialog(null)}
-            inDialog
-            testId="channel-group-dialog-form"
-          />
-        </FormDialog>
-      )}
+      <NewGroupDialog
+        conversation={conversation}
+        name={conversation.name}
+        groups={groups}
+        open={dialog === "group"}
+        onOpenChange={close}
+        fallbackFocus={() => trigger.current}
+      />
     </>
   );
 }

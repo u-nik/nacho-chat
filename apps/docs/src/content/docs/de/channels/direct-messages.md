@@ -25,6 +25,7 @@ Wähle oben in der Seitenleiste **Direktnachrichten** oder drück <kbd>Mod</kbd>
 
 - **Nur Ungelesenes** lässt die Unterhaltungen stehen, in denen etwas ungelesen ist. Eine stumme ist nur dabei, wenn du in einer Nachricht erwähnt wirst.
 - Tipp einen Namen in das Feld oben, um die Liste einzugrenzen. Mehrere Namen finden eine Gruppe. Den Text von Nachrichten findet die [Suche](../messages/search.md).
+- Auch die Direktnachrichten, die du in eine [eigene Gruppe](./sidebar.md#unterhaltungen-in-eine-gruppe-legen) gelegt hast, stehen in der Liste.
 - Das Pluszeichen beginnt eine neue Direktnachricht (**Neue Direktnachricht**).
 - Neue Nachrichten ändern die Liste sofort. Solange du auf sie zeigst, bleibt alles an seinem Platz.
 - Mit der Tastatur führen die Pfeiltasten aus dem Feld in die Liste, und <kbd>Enter</kbd> öffnet eine Unterhaltung. <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> wechseln zur vorigen oder nächsten in der Liste.
@@ -35,7 +36,7 @@ Eine Antwort in einem [Thread](../messages/threads.md) gilt nur dann als letzte 
 
 ## Dein Chat mit dir selbst
 
-In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter **Direktnachrichten** und in der Liste aller Direktnachrichten, mit deinem Namen und „(du)“. Nutze sie für Notizen, Aufgaben, Links und Dateien.
+In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter **Direktnachrichten** oder in der Gruppe, in die du sie gelegt hast, und in der Liste aller Direktnachrichten, mit deinem Namen und „(du)“. Nutze sie für Notizen, Aufgaben, Links und Dateien.
 
 - Sie ist von Anfang an da, auch für Gäste. Niemand muss sie erst öffnen.
 - Du kannst sie weder verlassen noch archivieren oder löschen, und niemand kann dazukommen. Einzelne Nachrichten darin löschst du wie überall.

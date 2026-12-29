@@ -1,9 +1,9 @@
 ---
 title: Die Seitenleiste ordnen
-description: Wie du Channels in eigene Gruppen sortierst, Bereiche einklappst, alles als gelesen markierst und schnell zwischen Unterhaltungen wechselst.
+description: Wie du Channels und Direktnachrichten in eigene Gruppen sortierst, Bereiche einklappst, alles als gelesen markierst und schnell zwischen Unterhaltungen wechselst.
 ---
 
-Wenn du vielen Channels angehörst, halten eigene Gruppen die Seitenleiste übersichtlich, zum Beispiel „Projekte“ oder „☕ Team“. Nur du siehst sie.
+Wenn du vielen Channels angehörst oder mit vielen Personen schreibst, halten eigene Gruppen die Seitenleiste übersichtlich, zum Beispiel „Projekte“ oder „☕ Team“. In einer Gruppe stehen Channels und Direktnachrichten nebeneinander. Nur du siehst sie.
 
 ![Die Seitenleiste mit einer eigenen Gruppe und dem geöffneten Menü der Gruppe](../../../../assets/screenshots/de/channels/sidebar.webp)
 
@@ -13,17 +13,17 @@ Wenn du vielen Channels angehörst, halten eigene Gruppen die Seitenleiste über
 2. Gib einen Namen ein; der Knopf daneben fügt ein Emoji ein.
 3. Wähle **Anlegen**.
 
-## Channels in eine Gruppe legen
+## Unterhaltungen in eine Gruppe legen
 
-- Zieh einen Channel auf die Gruppe, an die Stelle, an der er stehen soll.
-- Oder zeig auf die Überschrift der Gruppe und klick auf das Pluszeichen, um einen Channel auszuwählen.
-- Oder öffne das Menü des Channels und wähle **In Gruppe verschieben**.
+- Zieh einen Channel oder eine Direktnachricht auf die Gruppe, an die gewünschte Stelle.
+- Oder zeig auf die Überschrift der Gruppe und klick auf das Pluszeichen, um eine Unterhaltung auszuwählen.
+- Oder öffne die Unterhaltung, dann das Menü mit den drei Punkten in ihrer Kopfzeile, und wähle **In Gruppe verschieben**. Das geht auch ohne Maus.
 
-**Aus Gruppe entfernen** im selben Menü legt den Channel zurück unter **Channels**. Jeder Channel steht in höchstens einer Gruppe. Direktnachrichten lassen sich nicht in Gruppen sortieren; die [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachrichten-in-einer-liste) zeigt sie nach ihrer letzten Nachricht.
+**Aus Gruppe entfernen** im selben Menü legt einen Channel zurück unter **Channels** und eine Direktnachricht zurück unter **Direktnachrichten**. Du kannst sie auch dorthin ziehen. Jede Unterhaltung steht in höchstens einer Gruppe. Die [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachrichten-in-einer-liste) zeigt jede, auch die in einer Gruppe.
 
 ## Eine Gruppe ändern
 
-Zeig auf ihre Überschrift und öffne das Menü mit den drei Punkten: **Umbenennen**, **Nach oben**, **Nach unten** und **Gruppe löschen**. Löschst du eine Gruppe, stehen ihre Channels wieder unter **Channels**; du bleibst in ihnen.
+Zeig auf ihre Überschrift und öffne das Menü mit den drei Punkten: **Umbenennen**, **Nach oben**, **Nach unten** und **Gruppe löschen**. Löschst du eine Gruppe, stehen ihre Channels wieder unter **Channels** und ihre Direktnachrichten unter **Direktnachrichten**; es geht nichts verloren, und du bleibst in den Channels.
 
 ## Bereiche einklappen
 
@@ -61,4 +61,4 @@ In der [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachricht
 ## Grenzen
 
 - Bis zu 50 Gruppen je Space.
-- In einer Gruppe bleiben Channels in deiner Reihenfolge. **Channels** und **Direktnachrichten** sind nach Namen sortiert.
+- In einer Gruppe bleiben Channels und Direktnachrichten in deiner Reihenfolge. **Channels** und **Direktnachrichten** sind nach Namen sortiert.

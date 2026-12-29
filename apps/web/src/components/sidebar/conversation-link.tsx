@@ -13,14 +13,12 @@ import { ConversationMarks } from "./conversation-marks";
 import { ConversationTitle } from "./conversation-title";
 import { SidebarCounters } from "./sidebar-counters";
 import { SIDEBAR_LINK, SIDEBAR_UNREAD } from "./sidebar-link";
-import { endChannelDrag, startChannelDrag } from "./use-channel-drop";
+import { endConversationDrag, startConversationDrag } from "./use-conversation-drop";
 
 interface ConversationLinkProps {
   space: Space;
   conversation: Conversation;
   name: string;
-  // A channel can be dragged into a channel group or back out of one.
-  draggable?: boolean;
 }
 
 // A conversation in the sidebar. Unread messages show in the name, semibold and in the color, and additionally in the
@@ -29,7 +27,7 @@ interface ConversationLinkProps {
 // before the counters. A muted one does not signal unread messages, but it does signal mentions. The status the
 // counterpart of a direct message gave themselves stands right behind the name; what it says is the tooltip of the
 // entry, by pointer and by keyboard.
-export function ConversationLink({ space, conversation, name, draggable = false }: ConversationLinkProps) {
+export function ConversationLink({ space, conversation, name }: ConversationLinkProps) {
   const messages = useMessages();
   const muted = isMuted(conversation);
   const unread = reportedUnread(conversation);
@@ -51,10 +49,10 @@ export function ConversationLink({ space, conversation, name, draggable = false 
           to="/s/$slug/c/$conversationId"
           params={{ slug: space.slug, conversationId: conversation.id }}
           className={cn(SIDEBAR_LINK, "shrink-0", unread > 0 && SIDEBAR_UNREAD)}
-          // Without it the browser's own drag of a link stays (to a tab, to the bookmarks); `false` would turn that off.
-          draggable={draggable || undefined}
-          onDragStart={draggable ? (event) => startChannelDrag(event, conversation.id) : undefined}
-          onDragEnd={draggable ? endChannelDrag : undefined}
+          // Into a channel group or back out of one.
+          draggable
+          onDragStart={(event) => startConversationDrag(event, conversation)}
+          onDragEnd={endConversationDrag}
           data-testid="conversation-link"
           data-conversation-id={conversation.id}
           data-kind={conversation.kind}

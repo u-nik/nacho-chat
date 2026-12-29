@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SECTION_UNREAD_SETTLE_MS } from "@/constants/chat";
 import { LIMITS } from "@/constants/limits";
-import { groupChannels, groupOf } from "@/lib/channel-groups";
+import { groupConversations, groupOf } from "@/lib/channel-groups";
 import { conversationSections, hasUnread, mentionTotal, unreadTotal } from "@/lib/conversations";
 import { can, seesWholeSpace } from "@/lib/permissions";
 import { conversationQueries } from "@/lib/queries/conversations";
@@ -32,8 +32,8 @@ import { SidebarCounters } from "./sidebar-counters";
 import { SidebarFailure } from "./sidebar-failure";
 import { SidebarHeading } from "./sidebar-heading";
 import { SIDEBAR_LINK } from "./sidebar-link";
-import { type ChannelDrop, useChannelDrop } from "./use-channel-drop";
 import { useChannelGroups } from "./use-channel-groups";
+import { type ConversationDrop, useConversationDrop } from "./use-conversation-drop";
 
 interface SectionProps {
   space: Space;
@@ -49,8 +49,8 @@ interface SectionProps {
   action?: ReactNode;
   // Below the list: the way to whatever is not in it.
   children?: ReactNode;
-  // Channels can be dragged out of here into a group, and back in.
-  drop?: ChannelDrop;
+  // What is dragged out of a group goes back in here.
+  drop: ConversationDrop;
 }
 
 // "Channels" or "Direct messages": a heading like a channel group's, which collapses the section like a group and
@@ -91,8 +91,8 @@ function Section({
       className="flex min-w-0 flex-col rounded-surface transition-colors data-[dropping=true]:bg-surface-glass"
       data-testid={`${testId}-section`}
       data-collapsed={closed}
-      data-dropping={drop !== undefined && drop.insertion !== null}
-      {...drop?.handlers}
+      data-dropping={drop.insertion !== null}
+      {...drop.handlers}
     >
       <SidebarHeading
         id={titleId}
@@ -160,12 +160,7 @@ function Section({
           <ul className="flex flex-col" data-testid={testId}>
             {conversations.map((conversation) => (
               <li key={conversation.id} className="min-w-0">
-                <ConversationLink
-                  space={space}
-                  conversation={conversation}
-                  name={nameOf(conversation)}
-                  draggable={drop !== undefined}
-                />
+                <ConversationLink space={space} conversation={conversation} name={nameOf(conversation)} />
               </li>
             ))}
           </ul>
@@ -188,8 +183,8 @@ function Empty({ text, testId, children }: { text: string; testId: string; child
   );
 }
 
-// The person's own conversations of the Space in the sidebar: their channel groups, the channels in none and the
-// direct messages, each by name or in the person's order. New ones are created from here, and browsing starts here.
+// The person's own conversations of the Space in the sidebar: their channel groups in the person's order, then the
+// channels and the direct messages in none, each by name. New ones are created from here, and browsing starts here.
 export function ConversationNav({ space }: { space: Space }) {
   const messages = useMessages();
   const locale = useLocale();
@@ -198,18 +193,20 @@ export function ConversationNav({ space }: { space: Space }) {
   const sections = conversationSections(data.items, nameOf, locale);
   const groupActions = useChannelGroups(space);
   const groups = groupActions.groups ?? [];
-  const grouped = groupChannels(groups, sections.channels);
+  const grouped = groupConversations(groups, sections);
   const [dialog, setDialog] = useState<"channel" | "direct" | null>(null);
   const [creating, setCreating] = useState(false);
   const nav = useRef<HTMLDivElement>(null);
   const newGroup = useRef<HTMLButtonElement>(null);
-  // Dropped back into "Channels", a channel leaves its group; there the channels stand by name.
-  const ungroup = useChannelDrop([], (conversationId) => {
+  // Dropped back into its section, a conversation leaves its group; there they stand by name.
+  const ungroup = (conversationId: string) => {
     const from = groupOf(groups, conversationId);
     if (from !== null) {
       groupActions.release(conversationId, from.id);
     }
-  });
+  };
+  const channelDrop = useConversationDrop("channels", [], ungroup);
+  const directDrop = useConversationDrop("directs", [], ungroup);
   const close = (open: boolean) => {
     if (!open) {
       setDialog(null);
@@ -218,7 +215,7 @@ export function ConversationNav({ space }: { space: Space }) {
   const full = groups.length >= LIMITS.channelGroupsPerMember;
   const mayCreateChannel = can(space, "channels.create");
   if (groupActions.loading) {
-    // The channels wait for their groups instead of jumping into them; the lines stay as they were (SpaceSidebar).
+    // The conversations wait for their groups instead of jumping into them; the lines stay as they were (SpaceSidebar).
     return <LoadingLines label={messages.loading} testId="channel-groups-pending" rows={4} avatar="sm" lines={1} />;
   }
   return (
@@ -242,7 +239,7 @@ export function ConversationNav({ space }: { space: Space }) {
             count={grouped.groups.length}
             actions={groupActions}
             nameOf={nameOf}
-            channels={sections.channels}
+            conversations={[...sections.channels, ...sections.directs]}
             fallbackFocus={() => nav.current}
           />
         ))}
@@ -262,7 +259,7 @@ export function ConversationNav({ space }: { space: Space }) {
           title={messages.sidebar.channels}
           empty={
             sections.channels.length > 0 ? (
-              <Empty text={messages.sidebar.groups.allGrouped} testId="channel-list-empty" />
+              <Empty text={messages.sidebar.groups.allChannelsGrouped} testId="channel-list-empty" />
             ) : (
               <Empty text={messages.sidebar.noChannels} testId="channel-list-empty">
                 {mayCreateChannel && (
@@ -286,7 +283,7 @@ export function ConversationNav({ space }: { space: Space }) {
           testId="channel-list"
           collapsed={groupActions.sections?.channels ?? null}
           onToggle={() => groupActions.toggleSection("channels")}
-          drop={ungroup}
+          drop={channelDrop}
           action={
             <>
               {/* Groups belong to the person: everybody can make them, up to the limit. */}
@@ -338,12 +335,20 @@ export function ConversationNav({ space }: { space: Space }) {
         <Section
           space={space}
           title={messages.sidebar.directs}
-          empty={<Empty text={messages.sidebar.noDirects} testId="direct-list-empty" />}
-          conversations={sections.directs}
+          empty={
+            <Empty
+              text={
+                sections.directs.length > 0 ? messages.sidebar.groups.allDirectsGrouped : messages.sidebar.noDirects
+              }
+              testId="direct-list-empty"
+            />
+          }
+          conversations={grouped.directs}
           nameOf={nameOf}
           testId="direct-list"
           collapsed={groupActions.sections?.directs ?? null}
           onToggle={() => groupActions.toggleSection("directs")}
+          drop={directDrop}
           action={
             <Button
               variant="ghost"
