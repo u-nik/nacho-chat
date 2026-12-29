@@ -58,6 +58,15 @@ jobs:
         with:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+      # The schemas of dev/scripts/chart-validate.sh, stored under the address they came from: with a new commit or
+      # Kubernetes version, only what is missing is downloaded. The key names all that decides which ones are needed.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dev/.local/kubeconform
+          key: >-
+            kubeconform-${{ hashFiles('Taskfile.yml', 'dev/scripts/chart-validate.sh', '.infra/**', 'tests/chart/**',
+            'dev/values.local.yaml', 'docs/values.example.yaml') }}
+          restore-keys: kubeconform-
       - run: task check
 
   integration:

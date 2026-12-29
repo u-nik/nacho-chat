@@ -4,10 +4,12 @@ import {
   apiError,
   cancelAlert,
   confirmAlert,
+  confirmBeforeStepBack,
   createInvitationLink,
   createSpace,
   errorToast,
   expectInSpace,
+  expectLayersClosed,
   holdReads,
   invitationRow,
   inviteByEmail,
@@ -239,14 +241,23 @@ test("a member leaves the Space", async ({ page, newSession, guard }) => {
   await expect(own.getByTestId("member-menu")).toBeFocused();
   await expectInSpace(bensPage, space);
 
+  // The Space goes from the list before the page does, all the more so when the browser is late with the step back.
+  await expectLayersClosed(bensPage);
+  await bensPage.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="space-not-found"]') !== null) {
+        document.documentElement.dataset.notFound = "shown";
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await own.getByTestId("member-menu").click();
   await bensPage.getByTestId("member-leave").click();
-  await confirmAlert(bensPage);
+  await confirmBeforeStepBack(bensPage);
   await expect(bensPage.getByTestId("toast-space-left")).toBeVisible();
   // The start page is shown, the Space has disappeared from the rail, and "not found" does not flash up.
   await expect(bensPage.getByTestId("start")).toBeVisible();
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
-  await expect(bensPage.getByTestId("space-not-found")).toHaveCount(0);
+  await expect(bensPage.locator("html")).not.toHaveAttribute("data-not-found", "shown");
   // Ben's row disappears for Anna without her focus jumping to the next row unasked.
   await expect(memberRow(page, ben)).toHaveCount(0);
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);

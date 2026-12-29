@@ -5,7 +5,7 @@ description: How to write, format, send, edit and delete messages, where drafts 
 
 Everybody who belongs to a conversation can write there, except in archived channels and in channels where [only certain people may post](../channels/manage.md#let-only-certain-people-post).
 
-![The composer with its toolbar for formatting, the paper clip, the buttons to record audio and video, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
+![The composer with a message that ends with an emoji of the space, the toolbar for formatting, the paper clip, the buttons to record audio and video, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
 
 ## Send a message
 
@@ -45,7 +45,7 @@ If you prefer to see the characters instead of the result, switch off **Formatte
 
 ## Emoji
 
-Choose **Insert emoji**, or type `:` and part of a name, such as `:party`, and pick from the list. The emoji of your space are in the tab **This space**: [Emoji of a space](../space/emoji.md). A message of one to three emoji and nothing else shows them large.
+Choose **Insert emoji**, or type `:` and part of a name, such as `:party`, and pick from the list. The emoji of your space are in the tab **This space**: [Emoji of a space](../space/emoji.md). They show as pictures while you write; the plain field shows their names, such as `:party:`. A message of one to three emoji and nothing else shows them large.
 
 You choose your skin tone for all emoji at the top of the emoji picker. Press and hold or right-click an emoji to pick another tone once.
 

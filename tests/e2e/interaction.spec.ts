@@ -2171,7 +2171,8 @@ test("a command waits for the list of commands, even offline, but not for one th
   await expectField(input).toHaveValue("");
   await expect(page.getByTestId("composer-emoji")).toBeEnabled();
   finish();
-  await page.unroute(isList, failing);
+  // An answer that is still being given fails if its route goes before it is out.
+  await page.unrouteAll({ behavior: "wait" });
 
   // When the browser reports that the network is gone, the fetch pauses. The command waits then too, instead of going
   // out with an ID in the topic.
@@ -2188,7 +2189,9 @@ test("a command waits for the list of commands, even offline, but not for one th
   await expect(page.getByTestId("composer-emoji")).toBeDisabled();
   expect(listed).toBe(0);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.getByTestId("conversation-topic")).toHaveText("@here ist der Stand");
+  // Two changes go out now, one after the other: the draft of the command, then the command. Each ends only once the
+  // database has it on its disk, which on a busy machine can take seconds, and the page gives each of them 15.
+  await expect(page.getByTestId("conversation-topic")).toHaveText("@here ist der Stand", { timeout: 30_000 });
   await expectField(input).toHaveValue("");
 });
 

@@ -22,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -167,11 +168,11 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		update.Name = &name
 	}
 	if body.Locale != nil {
-		if !body.Locale.Valid() {
+		setting := string(*body.Locale)
+		if !locale.IsSetting(setting) {
 			fields.Add("locale", apierror.FieldInvalid)
 		}
-		locale := string(*body.Locale)
-		update.Locale = &locale
+		update.Locale = &setting
 	}
 	if body.Notifications != nil {
 		update.NotifyBrowser = body.Notifications.Browser

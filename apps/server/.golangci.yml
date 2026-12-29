@@ -18,8 +18,7 @@ linters:
     - unconvert
   settings:
     misspell:
-      # The slash command texts are also German; the check takes the word for a misspelled English
-      # one.
+      # The tests also name German texts; the check takes the word for a misspelled English one.
       ignore-rules: [konversation]
     paralleltest:
       # The subtests of a test share its database and follow on each other.

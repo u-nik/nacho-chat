@@ -7,6 +7,7 @@ import { RouteError } from "@/components/layout/route-error";
 import { listenForInstall } from "@/lib/browser-install";
 import { reportClientError, startErrorReporting } from "@/lib/error-reporting";
 import { queryClient } from "@/lib/queries/client";
+import { afterStepBack } from "@/lib/step-back";
 import { startMessages } from "@/messages";
 import { routeTree } from "./routeTree.gen";
 import "./globals.css";
@@ -22,6 +23,9 @@ const router = createRouter({
   defaultErrorComponent: RouteError,
   defaultOnCatch: (error) => reportClientError("render", error),
 });
+
+// Every link and every `useNavigate` comes through here.
+router.navigate = afterStepBack(router.navigate);
 
 startErrorReporting(() => router.state.matches.at(-1)?.fullPath);
 

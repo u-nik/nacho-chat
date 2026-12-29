@@ -6,8 +6,9 @@ import { type RecordForm, useRecordForm } from "@/components/form/use-record-for
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { bodyProblem, remainingNearLimit } from "@/lib/composer";
+import type { EmojiPicture } from "@/lib/custom-emoji";
 import type { FieldMentions, MentionRange } from "@/lib/mentions";
-import { editedBody, editedMentions, type MessageEdit, startedEdit } from "@/lib/message-edit";
+import { editEmoji, editedBody, editedMentions, type MessageEdit, startedEdit } from "@/lib/message-edit";
 import { cachedChannelName } from "@/lib/queries/conversations";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { scheduledQueries } from "@/lib/queries/scheduled";
@@ -26,6 +27,8 @@ interface ScheduledEditForm {
   form: RecordForm<ScheduledMessage, TextDraft>;
   // Where the field names people and channels.
   mentions: FieldMentions;
+  // The emoji the names in it stand for.
+  emoji: readonly EmojiPicture[];
   // `caret` is where the caret is after the change: the names in the field keep their IDs while the text around them
   // changes. The rich-text field reports where its names are (`ranges`): it knows whom each means.
   setText: (text: string, caret: number | null, ranges?: readonly MentionRange[]) => void;
@@ -76,6 +79,8 @@ export function useScheduledEditForm(
     [record.id, text, mentions, emoji, broadcast, customEmoji],
   );
 
+  const shownEmoji = useMemo(() => editEmoji(emoji, customEmoji), [emoji, customEmoji]);
+
   const mutation = $api.useMutation("patch", SCHEDULED_MESSAGE_PATH, {
     onSuccess: (saved) => {
       queryClient.setQueryData(listKey, (list) => withScheduled(list, saved));
@@ -117,6 +122,7 @@ export function useScheduledEditForm(
       },
     },
     mentions,
+    emoji: shownEmoji,
     setText: (next, caret, ranges) => {
       clearError();
       setMentions((current) => editedMentions(current, text, next, caret, ranges));
