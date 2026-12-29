@@ -10,7 +10,7 @@ Du betreibst Nacho auf deinem eigenen Server oder Kubernetes-Cluster. Es gibt zw
 | Passt für | Einen Server und ein Team, das schnell anfangen will | Einen vorhandenen Cluster oder eine Installation, die den Ausfall eines Servers überstehen muss |
 | Du brauchst | Einen Linux-Server mit Docker | Kubernetes ab Version 1.34 und Helm |
 | Zertifikate für HTTPS | Enthalten | cert-manager oder eigene Zertifikate |
-| Während einer Aktualisierung | Etwa eine Minute ohne Nacho | Keine Unterbrechung |
+| Während einer Aktualisierung | Etwa eine Minute ohne Nacho | Keine Unterbrechung mit dem [Produktionsprofil](./production.md), sonst hin und wieder ein paar Minuten |
 | [Anrufe](./calls.md) und Prüfung auf Viren | Nein | Ja |
 | Mehrere Server | Nein | Ja |
 
@@ -21,7 +21,7 @@ Es gibt kein Werkzeug, das eine Installation vom einen Weg auf den anderen umzie
 - Zwei Hostnamen, die auf den Server oder den Cluster zeigen, zum Beispiel `chat.example.com` für Nacho und `files.chat.example.com` für hochgeladene Dateien.
 - Die Ports 80 und 443, erreichbar für alle, die Nacho benutzen. Für Zertifikate von Let's Encrypt müssen sie aus dem Internet erreichbar sein.
 - Einen SMTP-Server, der E-Mails verschickt. Ohne ihn kann niemand eine Adresse bestätigen oder ein Passwort zurücksetzen.
-- 2 CPU-Kerne, 4 GB Arbeitsspeicher und 40 GB Speicherplatz für ein kleines Team. Den meisten Platz brauchen Dateien: Ein Space fasst bis zu 5 GB, und gelöschte Dateien zählen noch 30 Tage mit.
+- 2 CPU-Kerne, 4 GB Arbeitsspeicher und 40 GB Speicherplatz für ein kleines Team. Den meisten Platz brauchen Dateien: Ein Space fasst bis zu 5 GB, und gelöschte Dateien zählen noch 30 Tage mit. Mit Docker Compose braucht die [Sicherung](./backup.md#docker-compose) auf demselben Server noch einmal das Dreifache.
 
 ## Was eine Installation festlegt
 

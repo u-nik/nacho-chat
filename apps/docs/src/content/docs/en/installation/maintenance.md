@@ -26,7 +26,7 @@ kubectl rollout status deployment/nacho-api --namespace nacho
 
 The pods change one after the other, and the first new one brings the database up to date. An update of the media server ends the calls that are running.
 
-With the [production profile](./production.md#the-production-profile), fetch the new chart first, because it brings its own version of the profile.
+With the [production profile](./production.md#the-production-profile), delete the folder `nacho`, fetch the new chart and upgrade with the command from there: every version brings its own profile.
 
 ### Back to the release before
 
@@ -101,7 +101,7 @@ docker compose exec postgres psql --username postgres nacho \
   --command "update spaces set file_quota = 10 * 1024^3 where slug = 'acme'"
 ```
 
-With Kubernetes, the command begins with `kubectl exec nacho-postgres-1 -c postgres --namespace nacho -- psql nacho`. The limit counts from the next upload on. Make sure that the volume of the files has room for twice as much.
+With Kubernetes, the command begins with `kubectl exec service/nacho-postgres-rw -c postgres --namespace nacho -- psql nacho`. The limit counts from the next upload on. Make sure that the volume of the files has room for twice as much.
 
 ### A volume is full
 
@@ -115,7 +115,11 @@ The StorageClass has to allow it (`kubectl get storageclass`, column `ALLOWVOLUM
 
 ### A new major version of PostgreSQL
 
-The release notes say when a release brings one. With Kubernetes, the database is converted during the update, and there is no way back except a restore:
+The release notes say when a release brings one.
+
+With Docker Compose, the new PostgreSQL cannot read the old data. Make a [backup](./backup.md#docker-compose) before the update, and restore it with the `compose.yaml` of the new release instead of the saved one.
+
+With Kubernetes, the database is converted during the update, and there is no way back except a restore:
 
 1. Stop Nacho: `kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0 --namespace nacho`
 2. Make a [full backup](./backup.md#set-up-the-backup).

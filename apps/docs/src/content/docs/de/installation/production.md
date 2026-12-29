@@ -23,18 +23,25 @@ Der Cluster braucht mindestens vier Nodes, eine StorageClass mit replizierten Vo
    helm pull oci://ghcr.io/u-nik/nacho-chat/nacho --untar
    ```
 
-2. Installiere oder aktualisiere mit dem Profil zuerst und deinen eigenen Werten danach:
+2. Prüfe, in welchen Namespaces dein Cluster betreibt, was das Profil erwartet: Traefik in `traefik`, Prometheus in `monitoring` und CloudNativePG in `cnpg-system`. Stimmt ein Name nicht, sind die Pods nicht erreichbar. Nenne einen anderen in `values.yaml`, `monitoring` und `postgresOperator` auf dieselbe Weise. Für das Traefik von k3s:
+
+   ```yaml
+   networkPolicies:
+     ingressController:
+       namespaceSelector:
+         matchLabels: { kubernetes.io/metadata.name: kube-system }
+   ```
+
+3. Entscheide vor der ersten Installation, ob die Dateien auf mehrere Nodes verteilt werden (`objectStore.replicas: 4`). Aus einem Pod werden später keine vier, ohne die Dateien umzuziehen.
+
+4. Installiere oder aktualisiere mit dem Profil zuerst und deinen eigenen Werten danach. Nimm diesen Befehl auch für jede spätere Änderung:
 
    ```sh
    helm upgrade --install nacho ./nacho --namespace nacho \
      --values nacho/values-production.yaml --values values.yaml
    ```
 
-3. Prüfe, wo dein Cluster anders ist. Das Profil erwartet Traefik im Namespace `traefik`, Prometheus in `monitoring` und CloudNativePG in `cnpg-system`. Ändern kannst du das unter `networkPolicies`; stimmt ein Name nicht, sind die Pods nicht erreichbar.
-
 Das [Beispiel](https://github.com/u-nik/nacho-chat/blob/main/docs/values.example.yaml) zeigt die Werte einer großen Installation mit Autoscaling, Überwachung und External Secrets.
-
-Entscheide vor der ersten Installation, ob die Dateien auf mehrere Nodes verteilt werden (`objectStore.replicas: 4`). Aus einem Pod werden später keine vier, ohne die Dateien umzuziehen.
 
 ## Größen
 
@@ -61,11 +68,21 @@ Nacho bremst, wer immer wieder falsche Passwörter eingibt. Um nur die Adresse a
 | --- | --- |
 | Du bist nicht sicher, oder der Ingress-Controller sieht die Adresse eines Nodes statt der des Browsers | `0`, der Standard |
 | Nur der Ingress-Controller, und er sieht die Adresse des Browsers (`externalTrafficPolicy: Local` oder das PROXY-Protokoll) | `1` |
-| Davor noch ein Proxy oder CDN, dem der Ingress-Controller vertraut | `2` |
+| Davor noch ein Proxy oder CDN, dem der Ingress-Controller vertraut | `2`, mit dem Profil außerdem `signInRateLimit.ipDepth: 1` |
 
 Mit `0` wird niemand abgewiesen; nach zu vielen falschen Passwörtern dauert jeder Versuch zwei Sekunden. Lass es im Zweifel dabei: Eine zu niedrige Zahl hält alle für eine Adresse, und dann kann jeder alle anderen aussperren.
 
-Um die Zahl zu prüfen, gib für eine Adresse ohne Account mehr als 30-mal hintereinander ein falsches Passwort ein, bis Nacho ablehnt. Eine Anmeldung aus einem anderen Netz, zum Beispiel mit einem Handy ohne WLAN, muss dann noch funktionieren.
+Um die Zahl zu prüfen, lass ein Skript falsche Passwörter für eine Adresse ohne Account eingeben:
+
+```sh
+while sleep 0.2; do
+  curl --silent --output /dev/null --write-out '%{http_code}\n' https://chat.example.com/auth/sign-ins \
+    --header 'Origin: https://chat.example.com' --header 'X-Nacho-Csrf: 1' --header 'Content-Type: application/json' \
+    --data '{"email":"niemand@example.com","password":"ein falsches Passwort"}'
+done
+```
+
+Nach etwa 30 Antworten je Pod sind fast alle `429`; bleiben sie `401`, ist die Zahl `0` oder zu hoch. Während das Skript läuft, melde dich aus einem anderen Netz an, zum Beispiel mit einem Handy ohne WLAN. Wird das abgelehnt, ist die Zahl zu niedrig.
 
 Die Adressen von [Webhooks](../integrations/webhooks.md) enthalten ihr Geheimnis. Wenn deine Proxys Zugriffe protokollieren, lass die Pfade unter `/hooks/` weg.
 
@@ -158,6 +175,13 @@ Der Chart erzeugt vor jeder Installation und jedem Upgrade, was fehlt, und ände
 | `nacho-backup-offsite` | `accessKey`, `secretKey`, `cryptPassword`, `cryptSalt` | Nein |
 
 Lösche kein Secret, um es zu ändern: Ändere seinen Wert und starte die Pods neu. Bei `NACHO_SECRET_KEYS` kommt der neue Schlüssel mit einem Komma vor den alten, und der alte bleibt: Geheimnisse von Integrationen sind weiter mit ihm verschlüsselt. Mit mehreren Pods hänge ihn zuerst hinten an und stell ihn beim nächsten Neustart nach vorn.
+
+Bei `nacho-nats` ersetze alle Pods von NATS auf einmal, denn mit verschiedenen Passwörtern lassen sich seine Nodes nicht zueinander. Bis alles wieder läuft, erscheinen neue Nachrichten nicht von selbst:
+
+```sh
+kubectl delete pod --namespace nacho --selector app.kubernetes.io/name=nats,app.kubernetes.io/instance=nacho
+kubectl rollout restart deployment/nacho-api deployment/nacho-realtime deployment/nacho-worker --namespace nacho
+```
 
 ## Überwachung
 

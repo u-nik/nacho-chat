@@ -27,7 +27,7 @@ description: Switch on audio and video calls on a Kubernetes installation, with 
        name: letsencrypt
    ```
 
-4. Add this to `values.yaml` and run [`helm upgrade`](./kubernetes.md#decide-who-may-register):
+4. In `values.yaml`, replace `hosts` and `ingress` with this, add `calls`, and run [`helm upgrade`](./kubernetes.md#decide-who-may-register):
 
    ```yaml
    hosts:
@@ -36,6 +36,8 @@ description: Switch on audio and video calls on a Kubernetes installation, with 
      calls: calls.chat.example.com
      turn: turn.chat.example.com
    ingress:
+     annotations:
+       cert-manager.io/cluster-issuer: letsencrypt
      tlsSecrets:
        app: nacho-app-tls
        files: nacho-files-tls

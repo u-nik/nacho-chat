@@ -10,7 +10,7 @@ You run Nacho on your own server or Kubernetes cluster. There are two ways to in
 | Fits | One server, a team that wants to start quickly | An existing cluster, or an installation that has to survive the loss of a server |
 | You need | A Linux server with Docker | Kubernetes 1.34 or newer and Helm |
 | HTTPS certificates | Included | cert-manager, or certificates of your own |
-| During an update | About a minute without Nacho | No interruption |
+| During an update | About a minute without Nacho | No interruption with the [production profile](./production.md), otherwise now and then a few minutes |
 | [Calls](./calls.md) and the check for viruses | No | Yes |
 | Several servers | No | Yes |
 
@@ -21,7 +21,7 @@ There is no tool that moves an installation from one way to the other. If you al
 - Two host names that point to the server or the cluster, for example `chat.example.com` for Nacho and `files.chat.example.com` for uploaded files.
 - Ports 80 and 443, reachable for everybody who uses Nacho. For certificates from Let's Encrypt, they have to be reachable from the internet.
 - An SMTP server that sends emails. Without it, nobody can confirm an address or reset a password.
-- 2 CPU cores, 4 GB of memory and 40 GB of storage for a small team. Files need the most storage: a space holds up to 5 GB, and deleted files count for another 30 days.
+- 2 CPU cores, 4 GB of memory and 40 GB of storage for a small team. Files need the most storage: a space holds up to 5 GB, and deleted files count for another 30 days. With Docker Compose, the [backup](./backup.md#docker-compose) on the same server needs three times as much again.
 
 ## What an installation decides
 

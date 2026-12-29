@@ -26,7 +26,7 @@ kubectl rollout status deployment/nacho-api --namespace nacho
 
 Die Pods wechseln nacheinander, und der erste neue bringt die Datenbank auf den neuen Stand. Eine Aktualisierung des Medienservers beendet laufende Anrufe.
 
-Mit dem [Produktionsprofil](./production.md#das-produktionsprofil) hol zuerst den neuen Chart, denn er bringt seine eigene Fassung des Profils mit.
+Mit dem [Produktionsprofil](./production.md#das-produktionsprofil) lösche den Ordner `nacho`, hol den neuen Chart und aktualisiere mit dem Befehl von dort: Jede Version bringt ihr eigenes Profil mit.
 
 ### Zurück zur Version davor
 
@@ -101,7 +101,7 @@ docker compose exec postgres psql --username postgres nacho \
   --command "update spaces set file_quota = 10 * 1024^3 where slug = 'acme'"
 ```
 
-Mit Kubernetes beginnt der Befehl mit `kubectl exec nacho-postgres-1 -c postgres --namespace nacho -- psql nacho`. Das Limit gilt ab dem nächsten Upload. Achte darauf, dass das Volume der Dateien Platz für das Doppelte hat.
+Mit Kubernetes beginnt der Befehl mit `kubectl exec service/nacho-postgres-rw -c postgres --namespace nacho -- psql nacho`. Das Limit gilt ab dem nächsten Upload. Achte darauf, dass das Volume der Dateien Platz für das Doppelte hat.
 
 ### Ein Volume ist voll
 
@@ -115,7 +115,11 @@ Die StorageClass muss das erlauben (`kubectl get storageclass`, Spalte `ALLOWVOL
 
 ### Eine neue Hauptversion von PostgreSQL
 
-Die Release Notes sagen, wenn eine Version eine mitbringt. Mit Kubernetes wird die Datenbank während der Aktualisierung umgewandelt, und zurück geht es nur mit einer Wiederherstellung:
+Die Release Notes sagen, wenn eine Version eine mitbringt.
+
+Mit Docker Compose kann das neue PostgreSQL die alten Daten nicht lesen. Mach vor der Aktualisierung eine [Sicherung](./backup.md#docker-compose) und stelle sie mit der `compose.yaml` der neuen Version statt der gesicherten wieder her.
+
+Mit Kubernetes wird die Datenbank während der Aktualisierung umgewandelt, und zurück geht es nur mit einer Wiederherstellung:
 
 1. Halte Nacho an: `kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0 --namespace nacho`
 2. Mach eine [vollständige Sicherung](./backup.md#die-sicherung-einrichten).

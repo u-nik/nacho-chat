@@ -14,7 +14,7 @@ Eine Installation funktioniert ohne eine einzige dieser Einstellungen. Diese Sei
 | --- | --- | --- |
 | Wer sich registrieren darf: `open` (Standard, alle), `domains` (nur bestimmte Domains) oder `off` (niemand) | `registration.mode` | `NACHO_REGISTRATION` |
 | Die Domains bei `domains` | `registration.domains: [example.com, example.org]` | `NACHO_REGISTRATION_DOMAINS=example.com,example.org` |
-| Wer Spaces anlegen darf: `everyone` (Standard, alle) oder `platform-admins` | `spaces.creation` | `NACHO_SPACE_CREATION` |
+| Wer Spaces anlegen darf: `everyone` (Standard, alle) oder `platform-admins`, die dann in der nächsten Zeile stehen müssen | `spaces.creation` | `NACHO_SPACE_CREATION` |
 | Die Administratoren der Installation, nach Adresse | `platformAdmins: [admin@example.com]` | `NACHO_PLATFORM_ADMINS=admin@example.com` |
 | Der Name, unter dem Browser Nacho installieren | `appName` | `NACHO_APP_NAME` |
 
@@ -66,17 +66,24 @@ NACHO_SIGN_IN_PROVIDER_SECRET_GOOGLE='…'
 NACHO_SIGN_IN_PROVIDER_SECRET_COMPANY='…'
 ```
 
-Für Microsoft hat der Eintrag `"kind":"microsoft"`, `"issuer":"https://login.microsoftonline.com/organizations/v2.0"` und `"emailTrusted":false`.
+Für Microsoft hat der Eintrag `"kind":"microsoft"`, `"issuer":"https://login.microsoftonline.com/organizations/v2.0"` `"emailTrusted":false` und `"accounts":"registration"`. Ohne das Letzte bekommen alle einen Account, die ein Geschäftskonto bei Microsoft haben.
 
 ### Was die Felder eines Anbieters bedeuten
 
 | Feld | Bedeutung |
 | --- | --- |
 | `emailTrusted` | `true`: Der Anbieter hat die Adressen bestätigt. `false`: Nacho schickt zuerst einen Link an die Adresse. |
-| `accounts` | `all`: Alle, die der Anbieter anmeldet, bekommen einen Account. `registration`: nur die, die sich nach der Einstellung oben registrieren dürfen. |
-| `followSession` | `true`: Eine Sitzung in Nacho endet, wenn die Sitzung beim Anbieter endet. Standardmäßig aus. |
+| `accounts` | `all` (Standard): Alle, die der Anbieter anmeldet, bekommen einen Account. `registration`: nur die, die sich nach der Einstellung oben registrieren dürfen. |
+| `followSession` | `true`: Eine Sitzung in Nacho endet, wenn die Sitzung beim Anbieter endet. Standardmäßig aus. Der Anbieter muss zulassen, dass Nacho ein Refresh Token mehrmals benutzt; in Keycloak bleibt „Revoke Refresh Token“ aus. |
 
-Mit `followSession` kann Keycloak das Ende einer Sitzung auch sofort melden. Es muss dafür im selben Cluster laufen: Trage dort `http://nacho-api.nacho.svc:9090/auth/backchannel-logout/<id>` als Back-Channel-Logout-URL ein. Mit NetworkPolicies nenne seinen Namespace in `signIn.backchannelFrom`.
+Mit `followSession` kann Keycloak das Ende einer Sitzung auch sofort melden. Es muss dafür im selben Cluster laufen: Trage dort `http://nacho-api.nacho.svc:9090/auth/backchannel-logout/<id>` als Back-Channel-Logout-URL ein. Mit NetworkPolicies lass seinen Namespace herein:
+
+```yaml
+signIn:
+  backchannelFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: keycloak }
+```
 
 Passkeys gehören zum Hostnamen. Ändert sich die Adresse der Installation, kann niemand mehr seinen Passkey benutzen; sag den Leuten vorher, dass sie ihre Wiederherstellungscodes bereithalten sollen.
 
@@ -103,7 +110,7 @@ Adressen, die Mitglieder eingeben, ruft Nacho nur auf den Ports 80 und 443 auf u
 
 Listen sind mit Helm YAML-Listen und mit Docker Compose durch Kommas getrennt.
 
-Eine Anwendung, die sich nicht selbst vorstellen kann, zum Beispiel Claude Code, muss in `mcp.applications` stehen:
+Die meisten Anwendungen stellen sich selbst vor: Nacho holt ein Dokument über sie bei ihrem Anbieter. Eine ohne solches Dokument muss in `mcp.applications` stehen. Hat Nacho keinen Weg ins Internet, gilt das für alle, zum Beispiel für Claude Code:
 
 ```yaml
 mcp:

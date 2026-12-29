@@ -130,6 +130,8 @@ helm upgrade nacho oci://ghcr.io/u-nik/nacho-chat/nacho --namespace nacho --valu
   --version <installed version>
 ```
 
+With the [production profile](./production.md#the-production-profile), always use the command from there instead, also where these pages say `helm upgrade`. Without the file of the profile, Helm takes away what it brought, the backup included.
+
 [Settings](./settings.md) lists what else you can change.
 
 ## Another cluster

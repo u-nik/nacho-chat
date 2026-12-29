@@ -12,6 +12,8 @@ x-server: &server
   # The version of this release (.github/release-please-config.json).
   image: ghcr.io/u-nik/nacho-chat/server:0.48.0 # x-release-please-version
   restart: unless-stopped
+  # Rotates the logs, unlike Docker's default, which fills the disk the database is on.
+  logging: &logging { driver: local }
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
@@ -58,6 +60,7 @@ services:
   caddy:
     image: docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
+    logging: *logging
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       NACHO_APP_HOST: ${NACHO_APP_HOST}
@@ -120,6 +123,7 @@ services:
     # The major version stays: a new one does not read the data of the old one.
     image: docker.io/library/postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
+    logging: *logging
     # What the pools of the three roles can open, with room for the migration and the backup.
     command: [postgres, -c, max_connections=150]
     shm_size: 256m
@@ -143,6 +147,7 @@ services:
   nats:
     image: docker.io/library/nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
     restart: unless-stopped
+    logging: *logging
     command: [--jetstream, --http_port, "8222", --user, nacho, --pass, "${NACHO_NATS_PASSWORD}"]
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8222/healthz"]
@@ -154,6 +159,7 @@ services:
   object-store:
     image: docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
     restart: unless-stopped
+    logging: *logging
     environment:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: ":9000"

@@ -14,7 +14,7 @@ An installation works without any of these settings. This page names those that 
 | --- | --- | --- |
 | Who may register: `open` (default), `domains` or `off` | `registration.mode` | `NACHO_REGISTRATION` |
 | The domains, with `domains` | `registration.domains: [example.com, example.org]` | `NACHO_REGISTRATION_DOMAINS=example.com,example.org` |
-| Who may create spaces: `everyone` (default) or `platform-admins` | `spaces.creation` | `NACHO_SPACE_CREATION` |
+| Who may create spaces: `everyone` (default) or `platform-admins`, who then have to be named in the next row | `spaces.creation` | `NACHO_SPACE_CREATION` |
 | The administrators of the installation, by address | `platformAdmins: [admin@example.com]` | `NACHO_PLATFORM_ADMINS=admin@example.com` |
 | The name under which browsers install Nacho | `appName` | `NACHO_APP_NAME` |
 
@@ -66,17 +66,24 @@ NACHO_SIGN_IN_PROVIDER_SECRET_GOOGLE='…'
 NACHO_SIGN_IN_PROVIDER_SECRET_COMPANY='…'
 ```
 
-For Microsoft, the entry has `"kind":"microsoft"`, `"issuer":"https://login.microsoftonline.com/organizations/v2.0"` and `"emailTrusted":false`.
+For Microsoft, the entry has `"kind":"microsoft"`, `"issuer":"https://login.microsoftonline.com/organizations/v2.0"` `"emailTrusted":false` and `"accounts":"registration"`. Without the last one, everybody with a work account at Microsoft gets an account.
 
 ### What the fields of a provider mean
 
 | Field | Meaning |
 | --- | --- |
 | `emailTrusted` | `true`: the provider has confirmed the addresses. `false`: Nacho sends a link to the address first. |
-| `accounts` | `all`: everybody the provider lets in gets an account. `registration`: only those who may register, as set above. |
-| `followSession` | `true`: a session in Nacho ends when the session at the provider ends. Off by default. |
+| `accounts` | `all` (default): everybody the provider lets in gets an account. `registration`: only those who may register, as set above. |
+| `followSession` | `true`: a session in Nacho ends when the session at the provider ends. Off by default. The provider must let Nacho use a refresh token more than once; in Keycloak, "Revoke Refresh Token" stays off. |
 
-With `followSession`, Keycloak can also report the end of a session at once. It has to run in the same cluster: enter `http://nacho-api.nacho.svc:9090/auth/backchannel-logout/<id>` as its back-channel logout URL. With NetworkPolicies, name its namespace in `signIn.backchannelFrom`.
+With `followSession`, Keycloak can also report the end of a session at once. It has to run in the same cluster: enter `http://nacho-api.nacho.svc:9090/auth/backchannel-logout/<id>` as its back-channel logout URL. With NetworkPolicies, let its namespace in:
+
+```yaml
+signIn:
+  backchannelFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: keycloak }
+```
 
 Passkeys belong to the host name. If the address of the installation changes, nobody can use their passkey anymore; tell people before to keep their recovery codes at hand.
 
@@ -103,7 +110,7 @@ Nacho calls addresses that members enter only on ports 80 and 443, and never in 
 
 Lists are YAML lists with Helm, and separated by commas with Docker Compose.
 
-An application that cannot introduce itself, such as Claude Code, has to be named in `mcp.applications`:
+Most applications introduce themselves: Nacho fetches a document about them from their provider. One that has no such document has to be named in `mcp.applications`. If Nacho has no way to the internet, that goes for all of them, for example Claude Code:
 
 ```yaml
 mcp:

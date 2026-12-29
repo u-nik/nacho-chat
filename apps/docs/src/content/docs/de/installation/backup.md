@@ -16,16 +16,21 @@ Eine Sicherung von Nacho hat drei Teile: die Datenbank, die hochgeladenen Dateie
    set -eu
    umask 077
    cd "$(dirname "$0")"
-   target=backup/$(date +%F)
+   day=backup/$(date +%F)
+   target=backup/unfinished
+   rm -rf "$target"
    mkdir -p "$target"
-   for file in .env nacho.env compose.yaml compose.override.yaml; do
+   for file in .env nacho.env compose.yaml compose.override.yaml backup.sh; do
      [ ! -e "$file" ] || cp "$file" "$target/"
    done
    # Erst die Datenbank, dann die Dateien: So ist jede Datei da, die die Datenbank kennt.
    docker compose exec -T postgres pg_dump --username postgres --format custom nacho > "$target/nacho.dump"
    docker compose exec -T object-store tar -cf - -C /data --exclude ./.rustfs.sys/tmp . > "$target/files.tar"
-   # Zwei Wochen aufbewahren.
-   find backup -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -r {} +
+   # Nur eine vollständige Sicherung bekommt ihr Datum als Namen.
+   rm -rf "$day"
+   mv "$target" "$day"
+   # Drei Tage aufbewahren.
+   find backup -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -r {} +
    ```
 
 2. Lass es jede Nacht laufen, zum Beispiel mit dieser Zeile in der Crontab eines Benutzers, der Docker benutzen darf (`crontab -e`):
@@ -34,9 +39,9 @@ Eine Sicherung von Nacho hat drei Teile: die Datenbank, die hochgeladenen Dateie
    0 2 * * * /srv/nacho/backup.sh
    ```
 
-3. Kopiere den Ordner `backup` auf einen anderen Rechner. Er enthält alle Nachrichten und alle Schlüssel, schütze ihn also wie den Server selbst.
+3. Kopiere den Ordner `backup` jeden Tag auf einen anderen Rechner und behalte die Kopien dort, so lange du willst. Er enthält alle Nachrichten und alle Schlüssel, schütze ihn also wie den Server selbst.
 
-Während der Sicherung können alle Nacho weiter benutzen.
+Während der Sicherung können alle Nacho weiter benutzen. Jeder Tag braucht so viel Platz wie die Datenbank und alle Dateien zusammen. Sieh hin und wieder nach, ob es für die letzte Nacht einen Ordner gibt: Ging etwas schief, fehlt er, und cron schickt dir den Fehler, wenn der Server E-Mails verschicken kann.
 
 ### Wiederherstellen
 
@@ -52,6 +57,8 @@ Auf einem neuen Server oder nach `docker compose down --volumes` auf dem alten, 
    docker compose run --rm --no-deps -T --entrypoint tar object-store -xf - -C /data < files.tar
    docker compose up --detach --wait
    ```
+
+3. Richte die nächtliche Sicherung wieder ein, wie oben in Schritt 2.
 
 Alles ist wie zum Zeitpunkt der Sicherung. Die Leute bleiben angemeldet.
 
@@ -133,14 +140,22 @@ Leg die Datei in einen Passwortmanager oder an einen anderen sicheren Ort, zusam
 
 Nach einem Fehler oder einem verlorenen Volume. Mit den Dateien musst du nichts tun: Nacho behält gelöschte Dateien 30 Tage. Mit ArgoCD schalte zuerst die automatische Synchronisierung ab.
 
-1. Halte Nacho an und lösche die Datenbank. Die Sicherung bleibt.
+1. Halte Nacho an und vergewissere dich, dass die Sicherung bis zu dem Zeitpunkt reicht, den du zurückhaben willst:
 
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
+   kubectl get backups
+   ```
+
+   Eine Sicherung von davor muss `completed` zeigen, und der Zeitpunkt muss mindestens zehn Minuten zurückliegen. Ist es noch nicht so weit, warte. Ohne eine solche Sicherung mach nicht weiter: Der nächste Schritt löscht die einzige Kopie.
+
+2. Lösche die Datenbank. Die Sicherung bleibt.
+
+   ```sh
    kubectl delete cluster nacho-postgres
    ```
 
-2. Sag in `values.yaml`, wo die Sicherung liegt und welchen Zeitpunkt du zurückhaben willst. Die neue Datenbank schreibt ihre Sicherung unter einem neuen Namen.
+3. Sag in `values.yaml`, wo die Sicherung liegt und welchen Zeitpunkt du zurückhaben willst. Die neue Datenbank schreibt ihre Sicherung unter einem neuen Namen.
 
    ```yaml
    postgres:
@@ -152,11 +167,11 @@ Nach einem Fehler oder einem verlorenen Volume. Mit den Dateien musst du nichts 
      serverName: nacho-postgres-2      # ein neuer Name
    ```
 
-   Ohne `targetTime` bekommst du den letzten Stand. Der Zeitpunkt muss nach der ersten vollständigen Sicherung liegen und mindestens zehn Minuten zurück.
+   Ohne `targetTime` bekommst du den letzten Stand.
 
-3. Führe [`helm upgrade`](./kubernetes.md#festlegen-wer-sich-registrieren-darf) aus. Nach ein bis zwei Minuten zeigt `kubectl get cluster nacho-postgres` eine gesunde Datenbank, und die Pods starten. Eine Rolle mit Autoscaling musst du von Hand starten: `kubectl scale deployment nacho-worker --replicas=1`, die anderen ebenso.
+4. Führe [`helm upgrade`](./kubernetes.md#festlegen-wer-sich-registrieren-darf) aus. Nach ein bis zwei Minuten zeigt `kubectl get cluster nacho-postgres` eine gesunde Datenbank, und die Pods starten. Eine Rolle mit Autoscaling musst du von Hand starten: `kubectl scale deployment nacho-worker --replicas=1`, die anderen ebenso.
 
-4. Mach sofort eine vollständige Sicherung wie in Schritt 5 oben, mit einem anderen Namen als `nacho-first`.
+5. Mach sofort eine vollständige Sicherung wie in Schritt 5 der [Einrichtung](#die-sicherung-einrichten), mit einem anderen Namen als `nacho-first`.
 
 Lass die Werte unter `recovery` stehen; sie zählen nur, wenn die Datenbank angelegt wird. Bei der nächsten Wiederherstellung ist `recovery.serverName` dann `nacho-postgres-2`, und `backup.serverName` bekommt einen dritten Namen.
 
@@ -164,20 +179,32 @@ Accounts, die nach dem gewählten Zeitpunkt gelöscht wurden, werden von selbst 
 
 ### Die Dateien wiederherstellen
 
-Wenn der Speicher für Dateien verloren ist, halte zuerst die stündliche Sicherung an, damit sie den leeren Speicher nicht für den neuen Stand hält. Kopiere dann alles zurück:
+Wenn der Speicher für Dateien verloren ist:
 
-```sh
-kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": true}}'
-kubectl create job nacho-restore-files --from=cronjob/nacho-backup-files --dry-run=client --output yaml \
-  | kubectl patch --local --filename - --type json --output yaml --patch '[{"op": "replace",
-      "path": "/spec/template/spec/containers/0/command",
-      "value": ["rclone", "copy", "backup:nacho-files/current", "files:nacho", "--ignore-existing"]}]' \
-  | kubectl create --filename -
-kubectl wait job/nacho-restore-files --for=condition=complete --timeout=6h
-kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": false}}'
-```
+1. Halte die stündliche Sicherung an, damit sie den leeren Speicher nicht für den neuen Stand hält. Warte, bis `kubectl get cronjob nacho-backup-files` unter `ACTIVE` eine `0` zeigt.
 
-Ist schon eine Sicherung mit dem leeren Speicher gelaufen, liegen die Dateien in `nacho-files/deleted/<Tag>`. Wiederhole dann vor der letzten Zeile die Kopie mit `backup:nacho-files/deleted/<Tag>` und einem anderen Namen für den Job.
+   ```sh
+   kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": true}}'
+   ```
+
+2. Kopiere alles zurück:
+
+   ```sh
+   kubectl create job nacho-restore-files --from=cronjob/nacho-backup-files --dry-run=client --output yaml \
+     | kubectl patch --local --filename - --type json --output yaml --patch '[{"op": "replace",
+         "path": "/spec/template/spec/containers/0/command",
+         "value": ["rclone", "copy", "backup:nacho-files/current", "files:nacho", "--ignore-existing"]}]' \
+     | kubectl create --filename -
+   kubectl wait job/nacho-restore-files --for=condition=complete --timeout=6h
+   ```
+
+3. Ist schon eine Sicherung mit dem leeren Speicher gelaufen, liegen die Dateien in `nacho-files/deleted/<Tag>`. Wiederhole dann Schritt 2 mit `backup:nacho-files/deleted/<Tag>` und einem anderen Namen für den Job.
+
+4. Erst wenn `kubectl get jobs` diese Jobs als `Complete` zeigt, schalte die Sicherung wieder ein. Sonst hielte sie für gelöscht, was noch fehlt. Ist ein Job gescheitert, nennt `kubectl logs job/nacho-restore-files` den Grund.
+
+   ```sh
+   kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": false}}'
+   ```
 
 ### Einen verlorenen Cluster wiederherstellen
 

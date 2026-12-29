@@ -16,16 +16,21 @@ A backup of Nacho has three parts: the database, the uploaded files, and the pas
    set -eu
    umask 077
    cd "$(dirname "$0")"
-   target=backup/$(date +%F)
+   day=backup/$(date +%F)
+   target=backup/unfinished
+   rm -rf "$target"
    mkdir -p "$target"
-   for file in .env nacho.env compose.yaml compose.override.yaml; do
+   for file in .env nacho.env compose.yaml compose.override.yaml backup.sh; do
      [ ! -e "$file" ] || cp "$file" "$target/"
    done
    # First the database, then the files: so every file the database knows is there.
    docker compose exec -T postgres pg_dump --username postgres --format custom nacho > "$target/nacho.dump"
    docker compose exec -T object-store tar -cf - -C /data --exclude ./.rustfs.sys/tmp . > "$target/files.tar"
-   # Keep two weeks.
-   find backup -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -r {} +
+   # Only a complete backup gets its date as a name.
+   rm -rf "$day"
+   mv "$target" "$day"
+   # Keep three days.
+   find backup -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -r {} +
    ```
 
 2. Run it every night, for example with this line in the crontab of a user who may use Docker (`crontab -e`):
@@ -34,9 +39,9 @@ A backup of Nacho has three parts: the database, the uploaded files, and the pas
    0 2 * * * /srv/nacho/backup.sh
    ```
 
-3. Copy the folder `backup` to another machine. It contains all messages and all keys, so protect it like the server itself.
+3. Copy the folder `backup` to another machine every day, and keep the copies there as long as you like. It contains all messages and all keys, so protect it like the server itself.
 
-People can use Nacho during the backup.
+People can use Nacho during the backup. Each day takes as much space as the database and all files together. Look now and then whether last night has a folder: if something went wrong, it is missing, and cron sends you the error if the server can send emails.
 
 ### Restore
 
@@ -52,6 +57,8 @@ On a new server, or after `docker compose down --volumes` on the old one, which 
    docker compose run --rm --no-deps -T --entrypoint tar object-store -xf - -C /data < files.tar
    docker compose up --detach --wait
    ```
+
+3. Set up the nightly backup again, as in step 2 above.
 
 Everything is as it was at the time of the backup. People stay signed in.
 
@@ -133,14 +140,22 @@ Put the file into a password manager or another safe place, together with `value
 
 After a mistake or a lost volume. The files need nothing: Nacho keeps deleted files for 30 days. With ArgoCD, switch off its automatic sync first.
 
-1. Stop Nacho and delete the database. The backup stays.
+1. Stop Nacho, and make sure that the backup reaches the moment you want back:
 
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
+   kubectl get backups
+   ```
+
+   A backup from before that moment has to show `completed`, and the moment has to lie at least ten minutes in the past. If it does not yet, wait. Without such a backup, do not go on: the next step deletes the only copy.
+
+2. Delete the database. The backup stays.
+
+   ```sh
    kubectl delete cluster nacho-postgres
    ```
 
-2. Say in `values.yaml` where the backup is and which moment you want back. The new database writes its backup under a new name.
+3. Say in `values.yaml` where the backup is and which moment you want back. The new database writes its backup under a new name.
 
    ```yaml
    postgres:
@@ -152,11 +167,11 @@ After a mistake or a lost volume. The files need nothing: Nacho keeps deleted fi
      serverName: nacho-postgres-2      # a new name
    ```
 
-   Without `targetTime`, you get the latest state. The moment has to lie after the first full backup and at least ten minutes in the past.
+   Without `targetTime`, you get the latest state.
 
-3. Run [`helm upgrade`](./kubernetes.md#decide-who-may-register). After one or two minutes, `kubectl get cluster nacho-postgres` shows a healthy database, and the pods start. A role with autoscaling has to be started by hand: `kubectl scale deployment nacho-worker --replicas=1`, likewise the others.
+4. Run [`helm upgrade`](./kubernetes.md#decide-who-may-register). After one or two minutes, `kubectl get cluster nacho-postgres` shows a healthy database, and the pods start. A role with autoscaling has to be started by hand: `kubectl scale deployment nacho-worker --replicas=1`, likewise the others.
 
-4. Make a full backup at once, as in step 5 above, with another name than `nacho-first`.
+5. Make a full backup at once, as in step 5 of [the setup](#set-up-the-backup), with another name than `nacho-first`.
 
 Leave the values under `recovery` as they are; they count only when the database is created. At the next restore, `recovery.serverName` is `nacho-postgres-2`, and `backup.serverName` gets a third name.
 
@@ -164,20 +179,32 @@ Accounts that were deleted after the chosen moment are deleted again by themselv
 
 ### Restore the files
 
-If the storage for files is lost, stop the hourly backup first, so that it does not take the empty storage for the new state. Then copy everything back:
+If the storage for files is lost:
 
-```sh
-kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": true}}'
-kubectl create job nacho-restore-files --from=cronjob/nacho-backup-files --dry-run=client --output yaml \
-  | kubectl patch --local --filename - --type json --output yaml --patch '[{"op": "replace",
-      "path": "/spec/template/spec/containers/0/command",
-      "value": ["rclone", "copy", "backup:nacho-files/current", "files:nacho", "--ignore-existing"]}]' \
-  | kubectl create --filename -
-kubectl wait job/nacho-restore-files --for=condition=complete --timeout=6h
-kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": false}}'
-```
+1. Stop the hourly backup, so that it does not take the empty storage for the new state. Wait until `kubectl get cronjob nacho-backup-files` shows `0` under `ACTIVE`.
 
-If a backup has already run with the empty storage, the files are in `nacho-files/deleted/<day>`. Before the last line, repeat the copy with `backup:nacho-files/deleted/<day>` and another name for the job.
+   ```sh
+   kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": true}}'
+   ```
+
+2. Copy everything back:
+
+   ```sh
+   kubectl create job nacho-restore-files --from=cronjob/nacho-backup-files --dry-run=client --output yaml \
+     | kubectl patch --local --filename - --type json --output yaml --patch '[{"op": "replace",
+         "path": "/spec/template/spec/containers/0/command",
+         "value": ["rclone", "copy", "backup:nacho-files/current", "files:nacho", "--ignore-existing"]}]' \
+     | kubectl create --filename -
+   kubectl wait job/nacho-restore-files --for=condition=complete --timeout=6h
+   ```
+
+3. If a backup has already run with the empty storage, the files are in `nacho-files/deleted/<day>`. Then repeat step 2 with `backup:nacho-files/deleted/<day>` and another name for the job.
+
+4. Only when `kubectl get jobs` shows these jobs as `Complete`, switch the backup on again. Otherwise it would take what is still missing for deleted. `kubectl logs job/nacho-restore-files` names the reason if a job failed.
+
+   ```sh
+   kubectl patch cronjob nacho-backup-files --patch '{"spec": {"suspend": false}}'
+   ```
 
 ### Restore a lost cluster
 

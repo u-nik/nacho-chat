@@ -27,7 +27,7 @@ description: Audio- und Videoanrufe auf einer Kubernetes-Installation einschalte
        name: letsencrypt
    ```
 
-4. Ergänze `values.yaml` und führe [`helm upgrade`](./kubernetes.md#festlegen-wer-sich-registrieren-darf) aus:
+4. Ersetze in `values.yaml` die Abschnitte `hosts` und `ingress` durch diese, ergänze `calls`, und führe [`helm upgrade`](./kubernetes.md#festlegen-wer-sich-registrieren-darf) aus:
 
    ```yaml
    hosts:
@@ -36,6 +36,8 @@ description: Audio- und Videoanrufe auf einer Kubernetes-Installation einschalte
      calls: calls.chat.example.com
      turn: turn.chat.example.com
    ingress:
+     annotations:
+       cert-manager.io/cluster-issuer: letsencrypt
      tlsSecrets:
        app: nacho-app-tls
        files: nacho-files-tls

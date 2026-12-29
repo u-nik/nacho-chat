@@ -130,6 +130,8 @@ helm upgrade nacho oci://ghcr.io/u-nik/nacho-chat/nacho --namespace nacho --valu
   --version <installierte Version>
 ```
 
+Mit dem [Produktionsprofil](./production.md#das-produktionsprofil) nimm stattdessen immer den Befehl von dort, auch wo diese Seiten `helm upgrade` sagen. Ohne die Datei des Profils entfernt Helm, was es gebracht hat, auch die Sicherung.
+
 Was du sonst noch ändern kannst, steht unter [Einstellungen](./settings.md).
 
 ## Ein anderer Cluster
