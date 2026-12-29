@@ -536,6 +536,62 @@ func TestAListForAnotherSpaceEndsTheOneBefore(t *testing.T) {
 	nothingHanded(t, watching, "after a change in the space the connection turned away from")
 }
 
+// Whoever is let in again in the meantime does not watch any more what they asked for before they left.
+func TestAListFromBeforeTheAccountLeftDoesNotApplyWhenItIsBack(t *testing.T) {
+	w := newWorld(t)
+	pod, bus := w.pod()
+	watching := newClient(uuid.New())
+	member := []events.Member{{SpaceID: w.space, ID: uuid.New()}}
+	pod.attach(watching, member)
+	w.store.beforeNextGet(func() {
+		pod.attach(watching, nil)
+		pod.attach(watching, member)
+	})
+	pod.watch(context.Background(), watching, w.space, []uuid.UUID{uuid.New()})
+	pod.asking.Wait()
+	if now, _ := bus.listening(events.ToPresence(w.space)); now {
+		t.Error("the pod listens for the changes of a space none of its connections watches")
+	}
+}
+
+// A list applies from its answer on although a later one is still being answered: lists that follow each other faster
+// than the store answers hold up no change.
+func TestAListAppliesWhileALaterOneIsAsked(t *testing.T) {
+	w := newWorld(t)
+	here, _ := w.pod()
+	there, _ := w.pod()
+	ada, grace := uuid.New(), uuid.New()
+	watching := w.connection(here, uuid.New())
+	hold := func() (asked, release chan struct{}) {
+		asked, release = make(chan struct{}), make(chan struct{})
+		w.store.beforeNextGet(func() {
+			close(asked)
+			<-release
+		})
+		return asked, release
+	}
+	askedFirst, releaseFirst := hold()
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada})
+	<-askedFirst
+	askedSecond, releaseSecond := hold()
+	here.watch(context.Background(), watching, w.space, []uuid.UUID{ada, grace})
+	<-askedSecond
+	close(releaseFirst)
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Offline {
+		t.Fatalf("the first answer = %v, want ada offline", got)
+	}
+	w.connection(there, ada)
+	w.clock.advance(joinDelay)
+	step(there)
+	if got := handed(t, watching); len(got) != 1 || got[ada] != openapi.Away {
+		t.Fatalf("while the second list is asked about: %v, want ada away", got)
+	}
+	close(releaseSecond)
+	if got := handed(t, watching); len(got) != 2 || got[ada] != openapi.Away || got[grace] != openapi.Offline {
+		t.Fatalf("the second answer = %v, want ada away and grace offline", got)
+	}
+}
+
 // Of two lists the later one applies, also where the store answers the earlier one last.
 func TestAnEarlierListAnsweredLaterDoesNotApply(t *testing.T) {
 	w := newWorld(t)

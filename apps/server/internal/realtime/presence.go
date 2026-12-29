@@ -146,9 +146,9 @@ type attached struct {
 	seen map[uuid.UUID]map[uuid.UUID]struct{}
 	// watching is the space whose members the connection is told about, uuid.Nil for none.
 	watching uuid.UUID
-	// lists counts the lists of members the connection has sent: of two that are still being answered, only the later
-	// one applies.
-	lists int
+	// lists counts the lists of members the connection has sent, and applied is the last of them that counts: one that is
+	// answered later than its successor does not apply any more, nor one from before the connection stopped watching.
+	lists, applied int
 }
 
 // known is what the pod last learned about the status of a member.
@@ -382,7 +382,7 @@ func (p *presence) detach(c *client) {
 func (p *presence) unwatch(c *client, conn *attached) {
 	id := conn.watching
 	space := p.spaces[id]
-	conn.watching = uuid.Nil
+	conn.watching, conn.applied = uuid.Nil, conn.lists
 	if space == nil {
 		return
 	}
@@ -765,7 +765,8 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 				return !visible
 			})
 		}
-		if conn.watching == spaceID && conn.lists == list {
+		if list > conn.applied {
+			conn.applied = list
 			p.spaces[spaceID].watchers[c] = members
 		}
 		views := make([]openapi.MemberPresence, 0, len(members))
