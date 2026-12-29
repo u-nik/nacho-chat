@@ -4,6 +4,7 @@ import {
   channelRow,
   expectConversation,
   history,
+  openChannelInfo,
   openChannelMenu,
   openChannelSettings,
   openDirect,
@@ -399,21 +400,35 @@ picture("channels/menu", async (stage) => {
   return { parts: [page.getByTestId("conversation-header"), page.getByTestId("conversation-menu-content")] };
 });
 
+picture("channels/info", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.design);
+  await openChannelInfo(page);
+  return { parts: [page.getByTestId("channel-dialog")] };
+});
+
 picture("channels/settings", async (stage) => {
   const { page, demo } = stage;
   await openChannel(page, stage, demo.channels.design);
   await openChannelSettings(page);
-  return { parts: [page.getByTestId("channel-settings-dialog")] };
+  return { parts: [page.getByTestId("channel-dialog")] };
 });
 
 picture("channels/posting", async (stage) => {
   const page = await stage.as("clara", TALL);
   await openChannel(page, stage, stage.demo.channels.news);
   await openChannelSettings(page);
-  const [first, last] = [page.getByTestId("channel-setting-postingRestricted"), page.getByTestId("channel-posters")];
   await expect(page.getByTestId("channel-poster-row")).toHaveCount(2);
-  await page.getByTestId("channel-settings-save").scrollIntoViewIfNeeded();
-  return { page, parts: [first, last] };
+  // Right below the tabs stands the switch for the threads: from there on, the whole list of names fits.
+  await page.getByTestId("channel-setting-replies").evaluate((control) => {
+    const body = control.closest('[data-slot="dialog-body"]');
+    const tabs = body?.querySelector('[data-slot="dialog-top"]');
+    const row = control.closest("li");
+    if (body && tabs && row) {
+      body.scrollTop += row.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
+    }
+  });
+  return { page, parts: [page.getByTestId("channel-dialog")] };
 });
 
 picture("channels/posting-line", async (stage) => {
@@ -907,7 +922,7 @@ picture("integrations/webhook-create", async (stage) => {
   await openChannel(page, stage, demo.channels.website);
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-webhooks").click();
-  const dialog = page.getByTestId("channel-webhooks-dialog");
+  const dialog = page.getByTestId("channel-dialog");
   await dialog.getByTestId("webhook-create").click();
   await dialog.getByTestId("webhook-name-input").fill(content.buildBot);
   return { parts: [dialog] };

@@ -10,6 +10,7 @@ import {
   messageAt,
   openChannelMenu,
   openChannelSettings,
+  openChannelTab,
   openConversation,
   openMessageMenu,
   saveChannelSettings,
@@ -131,6 +132,7 @@ test("in a channel for announcements everybody reads, reacts and replies, and wh
   // Ben sees in the channel's details who may post, and changes nothing there.
   await openChannelMenu(bensPage);
   await bensPage.getByTestId("conversation-menu-details").click();
+  await openChannelTab(bensPage, "settings");
   await expect(bensPage.getByTestId("channel-setting-postingRestricted")).toBeDisabled();
   await expect(bensPage.getByTestId("channel-setting-postingRestricted-lock")).toHaveAttribute("data-lock", "right");
   await expect(posterRow(bensPage, anna)).toBeVisible();
@@ -140,7 +142,7 @@ test("in a channel for announcements everybody reads, reacts and replies, and wh
   await posterRow(bensPage, anna).getByTestId("channel-poster-name").click();
   await profileCard(bensPage).getByTestId("profile-message").click();
   await expectConversation(bensPage, anna.name);
-  await expect(bensPage.getByTestId("channel-settings-dialog")).toHaveCount(0);
+  await expect(bensPage.getByTestId("channel-dialog")).toHaveCount(0);
   await openConversation(bensPage, channel.name);
   await inHistory(bensPage, 1).getByTestId("thread-summary").click();
   await expect(thread(bensPage).getByTestId("posting-notice")).toBeVisible();
@@ -152,16 +154,20 @@ test("in a channel for announcements everybody reads, reacts and replies, and wh
   await memberOption(page, ben).click();
   await page.getByTestId("channel-posters-submit").click();
   await expect(posterRow(page, ben)).toHaveAttribute("data-named", "true");
-  // Next to input that is not saved, the names lead nowhere.
+  // Next to input that is not saved, also on another tab, the names lead nowhere.
   const topic = page.getByTestId("channel-settings-topic");
   const named = posterRow(page, ben)
     .getByRole("button", { name: ben.name })
     .and(page.getByTestId("channel-poster-name"));
   await expect(named).toBeVisible();
+  await openChannelTab(page, "info");
   await topic.fill("Nur Ansagen");
+  await openChannelTab(page, "settings");
   await expect(named).toHaveCount(0);
   await expect(posterRow(page, ben).getByTestId("channel-poster-name")).toHaveText(ben.name);
+  await openChannelTab(page, "info");
   await topic.fill("");
+  await openChannelTab(page, "settings");
   await expect(named).toBeVisible();
   await expect(mainInput(bensPage)).toBeVisible();
   await expect(threadInput(bensPage)).toBeVisible();

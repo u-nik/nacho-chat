@@ -13,6 +13,21 @@
     "stay": "Im Browser weiter",
     "invalid": "Dieser Link gilt nicht. Starte die Anmeldung in der App noch einmal."
   },
+  "channelDialog": {
+    "tabs": "Bereiche des Channels",
+    "info": "Info",
+    "members": "Mitglieder",
+    "settings": "Einstellungen",
+    "workflows": "Workflows",
+    "webhooks": "Webhooks",
+    "aboutInfo": "Name, Thema und Beschreibung dieses Channels.",
+    "aboutSettings": "Eigenschaften dieses Channels, wer darin schreiben darf und wie lange er seine Nachrichten behält.",
+    "levels": {
+      "all": "Alle Nachrichten",
+      "mentions": "Nur Erwähnungen",
+      "muted": "Nichts (stumm)"
+    }
+  },
   "retention": {
     "title": "Aufbewahrung",
     "text": "Nach wie vielen Tagen dieser Space seine Nachrichten löscht, für alle und endgültig. Es zählt, wann eine Nachricht gesendet wurde. Ein Channel kann in seinen Einstellungen eine eigene Frist bekommen.",

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
 import { SettingSwitch } from "@/components/form/setting-switch";
@@ -11,8 +11,11 @@ import { RetentionLine } from "@/components/retention/retention-line";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { bringRefusalIntoView } from "@/components/ui/use-refusal-in-view";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
+import type { ChannelTab } from "@/lib/channel-dialog";
 import { type ChannelField, canNamePosters, channelRights } from "@/lib/channels";
 import { canSetRetention } from "@/lib/permissions";
 import { adoptConversation, reloadConversation } from "@/lib/queries/sync";
@@ -25,19 +28,23 @@ import { ChannelSharing } from "./channel-sharing";
 import { useChannelNameInput } from "./use-channel-name-input";
 import { useChannelPosters } from "./use-channel-posters";
 import { useChannelRetention } from "./use-channel-retention";
-import { useChannelSettingsForm } from "./use-channel-settings-form";
+import { type ChannelTextField, useChannelSettingsForm } from "./use-channel-settings-form";
 import { useChannelSharing } from "./use-channel-sharing";
 
 interface ChannelSettingsFormProps {
   space: Space;
   conversation: Conversation;
+  // The tab the dialog shows; on one that is not of this form, it keeps its input out of sight.
+  tab: ChannelTab;
+  onTab: (tab: ChannelTab) => void;
 }
 
-// The content of a channel's dialog: its details and properties, who may post where only certain people may (3.5), for
-// how long it keeps its messages (3.35), and for whoever shares channels sharing it with another Space (3.27). Whoever
-// may not change anything only sees them. The names, retention and sharing stay outside the form: their fields and
-// buttons neither submit it nor take part in saving.
-export function ChannelSettingsForm({ space, conversation }: ChannelSettingsFormProps) {
+// The tabs "Info" and "Settings" of a channel's dialog: its details and properties, who may post where only certain
+// people may (3.5), for how long it keeps its messages (3.35), and for whoever shares channels sharing it with another
+// Space (3.27). Whoever may not change anything only sees them. Details and properties are one form with one "Save" for
+// both tabs. The names, retention and sharing stay outside of it: their fields and buttons neither submit it nor take
+// part in saving.
+export function ChannelSettingsForm({ space, conversation, tab, onTab }: ChannelSettingsFormProps) {
   const messages = useMessages();
   const texts = messages.channel;
   const settings = texts.settings;
@@ -51,15 +58,54 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
     onStale: () => reloadConversation(queryClient, space.id, conversation.id),
   });
   const alongside = { dirty: sharing.unconfirmed || retention.form.dirty, busy: sharing.busy || retention.busy };
-  const { form, setField, locks, readOnly, submit, busy, nameError, topicError, descriptionError, error } =
-    useChannelSettingsForm(
-      space,
-      conversation,
-      alongside,
-      // Whoever is ticked under "Who may post" but not added yet is named with "Save" as well, and first.
-      { dirty: ticked, busy: posters.busy, run: posters.add },
-    );
+  const {
+    form,
+    setField,
+    locks,
+    readOnly,
+    submit,
+    busy,
+    nameError,
+    topicError,
+    descriptionError,
+    error,
+    refused,
+    clearRefused,
+  } = useChannelSettingsForm(
+    space,
+    conversation,
+    alongside,
+    // Whoever is ticked under "Who may post" but not added yet is named with "Save" as well, and first.
+    { dirty: ticked, busy: posters.busy, run: posters.add },
+  );
   const formId = useId();
+  // "Save" is on both tabs and may refuse a field of the other one: the dialog changes to it, then the field gets the
+  // focus. While the form is still being saved, the field cannot take it. What else has gone wrong stands on both, and
+  // whoever has gone on to a third tab meanwhile is led back to it.
+  const fields = useRef<Partial<Record<ChannelTextField, HTMLElement | null>>>({});
+  const note = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refused === null || busy) {
+      return;
+    }
+    if (refused === "form") {
+      if (tab !== "info" && tab !== "settings") {
+        onTab("settings");
+        return;
+      }
+      if (note.current !== null) {
+        bringRefusalIntoView(note.current);
+      }
+      clearRefused();
+      return;
+    }
+    if (tab !== "info") {
+      onTab("info");
+      return;
+    }
+    fields.current[refused]?.focus();
+    clearRefused();
+  }, [refused, busy, tab, onTab, clearRefused]);
   const { draft } = form;
   const editable = canNamePosters(channelRights(space, conversation), conversation);
   // Whoever is ticked goes with the choice: neither "Save" nor closing the dialog is about people nobody sees any more.
@@ -76,97 +122,114 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
   // The main channel is a default channel by itself.
   const standard = draft.default || draft.main;
   return (
-    <div className="flex flex-col gap-6">
-      <form
-        id={formId}
-        onSubmit={submit}
-        noValidate
-        className="flex flex-col gap-6"
-        data-testid="channel-settings-form"
-        data-unsaved={form.dirty ? "" : undefined}
-        data-etag={form.etag}
-        data-editable={!readOnly}
+    <div className="flex flex-1 flex-col gap-6">
+      {readOnly && (
+        <Notice testId="channel-settings-readonly">
+          {draft.archived ? settings.readOnlyArchived : settings.readOnly}
+        </Notice>
+      )}
+      <TabsContent value="info" forceMount tabIndex={-1} className="data-[state=inactive]:hidden">
+        <form
+          id={formId}
+          onSubmit={submit}
+          noValidate
+          data-testid="channel-settings-form"
+          data-unsaved={form.dirty ? "" : undefined}
+          data-etag={form.etag}
+          data-editable={!readOnly}
+        >
+          <fieldset disabled={busy} className="flex flex-col gap-4">
+            <FormField
+              label={texts.name}
+              hint={hintOf("name", texts.nameHint)}
+              error={nameError === null ? null : texts.nameErrors(LIMITS.channelNameLength)[nameError]}
+              errorCode={nameError}
+              testId="channel-settings-name"
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  ref={(element) => {
+                    fields.current.name = element;
+                  }}
+                  value={draft.name}
+                  onChange={onNameChange}
+                  readOnly={locks.name !== null}
+                  maxLength={CHANNEL_NAME_INPUT_MAX_LENGTH}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  data-testid="channel-settings-name"
+                />
+              )}
+            </FormField>
+            <FormField
+              label={texts.topic}
+              note={locks.topic === null ? messages.common.optional : undefined}
+              hint={hintOf("topic", texts.topicHint)}
+              error={
+                topicError === null
+                  ? null
+                  : topicError === "too_long"
+                    ? texts.tooLong(LIMITS.channelTopicLength)
+                    : messages.fieldErrors[topicError]
+              }
+              errorCode={topicError}
+              testId="channel-settings-topic"
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  ref={(element) => {
+                    fields.current.topic = element;
+                  }}
+                  value={draft.topic}
+                  onChange={(event) => setField("topic", event.target.value)}
+                  readOnly={locks.topic !== null}
+                  maxLength={CHANNEL_TOPIC_INPUT_MAX_LENGTH}
+                  autoComplete="off"
+                  data-testid="channel-settings-topic"
+                />
+              )}
+            </FormField>
+            <FormField
+              label={texts.description}
+              note={locks.description === null ? messages.common.optional : undefined}
+              hint={hintOf("description", texts.descriptionHint)}
+              error={
+                descriptionError === null
+                  ? null
+                  : descriptionError === "too_long"
+                    ? texts.tooLong(LIMITS.channelDescriptionLength)
+                    : messages.fieldErrors[descriptionError]
+              }
+              errorCode={descriptionError}
+              testId="channel-settings-description"
+            >
+              {(control) => (
+                // No length limit on the field: the server counts the text without the whitespace it removes.
+                <Textarea
+                  {...control}
+                  ref={(element) => {
+                    fields.current.description = element;
+                  }}
+                  value={draft.description}
+                  onChange={(event) => setField("description", event.target.value)}
+                  readOnly={locks.description !== null}
+                  rows={3}
+                  data-testid="channel-settings-description"
+                />
+              )}
+            </FormField>
+          </fieldset>
+        </form>
+      </TabsContent>
+      <TabsContent
+        value="settings"
+        forceMount
+        tabIndex={-1}
+        className="flex flex-col gap-6 data-[state=inactive]:hidden"
       >
-        {readOnly && (
-          <Notice testId="channel-settings-readonly">
-            {draft.archived ? settings.readOnlyArchived : settings.readOnly}
-          </Notice>
-        )}
-        <fieldset disabled={busy} className="flex flex-col gap-4">
-          <FormField
-            label={texts.name}
-            hint={hintOf("name", texts.nameHint)}
-            error={nameError === null ? null : texts.nameErrors(LIMITS.channelNameLength)[nameError]}
-            errorCode={nameError}
-            testId="channel-settings-name"
-          >
-            {(control) => (
-              <Input
-                {...control}
-                value={draft.name}
-                onChange={onNameChange}
-                readOnly={locks.name !== null}
-                maxLength={CHANNEL_NAME_INPUT_MAX_LENGTH}
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                data-testid="channel-settings-name"
-              />
-            )}
-          </FormField>
-          <FormField
-            label={texts.topic}
-            note={locks.topic === null ? messages.common.optional : undefined}
-            hint={hintOf("topic", texts.topicHint)}
-            error={
-              topicError === null
-                ? null
-                : topicError === "too_long"
-                  ? texts.tooLong(LIMITS.channelTopicLength)
-                  : messages.fieldErrors[topicError]
-            }
-            errorCode={topicError}
-            testId="channel-settings-topic"
-          >
-            {(control) => (
-              <Input
-                {...control}
-                value={draft.topic}
-                onChange={(event) => setField("topic", event.target.value)}
-                readOnly={locks.topic !== null}
-                maxLength={CHANNEL_TOPIC_INPUT_MAX_LENGTH}
-                autoComplete="off"
-                data-testid="channel-settings-topic"
-              />
-            )}
-          </FormField>
-          <FormField
-            label={texts.description}
-            note={locks.description === null ? messages.common.optional : undefined}
-            hint={hintOf("description", texts.descriptionHint)}
-            error={
-              descriptionError === null
-                ? null
-                : descriptionError === "too_long"
-                  ? texts.tooLong(LIMITS.channelDescriptionLength)
-                  : messages.fieldErrors[descriptionError]
-            }
-            errorCode={descriptionError}
-            testId="channel-settings-description"
-          >
-            {(control) => (
-              // No length limit on the field: the server counts the text without the whitespace it removes.
-              <Textarea
-                {...control}
-                value={draft.description}
-                onChange={(event) => setField("description", event.target.value)}
-                readOnly={locks.description !== null}
-                rows={3}
-                data-testid="channel-settings-description"
-              />
-            )}
-          </FormField>
-        </fieldset>
         <fieldset disabled={busy} className="flex flex-col gap-2">
           <legend className="pb-2 text-label">{settings.properties}</legend>
           <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
@@ -241,32 +304,39 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
             />
           </ul>
         </fieldset>
-      </form>
-      {/* As soon as the switch is on, also before it is saved: whoever is to go on writing is named first. A name taken
+        {/* As soon as the switch is on, also before it is saved: whoever is to go on writing is named first. A name taken
           back, "Add people" and its choice go with the button that has focus; the keeper stays as long as the dialog,
           which otherwise takes the focus first. */}
-      <FocusKeeper className="empty:hidden">
-        {draft.postingRestricted && (
-          <ChannelPosters
-            space={space}
-            conversation={conversation}
-            editable={editable}
-            unsaved={form.dirty || alongside.dirty || ticked}
-            // While the form is being saved, nobody is chosen any more.
-            posters={{ ...posters, busy: posters.busy || busy }}
-          />
+        <FocusKeeper className="empty:hidden">
+          {draft.postingRestricted && (
+            <ChannelPosters
+              space={space}
+              conversation={conversation}
+              editable={editable}
+              // While the form is being saved, nobody is chosen any more.
+              posters={{ ...posters, busy: posters.busy || busy }}
+            />
+          )}
+        </FocusKeeper>
+        {canSetRetention(space.membership.role) && conversation.retention !== undefined ? (
+          <ChannelRetention retention={retention} titled />
+        ) : (
+          <RetentionLine space={space} conversation={conversation} testId="channel-settings-retention" />
         )}
-      </FocusKeeper>
-      {canSetRetention(space.membership.role) && conversation.retention !== undefined ? (
-        <ChannelRetention retention={retention} titled />
-      ) : (
-        <RetentionLine space={space} conversation={conversation} testId="channel-settings-retention" />
-      )}
-      {offer !== "absent" && <ChannelSharing conversation={conversation} offer={offer} sharing={sharing} />}
-      {error !== null && <ErrorNote error={error} testId="channel-settings-error" />}
+        {offer !== "absent" && <ChannelSharing conversation={conversation} offer={offer} sharing={sharing} />}
+      </TabsContent>
       {/* The conflict shows as soon as the newer state arrives, at the latest after the click on "Save"; the notice
-          therefore sits there. */}
-      <DialogFooter note={form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}>
+          therefore sits there, and so does what went wrong with it: in view on either tab, wherever its content stands. */}
+      <DialogFooter
+        note={
+          (error !== null || form.outdated) && (
+            <div ref={note} className="flex flex-col gap-4">
+              {error !== null && <ErrorNote error={error} testId="channel-settings-error" />}
+              {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
+            </div>
+          )
+        }
+      >
         <DialogClose asChild>
           <Button variant="secondary" disabled={busy} data-testid="channel-settings-close">
             {readOnly ? messages.common.close : messages.common.cancel}
