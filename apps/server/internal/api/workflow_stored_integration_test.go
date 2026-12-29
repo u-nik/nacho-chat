@@ -451,7 +451,7 @@ func TestAWorkflowOfALaterReleaseWaitsForItsVersion(t *testing.T) {
 	for id, steps := range known {
 		a.rewrite(t, id, nil, steps)
 	}
-	a.sql(t, "update river.river_job set scheduled_at = now() where id = $1", due.id)
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where id = $1 and state = 'scheduled'", due.id)
 	eventually(t, "the run of the schedule", func() bool { return a.runsOf(t, planned.Id) == 1 })
 	if done := a.hookRun(t, ada, acme, called.Id, a.callHook(t, address, object{})); done.State != "succeeded" {
 		t.Errorf("called again: the run is %s with %q", done.State, failure(done))
@@ -501,7 +501,7 @@ func TestARunOfALaterReleaseStaysWhereItIs(t *testing.T) {
 		t.Errorf("the run posted %d messages", len(posted))
 	}
 	a.sql(t, "update workflow_runs set steps = $2::text::jsonb where id = $1", run.Id, steps)
-	a.sql(t, "update river.river_job set scheduled_at = now() where id = $1", job)
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where id = $1 and state = 'scheduled'", job)
 	if done := a.ended(t, ada, acme, run); done.State != "succeeded" || len(done.Steps) != 2 {
 		t.Errorf("the run is %s with %q after %d steps, want it succeeded after both", done.State, failure(done), len(done.Steps))
 	}

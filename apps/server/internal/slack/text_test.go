@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/racetest"
 )
 
 // resolved shows what a mention would become: a token for U1 and C1, and the name for everybody else.
@@ -141,6 +143,7 @@ func TestWhatTheEditorOfSlackMadeBecomesMarkdown(t *testing.T) {
 // sixteen times as long, where a reader that starts over at every sign takes 256 times. How long that is depends on the
 // machine and on what else runs there, so each is measured until it is fast enough, at most a few times.
 func TestHostileTextIsReadInTime(t *testing.T) {
+	racetest.SkipCostly(t)
 	const short, long, times = 16 << 10, 256 << 10, 64
 	fastest := func(read func(string), text string) time.Duration {
 		best := time.Duration(math.MaxInt64)
@@ -222,6 +225,7 @@ func TestCodeInManyPiecesIsJoinedOnce(t *testing.T) {
 
 // What is written around each line can make a text many times as long. It ends once it is longer than any message.
 func TestATextEndsWhereNobodyCanStoreIt(t *testing.T) {
+	racetest.SkipCostly(t)
 	for name, one := range map[string]block{
 		"quote": {kind: quote, spans: []span{{text: strings.Repeat("a\n", 4<<20)}}},
 		"items": {kind: item, number: 1_000_000_000, spans: []span{{text: strings.Repeat("a\n", 1<<20)}}},

@@ -19,6 +19,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/imagingtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/racetest"
 )
 
 // The test binary is the child as well, as the server's binary is in worker: started with "thumbnail", it
@@ -68,9 +69,6 @@ func TestMain(m *testing.M) {
 
 var production = Limits{Memory: Memory, Time: TimeLimit}
 
-// raceDetector says whether the test binary, and so the child it starts, is built with the race detector.
-var raceDetector bool
-
 // limitsMemory skips a test of where the child's memory ends where the child does not show it: outside
 // Linux, which alone limits its address space, and with the race detector, whose shadow memory takes from
 // the same limit. The server's binary is built without it.
@@ -79,7 +77,7 @@ func limitsMemory(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the address space of the child is limited on Linux only")
 	}
-	if raceDetector {
+	if racetest.Enabled {
 		t.Skip("the race detector's shadow memory takes from the address space of the child")
 	}
 }

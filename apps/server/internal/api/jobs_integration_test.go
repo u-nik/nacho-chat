@@ -76,7 +76,7 @@ func TestAnInvitationWaitsForAMailServerThatIsDown(t *testing.T) {
 		return slices.Equal(a.jobs(t, "invitation_email"), []string{"retryable"})
 	})
 	a.outbox.SetFail(false)
-	a.sql(t, "update river.river_job set scheduled_at = now() where kind = 'invitation_email'")
+	a.sql(t, "update river.river_job set state = 'available', scheduled_at = now() where kind = 'invitation_email' and state = 'retryable'")
 	a.mails(t, "somebody@example.com", 1)
 }
 
