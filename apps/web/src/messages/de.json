@@ -13,6 +13,21 @@
     "stay": "Im Browser weiter",
     "invalid": "Dieser Link gilt nicht. Starte die Anmeldung in der App noch einmal."
   },
+  "channelDialog": {
+    "tabs": "Bereiche des Channels",
+    "info": "Info",
+    "members": "Mitglieder",
+    "settings": "Einstellungen",
+    "workflows": "Workflows",
+    "webhooks": "Webhooks",
+    "aboutInfo": "Name, Thema und Beschreibung dieses Channels.",
+    "aboutSettings": "Eigenschaften dieses Channels, wer darin schreiben darf und wie lange er seine Nachrichten behält.",
+    "levels": {
+      "all": "Alle Nachrichten",
+      "mentions": "Nur Erwähnungen",
+      "muted": "Nichts (stumm)"
+    }
+  },
   "retention": {
     "title": "Aufbewahrung",
     "text": "Nach wie vielen Tagen dieser Space seine Nachrichten löscht, für alle und endgültig. Es zählt, wann eine Nachricht gesendet wurde. Ein Channel kann in seinen Einstellungen eine eigene Frist bekommen.",
@@ -117,9 +132,9 @@
     "failed": "Der Favorit konnte nicht geändert werden",
     "elsewhere": {
       "channels": "Alle deine Channels stehen in „Favoriten“ oder in einer Gruppe.",
-      "directs": "Alle deine Direktnachrichten stehen in „Favoriten“.",
-      "group": "Die Channels dieser Gruppe stehen in „Favoriten“.",
-      "toAdd": "Deine übrigen Channels stehen in „Favoriten“."
+      "directs": "Alle deine Direktnachrichten stehen in „Favoriten“ oder in einer Gruppe.",
+      "group": "Die Unterhaltungen dieser Gruppe stehen in „Favoriten“.",
+      "toAdd": "Deine übrigen Unterhaltungen stehen in „Favoriten“."
     }
   }
 }

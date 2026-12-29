@@ -4,6 +4,7 @@ import {
   apiError,
   cancelAlert,
   confirmAlert,
+  confirmBeforeStepBack,
   conversationUrl,
   createSpace,
   errorToast,
@@ -26,14 +27,17 @@ import {
   conversationName,
   createChannel,
   createChannelInDialog,
+  expectChannelTab,
   expectConversation,
   joinChannel,
   mainChannel,
   memberOption,
   messageAt,
+  openChannelInfo,
   openChannelMembers,
   openChannelMenu,
   openChannelSettings,
+  openChannelTab,
   openConversation,
   openDirect,
   openMessageMenu,
@@ -64,12 +68,16 @@ const SPACE_MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 // The account's unread counts per space.
 const UNREAD_PATH = "/api/v1/account/unread";
 
-/** The menu in the header of a direct message: the star and a link, and nothing to manage, leave or delete. */
+/**
+ * The menu in the header of a direct message: it becomes a favorite there, a link can be added, and it goes into a group;
+ * nothing is managed, left or deleted.
+ */
 async function expectDirectMenu(page: Page): Promise<void> {
   await page.getByTestId("conversation-menu").click();
-  await expect(page.getByTestId("conversation-menu-content").getByRole("menuitem")).toHaveCount(2);
+  await expect(page.getByTestId("conversation-menu-content").getByRole("menuitem")).toHaveCount(3);
   await expect(page.getByTestId("conversation-menu-favorite")).toBeVisible();
   await expect(page.getByTestId("conversation-menu-add-link")).toBeVisible();
+  await expect(page.getByTestId("conversation-menu-group")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("conversation-menu-content")).toHaveCount(0);
 }
@@ -319,7 +327,7 @@ test("a private channel stays hidden from outsiders and appears as soon as someo
   await expect(page.getByTestId("add-channel-members-none")).toBeVisible();
   await page.getByTestId("add-channel-members-back").click();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("channel-members-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
 
   // For Ben the channel appears in the sidebar without a reload; when browsing it stays hidden.
@@ -463,8 +471,9 @@ test("a rename and a new topic show up immediately in the header and in the side
   await expect(page.getByTestId("conversation-menu-details")).toHaveAttribute("data-editable", "true");
   await expect(page.getByTestId("conversation-menu-details")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("channel-settings-dialog")).toBeVisible();
+  await expect(page.getByTestId("channel-dialog")).toBeVisible();
   await expect(page.getByTestId("channel-settings-save")).toBeDisabled();
+  await openChannelTab(page, "info");
 
   const renamed = `neu-${unique()}`;
   await page.getByTestId("channel-settings-name").fill(renamed.toUpperCase());
@@ -496,10 +505,11 @@ test("a rename and a new topic show up immediately in the header and in the side
     await expect(bensPage.getByTestId(`channel-setting-${key}`)).toBeDisabled();
     await expect(bensPage.getByTestId(`channel-setting-${key}-lock`)).toHaveAttribute("data-lock", "right");
   }
+  await openChannelTab(bensPage, "info");
   await bensPage.getByTestId("channel-settings-topic").fill("Bens Thema");
 
   // While Ben is typing, Anna saves something else: his form says so and lets him choose.
-  await openChannelSettings(page);
+  await openChannelInfo(page);
   await page.getByTestId("channel-settings-description").fill("Wozu das hier da ist");
   await saveChannelSettings(page);
   await expect(bensPage.getByTestId("conflict-notice")).toBeVisible();
@@ -529,13 +539,13 @@ test("two tabs: whoever saves on an outdated version overwrites nothing and can 
   await secondTab.goto(page.url());
   await expectConversation(secondTab, channel.name);
 
-  await openChannelSettings(page);
+  await openChannelInfo(page);
   await page.getByTestId("channel-settings-topic").fill("aus Tab 1");
   await saveChannelSettings(page);
   await expect(page.getByTestId("conversation-topic")).toHaveText("aus Tab 1");
 
   guard.allowStatus(412, CONVERSATION_PATH);
-  await openChannelSettings(secondTab);
+  await openChannelInfo(secondTab);
   await expect(secondTab.getByTestId("channel-settings-topic")).toHaveValue("");
   await secondTab.getByTestId("channel-settings-description").fill("aus Tab 2");
   await secondTab.getByTestId("channel-settings-save").click();
@@ -553,7 +563,7 @@ test("two tabs: whoever saves on an outdated version overwrites nothing and can 
   await expect(secondTab.getByTestId("channel-settings-description")).toHaveValue("aus Tab 2");
   await saveChannelSettings(secondTab);
 
-  await openChannelSettings(page);
+  await openChannelInfo(page);
   await expect(page.getByTestId("channel-settings-topic")).toHaveValue("aus Tab 1");
   await expect(page.getByTestId("channel-settings-description")).toHaveValue("aus Tab 2");
 });
@@ -598,6 +608,7 @@ test("two tabs: after a conflict, the parts of the draft that still work on the 
   await openConversation(secondTab, closing.name);
   await openChannelSettings(secondTab);
   await secondTab.getByTestId("channel-setting-private").click();
+  await openChannelTab(secondTab, "info");
   await secondTab.getByTestId("channel-settings-topic").fill("aus Tab 2");
   await changeChannel(page, closing, { default: true });
   await secondTab.getByTestId("channel-settings-save").click();
@@ -620,7 +631,7 @@ test("two tabs: after a conflict, the parts of the draft that still work on the 
   await expect(secondTab.getByTestId("conversation-topic")).toHaveText("aus Tab 2");
 });
 
-test('the "Members" dialog shows the roles from the list of the channel without loading the members of the space', async ({
+test('the tab "Members" shows the roles from the list of the channel without loading the members of the space', async ({
   page,
 }) => {
   await signUp(page, newPerson());
@@ -681,21 +692,22 @@ test("an archived channel shows everyone the notice instead of the composer unti
   await bensPage.keyboard.press("Escape");
   await expect(bensPage.getByTestId("message-menu-content")).toHaveCount(0);
 
-  // Ben can no longer change anything: the menu shows "Details", the dialog only the current state.
+  // Ben can no longer change anything: the menu shows "Details" and opens them, the dialog only has the current state.
   await openChannelMenu(bensPage);
   await expect(bensPage.getByTestId("conversation-menu-details")).toHaveAttribute("data-editable", "false");
   await bensPage.getByTestId("conversation-menu-details").click();
+  await expectChannelTab(bensPage, "info");
   await expect(bensPage.getByTestId("channel-settings-readonly")).toBeVisible();
   await expect(bensPage.getByTestId("channel-settings-topic")).not.toBeEditable();
   await expect(bensPage.getByTestId("channel-settings-save")).toHaveCount(0);
   await bensPage.getByTestId("channel-settings-close").click();
-  await expect(bensPage.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(bensPage.getByTestId("channel-dialog")).toBeHidden();
   // Nobody can be added any more.
   await openChannelMembers(bensPage);
   await expect(bensPage.getByTestId("channel-member-row")).toHaveCount(2);
   await expect(bensPage.getByTestId("channel-members-add")).toHaveCount(0);
   await bensPage.keyboard.press("Escape");
-  await expect(bensPage.getByTestId("channel-members-dialog")).toBeHidden();
+  await expect(bensPage.getByTestId("channel-dialog")).toBeHidden();
 
   // Anna sees why nothing else can be changed, and restores the channel.
   await openChannelSettings(page);
@@ -748,7 +760,7 @@ test("whoever joins the space belongs to a default channel; it cannot be archive
     await expect(page.getByTestId(`channel-setting-${key}-lock`)).toHaveAttribute("data-lock", "default");
   }
   await page.getByTestId("channel-settings-close").click();
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
   await openChannelMenu(page);
   await expect(page.getByTestId("conversation-menu-delete-note")).toHaveAttribute("data-reason", "default");
   await expect(page.getByTestId("conversation-menu-delete")).toHaveCount(0);
@@ -802,14 +814,14 @@ test("a new main channel: everyone belongs to it, and nobody can leave it", asyn
   await page.getByTestId("channel-settings-save").click();
   await expect(page.getByTestId("alert-dialog")).toContainText(channel.name);
   await cancelAlert(page);
-  await expect(page.getByTestId("channel-settings-dialog")).toBeVisible();
+  await expect(page.getByTestId("channel-dialog")).toBeVisible();
   expect(saves).toBe(0);
   const sent = page.waitForRequest((request) => request.method() === "PATCH");
   await page.getByTestId("channel-settings-save").click();
   await confirmAlert(page);
   expect((await sent).postDataJSON()).toEqual({ main: true });
   await expect(page.getByTestId("toast-channel-saved")).toBeVisible();
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
   expect((await mainChannel(page, space)).id).toBe(channel.id);
 
   // Ben is in without doing anything and cannot leave: the menu says so instead of offering it.
@@ -835,7 +847,7 @@ test("a new main channel: everyone belongs to it, and nobody can leave it", asyn
   await expect(page.getByTestId("channel-member-remove")).toHaveCount(0);
   await expect(page.getByTestId("channel-members-add")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("channel-members-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
   // It only hands its rank over to another channel; until then it stays public and not archived.
   await openChannelSettings(page);
   for (const key of ["main", "default", "private", "archived"]) {
@@ -844,7 +856,7 @@ test("a new main channel: everyone belongs to it, and nobody can leave it", asyn
   }
   await expect(page.getByTestId("channel-settings-name")).toBeEditable();
   await page.getByTestId("channel-settings-close").click();
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
 
   // The previous main channel has stayed a default channel and can now be left: afterwards the page goes to the new
   // one.
@@ -1021,7 +1033,7 @@ test("whoever is removed from a channel loses it immediately; the open view lead
   await expect(bensPage.getByTestId("channel-member-row")).toHaveCount(2);
   await expect(bensPage.getByTestId("channel-member-remove")).toHaveCount(0);
   await bensPage.keyboard.press("Escape");
-  await expect(bensPage.getByTestId("channel-members-dialog")).toBeHidden();
+  await expect(bensPage.getByTestId("channel-dialog")).toBeHidden();
 
   await openChannelMembers(page);
   await expect(page.getByTestId("channel-member-remove")).toHaveCount(1);
@@ -1031,7 +1043,7 @@ test("whoever is removed from a channel loses it immediately; the open view lead
   await expect(page.getByTestId("toast-channel-member-removed")).toContainText(ben.name);
   await expect(channelMemberRow(page, ben)).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("channel-members-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "1");
 
   // The private channel no longer exists for Ben: the view says so and leads to the main channel.
@@ -1163,6 +1175,27 @@ test("a deleted channel disappears for everyone immediately; the open view leads
   expect(await conversationExists(page, channel)).toBe(false);
 });
 
+test("whoever deletes a channel arrives in the main channel even if the browser is late with the step back", async ({
+  page,
+  guard,
+}) => {
+  guard.allowLosingAccess();
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  const channel = await createChannel(page, space, `weg-${unique()}`);
+  await openConversation(page, channel.name);
+  // The view still has the channel open when it hears of its end, and asks for it.
+  guard.allowStatus(404, CONVERSATION_PATH);
+  await openChannelMenu(page);
+  await page.getByTestId("conversation-menu-delete").click();
+  await confirmBeforeStepBack(page);
+  await expect(page).toHaveURL(conversationUrl(space.slug, main.id));
+  await expect(page.getByTestId("toast-channel-deleted")).toContainText(channel.name);
+  await expectConversation(page, main.name);
+  await expect(page.getByTestId("toast-conversation-gone")).toHaveCount(0);
+});
+
 test("when a channel becomes private, everyone who does not belong to it loses it", async ({
   page,
   newSession,
@@ -1189,7 +1222,7 @@ test("when a channel becomes private, everyone who does not belong to it loses i
   await expect(page.getByTestId("alert-dialog")).toContainText(channel.name);
   await confirmAlert(page);
   await expect(page.getByTestId("toast-channel-saved")).toBeVisible();
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
   await expect(page.getByTestId("conversation-header")).toHaveAttribute("data-kind", "private");
   await expect(conversationLink(page, channel.name)).toHaveAttribute("data-kind", "private");
 
@@ -1205,7 +1238,7 @@ test("when a channel becomes private, everyone who does not belong to it loses i
   await expect(page.getByTestId("channel-setting-private")).toBeDisabled();
   await expect(page.getByTestId("channel-setting-private-lock")).toHaveAttribute("data-lock", "private");
   await page.getByTestId("channel-settings-close").click();
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
 
   // An owner also manages a channel she does not belong to. But only a member can make it private: otherwise it would
   // be gone for her as well, and nobody would see a channel without members any more.
@@ -1220,12 +1253,12 @@ test("when a channel becomes private, everyone who does not belong to it loses i
   await expect(page.getByTestId("conversation-menu-leave-note")).toHaveCount(0);
   await expect(page.getByTestId("conversation-menu-delete")).toBeVisible();
   await page.getByTestId("conversation-menu-details").click();
-  await expect(page.getByTestId("channel-settings-dialog")).toBeVisible();
+  await expect(page.getByTestId("channel-dialog")).toBeVisible();
   await expect(page.getByTestId("channel-settings-name")).toBeEnabled();
   await expect(page.getByTestId("channel-setting-private")).toBeDisabled();
   await expect(page.getByTestId("channel-setting-private-lock")).toHaveAttribute("data-lock", "member");
   await page.getByTestId("channel-settings-close").click();
-  await expect(page.getByTestId("channel-settings-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
 
   // After joining it works, and the channel stays there for both.
   await page.getByTestId("join-channel-submit").click();
@@ -1482,10 +1515,7 @@ test("the picker for adding pages on with the same filters and shows an error in
   }
 });
 
-test('"Browse channels" pages, says when nothing matches, and shows an error in place', async ({
-  page,
-  guard,
-}) => {
+test('"Browse channels" pages, says when nothing matches, and shows an error in place', async ({ page, guard }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);

@@ -4573,22 +4573,22 @@ export interface paths {
         };
         /**
          * The member's channel groups
-         * @description The groups the member sorts their channels into in the sidebar (specification 3.24), in the member's order,
-         *     each with its channels in their order. They belong to the membership: only the member themselves reads them
-         *     (otherwise `forbidden`). A group names only channels the member belongs to and that are not deleted. At most
-         *     `channelGroupsPerMember` groups, so the list has no pages.
+         * @description The groups the member sorts their channels and direct messages into in the sidebar (specification 3.24), in the
+         *     member's order, each with its conversations in their order. They belong to the membership: only the member
+         *     themselves reads them (otherwise `forbidden`). A group names only conversations the member belongs to and that
+         *     are not deleted. At most `channelGroupsPerMember` groups, so the list has no pages.
          */
         get: operations["listChannelGroups"];
         put?: never;
         /**
          * Create a channel group
-         * @description A new group goes after the member's other groups and starts expanded. With `conversationId`, the channel
-         *     goes into it at once, out of any group it was in ("New group …" in the channel's menu). Only the member
-         *     themselves (otherwise `forbidden`), and only an active one. A member has at most `channelGroupsPerMember`
-         *     groups in a Space (`limit_reached`). The name is 1 to `channelGroupNameLength` characters without the
-         *     whitespace at its ends (`required`, `too_long` on the field); names may repeat. A channel the member does
-         *     not belong to is `not_found`, a direct message `invalid_request`. The member's tabs learn of it through
-         *     `channel-groups.changed`.
+         * @description A new group goes after the member's other groups and starts expanded. With `conversationId`, the channel or
+         *     direct message goes into it at once, out of any group it was in ("New group …" in the conversation's menu). Only
+         *     the member themselves (otherwise `forbidden`), and only an active one. A member has at most
+         *     `channelGroupsPerMember` groups in a Space (`limit_reached`). The name is 1 to `channelGroupNameLength`
+         *     characters without the whitespace at its ends (`required`, `too_long` on the field); names may repeat. A
+         *     conversation the member does not belong to is `not_found`; a server from before #344 refuses every direct
+         *     message with `invalid_request`. The member's tabs learn of it through `channel-groups.changed`.
          */
         post: operations["createChannelGroup"];
         delete?: never;
@@ -4617,7 +4617,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a channel group
-         * @description Its channels go back among the channels in no group; the member stays in them. Only the member themselves,
+         * @description Its channels and direct messages are in no group then; the member stays in them. Only the member themselves,
          *     and only an active one. The member's tabs learn of it through `channel-groups.changed`.
          */
         delete: operations["deleteChannelGroup"];
@@ -4646,19 +4646,19 @@ export interface paths {
         };
         get?: never;
         /**
-         * Put a channel into a channel group
-         * @description The channel goes into the group at `position`, or at its end, and out of any other group of the member: a
-         *     channel is in at most one. Within its own group it moves. Only channels the member belongs to (`not_found`);
-         *     a direct message is `invalid_request`. Only the member themselves, and only an active one. The member's tabs
+         * Put a channel or a direct message into a channel group
+         * @description The conversation goes into the group at `position`, or at its end, and out of any other group of the member: it
+         *     is in at most one. Within its own group it moves. Channels and direct messages of every kind, the chat with
+         *     oneself among them, but only those the member belongs to (`not_found`); a server from before #344 refuses every
+         *     direct message with `invalid_request`. Only the member themselves, and only an active one. The member's tabs
          *     learn of it through `channel-groups.changed`.
          */
         put: operations["putChannelGroupChannel"];
         post?: never;
         /**
-         * Take a channel out of a channel group
-         * @description The channel goes back among the channels in no group; the member stays in it. A channel that is not in the
-         *     group changes nothing and tells nobody. Leaving the channel takes it out as well. Only the member themselves,
-         *     and only an active one.
+         * Take a channel or a direct message out of a channel group
+         * @description The conversation is in no group then; the member stays in it. One that is not in the group changes nothing and
+         *     tells nobody. Leaving a channel takes it out as well. Only the member themselves, and only an active one.
          */
         delete: operations["deleteChannelGroupChannel"];
         options?: never;
@@ -6727,7 +6727,7 @@ export interface components {
             /** @description The colors of one's own in the Space; empty without. */
             colors: components["schemas"]["ThemeColors"] | null;
             customStatus?: components["schemas"]["CustomStatus"];
-            /** @description The groups the account sorts its channels into in the Space, in its order. */
+            /** @description The groups the account sorts its channels and direct messages into in the Space, in its order. */
             channelGroups: components["schemas"]["ChannelGroup"][];
             /**
              * @description The sections of the sidebar besides the groups, each with whether the account has collapsed it. `favorites` is
@@ -9148,8 +9148,8 @@ export interface components {
             customStatus?: components["schemas"]["CustomStatus"];
         };
         /**
-         * @description A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
-         *     membership: nobody else sees it.
+         * @description A group a member sorts their channels and direct messages into in the sidebar (specification 3.24). It belongs
+         *     to the membership: nobody else sees it.
          */
         ChannelGroup: {
             /** Format: uuid */
@@ -9159,8 +9159,8 @@ export interface components {
             /** @description Whether the sidebar shows the group collapsed, on every device of the member. */
             collapsed: boolean;
             /**
-             * @description The channels in the group, in the member's order: only channels the member belongs to, and none that
-             *     is deleted. Leaving a channel takes it out.
+             * @description The channels and direct messages in the group, in the member's order: only conversations the member belongs
+             *     to, and none that is deleted. Leaving a channel takes it out.
              */
             conversationIds: string[];
         };
@@ -9177,7 +9177,7 @@ export interface components {
             name: string;
             /**
              * Format: uuid
-             * @description A channel to put into the new group at once, out of any group it was in.
+             * @description A channel or a direct message to put into the new group at once, out of any group it was in.
              */
             conversationId?: string;
         };
@@ -9237,7 +9237,8 @@ export interface components {
         };
         /**
          * @description A section of the sidebar besides the channel groups: "Favorites" above them, and below them "Channels", the
-         *     channels in no group, and "Direct messages". What is a favorite stands only there.
+         *     channels in no group, and "Direct messages", the direct messages in none. What is a favorite stands only among
+         *     the favorites.
          * @enum {string}
          */
         SidebarSectionName: "favorites" | "channels" | "directs";
@@ -9255,8 +9256,8 @@ export interface components {
         };
         ChannelGroupEntry: {
             /**
-             * @description The channel's place in the group, counted from 0, as the group is without it; without, or beyond the end,
-             *     it goes last.
+             * @description The conversation's place in the group, counted from 0, as the group is without it; without, or beyond the
+             *     end, it goes last.
              */
             position?: number;
         };
@@ -11411,8 +11412,8 @@ export interface components {
         };
         /**
          * @description The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
-         *     or deleted, a channel went into a group or out of one, or a section of the sidebar was collapsed or
-         *     expanded (`putSidebarSection`). The client reloads them (`listChannelGroups`).
+         *     or deleted, a channel or a direct message went into a group or out of one, or a section of the sidebar was
+         *     collapsed or expanded (`putSidebarSection`). The client reloads them (`listChannelGroups`).
          *     Goes only to this member, on all devices. Leaving a channel takes it out of its group without this event:
          *     the client reloads the groups with `conversations.changed` as well.
          */
@@ -11735,8 +11736,9 @@ export interface components {
         };
         /**
          * @description The members of a Space whose status the connection is currently showing. Each report replaces the
-         *     previous one, including one for another Space, and is answered with a `PresenceEvent` that names those
-         *     the server knows something about. The client repeats it once per minute: this way it notices whose
+         *     previous one, one for another Space at once and one for the same Space with its answer: until then the
+         *     changes of those the last answered report named still arrive. It is answered with a `PresenceEvent` that
+         *     names those the server knows something about. The client repeats it once per minute: this way it notices whose
          *     status has expired. The server accepts no more than `presenceWatchMembers` members, and of the reports
          *     of a connection five at once and, over time, one per second; anything beyond that is dropped without a
          *     response. On the connection of a bot, it counts only with the scope `members:read`; otherwise it is
@@ -18135,7 +18137,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The group with the channel in it */
+            /** @description The group with the conversation in it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -18161,7 +18163,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The channel is in no group */
+            /** @description The conversation is in no group */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -1,16 +1,28 @@
-import { type ReactNode, useCallback, useMemo, useRef } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { Area } from "@/components/layout/area";
-import { ErrorPanel } from "@/components/layout/error-panel";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  type DialogSize,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { alert } from "@/lib/alertdialog";
 import { useMessages } from "@/messages";
-import { FormDialogContext, type FormDialogGuard, useFormDialogGuard } from "./form-dialog-context";
+import { FormDialogContext, type FormDialogGuard } from "./form-dialog-context";
 
 interface FormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  // null: the content has a `DialogDescription` of its own, for example one per tab.
   description: ReactNode;
+  // `md` for one or two short fields, `xl` for lists, several fields and settings (DESIGN.md, Spacing and sizes).
+  size: Exclude<DialogSize, "lg">;
+  // Keeps its height whatever the content needs: tabs stay where they are while one changes between them.
+  tall?: boolean;
   testId: string;
   // Where focus goes on closing if the element that opened the dialog has disappeared (DialogContent).
   fallbackFocus?: () => HTMLElement | null;
@@ -21,64 +33,83 @@ interface FormDialogProps {
   children: ReactNode;
 }
 
-const IDLE: FormDialogGuard = { dirty: false, busy: false };
-
-// Stands in place of content that cannot be rendered. Its input is lost: closing no longer asks first.
-function FormDialogFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  useFormDialogGuard(IDLE);
-  return <ErrorPanel error={error} onRetry={onRetry} />;
-}
-
 // Dialog with a form: closing with unsaved input asks first; while saving, it stays open.
 export function FormDialog({
   open,
   onOpenChange,
   title,
   description,
+  size,
+  tall = false,
   testId,
   fallbackFocus,
   onCloseAutoFocus,
   children,
 }: FormDialogProps) {
   const messages = useMessages();
-  const guard = useRef(IDLE);
+  const guards = useRef(new Map<string, FormDialogGuard>());
+  const [unsaved, setUnsaved] = useState(false);
   const asking = useRef(false);
 
   const close = useCallback(() => {
-    guard.current = IDLE;
+    guards.current.clear();
+    setUnsaved(false);
     onOpenChange(false);
   }, [onOpenChange]);
 
-  const report = useCallback((next: FormDialogGuard) => {
-    guard.current = next;
+  const report = useCallback((source: string, guard: FormDialogGuard | null) => {
+    if (guard === null) {
+      guards.current.delete(source);
+    } else {
+      guards.current.set(source, guard);
+    }
+    setUnsaved(Array.from(guards.current.values()).some(({ dirty }) => dirty));
   }, []);
 
-  const controls = useMemo(() => ({ close, report }), [close, report]);
+  const isHeldBeside = useCallback(
+    (source: string) =>
+      Array.from(guards.current).some(([name, { dirty, busy }]) => name !== source && (dirty || busy)),
+    [],
+  );
+
+  const mayLeave = useCallback(async (): Promise<boolean> => {
+    const reports = Array.from(guards.current.values());
+    if (asking.current || reports.some(({ busy }) => busy)) {
+      return false;
+    }
+    if (!reports.some(({ dirty }) => dirty)) {
+      return true;
+    }
+    asking.current = true;
+    const discard = await alert({
+      title: messages.discard.title,
+      description: messages.discard.text,
+      confirm: messages.discard.confirm,
+      cancel: messages.discard.cancel,
+    });
+    asking.current = false;
+    return discard;
+  }, [messages]);
+
+  const controls = useMemo(
+    () => ({ close, mayLeave, report, isHeldBeside, unsaved }),
+    [close, mayLeave, report, isHeldBeside, unsaved],
+  );
 
   const requestClose = async () => {
-    if (guard.current.busy || asking.current) {
-      return;
+    // With nothing to ask about at once, not a moment later: the step back that closes it looks for the dialog again.
+    const held = Array.from(guards.current.values()).some(({ dirty, busy }) => dirty || busy);
+    if (!held || (await mayLeave())) {
+      close();
     }
-    if (guard.current.dirty) {
-      asking.current = true;
-      const discard = await alert({
-        title: messages.discard.title,
-        description: messages.discard.text,
-        confirm: messages.discard.confirm,
-        cancel: messages.discard.cancel,
-      });
-      asking.current = false;
-      if (!discard) {
-        return;
-      }
-    }
-    close();
   };
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : void requestClose())}>
       <DialogContent
         closeLabel={messages.common.close}
+        size={size}
+        className={tall ? "sm:h-160" : undefined}
         fallbackFocus={fallbackFocus}
         // `data-autofocus` instead of React's autoFocus, which loses against the menu that opened the dialog.
         onOpenAutoFocus={(event) => {
@@ -99,12 +130,15 @@ export function FormDialog({
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <FormDialogContext value={controls}>
-          {/* If the content fails, the dialog and the page behind it stay usable. */}
-          <Area fallback={(error, retry) => <FormDialogFailure error={error} onRetry={retry} />}>{children}</Area>
-        </FormDialogContext>
+        <DialogBody>
+          {description !== null && <DialogDescription>{description}</DialogDescription>}
+          <FormDialogContext value={controls}>
+            {/* If the content fails, the dialog and the page behind it stay usable. Its input is lost, and what it
+                reported with it: closing no longer asks first. */}
+            <Area>{children}</Area>
+          </FormDialogContext>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

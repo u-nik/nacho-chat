@@ -19,10 +19,10 @@ export type SaveResult = { saved: true } | { saved: false; error: unknown };
 
 export interface ChannelGroups {
   // null while the groups load, when they could not be loaded, and where the server does not know them yet (a pod of
-  // the previous release, specification section 9): the sidebar then shows every channel in "Channels".
+  // the previous release, specification section 9): the sidebar then shows every conversation in its section.
   groups: readonly ChannelGroup[] | null;
-  // The first try of the first load is running: the sidebar waits with the channels, so that they do not jump into
-  // their groups. Once it has failed, the channels show without groups while it tries again.
+  // The first try of the first load is running: the sidebar waits with the conversations, so that they do not jump into
+  // their groups. Once it has failed, they show without groups while it tries again.
   loading: boolean;
   // Loading failed, other than at an older server: the sidebar says so and offers to try again.
   failed: boolean;

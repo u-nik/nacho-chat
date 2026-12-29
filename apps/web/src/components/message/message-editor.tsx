@@ -15,7 +15,9 @@ import { Button } from "@/components/ui/button";
 import { PopoverAnchor } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
+import type { EmojiPicture } from "@/lib/custom-emoji";
 import { insertAt, type MentionPick, type MentionRange, type Trigger } from "@/lib/mentions";
+import { canMentionChannel } from "@/lib/permissions";
 import type { FieldKey } from "@/lib/rich-text/view";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
@@ -31,6 +33,8 @@ interface MessageEditorProps {
   ranges: readonly MentionRange[];
   // Whom the field has named so far: a name that comes back in one piece (pasted) means them again.
   known: readonly MentionPick[];
+  // The emoji the names in the text stand for.
+  emoji: readonly EmojiPicture[];
   // The same text as the server would store it (IDs instead of names): the length is measured on it, and it is what
   // goes out.
   body: string;
@@ -65,6 +69,7 @@ export function MessageEditor({
   text,
   ranges,
   known,
+  emoji,
   body,
   canBeEmpty,
   attachments,
@@ -98,6 +103,8 @@ export function MessageEditor({
     text,
     ranges,
     known,
+    emoji,
+    broadcast: canMentionChannel(space, conversation.kind),
     locked: saving,
     inputRef,
     change: (next, nextRanges) => onChange(next, null, nextRanges),

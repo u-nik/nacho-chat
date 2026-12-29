@@ -708,19 +708,22 @@ export const de = {
       create: "Anlegen",
       save: "Speichern",
       cancel: "Abbrechen",
-      empty: "Ziehe Channels hierher oder wähle „In Gruppe verschieben“ im Menü eines Channels.",
-      allGrouped:
+      empty:
+        "Ziehe Channels und Direktnachrichten hierher oder wähle „In Gruppe verschieben“ im Menü einer Unterhaltung.",
+      allChannelsGrouped:
         "Alle deine Channels stehen in Gruppen. Ziehe einen hierher oder wähle „Aus Gruppe entfernen“ in seinem Menü.",
+      allDirectsGrouped:
+        "Alle deine Direktnachrichten stehen in Gruppen. Ziehe eine hierher oder wähle „Aus Gruppe entfernen“ in ihrem Menü.",
       actions: (name: string) => `Aktionen für die Gruppe ${name}`,
-      addChannel: (name: string) => `Channel zur Gruppe ${name} hinzufügen`,
-      nothingToAdd: "Alle deine Channels stehen schon in dieser Gruppe.",
+      add: (name: string) => `Unterhaltung zur Gruppe ${name} hinzufügen`,
+      nothingToAdd: "Alle deine Unterhaltungen stehen schon in dieser Gruppe.",
       rename: "Umbenennen",
       moveUp: "Nach oben",
       moveDown: "Nach unten",
       delete: "Gruppe löschen",
       deleteConfirm: {
         title: (name: string) => `Gruppe ${name} löschen?`,
-        text: "Ihre Channels stehen danach wieder unter „Channels“. Du bleibst in ihnen.",
+        text: "Ihre Channels stehen danach wieder unter „Channels“, ihre Direktnachrichten unter „Direktnachrichten“. Du bleibst in allen.",
         confirm: "Löschen",
       },
       failed: "Die Gruppe ließ sich nicht ändern",
@@ -848,10 +851,11 @@ export const de = {
       newGroupTitle: "Neue Gruppe",
       newGroupText: (name: string) =>
         `Der Channel #${name} kommt in die neue Gruppe. Niemand sonst sieht deine Gruppen.`,
+      newGroupDirectText: (name: string) =>
+        `Die Direktnachricht „${name}“ kommt in die neue Gruppe. Niemand sonst sieht deine Gruppen.`,
     },
     settings: {
       title: (name: string) => `#${name}`,
-      description: "Angaben und Eigenschaften dieses Channels.",
       readOnly: "Du kannst an diesem Channel nichts ändern.",
       readOnlyArchived: "Dieser Channel ist archiviert. Zurückholen kann ihn, wer Channels verwalten darf.",
       properties: "Eigenschaften",
@@ -900,7 +904,6 @@ export const de = {
       },
     },
     members: {
-      title: (name: string) => `Mitglieder von #${name}`,
       description: "Wer diesem Channel angehört.",
       count: members,
       add: "Hinzufügen",
@@ -3553,7 +3556,6 @@ export const de = {
     },
   },
   webhooks: {
-    title: (name: string) => `Webhooks in #${name}`,
     description: "Adressen, an die ein Dienst mit einem einzigen HTTP-Aufruf als Bot in diesen Channel schreibt.",
     empty: "Dieser Channel hat noch keine Webhooks.",
     list: "Webhooks dieses Channels",
@@ -4559,7 +4561,6 @@ export const de = {
       cancelFailed: "Der Lauf wurde nicht abgebrochen",
     },
     channelDialog: {
-      title: (name: string) => `Workflows in #${name}`,
       description: "Was in diesem Channel läuft. Was von Hand startet, startest du am Eingabefeld mit dem Blitz.",
       list: "Workflows dieses Channels",
       empty: "In diesem Channel ist kein Workflow eingeschaltet.",

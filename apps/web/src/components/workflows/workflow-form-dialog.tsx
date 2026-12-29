@@ -31,6 +31,7 @@ export function WorkflowFormDialog({
       onOpenChange={onOpenChange}
       title={form === null || form.title === "" ? texts.title : form.title}
       description={intro === "" ? texts.description : <span className="whitespace-pre-line">{intro}</span>}
+      size="xl"
       testId={testId}
       {...(fallbackFocus === undefined ? {} : { fallbackFocus })}
     >

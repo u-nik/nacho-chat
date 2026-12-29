@@ -73,6 +73,7 @@ export function CustomEmojiList({ space }: { space: Space }) {
         onOpenChange={setAdding}
         title={texts.add.title}
         description={texts.add.description}
+        size="md"
         testId="add-emoji-dialog"
         // Members can lose the right to add emoji while the dialog is open (membersMayAddEmoji).
         fallbackFocus={() => area.current}

@@ -9,18 +9,17 @@ import { dropPosition } from "@/lib/channel-groups";
 // still does not count as the entry.
 let dragged: string | null = null;
 
-function dragging(event: DragEvent<HTMLElement>, type: string): string | null {
-  return event.dataTransfer.types.includes(type) ? dragged : null;
+function dragging(event: DragEvent<HTMLElement>, types: readonly string[]): string | null {
+  return types.some((type) => event.dataTransfer.types.includes(type)) ? dragged : null;
 }
 
 // The drop can read what it carries: it counts only for the very entry whose drag began in this tab, not for one from
 // another tab of the app.
-function dropped(event: DragEvent<HTMLElement>, type: string): string | null {
-  const id = event.dataTransfer.getData(type);
-  return id !== "" && id === dragged ? id : null;
+function dropped(event: DragEvent<HTMLElement>, types: readonly string[]): string | null {
+  return types.some((type) => event.dataTransfer.getData(type) === dragged) ? dragged : null;
 }
 
-// `type` names the kind of entry (`application/x-nacho-…`): a list takes only its own.
+// `type` names the kind of entry (`application/x-nacho-…`): a list takes only the kinds it names.
 export function startDrag(event: DragEvent<HTMLElement>, type: string, id: string): void {
   dragged = id;
   event.dataTransfer.setData(type, id);
@@ -45,7 +44,7 @@ export interface ListDrop {
 // entry's first half the dragged one goes before it, over its second half after it, anywhere else at the end. `onDrop`
 // gets the place as the server counts it.
 export function useListDrop(
-  type: string,
+  types: readonly string[],
   layout: "column" | "row",
   ids: readonly string[],
   onDrop: (id: string, position: number) => void,
@@ -55,7 +54,7 @@ export function useListDrop(
     insertion,
     handlers: {
       onDragOver: (event) => {
-        if (dragging(event, type) === null) {
+        if (dragging(event, types) === null) {
           return;
         }
         event.preventDefault();
@@ -76,7 +75,7 @@ export function useListDrop(
         }
       },
       onDrop: (event) => {
-        const id = dropped(event, type);
+        const id = dropped(event, types);
         setInsertion(null);
         if (id === null) {
           return;

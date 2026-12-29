@@ -269,3 +269,5 @@ macOS, Windows and Linux, with the packages of the release (or of a run of the w
     the pre-release, "Check for updates …" then says that it is up to date, and the release replaces it once it is
     published. Turned off before the restart, the entry about updates offers the pre-release no more. An app from the
     `.msi`, a `.deb` or an `.rpm` has no such entry.
+13. Dragging with the mouse: a channel and a direct message into a group of the sidebar and back out, a link of a
+    conversation to another place, a file onto the composer. A file dropped next to the composer changes nothing.

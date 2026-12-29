@@ -71,7 +71,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   a unit test that counts it.
 - The history is one `useInfiniteQuery` per conversation, rendered with `@tanstack/react-virtual`. When loading more at
   the top, the reading position stays put; at the bottom, the view follows new messages, otherwise a "New messages"
-  notice appears.
+  notice appears. A view at the bottom stays pinned there until something moves it up (`pinned` in
+  `use-history-scroll.ts`); its distance from the end at a scroll event does not tell, because the next message has
+  often arrived by then. What sends the view somewhere goes through `goToEnd` or `goToMessage` there, never straight
+  through the virtualizer.
 - A thread's replies are a slice of the same kind, one `useInfiniteQuery` per thread, with all loaded rows in the
   document. Both slices move through `showSliceAt` (`src/lib/queries/messages.ts`): to the page around a linked message
   or reply (`aroundParam`; for a reply once more by its bound, `aroundBefore`, if the thread outgrew that page before
@@ -227,6 +230,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   typed and addresses (outside the text of a link) keep where they lead in every escaping. The editor's key handlers let
   the shortcuts list decide: they prevent the default of no key the app's hotkeys handle (`ignoreDefaultPrevented`),
   and formats come only from the toolbar, its shortcuts and typed Markdown.
+- In the rich-text field an emoji of the Space is a unit (`EmojiNode`) exactly where sending writes its token:
+  `$settleEmoji` in `src/lib/rich-text/editor.ts` asks `emojiPlaces` from `src/lib/mentions.ts`, and nothing else
+  decides it. Whoever shows the field hands it what its text is sent with (`emoji` and `broadcast` of `useRichField`),
+  in an edit the emoji the message names first (`editEmoji`). The editor holds only names; `rich-text-field.tsx` draws
+  the pictures into its elements with `CustomEmojiImage`.
 - The composer is one line high until someone writes in it: `useComposerActive` decides it, with the rule in
   `src/lib/composer-activity.ts` (`docs/specification.md` 3.16). It follows the focus events React passes up, from menus
   and popovers too: whatever belongs to the composer therefore stays inside its form in the tree, or keeps it open like
@@ -240,8 +248,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   and P intercepts the app's keyboard shortcuts. A list gets its name through the `label` prop on `CommandList`; cmdk
   sets `aria-label` and `id` itself and overrides whatever is passed to it. Whoever refers to the list from outside
   (`aria-controls`, `aria-activedescendant`) therefore reads its `id` from the element.
-- The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`, and `<:…>` for an emoji of the Space, shown as
-  `:name:`). Translation happens only in `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`) and, for the
+- The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`, and `<:…>` for an emoji of the Space, `:name:` in
+  the field's text). Translation happens only in `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`) and, for the
   emoji, `src/lib/custom-emoji.ts` (`encodeCustomEmoji`); no component builds or reads IDs itself. They are rendered
   through the Markdown plugin `markMentions` and the `Mention` component. The channels a message refers to that the
   person's list does not know are looked up together, one call per message (`conversationQueries.references`). Its
@@ -437,6 +445,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - A missing connection is visible, one that is up is not: without a connection, the UI shows a notice
   (`ConnectionBanner`, which also announces it), the composer stays usable, and sending is completed after reconnecting
   or marked as failed. Browser tests read the state from `data-status` of `connection-status`, the notice's live region.
+- What concerns the whole app and stands above the content (`ConnectionBanner`, `NotificationPrompt`, `CallDock`) is
+  drawn by `Bar` (`src/components/layout/`): it holds surface, border, corners and distances, and the caller passes
+  icon, tone, text and buttons.
 - Menus and selection panels use the popover components; modal layers use Dialog, AlertDialog or Sheet. No native
   `window.alert`, `window.confirm`, `window.prompt`; confirmation prompts go through `alert(...)` from
   `src/lib/alertdialog.ts`, or `alertWithChoice(...)` where a checkbox decides on something that goes along.
@@ -444,9 +455,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   through `useLayer`; a layer built differently does so too. While one is open, `useLayerHistory` keeps an entry of its
   own in the browser's history (same address, `layer` in the state), so that the back button and the back gesture close
   the topmost layer instead of leaving the view. A layer leaves the stack only through its own `useLayer` cleanup, once
-  it has really closed. The open thread is a search param (`?thread=`): opening it from the
-  conversation adds an entry, closing it goes back to it. `useUnsavedGuard` does not ask on a step within the same
-  address.
+  it has really closed. The step back that takes the entry of a closed layer away goes only through `stepBack` in
+  `src/lib/step-back.ts`: the browser carries it out later, and `router.navigate`, through which every link and every
+  `useNavigate` goes, waits for it (`main.tsx`). A caller does nothing for that; a view that must not show for a moment
+  what a navigation leaves behind asks `heldNavigations` next to the router's state, as `SpaceLayout` does. The open
+  thread is a search param (`?thread=`): opening it from the conversation adds an entry, closing it goes back to it.
+  `useUnsavedGuard` does not ask on a step within the same address.
 - Read state is reported only for a history that is actually visible: `useHistoryVisible` in
   `src/components/message/use-history-visible.ts` is the one place that decides it (window visible and in the
   foreground, no layer open, not covered by a thread in the narrow layout through `CoveredContext`). A view that reports

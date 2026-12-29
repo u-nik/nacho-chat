@@ -3,8 +3,8 @@ import { viewportFrame } from "@/lib/viewport";
 
 // Keeps the app shell in the visible part of the window (`--app-top`, `--app-height` in globals.css): when the on-screen
 // keyboard opens, the composer stays above it, and the history keeps its end in view. While the keyboard is open, the
-// html element carries `data-keyboard="open"`: the bottom edge of the device's frame is covered then. Placed once in the
-// app shell.
+// html element carries `data-keyboard="open"`: the bottom edge of the device's frame is covered then; and while the
+// visible part is as low as a low window, `data-low`, for the variant `low`. Placed once in the app shell.
 export function useVisualViewport(): void {
   useEffect(() => {
     const root = document.documentElement;
@@ -17,6 +17,7 @@ export function useVisualViewport(): void {
         root.style.removeProperty("--app-top");
         root.style.removeProperty("--app-height");
         delete root.dataset.keyboard;
+        delete root.dataset.low;
         return;
       }
       root.style.setProperty("--app-top", `${shown.top}px`);
@@ -25,6 +26,11 @@ export function useVisualViewport(): void {
         root.dataset.keyboard = "open";
       } else {
         delete root.dataset.keyboard;
+      }
+      if (shown.low) {
+        root.dataset.low = "";
+      } else {
+        delete root.dataset.low;
       }
     };
     const schedule = () => {
@@ -44,6 +50,7 @@ export function useVisualViewport(): void {
       root.style.removeProperty("--app-top");
       root.style.removeProperty("--app-height");
       delete root.dataset.keyboard;
+      delete root.dataset.low;
     };
   }, []);
 }

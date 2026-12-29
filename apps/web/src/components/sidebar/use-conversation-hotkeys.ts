@@ -6,7 +6,7 @@ import { useMarkRead } from "@/components/conversation/use-mark-read";
 import { useDirectsWay } from "@/components/directs/use-directs-way";
 import { useSpaceUnread } from "@/components/space/use-space-unread";
 import { HOTKEYS } from "@/constants/hotkeys";
-import { groupChannels, sidebarOrder } from "@/lib/channel-groups";
+import { groupConversations, sidebarOrder } from "@/lib/channel-groups";
 import { requestComposerFocus } from "@/lib/composer-focus";
 import { conversationSections, neighbourConversation } from "@/lib/conversations";
 import { directsInView, requestDirectsFocus } from "@/lib/directs-in-view";
@@ -29,15 +29,15 @@ export function useConversationHotkeys(space: Space): void {
   const { data } = useQuery(conversationQueries.list(space.id));
   const sections = conversationSections(data?.items ?? [], nameOf, locale);
   const list = useQuery(channelGroupQueries.list(space.id, space.membership.memberId)).data;
-  const grouped = groupChannels(list?.items ?? [], sections.channels);
+  const grouped = groupConversations(list?.items ?? [], sections);
   const navigate = useNavigate();
   const currentId = useParams({ strict: false, select: (params) => params.conversationId ?? null });
   const go = (step: 1 | -1, unreadOnly: boolean) => {
     const directs = directsInView();
     const ordered =
       directs === null
-        ? sidebarOrder(sections.favorites, grouped, sections.directs, currentId, unreadOnly, list?.sections)
-        : // That list holds every direct message, also the ones the sidebar shows in "Favorites".
+        ? sidebarOrder(grouped, currentId, unreadOnly, list?.sections)
+        : // That list holds every direct message, also the ones among the favorites or in a group.
           directs.ids().flatMap((id) => data?.items.find((conversation) => conversation.id === id) ?? []);
     const target = neighbourConversation(ordered, currentId, step, unreadOnly);
     if (target !== null) {

@@ -199,7 +199,7 @@ export function MessageMenu({
     entry.run();
   };
   // From the menu closing until focus is back on its button, a moment later, nothing else holds the toolbar the button
-  // sits in: `data-closing` does (message-row.tsx), so that it does not blink.
+  // sits in: `data-closing` does (message-actions.tsx), so that it does not blink.
   const [closing, setClosing] = useState(false);
   const changeOpen = (next: boolean) => {
     if (open && !next) {

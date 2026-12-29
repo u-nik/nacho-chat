@@ -15,8 +15,8 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: ListChannelGroupEntriesOfMember :many
--- The channels in the member's groups, each group's in their order. Whoever left a channel has no entry for it
--- any more; a deleted channel keeps its entries until its purge takes them along, and is left out until then.
+-- The conversations in the member's groups, each group's in their order. Whoever left a channel has no entry for it
+-- any more; a deleted conversation keeps its entries until its purge takes them along, and is left out until then.
 select e.group_id, e.conversation_id
 from channel_group_entries e
 join conversations c on c.space_id = e.space_id and c.id = e.conversation_id
@@ -26,7 +26,7 @@ where e.space_id = @space_id
 order by e.group_id, e.position, e.conversation_id;
 
 -- name: ListChannelGroupEntries :many
--- The channels in one of the member's groups in their order, as ListChannelGroupEntriesOfMember shows them.
+-- The conversations in one of the member's groups in their order, as ListChannelGroupEntriesOfMember shows them.
 select e.conversation_id
 from channel_group_entries e
 join conversations c on c.space_id = e.space_id and c.id = e.conversation_id
@@ -37,7 +37,7 @@ where e.space_id = @space_id
 order by e.position, e.conversation_id;
 
 -- name: GetChannelGroupEntry :one
--- The group the channel is in for the member, if any.
+-- The group the conversation is in for the member, if any.
 select group_id
 from channel_group_entries
 where space_id = @space_id
@@ -67,7 +67,7 @@ where g.space_id = @space_id
   and g.id = placed.id;
 
 -- name: DeleteChannelGroup :execrows
--- Its entries go with it: the channels are in no group then.
+-- Its entries go with it: the conversations are in no group then.
 delete from channel_groups
 where space_id = @space_id
   and id = @id
@@ -80,7 +80,7 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: PutChannelGroupEntry :exec
--- Into the group, out of any other group of the member: a channel is in one at most.
+-- Into the group, out of any other group of the member: a conversation is in one at most.
 insert into channel_group_entries (space_id, member_id, conversation_id, group_id, position)
 values (@space_id, @member_id, @conversation_id, @group_id, @position)
 on conflict (space_id, member_id, conversation_id) do update
@@ -88,7 +88,7 @@ set group_id = excluded.group_id,
     position = excluded.position;
 
 -- name: OrderChannelGroupEntries :exec
--- Numbers the channels of one of the member's groups in the order of @conversation_ids from 0.
+-- Numbers the entries of one of the member's groups in the order of @conversation_ids from 0.
 update channel_group_entries e
 set position = placed.ordinality - 1
 from unnest(@conversation_ids::uuid[]) with ordinality as placed (conversation_id, ordinality)

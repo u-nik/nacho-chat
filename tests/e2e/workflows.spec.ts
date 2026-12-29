@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page, Route } from "@playwright/test";
 import {
+  cancelAlert,
   confirmAlert,
   createSpace,
   openSpaceMenu,
@@ -17,6 +18,7 @@ import {
   expectConversation,
   mainChannel,
   openChannelMenu,
+  openChannelTab,
   openConversation,
   spaceWithTwo,
 } from "./support/chat.ts";
@@ -182,7 +184,7 @@ test("a workflow built in the editor, published and switched on, starts from a c
   await expect(bensPage.getByTestId("composer-workflows")).toBeVisible();
   await openChannelMenu(bensPage);
   await bensPage.getByTestId("conversation-menu-workflows").click();
-  const channelDialog = bensPage.getByTestId("channel-workflows-dialog");
+  const channelDialog = bensPage.getByTestId("channel-dialog");
   const listed = channelDialog.locator('[data-testid="channel-workflow"][data-name="Hallo sagen"]');
   await expect(listed).toHaveAttribute("data-startable", "true");
   await expect(listed.getByTestId("channel-workflow-edit")).toHaveCount(0);
@@ -388,7 +390,7 @@ test("whoever manages workflows switches one on and off in the channel, makes it
   // The channel's "Workflows" offers the Space's published workflows to the manager; switching on asks first.
   await openChannelMenu(page);
   await page.getByTestId("conversation-menu-workflows").click();
-  const dialog = page.getByTestId("channel-workflows-dialog");
+  const dialog = page.getByTestId("channel-dialog");
   const listed = dialog.locator(`[data-testid="channel-workflow"][data-workflow-id="${workflow.id}"]`);
   const activate = async () => {
     await dialog.getByTestId("channel-workflow-choice").selectOption(workflow.id);
@@ -407,9 +409,17 @@ test("whoever manages workflows switches one on and off in the channel, makes it
   await expect(page.getByTestId("toast-workflow-deactivated")).toBeVisible();
   await expect(dialog.getByTestId("channel-workflows-empty")).toBeVisible();
   await expect(page.getByTestId("composer-workflows")).toHaveCount(0);
-  // On once more; "Edit" leads to the editor, which lists both channels.
+  // On once more; "Edit" leads to the editor, which lists both channels. Input on another tab would be lost with the
+  // page: it asks first.
   await activate();
+  await openChannelTab(page, "info");
+  await page.getByTestId("channel-settings-topic").fill("Noch nicht gespeichert");
+  await openChannelTab(page, "workflows");
   await listed.getByTestId("channel-workflow-edit").click();
+  await cancelAlert(page);
+  await expect(dialog).toBeVisible();
+  await listed.getByTestId("channel-workflow-edit").click();
+  await confirmAlert(page);
   const editor = page.getByTestId("workflow-editor");
   await expect(editor.getByTestId("workflow-form")).toBeVisible();
   await expect(editor.getByTestId("workflow-channel")).toHaveCount(2);

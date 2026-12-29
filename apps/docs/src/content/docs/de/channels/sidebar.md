@@ -1,9 +1,9 @@
 ---
 title: Die Seitenleiste ordnen
-description: Wie du Favoriten nach oben holst, Channels in eigene Gruppen sortierst, Bereiche einklappst, alles als gelesen markierst und schnell zwischen Unterhaltungen wechselst.
+description: Wie du Favoriten nach oben holst, Channels und Direktnachrichten in eigene Gruppen sortierst, Bereiche einklappst, alles als gelesen markierst und schnell zwischen Unterhaltungen wechselst.
 ---
 
-Favoriten und eigene Gruppen halten die Seitenleiste übersichtlich: Was du am häufigsten brauchst, steht oben, und deine Channels sind so sortiert, wie du arbeitest, zum Beispiel in „Projekte“ oder „☕ Team“. Nur du siehst, wie du sie ordnest.
+Favoriten und eigene Gruppen halten die Seitenleiste übersichtlich: Was du am häufigsten brauchst, steht oben, und deine Channels und Direktnachrichten sind so sortiert, wie du arbeitest, zum Beispiel in „Projekte“ oder „☕ Team“. In einer Gruppe stehen beide nebeneinander. Nur du siehst, wie du sie ordnest.
 
 ![Die Seitenleiste mit einer eigenen Gruppe und dem geöffneten Menü der Gruppe](../../../../assets/screenshots/de/channels/sidebar.webp)
 
@@ -18,7 +18,7 @@ Ein Favorit steht oben in deiner Seitenleiste unter **Favoriten**, über deinen 
 
 Um den Stern zurückzunehmen, klick noch einmal darauf oder wähle **Aus Favoriten entfernen** im Menü.
 
-- Channels und Direktnachrichten stehen dort in einer Liste, nach Namen sortiert. Ein Favorit steht nur dort; ohne den Stern geht er dorthin zurück, wo er war, ein Channel an seinen Platz in seiner Gruppe.
+- Channels und Direktnachrichten stehen dort in einer Liste, nach Namen sortiert. Ein Favorit steht nur dort; ohne den Stern geht er dorthin zurück, wo er war, in einer Gruppe an seinen Platz.
 - Deine Favoriten sind auf allen deinen Geräten gleich. Niemand sonst sieht sie.
 - An den [Benachrichtigungen](../account/notifications.md) ändert ein Stern nichts.
 - Verlässt du einen Channel, geht sein Stern verloren. Verlässt du den Space, gehen alle verloren.
@@ -29,17 +29,17 @@ Um den Stern zurückzunehmen, klick noch einmal darauf oder wähle **Aus Favorit
 2. Gib einen Namen ein; der Knopf daneben fügt ein Emoji ein.
 3. Wähle **Anlegen**.
 
-## Channels in eine Gruppe legen
+## Unterhaltungen in eine Gruppe legen
 
-- Zieh einen Channel auf die Gruppe, an die Stelle, an der er stehen soll.
-- Oder zeig auf die Überschrift der Gruppe und klick auf das Pluszeichen, um einen Channel auszuwählen.
-- Oder öffne das Menü des Channels und wähle **In Gruppe verschieben**.
+- Zieh einen Channel oder eine Direktnachricht auf die Gruppe, an die gewünschte Stelle.
+- Oder zeig auf die Überschrift der Gruppe und klick auf das Pluszeichen, um eine Unterhaltung auszuwählen.
+- Oder öffne die Unterhaltung, dann das Menü mit den drei Punkten in ihrer Kopfzeile, und wähle **In Gruppe verschieben**. Das geht auch ohne Maus.
 
-**Aus Gruppe entfernen** im selben Menü legt den Channel zurück unter **Channels**. Jeder Channel steht in höchstens einer Gruppe. Auch ein Favorit lässt sich über sein Menü in eine Gruppe legen; er steht dort, sobald du seinen Stern zurücknimmst. Direktnachrichten lassen sich nicht in Gruppen sortieren; die [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachrichten-in-einer-liste) zeigt sie nach ihrer letzten Nachricht.
+**Aus Gruppe entfernen** im selben Menü legt einen Channel zurück unter **Channels** und eine Direktnachricht zurück unter **Direktnachrichten**. Du kannst sie auch dorthin ziehen. Jede Unterhaltung steht in höchstens einer Gruppe. Auch ein Favorit lässt sich über sein Menü in eine Gruppe legen; er steht dort, sobald du seinen Stern zurücknimmst. Die [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachrichten-in-einer-liste) zeigt jede, auch die in einer Gruppe.
 
 ## Eine Gruppe ändern
 
-Zeig auf ihre Überschrift und öffne das Menü mit den drei Punkten: **Umbenennen**, **Nach oben**, **Nach unten** und **Gruppe löschen**. Löschst du eine Gruppe, stehen ihre Channels wieder unter **Channels**; du bleibst in ihnen.
+Zeig auf ihre Überschrift und öffne das Menü mit den drei Punkten: **Umbenennen**, **Nach oben**, **Nach unten** und **Gruppe löschen**. Löschst du eine Gruppe, stehen ihre Channels wieder unter **Channels** und ihre Direktnachrichten unter **Direktnachrichten**; es geht nichts verloren, und du bleibst in den Channels.
 
 ## Bereiche einklappen
 
@@ -77,4 +77,4 @@ In der [Liste aller Direktnachrichten](./direct-messages.md#alle-direktnachricht
 ## Grenzen
 
 - Bis zu 50 Gruppen je Space.
-- In einer Gruppe bleiben Channels in deiner Reihenfolge. **Favoriten**, **Channels** und **Direktnachrichten** sind nach Namen sortiert.
+- In einer Gruppe bleiben Channels und Direktnachrichten in deiner Reihenfolge. **Favoriten**, **Channels** und **Direktnachrichten** sind nach Namen sortiert.

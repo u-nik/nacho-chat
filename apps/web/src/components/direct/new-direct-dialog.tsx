@@ -18,6 +18,7 @@ export function NewDirectDialog({ space, open, onOpenChange }: NewDirectDialogPr
       onOpenChange={onOpenChange}
       title={texts.title}
       description={texts.description(DIRECT_OTHERS_MAX)}
+      size="xl"
       testId="new-direct-dialog"
     >
       <NewDirectForm space={space} />

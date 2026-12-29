@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, CheckCheck, Ellipsis, PenLine, Plus, Trash2 } from 
 import { useEffect, useId, useRef, useState } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useMarkRead } from "@/components/conversation/use-mark-read";
+import { useMenuHandover } from "@/components/layout/use-menu-handover";
 import { buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,16 +14,17 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { alert } from "@/lib/alertdialog";
 import { dropMark, type GroupView, placeInGroup } from "@/lib/channel-groups";
-import { hasUnread } from "@/lib/conversations";
+import { hasUnread, isChannel } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ChannelGroupForm } from "./channel-group-form";
+import { ConversationAvatar } from "./conversation-avatar";
 import { ConversationLink } from "./conversation-link";
 import { SidebarCounters } from "./sidebar-counters";
 import { SidebarHeading } from "./sidebar-heading";
-import { DROP_MARK, useChannelDrop } from "./use-channel-drop";
 import type { ChannelGroups } from "./use-channel-groups";
+import { DROP_MARK, useConversationDrop } from "./use-conversation-drop";
 
 // A group's actions are hidden with a mouse until the header is hovered, has keyboard focus or one of its menus is open;
 // then they take the place of the counters. Without a mouse they always show, the counters before them (DESIGN.md,
@@ -40,8 +42,8 @@ interface ChannelGroupSectionProps {
   count: number;
   actions: ChannelGroups;
   nameOf: (conversation: Conversation) => string;
-  // The person's channels, by name: the "+" offers those that are not in this group.
-  channels: readonly Conversation[];
+  // The person's channels, then their direct messages, each by name: the "+" offers those that are not in this group.
+  conversations: readonly Conversation[];
   // Those that "Favorites" shows instead. They keep their place in the group, and the "+" does not offer them: added
   // here they would still not show here.
   starred: readonly Conversation[];
@@ -50,8 +52,8 @@ interface ChannelGroupSectionProps {
 }
 
 // One of the person's channel groups in the sidebar (specification 3.24): its header collapses and expands it, and when
-// collapsed sums up its channels' unread messages and mentions; its actions ("+" and "…") show on hover or focus, and
-// always on a touch screen. Channels dragged onto it go in where the line in `accent` shows.
+// collapsed sums up its conversations' unread messages and mentions; its actions ("+" and "…") show on hover or focus,
+// and always on a touch screen. Channels and direct messages dragged onto it go in where the line in `accent` shows.
 export function ChannelGroupSection({
   space,
   view,
@@ -59,14 +61,14 @@ export function ChannelGroupSection({
   count,
   actions,
   nameOf,
-  channels: own,
+  conversations: own,
   starred,
   fallbackFocus,
 }: ChannelGroupSectionProps) {
   const messages = useMessages();
   const groupTexts = messages.sidebar.groups;
   const markRead = useMarkRead(space);
-  const { group, channels, unread, mentions } = view;
+  const { group, conversations, unread, mentions } = view;
   const titleId = useId();
   const listId = useId();
   const [renaming, setRenaming] = useState(false);
@@ -75,22 +77,22 @@ export function ChannelGroupSection({
   const [toggled, setToggled] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
-  const handsOverFocus = useRef(false);
+  const handover = useMenuHandover();
   const movedByMenu = useRef(false);
   const shownAt = useRef(index);
   const wasRenaming = useRef(false);
-  const ids = channels.map((channel) => channel.id);
-  const drop = useChannelDrop(ids, (conversationId, position) =>
+  const ids = conversations.map((conversation) => conversation.id);
+  const drop = useConversationDrop("group", ids, (conversationId, position) =>
     actions.place(conversationId, group.id, placeInGroup(group, ids, conversationId, position)),
   );
   const collapsed = group.collapsed;
-  // Not while one of its channels is open, for the same reason as there (ConversationLink).
+  // Not while one of its conversations is open, for the same reason as there (ConversationLink).
   const reading = useParams({
     strict: false,
     select: (params) => params.conversationId !== undefined && ids.includes(params.conversationId),
   });
-  const addable = own.filter((channel) => !ids.includes(channel.id));
-  const holds = (channel: Conversation) => group.conversationIds.includes(channel.id);
+  const addable = own.filter((conversation) => !ids.includes(conversation.id));
+  const holds = (conversation: Conversation) => group.conversationIds.includes(conversation.id);
   useEffect(() => {
     // Leaving the form, focus goes back to the group's header.
     if (!renaming && wasRenaming.current) {
@@ -159,7 +161,7 @@ export function ChannelGroupSection({
           {/* With a mouse, counters and actions share one place at the right edge: the counters line up with those
             of the entries below (pr-2), and the actions take their place when wanted. */}
           <div className="grid shrink-0 grid-flow-col items-center gap-1 pointer-fine:justify-items-end">
-            {/* Collapsed, the group sums up what waits in its channels, by the rules of the Space rail. */}
+            {/* Collapsed, the group sums up what waits in it, by the rules of the Space rail. */}
             {collapsed && (
               <SidebarCounters
                 counts={{ unread, mentions }}
@@ -179,8 +181,8 @@ export function ChannelGroupSection({
             >
               <DropdownMenu>
                 <DropdownMenuTrigger
-                  aria-label={groupTexts.addChannel(group.name)}
-                  title={groupTexts.addChannel(group.name)}
+                  aria-label={groupTexts.add(group.name)}
+                  title={groupTexts.add(group.name)}
                   className={ACTION}
                   data-testid="channel-group-add"
                 >
@@ -188,7 +190,7 @@ export function ChannelGroupSection({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="end"
-                  aria-label={groupTexts.addChannel(group.name)}
+                  aria-label={groupTexts.add(group.name)}
                   className="max-w-xs"
                   data-testid="channel-group-add-content"
                 >
@@ -197,17 +199,24 @@ export function ChannelGroupSection({
                       {starred.every(holds) ? groupTexts.nothingToAdd : messages.favorites.elsewhere.toAdd}
                     </DropdownMenuItem>
                   ) : (
-                    addable.map((channel) => (
+                    addable.map((conversation) => (
                       <DropdownMenuItem
-                        key={channel.id}
-                        // At the group's end, as when dragged below its last channel.
-                        onSelect={() => actions.place(channel.id, group.id)}
+                        key={conversation.id}
+                        // At the group's end, as when dragged below its last entry.
+                        onSelect={() => actions.place(conversation.id, group.id)}
+                        // What typing finds: the picture's letter and the presence come before the name otherwise.
+                        textValue={nameOf(conversation)}
                         data-testid="channel-group-add-item"
-                        data-conversation-id={channel.id}
-                        data-name={nameOf(channel)}
+                        data-conversation-id={conversation.id}
+                        data-kind={conversation.kind}
+                        data-name={nameOf(conversation)}
                       >
-                        <ConversationIcon kind={channel.kind} />
-                        <span className="truncate">{nameOf(channel)}</span>
+                        {isChannel(conversation) ? (
+                          <ConversationIcon kind={conversation.kind} />
+                        ) : (
+                          <ConversationAvatar space={space} conversation={conversation} />
+                        )}
+                        <span className="truncate">{nameOf(conversation)}</span>
                       </DropdownMenuItem>
                     ))
                   )}
@@ -224,19 +233,13 @@ export function ChannelGroupSection({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="end"
-                  onCloseAutoFocus={(event) => {
-                    // Renaming takes focus to the field that takes the header's place.
-                    if (handsOverFocus.current) {
-                      handsOverFocus.current = false;
-                      event.preventDefault();
-                    }
-                  }}
+                  onCloseAutoFocus={handover.onCloseAutoFocus}
                   data-testid="channel-group-menu-content"
                 >
-                  {hasUnread(channels) && (
+                  {hasUnread(conversations) && (
                     <>
                       <DropdownMenuItem
-                        onSelect={() => void markRead.section(group.name, channels, fallbackFocus)}
+                        onSelect={() => void markRead.section(group.name, conversations, fallbackFocus)}
                         data-testid="channel-group-mark-read"
                       >
                         <CheckCheck aria-hidden="true" />
@@ -247,7 +250,8 @@ export function ChannelGroupSection({
                   )}
                   <DropdownMenuItem
                     onSelect={() => {
-                      handsOverFocus.current = true;
+                      // To the field that takes the header's place.
+                      handover.handOver();
                       setRenaming(true);
                     }}
                     data-testid="channel-group-rename-item"
@@ -303,7 +307,7 @@ export function ChannelGroupSection({
         )}
         data-testid="channel-group-content"
       >
-        {channels.length === 0 ? (
+        {conversations.length === 0 ? (
           <p
             className={cn(
               "mx-2 mt-1 rounded-control border border-dashed border-control px-3 py-2 text-caption text-muted",
@@ -317,14 +321,14 @@ export function ChannelGroupSection({
           </p>
         ) : (
           <ul className="flex flex-col" data-testid="channel-group-list">
-            {channels.map((channel, position) => (
+            {conversations.map((conversation, position) => (
               <li
-                key={channel.id}
+                key={conversation.id}
                 className={cn("min-w-0", DROP_MARK)}
                 data-drop-index={position}
-                data-drop={dropMark(drop.insertion, position, channels.length)}
+                data-drop={dropMark(drop.insertion, position, conversations.length)}
               >
-                <ConversationLink space={space} conversation={channel} name={nameOf(channel)} draggable />
+                <ConversationLink space={space} conversation={conversation} name={nameOf(conversation)} />
               </li>
             ))}
           </ul>

@@ -238,7 +238,7 @@ test('"Add" in a channel takes in the active members of a group once, without a 
   // The channel keeps no link to the group: whoever leaves the group stays in the channel.
   await removeFromGroup(page, crew, bensId);
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("channel-members-dialog")).toBeHidden();
+  await expect(page.getByTestId("channel-dialog")).toBeHidden();
   await openChannelMembers(page);
   await expect(channelMemberRow(page, ben)).toBeVisible();
   await expect(conversationLink(bensPage, channel.name)).toBeVisible();

@@ -6,12 +6,12 @@ import {
   dropPosition,
   expectedGroups,
   expectedList,
-  groupChannels,
+  groupConversations,
   groupOf,
   moveGroup,
-  placeChannel,
+  placeConversation,
   placeInGroup,
-  releaseChannel,
+  releaseConversation,
   sectionState,
   sidebarOrder,
   withCreatedGroup,
@@ -35,17 +35,23 @@ function channel(id, { unread = 0, mentions = 0, muted = false, archived = false
   };
 }
 
+function direct(id, options) {
+  return { ...channel(id, options), kind: "dm" };
+}
+
 function group(id, conversationIds, collapsed = false) {
   return { id, name: id, collapsed, conversationIds };
 }
 
 const ids = (list) => list.map((entry) => entry.id);
+const grouping = (groups, channels, directs = [], favorites = []) =>
+  groupConversations(groups, { favorites, channels, directs });
 
 test("the groups come first in their order with their channels in theirs, then the channels in no group", () => {
   const channels = [channel("a"), channel("b"), channel("c"), channel("d")];
-  const grouped = groupChannels([group("release", ["c", "a"]), group("team", ["d"])], channels);
+  const grouped = grouping([group("release", ["c", "a"]), group("team", ["d"])], channels);
   assert.deepEqual(
-    grouped.groups.map((view) => [view.group.id, ids(view.channels)]),
+    grouped.groups.map((view) => [view.group.id, ids(view.conversations)]),
     [
       ["release", ["c", "a"]],
       ["team", ["d"]],
@@ -56,16 +62,16 @@ test("the groups come first in their order with their channels in theirs, then t
 
 test("a group leaves out channels the person has left and shows a channel in one group at most", () => {
   // "gone" was left: the list of conversations no longer has it.
-  const grouped = groupChannels([group("one", ["gone", "a"]), group("two", ["a", "b"])], [channel("a"), channel("b")]);
-  assert.deepEqual(ids(grouped.groups[0].channels), ["a"]);
-  assert.deepEqual(ids(grouped.groups[1].channels), ["b"]);
+  const grouped = grouping([group("one", ["gone", "a"]), group("two", ["a", "b"])], [channel("a"), channel("b")]);
+  assert.deepEqual(ids(grouped.groups[0].conversations), ["a"]);
+  assert.deepEqual(ids(grouped.groups[1].conversations), ["b"]);
   assert.deepEqual(grouped.channels, []);
 });
 
 test("an empty group stays, and without groups every channel is in none", () => {
   const channels = [channel("a")];
-  assert.deepEqual(groupChannels([group("empty", [])], channels).groups[0].channels, []);
-  assert.deepEqual(ids(groupChannels([], channels).channels), ["a"]);
+  assert.deepEqual(grouping([group("empty", [])], channels).groups[0].conversations, []);
+  assert.deepEqual(ids(grouping([], channels).channels), ["a"]);
 });
 
 test("a group sums the unread messages and the mentions of its channels; a muted one counts only its mentions", () => {
@@ -74,53 +80,86 @@ test("a group sums the unread messages and the mentions of its channels; a muted
     channel("b", { unread: 5, mentions: 1, muted: true }),
     channel("c", { unread: 2, mentions: 2 }),
   ];
-  const [view] = groupChannels([group("all", ["a", "b", "c"])], channels).groups;
+  const [view] = grouping([group("all", ["a", "b", "c"])], channels).groups;
   assert.equal(view.unread, 5);
   assert.equal(view.mentions, 3);
 });
 
 test("an archived channel stays in its group and counts like any other; one the person left is gone from it", () => {
   const channels = [channel("a", { unread: 1 }), channel("old", { unread: 4, mentions: 1, archived: true })];
-  const grouped = groupChannels([group("g", ["old", "left", "a"])], channels);
-  assert.deepEqual(ids(grouped.groups[0].channels), ["old", "a"]);
+  const grouped = grouping([group("g", ["old", "left", "a"])], channels);
+  assert.deepEqual(ids(grouped.groups[0].conversations), ["old", "a"]);
   assert.deepEqual(grouped.channels, []);
   assert.equal(grouped.groups[0].unread, 5);
   assert.equal(grouped.groups[0].mentions, 1);
 });
 
+test("a group holds channels and direct messages in the person's order; each is out of its section meanwhile", () => {
+  const channels = [channel("a"), channel("b"), channel("c")];
+  const directs = [direct("ben"), direct("cleo"), { ...direct("team"), kind: "group_dm" }];
+  const grouped = grouping([group("mixed", ["b", "ben", "a", "gone"]), group("people", ["team"])], channels, directs);
+  assert.deepEqual(
+    grouped.groups.map((view) => ids(view.conversations)),
+    [["b", "ben", "a"], ["team"]],
+  );
+  assert.deepEqual(ids(grouped.channels), ["c"]);
+  assert.deepEqual(ids(grouped.directs), ["cleo"]);
+  // Out of the group, it is back in its section, in the order the section came in.
+  const released = grouping(releaseConversation([group("mixed", ["b", "ben", "a"])], "ben"), channels, directs);
+  assert.deepEqual(ids(released.groups[0].conversations), ["b", "a"]);
+  assert.deepEqual(ids(released.directs), ["ben", "cleo", "team"]);
+});
+
+test("a group sums up its direct messages by the same rules as its channels", () => {
+  const channels = [channel("a", { unread: 3, mentions: 1 })];
+  const directs = [direct("ben", { unread: 2, mentions: 2 }), direct("cleo", { unread: 4, mentions: 1, muted: true })];
+  const [view] = grouping([group("mixed", ["cleo", "a", "ben"])], channels, directs).groups;
+  assert.equal(view.unread, 5);
+  assert.equal(view.mentions, 4);
+});
+
+test("the shortcuts reach a direct message in a group at its place there, and once", () => {
+  const channels = [channel("a"), channel("b")];
+  const directs = [direct("ben", { unread: 1 }), direct("cleo")];
+  const open = grouping([group("mixed", ["a", "ben"])], channels, directs);
+  assert.deepEqual(ids(sidebarOrder(open, null, false, undefined)), ["a", "ben", "b", "cleo"]);
+  // Collapsed, the group hides it, and "Direct messages" does not show it instead.
+  const closed = grouping([group("mixed", ["a", "ben"], true)], channels, directs);
+  assert.deepEqual(ids(sidebarOrder(closed, null, false, undefined)), ["b", "cleo"]);
+  assert.deepEqual(ids(sidebarOrder(closed, "ben", false, undefined)), ["ben", "b", "cleo"]);
+  assert.deepEqual(ids(sidebarOrder(closed, null, true, undefined)), ["a", "ben", "b", "cleo"]);
+  const directsClosed = [{ section: "directs", collapsed: true }];
+  assert.deepEqual(ids(sidebarOrder(open, null, false, directsClosed)), ["a", "ben", "b"]);
+});
+
 test("the shortcuts skip the channels of a collapsed group, except the current one and when only unread counts", () => {
   const channels = [channel("a"), channel("b", { unread: 1 }), channel("c"), channel("d")];
-  const grouped = groupChannels([group("closed", ["a", "b"], true), group("open", ["c"])], channels);
-  const directs = [{ ...channel("dm"), kind: "dm" }];
-  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, false, undefined)), ["c", "d", "dm"]);
-  assert.deepEqual(ids(sidebarOrder([], grouped, directs, "b", false, undefined)), ["b", "c", "d", "dm"]);
-  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, true, undefined)), ["a", "b", "c", "d", "dm"]);
+  const grouped = grouping([group("closed", ["a", "b"], true), group("open", ["c"])], channels, [direct("dm")]);
+  assert.deepEqual(ids(sidebarOrder(grouped, null, false, undefined)), ["c", "d", "dm"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, "b", false, undefined)), ["b", "c", "d", "dm"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, null, true, undefined)), ["a", "b", "c", "d", "dm"]);
 });
 
 test("the shortcuts skip a collapsed section the same way", () => {
   const channels = [channel("a"), channel("b", { unread: 1 }), channel("c")];
-  const grouped = groupChannels([group("open", ["a"])], channels);
-  const directs = [
-    { ...channel("dm"), kind: "dm" },
-    { ...channel("dm2", { unread: 2 }), kind: "dm" },
-  ];
+  const grouped = grouping([group("open", ["a"])], channels, [direct("dm"), direct("dm2", { unread: 2 })]);
   const channelsClosed = [
     { section: "channels", collapsed: true },
     { section: "directs", collapsed: false },
   ];
-  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, false, channelsClosed)), ["a", "dm", "dm2"]);
-  assert.deepEqual(ids(sidebarOrder([], grouped, directs, "c", false, channelsClosed)), ["a", "c", "dm", "dm2"]);
-  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, true, channelsClosed)), ["a", "b", "c", "dm", "dm2"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, null, false, channelsClosed)), ["a", "dm", "dm2"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, "c", false, channelsClosed)), ["a", "c", "dm", "dm2"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, null, true, channelsClosed)), ["a", "b", "c", "dm", "dm2"]);
   const directsClosed = [{ section: "directs", collapsed: true }];
-  assert.deepEqual(ids(sidebarOrder([], grouped, directs, null, false, directsClosed)), ["a", "b", "c"]);
+  assert.deepEqual(ids(sidebarOrder(grouped, null, false, directsClosed)), ["a", "b", "c"]);
 });
 
 test("the favorites come first for the shortcuts, unless their section is collapsed", () => {
-  const favorites = [channel("star", { unread: 1 }), { ...channel("star-dm"), kind: "dm" }];
-  const grouped = groupChannels([group("open", ["star", "a"])], [channel("a"), channel("b")]);
-  const directs = [{ ...channel("dm"), kind: "dm" }];
-  const order = (currentId, unreadOnly, sections) =>
-    ids(sidebarOrder(favorites, grouped, directs, currentId, unreadOnly, sections));
+  const favorites = [channel("star", { unread: 1 }), direct("star-dm")];
+  // Both are in a group as well, and come once: not at their places there.
+  const groups = [group("open", ["star", "a", "star-dm"])];
+  const grouped = grouping(groups, [channel("a"), channel("b")], [direct("dm")], favorites);
+  const order = (currentId, unreadOnly, sections) => ids(sidebarOrder(grouped, currentId, unreadOnly, sections));
   assert.deepEqual(order(null, false, undefined), ["star", "star-dm", "a", "b", "dm"]);
   const closed = [
     { section: "favorites", collapsed: true },
@@ -130,6 +169,21 @@ test("the favorites come first for the shortcuts, unless their section is collap
   assert.deepEqual(order(null, false, closed), ["a", "b", "dm"]);
   assert.deepEqual(order("star-dm", false, closed), ["star-dm", "a", "b", "dm"]);
   assert.deepEqual(order(null, true, closed), ["star", "star-dm", "a", "b", "dm"]);
+});
+
+test("a group leaves its favorites out of its list and its sum, and has them back at their places without the star", () => {
+  const groups = [group("mixed", ["a", "ben", "b", "cleo"])];
+  const a = channel("a", { unread: 1 });
+  const b = channel("b", { unread: 2, mentions: 1 });
+  const ben = direct("ben", { unread: 4, mentions: 2 });
+  const cleo = direct("cleo", { unread: 8 });
+  const [starred] = grouping(groups, [a], [cleo], [b, ben]).groups;
+  assert.deepEqual(ids(starred.conversations), ["a", "cleo"]);
+  assert.deepEqual([starred.unread, starred.mentions], [9, 0]);
+  const back = grouping(groups, [a, b], [ben, cleo]);
+  assert.deepEqual(ids(back.groups[0].conversations), ["a", "ben", "b", "cleo"]);
+  assert.deepEqual([back.groups[0].unread, back.groups[0].mentions], [15, 3]);
+  assert.deepEqual([back.favorites, back.channels, back.directs], [[], [], []]);
 });
 
 test("a section says whether it is collapsed, and one the server does not name says nothing", () => {
@@ -189,19 +243,19 @@ test("an emoji goes at the start of a group's name, in place of one that is ther
 test("a channel goes into one group at a time, at its place or at the end", () => {
   const groups = [group("one", ["a", "b"]), group("two", ["c"])];
   assert.deepEqual(
-    placeChannel(groups, "a", "two").map((entry) => entry.conversationIds),
+    placeConversation(groups, "a", "two").map((entry) => entry.conversationIds),
     [["b"], ["c", "a"]],
   );
-  assert.deepEqual(placeChannel(groups, "a", "two", 0)[1].conversationIds, ["a", "c"]);
+  assert.deepEqual(placeConversation(groups, "a", "two", 0)[1].conversationIds, ["a", "c"]);
   // Within its own group it moves; the place counts the group without it.
-  assert.deepEqual(placeChannel(groups, "a", "one", 1)[0].conversationIds, ["b", "a"]);
-  assert.deepEqual(placeChannel(groups, "a", "one", 9)[0].conversationIds, ["b", "a"]);
-  assert.deepEqual(groupOf(placeChannel(groups, "c", "one"), "c")?.id, "one");
+  assert.deepEqual(placeConversation(groups, "a", "one", 1)[0].conversationIds, ["b", "a"]);
+  assert.deepEqual(placeConversation(groups, "a", "one", 9)[0].conversationIds, ["b", "a"]);
+  assert.deepEqual(groupOf(placeConversation(groups, "c", "one"), "c")?.id, "one");
 });
 
 test("a channel leaves its group, and a group moves among the others", () => {
   const groups = [group("one", ["a"]), group("two", []), group("three", [])];
-  assert.equal(groupOf(releaseChannel(groups, "a"), "a"), null);
+  assert.equal(groupOf(releaseConversation(groups, "a"), "a"), null);
   assert.deepEqual(ids(moveGroup(groups, "three", 0)), ["three", "one", "two"]);
   assert.deepEqual(ids(moveGroup(groups, "one", 5)), ["two", "three", "one"]);
 });
@@ -216,16 +270,16 @@ test("a drop counts its place in the list without the dragged channel", () => {
   assert.equal(dropPosition(list, "c", 0), 0);
 });
 
-test("a drop into a group keeps the places of the channels that are shown among the favorites", () => {
+test("a drop into a group keeps the places of what is shown among the favorites", () => {
   // "f" and "g" are favorites: the sidebar shows only a, b and c here.
   const whole = group("one", ["f", "a", "g", "b", "c"]);
   const shown = ["a", "b", "c"];
   const placed = (id, position) =>
-    placeChannel([whole], id, "one", placeInGroup(whole, shown, id, position))[0].conversationIds;
+    placeConversation([whole], id, "one", placeInGroup(whole, shown, id, position))[0].conversationIds;
   assert.deepEqual(placed("x", 0), ["f", "x", "a", "g", "b", "c"]);
   assert.deepEqual(placed("x", 1), ["f", "a", "g", "x", "b", "c"]);
   assert.deepEqual(placed("x", 3), ["f", "a", "g", "b", "c", "x"]);
-  // Within the group, the place counts without the channel itself.
+  // Within the group, the place counts without the conversation itself.
   assert.deepEqual(placed("c", 0), ["f", "c", "a", "g", "b"]);
   assert.deepEqual(placed("a", 1), ["f", "g", "b", "a", "c"]);
   assert.deepEqual(placed("a", 2), ["f", "g", "b", "c", "a"]);

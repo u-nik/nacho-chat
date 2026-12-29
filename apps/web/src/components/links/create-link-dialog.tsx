@@ -26,6 +26,7 @@ export function CreateLinkDialog({
       onOpenChange={onOpenChange}
       title={texts.add}
       description={texts.addDescription}
+      size="md"
       testId="create-link-dialog"
       fallbackFocus={fallbackFocus}
     >

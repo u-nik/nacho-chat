@@ -29,9 +29,8 @@ export function EditGroupForm({ space, group }: EditGroupFormProps) {
       <fieldset disabled={busy} className="flex flex-col gap-4">
         <GroupFields draft={form.draft} setField={setField} errors={errors} />
       </fieldset>
-      {form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}
       {error !== null && <ErrorNote error={error} testId="edit-group-error" />}
-      <DialogFooter>
+      <DialogFooter note={form.outdated && <ConflictNotice onDiscard={form.discard} onKeep={form.rebase} />}>
         <DialogClose asChild>
           <Button variant="secondary" disabled={busy}>
             {messages.common.cancel}

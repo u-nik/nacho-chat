@@ -631,18 +631,20 @@ export const en: Messages = {
       create: "Create",
       save: "Save",
       cancel: "Cancel",
-      empty: "Drag channels here, or choose “Move to group” in a channel’s menu.",
-      allGrouped: "All your channels are in groups. Drag one here, or choose “Remove from group” in its menu.",
+      empty: "Drag channels and direct messages here, or choose “Move to group” in the menu of a conversation.",
+      allChannelsGrouped: "All your channels are in groups. Drag one here, or choose “Remove from group” in its menu.",
+      allDirectsGrouped:
+        "All your direct messages are in groups. Drag one here, or choose “Remove from group” in its menu.",
       actions: (name) => `Actions for the group ${name}`,
-      addChannel: (name) => `Add a channel to the group ${name}`,
-      nothingToAdd: "All your channels are in this group already.",
+      add: (name) => `Add a conversation to the group ${name}`,
+      nothingToAdd: "All your conversations are in this group already.",
       rename: "Rename",
       moveUp: "Move up",
       moveDown: "Move down",
       delete: "Delete group",
       deleteConfirm: {
         title: (name) => `Delete the group ${name}?`,
-        text: "Its channels go back to “Channels”. You stay in them.",
+        text: "Its channels go back to “Channels”, its direct messages to “Direct messages”. You stay in all of them.",
         confirm: "Delete",
       },
       failed: "The group could not be changed",
@@ -766,10 +768,11 @@ export const en: Messages = {
       removeFromGroup: "Remove from group",
       newGroupTitle: "New group",
       newGroupText: (name) => `The channel #${name} goes into the new group. Nobody else sees your groups.`,
+      newGroupDirectText: (name) =>
+        `The direct message “${name}” goes into the new group. Nobody else sees your groups.`,
     },
     settings: {
       title: (name) => `#${name}`,
-      description: "Details and properties of this channel.",
       readOnly: "You cannot change anything about this channel.",
       readOnlyArchived: "This channel is archived. Whoever may manage channels can restore it.",
       properties: "Properties",
@@ -817,7 +820,6 @@ export const en: Messages = {
       },
     },
     members: {
-      title: (name) => `Members of #${name}`,
       description: "Who belongs to this channel.",
       count: members,
       add: "Add",
@@ -3349,7 +3351,6 @@ export const en: Messages = {
     },
   },
   webhooks: {
-    title: (name) => `Webhooks in #${name}`,
     description: "Addresses a service posts to as a bot in this channel, with a single HTTP call.",
     empty: "This channel has no webhooks yet.",
     list: "Webhooks of this channel",
@@ -4333,7 +4334,6 @@ export const en: Messages = {
       cancelFailed: "The run was not cancelled",
     },
     channelDialog: {
-      title: (name) => `Workflows in #${name}`,
       description:
         "What runs in this channel. Those that start by hand start from the composer, with the lightning button.",
       list: "Workflows of this channel",

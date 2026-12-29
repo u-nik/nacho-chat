@@ -28,7 +28,7 @@ export interface ChannelMemberActions {
 const MEMBERS_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members";
 const MEMBER_PATH = `${MEMBERS_PATH}/{memberId}` as const;
 
-// Adding and removing in a channel's "Members" dialog. The server decides what is allowed; errors appear as a toast.
+// Adding and removing on the tab "Members" of a channel's dialog. The server decides what is allowed; errors appear as a toast.
 export function useChannelMemberActions(space: Space, conversation: Conversation): ChannelMemberActions {
   const messages = useMessages();
   const texts = messages.channel.members;

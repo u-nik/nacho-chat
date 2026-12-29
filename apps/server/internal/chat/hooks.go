@@ -28,10 +28,7 @@ type Change struct {
 
 // mainChannelName is what the first channel of a space is called, in the language of whoever creates it.
 func mainChannelName(language string) string {
-	if language == locale.German {
-		return "allgemein"
-	}
-	return "general"
+	return locale.In(language).Say("spaces.mainChannel")
 }
 
 // SpaceCreated gives a new space its main channel, with the first owner in it, and the owner their own conversation

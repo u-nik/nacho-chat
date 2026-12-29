@@ -107,6 +107,7 @@ export function TokenForm({ space, bot }: { space: Space; bot: Bot }) {
           {form.scopesError !== null && (
             <p
               id={`${scopesId}-error`}
+              role="alert"
               className="text-caption text-danger"
               data-testid="token-scopes-error"
               data-code={form.scopesError}
