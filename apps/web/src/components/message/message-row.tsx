@@ -14,7 +14,7 @@ import { MemberName } from "@/components/members/member-name";
 import { MemberPicture } from "@/components/members/member-picture";
 import { Button } from "@/components/ui/button";
 import { isChannel } from "@/lib/conversations";
-import { customEmojiToken } from "@/lib/custom-emoji";
+import { customEmojiToken, type EmojiPicture } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
 import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, SavedMessageMark, Space } from "@/types";
 import { AlsoSentMark } from "./also-sent-mark";
+import { MessageActions } from "./message-actions";
 import { MessageBody } from "./message-body";
 import { MessageButtons } from "./message-buttons";
 import { MessageEditor } from "./message-editor";
@@ -45,6 +46,8 @@ import { ThreadSummary } from "./thread-summary";
 import type { MessageActionHandlers } from "./use-message-actions";
 import { KEEPS_TAPS, usePress } from "./use-press";
 import { ViaMark } from "./via-mark";
+
+const NO_EMOJI: EmojiPicture[] = [];
 
 interface MessageRowProps {
   row: MessageRowData;
@@ -68,6 +71,8 @@ interface MessageRowProps {
   editMentions: FieldMentions | null;
   // The same text as the server would store it.
   editBody: string | null;
+  // The emoji the names in it stand for.
+  editEmoji: readonly EmojiPicture[] | null;
   // Whenever it changes, the field takes the focus again.
   editTurn: number;
   saving: boolean;
@@ -78,21 +83,6 @@ interface MessageRowProps {
 // On a phone (a finger in a narrow window) only the menu button stays, at the row's top right: reacting and replying are
 // in the menu.
 const IN_MENU_ON_PHONE = "max-md:pointer-coarse:hidden";
-
-// A pill: with a mouse floating at the row's top right, half above it; without a mouse next to the text, without a
-// shadow. On a phone only the bare menu button stays.
-const ACTIONS = cn(
-  "flex shrink-0 gap-1 self-start rounded-surface border border-border bg-surface p-1",
-  "pointer-fine:pointer-events-none pointer-fine:absolute pointer-fine:-top-5 pointer-fine:right-6 pointer-fine:opacity-0 pointer-fine:shadow-raised",
-  // It fades in and grows from its bottom right corner, and back (DESIGN.md, Focus and motion). While its menu is open
-  // and closing (`data-closing`, until focus is back on the menu's button), it stays.
-  "pointer-fine:origin-bottom-right pointer-fine:transition pointer-fine:duration-(--dur-2) pointer-fine:ease-out motion-safe:pointer-fine:scale-97",
-  "pointer-fine:group-hover:pointer-events-auto pointer-fine:group-hover:scale-100 pointer-fine:group-hover:opacity-100",
-  "pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:scale-100 pointer-fine:group-focus-within:opacity-100",
-  "pointer-fine:has-[[data-state=open]]:pointer-events-auto pointer-fine:has-[[data-state=open]]:scale-100 pointer-fine:has-[[data-state=open]]:opacity-100",
-  "pointer-fine:has-[[data-closing]]:pointer-events-auto pointer-fine:has-[[data-closing]]:scale-100 pointer-fine:has-[[data-closing]]:opacity-100",
-  "max-md:pointer-coarse:absolute max-md:pointer-coarse:top-0 max-md:pointer-coarse:right-1 max-md:pointer-coarse:border-0 max-md:pointer-coarse:bg-transparent max-md:pointer-coarse:p-0",
-);
 
 // A grouped row's time shows only on hover, with focus in the row or while its menu or picker is open, with any pointer.
 const GROUPED_TIME =
@@ -120,6 +110,7 @@ export const MessageRow = memo(function MessageRow({
   editText,
   editMentions,
   editBody,
+  editEmoji,
   editTurn,
   saving,
   editError,
@@ -296,6 +287,7 @@ export const MessageRow = memo(function MessageRow({
             text={editText}
             ranges={(editMentions ?? NO_MENTIONS).ranges}
             known={(editMentions ?? NO_MENTIONS).known}
+            emoji={editEmoji ?? NO_EMOJI}
             body={editBody ?? editText}
             canBeEmpty={message.attachments.length > 0 || message.forwarded != null}
             attachments={message.attachments}
@@ -366,7 +358,7 @@ export const MessageRow = memo(function MessageRow({
         // With the mouse, the toolbar appears when the pointer is over the row, at its top edge, so that it does not
         // cover the text; while invisible it catches no clicks. With the keyboard it is in the Tab order; it stays open
         // as long as its menu or the emoji picker is. Without a mouse it is always shown, next to the text.
-        <div className={ACTIONS} data-own-taps data-testid="message-actions">
+        <MessageActions>
           {!archived && (
             <EmojiPicker
               label={messages.reactions.add}
@@ -410,7 +402,7 @@ export const MessageRow = memo(function MessageRow({
             canCopyText={coarse}
             sheet={!wide}
           />
-        </div>
+        </MessageActions>
       )}
     </div>
   );

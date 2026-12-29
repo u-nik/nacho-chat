@@ -86,19 +86,11 @@ const (
 
 type command struct {
 	name string
-	// usage and description are what the input shows, by language.
-	usage       map[string]string
-	description map[string]string
+	// usage and description name the texts that the input shows.
+	usage       string
+	description string
 	args        argKind
 	run         func(ctx context.Context, s *Service, c call) (openapi.CommandResult, error)
-}
-
-func both(text string) map[string]string {
-	return map[string]string{locale.German: text, locale.English: text}
-}
-
-func texts(german, english string) map[string]string {
-	return map[string]string{locale.German: german, locale.English: english}
 }
 
 // builtin are the commands of v1 in the order the input shows them.
@@ -107,39 +99,40 @@ var builtin []command
 // The list is filled here because /help reads it.
 func init() {
 	builtin = []command{
-		{"me", texts("/me Text", "/me text"), texts("Sagen, was du gerade machst", "Say what you are doing"), mentionArgs, runMe},
-		{"shrug", texts("/shrug [Text]", "/shrug [text]"), texts(`Nachricht mit ¯\_(ツ)_/¯ am Ende senden`, `Send a message ending in ¯\_(ツ)_/¯`), mentionArgs, runShrug},
-		{"dm", texts("/dm @mitglied [Text]", "/dm @member [text]"), texts("Direktnachricht öffnen und gleich etwas senden", "Open a direct message and send something right away"), mentionArgs, runDM},
-		{"join", both("/join #channel"), texts("Einem öffentlichen Channel beitreten", "Join a public channel"), mentionArgs, runJoin},
-		{"leave", both("/leave"), texts("Diesen Channel verlassen", "Leave this channel"), noArgs, runLeave},
-		{"invite", texts("/invite @mitglied", "/invite @member"), texts("Mitglied zu diesem Channel hinzufügen", "Add a member to this channel"), mentionArgs, runInvite},
-		{"remove", texts("/remove @mitglied", "/remove @member"), texts("Mitglied aus diesem Channel entfernen", "Remove a member from this channel"), mentionArgs, runRemove},
-		{"topic", texts("/topic [Text]", "/topic [text]"), texts("Thema des Channels setzen oder leeren", "Set or clear the topic of the channel"), plainArgs, runTopic},
-		{"rename", both("/rename name"), texts("Channel umbenennen", "Rename the channel"), plainArgs, runRename},
-		{"archive", both("/archive"), texts("Channel archivieren", "Archive the channel"), noArgs, runArchive},
-		{"mute", both("/mute"), texts("Diese Konversation stumm stellen", "Mute this conversation"), noArgs, runMute},
-		{"unmute", both("/unmute"), texts("Diese Konversation wieder laut stellen", "Unmute this conversation"), noArgs, runUnmute},
-		{"search", texts("/search Begriff", "/search term"), texts("Nachrichten und Dateien durchsuchen", "Search messages and files"), plainArgs, runSearch},
-		{"who", both("/who"), texts("Zeigen, wer dieser Konversation angehört", "Show who belongs to this conversation"), noArgs, runWho},
-		{"away", both("/away"), texts("Sich abwesend melden", "Set yourself away"), noArgs, runAway},
-		{"active", both("/active"), texts("Wieder da: abwesend zurücknehmen", "Back again: stop being away"), noArgs, runActive},
-		{"status", texts("/status [:emoji:] Text | clear", "/status [:emoji:] text | clear"), texts("Einen eigenen Status setzen oder löschen", "Set or clear a status of your own"), plainArgs, runStatus},
-		{"pause", texts("/pause 30m | 1h | 2h | morgen | montag | 18:00", "/pause 30m | 1h | 2h | tomorrow | monday | 18:00"), texts("Benachrichtigungen pausieren", "Pause your notifications"), plainArgs, runPause},
-		{"resume", both("/resume"), texts("Wieder benachrichtigen lassen", "Be notified again"), noArgs, runResume},
-		{"help", both("/help"), texts("Alle Commands zeigen", "Show all commands"), noArgs, runHelp},
+		{"me", "commands.me.usage", "commands.me.description", mentionArgs, runMe},
+		{"shrug", "commands.shrug.usage", "commands.shrug.description", mentionArgs, runShrug},
+		{"dm", "commands.dm.usage", "commands.dm.description", mentionArgs, runDM},
+		{"join", "commands.join.usage", "commands.join.description", mentionArgs, runJoin},
+		{"leave", "commands.leave.usage", "commands.leave.description", noArgs, runLeave},
+		{"invite", "commands.invite.usage", "commands.invite.description", mentionArgs, runInvite},
+		{"remove", "commands.remove.usage", "commands.remove.description", mentionArgs, runRemove},
+		{"topic", "commands.topic.usage", "commands.topic.description", plainArgs, runTopic},
+		{"rename", "commands.rename.usage", "commands.rename.description", plainArgs, runRename},
+		{"archive", "commands.archive.usage", "commands.archive.description", noArgs, runArchive},
+		{"mute", "commands.mute.usage", "commands.mute.description", noArgs, runMute},
+		{"unmute", "commands.unmute.usage", "commands.unmute.description", noArgs, runUnmute},
+		{"search", "commands.search.usage", "commands.search.description", plainArgs, runSearch},
+		{"who", "commands.who.usage", "commands.who.description", noArgs, runWho},
+		{"away", "commands.away.usage", "commands.away.description", noArgs, runAway},
+		{"active", "commands.active.usage", "commands.active.description", noArgs, runActive},
+		{"status", "commands.status.usage", "commands.status.description", plainArgs, runStatus},
+		{"pause", "commands.pause.usage", "commands.pause.description", plainArgs, runPause},
+		{"resume", "commands.resume.usage", "commands.resume.description", noArgs, runResume},
+		{"help", "commands.help.usage", "commands.help.description", noArgs, runHelp},
 	}
 }
 
 // offers returns the arguments the input offers behind the name, nil for a command that has none to offer.
 func (c command) offers(language string) *[]openapi.CommandChoice {
+	texts := locale.In(language)
 	choices := make([]openapi.CommandChoice, 0, len(pauses))
 	switch c.name {
 	case "pause":
 		for _, pause := range pauses {
-			choices = append(choices, openapi.CommandChoice{Value: pause.value[language], Label: pause.label[language]})
+			choices = append(choices, openapi.CommandChoice{Value: texts.Say(pause.value), Label: texts.Say(pause.label)})
 		}
 	case "status":
-		choices = append(choices, openapi.CommandChoice{Value: clearStatus, Label: clearStatusLabel[language]})
+		choices = append(choices, openapi.CommandChoice{Value: clearStatus, Label: texts.Say("commands.choices.clearStatus")})
 	default:
 		return nil
 	}
@@ -181,9 +174,10 @@ func (s *Service) List(ctx context.Context, actor spaces.Actor, spaceID uuid.UUI
 	if err != nil {
 		return list, err
 	}
+	texts := locale.In(language)
 	for _, known := range builtin {
 		list.Items = append(list.Items, openapi.Command{
-			Name: known.name, Usage: known.usage[language], Description: known.description[language],
+			Name: known.name, Usage: texts.Say(known.usage), Description: texts.Say(known.description),
 			Mentions: known.args == mentionArgs, Source: openapi.Builtin, Choices: known.offers(language),
 		})
 	}
@@ -556,8 +550,9 @@ func codeSpan(text string) string {
 
 func runHelp(ctx context.Context, s *Service, c call) (openapi.CommandResult, error) {
 	var body strings.Builder
+	texts := locale.In(c.language)
 	for _, known := range builtin {
-		body.WriteString("- `" + known.usage[c.language] + "` – " + known.description[c.language] + "\n")
+		body.WriteString("- `" + texts.Say(known.usage) + "` – " + texts.Say(known.description) + "\n")
 	}
 	// Then the space's own commands that run, as the list of commands has them (docs/specification.md 3.10).
 	customs, err := s.customs(ctx, c.actor, c.spaceID)
@@ -571,6 +566,6 @@ func runHelp(ctx context.Context, s *Service, c call) (openapi.CommandResult, er
 		}
 		body.WriteString(line + "\n")
 	}
-	body.WriteString("\n" + helpHint(c.language))
+	body.WriteString("\n" + texts.Say("commands.answers.slash"))
 	return openapi.CommandResult{Reply: &openapi.CommandReply{Body: body.String(), Mentions: []openapi.MemberRef{}}}, nil
 }

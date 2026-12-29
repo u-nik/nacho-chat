@@ -137,7 +137,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 			return err
 		}
 		// The first channel is named in the language of whoever creates the space, and its search stems
-		// words in that language until somebody says otherwise.
+		// words in that language until somebody says otherwise, if it is one the search knows.
 		language := locale.Resolve(account.Locale, actor.Language)
 		space, err := queries.CreateSpace(ctx, dbgen.CreateSpaceParams{
 			ID:             spaceID,
@@ -145,7 +145,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 			Name:           name,
 			Icon:           icon,
 			CreatedBy:      &actor.AccountID,
-			SearchLanguage: language,
+			SearchLanguage: searchLanguage(language),
 		})
 		if slugTaken(err) {
 			return apierror.SlugTaken()
@@ -181,6 +181,15 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 		return nil
 	})
 	return view, err
+}
+
+// searchLanguage is the language in which the search of a new space stems words, for somebody who reads language: the
+// database has dictionaries for fewer languages than the application has texts (docs/specification.md 5.11).
+func searchLanguage(language string) string {
+	if openapi.SearchLanguage(language).Valid() {
+		return language
+	}
+	return locale.Fallback
 }
 
 // Get returns a space as one of its members sees it. Owners also get a space that is deleted and can still
