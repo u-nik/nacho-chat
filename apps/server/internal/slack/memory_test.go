@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/racetest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/slack/slacktest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -65,6 +66,7 @@ func memory() (stats runtime.MemStats) {
 // that reads them works for every Space at once. So a file holds no more than its text, and what an entry becomes is
 // there for one at a time.
 func TestWhatAnArchiveTakesInMemory(t *testing.T) {
+	racetest.SkipCostly(t)
 	const mib, entries = 1 << 20, 2
 	for name, fields := range hostile() {
 		archive, file, size := dayOf(t, entries, fields)
@@ -91,6 +93,7 @@ func TestWhatAnArchiveTakesInMemory(t *testing.T) {
 
 // What is larger than it may be, in bytes or in parts, is passed over before it takes any room.
 func TestAnEntryAboveTheLimitsTakesNoMemory(t *testing.T) {
+	racetest.SkipCostly(t)
 	const mib = 1 << 20
 	full := func(unit string) string { return strings.TrimSuffix(strings.Repeat(unit, (mib-1<<10)/len(unit)), ",") }
 	for name, c := range map[string]struct {
@@ -115,6 +118,7 @@ func TestAnEntryAboveTheLimitsTakesNoMemory(t *testing.T) {
 
 // Whoever collects messages to write them goes by their size: it has room for all a message can become.
 func TestTheSizeOfAMessageCoversWhatItBecomes(t *testing.T) {
+	racetest.SkipCostly(t)
 	longest := strings.Repeat("\U0001d518", validate.MaxNameLength)
 	fields := hostile()
 	fields["people it names itself"] = `"text": "` + strings.Repeat("<@U1|"+strings.Repeat("*", 100)+"> ", 1000) + `"`
