@@ -128,12 +128,13 @@ func TestNothingIsLeftOfAMessageWhosePeriodIsOver(t *testing.T) {
 	general, town := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "town")
 	keeps(t, d, acme, 90, 0)
 
-	said := d.Say(t, ada, acme, general.Id, "the harvest is in "+at(bobMember)+" https://harvest.example/barn")
+	said := marks(t, d, ada, acme, general.Id, "the harvest is in "+at(bobMember)+" https://harvest.example/barn", openapi.Urgent, true)
 	stays := d.Say(t, ada, acme, general.Id, "still here")
 	file, _ := attach(t, d, acme, said, "cellar.txt", "text/plain")
 	d.SQL(t, `update link_previews set state = 'ready', title = 'harvest', image_key = 'previews/harvest-preview.png', image_width = 1, image_height = 1
 		where message_id = $1`, said.Id)
 	reacts(t, d, bob, acme, said, "👍")
+	acknowledges(t, d, bob, acme, said)
 	if _, err := d.Chat.PinMessage(t.Context(), bob.Principal(), acme.Id, general.Id, said.Id); err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +172,9 @@ func TestNothingIsLeftOfAMessageWhosePeriodIsOver(t *testing.T) {
 	}
 	if got := history(t, d, bob, acme, general.Id); !slices.Equal(got, []string{stays.Body}) {
 		t.Errorf("the channel says %q", got)
+	}
+	if n := d.Count(t, "select count(*) from messages where priority is not null or acknowledgement_requested"); n != 0 {
+		t.Error("what is left of the message says how it was marked")
 	}
 	if got := shown(t, d, ada, acme, passedOn); got.Body != "remember" || !got.Forwarded.OriginalDeleted || got.Forwarded.Body != "" {
 		t.Errorf("the message that passed it on is %+v with %+v", got, got.Forwarded)

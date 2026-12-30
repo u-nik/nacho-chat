@@ -1795,3 +1795,73 @@ func TestTheMigrationOfTheFavoritesRunsAgainAfterAnInterruption(t *testing.T) {
 		t.Errorf("the way down leaves %d rows of the favorites (%v), want none", left, err)
 	}
 }
+
+// Migration 00104 commits statement by statement as well: what a message was marked with meanwhile, and who confirmed it,
+// stays, and a row that nobody may write is refused, however often the migration ran.
+func TestTheMigrationOfThePriorityRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 103); err != nil {
+		t.Fatalf("down to 103: %v", err)
+	}
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	space, member, conversation, message := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind) values ($1, $2, 'member', 'removed', 'person')", space, member)
+	exec("insert into conversations (space_id, id, kind, name) values ($1, $2, 'public', 'general')", space, conversation)
+	say := func(id uuid.UUID, seq int) {
+		t.Helper()
+		exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, $4, $5, $6, 'hello')",
+			space, id, conversation, seq, member, uuid.New())
+	}
+	say(message, 1)
+	// As far as the pod got before it died.
+	exec("alter table messages add column priority text, add column acknowledgement_requested boolean not null default false")
+	exec("update messages set priority = 'urgent', acknowledgement_requested = true")
+	if _, err := provider.UpTo(ctx, 104); err != nil {
+		t.Fatalf("up after an interruption: %v", err)
+	}
+	exec("insert into message_acknowledgements (space_id, message_id, member_id) values ($1, $2, $3)", space, message, member)
+	// Once more from the top, as if only the version were missing.
+	exec("delete from goose_db_version where version_id = 104")
+	if _, err := provider.ApplyVersion(ctx, 104, true); err != nil {
+		t.Fatalf("up to 104 a second time: %v", err)
+	}
+	var left int
+	if err := conn.QueryRowContext(ctx, `select count(*) from messages m join message_acknowledgements k on k.space_id = m.space_id and k.message_id = m.id
+		where m.priority = 'urgent' and m.acknowledgement_requested`).Scan(&left); err != nil || left != 1 {
+		t.Errorf("after it %d messages are urgent and confirmed (%v), want 1", left, err)
+	}
+	reply := uuid.New()
+	exec(`insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, thread_root_id) values ($1, $2, $3, 1, $4, $5, 'fine', $6)`,
+		space, reply, conversation, member, uuid.New(), message)
+	for what, statement := range map[string]string{
+		"a level nobody knows":    "update messages set priority = 'extreme' where thread_root_id is null",
+		"a reply with a priority": "update messages set priority = 'urgent' where thread_root_id is not null",
+		"a reply that asks":       "update messages set acknowledgement_requested = true where thread_root_id is not null",
+	} {
+		if _, err := conn.ExecContext(ctx, statement); err == nil {
+			t.Errorf("%s is kept", what)
+		}
+	}
+	// What the previous release writes knows neither.
+	say(uuid.New(), 2)
+	if _, err := provider.DownTo(ctx, 103); err != nil {
+		t.Fatalf("down to 103 with marked messages: %v", err)
+	}
+}
