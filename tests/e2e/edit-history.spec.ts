@@ -1,15 +1,17 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { accessibilityProblems, expectAccessible } from "./support/accessibility.ts";
 import { apiError, expectLayerEntry, expectLayersClosed } from "./support/app.ts";
 import {
   archiveChannel,
   bodyAt,
-  call,
   type Conversation,
+  call,
   createChannel,
   editMessage,
+  expectConversation,
   type Message,
   messageAt,
+  numbered,
   openConversation,
   openMessageMenu,
   postMessages,
@@ -209,6 +211,7 @@ test("the open history follows the message, says what went wrong and what it doe
   await expect(dialog(page)).toHaveCount(0);
   await expect(mine).toHaveAttribute("data-deleted", "true");
   await expect(mine.getByTestId("message-edited")).toHaveCount(0);
+  await expect(page.getByTestId("history-scroller")).toBeFocused();
 
   // A message edited before texts were kept: the dialog says that some are missing.
   const old = await editedMessage(page, main, ["Alt", "Neu"]);
@@ -221,6 +224,122 @@ test("the open history follows the message, says what went wrong and what it doe
   await messageAt(page, old.seq).getByTestId("message-edited").click();
   await expect(texts(page)).toHaveText(["Neu"]);
   await expect(dialog(page).getByTestId("versions-incomplete")).toBeVisible();
+});
+
+test("a text on its way back outlives the dialog: a refusal is said, and the next dialog stays open", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  await editedMessage(page, main, ["Eins", "Zwei", "Eins", "Drei"]);
+  await editedMessage(page, main, ["Vorher", "Nachher"]);
+  await expect(bodyAt(page, 2)).toHaveText("Nachher");
+  // The test answers the next edit when it wants to.
+  const heldEdit = async (): Promise<Route> => {
+    let route: Route | null = null;
+    await page.route(MESSAGE_PATH, (next) => {
+      if (route === null && next.request().method() === "PATCH") {
+        route = next;
+        return;
+      }
+      return next.fallback();
+    });
+    await version(page, 1).getByTestId("version-restore").click();
+    await expect.poll(() => route !== null).toBe(true);
+    return route as unknown as Route;
+  };
+
+  // Only the text that was chosen says so, not the other one that reads the same.
+  await messageAt(page, 1).getByTestId("message-edited").click();
+  const refused = await heldEdit();
+  await expect(version(page, 1).getByTestId("version-restore")).toHaveAttribute("aria-busy", "true");
+  await expect(version(page, 3).getByTestId("version-restore")).toHaveAttribute("aria-busy", "false");
+  await expect(version(page, 3).getByTestId("version-restore")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  guard.allowStatus(403, MESSAGE_PATH);
+  await refused.fulfill(apiError(403, "forbidden"));
+  await expect(page.getByTestId("toast-error-forbidden")).toContainText("Die Nachricht wurde nicht geändert");
+  await expect(bodyAt(page, 1)).toHaveText("Drei");
+  await page.unroute(MESSAGE_PATH);
+
+  await messageAt(page, 1).getByTestId("message-edited").click();
+  const late = await heldEdit();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await messageAt(page, 2).getByTestId("message-edited").click();
+  await expect(texts(page)).toHaveText(["Nachher", "Vorher"]);
+  await late.continue();
+  await expect(bodyAt(page, 1)).toHaveText("Eins");
+  await expect(texts(page)).toHaveText(["Nachher", "Vorher"]);
+});
+
+test("a refusal stands at the text it is about, however long the history is", async ({ page, newSession, guard }) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  await editedMessage(page, main, numbered(25, "Fassung"));
+  await messageAt(page, 1).getByTestId("message-edited").click();
+  await expect(texts(page)).toHaveCount(25);
+  guard.allowStatus(403, MESSAGE_PATH);
+  await page.route(MESSAGE_PATH, (route) =>
+    route.request().method() === "PATCH" ? route.fulfill(apiError(403, "forbidden")) : route.fallback(),
+  );
+  await version(page, 1).getByTestId("version-restore").click();
+  await expect(version(page, 1).getByTestId("version-restore-error")).toBeInViewport({ ratio: 1 });
+});
+
+test("once the message is gone, its history closes for good and the conversation stays where it is", async ({
+  page,
+  newSession,
+}) => {
+  const { main } = await spaceWithTwo(page, newSession);
+  const message = await editedMessage(page, main, ["Alt", "Neu"]);
+  await postMessages(page, main, numbered(120));
+  // The end is not loaded: on the way there, the message leaves what is loaded.
+  await page.goto(message.permalink);
+  await expectConversation(page, main.name);
+  await messageAt(page, 1).getByTestId("message-edited").click();
+  await expect(texts(page)).toHaveText(["Neu", "Alt"]);
+  const scroller = page.getByTestId("history-scroller");
+  const before = await scroller.evaluate((element) => element.scrollTop);
+  await call(page, "DELETE", versionsPath(main, message).replace(/\/versions$/, ""));
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(scroller).toBeFocused();
+  // The placeholder is a line lower than the text was at most.
+  expect(Math.abs((await scroller.evaluate((element) => element.scrollTop)) - before)).toBeLessThan(48);
+  await page.getByTestId("history-jump-latest").click();
+  await expect(messageAt(page, 121)).toBeInViewport();
+  await expect(messageAt(page, 1)).toHaveCount(0);
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+test("what retention deleted is not shown in an open history either", async ({ page, newSession, guard }) => {
+  const { space, main } = await spaceWithTwo(page, newSession);
+  const message = await editedMessage(page, main, ["Alt", "Neu"]);
+  // The server deletes by the clock, days after a message was sent: the test says the event, and that nothing is left.
+  let expire = () => {};
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    socket.connectToServer().onMessage((data) => socket.send(data));
+    expire = () =>
+      socket.send(
+        JSON.stringify({
+          type: "messages.expired",
+          spaceId: main.spaceId,
+          conversationId: main.id,
+          seq: message.seq,
+          saidUntil: new Date().toISOString(),
+          pinCount: 0,
+        }),
+      );
+  });
+  await page.goto(`/s/${space.slug}/c/${main.id}`);
+  await expectConversation(page, main.name);
+  await messageAt(page, 1).getByTestId("message-edited").click();
+  await expect(texts(page)).toHaveText(["Neu", "Alt"]);
+  guard.allowStatus(404, VERSIONS_PATH);
+  await page.route(VERSIONS_PATH, (route) => route.fulfill(apiError(404, "not_found")));
+  expire();
+  await expect(dialog(page)).toHaveCount(0);
 });
 
 test("the history is accessible in both color schemes and fits a narrow window", async ({ page, newSession }) => {

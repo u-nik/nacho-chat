@@ -1,12 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { bringRefusalIntoView } from "@/components/ui/use-refusal-in-view";
 import { $api } from "@/lib/api/client";
+import { hasErrorCode } from "@/lib/api/errors";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { isRestorable } from "@/lib/message-versions";
 import { isEditable } from "@/lib/messages";
+import { reportMutationError } from "@/lib/queries/client";
 import { messageVersionQueries } from "@/lib/queries/message-versions";
 import { applyMessage, reloadMessage } from "@/lib/queries/sync";
 import { useLocale, useMessages } from "@/messages";
@@ -19,12 +23,19 @@ interface MessageVersionsProps {
   message: Message;
   threadRootId: string | null;
   archived: boolean;
-  onRestored: () => void;
+  // Once a text is restored, or the message is gone.
+  onClose: () => void;
 }
+
+const intoView = (note: HTMLElement | null) => {
+  if (note !== null) {
+    bringRefusalIntoView(note);
+  }
+};
 
 // Every text the message had, the newest first, with the way back to each. The list loads anew every time it opens, and
 // when the message is edited meanwhile, in another window or by an application (applyMessage).
-export function MessageVersions({ space, message, threadRootId, archived, onRestored }: MessageVersionsProps) {
+export function MessageVersions({ space, message, threadRootId, archived, onClose }: MessageVersionsProps) {
   const messages = useMessages();
   const texts = messages.versions;
   const locale = useLocale();
@@ -35,20 +46,45 @@ export function MessageVersions({ space, message, threadRootId, archived, onRest
     staleTime: 0,
     gcTime: 0,
   });
+  // The version whose text was brought back last: two can say the same.
+  const [chosen, setChosen] = useState<number | null>(null);
+  // Whether the dialog is still there when the answer arrives.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   // Bringing a text back is an edit like any other.
   const restore = $api.useMutation(
     "patch",
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}",
     {
-      onSuccess: (restored) => {
-        applyMessage(queryClient, path.spaceId, restored, false);
-        onRestored();
+      onSuccess: (restored) => applyMessage(queryClient, path.spaceId, restored, false),
+      onError: (error) => {
+        if (!shown.current) {
+          reportMutationError(messages.message.editFailed, error);
+        }
+        // Something about the message or the channel has usually changed.
+        reloadMessage(queryClient, path.spaceId, { ...message, threadRootId: message.threadRootId ?? threadRootId });
       },
-      // Something about the message or the channel has usually changed.
-      onError: () =>
-        reloadMessage(queryClient, path.spaceId, { ...message, threadRootId: message.threadRootId ?? threadRootId }),
     },
   );
+  const bringBack = (version: MessageVersion) => {
+    setChosen(version.number);
+    // This callback goes with the dialog: closed meanwhile, the answer does not close the next one.
+    restore.mutate({ params: { path }, body: { body: version.body } }, { onSuccess: onClose });
+  };
+
+  // Retention removes a message without a trace (specification 3.35): what it said is not shown any longer either.
+  const gone = query.data !== undefined && hasErrorCode(query.error, "not_found");
+  const leave = useEffectEvent(onClose);
+  useEffect(() => {
+    if (gone) {
+      leave();
+    }
+  }, [gone]);
 
   if (query.isPending) {
     return (
@@ -63,9 +99,9 @@ export function MessageVersions({ space, message, threadRootId, archived, onRest
   const { items, originalKept, mentions, groupMentions, customEmoji } = query.data;
   const editable = !archived && isEditable(space, message);
   const now = new Date();
-  const restoring = restore.isPending ? restore.variables.body.body : null;
   const row = (version: MessageVersion) => {
     const when = formatRecent(locale, version.appliedAt, now);
+    const restoring = restore.isPending && chosen === version.number;
     return (
       <li
         key={version.number}
@@ -94,15 +130,21 @@ export function MessageVersions({ space, message, threadRootId, archived, onRest
               variant="secondary"
               size="sm"
               className="ml-auto"
-              aria-label={restoring === version.body ? undefined : texts.restoreFrom({ when })}
+              aria-label={restoring ? undefined : texts.restoreFrom({ when })}
               disabled={restore.isPending}
-              onClick={() => restore.mutate({ params: { path }, body: { body: version.body } })}
+              aria-busy={restoring}
+              onClick={() => bringBack(version)}
               data-testid="version-restore"
             >
-              {restoring === version.body ? texts.restoring : texts.restore}
+              {restoring ? texts.restoring : texts.restore}
             </Button>
           )}
         </div>
+        {restore.isError && chosen === version.number && (
+          <div ref={intoView}>
+            <ErrorNote error={restore.error} testId="version-restore-error" />
+          </div>
+        )}
         {version.body === "" ? (
           <p className="text-muted" data-testid="version-empty">
             {texts.noText}
@@ -126,7 +168,6 @@ export function MessageVersions({ space, message, threadRootId, archived, onRest
   return (
     <div className="flex flex-col gap-4">
       {query.isError && <ErrorNote error={query.error} testId="versions-error" />}
-      {restore.isError && <ErrorNote error={restore.error} testId="version-restore-error" />}
       <ol
         className="flex flex-col divide-y divide-border rounded-surface border border-border"
         aria-label={texts.title}

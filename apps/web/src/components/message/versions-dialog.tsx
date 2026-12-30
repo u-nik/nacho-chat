@@ -1,3 +1,4 @@
+import { useEffect, useEffectEvent } from "react";
 import { Area } from "@/components/layout/area";
 import {
   Dialog,
@@ -22,7 +23,7 @@ interface VersionsDialogProps {
   archived: boolean;
   open: boolean;
   onClose: () => void;
-  // The list the message stands in: focus goes there if the message's own menu is gone.
+  // The list the message stands in: focus goes there if what opened the dialog is gone, as after deleting a message.
   list: () => HTMLElement | null;
 }
 
@@ -31,16 +32,31 @@ interface VersionsDialogProps {
 export function VersionsDialog({ space, message, threadRootId, archived, open, onClose, list }: VersionsDialogProps) {
   const messages = useMessages();
   const texts = messages.versions;
+  const deleted = open && message.deletedAt !== null;
+  const leave = useEffectEvent(onClose);
+  useEffect(() => {
+    if (deleted) {
+      leave();
+    }
+  }, [deleted]);
   return (
     <Dialog
-      open={open && message.deletedAt === null}
+      open={open}
       onOpenChange={(next) => {
         if (!next) {
           onClose();
         }
       }}
     >
-      <DialogContent closeLabel={messages.common.close} size="xl" fallbackFocus={list} data-testid="versions-dialog">
+      <DialogContent
+        closeLabel={messages.common.close}
+        size="xl"
+        fallbackFocus={() => {
+          list()?.focus({ preventScroll: true });
+          return null;
+        }}
+        data-testid="versions-dialog"
+      >
         <DialogHeader>
           <DialogTitle>{texts.title}</DialogTitle>
         </DialogHeader>
@@ -52,7 +68,7 @@ export function VersionsDialog({ space, message, threadRootId, archived, open, o
               message={message}
               threadRootId={threadRootId}
               archived={archived}
-              onRestored={onClose}
+              onClose={onClose}
             />
           </Area>
         </DialogBody>
