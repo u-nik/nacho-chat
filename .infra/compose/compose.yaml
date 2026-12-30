@@ -10,7 +10,7 @@ name: nacho
 
 x-server: &server
   # The version of this release (.github/release-please-config.json).
-  image: ghcr.io/u-nik/nacho-chat/server:0.48.0 # x-release-please-version
+  image: ghcr.io/u-nik/nacho-chat/server:0.49.0 # x-release-please-version
   restart: unless-stopped
   # Rotates the logs, unlike Docker's default, which fills the disk the database is on.
   logging: &logging { driver: local }
