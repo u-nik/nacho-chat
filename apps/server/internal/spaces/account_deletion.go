@@ -276,10 +276,6 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	if err := s.channels.MemberLeaving(ctx, change, memberID); err != nil {
 		return err
 	}
-	// What they wrote stays, what it said before does not, also for a member who had left before.
-	if err := s.channels.ForgetVersions(ctx, change, memberID); err != nil {
-		return err
-	}
 	target, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: spaceID, ID: memberID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

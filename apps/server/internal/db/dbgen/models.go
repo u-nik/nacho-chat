@@ -725,6 +725,7 @@ type MessageSearch struct {
 type MessageVersion struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
+	AccountID uuid.UUID
 	Number    int32
 	Body      string
 	Via       *string

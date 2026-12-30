@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"image/color"
 	"net/http"
 	"slices"
@@ -239,6 +240,52 @@ func TestADeletedAccountLeavesNoEarlierTexts(t *testing.T) {
 	}
 	if got := versionTexts(a.versions(t, ada, acme, general.Id, stays.Id)); !slices.Equal(got, []string{"two", "one"}) {
 		t.Errorf("ada said %q", got)
+	}
+}
+
+// An edit in a direct message, which is no channel the member leaves, waits for the conversation while the account goes.
+// It finds nobody any more: nothing of what the message said before stays behind, and the message says what it said.
+func TestAnEditThatWaitsForTheDeletionOfItsAccountKeepsNothing(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member")
+	direct := a.direct(t, ada, acme, miaMember.Id)
+	said := a.say(t, mia, acme, direct.Id, "one")
+	a.edit(t, mia, acme, direct.Id, said.Id, "two")
+
+	holder := a.database.Owner(t)
+	tx, err := holder.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "select id from conversations where id = $1 for update", direct.Id); err != nil {
+		t.Fatal(err)
+	}
+	edited := make(chan answer, 1)
+	go func() {
+		edited <- a.call(t, mia, http.MethodPatch, messagePath(acme, direct.Id, said.Id), object{"body": "three"})
+	}()
+	a.blockedBy(t, holder)
+	if got := a.deleteAccount(t, mia, mia.email); got.status != http.StatusNoContent {
+		t.Fatalf("deletion: status %d, body %q", got.status, got.body)
+	}
+	if err := a.finishDeletion(t, mia); err != nil {
+		t.Fatalf("finish deletion: %v", err)
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-edited; got.status != http.StatusNotFound {
+		t.Errorf("edit without an account: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from message_versions"); n != 0 {
+		t.Errorf("%d earlier texts of Mia are left", n)
+	}
+	if got := a.message(t, ada, acme, direct.Id, said.Id); got.Body != "two" {
+		t.Errorf("the message says %q", got.Body)
 	}
 }
 

@@ -5,17 +5,24 @@
 -- applied; applied_at is since when it did, and via the application the message named meanwhile (3.30). Beyond the limit
 -- the oldest one after the first goes, so numbers can be missing. What was edited before this table existed has no row.
 --
+-- account_id is the account of the author. The message outlives it (3.1), and what it said before does not: it goes with
+-- the account in the statement that deletes it, whichever release runs that, and an edit that is late finds none.
+--
 -- The references are in the order in which transactions lock those tables: creating them locks each against writing.
 create table message_versions (
-    space_id   uuid        not null references spaces (id) on delete cascade,
+    space_id   uuid        not null,
     message_id uuid        not null,
+    account_id uuid        not null,
     number     integer     not null,
     body       text        not null,
     via        text,
     applied_at timestamptz not null,
     primary key (space_id, message_id, number),
+    foreign key (account_id) references accounts (id) on delete cascade,
+    foreign key (space_id) references spaces (id) on delete cascade,
     foreign key (space_id, message_id) references messages (space_id, id) on delete cascade
 );
+create index message_versions_account_idx on message_versions (account_id);
 
 alter table message_versions enable row level security;
 

@@ -3779,9 +3779,10 @@ export interface paths {
          * What one's own message said before
          * @description Every text a message of one's own had, the newest first: what it says now (`current`) and at most
          *     `versionsPerMessage` earlier ones. Beyond that, the oldest one after the first goes. Only for whoever wrote the
-         *     message, as long as they belong to the conversation: for everybody else, owners and moderators included, there is
-         *     no such address (`not_found`), and so there is none for a deleted message. A message that was never edited has the
-         *     one text. In an archived channel the list stays readable.
+         *     message, as long as they belong to the conversation: for everybody else who reads the message, owners and
+         *     moderators included, there is no such address (`not_found`), and so there is none for a deleted message. Whoever
+         *     may not read the message itself gets the same answer as there (`getMessage`). A message that was never edited has
+         *     the one text. In an archived channel the list stays readable.
          *
          *     There is no route for bringing a text back: it is an edit with that text (`updateMessage`). Closed to tokens,
          *     and to connected applications.

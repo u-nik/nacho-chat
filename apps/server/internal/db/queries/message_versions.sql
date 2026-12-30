@@ -1,12 +1,17 @@
 -- name: KeepMessageVersion :one
--- Keeps what a message said until now, before an edit replaces it, and returns its number. The message is held.
-insert into message_versions (space_id, message_id, number, body, via, applied_at)
-values (@space_id, @message_id,
-        (select coalesce(max(v.number), 0) + 1
-         from message_versions v
-         where v.space_id = @space_id
-           and v.message_id = @message_id),
-        @body, sqlc.narg('via'), @applied_at)
+-- Keeps what a message said until now, before its author's edit replaces it, and returns its number. The message is held.
+-- No row: the account of the author has been deleted meanwhile, and what was kept went with it.
+insert into message_versions (space_id, message_id, account_id, number, body, via, applied_at)
+select a.space_id, @message_id, a.account_id,
+       (select coalesce(max(v.number), 0) + 1
+        from message_versions v
+        where v.space_id = @space_id
+          and v.message_id = @message_id),
+       @body, sqlc.narg('via'), @applied_at
+from memberships a
+where a.space_id = @space_id
+  and a.id = @author_id
+  and a.account_id is not null
 returning number;
 
 -- name: DropMessageVersions :exec
@@ -39,23 +44,6 @@ from (
       and v.message_id = @message_id
 ) t
 order by t.number desc;
-
--- name: LockMessagesWithVersions :many
--- The messages a member wrote that have earlier texts, held in the order of their ID before those go. No index leads to
--- the messages of an author: the statement reads the earlier texts of the Space, once per deleted account.
-select m.id
-from messages m
-where m.space_id = @space_id
-  and m.author_id = @author_id
-  and exists (select 1 from message_versions v where v.space_id = m.space_id and v.message_id = m.id)
-order by m.id
-for no key update;
-
--- name: DeleteVersionsOfMessages :exec
--- The messages are held.
-delete from message_versions
-where space_id = @space_id
-  and message_id = any (@message_ids::uuid[]);
 
 -- name: ListOwnMessageVersionsForExport :many
 -- One page of the earlier texts of what @author_id wrote in the conversations @conversation_ids and that is not deleted,

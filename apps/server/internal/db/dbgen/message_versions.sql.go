@@ -12,23 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const deleteVersionsOfMessages = `-- name: DeleteVersionsOfMessages :exec
-delete from message_versions
-where space_id = $1
-  and message_id = any ($2::uuid[])
-`
-
-type DeleteVersionsOfMessagesParams struct {
-	SpaceID    uuid.UUID
-	MessageIds []uuid.UUID
-}
-
-// The messages are held.
-func (q *Queries) DeleteVersionsOfMessages(ctx context.Context, arg DeleteVersionsOfMessagesParams) error {
-	_, err := q.db.Exec(ctx, deleteVersionsOfMessages, arg.SpaceID, arg.MessageIds)
-	return err
-}
-
 const dropMessageVersions = `-- name: DropMessageVersions :exec
 delete from message_versions
 where space_id = $1
@@ -51,32 +34,39 @@ func (q *Queries) DropMessageVersions(ctx context.Context, arg DropMessageVersio
 }
 
 const keepMessageVersion = `-- name: KeepMessageVersion :one
-insert into message_versions (space_id, message_id, number, body, via, applied_at)
-values ($1, $2,
-        (select coalesce(max(v.number), 0) + 1
-         from message_versions v
-         where v.space_id = $1
-           and v.message_id = $2),
-        $3, $4, $5)
+insert into message_versions (space_id, message_id, account_id, number, body, via, applied_at)
+select a.space_id, $1, a.account_id,
+       (select coalesce(max(v.number), 0) + 1
+        from message_versions v
+        where v.space_id = $2
+          and v.message_id = $1),
+       $3, $4, $5
+from memberships a
+where a.space_id = $2
+  and a.id = $6
+  and a.account_id is not null
 returning number
 `
 
 type KeepMessageVersionParams struct {
-	SpaceID   uuid.UUID
 	MessageID uuid.UUID
+	SpaceID   uuid.UUID
 	Body      string
 	Via       *string
 	AppliedAt time.Time
+	AuthorID  uuid.UUID
 }
 
-// Keeps what a message said until now, before an edit replaces it, and returns its number. The message is held.
+// Keeps what a message said until now, before its author's edit replaces it, and returns its number. The message is held.
+// No row: the account of the author has been deleted meanwhile, and what was kept went with it.
 func (q *Queries) KeepMessageVersion(ctx context.Context, arg KeepMessageVersionParams) (int32, error) {
 	row := q.db.QueryRow(ctx, keepMessageVersion,
-		arg.SpaceID,
 		arg.MessageID,
+		arg.SpaceID,
 		arg.Body,
 		arg.Via,
 		arg.AppliedAt,
+		arg.AuthorID,
 	)
 	var number int32
 	err := row.Scan(&number)
@@ -205,43 +195,6 @@ func (q *Queries) ListOwnMessageVersionsForExport(ctx context.Context, arg ListO
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const lockMessagesWithVersions = `-- name: LockMessagesWithVersions :many
-select m.id
-from messages m
-where m.space_id = $1
-  and m.author_id = $2
-  and exists (select 1 from message_versions v where v.space_id = m.space_id and v.message_id = m.id)
-order by m.id
-for no key update
-`
-
-type LockMessagesWithVersionsParams struct {
-	SpaceID  uuid.UUID
-	AuthorID uuid.UUID
-}
-
-// The messages a member wrote that have earlier texts, held in the order of their ID before those go. No index leads to
-// the messages of an author: the statement reads the earlier texts of the Space, once per deleted account.
-func (q *Queries) LockMessagesWithVersions(ctx context.Context, arg LockMessagesWithVersionsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, lockMessagesWithVersions, arg.SpaceID, arg.AuthorID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
