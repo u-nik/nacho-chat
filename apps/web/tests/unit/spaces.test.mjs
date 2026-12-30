@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  isInUse,
   shownSpace,
   spaceBySlug,
   startSpace,
@@ -46,6 +47,26 @@ test("without a remembered Space or after leaving it, the first one applies", ()
 test("a deleted Space is not a target, even if it was the last one", () => {
   assert.equal(startSpace(SPACES, "s3")?.id, "s1");
   assert.equal(startSpace([space("s3", "gamma", { purgeAt: "2030-01-01T00:00:00Z" })], "s3"), null);
+});
+
+test("a suspended Space is in use no more than a deleted one", () => {
+  const suspended = { ...space("s4", "delta"), suspension: { suspendedAt: "2026-12-30T00:00:00Z" } };
+  assert.equal(isInUse(SPACES[0]), true);
+  // A server of the previous release does not send the suspension.
+  assert.equal(isInUse({ deletion: null, suspension: undefined }), true);
+  assert.equal(isInUse({ deletion: null, suspension: null }), true);
+  assert.equal(isInUse(SPACES[2]), false);
+  assert.equal(isInUse(suspended), false);
+  assert.equal(shownSpace([suspended], "delta"), null);
+  assert.equal(startSpace([suspended, ...SPACES], "s4")?.id, "s1");
+});
+
+test("whoever is only in suspended Spaces gets to one, which says why; not to a deleted one", () => {
+  const suspension = { suspendedAt: "2026-12-30T00:00:00Z" };
+  const suspended = { ...space("s4", "delta"), suspension };
+  const both = { ...SPACES[2], suspension };
+  assert.equal(startSpace([SPACES[2], suspended], null)?.id, "s4");
+  assert.equal(startSpace([both], null), null);
 });
 
 test("without a Space there is no target", () => {

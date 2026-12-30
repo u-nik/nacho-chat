@@ -541,6 +541,8 @@ test("in the Space rail the shown Space counts its list, the others the counter;
   assert.deepEqual(spaceCounts(s1, counts, listed), { unread: 1, mentions: 1, threads: 2 }, "threads from the counter");
   assert.deepEqual(spaceCounts(s1, counts, undefined), { unread: 3, mentions: 1, threads: 2 });
   assert.deepEqual(spaceCounts(gone, counts, undefined), { unread: 0, mentions: 0, threads: 0 });
+  const suspended = { id: "s1", deletion: null, suspension: { suspendedAt: "2026-12-30T00:00:00Z" } };
+  assert.deepEqual(spaceCounts(suspended, counts, undefined), { unread: 0, mentions: 0, threads: 0 });
   assert.deepEqual(spaceCounts(s2, undefined, undefined), { unread: 0, mentions: 0, threads: 0 });
   // The button that opens the drawer names the sum of all Spaces.
   assert.deepEqual(waitingAcross([s1, s2, gone], counts, "s1", listed), [

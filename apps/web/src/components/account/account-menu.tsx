@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Download, Keyboard, LogOut, UserRound } from "lucide-react";
+import { Download, Keyboard, LogOut, ServerCog, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useHotkeyLabel } from "@/components/hotkeys/use-hotkey-label";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -22,9 +22,9 @@ import { useQuietTime } from "./use-quiet-time";
 import { useSignOut } from "./use-sign-out";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// The account menu at the foot of the Space rail: pausing the notifications, profile, keyboard shortcuts, installing the
-// app where the browser offers it, and sign out. `badge` sits at the avatar's corner: the rail puts one's presence
-// there. While the notifications are paused, the corner above it says so.
+// The account menu at the foot of the Space rail: pausing the notifications, profile, the administration for platform
+// admins, keyboard shortcuts, installing the app where the browser offers it, and sign out. `badge` sits at the avatar's
+// corner: the rail puts one's presence there. While the notifications are paused, the corner above it says so.
 export function AccountMenu({ badge = null }: { badge?: ReactNode }) {
   const messages = useMessages();
   const account = useSignedInAccount();
@@ -70,6 +70,14 @@ export function AccountMenu({ badge = null }: { badge?: ReactNode }) {
             {messages.accountMenu.profile}
           </Link>
         </DropdownMenuItem>
+        {account.platformAdmin === true && (
+          <DropdownMenuItem asChild>
+            <Link to="/administration" data-testid="account-administration">
+              <ServerCog aria-hidden="true" />
+              {messages.accountMenu.administration}
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => showOverlay("shortcuts")} data-testid="account-shortcuts">
           <Keyboard aria-hidden="true" />
           {messages.hotkeys.open}

@@ -11,12 +11,13 @@ import { LIMITS } from "@/constants/limits";
 import { can, canInvite } from "@/lib/permissions";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/invitations")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && can(space, "members.invite")) {
+    if (space !== null && isInUse(space) && can(space, "members.invite")) {
       await context.queryClient.prefetchInfiniteQuery(invitationQueries.list(space.id));
     }
   },

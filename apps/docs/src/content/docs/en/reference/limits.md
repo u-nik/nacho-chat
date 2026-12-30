@@ -65,6 +65,7 @@ These limits are the same for every space. Only the number of people in a call c
 | New spaces per account and day | 5 |
 | Address of a space | 2 to 63 characters |
 | Restore a deleted space | within 30 days |
+| Reason for [suspending a space](../installation/administration.md#suspend-a-space) | 500 characters |
 | Invitations per space and day, by email and link, sent again included | 200 |
 | Invitation by email valid for | 7 days |
 | Invitation link valid for | 1 to 30 days, 1 to 1,000 people |

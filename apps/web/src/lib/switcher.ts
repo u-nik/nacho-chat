@@ -1,6 +1,7 @@
 import type { components } from "./api/schema";
 import { isMuted, reportedCount, withBot } from "./conversations.ts";
 import { externalSpaceOf } from "./members.ts";
+import { isInUse } from "./spaces.ts";
 
 type Schemas = components["schemas"];
 type Conversation = Schemas["Conversation"];
@@ -38,7 +39,7 @@ export interface SwitcherSources {
   channels: readonly Pick<Conversation, "id" | "name" | "kind" | "archivedAt">[];
   members: readonly (Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl"> &
     Partial<Pick<Schemas["Member"], "kind" | "externalSpace">>)[];
-  spaces: readonly Pick<Schemas["Space"], "id" | "slug" | "name" | "icon" | "iconUrl" | "deletion">[];
+  spaces: readonly Pick<Schemas["Space"], "id" | "slug" | "name" | "icon" | "iconUrl" | "deletion" | "suspension">[];
   // The shown Space and the person's own member in it; null outside a Space.
   activeSpaceId: string | null;
   ownMemberId: string | null;
@@ -113,7 +114,7 @@ export function switcherGroups(sources: SwitcherSources, query: string, locale: 
       : sources.channels.filter(
           (channel) => channel.kind === "public" && channel.archivedAt === null && !joined.has(channel.id),
         );
-  const spaces = sources.spaces.filter((space) => space.id !== sources.activeSpaceId && space.deletion == null);
+  const spaces = sources.spaces.filter((space) => space.id !== sources.activeSpaceId && isInUse(space));
   return {
     conversations: conversations.slice(0, limit),
     people: ranked(people, wanted, locale)

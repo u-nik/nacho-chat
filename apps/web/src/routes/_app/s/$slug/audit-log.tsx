@@ -10,6 +10,7 @@ import { can } from "@/lib/permissions";
 import { auditQueries } from "@/lib/queries/audit";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import * as z from "@/lib/schema";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 // A URL value as a list of texts: one action alone may arrive as plain text.
@@ -32,7 +33,7 @@ export const Route = createFileRoute("/_app/s/$slug/audit-log")({
   loader: async ({ context, params, deps, preload }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     // The log loads when it opens, not when the pointer passes its link: it would load twice then.
-    if (!preload && space !== null && space.deletion == null && can(space, "audit.read")) {
+    if (!preload && space !== null && isInUse(space) && can(space, "audit.read")) {
       // Not awaited: on another filter the old entries stay in view until the new ones are there.
       void context.queryClient.prefetchInfiniteQuery(auditQueries.list(space.id, deps));
     }

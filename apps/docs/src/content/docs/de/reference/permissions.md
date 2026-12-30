@@ -9,6 +9,8 @@ Wofür die Rollen da sind, wie du eine anlegst und wie du sie vergibst, steht un
 
 In der letzten Spalte geht es um [Rollen des Space](../space/members-and-roles.md#eigene-rollen). Dort steht, welches Recht eine Rolle braucht. „Ja“ heißt, dass alle mit einer solchen Rolle es dürfen, „nein“, dass keine Rolle es erlaubt.
 
+Als Administrator der Installation bekommt niemand eines dieser Rechte. Was Administratoren dürfen, steht unter [Administration](../installation/administration.md).
+
 ## Space und Mitglieder
 
 | Aktion | Owner | Admin | Mitglied | Gast | Rolle des Space |

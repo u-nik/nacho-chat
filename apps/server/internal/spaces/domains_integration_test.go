@@ -703,9 +703,10 @@ func TestJoiningChecksTheOfferAgainBehindTheLock(t *testing.T) {
 	ada, bob := at(t, d, "ada", "ada@owner.example"), d.Person(t, "bob")
 	acme := d.Space(t, ada, "acme")
 	for name, change := range map[string]string{
-		"lapsed":  "update space_domains set state = 'lapsed', next_check_at = null where space_id = $1",
-		"removed": "delete from space_domains where space_id = $1",
-		"deleted": "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1",
+		"lapsed":    "update space_domains set state = 'lapsed', next_check_at = null where space_id = $1",
+		"removed":   "delete from space_domains where space_id = $1",
+		"deleted":   "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1",
+		"suspended": "update spaces set suspended_at = now(), suspension_reason = 'reported' where id = $1",
 	} {
 		d.SQL(t, "delete from space_domains")
 		prove(t, d, ada, acme, "example.com")
@@ -738,7 +739,7 @@ func TestJoiningChecksTheOfferAgainBehindTheLock(t *testing.T) {
 		if n := d.Count(t, "select count(*) from memberships where account_id = $1", bob.AccountID); n != 0 {
 			t.Fatalf("%s while bob waited: bob got in", name)
 		}
-		d.SQL(t, "update spaces set deleted_at = null, purge_at = null where id = $1", acme.Id)
+		d.SQL(t, "update spaces set deleted_at = null, purge_at = null, suspended_at = null, suspension_reason = null where id = $1", acme.Id)
 	}
 }
 

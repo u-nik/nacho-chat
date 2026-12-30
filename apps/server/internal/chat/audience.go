@@ -52,6 +52,14 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 			return fmt.Errorf("list memberships of account: %w", err)
 		}
 		for _, membership := range memberships {
+			if membership.Suspended {
+				// Nobody works there, so the account is nobody there. An owner still hears that the space changed: that
+				// it is back, or deleted (docs/specification.md 3.37). The list of conversations below leaves it out.
+				if authz.Role(membership.Role) == authz.RoleOwner {
+					subjects = append(subjects, events.ToSpace(membership.SpaceID))
+				}
+				continue
+			}
 			guest := !authz.JoinsDefaultChannels(authz.Role(membership.Role))
 			guestIn[membership.SpaceID] = guest
 			members = append(members, events.Member{SpaceID: membership.SpaceID, ID: membership.ID, Name: membership.Name, Away: membership.Away, Guest: guest,
@@ -138,7 +146,7 @@ func (a *Audience) QuietOf(ctx context.Context, who tenant.Principal, spaceID uu
 }
 
 // OfBot returns what the connections of a bot listen to: its space, itself as a member there and every
-// conversation it belongs to, as long as it is an active member of a space that is not deleted. A bot that
+// conversation it belongs to, as long as it is an active member of a space that is in use. A bot that
 // is gone listens to nothing; the end of its tokens closes its connections (docs/specification.md 5.8).
 func (a *Audience) OfBot(ctx context.Context, spaceID, memberID uuid.UUID) (events.Audience, error) {
 	var audience events.Audience

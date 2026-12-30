@@ -12,12 +12,13 @@ import { publicConfig } from "@/lib/public-config";
 import { botQueries } from "@/lib/queries/bots";
 import { customCommandQueries } from "@/lib/queries/custom-commands";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/integrations")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && can(space, "integrations.manage")) {
+    if (space !== null && isInUse(space) && can(space, "integrations.manage")) {
       await Promise.all([
         context.queryClient.prefetchInfiniteQuery(botQueries.list(space.id)),
         context.queryClient.prefetchQuery(customCommandQueries.list(space.id)),

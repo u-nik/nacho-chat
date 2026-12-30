@@ -440,7 +440,7 @@ func (s *Service) startTriggered(ctx context.Context, args EventArgs, done func(
 	var newer []unknownWorkflow
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		capped, newer = 0, nil
-		if scope.Space.DeletedAt != nil {
+		if !tenant.InUse(scope.Space) {
 			return nil
 		}
 		spaceID := scope.Space.ID

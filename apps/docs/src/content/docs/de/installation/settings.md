@@ -15,7 +15,7 @@ Eine Installation funktioniert ohne eine einzige dieser Einstellungen. Diese Sei
 | Wer sich registrieren darf: `open` (Standard, alle), `domains` (nur bestimmte Domains) oder `off` (niemand) | `registration.mode` | `NACHO_REGISTRATION` |
 | Die Domains bei `domains` | `registration.domains: [example.com, example.org]` | `NACHO_REGISTRATION_DOMAINS=example.com,example.org` |
 | Wer Spaces anlegen darf: `everyone` (Standard, alle) oder `platform-admins`, die dann in der nächsten Zeile stehen müssen | `spaces.creation` | `NACHO_SPACE_CREATION` |
-| Die Administratoren der Installation, nach Adresse | `platformAdmins: [admin@example.com]` | `NACHO_PLATFORM_ADMINS=admin@example.com` |
+| Die [Administratoren der Installation](./administration.md), nach Adresse | `platformAdmins: [admin@example.com]` | `NACHO_PLATFORM_ADMINS=admin@example.com` |
 | Der Name, unter dem Browser Nacho installieren | `appName` | `NACHO_APP_NAME` |
 
 Mit `off` registriert sich niemand: [Du legst die Accounts an](./maintenance.md#accounts). Mit `domains` funktionieren vorhandene Accounts weiter.
@@ -128,6 +128,7 @@ Alle Werte des Charts beschreibt seine [values.yaml](https://github.com/u-nik/na
 
 ## Verwandte Seiten
 
+- [Administration](./administration.md)
 - [Anrufe](./calls.md)
 - [Produktion auf Kubernetes](./production.md)
 - [Aktualisieren und warten](./maintenance.md)

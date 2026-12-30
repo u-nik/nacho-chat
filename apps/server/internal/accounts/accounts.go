@@ -97,6 +97,7 @@ func (s *Service) view(caller Caller, row dbgen.GetAccountRow) openapi.Account {
 	view := accountView(row, s.now())
 	mayCreate := s.spaceCreation.Allows(caller.PlatformAdmin)
 	view.CanCreateSpaces = &mayCreate
+	view.PlatformAdmin = &caller.PlatformAdmin
 	return view
 }
 

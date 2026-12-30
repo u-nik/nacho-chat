@@ -109,6 +109,17 @@ func (l *live) openBot(t *testing.T, secret string) *tab {
 	return opened
 }
 
+// ends waits until realtime has closed the connection because what opened it counts no longer.
+func (b *tab) ends(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
+	defer cancel()
+	_, payload, err := b.conn.Read(ctx)
+	if status := websocket.CloseStatus(err); status != realtime.CloseSessionEnded {
+		t.Fatalf("the connection of %s went on with %q, status %v (%v), want it to end with %d", b.who.name, payload, status, err, realtime.CloseSessionEnded)
+	}
+}
+
 func botNames(bots []openapi.Bot) []string {
 	var names []string
 	for _, bot := range bots {
@@ -952,12 +963,7 @@ func TestABotSendsReactsReadsAndHearsEvents(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, botPath(acme, bot.Id, "/tokens/", created.Token.Id.String()), nil); got.status != http.StatusNoContent {
 		t.Fatalf("revoke: status %d", got.status)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
-	defer cancel()
-	_, _, err = botTab.conn.Read(ctx)
-	if status := websocket.CloseStatus(err); status != realtime.CloseSessionEnded {
-		t.Fatalf("the connection of the revoked token ended with %v (%v), want %d", status, err, realtime.CloseSessionEnded)
-	}
+	botTab.ends(t)
 }
 
 // Pins are communication in a channel: a bot with pins:write pins and unpins, and with messages:read it

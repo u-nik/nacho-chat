@@ -98,7 +98,7 @@ export function actionsOfChoice(choice: string, current: readonly string[] | und
 
 // What a sentence of the log is built from, each part as the reader names it.
 export interface AuditParts {
-  // Whoever acted; "the system" where nobody did (`system`).
+  // Whoever acted; "the system" where no member did (`system`), or the operator of the installation.
   actor: string;
   system: boolean;
   // What the action was aimed at: a name, a channel with "#", an address. What is gone or not to be seen appears by its
@@ -175,6 +175,8 @@ export interface AuditParts {
 // The texts a sentence of the log needs from the person's language.
 export interface AuditTexts {
   system: string;
+  // A platform admin, who does not appear by name (docs/specification.md 3.37).
+  operator: string;
   deletedAccount: string;
   directConversation: string;
   roles: Readonly<Record<string, string>>;
@@ -261,7 +263,12 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
   const application = text(data, "application");
   const host = text(data, "host");
   return {
-    actor: event.actor === null ? words.system : memberName(event.actor, event.actor.id, words),
+    actor:
+      event.actor !== null
+        ? memberName(event.actor, event.actor.id, words)
+        : data.byOperator === true
+          ? words.operator
+          : words.system,
     system: event.actor === null,
     target: target === null ? "" : objectName(target, words),
     member: member.id === "" ? "" : memberName(member.object, member.id, words),

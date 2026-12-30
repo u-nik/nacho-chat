@@ -52,7 +52,7 @@ done
 
 ## Accounts
 
-Diese Befehle helfen Leuten, die sich selbst nicht helfen können. Mit Docker Compose beginnen sie so:
+Ob jemand einen Account hat und wann er sich zuletzt angemeldet hat, steht in der [Administration](./administration.md#einen-account-suchen). Diese Befehle helfen Leuten, die sich selbst nicht helfen können. Mit Docker Compose beginnen sie so:
 
 ```sh
 docker compose exec api /app/nacho account create anna@example.com

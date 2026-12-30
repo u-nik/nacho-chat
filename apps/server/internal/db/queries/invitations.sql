@@ -86,7 +86,8 @@ where i.space_id = @space_id
   and i.uses = 0
   and i.expires_at > now()
   and (i.guest_until is null or i.guest_until > now())
-  and s.deleted_at is null;
+  and s.deleted_at is null
+  and s.suspended_at is null;
 
 -- name: GetInvitationByTokenHash :one
 -- Without a lock: as long as the transaction is not in the Space of the invitation, Row-Level Security lets
@@ -137,6 +138,7 @@ where i.kind = 'email'
   and i.expires_at > now()
   and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
+  and s.suspended_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = @account_id
                     and (m.status = 'active'
@@ -161,6 +163,7 @@ where i.id = @id
   and i.expires_at > now()
   and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
+  and s.suspended_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = @account_id
                     and (m.status = 'active'

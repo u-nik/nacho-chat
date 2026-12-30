@@ -211,7 +211,7 @@ func connectedApplications(ctx context.Context, queries *dbgen.Queries, accountI
 	if err != nil {
 		return nil, fmt.Errorf("list connected applications: %w", err)
 	}
-	reached, err := queries.ListSpacesOfAppConnections(ctx, dbgen.ListSpacesOfAppConnectionsParams{AccountID: accountID, WithDeleted: true})
+	reached, err := queries.ListSpacesOfAppConnections(ctx, dbgen.ListSpacesOfAppConnectionsParams{AccountID: accountID, WithClosed: true})
 	if err != nil {
 		return nil, fmt.Errorf("list spaces of connected applications: %w", err)
 	}
@@ -769,13 +769,13 @@ func exportScheduled(ctx context.Context, scope *tenant.Scope, author uuid.UUID,
 }
 
 // exportedFile is a file as an export lists it. It has an address only while it can be fetched there:
-// released, and in a space that is not deleted (getFileContent).
+// released, and in a space that is in use (getFileContent).
 func exportedFile(space dbgen.Space, row dbgen.File) openapi.ExportedFile {
 	file := openapi.ExportedFile{
 		Id: row.ID, Name: row.Name, Size: row.Size, MediaType: row.MediaType, Status: openapi.FileStatus(row.Status),
 		UploaderId: row.UploaderID, CreatedAt: row.CreatedAt,
 	}
-	if chat.Downloadable(row.Status) && space.DeletedAt == nil {
+	if chat.Downloadable(row.Status) && tenant.InUse(space) {
 		address := urls.FileContent(space.ID.String(), row.ID.String(), false)
 		file.ContentPath = &address
 	}
@@ -994,7 +994,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 
 // asExporter runs fn for a part of the export of a space, as long as the account may export it.
 func (s *Service) asExporter(ctx context.Context, accountID, spaceID uuid.UUID, fn func(scope *tenant.Scope) error) error {
-	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.IncludingClosed, func(scope *tenant.Scope) error {
 		if !scope.Member.CanAsOwner(authz.ExportSpace) {
 			return apierror.Forbidden()
 		}

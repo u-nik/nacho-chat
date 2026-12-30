@@ -331,6 +331,7 @@ join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 join spaces s on s.id = cm.space_id
 where cm.space_id = $1
   and s.deleted_at is null
+  and s.suspended_at is null
   and cm.conversation_id = $2
   and cm.member_id = any ($3::uuid[])
   and m.status = 'active'
@@ -344,7 +345,7 @@ type ListActiveConversationMembersAmongParams struct {
 }
 
 // Who of @ids may be in a call of the conversation: an active person, not a bot, who belongs to it, in a Space that is
-// not deleted.
+// neither deleted nor suspended.
 func (q *Queries) ListActiveConversationMembersAmong(ctx context.Context, arg ListActiveConversationMembersAmongParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listActiveConversationMembersAmong, arg.SpaceID, arg.ConversationID, arg.Ids)
 	if err != nil {

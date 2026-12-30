@@ -763,6 +763,31 @@ test("what was refused in an archived channel goes out once the channel is open 
   assert.equal(remote.drafts.get("c1").text, "Hallo");
 });
 
+test("what was refused while the Space was suspended goes out once the Space is open again", async () => {
+  const { time, remote, devices } = world({});
+  const [laptop] = devices;
+  remote.failing = "refused";
+  laptop.sync.change(SPOT, words("Hallo"));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  laptop.sync.spacesChanged(["s1"], ["s1"]);
+  await time.settle();
+  assert.equal(remote.requests.length, 1);
+  assert.equal(laptop.storage.get("c1").text, "Hallo");
+  remote.failing = null;
+  laptop.sync.spacesChanged(["s1"], []);
+  await time.settle();
+  assert.equal(remote.drafts.get("c1").text, "Hallo");
+  assert.equal(remote.requests.length, 2);
+  // What is refused for another reason waits for a change, whatever happens to other Spaces.
+  remote.failing = "refused";
+  laptop.sync.change(SPOT, words("Hallo zusammen"));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  laptop.sync.spacesChanged(["s1", "s2"], ["s2"]);
+  laptop.sync.spacesChanged(["s1", "s2"], []);
+  await time.settle();
+  assert.equal(remote.requests.length, 3);
+});
+
 test("the sidebar counts what waits in composers that are not open", async () => {
   const { time, devices } = world({});
   const [laptop] = devices;

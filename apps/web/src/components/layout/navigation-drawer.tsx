@@ -6,6 +6,7 @@ import { SpaceSidebar } from "@/components/space/space-sidebar";
 import { useActiveSpace } from "@/components/space/use-active-space";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { closeOverlay, overlayStore, showOverlay } from "@/lib/overlays";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import { Area } from "./area";
 
@@ -21,7 +22,7 @@ export function NavigationDrawer() {
   const texts = useMessages().shell;
   const open = useStore(overlayStore, (state) => state.open === "navigation");
   const space = useActiveSpace();
-  const usable = space !== null && space.deletion == null ? space : null;
+  const usable = space !== null && isInUse(space) ? space : null;
   const router = useRouter();
   // The address the person chose in the drawer: the button that opened it belonged to the view before.
   const handOver = useRef<string | null>(null);

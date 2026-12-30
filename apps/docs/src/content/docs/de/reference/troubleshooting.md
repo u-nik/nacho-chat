@@ -40,6 +40,13 @@ Ein Space, der den Adressen deiner Firma offen steht, steht unter **Offene Einla
 2. Warst du schon einmal in dem Space, brauchst du eine neue Einladung.
 3. Frag sonst die Owner des Space: Vielleicht ist die Domain nicht [nachgewiesen](../space/domains.md) oder abgelaufen.
 
+### Mein Space ist gesperrt
+
+Der Betreiber deiner Installation hat den Space geschlossen. Niemand kann ihn nutzen, bis die Sperre aufgehoben wird, und dort wird nichts gesendet, empfangen oder gemeldet. Nachrichten und Dateien bleiben; eine [Frist für Nachrichten](../space/retention.md) läuft weiter.
+
+- Als Owner öffnest du den Space: Dort steht der Grund, und du kannst **Space exportieren** wählen oder ihn löschen. Wende dich an den Administrator deiner Installation.
+- Als Mitglied fragst du die Owner des Space. Sie kennen den Grund.
+
 ## Benachrichtigungen
 
 ### Ich bekomme keine Benachrichtigungen

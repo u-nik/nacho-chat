@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
@@ -217,7 +218,13 @@ var limitedOperations = map[string]ratelimit.Class{
 	"CreateIdentityLink":    ratelimit.Credentials,
 	"DeleteAccountIdentity": ratelimit.Credentials,
 	// Per session, and without one per address (allowReport).
-	"CreateClientError": ratelimit.ClientErrors,
+	"CreateClientError":             ratelimit.ClientErrors,
+	"ListPlatformSpaces":            ratelimit.Administration,
+	"GetPlatformSpace":              ratelimit.Administration,
+	"PutPlatformSpaceSuspension":    ratelimit.Administration,
+	"DeletePlatformSpaceSuspension": ratelimit.Administration,
+	"PutPlatformSpaceDeletion":      ratelimit.Administration,
+	"CreatePlatformAccountLookup":   ratelimit.Administration,
 }
 
 // followingPages are the classes whose pages after the first go in a bucket of their own: reading the member
@@ -270,18 +277,14 @@ func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn,
 	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits, trustedProxies: trustedProxies, brakedSignIn: builtIn.CountBraked}
 	strict := openapi.NewStrictHandlerWithOptions(server, []openapi.StrictMiddlewareFunc{guard.middleware},
 		openapi.StrictHTTPServerOptions{
-			RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
-				apierror.Write(w, r, apierror.InvalidRequest("request cannot be read"))
-			},
+			RequestErrorHandlerFunc:  guard.unreadable("request cannot be read"),
 			ResponseErrorHandlerFunc: apierror.Write,
 		})
 	routes := http.NewServeMux()
 	openapi.HandlerWithOptions(strict, openapi.StdHTTPServerOptions{
-		BaseRouter:  routes,
-		Middlewares: []openapi.MiddlewareFunc{limitBody},
-		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
-			apierror.Write(w, r, apierror.InvalidRequest("parameter is invalid"))
-		},
+		BaseRouter:       routes,
+		Middlewares:      []openapi.MiddlewareFunc{limitBody},
+		ErrorHandlerFunc: guard.unreadable("parameter is invalid"),
 	})
 	routes.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, apierror.NotFound())
@@ -356,10 +359,7 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			}
 			return g.beforeSession(ctx, w, r, request, next, operationID)
 		}
-		identity, err := g.sessions.Authenticate(ctx, r)
-		if errors.Is(err, auth.ErrNoSession) {
-			return nil, apierror.Unauthenticated()
-		}
+		identity, err := g.session(ctx, r)
 		if err != nil {
 			return nil, err
 		}
@@ -382,6 +382,36 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			jar.write(w)
 		}
 		return response, err
+	}
+}
+
+// session returns whose session the request carries. To everybody but platform admins, the administration does not exist
+// (docs/specification.md 3.37); it goes by the path, so that no operation there can be forgotten.
+func (g *guard) session(ctx context.Context, r *http.Request) (auth.Identity, error) {
+	identity, err := g.sessions.Authenticate(ctx, r)
+	if errors.Is(err, auth.ErrNoSession) {
+		return auth.Identity{}, apierror.Unauthenticated()
+	}
+	if err != nil {
+		return auth.Identity{}, err
+	}
+	if !identity.PlatformAdmin && strings.HasPrefix(r.URL.Path, platformRoute) {
+		return auth.Identity{}, apierror.NotFound()
+	}
+	return identity, nil
+}
+
+// unreadable answers a request whose parameters or body cannot be read. No operation runs for one, and middleware
+// neither, so who asks for the administration is looked at here.
+func (g *guard) unreadable(message string) func(w http.ResponseWriter, r *http.Request, _ error) {
+	return func(w http.ResponseWriter, r *http.Request, _ error) {
+		var answer error = apierror.InvalidRequest(message)
+		if strings.HasPrefix(r.URL.Path, platformRoute) {
+			if _, err := g.session(r.Context(), r); err != nil {
+				answer = err
+			}
+		}
+		apierror.Write(w, r, answer)
 	}
 }
 

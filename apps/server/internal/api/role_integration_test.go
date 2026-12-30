@@ -24,6 +24,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
@@ -35,7 +36,7 @@ import (
 // options do has tests of its own; these say that each of them reaches the role.
 
 // everythingOn switches on what newAppOf leaves out: a captcha, a bucket api sets up itself, a name of the
-// installation, rate limits nobody reaches.
+// installation, a platform admin, who is the owner of the world, rate limits nobody reaches.
 func everythingOn(t *testing.T) func(*api.Dependencies) {
 	t.Helper()
 	captcha, err := auth.NewCaptcha([]byte("the captcha key of a test"), 30, time.Minute)
@@ -47,6 +48,7 @@ func everythingOn(t *testing.T) func(*api.Dependencies) {
 		deps.Store, deps.ManageBucket = storage.New(testenv.NewBucket(t)), true
 		deps.UploadOrigins = []string{"https://desktop.nacho.example"}
 		deps.AppName = "Acme Chat"
+		deps.Installation.PlatformAdmins = installation.PlatformAdmins{"ada@example.com"}
 		deps.Limits.(*apptest.Limits).Set.Store(ratelimit.NewSet(ratelimit.Defaults().Scaled(1000), nil))
 	}
 }
@@ -102,7 +104,10 @@ var nothingThere = map[string]string{
 // inOrder puts operations in an order in which one that changes something leaves the others what they are aimed at: first
 // what reads, then what writes, then what deletes, from the inside out; what takes other things with it comes last.
 func inOrder(operations []api.Operation) {
-	last := []string{"deleteMessage", "deleteConversation", "putSpaceDeletion", "deleteSpaceDeletion", "deleteSession"}
+	last := []string{
+		"deleteMessage", "deleteConversation", "putPlatformSpaceSuspension", "deletePlatformSpaceSuspension",
+		"putPlatformSpaceDeletion", "putSpaceDeletion", "deleteSpaceDeletion", "deleteSession",
+	}
 	rank := func(op api.Operation) int {
 		switch at := slices.Index(last, op.ID); {
 		case at >= 0:

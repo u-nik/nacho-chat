@@ -18,6 +18,13 @@ export type {
   ProfileDraft,
   SecondFactor,
 } from "./account";
+export type {
+  PlatformAccount,
+  PlatformSpace,
+  PlatformSpaceDetail,
+  PlatformSpaceList,
+  PlatformSpaceOwner,
+} from "./administration";
 export type { AuditAction, AuditEvent, AuditEventList, AuditObject } from "./audit";
 export type {
   Bot,

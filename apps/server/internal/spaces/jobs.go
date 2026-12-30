@@ -124,6 +124,8 @@ const (
 	NoticeOwnerReactivated = "owner_reactivated"
 	NoticeSpaceDeleted     = "space_deleted"
 	NoticeSpaceRestored    = "space_restored"
+	// NoticeSpaceDeletedByOperator is the same for a deletion by a platform admin, whom it does not name (3.37).
+	NoticeSpaceDeletedByOperator = "space_deleted_by_operator"
 	// A period that deletes messages sooner is set and waits (docs/specification.md 3.35): for the channels of the
 	// space, for its direct messages, or for one channel.
 	NoticeChannelRetention   = "channel_retention"
@@ -254,16 +256,17 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 		}
 		// Restored before the notice went out: there is no deadline to name any more, and the notice about
 		// the restoring says the rest.
-		if args.Notice == NoticeSpaceDeleted && scope.Space.PurgeAt == nil {
+		if (args.Notice == NoticeSpaceDeleted || args.Notice == NoticeSpaceDeletedByOperator) && scope.Space.PurgeAt == nil {
 			return nil
 		}
 		data := ownerNoticeData{
-			Space:   scope.Space.Name,
-			Actor:   actor,
-			Subject: subject,
-			Self:    args.Actor == args.Subject,
-			Link:    w.public.Space(scope.Space.Slug),
-			PurgeAt: scope.Space.PurgeAt,
+			Space:     scope.Space.Name,
+			Actor:     actor,
+			Subject:   subject,
+			Self:      args.Actor == args.Subject,
+			Link:      w.public.Space(scope.Space.Slug),
+			PurgeAt:   scope.Space.PurgeAt,
+			Suspended: scope.Space.SuspendedAt != nil,
 		}
 		if args.From != nil {
 			waits, err := noticedRetention(ctx, scope, args, &data)
@@ -273,8 +276,8 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 		}
 		if args.Notice == NoticeDomainLapsed {
 			domain, err := scope.Queries.GetSpaceDomain(ctx, dbgen.GetSpaceDomainParams{SpaceID: args.SpaceID, ID: args.Domain})
-			if errors.Is(err, pgx.ErrNoRows) || err == nil && domain.State != domainLapsed || scope.Space.DeletedAt != nil {
-				// An owner removed the domain or proved it again before the notice went out, or the space is deleted.
+			if errors.Is(err, pgx.ErrNoRows) || err == nil && domain.State != domainLapsed || !tenant.InUse(scope.Space) {
+				// An owner removed the domain or proved it again before the notice went out, or the space is not in use.
 				return nil
 			}
 			if err != nil {

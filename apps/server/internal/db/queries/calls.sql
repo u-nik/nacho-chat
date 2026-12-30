@@ -194,13 +194,14 @@ group by c.space_id, c.id;
 
 -- name: ListActiveConversationMembersAmong :many
 -- Who of @ids may be in a call of the conversation: an active person, not a bot, who belongs to it, in a Space that is
--- not deleted.
+-- neither deleted nor suspended.
 select cm.member_id
 from conversation_members cm
 join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
 join spaces s on s.id = cm.space_id
 where cm.space_id = @space_id
   and s.deleted_at is null
+  and s.suspended_at is null
   and cm.conversation_id = @conversation_id
   and cm.member_id = any (@ids::uuid[])
   and m.status = 'active'

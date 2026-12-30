@@ -316,6 +316,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*Client, error) {
 		periodic(spaces.DomainCheckInterval, spaces.DomainCheckArgs{}),
 		periodic(spaces.CommandResponseCleanupInterval, spaces.CommandResponseCleanupArgs{}),
 		periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),
+		periodic(spaces.PlatformAuditCleanupInterval, spaces.PlatformAuditCleanupArgs{}),
 		periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
 		periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
 		periodic(chat.ReactionKeysInterval, chat.ReactionKeysArgs{}),
@@ -416,6 +417,9 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 		return nil, err
 	}
 	if err := add(set, spaces.NewEmojiCleanupWorker(tenants)); err != nil {
+		return nil, err
+	}
+	if err := add(set, spaces.NewPlatformAuditCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
 	if err := add(set, spaces.NewGuestExpiryWorker(tenants, chatService)); err != nil {

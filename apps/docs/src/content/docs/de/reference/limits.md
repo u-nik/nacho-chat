@@ -65,6 +65,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Neue Spaces je Account und Tag | 5 |
 | Adresse eines Space | 2 bis 63 Zeichen |
 | Einen gelöschten Space wiederherstellen | innerhalb von 30 Tagen |
+| Grund für das [Sperren eines Space](../installation/administration.md#einen-space-sperren) | 500 Zeichen |
 | Einladungen je Space und Tag, per E-Mail und Link, erneutes Senden eingeschlossen | 200 |
 | Gültigkeit einer Einladung per E-Mail | 7 Tage |
 | Gültigkeit eines Einladungslinks | 1 bis 30 Tage, 1 bis 1.000 Personen |

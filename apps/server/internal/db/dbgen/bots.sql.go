@@ -372,6 +372,35 @@ func (q *Queries) ListBots(ctx context.Context, arg ListBotsParams) ([]ListBotsR
 	return items, nil
 }
 
+const listValidTokensOfSpace = `-- name: ListValidTokensOfSpace :many
+select id
+from api_tokens
+where space_id = $1
+  and revoked_at is null
+  and (expires_at is null or expires_at > now())
+`
+
+// The tokens of all bots of the Space that are neither revoked nor expired.
+func (q *Queries) ListValidTokensOfSpace(ctx context.Context, spaceID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listValidTokensOfSpace, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeBotToken = `-- name: RevokeBotToken :execrows
 update api_tokens
 set revoked_at = now()

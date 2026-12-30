@@ -224,13 +224,13 @@ type candidatePage struct {
 
 // candidates reads a page of members the message may concern, those after the member after. namedOnly
 // reads those it names, who come first; the pages after that leave them out. It returns nothing once the
-// message, its conversation or the space is gone.
+// message or its conversation is gone, or the space is not in use.
 func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
 	var read candidatePage
 	now := w.service.now()
 	err := w.service.tenants.InSpaceAsSystem(ctx, run.spaceID, func(scope *tenant.Scope) error {
 		read = candidatePage{}
-		if scope.Space.DeletedAt != nil {
+		if !tenant.InUse(scope.Space) {
 			return nil
 		}
 		message, err := scope.Queries.GetMessageByID(ctx, dbgen.GetMessageByIDParams{SpaceID: run.spaceID, ID: run.messageID})
@@ -460,7 +460,7 @@ func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted
 	}
 	s := w.service
 	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
-		if scope.Space.DeletedAt != nil {
+		if !tenant.InUse(scope.Space) {
 			return nil
 		}
 		// The conversation, then the message, as every transaction locks them: the rows below refer to
@@ -721,7 +721,7 @@ func (w *DigestWorker) read(ctx context.Context, jobID int64, args DigestArgs) (
 	s := w.service
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		found = digest{}
-		if scope.Space.DeletedAt != nil {
+		if !tenant.InUse(scope.Space) {
 			return nil
 		}
 		recipient, err := scope.Queries.GetNotificationRecipient(ctx, dbgen.GetNotificationRecipientParams{SpaceID: args.SpaceID, MemberID: args.MemberID})

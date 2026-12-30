@@ -17,6 +17,7 @@ import { conversationQueries } from "@/lib/queries/conversations";
 import { directQueries } from "@/lib/queries/directs";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import * as z from "@/lib/schema";
+import { isInUse } from "@/lib/spaces";
 import { readAccountValue } from "@/lib/storage";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -30,7 +31,7 @@ export const Route = createFileRoute("/_app/s/$slug/directs")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null) {
+    if (space !== null && isInUse(space)) {
       // The list shows its loading and error states itself; the loader only shortens the way to it.
       void context.queryClient.prefetchQuery(directQueries.list(space.id));
     }

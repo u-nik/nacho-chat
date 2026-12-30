@@ -484,6 +484,7 @@
     "invitationsWithCount": "Offene Einladungen: {count}",
     "account": "Konto",
     "deletedSpace": "{name} (gelöscht)",
+    "suspendedSpace": "{name} (gesperrt)",
     "invitationsFailed": "Offene Einladungen konnten nicht geladen werden.",
     "spacesFailed": "Deine Spaces konnten nicht geladen werden.",
     "navigation": "Navigation",
@@ -498,6 +499,7 @@
   "accountMenu": {
     "signedInAs": "Angemeldet als",
     "profile": "Profil",
+    "administration": "Administration",
     "signOut": "Abmelden",
     "signingOut": "Abmelden …",
     "install": "App installieren"
@@ -557,6 +559,14 @@
       "export": "Vorher exportieren",
       "restored": "{name} ist wiederhergestellt",
       "limitReached": "Zum Wiederherstellen fehlt ein freier Platz: Ein Account ist in höchstens {perAccount, number} Spaces. Verlasse einen anderen Space und versuche es dann noch einmal."
+    },
+    "suspended": {
+      "badge": "Gesperrt",
+      "title": "{name} ist gesperrt",
+      "text": "Der Betreiber dieser Installation hat den Space gesperrt. Bis die Sperre aufgehoben wird, kann ihn niemand nutzen. Die Owner des Space kennen den Grund.",
+      "ownerText": "Der Betreiber dieser Installation hat den Space am {date} gesperrt. Bis die Sperre aufgehoben wird, kann ihn niemand nutzen, und dort wird nichts gesendet, empfangen oder gemeldet. Als Owner kannst du ihn weiterhin exportieren oder löschen.",
+      "reason": "Grund",
+      "export": "Space exportieren"
     },
     "menu": "{name}, Space-Menü",
     "nav": {
@@ -1560,6 +1570,7 @@
     "notSent": "Nicht gesendet",
     "failures": {
       "not_member": "Du warst in diesem Space nicht mehr aktiv.",
+      "space_suspended": "Dieser Space war zu der Zeit gesperrt.",
       "no_access": "Du gehörtest der Konversation nicht mehr an.",
       "archived": "Der Channel wurde archiviert.",
       "posting_restricted": "Im Channel durften nur noch bestimmte Personen schreiben, und du warst nicht dabei.",
@@ -3459,6 +3470,8 @@
           "retention_changed": "Aufbewahrung geändert",
           "deleted": "Space gelöscht",
           "restored": "Space wiederhergestellt",
+          "suspended": "Space gesperrt",
+          "unsuspended": "Sperre aufgehoben",
           "exported": "Space exportiert"
         },
         "member": {
@@ -3586,6 +3599,7 @@
       "message": "Zur Nachricht"
     },
     "system": "Das System",
+    "operator": "Der Betreiber dieser Installation",
     "directConversation": "einer Direktnachricht",
     "fields": {
       "name": "Name",
@@ -3644,6 +3658,8 @@
         },
         "deleted": "{actor} hat den Space gelöscht",
         "restored": "{actor} hat den Space wiederhergestellt",
+        "suspended": "{actor} hat den Space gesperrt",
+        "unsuspended": "{actor} hat die Sperre des Space aufgehoben",
         "exported": "{actor} hat den Space exportiert"
       },
       "member": {
@@ -5151,6 +5167,104 @@
       "channelInvalid": "Diesen Channel kannst du hier nicht wählen.",
       "checkboxRequired": "Muss angekreuzt sein.",
       "unknownType": "Diese Art von Feld kennt diese Version nicht. Lade die Seite neu."
+    }
+  },
+  "administration": {
+    "title": "Administration",
+    "description": "Die Spaces und Accounts dieser Installation.",
+    "recorded": "Jeder Space, den du hier öffnest, sperrst oder löschst, und jeder Account, nach dem du suchst, wird mit deinem Account im Protokoll der Installation festgehalten.",
+    "account": {
+      "title": "Account suchen",
+      "description": "Ob es zu einer E-Mail-Adresse einen Account gibt, wann er sich zuletzt angemeldet hat und in wie vielen Spaces er ist. In welchen, wird nicht angezeigt.",
+      "label": "E-Mail-Adresse",
+      "placeholder": "name@example.com",
+      "invalid": "Bitte gib eine gültige E-Mail-Adresse ein.",
+      "find": "Account suchen",
+      "finding": "Wird gesucht …",
+      "found": "Zu {email} gibt es einen Account.",
+      "none": "Zu {email} gibt es keinen Account.",
+      "unavailable": "Die Verwaltung steht dir gerade nicht zur Verfügung.",
+      "lastSignedIn": "Zuletzt angemeldet",
+      "signInUnknown": "Nicht bekannt",
+      "spaces": "Spaces"
+    },
+    "spaces": {
+      "title": "Spaces",
+      "description": "Alle Spaces dieser Installation, ohne ihren Inhalt und ihre Mitglieder.",
+      "search": "Spaces suchen",
+      "searchPlaceholder": "Name oder Adresse",
+      "empty": "Es gibt noch keine Spaces.",
+      "noMatch": "Kein Space passt zu „{query}“."
+    },
+    "state": {
+      "active": "In Benutzung",
+      "suspended": "Gesperrt",
+      "deleted": "Gelöscht",
+      "removing": "Wird entfernt"
+    },
+    "members": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
+    "guests": "{count, plural, one {# Gast} other {# Gäste}}",
+    "created": "Angelegt am {date}",
+    "lastMessage": "Letzte Nachricht am {date}",
+    "noMessage": "Noch keine Nachricht",
+    "space": {
+      "back": "Alle Spaces",
+      "title": "Space",
+      "description": "Was ein Betreiber von einem Space sieht: keinen Inhalt, keine Mitglieder.",
+      "notFoundTitle": "Space nicht gefunden",
+      "notFound": "Diesen Space gibt es in dieser Installation nicht, oder er wurde endgültig entfernt.",
+      "about": "Über diesen Space",
+      "state": "Zustand",
+      "address": "Adresse",
+      "plan": "Plan",
+      "createdAt": "Angelegt",
+      "members": "Aktive Mitglieder",
+      "guests": "Aktive Gäste",
+      "storage": "Belegter Speicher",
+      "lastMessage": "Letzte Nachricht",
+      "noMessage": "Noch keine",
+      "owners": "Owner",
+      "ownersDescription": "An wen du dich wegen dieses Space wenden kannst.",
+      "noOwners": "Der Space hat keinen aktiven Owner.",
+      "actions": "Aktionen"
+    },
+    "suspension": {
+      "title": "Space sperren",
+      "text": "Niemand kann den Space mehr nutzen, und dort wird nichts gesendet, empfangen oder gemeldet. Seine Owner sehen den Grund und können ihn weiterhin exportieren oder löschen. Die Sperre lässt sich jederzeit aufheben.",
+      "button": "Space sperren …",
+      "activeTitle": "Gesperrt seit {date}",
+      "reason": "Grund",
+      "reasonHint": "Die Owner des Space lesen ihn. Er steht auch im Protokoll der Installation.",
+      "reasonTooLong": "Höchstens {max, number} Zeichen.",
+      "change": "Grund ändern …",
+      "lift": "Sperre aufheben …",
+      "dialog": {
+        "title": "{name} sperren?",
+        "text": "Alle Mitglieder verlieren sofort den Zugang. Die Owner sehen den Grund.",
+        "confirm": "Space sperren",
+        "suspending": "Wird gesperrt …"
+      },
+      "changeDialog": {
+        "title": "Grund ändern",
+        "text": "{name} bleibt gesperrt. Die Owner sehen den neuen Grund."
+      },
+      "liftDialog": {
+        "title": "Sperre von {name} aufheben?",
+        "text": "Die Mitglieder können den Space wieder nutzen. Was in der Zwischenzeit fällig war, etwa geplante Nachrichten, wird nicht nachgeholt.",
+        "textDeleted": "Der Space bleibt gelöscht. Seine Owner können ihn wiederherstellen und dann wieder nutzen.",
+        "confirm": "Sperre aufheben"
+      },
+      "suspended": "{name} ist gesperrt",
+      "changed": "Der Grund ist geändert",
+      "lifted": "Die Sperre von {name} ist aufgehoben",
+      "liftFailed": "Die Sperre wurde nicht aufgehoben"
+    },
+    "deletion": {
+      "title": "Space löschen",
+      "text": "Wie wenn ein Owner ihn löscht: {count, plural, one {# Tag} other {# Tage}} lang kann jeder Owner den Space wiederherstellen, dann wird er endgültig entfernt. Die Owner erfahren es per E-Mail.",
+      "button": "Space löschen …",
+      "deleted": "Der Space ist gelöscht und wird am {date} endgültig entfernt. Bis dahin kann jeder Owner ihn wiederherstellen.",
+      "removing": "Der Space wird gerade endgültig entfernt."
     }
   }
 }

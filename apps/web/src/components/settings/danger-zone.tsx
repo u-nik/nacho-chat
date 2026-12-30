@@ -1,12 +1,11 @@
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
-import { FormDialog } from "@/components/form/form-dialog";
 import { Section } from "@/components/layout/section";
 import { Button } from "@/components/ui/button";
 import { SPACE_RESTORE_DAYS } from "@/constants/limits";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
-import { DeleteSpaceForm } from "./delete-space-form";
+import { DeleteSpaceDialog } from "./delete-space-dialog";
 
 // For Owners: delete the Space. The confirmation prompt asks for its address.
 export function DangerZone({ space }: { space: Space }) {
@@ -25,16 +24,7 @@ export function DangerZone({ space }: { space: Space }) {
           {texts.deleteButton}
         </Button>
       </div>
-      <FormDialog
-        open={open}
-        onOpenChange={setOpen}
-        title={texts.dialog.title({ name: space.name })}
-        description={texts.dialog.text({ count: SPACE_RESTORE_DAYS })}
-        size="md"
-        testId="delete-space-dialog"
-      >
-        <DeleteSpaceForm space={space} />
-      </FormDialog>
+      <DeleteSpaceDialog space={space} open={open} onOpenChange={setOpen} />
     </Section>
   );
 }

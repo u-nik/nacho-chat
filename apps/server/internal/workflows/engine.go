@@ -242,7 +242,7 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 		if err != nil {
 			return fmt.Errorf("read workflow of run: %w", err)
 		}
-		if workflow.RemovedAt != nil || scope.Space.DeletedAt != nil {
+		if workflow.RemovedAt != nil || !tenant.InUse(scope.Space) {
 			gone = true
 			return nil
 		}

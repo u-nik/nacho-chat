@@ -113,11 +113,12 @@
       "deleted": {
         "subject": "Der Space „{space}“ wurde gelöscht",
         "text": "{hasActor, select, yes {{actor}} other {Ein Owner}} hat den Space „{space}“ gelöscht.",
-        "deadline": "Bis zum {date} kann jeder Owner die Löschung zurücknehmen. Danach wird der Space mit allen Inhalten endgültig entfernt."
+        "byOperator": "Der Betreiber dieser Installation hat den Space „{space}“ gelöscht.",
+        "deadline": "Bis zum {date} kann jeder Owner die Löschung zurücknehmen. {suspended, select, yes {Der Betreiber dieser Installation hat den Space gesperrt, er bleibt für die Mitglieder also auch dann geschlossen. } other {}}Danach wird der Space mit allen Inhalten endgültig entfernt."
       },
       "restored": {
         "subject": "Der Space „{space}“ ist wiederhergestellt",
-        "text": "{hasActor, select, yes {{actor}} other {Ein Owner}} hat die Löschung des Space „{space}“ zurückgenommen. Der Space ist wieder für alle Mitglieder da."
+        "text": "{hasActor, select, yes {{actor}} other {Ein Owner}} hat die Löschung des Space „{space}“ zurückgenommen. {suspended, select, yes {Der Betreiber dieser Installation hat den Space gesperrt, die Mitglieder können ihn deshalb noch nicht öffnen.} other {Der Space ist wieder für alle Mitglieder da.}}"
       },
       "retention": {
         "subject": "Nachrichten im Space „{space}“ werden künftig gelöscht",

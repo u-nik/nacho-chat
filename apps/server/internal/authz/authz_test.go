@@ -142,7 +142,7 @@ func TestAMemberWithoutPermissionsMayNothingBeyondEverybody(t *testing.T) {
 		}
 	}
 	for what, allowed := range map[string]bool{
-		"gets into a deleted space":           who.SeesDeletedSpace(),
+		"gets into a deleted space":           who.SeesClosedSpace(),
 		"sees whom a stand-in stands for":     who.SeesImportedAddress(),
 		"connects an application":             who.CanConnectApps(),
 		"invites guests":                      who.CanInvite(true),
@@ -307,7 +307,7 @@ func TestTheNameInASpaceIsOnesOwn(t *testing.T) {
 
 func TestADeletedSpaceIsLeftToItsOwners(t *testing.T) {
 	for role, want := range map[authz.Role]bool{authz.RoleOwner: true, authz.RoleAdmin: false, authz.RoleMember: false, authz.RoleGuest: false} {
-		if got := member(role).SeesDeletedSpace(); got != want {
+		if got := member(role).SeesClosedSpace(); got != want {
 			t.Errorf("%q sees a deleted space: %t, want %t", role, got, want)
 		}
 	}

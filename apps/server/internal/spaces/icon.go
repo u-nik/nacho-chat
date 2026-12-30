@@ -118,7 +118,7 @@ func pictureOf(id uuid.UUID, mediaType string, data []byte, err error) (pictures
 // deleted and can still be restored, as they get the space itself.
 func (s *Service) Icon(ctx context.Context, actor Actor, spaceID uuid.UUID) (pictures.Picture, error) {
 	var picture pictures.Picture
-	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingClosed, func(scope *tenant.Scope) error {
 		row, err := scope.Queries.GetSpaceIcon(ctx, spaceID)
 		picture, err = pictureOf(row.ID, row.MediaType, row.Data, err)
 		return err

@@ -12,6 +12,58 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearSpaceSuspension = `-- name: ClearSpaceSuspension :one
+update spaces
+set suspended_at      = null,
+    suspension_reason = null,
+    version           = version + 1,
+    updated_at        = now()
+where id = $1
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, suspended_at, suspension_reason
+`
+
+func (q *Queries) ClearSpaceSuspension(ctx context.Context, id uuid.UUID) (Space, error) {
+	row := q.db.QueryRow(ctx, clearSpaceSuspension, id)
+	var i Space
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.Icon,
+		&i.Plan,
+		&i.SsoOrganization,
+		&i.MembersMayInvite,
+		&i.MembersMayCreateChannels,
+		&i.MembersMayMentionChannel,
+		&i.InvitationLinksEnabled,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.PurgeAt,
+		&i.FileQuota,
+		&i.SearchLanguage,
+		&i.IconImageID,
+		&i.LinkPreviews,
+		&i.MembersMayManageGroups,
+		&i.MembersMayManageBots,
+		&i.GuestsMayMentionChannel,
+		&i.MembersMayAddEmoji,
+		&i.MembersMayConnectApps,
+		&i.PurgeStartedAt,
+		&i.ChannelRetentionDays,
+		&i.ChannelRetentionBeforeDays,
+		&i.ChannelRetentionFrom,
+		&i.DirectRetentionDays,
+		&i.DirectRetentionBeforeDays,
+		&i.DirectRetentionFrom,
+		&i.SuspendedAt,
+		&i.SuspensionReason,
+	)
+	return i, err
+}
+
 const countOwnActiveMemberships = `-- name: CountOwnActiveMemberships :one
 select count(*)::integer
 from memberships m
@@ -22,7 +74,8 @@ where m.account_id = nacho_account()
 `
 
 // In how many Spaces the account of the transaction is an active member. Deleted Spaces do not count: for
-// their members they are gone, and they can no longer be left.
+// their members they are gone, and they can no longer be left. Suspended ones do, which cannot be left either: they are
+// in the list of their members and open again without asking anybody.
 func (q *Queries) CountOwnActiveMemberships(ctx context.Context) (int32, error) {
 	row := q.db.QueryRow(ctx, countOwnActiveMemberships)
 	var column_1 int32
@@ -33,7 +86,7 @@ func (q *Queries) CountOwnActiveMemberships(ctx context.Context) (int32, error) 
 const createSpace = `-- name: CreateSpace :one
 insert into spaces (id, slug, name, icon, created_by, search_language)
 values ($1, $2, $3, $4, $5, $6)
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, suspended_at, suspension_reason
 `
 
 type CreateSpaceParams struct {
@@ -88,12 +141,14 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (Space
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.SuspendedAt,
+		&i.SuspensionReason,
 	)
 	return i, err
 }
 
 const getSpace = `-- name: GetSpace :one
-select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, suspended_at, suspension_reason
 from spaces
 where id = $1
 `
@@ -134,12 +189,14 @@ func (q *Queries) GetSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.SuspendedAt,
+		&i.SuspensionReason,
 	)
 	return i, err
 }
 
 const holdSpace = `-- name: HoldSpace :one
-select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, suspended_at, suspension_reason
 from spaces
 where id = $1
 for share
@@ -183,12 +240,14 @@ func (q *Queries) HoldSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.SuspendedAt,
+		&i.SuspensionReason,
 	)
 	return i, err
 }
 
 const listSpacesOfAccount = `-- name: ListSpacesOfAccount :many
-select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, m.id as member_id, m.role as member_role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, s.suspended_at, s.suspension_reason, m.id as member_id, m.role as member_role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
        m.away as member_away, m.colors as member_colors,
        lower(s.name collate name_order)::text as sort_name
 from memberships m
@@ -222,7 +281,8 @@ type ListSpacesOfAccountRow struct {
 	SortName        string
 }
 
-// A deleted Space only appears for its Owners. First the live ones, then the deleted ones, each by name;
+// A deleted Space only appears for its Owners; a suspended one for everybody, who sees that it is unavailable. First
+// the live ones, then the deleted ones, each by name;
 // after_deleted, after_name and after_id are the last entry of the previous page. The limit of 50 memberships
 // keeps the list small, but not strictly: deleted Spaces do not count, and others can reactivate the account
 // in further ones.
@@ -274,6 +334,8 @@ func (q *Queries) ListSpacesOfAccount(ctx context.Context, arg ListSpacesOfAccou
 			&i.Space.DirectRetentionDays,
 			&i.Space.DirectRetentionBeforeDays,
 			&i.Space.DirectRetentionFrom,
+			&i.Space.SuspendedAt,
+			&i.Space.SuspensionReason,
 			&i.MemberID,
 			&i.MemberRole,
 			&i.RoleID,
@@ -294,7 +356,7 @@ func (q *Queries) ListSpacesOfAccount(ctx context.Context, arg ListSpacesOfAccou
 }
 
 const lockSpace = `-- name: LockSpace :one
-select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, suspended_at, suspension_reason
 from spaces
 where id = $1
 for no key update
@@ -338,6 +400,8 @@ func (q *Queries) LockSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.SuspendedAt,
+		&i.SuspensionReason,
 	)
 	return i, err
 }
@@ -350,7 +414,7 @@ set deleted_at = $1,
     updated_at = now()
 where id = $3
   and deleted_at is null
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, suspended_at, suspension_reason
 `
 
 type MarkSpaceDeletedParams struct {
@@ -395,6 +459,8 @@ func (q *Queries) MarkSpaceDeleted(ctx context.Context, arg MarkSpaceDeletedPara
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.SuspendedAt,
+		&i.SuspensionReason,
 	)
 	return i, err
 }
@@ -467,6 +533,65 @@ func (q *Queries) RestoreSpace(ctx context.Context, id uuid.UUID) (int64, error)
 	return result.RowsAffected(), nil
 }
 
+const setSpaceSuspension = `-- name: SetSpaceSuspension :one
+update spaces
+set suspended_at      = coalesce(suspended_at, $1::timestamptz),
+    suspension_reason = $2::text,
+    version           = version + 1,
+    updated_at        = now()
+where id = $3
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, suspended_at, suspension_reason
+`
+
+type SetSpaceSuspensionParams struct {
+	SuspendedAt time.Time
+	Reason      string
+	ID          uuid.UUID
+}
+
+// Suspends a Space, or changes why it is suspended: since when stays as it was.
+func (q *Queries) SetSpaceSuspension(ctx context.Context, arg SetSpaceSuspensionParams) (Space, error) {
+	row := q.db.QueryRow(ctx, setSpaceSuspension, arg.SuspendedAt, arg.Reason, arg.ID)
+	var i Space
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.Icon,
+		&i.Plan,
+		&i.SsoOrganization,
+		&i.MembersMayInvite,
+		&i.MembersMayCreateChannels,
+		&i.MembersMayMentionChannel,
+		&i.InvitationLinksEnabled,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.PurgeAt,
+		&i.FileQuota,
+		&i.SearchLanguage,
+		&i.IconImageID,
+		&i.LinkPreviews,
+		&i.MembersMayManageGroups,
+		&i.MembersMayManageBots,
+		&i.GuestsMayMentionChannel,
+		&i.MembersMayAddEmoji,
+		&i.MembersMayConnectApps,
+		&i.PurgeStartedAt,
+		&i.ChannelRetentionDays,
+		&i.ChannelRetentionBeforeDays,
+		&i.ChannelRetentionFrom,
+		&i.DirectRetentionDays,
+		&i.DirectRetentionBeforeDays,
+		&i.DirectRetentionFrom,
+		&i.SuspendedAt,
+		&i.SuspensionReason,
+	)
+	return i, err
+}
+
 const spacePurgeDelay = `-- name: SpacePurgeDelay :one
 select nacho_space_purge_delay()
 `
@@ -526,7 +651,7 @@ set name                        = coalesce($1, name),
     updated_at                  = now()
 where id = $14
   and version = $15
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, suspended_at, suspension_reason
 `
 
 type UpdateSpaceParams struct {
@@ -600,6 +725,8 @@ func (q *Queries) UpdateSpace(ctx context.Context, arg UpdateSpaceParams) (Space
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.SuspendedAt,
+		&i.SuspensionReason,
 	)
 	return i, err
 }

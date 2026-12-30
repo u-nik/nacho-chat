@@ -79,8 +79,8 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *url
 // What the browsers of the people concerned hear about a change (docs/specification.md 5.8). The events
 // carry no content: whoever receives one loads again what it shows.
 
-// spaceChanged tells the members and the guests of a space that its name, icon, settings or deletion have
-// changed.
+// spaceChanged tells the members and the guests of a space that its name, icon, settings, deletion or suspension
+// have changed.
 func spaceChanged(outbox *tenant.Outbox, spaceID uuid.UUID) {
 	event := openapi.SpaceChangedEvent{Type: openapi.SpaceChanged, SpaceId: spaceID}
 	outbox.Emit(events.ToSpace(spaceID), event)
@@ -297,6 +297,14 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 	}
 	if deletion, deleted := deletionView(space); deleted {
 		view.Deletion = &deletion
+	}
+	if space.SuspendedAt != nil {
+		view.Suspension = &openapi.SpaceSuspension{SuspendedAt: *space.SuspendedAt}
+		if !member.SeesClosedSpace() {
+			// All a member learns is that the space is unavailable. Its picture is, too.
+			return view
+		}
+		view.Suspension.Reason = space.SuspensionReason
 	}
 	if space.IconImageID != nil {
 		address := urls.SpaceIcon(space.ID.String(), space.IconImageID.String())

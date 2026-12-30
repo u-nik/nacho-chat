@@ -40,6 +40,13 @@ A space that is open to the addresses of your company stands under **Open invita
 2. If you were in the space before, you need a new invitation.
 3. Otherwise ask the owners of the space: the domain may not be [proven](../space/domains.md) or may have lapsed.
 
+### My space is suspended
+
+The operator of your installation has closed the space. Nobody can use it until the suspension is lifted, and nothing is sent, received or announced there. Messages and files stay; a [period for messages](../space/retention.md) goes on.
+
+- As an owner, open the space: it says why, and you can choose **Export space** or delete it. Turn to the administrator of your installation.
+- As a member, ask an owner of the space. They know the reason.
+
 ## Notifications
 
 ### I get no notifications

@@ -150,6 +150,9 @@ var Order = Rules{
 		{Table: "river_leader"},
 		{Table: "river_queue"},
 		{Table: "river_notification"},
+
+		// What platform admins did. Nothing waits for it: worker removes what is old in a transaction of its own.
+		{Table: "platform_audit_events"},
 	},
 	Exceptions: slices.Concat(ofRiver, ofOurs),
 }

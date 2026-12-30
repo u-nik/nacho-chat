@@ -24,11 +24,14 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
+import { Route as AppAdministrationRouteRouteImport } from './routes/_app/administration/route'
 import { Route as SignInCodeRouteImport } from './routes/sign-in_.code'
 import { Route as SignInPasskeyRouteImport } from './routes/sign-in_.passkey'
+import { Route as AppAdministrationIndexRouteImport } from './routes/_app/administration/index'
 import { Route as AppChannelInvitationsTokenRouteImport } from './routes/_app/channel-invitations.$token'
 import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
 import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
+import { Route as AppAdministrationSpacesSpaceIdRouteImport } from './routes/_app/administration/spaces.$spaceId'
 import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
 import { Route as AppSSlugActivityRouteImport } from './routes/_app/s/$slug/activity'
 import { Route as AppSSlugAuditLogRouteImport } from './routes/_app/s/$slug/audit-log'
@@ -131,6 +134,11 @@ const AppAccountRoute = AppAccountRouteImport.update({
   path: '/account',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdministrationRouteRoute = AppAdministrationRouteRouteImport.update({
+  id: '/administration',
+  path: '/administration',
+  getParentRoute: () => AppRoute,
+} as any)
 const SignInCodeRoute = SignInCodeRouteImport.update({
   id: '/sign-in_/code',
   path: '/sign-in/code',
@@ -140,6 +148,11 @@ const SignInPasskeyRoute = SignInPasskeyRouteImport.update({
   id: '/sign-in_/passkey',
   path: '/sign-in/passkey',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AppAdministrationIndexRoute = AppAdministrationIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppAdministrationRouteRoute,
 } as any)
 const AppChannelInvitationsTokenRoute =
   AppChannelInvitationsTokenRouteImport.update({
@@ -157,6 +170,12 @@ const AppSSlugRouteRoute = AppSSlugRouteRouteImport.update({
   path: '/s/$slug',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdministrationSpacesSpaceIdRoute =
+  AppAdministrationSpacesSpaceIdRouteImport.update({
+    id: '/spaces/$spaceId',
+    path: '/spaces/$spaceId',
+    getParentRoute: () => AppAdministrationRouteRoute,
+  } as any)
 const AppSSlugIndexRoute = AppSSlugIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -311,12 +330,15 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/signed-out': typeof SignedOutRoute
+  '/administration': typeof AppAdministrationRouteRouteWithChildren
   '/account': typeof AppAccountRoute
   '/sign-in/code': typeof SignInCodeRoute
   '/sign-in/passkey': typeof SignInPasskeyRoute
   '/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/administration/': typeof AppAdministrationIndexRoute
+  '/administration/spaces/$spaceId': typeof AppAdministrationSpacesSpaceIdRoute
   '/s/$slug/activity': typeof AppSSlugActivityRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
@@ -364,6 +386,8 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/administration': typeof AppAdministrationIndexRoute
+  '/administration/spaces/$spaceId': typeof AppAdministrationSpacesSpaceIdRoute
   '/s/$slug/activity': typeof AppSSlugActivityRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
@@ -406,6 +430,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/signed-out': typeof SignedOutRoute
+  '/_app/administration': typeof AppAdministrationRouteRouteWithChildren
   '/_app/account': typeof AppAccountRoute
   '/sign-in_/code': typeof SignInCodeRoute
   '/sign-in_/passkey': typeof SignInPasskeyRoute
@@ -413,6 +438,8 @@ export interface FileRoutesById {
   '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/_app/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/_app/invitations/$token': typeof AppInvitationsTokenRoute
+  '/_app/administration/': typeof AppAdministrationIndexRoute
+  '/_app/administration/spaces/$spaceId': typeof AppAdministrationSpacesSpaceIdRoute
   '/_app/s/$slug/activity': typeof AppSSlugActivityRoute
   '/_app/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
@@ -457,12 +484,15 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/signed-out'
+    | '/administration'
     | '/account'
     | '/sign-in/code'
     | '/sign-in/passkey'
     | '/s/$slug'
     | '/channel-invitations/$token'
     | '/invitations/$token'
+    | '/administration/'
+    | '/administration/spaces/$spaceId'
     | '/s/$slug/activity'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
@@ -510,6 +540,8 @@ export interface FileRouteTypes {
     | '/'
     | '/channel-invitations/$token'
     | '/invitations/$token'
+    | '/administration'
+    | '/administration/spaces/$spaceId'
     | '/s/$slug/activity'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
@@ -551,6 +583,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/signed-out'
+    | '/_app/administration'
     | '/_app/account'
     | '/sign-in_/code'
     | '/sign-in_/passkey'
@@ -558,6 +591,8 @@ export interface FileRouteTypes {
     | '/_app/s/$slug'
     | '/_app/channel-invitations/$token'
     | '/_app/invitations/$token'
+    | '/_app/administration/'
+    | '/_app/administration/spaces/$spaceId'
     | '/_app/s/$slug/activity'
     | '/_app/s/$slug/audit-log'
     | '/_app/s/$slug/channels'
@@ -712,6 +747,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAccountRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/administration': {
+      id: '/_app/administration'
+      path: '/administration'
+      fullPath: '/administration'
+      preLoaderRoute: typeof AppAdministrationRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/sign-in_/code': {
       id: '/sign-in_/code'
       path: '/sign-in/code'
@@ -725,6 +767,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/sign-in/passkey'
       preLoaderRoute: typeof SignInPasskeyRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_app/administration/': {
+      id: '/_app/administration/'
+      path: '/'
+      fullPath: '/administration/'
+      preLoaderRoute: typeof AppAdministrationIndexRouteImport
+      parentRoute: typeof AppAdministrationRouteRoute
     }
     '/_app/channel-invitations/$token': {
       id: '/_app/channel-invitations/$token'
@@ -746,6 +795,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/s/$slug'
       preLoaderRoute: typeof AppSSlugRouteRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/_app/administration/spaces/$spaceId': {
+      id: '/_app/administration/spaces/$spaceId'
+      path: '/spaces/$spaceId'
+      fullPath: '/administration/spaces/$spaceId'
+      preLoaderRoute: typeof AppAdministrationSpacesSpaceIdRouteImport
+      parentRoute: typeof AppAdministrationRouteRoute
     }
     '/_app/s/$slug/': {
       id: '/_app/s/$slug/'
@@ -939,6 +995,22 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppAdministrationRouteRouteChildren {
+  AppAdministrationIndexRoute: typeof AppAdministrationIndexRoute
+  AppAdministrationSpacesSpaceIdRoute: typeof AppAdministrationSpacesSpaceIdRoute
+}
+
+const AppAdministrationRouteRouteChildren: AppAdministrationRouteRouteChildren =
+  {
+    AppAdministrationIndexRoute: AppAdministrationIndexRoute,
+    AppAdministrationSpacesSpaceIdRoute: AppAdministrationSpacesSpaceIdRoute,
+  }
+
+const AppAdministrationRouteRouteWithChildren =
+  AppAdministrationRouteRoute._addFileChildren(
+    AppAdministrationRouteRouteChildren,
+  )
+
 interface AppSSlugCConversationIdRouteRouteChildren {
   AppSSlugCConversationIdIndexRoute: typeof AppSSlugCConversationIdIndexRoute
   AppSSlugCConversationIdMMessageIdRoute: typeof AppSSlugCConversationIdMMessageIdRoute
@@ -1018,6 +1090,7 @@ const AppSSlugRouteRouteWithChildren = AppSSlugRouteRoute._addFileChildren(
 )
 
 interface AppRouteChildren {
+  AppAdministrationRouteRoute: typeof AppAdministrationRouteRouteWithChildren
   AppAccountRoute: typeof AppAccountRoute
   AppIndexRoute: typeof AppIndexRoute
   AppSSlugRouteRoute: typeof AppSSlugRouteRouteWithChildren
@@ -1026,6 +1099,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAdministrationRouteRoute: AppAdministrationRouteRouteWithChildren,
   AppAccountRoute: AppAccountRoute,
   AppIndexRoute: AppIndexRoute,
   AppSSlugRouteRoute: AppSSlugRouteRouteWithChildren,

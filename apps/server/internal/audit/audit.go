@@ -22,6 +22,10 @@ const (
 	SpaceDeleted  = "space.deleted"
 	SpaceRestored = "space.restored"
 	SpaceExported = "space.exported"
+	// A platform admin suspended the space or lifted that (docs/specification.md 3.37); the entry names nobody and says
+	// ByOperator, as that of a deletion by a platform admin does.
+	SpaceSuspended   = "space.suspended"
+	SpaceUnsuspended = "space.unsuspended"
 	// The periods after which messages are deleted (docs/specification.md 3.35): of the space, for its channels or for
 	// its direct messages, and of one channel. Data says what applied before, what applies next and from when.
 	SpaceRetentionChanged   = "space.retention_changed"
@@ -140,7 +144,8 @@ const (
 // Actions are all the actions the application records. The API description names them as well, so that
 // clients have a text for each (docs/specification.md 3.15); a test holds both lists together.
 var Actions = []string{
-	SpaceCreated, SpaceUpdated, SpaceDeleted, SpaceRestored, SpaceExported, SpaceRetentionChanged,
+	SpaceCreated, SpaceUpdated, SpaceDeleted, SpaceRestored, SpaceExported, SpaceSuspended, SpaceUnsuspended,
+	SpaceRetentionChanged,
 	MemberJoined, MemberRoleChanged, MemberDeactivated, MemberReactivated, MemberRemoved, MemberLeft,
 	InvitationCreated, InvitationRenewed, InvitationRevoked,
 	ChannelCreated, ChannelUpdated, ChannelDeleted, ChannelMemberAdded, ChannelMemberRemoved,

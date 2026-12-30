@@ -233,13 +233,19 @@ func attach(ctx context.Context, scope *tenant.Scope, message dbgen.Message, ids
 	return nil
 }
 
+// UploadingSince is since when a file has to have been registered to count against the quota although it has not arrived,
+// for whoever sums up the files of a space (SumFileSizes).
+func UploadingSince(now time.Time) time.Time {
+	return now.Add(-uploadGrace)
+}
+
 // StorageOf returns what the files of the space take up, and what they may (docs/specification.md 3.11). A file that is
 // in use counts against the quota; every file whose object may still lie in the object store counts against the limit,
 // deleted ones included, with its thumbnail. The copies of files of a shared channel count like all others, but
 // nothing holds them to either (3.27).
 func StorageOf(ctx context.Context, scope *tenant.Scope, now time.Time) (openapi.SpaceStorage, error) {
 	sums, err := scope.Queries.SumFileSizes(ctx, dbgen.SumFileSizesParams{
-		SpaceID: scope.Space.ID, UploadingSince: now.Add(-uploadGrace), UnsentSeconds: unsentFileRetention.Seconds(),
+		SpaceID: scope.Space.ID, UploadingSince: UploadingSince(now), UnsentSeconds: unsentFileRetention.Seconds(),
 	})
 	if err != nil {
 		return openapi.SpaceStorage{}, fmt.Errorf("sum up files: %w", err)

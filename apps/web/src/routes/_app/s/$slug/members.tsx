@@ -14,6 +14,7 @@ import { roleQueries } from "@/lib/queries/roles";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { builtInRole } from "@/lib/roles";
 import * as z from "@/lib/schema";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { Space, SpaceRole } from "@/types";
 
@@ -33,7 +34,7 @@ export const Route = createFileRoute("/_app/s/$slug/members")({
   loaderDeps: ({ search }) => ({ role: search.role }),
   loader: async ({ context, params, deps }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null) {
+    if (space !== null && isInUse(space)) {
       // The page shows the loading and error states itself; the loader only shortens the way to the first page. The
       // roles come first: a filter by one that is gone shows everybody.
       if (seesWholeSpace(space.membership.role)) {

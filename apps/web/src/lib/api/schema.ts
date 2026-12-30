@@ -721,7 +721,7 @@ export interface paths {
          * @description What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
          *     sessions, the connected applications and the Web Push registrations without tokens and addresses, the settings
          *     the web client keeps with the account, and for each Space in which the
-         *     person is an active member, including a deleted one as long as it can be restored: the membership, the
+         *     person is an active member, including a suspended one and a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
          *     their own reactions and pins, the links they added to conversations, their scheduled messages that have not been sent yet, their drafts and the
          *     messages they saved for later. Deleted messages and conversations are missing. What others wrote is in the
@@ -868,7 +868,7 @@ export interface paths {
          * The icon of the inviting Space as a picture, for an invitation to the account's address
          * @description For the account whose email address the invitation names, as long as the invitation is open: what
          *     `listAccountInvitations` offers. `not_found` for everyone else, for an invitation that is expired,
-         *     revoked or used, for a deleted Space and as long as the Space has no picture; then the emoji in
+         *     revoked or used, for a deleted or suspended Space and as long as the Space has no picture; then the emoji in
          *     `icon` applies or, without it, the initials of the name.
          */
         get: operations["getAccountInvitationIcon"];
@@ -1048,6 +1048,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Spaces of the installation
+         * @description For platform admins only (specification 3.37); everybody else gets `not_found`, on every operation under
+         *     `/api/v1/admin/`, as if it did not exist. Every Space with its numbers, the newest first, the suspended and the
+         *     deleted ones included until they are finally removed. Nothing of what is in a Space, and no member.
+         */
+        get: operations["listPlatformSpaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/spaces/{spaceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A Space and its owners
+         * @description For platform admins only. What the list says about the Space, and whom to write to: its owners. Each call is
+         *     recorded in the log of the platform admins.
+         */
+        get: operations["getPlatformSpace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/spaces/{spaceId}/suspension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Suspend a Space
+         * @description For platform admins only. From then on nobody but its owners gets into the Space, and they only see why
+         *     (`Space.suspension`), export it and delete it; nothing is sent, received or notified there. For a Space that is
+         *     suspended already, it changes the reason. Recorded in the log of the platform admins and in the audit log of the
+         *     Space, there without a name.
+         */
+        put: operations["putPlatformSpaceSuspension"];
+        post?: never;
+        /**
+         * Lift the suspension of a Space
+         * @description For platform admins only. Afterwards the Space is there for all its members again, as it was; `not_found` for one
+         *     that is not suspended. Recorded like the suspension.
+         */
+        delete: operations["deletePlatformSpaceSuspension"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/spaces/{spaceId}/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Delete a Space
+         * @description For platform admins only. The same deletion an owner starts (`putSpaceDeletion`), with the same 30 days in which
+         *     any owner can undo it; all owners learn of it by email. The slug in the body confirms that this Space is meant.
+         *     For a Space that is deleted already, nothing changes. Recorded like a suspension.
+         */
+        put: operations["putPlatformSpaceDeletion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/account-lookups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Whether there is an account with an email address
+         * @description For platform admins only. Whether an account has exactly this address, when it last signed in, and in how many
+         *     Spaces it is; not in which. It changes nothing; a `POST`, because the address goes into no address of a request
+         *     and so into no log of one. Each call is recorded in the log of the platform admins, without the address.
+         */
+        post: operations["createPlatformAccountLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces": {
         parameters: {
             query?: never;
@@ -1058,8 +1179,9 @@ export interface paths {
         /**
          * The account's Spaces
          * @description The Spaces in which the account is an active member: first the live ones, then the deleted ones, each
-         *     by name. A deleted Space only appears for its owners, with `deletion`. The maximum number of
-         *     memberships per account keeps the list small but does not bound it: deleted Spaces do not count, and
+         *     by name. A deleted Space only appears for its owners, with `deletion`; a suspended one appears for everybody,
+         *     with `suspension`. The maximum number of memberships per account keeps the list small but does not bound it:
+         *     deleted Spaces do not count, and
          *     others can reactivate the account in further Spaces. Whoever needs all Spaces follows `nextCursor` to
          *     the end.
          */
@@ -1202,12 +1324,12 @@ export interface paths {
         };
         /**
          * Export of the Space
-         * @description Owners only, also while the Space is deleted, until its final removal begins (`space_purge_started`): from
-         *     then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
+         * @description Owners only, also while the Space is suspended or deleted, until its final removal begins
+         *     (`space_purge_started`): from then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
          *     members, pins, links, messages, replies, reactions and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
-         *     `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
+         *     `contentPath`; in the export of a suspended or a deleted Space it is missing until the Space is back. Every
          *     export is recorded in the audit log (`space.exported`).
          *
          *     The file arrives bit by bit, as with `getAccountExport`. If the owner loses their role in the
@@ -5769,6 +5891,12 @@ export interface components {
              */
             canCreateSpaces?: boolean;
             /**
+             * @description Whether this session belongs to a platform admin, whom the installation names: the client then shows the
+             *     administration (`listPlatformSpaces`). Like `canCreateSpaces` it belongs to the session. Missing in the
+             *     answers of a pod of an earlier release; a client then takes it as false.
+             */
+            platformAdmin?: boolean;
+            /**
              * @description The skin tone in which the emoji picker and the completion after `:` offer emoji that have one, on
              *     every device of the account. Missing in the answers of a pod of an earlier release; a client then
              *     takes it as `none`.
@@ -6353,6 +6481,77 @@ export interface components {
              */
             purgeStartedAt?: string | null;
         };
+        /** @description A platform admin has suspended the Space (specification 3.37). */
+        SpaceSuspension: {
+            /** Format: date-time */
+            suspendedAt: string;
+            /**
+             * @description Why, as the platform admin wrote it for the owners. Missing for everybody else in the Space, who only learns
+             *     that it is unavailable.
+             */
+            reason?: string;
+        };
+        SpaceSuspensionRequest: {
+            /** @description Why the Space is suspended; its owners read it. It can have several lines. */
+            reason: string;
+        };
+        /** @description What a platform admin sees of a Space. It names nobody, and nothing of what is in it. */
+        PlatformSpace: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            plan: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Set while the Space is suspended; also in a deleted one. */
+            suspension: components["schemas"]["SpaceSuspension"] | null;
+            /** @description Set while the Space is deleted and not yet removed for good. */
+            deletion: components["schemas"]["SpaceDeletion"] | null;
+            /** @description How many active members it has, without guests and bots. */
+            members: number;
+            /** @description How many active guests it has. */
+            guests: number;
+            /**
+             * Format: int64
+             * @description What its files take up, in bytes (`SpaceStorage.used`).
+             */
+            storageUsed: number;
+            /**
+             * Format: date-time
+             * @description When the last message was sent; `null` without one.
+             */
+            lastMessageAt: string | null;
+        };
+        PlatformSpaceList: {
+            items: components["schemas"]["PlatformSpace"][];
+            nextCursor: string | null;
+        };
+        PlatformSpaceOwner: {
+            /** @description The name the owner goes by in the Space. */
+            name: string;
+            email: string;
+        };
+        PlatformSpaceDetail: {
+            space: components["schemas"]["PlatformSpace"];
+            /** @description Its active owners, at most 100. */
+            owners: components["schemas"]["PlatformSpaceOwner"][];
+        };
+        PlatformAccountLookupRequest: {
+            /** @description The whole address, whatever its case. */
+            email: string;
+        };
+        PlatformAccount: {
+            exists: boolean;
+            /**
+             * Format: date-time
+             * @description When the account last signed in, as far as Nacho knows: from the sessions that still hold and the browsers in
+             *     which the account is known (specification 4.3). `null` without an account, and once none of them is left.
+             */
+            lastSignedInAt: string | null;
+            /** @description In how many Spaces the account is an active member, deleted ones not counted. */
+            spaces: number;
+        };
         AccountDeletionCheck: {
             /** @description The Spaces in which the person is the last active owner, by name. */
             lastOwnerOf: components["schemas"]["OwnedSpace"][];
@@ -6906,8 +7105,8 @@ export interface components {
             createdAt: string;
             /**
              * @description Where a cleared file can be fetched (`getFileContent`), relative to the application; whoever can
-             *     read the conversation may fetch it. Empty for a file that is not cleared, and in a deleted Space:
-             *     nobody fetches anything there until it is restored.
+             *     read the conversation may fetch it. Empty for a file that is not cleared, and in a deleted or a suspended
+             *     Space: nobody fetches anything there until it is back.
              */
             contentPath: string | null;
         };
@@ -7111,7 +7310,7 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "space.retention_changed" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.poster_added" | "channel.poster_removed" | "channel.retention_changed" | "role.created" | "role.updated" | "role.deleted" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended" | "import.started" | "import.finished" | "import.cancelled" | "import.failed" | "domain.added" | "domain.proven" | "domain.lapsed" | "domain.removed";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "space.suspended" | "space.unsuspended" | "space.retention_changed" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.poster_added" | "channel.poster_removed" | "channel.retention_changed" | "role.created" | "role.updated" | "role.deleted" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended" | "import.started" | "import.finished" | "import.cancelled" | "import.failed" | "domain.added" | "domain.proven" | "domain.lapsed" | "domain.removed";
         /** @enum {string} */
         AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "role" | "token" | "workflow" | "emoji" | "connection" | "domain";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
@@ -7145,7 +7344,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             action: components["schemas"]["AuditAction"];
-            /** @description The member who acted (`member`); `null` if the system acted. */
+            /** @description The member who acted (`member`); `null` if the system acted, or a platform admin (`byOperator` in `data`). */
             actor: components["schemas"]["AuditObject"] | null;
             /** @description What the action was aimed at; `null` for an action without a target. */
             target: components["schemas"]["AuditObject"] | null;
@@ -7155,6 +7354,8 @@ export interface components {
              *
              *     - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
              *       `settings.…`).
+             *     - `space.suspended`, `space.unsuspended`, `space.deleted`: `byOperator` is `true` if a platform admin did it. The
+             *       entry names nobody then.
              *     - `space.retention_changed`: `of`, `channels` or `directMessages`; `days`, the new period, and `daysBefore`,
              *       the one in effect until then, `null` each for forever; `from`, when the new one applies, missing if at once.
              *     - `channel.retention_changed`: the same without `of`, and `own`, whether the channel has a period of its own;
@@ -7252,7 +7453,8 @@ export interface components {
             icon: string;
             /**
              * @description Where the browser fetches the icon as a picture (`getSpaceIcon`), relative to the application;
-             *     empty without a picture. A picture takes precedence over the emoji in `icon`.
+             *     empty without a picture, and in a suspended Space for whoever is not an owner. A picture takes precedence
+             *     over the emoji in `icon`.
              */
             iconUrl: string | null;
             settings: components["schemas"]["SpaceSettings"];
@@ -7260,6 +7462,12 @@ export interface components {
             membership: components["schemas"]["SpaceMembership"];
             /** @description Set while the Space is deleted and can still be restored. */
             deletion?: components["schemas"]["SpaceDeletion"] | null;
+            /**
+             * @description Set while the Space is suspended. It then answers its members `not_found` like a deleted one, on every
+             *     operation; its owners still read it, its icon and its deletion, export it and delete it. Missing in the
+             *     answers of a pod of an earlier release; a client then takes it as `null`.
+             */
+            suspension?: components["schemas"]["SpaceSuspension"] | null;
             usage?: components["schemas"]["SpaceUsage"];
             /** Format: date-time */
             createdAt: string;
@@ -10270,7 +10478,8 @@ export interface components {
         ScheduledMessageState: "pending" | "failed";
         /**
          * @description Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
-         *     was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
+         *     was deleted). `space_suspended`: a platform admin had suspended the Space (since #41). `no_access`: the member no
+         *     longer belonged to the conversation. `archived`: the channel was
          *     archived. `posting_restricted`: only certain people may post in the channel, and the member was none of them.
          *     `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
          *     allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
@@ -10278,7 +10487,7 @@ export interface components {
          *     for another reason, after several attempts. A client that does not know a value shows it like `error`.
          * @enum {string}
          */
-        ScheduledMessageFailure: "not_member" | "no_access" | "archived" | "posting_restricted" | "mention_not_allowed" | "thread_gone" | "invalid" | "error";
+        ScheduledMessageFailure: "not_member" | "space_suspended" | "no_access" | "archived" | "posting_restricted" | "mention_not_allowed" | "thread_gone" | "invalid" | "error";
         /**
          * @description A message that the server sends at `sendAt` as if its author sent it then. Only its author sees it. Once
          *     it is sent, it is gone, and the conversation has the message with the same `clientId`.
@@ -11539,7 +11748,7 @@ export interface components {
             mentionCount?: number;
         };
         /**
-         * @description Something about the Space has changed: name, icon, settings, one of its roles or its deletion (`space.changed`), or its
+         * @description Something about the Space has changed: name, icon, settings, one of its roles, its deletion or its suspension (`space.changed`), or its
          *     members, their roles, their status or their display names in the Space (`members.changed`; also when one of
          *     its roles is called something else or deleted, or comes to allow `channels.manage` or no longer does), or its
          *     groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
@@ -11552,8 +11761,8 @@ export interface components {
          *     shares a conversation with them joined or left the Space or one of these conversations, or changed
          *     role or status, or they themselves were put into a conversation or taken out of one, a channel of
          *     theirs was deleted, everybody was put into it, or a direct conversation with them was opened. `groups.changed` and `commands.changed` do not
-         *     reach a guest; `emoji.changed` does, since guests use the emoji of the Space as well. Restoring a deleted Space reports no `space.changed`: nobody is
-         *     connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
+         *     reach a guest; `emoji.changed` does, since guests use the emoji of the Space as well. Restoring a deleted Space and lifting a suspension report no `space.changed`:
+         *     hardly anybody is connected to the Space then. Every active member hears `memberships.changed` instead. A new display
          *     name also comes as `member.updated`; from the next release on, only that way.
          */
         SpaceChangedEvent: {
@@ -11610,7 +11819,8 @@ export interface components {
          *     itself away there or changed its colors, its title or its phone number there; the client reloads its
          *     Spaces, and in those it still belongs to the members and the members of the conversations: who becomes
          *     a guest sees fewer people. Goes only to this account. If a deleted Space is restored, every active
-         *     member of it hears this, whoever restored it at once and the others shortly after through a job.
+         *     member of it hears this, whoever restored it at once and the others shortly after through a job; through the job
+         *     also if a Space is suspended, opened again or deleted while it is suspended (since #41).
          */
         MembershipsChangedEvent: {
             /** @enum {string} */
@@ -13069,6 +13279,159 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPlatformSpaces: {
+        parameters: {
+            query?: {
+                /** @description Only Spaces whose name or slug contains this text, whatever its case. */
+                query?: string;
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the Spaces */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformSpaceList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPlatformSpace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Space */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformSpaceDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putPlatformSpaceSuspension: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceSuspensionRequest"];
+            };
+        };
+        responses: {
+            /** @description The suspended Space */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformSpaceDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePlatformSpaceSuspension: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Space */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformSpaceDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putPlatformSpaceDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceDeletionRequest"];
+            };
+        };
+        responses: {
+            /** @description The deleted Space */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformSpaceDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createPlatformAccountLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformAccountLookupRequest"];
+            };
+        };
+        responses: {
+            /** @description What is known about the address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformAccount"];
+                };
             };
             default: components["responses"]["Error"];
         };

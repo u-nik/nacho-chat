@@ -756,7 +756,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 
 const listOwnMemberships = `-- name: ListOwnMemberships :many
 select m.space_id, m.id, m.away, m.role, coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
-       a.quiet, a.time_zone, a.version as account_version
+       (s.suspended_at is not null)::boolean as suspended, a.quiet, a.time_zone, a.version as account_version
 from memberships m
 join spaces s on s.id = m.space_id and s.deleted_at is null
 join accounts a on a.id = m.account_id
@@ -772,6 +772,7 @@ type ListOwnMembershipsRow struct {
 	Away           bool
 	Role           string
 	Name           string
+	Suspended      bool
 	Quiet          quiet.Rules
 	TimeZone       string
 	AccountVersion int32
@@ -780,7 +781,8 @@ type ListOwnMembershipsRow struct {
 // Who the account of the transaction is in its Spaces: active memberships in Spaces that still exist.
 // realtime reads from it the name next to "is typing", whether the member has set themselves away,
 // whether they are a guest, who hears less of the Space (5.8), and by which rules their account is quiet
-// (internal/quiet), with the version of the account that has them.
+// (internal/quiet), with the version of the account that has them. suspended: only
+// an Owner still hears anything of the Space (3.37).
 func (q *Queries) ListOwnMemberships(ctx context.Context, maxRows int32) ([]ListOwnMembershipsRow, error) {
 	rows, err := q.db.Query(ctx, listOwnMemberships, maxRows)
 	if err != nil {
@@ -796,6 +798,7 @@ func (q *Queries) ListOwnMemberships(ctx context.Context, maxRows int32) ([]List
 			&i.Away,
 			&i.Role,
 			&i.Name,
+			&i.Suspended,
 			&i.Quiet,
 			&i.TimeZone,
 			&i.AccountVersion,

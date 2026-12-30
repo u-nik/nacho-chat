@@ -89,13 +89,16 @@ func (w *GuestExpiryWorker) Work(ctx context.Context, _ *river.Job[GuestExpiryAr
 
 // expire deactivates one guest, as an owner would (UpdateMember), if they are still an active guest whose
 // end date has come: somebody may have made them a member, let them go or given them more time since the
-// list was read.
+// list was read. In a space that has been deleted or suspended since then, the end date waits.
 func (w *GuestExpiryWorker) expire(ctx context.Context, spaceID, memberID uuid.UUID) (bool, error) {
 	done := false
 	err := w.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
 		done = false
 		if err := scope.Lock(ctx); err != nil {
 			return err
+		}
+		if !tenant.InUse(scope.Space) {
+			return nil
 		}
 		target, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: spaceID, ID: memberID})
 		if errors.Is(err, pgx.ErrNoRows) {

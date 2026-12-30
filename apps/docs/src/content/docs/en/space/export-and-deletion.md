@@ -3,7 +3,7 @@ title: Export and delete a space
 description: How owners download the content of a space as a file, delete the space and restore it within 30 days.
 ---
 
-Both are open to owners only and are at the end of the **Settings** of the space.
+Both are open to owners only and are at the end of the **Settings** of the space. If the operator of the installation has [suspended the space](../reference/troubleshooting.md#my-space-is-suspended), you find both on the page that says so.
 
 ## Export a space
 
@@ -16,7 +16,7 @@ Choose **Export space**. You get a JSON file with
 Not included are
 
 - private channels and direct messages of other people,
-- the content of files; they appear with name, size and a link that works as long as the space exists,
+- the content of files; they appear with name, size and a link that works as long as the space exists; the export of a suspended space has no such links,
 - deleted messages and channels, scheduled messages, drafts, and what members saved or set for themselves, such as their keywords.
 
 Every export is recorded in the [audit log](./audit-log.md).

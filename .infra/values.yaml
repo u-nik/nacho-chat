@@ -458,8 +458,9 @@ spaces:
   # platformAdmins).
   creation: everyone
 # The platform admins (docs/specification.md 5.3, 5.4): the accounts whose confirmed address is in this list, compared
-# without regard to case and decided anew with every request. No command and no page names them. Required, with at
-# least one address, for spaces.creation=platform-admins. For example [ops@example.com].
+# without regard to case and decided anew with every request. No command and no page names them. In the web client they
+# get the section "Administration" (3.37): they see all Spaces with their numbers, not their content, and can suspend or
+# delete one. Required, with at least one address, for spaces.creation=platform-admins. For example [ops@example.com].
 platformAdmins: []
 # The name under which browsers install the app (docs/specification.md 3.16): in the manifest, under the icon on a
 # home screen and at the end of the window title. Empty: the product name, Nacho. One line of at most 40 characters.

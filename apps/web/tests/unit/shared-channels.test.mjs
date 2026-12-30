@@ -57,7 +57,7 @@ function space(id, name, role, deletion = null) {
   return { id, name, slug: id, ...standing(role, {}, `m-${id}`), deletion };
 }
 
-test("an invitation is accepted in a space where one may share channels and that is not being deleted, by name", () => {
+test("an invitation is accepted in a space where one may share channels and that is in use, by name", () => {
   const spaces = [
     space("s1", "Zeta", "owner"),
     space("s2", "alpha", "admin"),
@@ -67,6 +67,7 @@ test("an invitation is accepted in a space where one may share channels and that
     space("s6", "Space 10", "owner"),
     space("s7", "Space 9", "admin"),
     { ...space("s8", "Eta", "member"), ...allowed(["channels.share"]) },
+    { ...space("s9", "Theta", "owner"), suspension: { suspendedAt: "2026-12-30T00:00:00Z" } },
   ];
   assert.deepEqual(
     acceptingSpaces(spaces, "en").map((entry) => entry.name),

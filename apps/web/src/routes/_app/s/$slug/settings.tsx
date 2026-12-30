@@ -23,12 +23,13 @@ import {
   canSetRetention,
 } from "@/lib/permissions";
 import { loadSpaceBySlug, spaceQueries } from "@/lib/queries/spaces";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/settings")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && can(space, "space.manage")) {
+    if (space !== null && isInUse(space) && can(space, "space.manage")) {
       // The form needs data and ETag from one response; an error appears in its area.
       await context.queryClient.prefetchQuery(spaceQueries.detail(space.id));
     }

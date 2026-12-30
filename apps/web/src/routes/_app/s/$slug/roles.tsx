@@ -7,12 +7,13 @@ import { useSpace } from "@/components/space/use-active-space";
 import { can } from "@/lib/permissions";
 import { roleQueries } from "@/lib/queries/roles";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/roles")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && can(space, "space.manage")) {
+    if (space !== null && isInUse(space) && can(space, "space.manage")) {
       await context.queryClient.prefetchQuery(roleQueries.list(space.id));
     }
   },

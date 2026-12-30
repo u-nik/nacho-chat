@@ -9,6 +9,8 @@ What the roles are for, how to make one and how to give it is in [Members and ro
 
 The last column is about [roles of the space](../space/members-and-roles.md#roles-of-your-own). It names the permission a role needs. “Yes” means that everybody with such a role may, “no” that no role allows it.
 
+Being an administrator of the installation gives nobody one of these rights. What administrators may is in [Administration](../installation/administration.md).
+
 ## Space and members
 
 | Action | Owner | Admin | Member | Guest | Role of the space |

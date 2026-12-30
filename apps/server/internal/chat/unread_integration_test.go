@@ -156,7 +156,11 @@ func TestUnreadMessagesAddUpPerSpace(t *testing.T) {
 	expect("after ada spoke", ada, map[uuid.UUID]int64{acme.Id: 0})
 	expect("after ada spoke", cy, map[uuid.UUID]int64{globex.Id: 0})
 
-	// A space one is locked out of counts nothing, and neither does one that is deleted.
+	// A space one is locked out of counts nothing, and neither does one that is suspended or deleted.
+	d.SQL(t, "update spaces set suspended_at = now(), suspension_reason = 'reported' where id = $1", acme.Id)
+	expect("while acme is suspended", bob, map[uuid.UUID]int64{globex.Id: 0})
+	d.SQL(t, "update spaces set suspended_at = null, suspension_reason = null where id = $1", acme.Id)
+	expect("after the suspension", bob, map[uuid.UUID]int64{acme.Id: 3, globex.Id: 0})
 	deactivated := openapi.MemberUpdateStatusDeactivated
 	if _, err := d.Spaces.UpdateMember(t.Context(), ada.Actor, acme.Id, bobMember.Id, openapi.MemberUpdate{Status: &deactivated}); err != nil {
 		t.Fatal(err)

@@ -619,6 +619,11 @@ func TestTheAccessOfAnApplicationEndsWithTheNextRequest(t *testing.T) {
 	a.sql(t, "update spaces set deleted_at = null, purge_at = null where id = $1", acme.Id)
 	reaches("when it is restored", true)
 
+	a.sql(t, suspendInTheDatabase, acme.Id)
+	reaches("while the Space is suspended", false)
+	a.sql(t, openInTheDatabase, acme.Id)
+	reaches("when it is no longer suspended", true)
+
 	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/members/", member.Id.String()), nil); got.status != http.StatusNoContent {
 		t.Fatalf("remove: %d %s", got.status, got.body)
 	}

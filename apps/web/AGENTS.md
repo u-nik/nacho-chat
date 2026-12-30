@@ -57,7 +57,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   reloaded. This replaces `refetchOnWindowFocus`, which is off for all queries but the connected applications: no event
   tells of them, and the person connects one in another tab. Queries that fetch nothing from the
   server (syntax highlighting, emoji data) are listed in `LOCAL` in `src/lib/realtime/cache.ts` and are not reloaded
-  then.
+  then. Nor is one whose answer the server records as a look at something (`isRecorded` in
+  `src/lib/queries/administration.ts`): it loads when somebody opens the page, never on its own and never ahead.
+- Whether a Space can be used is `isInUse` in `src/lib/spaces.ts`, neither deleted nor suspended; no code asks for the
+  deletion alone unless it is about the deletion.
 - A state that a view anchors something to when it opens (a thread's read state for the "New" divider) is discarded on
   an event if nobody is showing it at the moment, not just marked as stale: otherwise a view with `useSuspenseQuery`
   would show the old one first.

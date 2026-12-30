@@ -13,6 +13,7 @@ import { can, canEditRoles } from "@/lib/permissions";
 import { roleQueries } from "@/lib/queries/roles";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import * as z from "@/lib/schema";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 // `from`: the role to begin with, as "Duplicate" on its page names it; whatever is no role counts as none.
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/_app/s/$slug/roles_/new")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && canEditRoles(space.membership.role)) {
+    if (space !== null && isInUse(space) && canEditRoles(space.membership.role)) {
       await context.queryClient.prefetchQuery(roleQueries.list(space.id));
     }
   },

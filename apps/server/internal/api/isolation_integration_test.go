@@ -250,6 +250,11 @@ func (w world) bodies() map[string]struct {
 		"putSpaceImportSelection": {body: object{"channels": []object{{"id": "C1", "name": "planted"}}}},
 
 		"createSharedChannel": {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
+
+		// What a platform admin could send.
+		"putPlatformSpaceSuspension":  {body: object{"reason": "planted"}},
+		"putPlatformSpaceDeletion":    {body: object{"slug": w.space.Slug}},
+		"createPlatformAccountLookup": {body: object{"email": "nobody@example.com"}},
 	}
 }
 
@@ -342,6 +347,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'invitation ' || t::text from invitations t
 			union all select 'domain ' || t::text from space_domains t
 			union all select 'audit ' || t::text from audit_events t
+			union all select 'platform audit ' || t::text from platform_audit_events t
 			union all select 'conversation ' || t::text from conversations t
 			union all select 'conversation member ' || t::text from conversation_members t
 			union all select 'message ' || t::text from messages t
@@ -421,6 +427,56 @@ func withoutRequestID(t *testing.T, body []byte) string {
 	return string(encoded)
 }
 
+// outsider is somebody a space is closed to.
+type outsider struct {
+	name string
+	who  *person
+	// members are the member ids the outsider aims at: somebody else's and, if they had one, their own.
+	members []uuid.UUID
+}
+
+// closedTo sends every operation the description has for a space as each of outsiders, and fails the test unless every
+// answer is the one of a space that does not exist, and nothing has changed.
+func (a *app) closedTo(t *testing.T, w world, outsiders []outsider) {
+	t.Helper()
+	before := a.fingerprint(t)
+	covered := 0
+	for _, op := range api.LoadDescription(t).Operations {
+		if !strings.Contains(op.Path, "{spaceId}") {
+			continue
+		}
+		covered++
+		header := map[string]string{}
+		if op.Method != http.MethodGet {
+			header = a.writing()
+		}
+		// What a space that does not exist answers; an outsider must not be able to tell the difference.
+		nowhere := a.send(t, w.owner.client, w, op, uuid.New(), w.member, header)
+		if !nowhere.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("%s on a space that does not exist: status %d, body %q", op.ID, nowhere.status, nowhere.body)
+			continue
+		}
+		for _, outsider := range outsiders {
+			for _, member := range outsider.members {
+				got := a.send(t, outsider.who.client, w, op, w.space.Id, member, header)
+				if !got.failed(t, http.StatusNotFound, "not_found") {
+					t.Errorf("%s by %s: status %d, body %q, want 404 not_found", op.ID, outsider.name, got.status, got.body)
+					continue
+				}
+				if withoutRequestID(t, got.body) != withoutRequestID(t, nowhere.body) {
+					t.Errorf("%s by %s answers %q, a space that does not exist answers %q", op.ID, outsider.name, got.body, nowhere.body)
+				}
+			}
+		}
+	}
+	if covered < 50 {
+		t.Errorf("only %d operations are bound to a space; the description lost some or the test does not find them", covered)
+	}
+	if after := a.fingerprint(t); after != before {
+		t.Error("requests of outsiders changed something in the database")
+	}
+}
+
 // The rule of AGENTS.md, for every operation the description has: whoever is no active member of a space
 // gets the answer of a space that does not exist, and changes nothing. A new operation under
 // /spaces/{spaceId} is covered the moment it enters the description.
@@ -445,54 +501,12 @@ func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
 	}
 	// The etag moved with nothing; the outsiders get the current one, the best case for them.
 	w.space = into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(w.space), nil), http.StatusOK)
-	outsiders := []struct {
-		name string
-		who  *person
-		// members are the member ids the outsider aims at: somebody else's and, if they had one, their own.
-		members []uuid.UUID
-	}{
+	a.closedTo(t, w, []outsider{
 		{"somebody who never was a member", eve, []uuid.UUID{w.member}},
 		{"somebody who was removed", rex, []uuid.UUID{w.member, rexMember}},
 		{"somebody who is deactivated", dee, []uuid.UUID{w.member, deeMember}},
 		{"somebody who is invited but has not accepted", gus, []uuid.UUID{w.member}},
-	}
-
-	before := a.fingerprint(t)
-	covered := 0
-	for _, op := range api.LoadDescription(t).Operations {
-		if !strings.Contains(op.Path, "{spaceId}") {
-			continue
-		}
-		covered++
-		header := map[string]string{}
-		if op.Method != http.MethodGet {
-			header = a.writing()
-		}
-		// What a space that does not exist answers; an outsider must not be able to tell the difference.
-		nowhere := a.send(t, ada.client, w, op, uuid.New(), w.member, header)
-		if !nowhere.failed(t, http.StatusNotFound, "not_found") {
-			t.Errorf("%s on a space that does not exist: status %d, body %q", op.ID, nowhere.status, nowhere.body)
-			continue
-		}
-		for _, outsider := range outsiders {
-			for _, member := range outsider.members {
-				got := a.send(t, outsider.who.client, w, op, w.space.Id, member, header)
-				if !got.failed(t, http.StatusNotFound, "not_found") {
-					t.Errorf("%s by %s: status %d, body %q, want 404 not_found", op.ID, outsider.name, got.status, got.body)
-					continue
-				}
-				if withoutRequestID(t, got.body) != withoutRequestID(t, nowhere.body) {
-					t.Errorf("%s by %s answers %q, a space that does not exist answers %q", op.ID, outsider.name, got.body, nowhere.body)
-				}
-			}
-		}
-	}
-	if covered < 50 {
-		t.Errorf("only %d operations are bound to a space; the description lost some or the test does not find them", covered)
-	}
-	if after := a.fingerprint(t); after != before {
-		t.Error("requests of outsiders changed something in the database")
-	}
+	})
 	// The owner can do with the same requests what the outsiders could not.
 	renamed := a.send(t, ada.client, w, api.Operation{ID: "updateSpace", Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}"}, w.space.Id, w.member, a.writing())
 	if renamed.status != http.StatusOK {

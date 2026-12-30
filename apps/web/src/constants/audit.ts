@@ -11,6 +11,8 @@ export const AUDIT_GROUPS = {
     "space.retention_changed",
     "space.deleted",
     "space.restored",
+    "space.suspended",
+    "space.unsuspended",
     "space.exported",
   ],
   members: [

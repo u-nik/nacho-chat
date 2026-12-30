@@ -15,7 +15,7 @@ An installation works without any of these settings. This page names those that 
 | Who may register: `open` (default), `domains` or `off` | `registration.mode` | `NACHO_REGISTRATION` |
 | The domains, with `domains` | `registration.domains: [example.com, example.org]` | `NACHO_REGISTRATION_DOMAINS=example.com,example.org` |
 | Who may create spaces: `everyone` (default) or `platform-admins`, who then have to be named in the next row | `spaces.creation` | `NACHO_SPACE_CREATION` |
-| The administrators of the installation, by address | `platformAdmins: [admin@example.com]` | `NACHO_PLATFORM_ADMINS=admin@example.com` |
+| The [administrators of the installation](./administration.md), by address | `platformAdmins: [admin@example.com]` | `NACHO_PLATFORM_ADMINS=admin@example.com` |
 | The name under which browsers install Nacho | `appName` | `NACHO_APP_NAME` |
 
 With `off`, nobody registers: [you create the accounts](./maintenance.md#accounts). With `domains`, accounts that already exist keep working.
@@ -128,6 +128,7 @@ Every value of the chart is described in its [values.yaml](https://github.com/u-
 
 ## Related pages
 
+- [Administration](./administration.md)
 - [Calls](./calls.md)
 - [Production on Kubernetes](./production.md)
 - [Updates and maintenance](./maintenance.md)

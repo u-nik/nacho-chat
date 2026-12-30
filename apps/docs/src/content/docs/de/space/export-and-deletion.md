@@ -3,7 +3,7 @@ title: Einen Space exportieren und löschen
 description: Wie Owner den Inhalt eines Space als Datei herunterladen, den Space löschen und innerhalb von 30 Tagen wiederherstellen.
 ---
 
-Beides ist Ownern vorbehalten und steht am Ende der **Einstellungen** des Space.
+Beides ist Ownern vorbehalten und steht am Ende der **Einstellungen** des Space. Hat der Betreiber der Installation den [Space gesperrt](../reference/troubleshooting.md#mein-space-ist-gesperrt), findest du beides auf der Seite, die das sagt.
 
 ## Einen Space exportieren
 
@@ -16,7 +16,7 @@ Wähle **Space exportieren**. Du bekommst eine JSON-Datei mit
 Nicht enthalten sind
 
 - private Channels und Direktnachrichten anderer,
-- der Inhalt von Dateien; sie stehen mit Name, Größe und einem Link darin, der gilt, solange es den Space gibt,
+- der Inhalt von Dateien; sie stehen mit Name, Größe und einem Link darin, der gilt, solange es den Space gibt; im Export eines gesperrten Space fehlen diese Links,
 - gelöschte Nachrichten und Channels, geplante Nachrichten, Entwürfe und das, was Mitglieder für sich gespeichert oder eingestellt haben, etwa ihre Schlüsselwörter.
 
 Jeder Export steht im [Audit-Protokoll](./audit-log.md).

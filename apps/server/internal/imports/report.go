@@ -77,7 +77,7 @@ func (w *ReportWorker) write(ctx context.Context, args ReportArgs) (*mail.Messag
 			return fmt.Errorf("load who started the import: %w", err)
 		}
 		// Whoever has left the space, or lost it, has no business with what is in it any more.
-		if starter.Status != "active" || starter.AccountID == nil || scope.Space.DeletedAt != nil {
+		if starter.Status != "active" || starter.AccountID == nil || !tenant.InUse(scope.Space) {
 			return nil
 		}
 		recipient, err := scope.Queries.GetMailRecipient(ctx, *starter.AccountID)

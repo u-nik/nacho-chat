@@ -779,6 +779,16 @@ type PinnedMessage struct {
 	PinnedAt       time.Time
 }
 
+type PlatformAuditEvent struct {
+	ID         uuid.UUID
+	ActorID    uuid.UUID
+	Action     string
+	TargetType string
+	TargetID   *uuid.UUID
+	Data       []byte
+	CreatedAt  time.Time
+}
+
 type PushSubscription struct {
 	SessionID uuid.UUID
 	AccountID uuid.UUID
@@ -891,6 +901,8 @@ type Space struct {
 	DirectRetentionDays        *int32
 	DirectRetentionBeforeDays  *int32
 	DirectRetentionFrom        *time.Time
+	SuspendedAt                *time.Time
+	SuspensionReason           *string
 }
 
 type SpaceDomain struct {

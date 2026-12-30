@@ -26,6 +26,7 @@ function words(messages) {
   const texts = messages.audit;
   return {
     system: texts.system,
+    operator: texts.operator,
     deletedAccount: messages.members.deletedAccount,
     directConversation: texts.directConversation,
     roles: messages.roles,
@@ -129,6 +130,25 @@ test("a role of the Space goes by the name it had at the time", () => {
   assert.equal(auditSentence(gone(0), words(en)), "Ada deleted the role Host");
   assert.equal(auditSentence(gone(1), words(en)), "Ada deleted the role Host, which 1 member had");
   assert.equal(auditSentence(gone(1), words(de)), "Ada hat die Rolle „Host“ gelöscht, die für 1 Mitglied galt");
+});
+
+test("what a platform admin did is the operator's, without a name", () => {
+  const byOperator = { actor: null, data: { byOperator: true } };
+  assert.equal(
+    auditSentence(event("space.suspended", byOperator), words(en)),
+    "The operator of this installation suspended the space",
+  );
+  assert.equal(
+    auditSentence(event("space.unsuspended", byOperator), words(de)),
+    "Der Betreiber dieser Installation hat die Sperre des Space aufgehoben",
+  );
+  assert.equal(
+    auditSentence(event("space.deleted", byOperator), words(en)),
+    "The operator of this installation deleted the space",
+  );
+  // An owner still appears by name, and the system as itself.
+  assert.equal(auditSentence(event("space.deleted"), words(en)), "Ada deleted the space");
+  assert.equal(auditSentence(event("space.deleted", { actor: null }), words(en)), "The system deleted the space");
 });
 
 test("the system, a deleted account and what is gone appear as such", () => {

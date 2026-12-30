@@ -1,6 +1,7 @@
 import { UNREAD_BADGE_MAX } from "../constants/chat.ts";
 import type { components } from "./api/schema";
 import { formatCalendarDay, formatList } from "./format.ts";
+import { isInUse } from "./spaces.ts";
 
 type Conversation = components["schemas"]["Conversation"];
 type ConversationList = components["schemas"]["ConversationList"];
@@ -238,13 +239,14 @@ export interface SpaceCounts extends ListCounts {
 }
 
 // What a Space counts in the Space rail. For the Space shown the sum of its list applies, which events and fetches keep
-// more precise than the counter of all Spaces; the threads come from that counter. A deleted Space counts nothing.
+// more precise than the counter of all Spaces; the threads come from that counter. A deleted or suspended Space
+// counts nothing.
 export function spaceCounts(
-  space: Pick<Space, "id" | "deletion">,
+  space: Pick<Space, "id" | "deletion" | "suspension">,
   counts: UnreadCounts | undefined,
   listed: ListCounts | undefined,
 ): SpaceCounts {
-  if (space.deletion != null) {
+  if (!isInUse(space)) {
     return { unread: 0, mentions: 0, threads: 0 };
   }
   return {
@@ -258,7 +260,7 @@ export function spaceCounts(
 // the shown Space's list, `inActivity` how many mentions its "Activity" counts. That has those in threads as well: one
 // through a group, in a thread the person does not follow, waits nowhere else.
 export function waitingAcross(
-  spaces: readonly Pick<Space, "id" | "deletion">[],
+  spaces: readonly Pick<Space, "id" | "deletion" | "suspension">[],
   counts: UnreadCounts | undefined,
   shownId: string | null,
   listed: ListCounts | undefined,

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { Trash2 } from "lucide-react";
+import { Ban, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { usePop } from "@/components/ui/use-pop";
 import { listCounts, spaceCounts, unreadBadge, waitingIn } from "@/lib/conversations";
@@ -11,12 +11,14 @@ import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { SpaceIcon } from "./space-icon";
 
-// A Space in the Space rail; the active one carries a mark at the edge, a border and a shadow, a deleted one an icon,
-// unread messages a counter that names the mentions, on the accent's gradient, when there are any. Unread messages and
-// followed threads with new replies are counted.
+// A Space in the Space rail; the active one carries a mark at the edge, a border and a shadow, a deleted or suspended
+// one an icon, unread messages a counter that names the mentions, on the accent's gradient, when there are any. Unread
+// messages and followed threads with new replies are counted.
 export function SpaceRailItem({ space }: { space: Space }) {
   const messages = useMessages();
   const deleted = space.deletion != null;
+  const suspended = !deleted && space.suspension != null;
+  const ClosedIcon = deleted ? Trash2 : Ban;
   const shown = useParams({ strict: false, select: (params) => params.slug === space.slug });
   // Read only, and only for the Space shown: events and fetches keep its list complete, and the list's sum is more
   // precise than the counter of all Spaces. Nobody observes the other Spaces' lists here; otherwise they would stay in
@@ -38,7 +40,11 @@ export function SpaceRailItem({ space }: { space: Space }) {
     select: (params) => params.slug === space.slug && params.conversationId !== undefined,
   });
   const pop = usePop(badge, counts !== undefined && (!shown || list.data !== undefined) && !reading);
-  const name = deleted ? messages.shell.deletedSpace({ name: space.name }) : space.name;
+  const name = deleted
+    ? messages.shell.deletedSpace({ name: space.name })
+    : suspended
+      ? messages.shell.suspendedSpace({ name: space.name })
+      : space.name;
   const waiting = waitingIn(unread, threads, mentions).map((entry) =>
     messages.shell.waiting[entry.kind]({ count: entry.count }),
   );
@@ -54,6 +60,7 @@ export function SpaceRailItem({ space }: { space: Space }) {
       data-slug={space.slug}
       data-icon={space.icon}
       data-deleted={deleted}
+      data-suspended={suspended}
       data-unread={unread}
       data-mentions={mentions}
       data-threads={threads}
@@ -68,14 +75,14 @@ export function SpaceRailItem({ space }: { space: Space }) {
         icon={space.icon}
         src={space.iconUrl}
         // Hovered it rises by 2 px, pressed it gives way (DESIGN.md, Focus and motion).
-        className="transition duration-(--dur-2) group-hover:shadow-raised motion-safe:ease-spring group-aria-[current=page]:border-2 group-aria-[current=page]:border-foreground group-aria-[current=page]:shadow-raised group-data-[deleted=true]:opacity-50 motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-96"
+        className="transition duration-(--dur-2) group-hover:shadow-raised motion-safe:ease-spring group-aria-[current=page]:border-2 group-aria-[current=page]:border-foreground group-aria-[current=page]:shadow-raised group-data-[deleted=true]:opacity-50 group-data-[suspended=true]:opacity-50 motion-safe:group-hover:-translate-y-0.5 motion-safe:group-active:scale-96"
       />
-      {deleted && (
+      {(deleted || suspended) && (
         <span
           aria-hidden="true"
           className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full border border-border bg-surface text-danger"
         >
-          <Trash2 className="size-3" />
+          <ClosedIcon className="size-3" />
         </span>
       )}
       {total > 0 && (

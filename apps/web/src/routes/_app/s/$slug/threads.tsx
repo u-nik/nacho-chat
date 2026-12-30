@@ -5,12 +5,13 @@ import { useSpace } from "@/components/space/use-active-space";
 import { ThreadList } from "@/components/thread/thread-list";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { threadQueries } from "@/lib/queries/threads";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/threads")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null) {
+    if (space !== null && isInUse(space)) {
       // The list shows its loading and error states itself; the loader only shortens the way to the first page.
       await context.queryClient.prefetchInfiniteQuery(threadQueries.list(space.id));
     }

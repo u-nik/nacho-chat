@@ -7,13 +7,14 @@ import { useSpace } from "@/components/space/use-active-space";
 import { seesWholeSpace } from "@/lib/permissions";
 import { groupQueries } from "@/lib/queries/groups";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/groups")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     // A guest sees no group (3.3): there is nothing to load for them.
-    if (space !== null && space.deletion == null && seesWholeSpace(space.membership.role)) {
+    if (space !== null && isInUse(space) && seesWholeSpace(space.membership.role)) {
       // The list shows its loading and error states itself; the loader only shortens the way to it.
       await context.queryClient.prefetchQuery(groupQueries.list(space.id));
     }

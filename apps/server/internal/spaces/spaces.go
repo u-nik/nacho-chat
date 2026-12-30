@@ -193,11 +193,12 @@ func searchLanguage(language string) string {
 }
 
 // Get returns a space as one of its members sees it. Owners also get a space that is deleted and can still
-// be restored; that is where they take the deletion back. Whoever manages the space also gets its numbers, in which
-// guests count apart from members, and what its files take up.
+// be restored, or that is suspended; that is where they take the deletion back and read why it is suspended.
+// Whoever manages the space also gets its numbers, in which guests count apart from members, and what its files
+// take up.
 func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.Space, error) {
 	var view openapi.Space
-	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingClosed, func(scope *tenant.Scope) error {
 		view = scopeView(scope)
 		if !scope.Member.SeesUsage() {
 			return nil
@@ -366,7 +367,7 @@ func deletionView(space dbgen.Space) (openapi.SpaceDeletion, bool) {
 func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, body openapi.SpaceDeletionRequest) (openapi.SpaceDeletion, bool, error) {
 	var deletion openapi.SpaceDeletion
 	var created bool
-	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingClosed, func(scope *tenant.Scope) error {
 		created = false
 		// Deleting waits its turn like every change to members and roles: who stopped being an owner a
 		// moment ago deletes nothing any more, and of two owners who delete at once the second finds the
@@ -384,41 +385,60 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 			deletion = existing
 			return nil
 		}
-		// The channels it shares with other spaces end their connections, as if the space ended them itself;
-		// restoring it does not bring them back (docs/specification.md 3.27).
-		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID, Actor: scope.Member.ID}
-		if err := s.channels.SpaceDeleting(ctx, change); err != nil {
-			return err
-		}
-		now := s.now()
-		purgeAt := now.Add(deletionGrace)
-		space, err := scope.Queries.MarkSpaceDeleted(ctx, dbgen.MarkSpaceDeletedParams{ID: spaceID, DeletedAt: &now, PurgeAt: &purgeAt})
-		if err != nil {
-			return fmt.Errorf("delete space: %w", err)
-		}
-		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
-			Action:     audit.SpaceDeleted,
-			Actor:      scope.Member.ID,
-			TargetType: audit.TargetSpace,
-			Target:     spaceID,
-		})
+		space, err := s.beginDeletion(ctx, scope, nil)
 		if err != nil {
 			return err
 		}
 		if err := s.notifyOwners(ctx, scope, NoticeSpaceDeleted, uuid.Nil, nil, actor); err != nil {
 			return err
 		}
-		spaceChanged(scope.Outbox, spaceID)
 		deletion, created = deletionView(space)
 		return nil
 	})
 	return deletion, created, err
 }
 
+// beginDeletion takes the space of scope out of use, for the member of scope or, without one, for a platform admin; data
+// goes into the entry of the audit log. The caller holds the space (Scope.Lock), has found it not deleted, and tells the
+// owners.
+func (s *Service) beginDeletion(ctx context.Context, scope *tenant.Scope, data map[string]any) (dbgen.Space, error) {
+	spaceID := scope.Space.ID
+	// The channels it shares with other spaces end their connections, as if the space ended them itself;
+	// restoring it does not bring them back (docs/specification.md 3.27).
+	change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID, Actor: scope.Member.ID}
+	if err := s.channels.SpaceDeleting(ctx, change); err != nil {
+		return dbgen.Space{}, err
+	}
+	now := s.now()
+	purgeAt := now.Add(deletionGrace)
+	space, err := scope.Queries.MarkSpaceDeleted(ctx, dbgen.MarkSpaceDeletedParams{ID: spaceID, DeletedAt: &now, PurgeAt: &purgeAt})
+	if err != nil {
+		return dbgen.Space{}, fmt.Errorf("delete space: %w", err)
+	}
+	err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
+		Action:     audit.SpaceDeleted,
+		Actor:      scope.Member.ID,
+		TargetType: audit.TargetSpace,
+		Target:     spaceID,
+		Data:       data,
+	})
+	if err != nil {
+		return dbgen.Space{}, err
+	}
+	spaceChanged(scope.Outbox, spaceID)
+	// Nobody but its owners listens to a space that is suspended; the others still see it in their list.
+	if space.SuspendedAt != nil {
+		if err := s.tellMembers(ctx, scope); err != nil {
+			return dbgen.Space{}, err
+		}
+	}
+	return space, nil
+}
+
 // Deletion returns since when a space is deleted and until when it can be restored.
 func (s *Service) Deletion(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.SpaceDeletion, error) {
 	var deletion openapi.SpaceDeletion
-	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingClosed, func(scope *tenant.Scope) error {
 		if !scope.Member.CanAsOwner(authz.DeleteSpace) {
 			return apierror.Forbidden()
 		}
@@ -435,7 +455,7 @@ func (s *Service) Deletion(ctx context.Context, actor Actor, spaceID uuid.UUID) 
 // Restore takes the deletion of a space back. A deleted space does not count towards the spaces of an
 // account, so bringing one back is one more space for whoever does it and is checked like creating one.
 func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) error {
-	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingClosed, func(scope *tenant.Scope) error {
 		// The account first, then the space: the order every change keeps.
 		if _, err := lockAccount(ctx, scope.Queries, actor.AccountID); err != nil {
 			return err

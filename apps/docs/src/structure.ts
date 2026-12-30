@@ -89,6 +89,7 @@ export const SECTIONS: Section[] = [
       "installation/docker-compose",
       "installation/kubernetes",
       "installation/settings",
+      "installation/administration",
       "installation/calls",
       "installation/production",
       "installation/backup",
