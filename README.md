@@ -120,27 +120,28 @@ Agents build the issues on the project board [Nacho Features](https://github.com
 that reaches the ready status of one of its workflows. `agentic-worker.yaml` holds the workflows, their statuses and
 their prompts.
 
-![The agentic worker's flow: an issue in Ready is built, its pull request rated by risk, reviewed and, if rated risk:low, merged by the merge workflow; medium and high wait in Approved for a person](docs/images/agentic-worker.svg)
+![The agentic worker's flow: an issue in Ready is built, its pull request rated by risk, reviewed and merged by the merge workflow; a change to the agents' own rules waits in Needs Info for a person](docs/images/agentic-worker.svg)
 
 | Workflow | Takes | Does | Hands on to |
 |---|---|---|---|
 | build (`github`) | Ready | Implements the issue and opens the pull request | To Classify |
 | classify (`github/classify`) | To Classify | Rates the risk: `risk:low`, `risk:medium` or `risk:high` on the pull request and the issue | In Review |
 | review (`github/review`) | In Review | Reviews as deeply as the risk calls for | Approved; Ready with blocking findings |
-| merge (`github/merge`) | Approved, only `risk:low` | Checks the review, the checks and the mergeability again, then squash-merges | Done; Ready with red checks or conflicts; To Classify if the pull request changed after its review |
+| merge (`github/merge`) | Approved | Checks the review, the checks and the mergeability again, then squash-merges | Done; Ready with red checks or conflicts; To Classify if the pull request changed after its review |
 
-- Pull requests rated `risk:medium` or `risk:high` stay in Approved until a person merges them. For `risk:low`, the
-  merge workflow checks everything itself and does not rely on branch protection.
+- Pull requests of every risk level are merged without a person once their review approves them; the level decides how
+  deep the review goes. The merge workflow checks everything itself and does not rely on branch protection.
 - The repository is public, and only people who may write to it say what the agents do: the prompts read titles,
   descriptions, comments and reviews with commands that leave out everybody else's text. CodeRabbit's findings are hints
   to check against the code. For an issue opened by somebody else, a collaborator writes the requirement in a comment of
   their own; without one, the agent asks for it (Needs Info).
 - An objection of anybody holds a merge back. Of what somebody without write access wrote, the merge workflow sees that
   it is there, not what it says: it lists it in the issue (Needs Info), and a person reads it and moves the issue back to
-  Approved. A review that asks for changes holds until it is dismissed or its author approves.
+  Approved. A review that asks for changes holds until it is dismissed or its author approves. What the review leaves to
+  a person, such as a trial on a real device, holds the merge back as well (Needs Info).
 - The agents' own rules are `agentic-worker.yaml`, every `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`, and everything
-  in a `.claude/`. A pull request that changes one is always `risk:high`, and the merge workflow leaves it to a person
-  whatever its label says.
+  in a `.claude/`. A pull request that changes one is always `risk:high`, and the merge workflow does not merge it: once
+  everything else is in order, it sets the issue to Needs Info, and a person merges the pull request.
 - Every workflow can ask in the issue (Needs Info) or stop (Blocked). Answer or unblock it, then move the issue back
   to the ready status of that workflow: its thread continues.
 - The build and the review share one session at a time, the merge runs one at a time, the classification without a

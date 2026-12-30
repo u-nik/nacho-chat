@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-label="Agentic worker flow: an issue in Ready is built, its pull request classified by risk, reviewed and, if rated risk:low, merged by the merge workflow; medium and high wait in Approved for a person. Blocking findings, red checks and conflicts send it back to Ready, a change after the review back to To Classify. Every workflow can ask in the issue (Needs Info) or stop at Blocked." font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">
-<title>Agentic worker flow: an issue in Ready is built, its pull request classified by risk, reviewed and, if rated risk:low, merged by the merge workflow; medium and high wait in Approved for a person. Blocking findings, red checks and conflicts send it back to Ready, a change after the review back to To Classify. Every workflow can ask in the issue (Needs Info) or stop at Blocked.</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-label="Agentic worker flow: an issue in Ready is built, its pull request classified by risk, reviewed and merged by the merge workflow; a change to the agents&#x27; own rules waits in Needs Info for a person. Blocking findings, red checks and conflicts send it back to Ready, a change after the review back to To Classify. Every workflow can ask in the issue (Needs Info) or stop at Blocked." font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, &#x27;Liberation Mono&#x27;, monospace">
+<title>Agentic worker flow: an issue in Ready is built, its pull request classified by risk, reviewed and merged by the merge workflow; a change to the agents&#x27; own rules waits in Needs Info for a person. Blocking findings, red checks and conflicts send it back to Ready, a change after the review back to To Classify. Every workflow can ask in the issue (Needs Info) or stop at Blocked.</title>
 <defs>
 <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><rect x="7" y="7" width="2" height="2" fill="#232842"/></pattern>
 </defs>
@@ -60,7 +60,7 @@
 <path d="M744,76H900V80H904V84H908V298H904V302H900V306H744V302H740V298H736V84H740V80H744Z" fill="none" stroke="#3d4566" stroke-width="1.5" stroke-dasharray="4 4"/>
 <text x="748" y="98" font-size="15" fill="#eef1f7" font-weight="700">merge</text>
 <text x="748" y="116" font-size="12" fill="#a3abc2">github/merge</text>
-<text x="748" y="133" font-size="12" fill="#7ef3ff">merges risk:low</text>
+<text x="748" y="133" font-size="12" fill="#7ef3ff">merges every risk</text>
 <path d="M760,152H892V156H896V160H900V200H896V204H892V208H760V204H756V200H752V160H756V156H760Z" fill="#0b0d16"/>
 <path d="M756,148H888V152H892V156H896V196H892V200H888V204H756V200H752V196H748V156H752V152H756Z" fill="#1c2135" stroke="#7aa7ff" stroke-width="2"/>
 <rect x="762" y="163" width="10" height="10" fill="#7aa7ff"/>
@@ -73,7 +73,7 @@
 <text x="780" y="280" font-size="13" fill="#a3abc2">in_progress</text>
 <polyline points="776,204 776,236" fill="none" stroke="#ffb52e" stroke-width="2"/>
 <path d="M776,235H772V233H768V231H764V241H768V239H772V237H776Z" fill="#ffb52e" transform="rotate(90 776 236)"/>
-<text x="786" y="225" font-size="12" fill="#ffb52e">claims risk:low</text>
+<text x="786" y="225" font-size="12" fill="#ffb52e">claims</text>
 <polyline points="224,264 262,264 262,176 300,176" fill="none" stroke="#7ef3ff" stroke-width="2"/>
 <path d="M300,175H296V173H292V171H288V181H292V179H296V177H300Z" fill="#7ef3ff"/>
 <polyline points="448,264 486,264 486,176 524,176" fill="none" stroke="#7ef3ff" stroke-width="2"/>
@@ -95,9 +95,6 @@
 <polyline points="860,292 860,392" fill="none" stroke="#7ef3ff" stroke-width="2"/>
 <path d="M860,391H856V389H852V387H848V397H852V395H856V393H860Z" fill="#7ef3ff" transform="rotate(90 860 392)"/>
 <text x="868" y="380" font-size="12" fill="#7ef3ff">squash</text>
-<polyline points="896,176 932,176 932,420 896,420" fill="none" stroke="#eef1f7" stroke-width="2"/>
-<path d="M896,419H892V417H888V415H884V425H888V423H892V421H896Z" fill="#eef1f7" transform="rotate(180 896 420)"/>
-<text x="892" y="468" font-size="12" fill="#eef1f7" text-anchor="end">risk:medium, high: you merge</text>
 <text x="64" y="480" font-size="12" fill="#a3abc2" font-weight="700" letter-spacing="2">IN EVERY WORKFLOW</text>
 <path d="M76,500H220V504H224V508H228V548H224V552H220V556H76V552H72V548H68V508H72V504H76Z" fill="#0b0d16"/>
 <path d="M72,496H216V500H220V504H224V544H220V548H216V552H72V548H68V544H64V504H68V500H72Z" fill="#1c2135" stroke="#c9a8ff" stroke-width="2"/>
