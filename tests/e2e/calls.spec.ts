@@ -448,7 +448,9 @@ test("a call that is still being started when the desktop app's window closes is
   // The same in the moment between the click on "Join" and the way into the call, while the person leaves another one.
   await join.evaluate(async (button) => {
     (button as HTMLElement).click();
-    (window as unknown as { __nachoDesktopDeliver: (request: unknown) => void }).__nachoDesktopDeliver({ type: "closed" });
+    (window as unknown as { __nachoDesktopDeliver: (request: unknown) => void }).__nachoDesktopDeliver({
+      type: "closed",
+    });
     await new Promise((resolve) => setTimeout(resolve, 200));
   });
   expect(tokens).toBe(0);
