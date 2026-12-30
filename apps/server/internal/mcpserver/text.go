@@ -79,6 +79,7 @@ type message struct {
 	SentAt   time.Time  `json:"sentAt"`
 	EditedAt *time.Time `json:"editedAt,omitempty"`
 	Kind     string     `json:"kind,omitempty" jsonschema:"action for a message in the form of /me, call for the entry of a call; left out otherwise"`
+	Priority string     `json:"priority,omitempty" jsonschema:"important or urgent, as the author marked the message; left out for a message without a mark"`
 	Text     string     `json:"text" jsonschema:"Markdown with names in place of mentions; empty for a deleted message"`
 	// Truncated says that Text is a part.
 	Truncated bool       `json:"truncated,omitempty" jsonschema:"the text is only a part; read the message for all of it"`
@@ -103,6 +104,9 @@ func messageOf(from openapi.Message, channels map[uuid.UUID]string) message {
 	}
 	if from.Kind != openapi.Text {
 		shown.Kind = string(from.Kind)
+	}
+	if from.Priority != nil {
+		shown.Priority = string(*from.Priority)
 	}
 	if from.Label != nil && from.Label.Name != nil {
 		shown.ShownAs = *from.Label.Name

@@ -239,6 +239,7 @@ func (s *Service) notificationView(ctx context.Context, scope *tenant.Scope, who
 	case noteKeyword:
 		title = keywordTitle(reads, title, note.Keyword)
 	}
+	title = priorityTitle(reads, title, shown.Priority)
 	result = openapi.Notification{
 		SpaceId:        spaceID,
 		ConversationId: conversation.ID,

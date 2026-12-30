@@ -390,6 +390,38 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterMessage, afterKey = page[len(page)-1].MessageID, page[len(page)-1].EmojiKey
 	}
 	w.End()
+	w.Array("acknowledgements")
+	afterGiven, afterGivenAt := uuid.Nil, time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
+	for len(all) > 0 {
+		var page []dbgen.ListOwnAcknowledgementsForExportRow
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnAcknowledgementsForExport(ctx, dbgen.ListOwnAcknowledgementsForExportParams{
+				SpaceID: space.ID, MemberID: author, ConversationIds: all,
+				AfterAt: afterGivenAt, AfterMessage: afterGiven, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own acknowledgements: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, given := range page {
+			w.Value("", openapi.ExportedOwnAcknowledgement{
+				MessageId: given.MessageID, ConversationId: given.ConversationID, AcknowledgedAt: given.AcknowledgedAt,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterGiven, afterGivenAt = page[len(page)-1].MessageID, page[len(page)-1].AcknowledgedAt
+	}
+	w.End()
 	w.Array("pins")
 	afterPin := uuid.Nil
 	for len(all) > 0 {
@@ -756,6 +788,7 @@ func exportScheduled(ctx context.Context, scope *tenant.Scope, author uuid.UUID,
 			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Body: row.Body,
 			SendAt: row.SendAt, State: openapi.ScheduledMessageState(row.State), CreatedAt: row.CreatedAt,
 			Files: files[row.ID], Via: row.Via, AlsoInConversation: &row.AlsoInConversation,
+			Priority: (*openapi.MessagePriority)(row.Priority), AcknowledgementRequested: &row.AcknowledgementRequested,
 		}
 		if row.Failure != nil {
 			failure := openapi.ScheduledMessageFailure(*row.Failure)
@@ -783,7 +816,7 @@ func exportedFile(space dbgen.Space, row dbgen.File) openapi.ExportedFile {
 }
 
 // exportMessages reads a page of the messages and replies in conversations of the scope's space, with
-// their reactions and files; with author only those of this member.
+// their reactions, acknowledgements and files; with author only those of this member.
 func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uuid.UUID, author *uuid.UUID, after uuid.UUID, now time.Time) ([]openapi.ExportedMessage, error) {
 	queries, spaceID := scope.Queries, scope.Space.ID
 	rows, err := queries.ListMessagesForExport(ctx, dbgen.ListMessagesForExportParams{
@@ -819,6 +852,14 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 		}
 		reactions[row.MessageID] = groups
 	}
+	givenRows, err := queries.ListAcknowledgementsForExport(ctx, dbgen.ListAcknowledgementsForExportParams{SpaceID: spaceID, MessageIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("list acknowledgements: %w", err)
+	}
+	given := map[uuid.UUID][]openapi.ExportedAcknowledgement{}
+	for _, row := range givenRows {
+		given[row.MessageID] = append(given[row.MessageID], openapi.ExportedAcknowledgement{MemberId: row.MemberID, AcknowledgedAt: row.AcknowledgedAt})
+	}
 	fileRows, err := queries.ListAttachments(ctx, dbgen.ListAttachmentsParams{SpaceID: spaceID, MessageIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list files: %w", err)
@@ -845,7 +886,14 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 			Kind: openapi.MessageKind(row.Kind), AuthorId: row.AuthorID, Body: row.Body,
 			CreatedAt: row.CreatedAt, EditedAt: row.EditedAt,
 			Reactions: reactions[row.ID], Files: files[row.ID], Actions: actions[row.ID], Via: row.Via,
-			Forwarded: forwards[row.ID],
+			Forwarded: forwards[row.ID], Priority: (*openapi.MessagePriority)(row.Priority),
+		}
+		if row.AcknowledgementRequested {
+			acknowledgements := given[row.ID]
+			if acknowledgements == nil {
+				acknowledgements = []openapi.ExportedAcknowledgement{}
+			}
+			page[i].Acknowledgements = &acknowledgements
 		}
 		if page[i].Reactions == nil {
 			page[i].Reactions = []openapi.ExportedReaction{}

@@ -66,7 +66,8 @@ order by joined_at, member_id;
 -- name: ListMessagesForExport :many
 -- One page of the messages and replies in the conversations @conversation_ids that are not deleted; with
 -- @author_id only those of this member.
-select id, conversation_id, thread_root_id, seq, conversation_seq, kind, author_id, body, created_at, edited_at, via
+select id, conversation_id, thread_root_id, seq, conversation_seq, kind, author_id, body, created_at, edited_at, via,
+       priority, acknowledgement_requested
 from messages
 where space_id = @space_id
   and conversation_id = any (@conversation_ids::uuid[])
@@ -124,6 +125,28 @@ where r.space_id = @space_id
         and (earlier.created_at, earlier.emoji) < (r.created_at, r.emoji)
   )
 order by r.message_id, coalesce(r.emoji_key, nacho_emoji_key(r.emoji))
+limit @max_rows;
+
+-- name: ListAcknowledgementsForExport :many
+-- Who has acknowledged which of the messages @message_ids, in the order they did.
+select message_id, member_id, acknowledged_at
+from message_acknowledgements
+where space_id = @space_id
+  and message_id = any (@message_ids::uuid[])
+order by message_id, acknowledged_at, member_id;
+
+-- name: ListOwnAcknowledgementsForExport :many
+-- One page of what @member_id has acknowledged in the conversations @conversation_ids, by time, on messages that are not
+-- deleted; after_at and after_message are the last entry of the previous page.
+select k.message_id, m.conversation_id, k.acknowledged_at
+from message_acknowledgements k
+join messages m on m.space_id = k.space_id and m.id = k.message_id
+where k.space_id = @space_id
+  and k.member_id = @member_id
+  and m.conversation_id = any (@conversation_ids::uuid[])
+  and m.deleted_at is null
+  and (k.acknowledged_at, k.message_id) > (@after_at::timestamptz, @after_message::uuid)
+order by k.acknowledged_at, k.message_id
 limit @max_rows;
 
 -- name: ListMembersForExport :many

@@ -9,11 +9,13 @@ returning last_seq;
 -- name: CreateMessage :one
 -- Whoever stores a message adds it to the search index in the same transaction (IndexMessages). A message posted
 -- through a webhook may carry a label (label_name, label_emoji), one sent through a connected application its name (via).
--- A reply that also goes to the conversation has its place there in conversation_seq.
+-- A reply that also goes to the conversation has its place there in conversation_seq. Only a message that is no reply has
+-- a priority or asks to be acknowledged.
 insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
-                      label_name, label_emoji, via, conversation_seq)
+                      label_name, label_emoji, via, conversation_seq, priority, acknowledgement_requested)
 values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id, true,
-        sqlc.narg('label_name'), sqlc.narg('label_emoji'), sqlc.narg('via'), sqlc.narg('conversation_seq'))
+        sqlc.narg('label_name'), sqlc.narg('label_emoji'), sqlc.narg('via'), sqlc.narg('conversation_seq'),
+        sqlc.narg('priority'), @acknowledgement_requested)
 returning *;
 
 -- name: NoteReply :one
@@ -72,12 +74,15 @@ where space_id = @space_id
 returning *;
 
 -- name: MarkMessageDeleted :one
--- The text disappears immediately, with the application it came through; the row stays as a placeholder in the sequence.
+-- The text disappears immediately, with the application it came through and what marked the message; the row stays as a
+-- placeholder in the sequence.
 update messages
-set body       = '',
-    via        = null,
-    deleted_at = now(),
-    revision   = revision + 1
+set body                      = '',
+    via                       = null,
+    priority                  = null,
+    acknowledgement_requested = false,
+    deleted_at                = now(),
+    revision                  = revision + 1
 where space_id = @space_id
   and id = @id
 returning *;
@@ -258,6 +263,78 @@ left join accounts a on a.id = m.account_id
 where s.nth = 1
   and (s.created_at, s.member_id, s.emoji_key) > (@after_at::timestamptz, @after_member::uuid, @after_key::text)
 order by s.created_at, s.member_id, s.emoji_key
+limit @max_rows;
+
+-- name: GetAcknowledgement :one
+-- When the member acknowledged the message. The caller holds the message, as whoever writes these rows does.
+select acknowledged_at
+from message_acknowledgements
+where space_id = @space_id
+  and message_id = @message_id
+  and member_id = @member_id;
+
+-- name: AddAcknowledgement :one
+insert into message_acknowledgements (space_id, message_id, member_id)
+values (@space_id, @message_id, @member_id)
+returning acknowledged_at;
+
+-- name: RemoveAcknowledgement :exec
+delete from message_acknowledgements
+where space_id = @space_id
+  and message_id = @message_id
+  and member_id = @member_id;
+
+-- name: DeleteAcknowledgementsOfMessage :exec
+delete from message_acknowledgements
+where space_id = @space_id
+  and message_id = @message_id;
+
+-- name: SummarizeAcknowledgements :many
+-- Per message: how many members have acknowledged it, and when @member_id did. A message nobody has acknowledged is not in
+-- the result.
+select given.message_id, given.count, own.acknowledged_at as own_at
+from (select k.message_id, count(*)::bigint as count
+      from message_acknowledgements k
+      where k.space_id = @space_id
+        and k.message_id = any (@message_ids::uuid[])
+      group by k.message_id) given
+left join message_acknowledgements own
+    on own.space_id = @space_id and own.message_id = given.message_id and own.member_id = @member_id;
+
+-- name: ListAcknowledgements :many
+-- Who has acknowledged a message, in the order they did, whether or not they still belong to the conversation.
+select k.acknowledged_at, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+from message_acknowledgements k
+join memberships m on m.space_id = k.space_id and m.id = k.member_id
+left join accounts a on a.id = m.account_id
+where k.space_id = @space_id
+  and k.message_id = @message_id
+  and (k.acknowledged_at, k.member_id) > (@after_at::timestamptz, @after_member::uuid)
+order by k.acknowledged_at, k.member_id
+limit @max_rows;
+
+-- name: ListMissingAcknowledgements :many
+-- Who could acknowledge a message and has not, by the name they appear under: the active people who belong to its
+-- conversation now, without its author. Bots do not, nor do external members, who are not here.
+select m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
+from conversation_members cm
+join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+left join accounts a on a.id = m.account_id
+where cm.space_id = @space_id
+  and cm.conversation_id = @conversation_id
+  and cm.member_id <> @author_id
+  and m.kind = 'person'
+  and m.status = 'active'
+  and not exists (select 1
+                  from message_acknowledgements k
+                  where k.space_id = cm.space_id
+                    and k.message_id = @message_id
+                    and k.member_id = cm.member_id)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > (@after_name::text, @after_id::uuid)
+order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
 limit @max_rows;
 
 -- name: SpacesWithUnkeyedReactions :many

@@ -162,6 +162,46 @@ func (s *Server) DeleteReaction(ctx context.Context, request openapi.DeleteReact
 	return openapi.DeleteReaction204Response{}, nil
 }
 
+func (s *Server) ListAcknowledgements(ctx context.Context, request openapi.ListAcknowledgementsRequestObject) (openapi.ListAcknowledgementsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	state := openapi.Given
+	if request.Params.State != nil {
+		state = *request.Params.State
+	}
+	list, err := s.chat.ListAcknowledgements(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.MessageId,
+		state, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListAcknowledgements200JSONResponse(list), nil
+}
+
+func (s *Server) PutAcknowledgement(ctx context.Context, request openapi.PutAcknowledgementRequestObject) (openapi.PutAcknowledgementResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	message, err := s.chat.Acknowledge(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutAcknowledgement200JSONResponse(message), nil
+}
+
+func (s *Server) DeleteAcknowledgement(ctx context.Context, request openapi.DeleteAcknowledgementRequestObject) (openapi.DeleteAcknowledgementResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.chat.TakeBackAcknowledgement(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId); err != nil {
+		return nil, err
+	}
+	return openapi.DeleteAcknowledgement204Response{}, nil
+}
+
 func (s *Server) CreateMessageChoice(ctx context.Context, request openapi.CreateMessageChoiceRequestObject) (openapi.CreateMessageChoiceResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

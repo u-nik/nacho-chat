@@ -138,6 +138,46 @@ func (q *Queries) GetMembershipForExport(ctx context.Context, arg GetMembershipF
 	return i, err
 }
 
+const listAcknowledgementsForExport = `-- name: ListAcknowledgementsForExport :many
+select message_id, member_id, acknowledged_at
+from message_acknowledgements
+where space_id = $1
+  and message_id = any ($2::uuid[])
+order by message_id, acknowledged_at, member_id
+`
+
+type ListAcknowledgementsForExportParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
+}
+
+type ListAcknowledgementsForExportRow struct {
+	MessageID      uuid.UUID
+	MemberID       uuid.UUID
+	AcknowledgedAt time.Time
+}
+
+// Who has acknowledged which of the messages @message_ids, in the order they did.
+func (q *Queries) ListAcknowledgementsForExport(ctx context.Context, arg ListAcknowledgementsForExportParams) ([]ListAcknowledgementsForExportRow, error) {
+	rows, err := q.db.Query(ctx, listAcknowledgementsForExport, arg.SpaceID, arg.MessageIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAcknowledgementsForExportRow
+	for rows.Next() {
+		var i ListAcknowledgementsForExportRow
+		if err := rows.Scan(&i.MessageID, &i.MemberID, &i.AcknowledgedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAuditEventsForExport = `-- name: ListAuditEventsForExport :many
 select id, actor_id, action, target_type, target_id, data, created_at
 from audit_events
@@ -391,7 +431,8 @@ func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForEx
 }
 
 const listMessagesForExport = `-- name: ListMessagesForExport :many
-select id, conversation_id, thread_root_id, seq, conversation_seq, kind, author_id, body, created_at, edited_at, via
+select id, conversation_id, thread_root_id, seq, conversation_seq, kind, author_id, body, created_at, edited_at, via,
+       priority, acknowledgement_requested
 from messages
 where space_id = $1
   and conversation_id = any ($2::uuid[])
@@ -411,17 +452,19 @@ type ListMessagesForExportParams struct {
 }
 
 type ListMessagesForExportRow struct {
-	ID              uuid.UUID
-	ConversationID  uuid.UUID
-	ThreadRootID    *uuid.UUID
-	Seq             int64
-	ConversationSeq *int64
-	Kind            string
-	AuthorID        uuid.UUID
-	Body            string
-	CreatedAt       time.Time
-	EditedAt        *time.Time
-	Via             *string
+	ID                       uuid.UUID
+	ConversationID           uuid.UUID
+	ThreadRootID             *uuid.UUID
+	Seq                      int64
+	ConversationSeq          *int64
+	Kind                     string
+	AuthorID                 uuid.UUID
+	Body                     string
+	CreatedAt                time.Time
+	EditedAt                 *time.Time
+	Via                      *string
+	Priority                 *string
+	AcknowledgementRequested bool
 }
 
 // One page of the messages and replies in the conversations @conversation_ids that are not deleted; with
@@ -453,7 +496,66 @@ func (q *Queries) ListMessagesForExport(ctx context.Context, arg ListMessagesFor
 			&i.CreatedAt,
 			&i.EditedAt,
 			&i.Via,
+			&i.Priority,
+			&i.AcknowledgementRequested,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnAcknowledgementsForExport = `-- name: ListOwnAcknowledgementsForExport :many
+select k.message_id, m.conversation_id, k.acknowledged_at
+from message_acknowledgements k
+join messages m on m.space_id = k.space_id and m.id = k.message_id
+where k.space_id = $1
+  and k.member_id = $2
+  and m.conversation_id = any ($3::uuid[])
+  and m.deleted_at is null
+  and (k.acknowledged_at, k.message_id) > ($4::timestamptz, $5::uuid)
+order by k.acknowledged_at, k.message_id
+limit $6
+`
+
+type ListOwnAcknowledgementsForExportParams struct {
+	SpaceID         uuid.UUID
+	MemberID        uuid.UUID
+	ConversationIds []uuid.UUID
+	AfterAt         time.Time
+	AfterMessage    uuid.UUID
+	MaxRows         int32
+}
+
+type ListOwnAcknowledgementsForExportRow struct {
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	AcknowledgedAt time.Time
+}
+
+// One page of what @member_id has acknowledged in the conversations @conversation_ids, by time, on messages that are not
+// deleted; after_at and after_message are the last entry of the previous page.
+func (q *Queries) ListOwnAcknowledgementsForExport(ctx context.Context, arg ListOwnAcknowledgementsForExportParams) ([]ListOwnAcknowledgementsForExportRow, error) {
+	rows, err := q.db.Query(ctx, listOwnAcknowledgementsForExport,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.ConversationIds,
+		arg.AfterAt,
+		arg.AfterMessage,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnAcknowledgementsForExportRow
+	for rows.Next() {
+		var i ListOwnAcknowledgementsForExportRow
+		if err := rows.Scan(&i.MessageID, &i.ConversationID, &i.AcknowledgedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

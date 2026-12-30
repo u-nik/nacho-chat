@@ -41,6 +41,8 @@ named as (
     delete from mentions x where x.space_id = $1 and x.message_id = any ($2::uuid[])),
 reacted as (
     delete from reactions x where x.space_id = $1 and x.message_id = any ($2::uuid[])),
+acknowledged as (
+    delete from message_acknowledgements x where x.space_id = $1 and x.message_id = any ($2::uuid[])),
 pinned as (
     delete from pinned_messages x where x.space_id = $1 and x.message_id = any ($2::uuid[]))
 delete from message_search x where x.space_id = $1 and x.message_id = any ($2::uuid[])
@@ -297,13 +299,15 @@ func (q *Queries) DeleteSubscriptionsOfThreads(ctx context.Context, arg DeleteSu
 
 const expireMessages = `-- name: ExpireMessages :exec
 update messages
-set body        = '',
-    via         = null,
-    label_name  = null,
-    label_emoji = null,
-    deleted_at  = coalesce(deleted_at, now()),
-    expired_at  = now(),
-    revision    = revision + 1
+set body                      = '',
+    via                       = null,
+    label_name                = null,
+    label_emoji               = null,
+    priority                  = null,
+    acknowledgement_requested = false,
+    deleted_at                = coalesce(deleted_at, now()),
+    expired_at                = now(),
+    revision                  = revision + 1
 where space_id = $1
   and id = any ($2::uuid[])
 `
