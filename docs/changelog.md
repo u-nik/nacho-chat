@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.49.0](https://github.com/u-nik/nacho-chat/compare/v0.48.0...v0.49.0) (2026-12-30)
+
+
+### Features
+
+* install with Docker Compose, and an installation guide in place of the operations document ([#366](https://github.com/u-nik/nacho-chat/issues/366)) ([5abd4d8](https://github.com/u-nik/nacho-chat/commit/5abd4d820ac0c10b0321fe361249793b6da28436))
+
+
+### Bug Fixes
+
+* **server:** the application's login may connect where CloudNativePG 1.31 created the database ([#367](https://github.com/u-nik/nacho-chat/issues/367)) ([e9b07ba](https://github.com/u-nik/nacho-chat/commit/e9b07ba9f094940bf8c9627b04ce08f9c69b7e84))
+
 ## [0.48.0](https://github.com/u-nik/nacho-chat/compare/v0.47.0...v0.48.0) (2026-12-29)
 
 
