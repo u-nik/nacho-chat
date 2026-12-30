@@ -63,7 +63,7 @@ In einem Channel für Ankündigungen schreiben wenige, und alle lesen. So geht W
 
 Wer dem Channel angehört und Owner oder Admin ist oder eine Rolle mit **Channels verwalten** hat, darf immer schreiben. Wen du hinzufügst oder entfernst, gilt sofort, ohne zu speichern, und bleibt vermerkt, auch wenn wieder alle schreiben dürfen. Wer den Channel verlässt, steht danach nicht mehr in der Liste.
 
-Alle anderen lesen, reagieren, folgen Threads und ändern oder löschen, was sie früher geschrieben haben. Statt des Eingabefelds sehen sie, wer schreiben darf:
+Alle anderen lesen, reagieren, [bestätigen Nachrichten](../messages/priority.md), folgen Threads und ändern oder löschen, was sie früher geschrieben haben. Statt des Eingabefelds sehen sie, wer schreiben darf:
 
 ![Ein Channel, in dem statt des Eingabefelds steht, dass nur bestimmte Personen schreiben können](../../../../assets/screenshots/de/channels/posting-line.webp)
 
@@ -90,7 +90,7 @@ Ein Space kann seine Nachrichten nach einer Zahl von Tagen löschen, und Owner k
 
 ## Einen Channel archivieren
 
-Schalte in den Einstellungen **Archiviert** ein oder tippe `/archive`. Der Channel bleibt lesbar und in der Suche zu finden, nimmt aber keine Nachrichten, Reaktionen und Dateien mehr an. Auch bearbeiten, löschen und anheften lässt sich darin nichts. Schalte es wieder aus, um weiterzumachen.
+Schalte in den Einstellungen **Archiviert** ein oder tippe `/archive`. Der Channel bleibt lesbar und in der Suche zu finden, nimmt aber keine Nachrichten, Reaktionen, Bestätigungen und Dateien mehr an. Auch bearbeiten, löschen und anheften lässt sich darin nichts. Schalte es wieder aus, um weiterzumachen.
 
 Archiviere einen Channel, wenn ein Projekt vorbei ist: Alles bleibt, bis auf Nachrichten, deren [Frist](../space/retention.md) vorbei ist, und in der Seitenleiste steht er in blasser Schrift.
 

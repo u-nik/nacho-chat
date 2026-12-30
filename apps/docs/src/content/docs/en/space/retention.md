@@ -29,9 +29,9 @@ After that, Nacho looks every hour for messages that have become too old. Nobody
 
 ## What is deleted
 
-What counts is when a message was sent, not when it was edited. That a message is pinned, saved or has reactions does not keep it.
+What counts is when a message was sent, not when it was edited. That a message is pinned, saved, acknowledged or has reactions does not keep it.
 
-- A message goes with its text, its files, reactions and link previews. It is no longer pinned, nobody has it in their saved messages, activity or search results any more, and a link to it leads nowhere.
+- A message goes with its text, its files, reactions, [acknowledgements](../messages/priority.md) and link previews. It is no longer pinned, nobody has it in their saved messages, activity or search results any more, and a link to it leads nowhere.
 - Replies are messages of their own and go after their own time. As long as a thread has younger replies, or somebody has scheduled one, the line **Message deleted** stays in place of its first message.
 - Where somebody [forwarded](../messages/forward.md) the message, their own comment stays, and instead of the message it says **The original was deleted**.
 - The entry of a [call](../messages/calls.md) goes after its time as well.

@@ -63,6 +63,8 @@ Owners, admins and everybody with **Manage channels** have these rights in publi
 | Edit and delete own messages | yes | yes | yes | yes | yes |
 | Edit messages of others | no | no | no | no | no |
 | Delete messages of others, remove their files | yes | yes | no | no | **Delete messages of others**, in conversations they belong to |
+| Mark a message as important or urgent and ask for [acknowledgement](../messages/priority.md) | yes | yes | yes | yes | yes |
+| Acknowledge messages of others | yes | yes | yes | yes | yes |
 | Pin and unpin messages, those of others too | yes | yes | yes | yes | yes |
 | Forward messages they can read to where they may write | yes | yes | yes | yes | yes |
 | Add, change, move and remove links of a conversation, those of others too | yes | yes | yes | yes | yes |
@@ -74,7 +76,7 @@ Owners, admins and everybody with **Manage channels** have these rights in publi
 | Start and join calls | yes | yes | yes | yes | yes |
 | Use the built-in commands | yes | yes | yes | yes | yes |
 
-In a channel where [only certain people may post](../channels/manage.md#let-only-certain-people-post), everybody except owners, admins and people with **Manage channels** needs their name on its list to write, forward or schedule messages there, start a call or a workflow, pin or change links. Reading, reacting, joining a call and changing their own messages stay open to them, and replying in threads unless the channel restricts that too.
+In a channel where [only certain people may post](../channels/manage.md#let-only-certain-people-post), everybody except owners, admins and people with **Manage channels** needs their name on its list to write, forward or schedule messages there, start a call or a workflow, pin or change links. Reading, reacting, acknowledging messages, joining a call and changing their own messages stay open to them, and replying in threads unless the channel restricts that too.
 
 ## Groups, emoji and integrations
 

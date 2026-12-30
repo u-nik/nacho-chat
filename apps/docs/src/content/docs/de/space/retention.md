@@ -29,9 +29,9 @@ Danach sucht Nacho jede Stunde nach Nachrichten, die zu alt geworden sind. Was e
 
 ## Was gelöscht wird
 
-Es zählt, wann eine Nachricht gesendet wurde, nicht, wann sie bearbeitet wurde. Dass eine Nachricht angeheftet oder gespeichert ist oder Reaktionen hat, bewahrt sie nicht.
+Es zählt, wann eine Nachricht gesendet wurde, nicht, wann sie bearbeitet wurde. Dass eine Nachricht angeheftet, gespeichert oder bestätigt ist oder Reaktionen hat, bewahrt sie nicht.
 
-- Eine Nachricht geht mit ihrem Text, ihren Dateien, Reaktionen und Vorschauen von Links. Sie ist nicht mehr angeheftet, niemand hat sie noch unter den gespeicherten Nachrichten, in der Aktivität oder in Suchergebnissen, und ein Link zu ihr führt ins Leere.
+- Eine Nachricht geht mit ihrem Text, ihren Dateien, Reaktionen, [Bestätigungen](../messages/priority.md) und Vorschauen von Links. Sie ist nicht mehr angeheftet, niemand hat sie noch unter den gespeicherten Nachrichten, in der Aktivität oder in Suchergebnissen, und ein Link zu ihr führt ins Leere.
 - Antworten sind eigene Nachrichten und gehen nach ihrer eigenen Zeit. Solange ein Thread jüngere Antworten hat oder jemand eine geplant hat, bleibt an der Stelle seiner ersten Nachricht die Zeile **Nachricht gelöscht**.
 - Hat jemand die Nachricht [weitergeleitet](../messages/forward.md), bleibt der eigene Kommentar, und statt der Nachricht steht dort **Das Original wurde gelöscht**.
 - Auch der Eintrag eines [Anrufs](../messages/calls.md) geht nach seiner Zeit.

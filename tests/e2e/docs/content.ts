@@ -47,6 +47,8 @@ export interface Content {
   /** Announcements in a channel in which only certain people may post, and what somebody asks about the last one. */
   news: [string, string];
   newsReply: string;
+  /** What Clara marks as urgent and asks everybody to acknowledge. */
+  urgent: string;
   direct: string[];
   /** What Ben and Deniz write to each other and Anna. */
   group: [string, string];
@@ -167,6 +169,7 @@ const en: Content = {
     "From April on, the studio opens at 8:00. The alarm switches itself off from then on.",
   ],
   newsReply: "Does that go for the workshop as well?",
+  urgent: "The electricity is off on Friday from 6 p.m. Please shut down your computer before you leave.",
   direct: [
     "Do you have a moment for the offer to Harbor Print?",
     "Sure, right after the meeting. I'll call you.",
@@ -303,6 +306,7 @@ const de: Content = {
     "Ab April öffnet das Studio um 8:00 Uhr. Die Alarmanlage schaltet sich dann von selbst aus.",
   ],
   newsReply: "Gilt das auch für die Werkstatt?",
+  urgent: "Am Freitag ist ab 18 Uhr der Strom abgestellt. Fahrt bitte euren Rechner herunter, bevor ihr geht.",
   direct: [
     "Hast du einen Moment für das Angebot an Hafendruck?",
     "Klar, gleich nach der Besprechung. Ich rufe dich an.",
