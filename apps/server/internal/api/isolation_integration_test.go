@@ -29,6 +29,8 @@ type world struct {
 	// channel is the main channel of the space, with both members in it, message something said there.
 	channel openapi.Conversation
 	message uuid.UUID
+	// asking is a message of the member that asks everybody else in the channel to acknowledge it.
+	asking uuid.UUID
 	// file was sent in the channel.
 	file uuid.UUID
 	// scheduled is a message the owner scheduled in the channel. They have begun another one there, and one in the
@@ -93,6 +95,7 @@ func (a *app) world(t *testing.T) world {
 	a.begin(t, ada, acme, channel.Id, "begun")
 	a.beginReply(t, ada, acme, channel.Id, message.Id, "begun below")
 	savedMessage := a.saves(t, ada, acme, message.Id, object{})
+	asking := a.asks(t, mia, acme, channel.Id, "please confirm", "urgent")
 	channel = a.conversation(t, ada, acme, channel.Id)
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
 	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
@@ -122,7 +125,7 @@ func (a *app) world(t *testing.T) world {
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
-		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.Endpoint("planted"),
+		channel: channel, message: message.Id, asking: asking.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.Endpoint("planted"),
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
@@ -268,6 +271,8 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{invitationId}", w.invitation.String(),
 		"{token}", w.token,
 		"{conversationId}", w.channel.Id.String(),
+		// Nobody acknowledges what they said themselves.
+		"{messageId}/acknowledgement", w.asking.String()+"/acknowledgement",
 		"{messageId}", w.message.String(),
 		"{fileId}", w.file.String(),
 		"{linkId}", w.link.Id.String(),
@@ -346,6 +351,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'conversation member ' || t::text from conversation_members t
 			union all select 'message ' || t::text from messages t
 			union all select 'reaction ' || t::text from reactions t
+			union all select 'acknowledgement ' || t::text from message_acknowledgements t
 			union all select 'pin ' || t::text from pinned_messages t
 			union all select 'link ' || t::text from conversation_links t
 			union all select 'call ' || t::text from calls t
