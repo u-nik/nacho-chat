@@ -105,7 +105,7 @@ Der Helm-Chart installiert alles, was zu Nacho gehört: die Anwendung, PostgreSQ
 4. Warte, bis Nacho läuft, das dauert ein bis zwei Minuten, und teste die Installation:
 
    ```sh
-   kubectl wait deployment --all --for=condition=Available --namespace nacho --timeout=5m
+   kubectl rollout status deployment,statefulset --namespace nacho --timeout=5m
    helm test nacho --namespace nacho --logs
    ```
 

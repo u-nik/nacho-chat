@@ -148,6 +148,12 @@ for kept in cluster/nacho-postgres objectstore/nacho-backup secret/nacho-backup-
 done
 ```
 
+Geht die Sicherung in den Speicher des Charts, wie im Produktionsprofil, dann fehlt dieser Speicher solange, und das Volume der Datenbank läuft voll. Halte die Datenbank an, wenn es länger als ein paar Tage dauert. Starte sie mit `off` statt `on` wieder, direkt bevor du den Chart erneut installierst:
+
+```sh
+kubectl annotate cluster nacho-postgres --namespace nacho --overwrite cnpg.io/hibernation=on
+```
+
 Um alles zu löschen, was sich nicht rückgängig machen lässt, lösche die Datenbank und danach den Namespace, wenn sonst nichts darin läuft:
 
 ```sh

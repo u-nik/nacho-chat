@@ -105,7 +105,7 @@ Skip what your cluster already has.
 4. Wait until Nacho runs, which takes one or two minutes, and test the installation:
 
    ```sh
-   kubectl wait deployment --all --for=condition=Available --namespace nacho --timeout=5m
+   kubectl rollout status deployment,statefulset --namespace nacho --timeout=5m
    helm test nacho --namespace nacho --logs
    ```
 

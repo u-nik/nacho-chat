@@ -45,9 +45,9 @@ and whether the bundled PostgreSQL has a connection for every one the pods can o
 A changed name prefix (fullnameOverride) creates an empty database next to the one of this release, which stays
 (postgres.keepOnUninstall), also from before helm uninstall. lookup asks the cluster: where the chart is rendered without
 it (ArgoCD, helm template), it finds nothing, and nobody is warned. The copy of the restore check is no Cluster of the
-release: it does not carry part-of. Whoever wants the empty one takes the old one out of the release first,
-by its label, and so does whoever moves by postgres.recovery: its values may stay after a restore
-and say nothing about a move.
+release: it does not carry part-of. Whoever wants the empty one takes the old one out of the release first, by its
+label, once it carries the annotation that keeps it, and so does whoever moves by postgres.recovery: its values may stay
+after a restore and say nothing about a move.
 */}}
 {{- $name := printf "%s-postgres" (include "nacho.fullname" .) }}
 {{- $found := false }}
@@ -62,7 +62,7 @@ and say nothing about a move.
 {{- end }}
 {{- if and $others (not $found) }}
 {{- $old := first $others }}
-{{- fail (printf "the database of the release %s is the Cluster %s, but with the name prefix %q the chart would create another one, %s, next to it. Set fullnameOverride to %q to keep the database. To start with an empty one and leave the old one running, take it out of the release first, with postgres.keepOnUninstall on: kubectl label cluster %s --namespace %s app.kubernetes.io/instance-" .Release.Name $old (include "nacho.fullname" .) $name (trimSuffix "-postgres" $old) $old .Release.Namespace) }}
+{{- fail (printf "the database of the release %s is the Cluster %s, but with the name prefix %q the chart would create another one, %s, next to it. Set fullnameOverride to %q to keep the database. To start with an empty one and keep the old one, first roll out postgres.keepOnUninstall (the default) under the old name prefix, or Helm deletes the old one. Then take it out of the release: kubectl label cluster %s --namespace %s app.kubernetes.io/instance- . If it writes its backup into the storage of the chart, which the new name replaces, stop it as well, or its volume fills up: kubectl annotate cluster %s --namespace %s --overwrite cnpg.io/hibernation=on" .Release.Name $old (include "nacho.fullname" .) $name (trimSuffix "-postgres" $old) $old .Release.Namespace $old .Release.Namespace) }}
 {{- end }}
 {{- end }}
 {{- if .Values.postgres.enabled }}

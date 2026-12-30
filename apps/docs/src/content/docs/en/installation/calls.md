@@ -41,9 +41,9 @@ description: Switch on audio and video calls on a Kubernetes installation, with 
        files: nacho-files-tls
        calls: nacho-calls-tls        # new
    calls:                            # new
-     enabled: true
-     turn:
-       tlsSecret: nacho-turn-tls
+     enabled: true                   # new
+     turn:                           # new
+       tlsSecret: nacho-turn-tls     # new
    ```
 
 5. Call somebody in a different network, and once more from a network that lets only web pages through. The first call uses the two ports, the second goes through port 443.

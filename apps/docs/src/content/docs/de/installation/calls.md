@@ -41,9 +41,9 @@ description: Audio- und Videoanrufe auf einer Kubernetes-Installation einschalte
        files: nacho-files-tls
        calls: nacho-calls-tls        # neu
    calls:                            # neu
-     enabled: true
-     turn:
-       tlsSecret: nacho-turn-tls
+     enabled: true                   # neu
+     turn:                           # neu
+       tlsSecret: nacho-turn-tls     # neu
    ```
 
 5. Ruf jemanden in einem anderen Netz an und noch einmal aus einem Netz, das nur Webseiten durchlässt. Der erste Anruf benutzt die beiden Ports, der zweite läuft über Port 443.

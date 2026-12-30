@@ -148,6 +148,12 @@ for kept in cluster/nacho-postgres objectstore/nacho-backup secret/nacho-backup-
 done
 ```
 
+If the backup goes into the storage of the chart, as in the production profile, that storage is gone meanwhile, and the volume of the database fills up. For more than a few days, stop the database. Start it again with `off` in place of `on` right before you install the chart again:
+
+```sh
+kubectl annotate cluster nacho-postgres --namespace nacho --overwrite cnpg.io/hibernation=on
+```
+
 To delete everything, which cannot be undone, delete the database and then the namespace, if nothing else runs in it:
 
 ```sh
