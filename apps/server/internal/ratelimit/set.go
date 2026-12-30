@@ -50,6 +50,9 @@ const (
 	// DomainChecks: the questions of the owners to the DNS about a domain of a space, counted per space instead of per
 	// account.
 	DomainChecks Class = "domain_checks"
+	// Administration: what platform admins look at and change (docs/specification.md 3.37). The search in the spaces asks
+	// whenever the typing rests, and looking up addresses one after the other is not what it is for.
+	Administration Class = "administration"
 	// SignInFailures: what fails before there is a session, a wrong password, code, passkey, link or captcha, counted
 	// per IP address instead of per account. What succeeds is given back (Return).
 	SignInFailures Class = "sign_in_failures"
@@ -80,7 +83,8 @@ func Defaults() Rules {
 		WorkflowHooks: {Burst: 10, Every: time.Second},
 		Credentials:   {Burst: 10, Every: time.Minute},
 		// Each domain of a space once, and after that one of them every half minute.
-		DomainChecks: {Burst: 10, Every: 30 * time.Second},
+		DomainChecks:   {Burst: 10, Every: 30 * time.Second},
+		Administration: {Burst: 30, Every: 2 * time.Second},
 		// Many people can be behind one address; whoever goes on failing gets thirty more in five minutes.
 		SignInFailures: {Burst: 30, Every: 10 * time.Second},
 		// A page reports ten errors at the most.

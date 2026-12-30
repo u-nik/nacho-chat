@@ -113,11 +113,12 @@
       "deleted": {
         "subject": "The space “{space}” was deleted",
         "text": "{hasActor, select, yes {{actor}} other {An owner}} deleted the space “{space}”.",
-        "deadline": "Until {date} any owner can take the deletion back. After that the space and everything in it is removed for good."
+        "byOperator": "The operator of this installation deleted the space “{space}”.",
+        "deadline": "Until {date} any owner can take the deletion back. {suspended, select, yes {The operator of this installation has suspended the space, so it stays closed to its members even then. } other {}}After that the space and everything in it is removed for good."
       },
       "restored": {
         "subject": "The space “{space}” has been restored",
-        "text": "{hasActor, select, yes {{actor}} other {An owner}} took the deletion of the space “{space}” back. The space is there for all its members again."
+        "text": "{hasActor, select, yes {{actor}} other {An owner}} took the deletion of the space “{space}” back. {suspended, select, yes {The operator of this installation has suspended the space, so its members still cannot open it.} other {The space is there for all its members again.}}"
       },
       "retention": {
         "subject": "Messages in the space “{space}” will be deleted",

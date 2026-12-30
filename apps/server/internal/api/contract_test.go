@@ -318,6 +318,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"spacesCreatedPerDay":            spaces.MaxSpacesCreatedPerDay,
 		"invitationsPerSpaceAndDay":      spaces.MaxInvitationsPerSpaceAndDay,
 		"emailInvitationDays":            spaces.EmailInvitationDays,
+		"suspensionReasonLength":         spaces.MaxSuspensionReasonLength,
 		"domainsPerSpace":                spaces.MaxDomainsPerSpace,
 		"domainGraceDays":                spaces.DomainGraceDays,
 		"guestChannelsPerInvitation":     spaces.MaxGuestChannels,

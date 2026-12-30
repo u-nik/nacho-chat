@@ -123,7 +123,7 @@ func (w *DomainCheckWorker) Work(ctx context.Context, _ *river.Job[DomainCheckAr
 }
 
 // dueDomain returns the domain to ask about, nil if it is no longer due: removed, lapsed or checked by an owner since the
-// list was read, or its space is gone.
+// list was read, or its space is gone or not in use.
 func (s *Service) dueDomain(ctx context.Context, spaceID, domainID uuid.UUID) (*dueDomain, error) {
 	var due *dueDomain
 	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
@@ -135,7 +135,7 @@ func (s *Service) dueDomain(ctx context.Context, spaceID, domainID uuid.UUID) (*
 		if err != nil {
 			return err
 		}
-		if domain.NextCheckAt != nil && !domain.NextCheckAt.After(s.now()) && scope.Space.DeletedAt == nil {
+		if domain.NextCheckAt != nil && !domain.NextCheckAt.After(s.now()) && tenant.InUse(scope.Space) {
 			due = &dueDomain{spaceID: spaceID, id: domainID, domain: domain.Domain, value: domain.Value}
 		}
 		return nil
@@ -153,8 +153,8 @@ func (s *Service) noteCheck(ctx context.Context, due *dueDomain) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if scope.Space.DeletedAt != nil {
-			// Deleted meanwhile. If somebody restores it, the domain is due again.
+		if !tenant.InUse(scope.Space) {
+			// Deleted or suspended meanwhile. Once it is back, the domain is due again.
 			return nil
 		}
 		if due.err != nil {

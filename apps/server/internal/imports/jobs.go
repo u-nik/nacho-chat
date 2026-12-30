@@ -331,8 +331,8 @@ func (w *StepWorker) fail(ctx context.Context, args StepArgs, reason string) err
 	return err
 }
 
-// load returns an import that is in the state its job is for. An import whose space was deleted ends: nobody can look at
-// it any more, and nothing more is written into a space that is about to go.
+// load returns an import that is in the state its job is for. An import whose space was deleted or suspended ends:
+// nobody can look at it any more, and nothing more is written there.
 func (w *StepWorker) load(ctx context.Context, args StepArgs, status string) (dbgen.SpaceImport, error) {
 	var current dbgen.SpaceImport
 	err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
@@ -340,7 +340,7 @@ func (w *StepWorker) load(ctx context.Context, args StepArgs, status string) (db
 		if current, err = find(ctx, scope, args.ImportID); err != nil {
 			return err
 		}
-		if scope.Space.DeletedAt == nil || current.Status != status || status == statusCancelling {
+		if tenant.InUse(scope.Space) || current.Status != status || status == statusCancelling {
 			return nil
 		}
 		if current, err = lock(ctx, scope, args.ImportID); err != nil || current.Status != status {

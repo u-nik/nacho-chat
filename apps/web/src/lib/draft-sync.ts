@@ -116,8 +116,9 @@ export interface DraftSync {
   // What the cache holds of a Space has changed: its drafts, or its conversations.
   savedChanged: (spaceId: string) => void;
   conversationsChanged: (spaceId: string) => void;
-  // The Spaces the person belongs to: a draft in any other goes from the device.
-  spacesChanged: (spaceIds: readonly string[]) => void;
+  // The Spaces the person belongs to: a draft in any other goes from the device. In those of `closed` nobody works right
+  // now: they are deleted or suspended.
+  spacesChanged: (spaceIds: readonly string[], closed?: readonly string[]) => void;
   // Another tab changed what the device holds.
   storedElsewhere: (key: string, draft: DeviceDraft | null) => void;
   // Whether drafts of an older version wait for their Space, and which conversations a Space has, to find it.
@@ -170,6 +171,7 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
   const unanswered = new Map<string, ReadonlySet<Draft>>();
   // What the server refused, as it was then: it is sent again only once it is different.
   const refused = new Map<string, DeviceDraft>();
+  let closedSpaces: readonly string[] = [];
   const converted = new WeakMap<SavedDraft, Draft>();
   let revision = 0;
   let stopped = false;
@@ -814,13 +816,19 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
       reconcileAll(spaceId);
       tell();
     },
-    spacesChanged: (spaceIds) => {
+    spacesChanged: (spaceIds, closed = []) => {
+      const reopened = closedSpaces.filter((spaceId) => !closed.includes(spaceId));
+      closedSpaces = closed;
       for (const [key, entry] of [...drafts]) {
         if (entry.spaceId !== null && !spaceIds.includes(entry.spaceId)) {
           callOff(delays, key);
           set(key, null);
+        } else if (entry.spaceId !== null && reopened.includes(entry.spaceId)) {
+          // Refused because nobody got in: it goes out now that the Space is open again.
+          refused.delete(key);
         }
       }
+      reopened.forEach(reconcileAll);
       tell();
     },
     storedElsewhere: (key, entry) => {

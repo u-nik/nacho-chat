@@ -10,7 +10,7 @@ import { conversationQueries } from "@/lib/queries/conversations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { adoptConversation } from "@/lib/queries/sync";
-import { spaceBySlug } from "@/lib/spaces";
+import { shownSpace } from "@/lib/spaces";
 import { type SwitcherGroups, type SwitcherItem, switcherGroups } from "@/lib/switcher";
 import { useSettled } from "@/lib/use-settled";
 import { useLocale, useMessages } from "@/messages";
@@ -36,7 +36,7 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
   const queryClient = useQueryClient();
   const slug = useParams({ strict: false, select: (params) => params.slug });
   const spaces = useQuery(spaceQueries.list()).data?.items;
-  const space = slug === undefined || spaces === undefined ? null : spaceBySlug(spaces, slug);
+  const space = spaces === undefined ? null : shownSpace(spaces, slug ?? null);
   // Without a Space there is nothing to ask: the queries are paused, and their ID is empty then.
   const spaceId = space?.id ?? "";
   const wanted = query.trim();

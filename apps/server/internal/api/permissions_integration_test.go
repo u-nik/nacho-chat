@@ -95,6 +95,12 @@ func (a *app) takeAll(t *testing.T, w world, who *person, member uuid.UUID, oper
 	}
 }
 
+// ofMembers reports whether an operation is one of the members of a space. The platform admins name a space as well, and
+// are none of its members (platform_integration_test.go).
+func ofMembers(op api.Operation) bool {
+	return strings.HasPrefix(op.Path, "/api/v1/spaces/{spaceId}")
+}
+
 // meets reports whether somebody with these permissions has what an operation needs that is no conditional one.
 func meets(op api.Operation, permissions []openapi.Permission, owner bool) bool {
 	if op.Permission.Is(forOwners) {
@@ -115,7 +121,7 @@ func (a *app) refuses(t *testing.T, w world, who *person, member uuid.UUID, perm
 	w = a.refreshed(t, w)
 	before := a.fingerprint(t)
 	for _, op := range api.LoadDescription(t).Operations {
-		if !strings.Contains(op.Path, "{spaceId}") || op.Permission.Is(forAll) || op.Permission.Is(conditional) {
+		if !ofMembers(op) || op.Permission.Is(forAll) || op.Permission.Is(conditional) {
 			continue
 		}
 		if meets(op, permissions, owner) {
@@ -218,7 +224,7 @@ func TestWhatDeclaresNoPermissionIsForEverybody(t *testing.T) {
 	}
 	var operations []api.Operation
 	for _, op := range api.LoadDescription(t).Operations {
-		if strings.Contains(op.Path, "{spaceId}") && op.Permission.Is(forAll) {
+		if ofMembers(op) && op.Permission.Is(forAll) {
 			operations = append(operations, op)
 		}
 	}

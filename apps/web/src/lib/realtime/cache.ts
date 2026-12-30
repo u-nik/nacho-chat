@@ -2,6 +2,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { mentionsMayBeGone, reloadActivitySoon } from "@/lib/queries/activity";
+import { isRecorded } from "@/lib/queries/administration";
 import { botKeys } from "@/lib/queries/bots";
 import {
   fetchSettled,
@@ -47,11 +48,13 @@ import {
   reloadThreadsOf,
   reloadUnread,
   showsList,
+  spaceOfKey,
 } from "@/lib/queries/sync";
 import { threadKeys, threadQueries } from "@/lib/queries/threads";
 import { unreadQueries } from "@/lib/queries/unread";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
 import { mayHoldNotice } from "@/lib/read-state";
+import { isInUse } from "@/lib/spaces";
 import type { Thread } from "@/types";
 import type { RealtimeEvent } from "./events";
 import { workflowsChanged } from "./workflows";
@@ -77,7 +80,9 @@ export function reloadAfterInterruption(queryClient: QueryClient): void {
   // The list of the direct messages would show for a moment what was said last before the interruption.
   queryClient.removeQueries({ queryKey: directKeys.lists(), type: "inactive" });
   void queryClient.invalidateQueries({
-    predicate: (query) => !LOCAL.includes(query.queryKey[0]) && !followed.includes(query),
+    // Nor does a look at a Space of the administration repeat itself: it would be recorded as another one.
+    predicate: (query) =>
+      !LOCAL.includes(query.queryKey[0]) && !isRecorded(query.queryKey) && !followed.includes(query),
   });
   // Scheduled messages reload even where nobody shows them, as with their event: a failure in the meantime is told on
   // every device (tellScheduledFailures).
@@ -273,13 +278,46 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   });
 }
 
-// Name, icon and settings of a Space, its roles, or its deletion. What the person may themselves comes with the list of
-// Spaces; the roles and what an open form of the Space shows (its settings, what members and guests may) load once the
-// list says that the Space is still there: a deleted one is delivered to hardly anybody.
+// The person's Spaces that nobody can use right now, deleted or suspended.
+function closedSpaces(queryClient: QueryClient): ReadonlySet<string> {
+  const spaces = queryClient.getQueryData(spaceQueries.list().queryKey)?.items ?? [];
+  return new Set(spaces.filter((space) => !isInUse(space)).map((space) => space.id));
+}
+
+// What the cache holds of a Space under a key without the path of a route (spaceOfKey).
+const NAMED_BY_SPACE: readonly unknown[] = [conversationLinkKeys.all()[0], conversationKeys.references("")[0]];
+
+// Which of the Spaces that were closed can be used again. While one was closed, nothing told of what changed in it: what
+// was loaded before goes, or loads again where somebody shows it already.
+function reloadReopened(queryClient: QueryClient, closed: ReadonlySet<string>): void {
+  for (const space of queryClient.getQueryData(spaceQueries.list().queryKey)?.items ?? []) {
+    if (!closed.has(space.id) || !isInUse(space)) {
+      continue;
+    }
+    const ofSpace = ({ queryKey }: { queryKey: QueryKey }) =>
+      spaceOfKey(queryKey) === space.id || (NAMED_BY_SPACE.includes(queryKey[0]) && queryKey[1] === space.id);
+    queryClient.removeQueries({
+      type: "inactive",
+      // A loader that is fetching it right now would lose its answer.
+      predicate: (query) => ofSpace(query) && query.state.fetchStatus === "idle",
+    });
+    void queryClient.invalidateQueries({ predicate: ofSpace });
+    // Both stay, for what is compared with them: the drafts of this device, and the messages that failed meanwhile, which
+    // every device tells even where nobody shows them (reloadAfterInterruption).
+    reloadDrafts(queryClient, space.id);
+    void queryClient.invalidateQueries({ queryKey: scheduledQueries.list(space.id).queryKey, refetchType: "all" });
+  }
+}
+
+// Name, icon and settings of a Space, its roles, its deletion or its suspension. What the person may themselves comes
+// with the list of Spaces; the roles and what an open form of the Space shows (its settings, what members and guests
+// may) load once the list says that the Space is still in use: another one is delivered to hardly anybody.
 async function spaceChanged(queryClient: QueryClient, spaceId: string): Promise<void> {
+  const closed = closedSpaces(queryClient);
   await queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
+  reloadReopened(queryClient, closed);
   const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
-  if (spaces?.items.some((space) => space.id === spaceId && space.deletion == null)) {
+  if (spaces?.items.some((space) => space.id === spaceId && isInUse(space))) {
     void queryClient.invalidateQueries({ queryKey: roleQueries.list(spaceId).queryKey, exact: true });
     void queryClient.invalidateQueries({ queryKey: spaceQueries.detail(spaceId).queryKey, exact: true });
   }
@@ -290,6 +328,7 @@ async function spaceChanged(queryClient: QueryClient, spaceId: string): Promise<
 // members of each Space the person still belongs to reload too. Asking for those of a Space they have just lost would
 // only bring an error.
 function membershipsChanged(queryClient: QueryClient): void {
+  const closed = closedSpaces(queryClient);
   void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
   // A Space the person has just joined another way is no longer offered.
@@ -301,6 +340,7 @@ function membershipsChanged(queryClient: QueryClient): void {
     if (state === undefined || state.status !== "success" || state.isInvalidated) {
       return;
     }
+    reloadReopened(queryClient, closed);
     for (const space of queryClient.getQueryData(spaceQueries.list().queryKey)?.items ?? []) {
       void queryClient.invalidateQueries({ queryKey: memberKeys.ofSpace(space.id) });
       void queryClient.invalidateQueries({ queryKey: conversationKeys.memberListsOf(space.id) });

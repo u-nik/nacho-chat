@@ -120,7 +120,7 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 		started = openapi.WorkflowHookStarted{}
 		newer = unknownWorkflow{}
 		capped = false
-		if scope.Space.DeletedAt != nil {
+		if !tenant.InUse(scope.Space) {
 			return apierror.NotFound()
 		}
 		spaceID := scope.Space.ID

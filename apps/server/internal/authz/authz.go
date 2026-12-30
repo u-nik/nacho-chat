@@ -168,9 +168,9 @@ func (m Member) SeesUsage() bool {
 	return m.Can(ManageSpace)
 }
 
-// SeesDeletedSpace answers whether m still gets into a space that is deleted and can be restored. The list
-// of spaces of an account applies the same rule in SQL (ListSpacesOfAccount).
-func (m Member) SeesDeletedSpace() bool {
+// SeesClosedSpace answers whether m still gets into a space that is deleted and can be restored, or that is suspended.
+// The list of spaces of an account applies the same rule to deleted ones in SQL (ListSpacesOfAccount).
+func (m Member) SeesClosedSpace() bool {
 	return m.owns()
 }
 

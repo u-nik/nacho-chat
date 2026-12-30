@@ -69,6 +69,7 @@ export const LIMITS = {
   membersPerGroup: 1000,
   groupHandleLength: 80,
   groupDescriptionLength: 1000,
+  suspensionReasonLength: 500,
   groupMentionsPerMessage: 5,
   groupMentionFreeMembers: 50,
   botsPerSpace: 50,

@@ -135,9 +135,10 @@ limit @max_rows;
 -- Who the account of the transaction is in its Spaces: active memberships in Spaces that still exist.
 -- realtime reads from it the name next to "is typing", whether the member has set themselves away,
 -- whether they are a guest, who hears less of the Space (5.8), and by which rules their account is quiet
--- (internal/quiet), with the version of the account that has them.
+-- (internal/quiet), with the version of the account that has them. suspended: only
+-- an Owner still hears anything of the Space (3.37).
 select m.space_id, m.id, m.away, m.role, coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
-       a.quiet, a.time_zone, a.version as account_version
+       (s.suspended_at is not null)::boolean as suspended, a.quiet, a.time_zone, a.version as account_version
 from memberships m
 join spaces s on s.id = m.space_id and s.deleted_at is null
 join accounts a on a.id = m.account_id

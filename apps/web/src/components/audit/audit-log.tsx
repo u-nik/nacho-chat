@@ -25,6 +25,7 @@ export function AuditLog({ space }: { space: Space }) {
   });
   const words: AuditTexts = {
     system: texts.system,
+    operator: texts.operator,
     deletedAccount: messages.members.deletedAccount,
     directConversation: texts.directConversation,
     roles: messages.roles,

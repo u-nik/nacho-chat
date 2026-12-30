@@ -719,7 +719,7 @@ set channel_retention_days        = $1,
     updated_at                    = now()
 where id = $7
   and version = $8
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, suspended_at, suspension_reason
 `
 
 type SetSpaceRetentionParams struct {
@@ -779,6 +779,8 @@ func (q *Queries) SetSpaceRetention(ctx context.Context, arg SetSpaceRetentionPa
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.SuspendedAt,
+		&i.SuspensionReason,
 	)
 	return i, err
 }

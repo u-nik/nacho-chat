@@ -110,7 +110,7 @@ func (s *Service) open(invitation dbgen.Invitation, space dbgen.Space) bool {
 	case invitation.GuestUntil != nil && !invitation.GuestUntil.After(s.now()):
 		// Whoever joined as a guest now would be one past their end date.
 		return false
-	case space.DeletedAt != nil:
+	case !tenant.InUse(space):
 		return false
 	case invitation.Kind == kindLink && !space.InvitationLinksEnabled:
 		return false
@@ -717,7 +717,7 @@ func (s *Service) PreviewInvitation(ctx context.Context, actor Actor, token stri
 			return fmt.Errorf("check membership: %w", err)
 		}
 		switch {
-		case member && space.DeletedAt != nil:
+		case member && !tenant.InUse(space):
 			return apierror.InvitationGone()
 		case member:
 			// Nothing left to accept, but the link still leads somewhere: into the space.
@@ -850,7 +850,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 		ID: membership.ID, SpaceID: spaceID, AccountID: account.ID, Away: membership.Away, Colors: membership.Colors,
 	}.As(authz.Stored(membership.Role, membership.RoleID, membership.RoleName, membership.RolePermissions), tenant.SettingsOf(space))
 	if known && membership.Status == statusActive {
-		if space.DeletedAt != nil {
+		if !tenant.InUse(space) {
 			return none, false, apierror.InvitationGone()
 		}
 		member, err := loadMember(ctx, queries, viewer, spaceID, membership.ID)

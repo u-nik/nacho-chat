@@ -484,6 +484,7 @@
     "invitationsWithCount": "Open invitations: {count}",
     "account": "Account",
     "deletedSpace": "{name} (deleted)",
+    "suspendedSpace": "{name} (suspended)",
     "invitationsFailed": "Open invitations could not be loaded.",
     "spacesFailed": "Your spaces could not be loaded.",
     "navigation": "Navigation",
@@ -498,6 +499,7 @@
   "accountMenu": {
     "signedInAs": "Signed in as",
     "profile": "Profile",
+    "administration": "Administration",
     "signOut": "Sign out",
     "signingOut": "Signing out …",
     "install": "Install app"
@@ -557,6 +559,14 @@
       "export": "Export first",
       "restored": "{name} has been restored",
       "limitReached": "There is no room to restore it: an account can be in at most {perAccount, number} spaces. Leave another space, then try again."
+    },
+    "suspended": {
+      "badge": "Suspended",
+      "title": "{name} is suspended",
+      "text": "The operator of this installation has suspended the space. Nobody can use it until the suspension is lifted. The owners of the space know the reason.",
+      "ownerText": "The operator of this installation suspended the space on {date}. Until the suspension is lifted, nobody can use it, and nothing is sent, received or announced there. As an owner, you can still export or delete it.",
+      "reason": "Reason",
+      "export": "Export space"
     },
     "menu": "{name}, Space menu",
     "nav": {
@@ -1560,6 +1570,7 @@
     "notSent": "Not sent",
     "failures": {
       "not_member": "You were no longer active in this space.",
+      "space_suspended": "This space was suspended at the time.",
       "no_access": "You no longer belonged to the conversation.",
       "archived": "The channel was archived.",
       "posting_restricted": "Only certain people could still post in the channel, and you were not one of them.",
@@ -3459,6 +3470,8 @@
           "retention_changed": "Retention changed",
           "deleted": "Space deleted",
           "restored": "Space restored",
+          "suspended": "Space suspended",
+          "unsuspended": "Suspension lifted",
           "exported": "Space exported"
         },
         "member": {
@@ -3586,6 +3599,7 @@
       "message": "Go to message"
     },
     "system": "The system",
+    "operator": "The operator of this installation",
     "directConversation": "a direct message",
     "fields": {
       "name": "name",
@@ -3644,6 +3658,8 @@
         },
         "deleted": "{actor} deleted the space",
         "restored": "{actor} restored the space",
+        "suspended": "{actor} suspended the space",
+        "unsuspended": "{actor} lifted the suspension of the space",
         "exported": "{actor} exported the space"
       },
       "member": {
@@ -5151,6 +5167,104 @@
       "channelInvalid": "You cannot choose this channel here.",
       "checkboxRequired": "Must be ticked.",
       "unknownType": "This version does not know this type of field. Reload the page."
+    }
+  },
+  "administration": {
+    "title": "Administration",
+    "description": "The spaces and accounts of this installation.",
+    "recorded": "Every space you open, suspend or delete here and every account you look up is recorded in the log of the installation, together with your account.",
+    "account": {
+      "title": "Find an account",
+      "description": "Whether an email address has an account, when it last signed in and how many spaces it is in. Which ones is not shown.",
+      "label": "Email address",
+      "placeholder": "name@example.com",
+      "invalid": "Please enter a valid email address.",
+      "find": "Find account",
+      "finding": "Searching …",
+      "found": "{email} has an account.",
+      "none": "{email} has no account.",
+      "unavailable": "The administration is not available to you right now.",
+      "lastSignedIn": "Last signed in",
+      "signInUnknown": "Not known",
+      "spaces": "Spaces"
+    },
+    "spaces": {
+      "title": "Spaces",
+      "description": "All spaces of this installation, without their content and their members.",
+      "search": "Search spaces",
+      "searchPlaceholder": "Name or address",
+      "empty": "There are no spaces yet.",
+      "noMatch": "No space matches “{query}”."
+    },
+    "state": {
+      "active": "In use",
+      "suspended": "Suspended",
+      "deleted": "Deleted",
+      "removing": "Being removed"
+    },
+    "members": "{count, plural, one {# member} other {# members}}",
+    "guests": "{count, plural, one {# guest} other {# guests}}",
+    "created": "Created {date}",
+    "lastMessage": "Last message {date}",
+    "noMessage": "No messages yet",
+    "space": {
+      "back": "All spaces",
+      "title": "Space",
+      "description": "What an operator sees of a space: no content, no members.",
+      "notFoundTitle": "Space not found",
+      "notFound": "This installation has no such space, or it has been removed for good.",
+      "about": "About this space",
+      "state": "State",
+      "address": "Address",
+      "plan": "Plan",
+      "createdAt": "Created",
+      "members": "Active members",
+      "guests": "Active guests",
+      "storage": "Storage used",
+      "lastMessage": "Last message",
+      "noMessage": "None yet",
+      "owners": "Owners",
+      "ownersDescription": "Whom to write to about this space.",
+      "noOwners": "The space has no active owner.",
+      "actions": "Actions"
+    },
+    "suspension": {
+      "title": "Suspend space",
+      "text": "Nobody can use the space any more, and nothing is sent, received or announced there. Its owners see the reason and can still export or delete it. The suspension can be lifted at any time.",
+      "button": "Suspend space …",
+      "activeTitle": "Suspended since {date}",
+      "reason": "Reason",
+      "reasonHint": "The owners of the space read it. It is also in the log of the installation.",
+      "reasonTooLong": "At most {max, number} characters.",
+      "change": "Change reason …",
+      "lift": "Lift suspension …",
+      "dialog": {
+        "title": "Suspend {name}?",
+        "text": "All members lose access immediately. The owners see the reason.",
+        "confirm": "Suspend space",
+        "suspending": "Suspending …"
+      },
+      "changeDialog": {
+        "title": "Change reason",
+        "text": "{name} stays suspended. The owners see the new reason."
+      },
+      "liftDialog": {
+        "title": "Lift the suspension of {name}?",
+        "text": "Its members can use the space again. What was due in the meantime, such as scheduled messages, is not made up for.",
+        "textDeleted": "The space stays deleted. Its owners can restore it and then use it again.",
+        "confirm": "Lift suspension"
+      },
+      "suspended": "{name} is suspended",
+      "changed": "The reason has been changed",
+      "lifted": "The suspension of {name} is lifted",
+      "liftFailed": "The suspension was not lifted"
+    },
+    "deletion": {
+      "title": "Delete space",
+      "text": "The same as when an owner deletes it: for {count, plural, one {# day} other {# days}} every owner can restore the space, then it is removed for good. The owners are told by email.",
+      "button": "Delete space …",
+      "deleted": "The space is deleted and will be removed for good on {date}. Until then every owner can restore it.",
+      "removing": "The space is being removed for good."
     }
   }
 }

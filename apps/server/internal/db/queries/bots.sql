@@ -98,6 +98,14 @@ where d.space_id = @space_id
                for no key update)
 returning d.id;
 
+-- name: ListValidTokensOfSpace :many
+-- The tokens of all bots of the Space that are neither revoked nor expired.
+select id
+from api_tokens
+where space_id = @space_id
+  and revoked_at is null
+  and (expires_at is null or expires_at > now());
+
 -- name: TouchBotToken :exec
 -- Notes that the token was used in this hour; within the hour, nothing is written again.
 update api_tokens

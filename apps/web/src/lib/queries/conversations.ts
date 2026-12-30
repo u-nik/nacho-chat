@@ -4,6 +4,7 @@ import { $api, api } from "@/lib/api/client";
 import { clientError, hasErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
 import { collectPages } from "@/lib/lists";
+import { isInUse } from "@/lib/spaces";
 import type { Conversation, ConversationList, Space } from "@/types";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 import { loadSpaceBySlug } from "./spaces";
@@ -166,7 +167,7 @@ export async function loadConversation(
   conversationId: string,
 ): Promise<LoadedConversation | "missing" | null> {
   const space = await loadSpaceBySlug(queryClient, slug);
-  if (space === null || space.deletion != null) {
+  if (space === null || !isInUse(space)) {
     return null;
   }
   try {

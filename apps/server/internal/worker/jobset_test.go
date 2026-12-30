@@ -31,6 +31,7 @@ var longJobs = map[string]string{
 	"import_cleanup":           queue.Maintenance,
 	"invitation_cleanup":       queue.Maintenance,
 	"notification_cleanup":     queue.Maintenance,
+	"platform_audit_cleanup":   queue.Maintenance,
 	"reaction_keys":            queue.Maintenance,
 	"search_sweep":             queue.Maintenance,
 	"space_files_purge":        queue.Maintenance,

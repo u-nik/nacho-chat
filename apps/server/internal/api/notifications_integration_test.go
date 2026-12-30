@@ -1335,6 +1335,17 @@ func TestNothingIsToldOfASpaceSomebodyIsNoLongerIn(t *testing.T) {
 	}
 	a.hears(t, cy, told)
 
+	a.sql(t, suspendInTheDatabase, acme.Id)
+	a.hears(t, cy, nil)
+	if err := a.digest(t, acme, cyMember.Id); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.outbox.To(cy.email); len(got) != 0 {
+		t.Errorf("%d e-mails about a suspended space", len(got))
+	}
+	a.sql(t, openInTheDatabase, acme.Id)
+	a.hears(t, cy, told)
+
 	if got := a.call(t, ada, http.MethodPut, spacePath(acme, "/deletion"), object{"slug": acme.Slug}); got.status != http.StatusCreated {
 		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
 	}

@@ -194,7 +194,7 @@ findings:
   (`Account.Reaches`) where an application can call it. The other doors (`Enter`, `InSpaceAsSystem`,
   `Unbound`, `PresentInvitationToken`) check no membership; a test keeps the list of their callers, and a new caller
   needs a line there and a justification in the review. Likewise, the test keeps a list (`openings`) of the callers of
-  `InSpace` with `tenant.OwnPart`, which lets every member into a deleted Space read-only: what is read there must
+  `InSpace` with `tenant.OwnPart`, which lets every member into a deleted or suspended Space read-only: what is read there must
   belong to the member. A third list (`glimpses`) holds the callers of the queries of the owners' cleanup of private
   channels and of the warning before a member goes (specification 3.5), which read a private channel for somebody who
   does not belong to it: they return numbers and the columns of that list, never what was said there or by whom, and
@@ -203,6 +203,15 @@ findings:
   candidates of a search (specification 5.11), IDs of messages from every conversation, of which the caller hands on only
   what a query under Row-Level Security leaves. The application's database user must not bypass Row-Level Security; migrations
   run under a separate user.
+- A Space that is deleted or suspended (specification 3.2, 3.37) is not in use. `InSpace` keeps everybody out of it but
+  the owners where they still have something to do (`tenant.IncludingClosed`). A job, and whatever comes in through a
+  token or an address of the Space, asks `tenant.InUse(scope.Space)`, never the deletion alone; a query, view or
+  function of the schema that leaves out deleted Spaces leaves out suspended ones as well. The few that are about the
+  deletion itself are listed with their reasons in `internal/tenant/closed_test.go` and in
+  `TestTheSchemaLeavesOutSuspendedSpaces`.
+- Platform administration (specification 3.37) shows and changes what the table there names, and nothing more. Its routes
+  lie under `/api/v1/admin/`, which the guard of `api` closes to everybody else; a test compares the fields of their
+  answers with a list, and each step is recorded with `audit.RecordPlatform` in the transaction of what it does.
 - Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
   for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds
   one, checks `worker.PoolSize` and the pool in the chart (specification 5.9).

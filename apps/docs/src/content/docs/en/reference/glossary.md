@@ -38,6 +38,7 @@ Terms are sorted by the alphabet.
 | Secret | A key with which your system checks that a call comes from Nacho. [Check the signature](../integrations/custom-commands.md#check-the-signature) |
 | Shared channel | A channel that two spaces use together. [Shared channels](../channels/shared-channels.md) |
 | Space | The place of a team or company, with its own members, channels and settings. [Spaces](../start/spaces.md) |
+| Suspended space | A space that the operator of the installation has closed. [My space is suspended](./troubleshooting.md#my-space-is-suspended) |
 | Thread | The replies to one message. [Threads](../messages/threads.md) |
 | Token | A key with which a program acts as a bot. [Bots](../integrations/bots.md#create-a-token) |
 | Webhook | An address through which another system writes into a channel. [Webhooks](../integrations/webhooks.md) |

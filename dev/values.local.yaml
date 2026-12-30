@@ -29,6 +29,12 @@ realtime:
 worker:
   replicas: 1
 
+# For the browser tests of the administration (tests/e2e/support/administration.ts). An address gives the right only
+# once it is confirmed, so the tests register the accounts themselves; one each, so that they run side by side.
+platformAdmins:
+  - platform-admin-1@example.com
+  - platform-admin-2@example.com
+
 postgres:
   instances: 1
   storage:

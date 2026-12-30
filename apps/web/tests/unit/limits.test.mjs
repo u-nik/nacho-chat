@@ -80,6 +80,15 @@ test("handle, name and description of a group have the same length limits when c
   }
 });
 
+test("the reason of a suspension has the length the form checks", () => {
+  assert.equal(schemas.SpaceSuspensionRequest.properties.reason.maxLength, LIMITS.suspensionReasonLength);
+});
+
+test("the search of the administration takes as much as a name can have", () => {
+  const { parameters } = spec.paths["/api/v1/admin/spaces"].get;
+  assert.equal(parameters.find((parameter) => parameter.name === "query").schema.maxLength, NAME_MAX_LENGTH);
+});
+
 test("name and description of a role have the same length limits when creating and updating", () => {
   for (const schema of [schemas.SpaceRoleCreate, schemas.SpaceRoleUpdate]) {
     assert.equal(schema.properties.name.maxLength, LIMITS.roleNameLength);

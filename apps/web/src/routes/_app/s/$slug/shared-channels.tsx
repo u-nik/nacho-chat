@@ -10,12 +10,13 @@ import { LIMITS } from "@/constants/limits";
 import { can } from "@/lib/permissions";
 import { sharedChannelQueries } from "@/lib/queries/shared-channels";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/shared-channels")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && can(space, "channels.share")) {
+    if (space !== null && isInUse(space) && can(space, "channels.share")) {
       await Promise.all([
         context.queryClient.prefetchQuery(sharedChannelQueries.list(space.id)),
         context.queryClient.prefetchQuery(sharedChannelQueries.invitations(space.id)),

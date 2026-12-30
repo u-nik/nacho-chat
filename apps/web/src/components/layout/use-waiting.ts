@@ -7,6 +7,7 @@ import { savedQueries } from "@/lib/queries/saved";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { unreadQueries } from "@/lib/queries/unread";
 import { dueCount } from "@/lib/saved";
+import { isInUse } from "@/lib/spaces";
 
 // What waits in all of the person's Spaces together, counted as the Space rail counts it (space-rail-item.tsx), and what
 // only the sidebar of the Space shown counts: the mentions in the activity and the reminders that are due. In a narrow
@@ -25,7 +26,7 @@ export function useWaiting(): Waiting[] {
     })),
   })[0]?.data;
   // Observed like the sidebar does, which is not there while the drawer is closed: events keep them current only then.
-  const own = shown === null || shown.deletion != null ? [] : [shown.id];
+  const own = shown === null || !isInUse(shown) ? [] : [shown.id];
   const inActivity = useQueries({ queries: own.map((spaceId) => activityQueries.unread(spaceId)) })[0]?.data;
   const due = useQueries({
     queries: own.map((spaceId) => ({

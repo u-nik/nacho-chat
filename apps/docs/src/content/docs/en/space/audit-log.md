@@ -21,7 +21,7 @@ Open the **Settings** of the space and choose **Open audit log**. If you may not
 
 | Subject | Examples |
 | --- | --- |
-| Space | settings and [retention](./retention.md) changed, exported, deleted, restored |
+| Space | settings and [retention](./retention.md) changed, exported, deleted, restored; [suspended](../installation/administration.md#suspend-a-space) or deleted by the operator of the installation, without a name |
 | Members | joined (with an invitation by email, a link or through a domain), role changed, deactivated, removed, left |
 | Roles | created, changed with the permissions added and taken away, deleted |
 | Invitations | sent, sent again, revoked |

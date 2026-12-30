@@ -685,7 +685,7 @@ func (s *Service) sendScheduled(ctx context.Context, args ScheduledSendArgs, job
 	var refused *apierror.Error
 	if !entered {
 		// Before anything: the account is no active member of the space any more or is being deleted, or the space
-		// is deleted.
+		// is deleted or suspended (failScheduled).
 		if errors.As(err, &refused) {
 			return openapi.ScheduledMessageFailureNotMember, nil
 		}
@@ -702,7 +702,8 @@ func (s *Service) sendScheduled(ctx context.Context, args ScheduledSendArgs, job
 }
 
 // failScheduled marks a scheduled message as failed and tells its author, unless it has been deleted or given a
-// new time meanwhile. It acts for the system: the author may no longer be an active member.
+// new time meanwhile. It acts for the system: the author may no longer be an active member. Nobody gets into a suspended
+// space, so there the message says that instead.
 func (s *Service) failScheduled(ctx context.Context, args ScheduledSendArgs, jobID int64, failure openapi.ScheduledMessageFailure) error {
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		row, err := scope.Queries.LockScheduledMessage(ctx, dbgen.LockScheduledMessageParams{SpaceID: args.SpaceID, ID: args.ScheduledMessageID})
@@ -716,6 +717,9 @@ func (s *Service) failScheduled(ctx context.Context, args ScheduledSendArgs, job
 			return nil
 		}
 		code := string(failure)
+		if failure == openapi.ScheduledMessageFailureNotMember && scope.Space.SuspendedAt != nil {
+			code = string(openapi.ScheduledMessageFailureSpaceSuspended)
+		}
 		if _, err := scope.Queries.FailScheduledMessage(ctx, dbgen.FailScheduledMessageParams{SpaceID: args.SpaceID, ID: row.ID, Failure: &code}); err != nil {
 			return fmt.Errorf("mark scheduled message as failed: %w", err)
 		}

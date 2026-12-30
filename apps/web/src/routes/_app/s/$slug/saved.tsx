@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { savedQueries } from "@/lib/queries/saved";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import * as z from "@/lib/schema";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 // Whatever does not fit there counts as not given: then the view shows everything.
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/_app/s/$slug/saved")({
   loaderDeps: ({ search }) => ({ due: search.due === true }),
   loader: async ({ context, params, deps }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null) {
+    if (space !== null && isInUse(space)) {
       // The list shows its loading and error states itself; the loader only shortens the way to it. Not awaited: the
       // tabs stay in view while the other list loads.
       void context.queryClient.prefetchInfiniteQuery(savedQueries.list(space.id, deps.due));

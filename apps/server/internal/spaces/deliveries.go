@@ -813,7 +813,7 @@ func (w *EventSubscriptionNoticeWorker) Work(ctx context.Context, job *river.Job
 	var recipients []noticeRecipient
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		recipients = nil
-		if scope.Space.DeletedAt != nil {
+		if !tenant.InUse(scope.Space) {
 			return pgx.ErrNoRows
 		}
 		var err error

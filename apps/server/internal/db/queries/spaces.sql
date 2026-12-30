@@ -25,7 +25,8 @@ where id = @id
 for no key update;
 
 -- name: ListSpacesOfAccount :many
--- A deleted Space only appears for its Owners. First the live ones, then the deleted ones, each by name;
+-- A deleted Space only appears for its Owners; a suspended one for everybody, who sees that it is unavailable. First
+-- the live ones, then the deleted ones, each by name;
 -- after_deleted, after_name and after_id are the last entry of the previous page. The limit of 50 memberships
 -- keeps the list small, but not strictly: deleted Spaces do not count, and others can reactivate the account
 -- in further ones.
@@ -44,7 +45,8 @@ limit @max_rows;
 
 -- name: CountOwnActiveMemberships :one
 -- In how many Spaces the account of the transaction is an active member. Deleted Spaces do not count: for
--- their members they are gone, and they can no longer be left.
+-- their members they are gone, and they can no longer be left. Suspended ones do, which cannot be left either: they are
+-- in the list of their members and open again without asking anybody.
 select count(*)::integer
 from memberships m
 join spaces s on s.id = m.space_id
@@ -122,3 +124,22 @@ where id = @id
 delete from spaces
 where id = @id
   and purge_at <= now();
+
+-- name: SetSpaceSuspension :one
+-- Suspends a Space, or changes why it is suspended: since when stays as it was.
+update spaces
+set suspended_at      = coalesce(suspended_at, @suspended_at::timestamptz),
+    suspension_reason = @reason::text,
+    version           = version + 1,
+    updated_at        = now()
+where id = @id
+returning *;
+
+-- name: ClearSpaceSuspension :one
+update spaces
+set suspended_at      = null,
+    suspension_reason = null,
+    version           = version + 1,
+    updated_at        = now()
+where id = @id
+returning *;

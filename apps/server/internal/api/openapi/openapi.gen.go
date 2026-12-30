@@ -193,6 +193,8 @@ const (
 	AuditActionSpaceExported           AuditAction = "space.exported"
 	AuditActionSpaceRestored           AuditAction = "space.restored"
 	AuditActionSpaceRetentionChanged   AuditAction = "space.retention_changed"
+	AuditActionSpaceSuspended          AuditAction = "space.suspended"
+	AuditActionSpaceUnsuspended        AuditAction = "space.unsuspended"
 	AuditActionSpaceUpdated            AuditAction = "space.updated"
 	AuditActionSubscriptionCreated     AuditAction = "subscription.created"
 	AuditActionSubscriptionEnabled     AuditAction = "subscription.enabled"
@@ -328,6 +330,10 @@ func (e AuditAction) Valid() bool {
 	case AuditActionSpaceRestored:
 		return true
 	case AuditActionSpaceRetentionChanged:
+		return true
+	case AuditActionSpaceSuspended:
+		return true
+	case AuditActionSpaceUnsuspended:
 		return true
 	case AuditActionSpaceUpdated:
 		return true
@@ -1771,6 +1777,7 @@ const (
 	ScheduledMessageFailureNoAccess          ScheduledMessageFailure = "no_access"
 	ScheduledMessageFailureNotMember         ScheduledMessageFailure = "not_member"
 	ScheduledMessageFailurePostingRestricted ScheduledMessageFailure = "posting_restricted"
+	ScheduledMessageFailureSpaceSuspended    ScheduledMessageFailure = "space_suspended"
 	ScheduledMessageFailureThreadGone        ScheduledMessageFailure = "thread_gone"
 )
 
@@ -1790,6 +1797,8 @@ func (e ScheduledMessageFailure) Valid() bool {
 	case ScheduledMessageFailureNotMember:
 		return true
 	case ScheduledMessageFailurePostingRestricted:
+		return true
+	case ScheduledMessageFailureSpaceSuspended:
 		return true
 	case ScheduledMessageFailureThreadGone:
 		return true
@@ -2905,6 +2914,11 @@ type Account struct {
 	// PausedUntil When the pause of the notifications that is running ends; `null` without one.
 	PausedUntil *time.Time `json:"pausedUntil"`
 
+	// PlatformAdmin Whether this session belongs to a platform admin, whom the installation names: the client then shows the
+	// administration (`listPlatformSpaces`). Like `canCreateSpaces` it belongs to the session. Missing in the
+	// answers of a pod of an earlier release; a client then takes it as false.
+	PlatformAdmin *bool `json:"platformAdmin,omitempty"`
+
 	// QuietTime Whether the account is quiet, as of the answer: no notification in the browser or the desktop app, no sound, no
 	// ringing, no push and no email, while the counters go on. Whoever shows a notification asks for the account at
 	// that moment and goes by this; at `until` and at `beginsAt` it changes by itself.
@@ -3237,7 +3251,7 @@ type AuditEvent struct {
 	// it does not know by its code.
 	Action AuditAction `json:"action"`
 
-	// Actor The member who acted (`member`); `null` if the system acted.
+	// Actor The member who acted (`member`); `null` if the system acted, or a platform admin (`byOperator` in `data`).
 	Actor     *AuditObject `json:"actor"`
 	CreatedAt time.Time    `json:"createdAt"`
 
@@ -3246,6 +3260,8 @@ type AuditEvent struct {
 	//
 	// - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
 	//   `settings.…`).
+	// - `space.suspended`, `space.unsuspended`, `space.deleted`: `byOperator` is `true` if a platform admin did it. The
+	//   entry names nobody then.
 	// - `space.retention_changed`: `of`, `channels` or `directMessages`; `days`, the new period, and `daysBefore`,
 	//   the one in effect until then, `null` each for forever; `from`, when the new one applies, missing if at once.
 	// - `channel.retention_changed`: the same without `of`, and `own`, whether the channel has a period of its own;
@@ -5122,8 +5138,8 @@ type ExportedDraft struct {
 // ExportedFile The details of a file on a message; the content is not in the export file.
 type ExportedFile struct {
 	// ContentPath Where a cleared file can be fetched (`getFileContent`), relative to the application; whoever can
-	// read the conversation may fetch it. Empty for a file that is not cleared, and in a deleted Space:
-	// nobody fetches anything there until it is restored.
+	// read the conversation may fetch it. Empty for a file that is not cleared, and in a deleted or a suspended
+	// Space: nobody fetches anything there until it is back.
 	ContentPath *string            `json:"contentPath"`
 	CreatedAt   time.Time          `json:"createdAt"`
 	Id          openapi_types.UUID `json:"id"`
@@ -6576,7 +6592,8 @@ type MemberUpdatedEventType string
 // itself away there or changed its colors, its title or its phone number there; the client reloads its
 // Spaces, and in those it still belongs to the members and the members of the conversations: who becomes
 // a guest sees fewer people. Goes only to this account. If a deleted Space is restored, every active
-// member of it hears this, whoever restored it at once and the others shortly after through a job.
+// member of it hears this, whoever restored it at once and the others shortly after through a job; through the job
+// also if a Space is suspended, opened again or deleted while it is suspended (since #41).
 type MembershipsChangedEvent struct {
 	Type MembershipsChangedEventType `json:"type"`
 }
@@ -7245,6 +7262,74 @@ type PinList struct {
 	NextCursor *string   `json:"nextCursor"`
 }
 
+// PlatformAccount defines model for PlatformAccount.
+type PlatformAccount struct {
+	Exists bool `json:"exists"`
+
+	// LastSignedInAt When the account last signed in, as far as Nacho knows: from the sessions that still hold and the browsers in
+	// which the account is known (specification 4.3). `null` without an account, and once none of them is left.
+	LastSignedInAt *time.Time `json:"lastSignedInAt"`
+
+	// Spaces In how many Spaces the account is an active member, deleted ones not counted.
+	Spaces int `json:"spaces"`
+}
+
+// PlatformAccountLookupRequest defines model for PlatformAccountLookupRequest.
+type PlatformAccountLookupRequest struct {
+	// Email The whole address, whatever its case.
+	Email string `json:"email"`
+}
+
+// PlatformSpace What a platform admin sees of a Space. It names nobody, and nothing of what is in it.
+type PlatformSpace struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Deletion Set while the Space is deleted and not yet removed for good.
+	Deletion *SpaceDeletion `json:"deletion"`
+
+	// Guests How many active guests it has.
+	Guests int                `json:"guests"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// LastMessageAt When the last message was sent; `null` without one.
+	LastMessageAt *time.Time `json:"lastMessageAt"`
+
+	// Members How many active members it has, without guests and bots.
+	Members int    `json:"members"`
+	Name    string `json:"name"`
+	Plan    string `json:"plan"`
+	Slug    string `json:"slug"`
+
+	// StorageUsed What its files take up, in bytes (`SpaceStorage.used`).
+	StorageUsed int64 `json:"storageUsed"`
+
+	// Suspension Set while the Space is suspended; also in a deleted one.
+	Suspension *SpaceSuspension `json:"suspension"`
+}
+
+// PlatformSpaceDetail defines model for PlatformSpaceDetail.
+type PlatformSpaceDetail struct {
+	// Owners Its active owners, at most 100.
+	Owners []PlatformSpaceOwner `json:"owners"`
+
+	// Space What a platform admin sees of a Space. It names nobody, and nothing of what is in it.
+	Space PlatformSpace `json:"space"`
+}
+
+// PlatformSpaceList defines model for PlatformSpaceList.
+type PlatformSpaceList struct {
+	Items      []PlatformSpace `json:"items"`
+	NextCursor *string         `json:"nextCursor"`
+}
+
+// PlatformSpaceOwner defines model for PlatformSpaceOwner.
+type PlatformSpaceOwner struct {
+	Email string `json:"email"`
+
+	// Name The name the owner goes by in the Space.
+	Name string `json:"name"`
+}
+
 // PresenceEvent The status of members of a Space. As a response to `PresenceWatchSignal` it names the reported members
 // the server knows something about, afterwards, on every change, the members whose status changed, or whose
 // notifications are paused or no longer (`notificationsPaused`). A
@@ -7770,7 +7855,8 @@ type ScheduledMessageCreate struct {
 }
 
 // ScheduledMessageFailure Why sending failed. `not_member`: the member was no longer active in the Space (deactivated, or the Space
-// was deleted). `no_access`: the member no longer belonged to the conversation. `archived`: the channel was
+// was deleted). `space_suspended`: a platform admin had suspended the Space (since #41). `no_access`: the member no
+// longer belonged to the conversation. `archived`: the channel was
 // archived. `posting_restricted`: only certain people may post in the channel, and the member was none of them.
 // `mention_not_allowed`: the text addresses `@channel` or `@here`, and the member was no longer
 // allowed to. `thread_gone`: the message replied to was deleted. `invalid`: text or files no longer passed
@@ -7951,7 +8037,8 @@ type Space struct {
 	Icon string `json:"icon"`
 
 	// IconUrl Where the browser fetches the icon as a picture (`getSpaceIcon`), relative to the application;
-	// empty without a picture. A picture takes precedence over the emoji in `icon`.
+	// empty without a picture, and in a suspended Space for whoever is not an owner. A picture takes precedence
+	// over the emoji in `icon`.
 	IconUrl *string            `json:"iconUrl"`
 	Id      openapi_types.UUID `json:"id"`
 
@@ -7967,12 +8054,17 @@ type Space struct {
 	// Slug Part of the address of the Space; a DNS name.
 	Slug string `json:"slug"`
 
+	// Suspension Set while the Space is suspended. It then answers its members `not_found` like a deleted one, on every
+	// operation; its owners still read it, its icon and its deletion, export it and delete it. Missing in the
+	// answers of a pod of an earlier release; a client then takes it as `null`.
+	Suspension *SpaceSuspension `json:"suspension"`
+
 	// Usage The numbers of the Space, for whoever has `space.manage` and only in the response of `getSpace`. Guests count
 	// separately from members.
 	Usage *SpaceUsage `json:"usage,omitempty"`
 }
 
-// SpaceChangedEvent Something about the Space has changed: name, icon, settings, one of its roles or its deletion (`space.changed`), or its
+// SpaceChangedEvent Something about the Space has changed: name, icon, settings, one of its roles, its deletion or its suspension (`space.changed`), or its
 // members, their roles, their status or their display names in the Space (`members.changed`; also when one of
 // its roles is called something else or deleted, or comes to allow `channels.manage` or no longer does), or its
 // groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
@@ -7985,8 +8077,8 @@ type Space struct {
 // shares a conversation with them joined or left the Space or one of these conversations, or changed
 // role or status, or they themselves were put into a conversation or taken out of one, a channel of
 // theirs was deleted, everybody was put into it, or a direct conversation with them was opened. `groups.changed` and `commands.changed` do not
-// reach a guest; `emoji.changed` does, since guests use the emoji of the Space as well. Restoring a deleted Space reports no `space.changed`: nobody is
-// connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
+// reach a guest; `emoji.changed` does, since guests use the emoji of the Space as well. Restoring a deleted Space and lifting a suspension report no `space.changed`:
+// hardly anybody is connected to the Space then. Every active member hears `memberships.changed` instead. A new display
 // name also comes as `member.updated`; from the next release on, only that way.
 type SpaceChangedEvent struct {
 	SpaceId openapi_types.UUID    `json:"spaceId"`
@@ -8429,6 +8521,20 @@ type SpaceStorage struct {
 	// Used Files that are not deleted, blocked ones included. One that is registered but not uploaded counts for one
 	// hour.
 	Used int64 `json:"used"`
+}
+
+// SpaceSuspension A platform admin has suspended the Space (specification 3.37).
+type SpaceSuspension struct {
+	// Reason Why, as the platform admin wrote it for the owners. Missing for everybody else in the Space, who only learns
+	// that it is unavailable.
+	Reason      *string   `json:"reason,omitempty"`
+	SuspendedAt time.Time `json:"suspendedAt"`
+}
+
+// SpaceSuspensionRequest defines model for SpaceSuspensionRequest.
+type SpaceSuspensionRequest struct {
+	// Reason Why the Space is suspended; its owners read it. It can have several lines.
+	Reason string `json:"reason"`
 }
 
 // SpaceUpdate defines model for SpaceUpdate.
@@ -9890,6 +9996,18 @@ type GetJoinableSpaceIconParams struct {
 	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
 }
 
+// ListPlatformSpacesParams defines parameters for ListPlatformSpaces.
+type ListPlatformSpacesParams struct {
+	// Query Only Spaces whose name or slug contains this text, whatever its case.
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // GetBootstrapParams defines parameters for GetBootstrap.
 type GetBootstrapParams struct {
 	// SpaceId The Space the client is currently showing.
@@ -10581,6 +10699,15 @@ type PutAccountPasswordJSONRequestBody = PasswordChange
 
 // CreateRecoveryCodesJSONRequestBody defines body for CreateRecoveryCodes for application/json ContentType.
 type CreateRecoveryCodesJSONRequestBody = PasswordConfirmation
+
+// CreatePlatformAccountLookupJSONRequestBody defines body for CreatePlatformAccountLookup for application/json ContentType.
+type CreatePlatformAccountLookupJSONRequestBody = PlatformAccountLookupRequest
+
+// PutPlatformSpaceDeletionJSONRequestBody defines body for PutPlatformSpaceDeletion for application/json ContentType.
+type PutPlatformSpaceDeletionJSONRequestBody = SpaceDeletionRequest
+
+// PutPlatformSpaceSuspensionJSONRequestBody defines body for PutPlatformSpaceSuspension for application/json ContentType.
+type PutPlatformSpaceSuspensionJSONRequestBody = SpaceSuspensionRequest
 
 // CreateClientErrorJSONRequestBody defines body for CreateClientError for application/json ContentType.
 type CreateClientErrorJSONRequestBody = ClientErrorReport
@@ -11479,6 +11606,24 @@ type ServerInterface interface {
 	// GetUnread Unread per Space
 	// (GET /api/v1/account/unread)
 	GetUnread(w http.ResponseWriter, r *http.Request)
+	// CreatePlatformAccountLookup Whether there is an account with an email address
+	// (POST /api/v1/admin/account-lookups)
+	CreatePlatformAccountLookup(w http.ResponseWriter, r *http.Request)
+	// ListPlatformSpaces The Spaces of the installation
+	// (GET /api/v1/admin/spaces)
+	ListPlatformSpaces(w http.ResponseWriter, r *http.Request, params ListPlatformSpacesParams)
+	// GetPlatformSpace A Space and its owners
+	// (GET /api/v1/admin/spaces/{spaceId})
+	GetPlatformSpace(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// PutPlatformSpaceDeletion Delete a Space
+	// (PUT /api/v1/admin/spaces/{spaceId}/deletion)
+	PutPlatformSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// DeletePlatformSpaceSuspension Lift the suspension of a Space
+	// (DELETE /api/v1/admin/spaces/{spaceId}/suspension)
+	DeletePlatformSpaceSuspension(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// PutPlatformSpaceSuspension Suspend a Space
+	// (PUT /api/v1/admin/spaces/{spaceId}/suspension)
+	PutPlatformSpaceSuspension(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// GetBootstrap Everything the web client needs at startup
 	// (GET /api/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request, params GetBootstrapParams)
@@ -12907,6 +13052,183 @@ func (siw *ServerInterfaceWrapper) GetUnread(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetUnread(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePlatformAccountLookup operation middleware
+func (siw *ServerInterfaceWrapper) CreatePlatformAccountLookup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePlatformAccountLookup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPlatformSpaces operation middleware
+func (siw *ServerInterfaceWrapper) ListPlatformSpaces(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPlatformSpacesParams
+
+	// ------------- Optional query parameter "query" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", r.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "query"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "query", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPlatformSpaces(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPlatformSpace operation middleware
+func (siw *ServerInterfaceWrapper) GetPlatformSpace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlatformSpace(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutPlatformSpaceDeletion operation middleware
+func (siw *ServerInterfaceWrapper) PutPlatformSpaceDeletion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutPlatformSpaceDeletion(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePlatformSpaceSuspension operation middleware
+func (siw *ServerInterfaceWrapper) DeletePlatformSpaceSuspension(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePlatformSpaceSuspension(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutPlatformSpaceSuspension operation middleware
+func (siw *ServerInterfaceWrapper) PutPlatformSpaceSuspension(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutPlatformSpaceSuspension(w, r, spaceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23120,6 +23442,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/session", wrapper.DeleteSession)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/session/push-subscription", wrapper.DeletePushSubscription)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/session/push-subscription", wrapper.PutPushSubscription)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/admin/spaces", wrapper.ListPlatformSpaces)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/admin/spaces/{spaceId}", wrapper.GetPlatformSpace)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/admin/spaces/{spaceId}/suspension", wrapper.DeletePlatformSpaceSuspension)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/admin/spaces/{spaceId}/suspension", wrapper.PutPlatformSpaceSuspension)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/admin/spaces/{spaceId}/deletion", wrapper.PutPlatformSpaceDeletion)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/admin/account-lookups", wrapper.CreatePlatformAccountLookup)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces", wrapper.ListSpaces)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces", wrapper.CreateSpace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}", wrapper.GetSpace)
@@ -24651,6 +24979,242 @@ type GetUnreaddefaultJSONResponse struct {
 }
 
 func (response GetUnreaddefaultJSONResponse) VisitGetUnreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePlatformAccountLookupRequestObject struct {
+	Body *CreatePlatformAccountLookupJSONRequestBody
+}
+
+type CreatePlatformAccountLookupResponseObject interface {
+	VisitCreatePlatformAccountLookupResponse(w http.ResponseWriter) error
+}
+
+type CreatePlatformAccountLookup200JSONResponse PlatformAccount
+
+func (response CreatePlatformAccountLookup200JSONResponse) VisitCreatePlatformAccountLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePlatformAccountLookupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreatePlatformAccountLookupdefaultJSONResponse) VisitCreatePlatformAccountLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlatformSpacesRequestObject struct {
+	Params ListPlatformSpacesParams
+}
+
+type ListPlatformSpacesResponseObject interface {
+	VisitListPlatformSpacesResponse(w http.ResponseWriter) error
+}
+
+type ListPlatformSpaces200JSONResponse PlatformSpaceList
+
+func (response ListPlatformSpaces200JSONResponse) VisitListPlatformSpacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlatformSpacesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListPlatformSpacesdefaultJSONResponse) VisitListPlatformSpacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlatformSpaceRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type GetPlatformSpaceResponseObject interface {
+	VisitGetPlatformSpaceResponse(w http.ResponseWriter) error
+}
+
+type GetPlatformSpace200JSONResponse PlatformSpaceDetail
+
+func (response GetPlatformSpace200JSONResponse) VisitGetPlatformSpaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlatformSpacedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPlatformSpacedefaultJSONResponse) VisitGetPlatformSpaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutPlatformSpaceDeletionRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *PutPlatformSpaceDeletionJSONRequestBody
+}
+
+type PutPlatformSpaceDeletionResponseObject interface {
+	VisitPutPlatformSpaceDeletionResponse(w http.ResponseWriter) error
+}
+
+type PutPlatformSpaceDeletion200JSONResponse PlatformSpaceDetail
+
+func (response PutPlatformSpaceDeletion200JSONResponse) VisitPutPlatformSpaceDeletionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutPlatformSpaceDeletiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutPlatformSpaceDeletiondefaultJSONResponse) VisitPutPlatformSpaceDeletionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePlatformSpaceSuspensionRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type DeletePlatformSpaceSuspensionResponseObject interface {
+	VisitDeletePlatformSpaceSuspensionResponse(w http.ResponseWriter) error
+}
+
+type DeletePlatformSpaceSuspension200JSONResponse PlatformSpaceDetail
+
+func (response DeletePlatformSpaceSuspension200JSONResponse) VisitDeletePlatformSpaceSuspensionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePlatformSpaceSuspensiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePlatformSpaceSuspensiondefaultJSONResponse) VisitDeletePlatformSpaceSuspensionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutPlatformSpaceSuspensionRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *PutPlatformSpaceSuspensionJSONRequestBody
+}
+
+type PutPlatformSpaceSuspensionResponseObject interface {
+	VisitPutPlatformSpaceSuspensionResponse(w http.ResponseWriter) error
+}
+
+type PutPlatformSpaceSuspension200JSONResponse PlatformSpaceDetail
+
+func (response PutPlatformSpaceSuspension200JSONResponse) VisitPutPlatformSpaceSuspensionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutPlatformSpaceSuspensiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutPlatformSpaceSuspensiondefaultJSONResponse) VisitPutPlatformSpaceSuspensionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -35319,6 +35883,24 @@ type StrictServerInterface interface {
 	// GetUnread Unread per Space
 	// (GET /api/v1/account/unread)
 	GetUnread(ctx context.Context, request GetUnreadRequestObject) (GetUnreadResponseObject, error)
+	// CreatePlatformAccountLookup Whether there is an account with an email address
+	// (POST /api/v1/admin/account-lookups)
+	CreatePlatformAccountLookup(ctx context.Context, request CreatePlatformAccountLookupRequestObject) (CreatePlatformAccountLookupResponseObject, error)
+	// ListPlatformSpaces The Spaces of the installation
+	// (GET /api/v1/admin/spaces)
+	ListPlatformSpaces(ctx context.Context, request ListPlatformSpacesRequestObject) (ListPlatformSpacesResponseObject, error)
+	// GetPlatformSpace A Space and its owners
+	// (GET /api/v1/admin/spaces/{spaceId})
+	GetPlatformSpace(ctx context.Context, request GetPlatformSpaceRequestObject) (GetPlatformSpaceResponseObject, error)
+	// PutPlatformSpaceDeletion Delete a Space
+	// (PUT /api/v1/admin/spaces/{spaceId}/deletion)
+	PutPlatformSpaceDeletion(ctx context.Context, request PutPlatformSpaceDeletionRequestObject) (PutPlatformSpaceDeletionResponseObject, error)
+	// DeletePlatformSpaceSuspension Lift the suspension of a Space
+	// (DELETE /api/v1/admin/spaces/{spaceId}/suspension)
+	DeletePlatformSpaceSuspension(ctx context.Context, request DeletePlatformSpaceSuspensionRequestObject) (DeletePlatformSpaceSuspensionResponseObject, error)
+	// PutPlatformSpaceSuspension Suspend a Space
+	// (PUT /api/v1/admin/spaces/{spaceId}/suspension)
+	PutPlatformSpaceSuspension(ctx context.Context, request PutPlatformSpaceSuspensionRequestObject) (PutPlatformSpaceSuspensionResponseObject, error)
 	// GetBootstrap Everything the web client needs at startup
 	// (GET /api/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
@@ -36933,6 +37515,181 @@ func (sh *strictHandler) GetUnread(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetUnreadResponseObject); ok {
 		if err := validResponse.VisitGetUnreadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePlatformAccountLookup operation middleware
+func (sh *strictHandler) CreatePlatformAccountLookup(w http.ResponseWriter, r *http.Request) {
+	var request CreatePlatformAccountLookupRequestObject
+
+	var body CreatePlatformAccountLookupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePlatformAccountLookup(ctx, request.(CreatePlatformAccountLookupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePlatformAccountLookup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePlatformAccountLookupResponseObject); ok {
+		if err := validResponse.VisitCreatePlatformAccountLookupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPlatformSpaces operation middleware
+func (sh *strictHandler) ListPlatformSpaces(w http.ResponseWriter, r *http.Request, params ListPlatformSpacesParams) {
+	var request ListPlatformSpacesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPlatformSpaces(ctx, request.(ListPlatformSpacesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPlatformSpaces")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPlatformSpacesResponseObject); ok {
+		if err := validResponse.VisitListPlatformSpacesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlatformSpace operation middleware
+func (sh *strictHandler) GetPlatformSpace(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request GetPlatformSpaceRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPlatformSpace(ctx, request.(GetPlatformSpaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlatformSpace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPlatformSpaceResponseObject); ok {
+		if err := validResponse.VisitGetPlatformSpaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutPlatformSpaceDeletion operation middleware
+func (sh *strictHandler) PutPlatformSpaceDeletion(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request PutPlatformSpaceDeletionRequestObject
+
+	request.SpaceId = spaceId
+
+	var body PutPlatformSpaceDeletionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutPlatformSpaceDeletion(ctx, request.(PutPlatformSpaceDeletionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutPlatformSpaceDeletion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutPlatformSpaceDeletionResponseObject); ok {
+		if err := validResponse.VisitPutPlatformSpaceDeletionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePlatformSpaceSuspension operation middleware
+func (sh *strictHandler) DeletePlatformSpaceSuspension(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request DeletePlatformSpaceSuspensionRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePlatformSpaceSuspension(ctx, request.(DeletePlatformSpaceSuspensionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePlatformSpaceSuspension")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePlatformSpaceSuspensionResponseObject); ok {
+		if err := validResponse.VisitDeletePlatformSpaceSuspensionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutPlatformSpaceSuspension operation middleware
+func (sh *strictHandler) PutPlatformSpaceSuspension(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request PutPlatformSpaceSuspensionRequestObject
+
+	request.SpaceId = spaceId
+
+	var body PutPlatformSpaceSuspensionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutPlatformSpaceSuspension(ctx, request.(PutPlatformSpaceSuspensionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutPlatformSpaceSuspension")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutPlatformSpaceSuspensionResponseObject); ok {
+		if err := validResponse.VisitPutPlatformSpaceSuspensionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

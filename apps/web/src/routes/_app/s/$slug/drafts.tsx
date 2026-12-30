@@ -12,6 +12,7 @@ import { draftQueries } from "@/lib/queries/drafts";
 import { scheduledQueries } from "@/lib/queries/scheduled";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import * as z from "@/lib/schema";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 // The tab is in the address: a notice about a scheduled message leads to that one. Anything else counts as the drafts.
@@ -23,7 +24,7 @@ export const Route = createFileRoute("/_app/s/$slug/drafts")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null) {
+    if (space !== null && isInUse(space)) {
       // The lists show their loading and error states themselves; the loader only shortens the way to them.
       await Promise.all([
         context.queryClient.prefetchQuery(draftQueries.list(space.id)),

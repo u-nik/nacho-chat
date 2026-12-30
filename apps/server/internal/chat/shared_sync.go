@@ -345,9 +345,9 @@ func (w *SharedStartWorker) Work(ctx context.Context, job *river.Job[SharedStart
 			return fmt.Errorf("lock shared channel: %w", err)
 		}
 		// Between the invitation and its acceptance the channel may have been archived, made the main channel, restricted
-		// to certain people who may post or shared with somebody else, or the space deleted: the other side's copy is then
-		// linked to nothing.
-		if scope.Space.DeletedAt != nil || !isChannel(conversation) || conversation.IsMain || conversation.ArchivedAt != nil || conversation.PostingRestricted {
+		// to certain people who may post or shared with somebody else, or the space deleted or suspended: the other side's
+		// copy is then linked to nothing.
+		if !tenant.InUse(scope.Space) || !isChannel(conversation) || conversation.IsMain || conversation.ArchivedAt != nil || conversation.PostingRestricted {
 			refused = true
 			return nil
 		}

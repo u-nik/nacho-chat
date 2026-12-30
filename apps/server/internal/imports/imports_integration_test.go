@@ -1468,7 +1468,18 @@ func TestTheCleanupOfImports(t *testing.T) {
 	}
 }
 
+// Nothing is written into a space that is not in use: the import ends, and what it had written goes.
 func TestAnImportEndsWithItsSpace(t *testing.T) {
+	t.Parallel()
+	for state, change := range map[string]string{
+		"deleted":   "update spaces set deleted_at = now(), purge_at = now() + interval '30 days'",
+		"suspended": "update spaces set suspended_at = now(), suspension_reason = 'reported'",
+	} {
+		t.Run(state, func(t *testing.T) { importEndsWithItsSpace(t, change) })
+	}
+}
+
+func importEndsWithItsSpace(t *testing.T, change string) {
 	t.Parallel()
 	w := newWorkspace(t)
 	short := imports.NewStepWorker(w.Imports, nil).WithBatches(3, 0)
@@ -1478,9 +1489,9 @@ func TestAnImportEndsWithItsSpace(t *testing.T) {
 		if n != 2 {
 			return
 		}
-		w.SQL(t, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days'")
+		w.SQL(t, change)
 	})
-	w.SQL(t, "update spaces set deleted_at = null, purge_at = null")
+	w.SQL(t, "update spaces set deleted_at = null, purge_at = null, suspended_at = null, suspension_reason = null")
 	if ended := w.get(t, id); ended.Status != openapi.SpaceImportCancelled {
 		t.Errorf("the import is %s", ended.Status)
 	}

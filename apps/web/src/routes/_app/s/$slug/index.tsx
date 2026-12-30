@@ -1,9 +1,11 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { startConversation } from "@/lib/conversations";
 import { seesWholeSpace } from "@/lib/permissions";
 import { accountQueries } from "@/lib/queries/account";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import { isInUse } from "@/lib/spaces";
 import { readAccountValue } from "@/lib/storage";
 import type { Conversation } from "@/types";
 
@@ -12,8 +14,8 @@ import type { Conversation } from "@/types";
 export const Route = createFileRoute("/_app/s/$slug/")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space === null || space.deletion != null) {
-      // The Space's frame shows that it does not exist or that it is deleted.
+    if (space === null || !isInUse(space)) {
+      // The Space's frame shows that it does not exist, or that it is deleted or suspended.
       return;
     }
     let target: Conversation | null = null;
@@ -41,4 +43,14 @@ export const Route = createFileRoute("/_app/s/$slug/")({
       replace: true,
     });
   },
+  component: OpenedAgain,
 });
+
+// Shown only where the Space was closed when the page opened, and can be used now: the loader then says where it leads.
+function OpenedAgain() {
+  const router = useRouter();
+  useEffect(() => {
+    void router.invalidate();
+  }, [router]);
+  return null;
+}

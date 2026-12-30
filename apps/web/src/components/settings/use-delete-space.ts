@@ -1,23 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
-import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
 import { reportMutationError } from "@/lib/queries/client";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { withSpaceChange } from "@/lib/spaces";
-import { trimSpace } from "@/lib/text";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 
 interface DeleteSpace {
-  confirmation: string;
-  setConfirmation: (confirmation: string) => void;
-  // Only the typed address of the Space enables deletion.
-  confirmed: boolean;
-  submit: (event: FormEvent) => void;
+  remove: () => void;
   busy: boolean;
   error: unknown;
 }
@@ -25,7 +18,6 @@ interface DeleteSpace {
 export function useDeleteSpace(space: Space): DeleteSpace {
   const messages = useMessages();
   const queryClient = useQueryClient();
-  const [confirmation, setConfirmation] = useState("");
 
   const mutation = $api.useMutation("put", "/api/v1/spaces/{spaceId}/deletion", {
     // 201: this call deleted it. 200: the Space was already deleted. Both are the desired state.
@@ -53,23 +45,9 @@ export function useDeleteSpace(space: Space): DeleteSpace {
     },
   });
 
-  const confirmed = trimSpace(confirmation) === space.slug;
-  const busy = mutation.isPending || mutation.isSuccess;
-  // The confirmation is not input that could be lost: closing does not ask first.
-  useFormDialogGuard({ dirty: false, busy });
-
   return {
-    confirmation,
-    setConfirmation,
-    confirmed,
-    submit: (event) => {
-      event.preventDefault();
-      if (busy || !confirmed) {
-        return;
-      }
-      mutation.mutate({ params: { path: { spaceId: space.id } }, body: { slug: space.slug } });
-    },
-    busy,
+    remove: () => mutation.mutate({ params: { path: { spaceId: space.id } }, body: { slug: space.slug } }),
+    busy: mutation.isPending || mutation.isSuccess,
     error: mutation.isError ? mutation.error : null,
   };
 }

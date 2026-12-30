@@ -576,6 +576,19 @@ func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
 	if n := a.runsOf(t, standup.Id); n != 1 {
 		t.Errorf("%d runs once the space is restored, want 1", n)
 	}
+	// The same while it is suspended. A run that was under way has ended there.
+	third := a.dueJob(t, standup.Id)
+	a.sql(t, suspendInTheDatabase, acme.Id)
+	a.fire(t, third.id)
+	if n := a.runsOf(t, standup.Id); n != 1 {
+		t.Errorf("%d runs in all after a time in a suspended space, want still 1", n)
+	}
+	fourth := a.dueJob(t, standup.Id)
+	a.sql(t, openInTheDatabase, acme.Id)
+	a.fire(t, fourth.id)
+	if n := a.runsOf(t, standup.Id); n != 2 {
+		t.Errorf("%d runs once the space is open again, want 2", n)
+	}
 }
 
 // Where the installation switched outbound integrations off, a published schedule with a web request step runs

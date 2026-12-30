@@ -9,6 +9,7 @@ import { LIMITS } from "@/constants/limits";
 import { can } from "@/lib/permissions";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { workflowQueries } from "@/lib/queries/workflows";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/workflows")({
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/_app/s/$slug/workflows")({
       return;
     }
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null && can(space, "integrations.manage")) {
+    if (space !== null && isInUse(space) && can(space, "integrations.manage")) {
       await context.queryClient.prefetchInfiniteQuery(workflowQueries.list(space.id));
     }
   },

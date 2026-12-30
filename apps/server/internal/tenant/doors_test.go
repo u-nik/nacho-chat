@@ -128,6 +128,10 @@ var doors = map[string][]string{
 		"internal/spaces/guest_expiry.go: GuestExpiryWorker.expire",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
+		// A platform admin suspends a space, lifts that or deletes the space, without being a member of it
+		// (docs/specification.md 3.37): only once administers has let them, with an entry in the log of the platform
+		// admins and one in the log of the space.
+		"internal/spaces/platform.go: changeAsPlatformAdmin",
 		"internal/spaces/purge.go: RemovalWorker.begin",
 		"internal/spaces/purge.go: RemovalWorker.remove",
 		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
@@ -161,8 +165,11 @@ var doors = map[string][]string{
 	// person who ran the command. The address of a workflow that starts from a webhook names its space once it is
 	// found (nacho_workflow_hook); its start then goes through InSpaceAsSystem. The code and the tokens of a connected
 	// application name their account once they are found (nacho_connection_code, nacho_connection_of_code,
-	// nacho_connection_token); what follows goes through AsAccount.
+	// nacho_connection_token); what follows goes through AsAccount. What a platform admin sees of the spaces and the
+	// accounts of the installation comes from functions that return the columns of docs/specification.md 3.37, IDs and
+	// the times of a deletion, and nothing else (nacho_platform_spaces, nacho_platform_space_owners, nacho_platform_account).
 	"Unbound": {
+		"internal/accounts/platform.go: FindForPlatformAdmin",
 		"internal/auth/connections.go: Connections.accountOfCode",
 		"internal/auth/connections.go: Connections.codeReused",
 		"internal/auth/connections.go: Connections.presented",
@@ -187,6 +194,9 @@ var doors = map[string][]string{
 		"internal/spaces/domain_checks.go: DomainCheckWorker.Work",
 		"internal/spaces/guest_expiry.go: GuestExpiryWorker.Work",
 		"internal/spaces/invitations.go: AddressOf",
+		"internal/spaces/platform.go: GetPlatformSpace",
+		"internal/spaces/platform.go: ListPlatformSpaces",
+		"internal/spaces/platform.go: PlatformAuditCleanupWorker.Work",
 		"internal/spaces/purge.go: PurgeWorker.Work",
 		"internal/spaces/webhooks.go: VerifyHook",
 		"internal/workflows/engine.go: RunCleanupWorker.Work",
@@ -256,7 +266,7 @@ var glimpses = map[string][]string{
 	},
 }
 
-// openings are the kinds of access that let a member into a deleted space without the role of owner. Their
+// openings are the kinds of access that let a member into a deleted or suspended space without the role of owner. Their
 // transactions are read-only; what a caller reads there is still theirs to check, so each is listed here.
 var openings = map[string][]string{
 	// What Nacho holds about the account, for the information it is owed (Auskunft).
@@ -371,7 +381,7 @@ func TestTheDoorsWithoutAMembershipCheckHaveKnownCallers(t *testing.T) {
 		got := found[opening]
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
-			t.Errorf("%s is used in\n  %s\nwant\n  %s\nA new caller lets members into deleted spaces: make sure it only reads what is theirs, then list it here.",
+			t.Errorf("%s is used in\n  %s\nwant\n  %s\nA new caller lets members into deleted and suspended spaces: make sure it only reads what is theirs, then list it here.",
 				opening, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 		}
 	}

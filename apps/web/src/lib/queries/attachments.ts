@@ -5,6 +5,7 @@ import type { AttachmentPlace } from "@/lib/attachments";
 import { clipPlaces, discardClips } from "@/lib/clip-recorder";
 import { placeOf } from "@/lib/message-drafts";
 import { hasComposer } from "@/lib/posting";
+import { isInUse } from "@/lib/spaces";
 import { isObserved } from "./changes";
 import { conversationQueries } from "./conversations";
 import { spaceQueries } from "./spaces";
@@ -19,7 +20,7 @@ async function stillHasComposer(
 ): Promise<boolean> {
   const spaces = queryClient.getQueryData(spaceQueries.list().queryKey);
   const space = spaces?.items.find((entry) => entry.id === spaceId);
-  if (spaces !== undefined && (space === undefined || space.deletion != null)) {
+  if (spaces !== undefined && (space === undefined || !isInUse(space))) {
     return false;
   }
   const listKey = conversationQueries.list(spaceId).queryKey;

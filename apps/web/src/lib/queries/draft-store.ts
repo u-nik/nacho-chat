@@ -12,6 +12,7 @@ import {
   type UnsavedDrafts,
 } from "@/lib/draft-sync";
 import { changedPlace, deviceDraft, deviceDrafts, placeKey, writeDeviceDraft } from "@/lib/message-drafts";
+import { isInUse } from "@/lib/spaces";
 import { conversationKeys, conversationQueries, fetchConversations } from "./conversations";
 import { draftKeys, draftQueries, reloadDrafts, writeSavedDraft } from "./drafts";
 import { spaceQueries } from "./spaces";
@@ -58,7 +59,7 @@ function connect(queryClient: QueryClient, accountId: string): DraftSync {
     loading: (spaceId) => queryClient.isFetching({ queryKey: list(spaceId).queryKey, exact: true }) > 0,
     load: (spaceId) => {
       const space = queryClient.getQueryData(spaceQueries.list().queryKey)?.items.find((entry) => entry.id === spaceId);
-      if (space !== undefined && space.deletion == null) {
+      if (space !== undefined && isInUse(space)) {
         void queryClient.prefetchQuery(list(spaceId));
       }
     },
@@ -179,7 +180,7 @@ async function placeOldDrafts(queryClient: QueryClient, sync: DraftSync, stopped
     if (stopped() || !sync.unplaced()) {
       return;
     }
-    if (space.deletion == null) {
+    if (isInUse(space)) {
       const known = queryClient.getQueryData(conversationQueries.list(space.id).queryKey);
       const [conversations] = await Promise.all([
         known === undefined ? fetchConversations(space.id) : known,
@@ -188,8 +189,8 @@ async function placeOldDrafts(queryClient: QueryClient, sync: DraftSync, stopped
       sync.place(space.id, new Set(conversations.items.map((conversation) => conversation.id)));
     }
   }
-  // One in a Space that is being deleted waits: the Space may come back.
-  if (!stopped() && spaces.items.every((space) => space.deletion == null)) {
+  // One in a Space that is deleted or suspended waits: the Space may come back.
+  if (!stopped() && spaces.items.every((space) => isInUse(space))) {
     sync.dropUnplaced();
   }
 }
@@ -212,7 +213,11 @@ export function watchDrafts(queryClient: QueryClient, accountId: string): () => 
       return;
     }
     if (queryHash === spaces) {
-      sync.spacesChanged(queryClient.getQueryData(spaceQueries.list().queryKey)?.items.map((space) => space.id) ?? []);
+      const listed = queryClient.getQueryData(spaceQueries.list().queryKey)?.items ?? [];
+      sync.spacesChanged(
+        listed.map((space) => space.id),
+        listed.filter((space) => !isInUse(space)).map((space) => space.id),
+      );
       return;
     }
     const spaceId = spaceOfList(queryKey);

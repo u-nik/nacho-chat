@@ -854,6 +854,39 @@ func TestAuditEntriesCannotBeChanged(t *testing.T) {
 	}
 }
 
+// The log of the platform admins belongs to no space. The application adds to it, bound to a space or not, and cannot even
+// read it; what is old goes through a function that knows nothing but the age.
+func TestTheLogOfThePlatformAdminsIsOnlyAddedTo(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ctx := context.Background()
+	add := func(queries *dbgen.Queries) error {
+		return queries.InsertPlatformAuditEvent(ctx, dbgen.InsertPlatformAuditEventParams{
+			ID: id(t), ActorID: w.ada, Action: "space.viewed", TargetType: "space", TargetID: &w.acme, Data: []byte("{}"),
+		})
+	}
+	if err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error { return add(queries) }); err != nil {
+		t.Errorf("adding an entry: %v", err)
+	}
+	if err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error { return add(scope.Queries) }); err != nil {
+		t.Errorf("adding an entry with a change of a space: %v", err)
+	}
+	for _, statement := range []string{
+		"select * from platform_audit_events", "update platform_audit_events set action = 'rewritten'", "delete from platform_audit_events",
+	} {
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, _ *dbgen.Queries) error {
+			_, err := tx.Exec(ctx, statement)
+			return err
+		})
+		if !rejectedByPolicy(err) {
+			t.Errorf("%q: error = %v, want it refused", statement, err)
+		}
+	}
+	if got := count(t, w.owner, "select count(*) from platform_audit_events where action = 'space.viewed'"); got != 2 {
+		t.Errorf("the log has %d entries, want the 2 that were added", got)
+	}
+}
+
 // The one way a member goes for good without their space: a stand-in of an import, in its own space.
 func TestOnlyStandInsOfAnImportAreRemoved(t *testing.T) {
 	t.Parallel()
@@ -886,6 +919,48 @@ func TestOnlyStandInsOfAnImportAreRemoved(t *testing.T) {
 
 // The application may lock where a connection reaches, as it does before it takes a Space out of one, for which PostgreSQL
 // asks for the right to change the row. It changes none: a Space only comes to a connection or goes.
+// What the schema shows across spaces, and every function that finds a space by an address, a token or a time, leaves out
+// the suspended ones where it leaves out the deleted ones. The definitions are those of the database as migrated, so that
+// a later migration that writes one anew from an old text fails here.
+func TestTheSchemaLeavesOutSuspendedSpaces(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	rows, err := w.owner.Query(t.Context(), `
+		select p.proname::text, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prolang <> (select oid from pg_language where lanname = 'c')
+		union all
+		select viewname::text, definition from pg_views where schemaname = 'public'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	seen := 0
+	for rows.Next() {
+		var name, definition string
+		if err := rows.Scan(&name, &definition); err != nil {
+			t.Fatal(err)
+		}
+		seen++
+		if asksForDeletionAlone(definition) {
+			got = append(got, name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if seen < 20 {
+		t.Fatalf("only %d views and functions found", seen)
+	}
+	slices.Sort(got)
+	want := []string{
+		// In how many spaces an account is, for a platform admin: a suspended one counts as it does for the person.
+		"nacho_platform_account",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the deletion of a space alone is asked for in %v, want %v: ask for suspended_at as well, or list it here with the reason", got, want)
+	}
+}
+
 func TestTheSpacesOfAConnectionAreLockedButNeverChanged(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -1193,7 +1268,7 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 		if _, err := enter(attempt.account, attempt.space, tenant.Live); !notFound(err) {
 			t.Errorf("%s: error = %v, want not_found", name, err)
 		}
-		if _, err := enter(attempt.account, attempt.space, tenant.IncludingDeleted); !notFound(err) {
+		if _, err := enter(attempt.account, attempt.space, tenant.IncludingClosed); !notFound(err) {
 			t.Errorf("%s, including deleted spaces: error = %v, want not_found", name, err)
 		}
 		if _, err := enter(attempt.account, attempt.space, tenant.OwnPart); !notFound(err) {
@@ -1208,10 +1283,10 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 	if _, err := enter(w.ada, w.acme, tenant.Live); !notFound(err) {
 		t.Errorf("owner of a deleted space, normal access: error = %v, want not_found", err)
 	}
-	if _, err := enter(w.ada, w.acme, tenant.IncludingDeleted); err != nil {
+	if _, err := enter(w.ada, w.acme, tenant.IncludingClosed); err != nil {
 		t.Errorf("owner of a deleted space, managing the deletion: %v", err)
 	}
-	if _, err := enter(w.bob, w.acme, tenant.IncludingDeleted); !notFound(err) {
+	if _, err := enter(w.bob, w.acme, tenant.IncludingClosed); !notFound(err) {
 		t.Errorf("member of a deleted space: error = %v, want not_found", err)
 	}
 	// And for every active member, where they ask for what is their own (the account export).
@@ -1221,6 +1296,29 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 	if _, err := enter(w.cy, w.acme, tenant.OwnPart); !notFound(err) {
 		t.Errorf("deactivated member of a deleted space, for what is their own: error = %v, want not_found", err)
 	}
+	// A suspended space is closed in the same way, deleted or not.
+	for _, state := range []string{
+		"update spaces set suspended_at = now(), suspension_reason = 'reported' where id = $1",
+		"update spaces set deleted_at = null, purge_at = null where id = $1",
+	} {
+		if _, err := w.owner.Exec(ctx, state, w.acme); err != nil {
+			t.Fatal(err)
+		}
+		for _, attempt := range []struct {
+			who     string
+			account uuid.UUID
+			access  tenant.Access
+			gets    bool
+		}{
+			{"owner, normal access", w.ada, tenant.Live, false}, {"owner, on the way out", w.ada, tenant.IncludingClosed, true},
+			{"member, normal access", w.bob, tenant.Live, false}, {"member, on the way out", w.bob, tenant.IncludingClosed, false},
+			{"member, for what is their own", w.bob, tenant.OwnPart, true}, {"deactivated member, for what is their own", w.cy, tenant.OwnPart, false},
+		} {
+			if _, err := enter(attempt.account, w.acme, attempt.access); (attempt.gets && err != nil) || (!attempt.gets && !notFound(err)) {
+				t.Errorf("suspended space, %s: error = %v, want them in: %t", attempt.who, err, attempt.gets)
+			}
+		}
+	}
 	// What lets every member in only reads, whoever calls it: a write fails in the database.
 	err = w.tenants.InSpace(ctx, tenant.Person(w.bob), w.acme, tenant.OwnPart, func(scope *tenant.Scope) error {
 		_, err := scope.Tx.Exec(ctx, "update memberships set away = true where id = $1", w.bobInAcme)
@@ -1228,7 +1326,7 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 	})
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "25006" {
-		t.Errorf("writing in a deleted space, for what is their own: error = %v, want read_only_sql_transaction", err)
+		t.Errorf("writing in a suspended space, for what is their own: error = %v, want read_only_sql_transaction", err)
 	}
 }
 
@@ -1288,7 +1386,10 @@ func TestTheBindingDoesNotOutliveItsTransaction(t *testing.T) {
 func TestLockReadsAgainWhoActs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	const deleted = "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1"
+	const (
+		deleted   = "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1"
+		suspended = "update spaces set suspended_at = now(), suspension_reason = 'reported' where id = $1"
+	)
 	gone := func(t *testing.T, _ *tenant.Scope, err error) {
 		t.Helper()
 		if !notFound(err) {
@@ -1356,11 +1457,24 @@ func TestLockReadsAgainWhoActs(t *testing.T) {
 			check:    gone,
 		},
 		"space deleted in the meantime, owner managing the deletion": {
-			access:   tenant.IncludingDeleted,
+			access:   tenant.IncludingClosed,
 			meantime: func(w *world) (string, []any) { return deleted, []any{w.acme} },
 			check: func(t *testing.T, scope *tenant.Scope, err error) {
 				if err != nil || scope.Space.DeletedAt == nil {
 					t.Errorf("deleted at %v, %v; want the deletion and no error", scope.Space.DeletedAt, err)
+				}
+			},
+		},
+		"space suspended in the meantime": {
+			meantime: func(w *world) (string, []any) { return suspended, []any{w.acme} },
+			check:    gone,
+		},
+		"space suspended in the meantime, owner on the way out": {
+			access:   tenant.IncludingClosed,
+			meantime: func(w *world) (string, []any) { return suspended, []any{w.acme} },
+			check: func(t *testing.T, scope *tenant.Scope, err error) {
+				if err != nil || scope.Space.SuspendedAt == nil {
+					t.Errorf("suspended at %v, %v; want the suspension and no error", scope.Space.SuspendedAt, err)
 				}
 			},
 		},

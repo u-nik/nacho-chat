@@ -41,7 +41,7 @@ func TestARoleOfTheSpaceAllowsWhatIsStored(t *testing.T) {
 					t.Errorf("%s: the role with %s may do what is left to owners (%d)", name, permission, action)
 				}
 			}
-			if who.SeesDeletedSpace() || who.SeesImportedAddress() || !who.SeesWholeSpace() || who.Role() != authz.RoleMember {
+			if who.SeesClosedSpace() || who.SeesImportedAddress() || !who.SeesWholeSpace() || who.Role() != authz.RoleMember {
 				t.Errorf("%s: the role with %s is not taken for a member", name, permission)
 			}
 		}

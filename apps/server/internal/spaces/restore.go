@@ -21,10 +21,12 @@ const (
 
 // RestoreNotifyArgs tells the active members of a restored space that it is there again. Nobody is
 // connected to a deleted space, so only their accounts can hear of it (docs/specification.md 5.8). api
-// inserts the job in the transaction of the restore.
+// inserts the job in the transaction of the restore, and also where a space is suspended, opened again or deleted while
+// it is suspended (tellMembers): the members hear the same, and look at their spaces anew.
 type RestoreNotifyArgs struct {
 	SpaceID uuid.UUID `json:"spaceId"`
-	// RestoredBy is the account that restored the space; it heard of it in that transaction already.
+	// RestoredBy is the account that restored the space; it heard of it in that transaction already. uuid.Nil where the
+	// space was not restored.
 	RestoredBy uuid.UUID `json:"restoredBy"`
 }
 
@@ -63,8 +65,8 @@ func (w *RestoreNotifyWorker) Timeout(*river.Job[RestoreNotifyArgs]) time.Durati
 }
 
 // Work goes through the active members of the space a page at a time. Each page is a transaction of its
-// own, whose events go out after its commit, so no transaction grows with the space. A space that has been
-// deleted again or removed in the meantime has nobody to tell. A repetition tells some members twice,
+// own, whose events go out after its commit, so no transaction grows with the space. A restored space that has been
+// deleted again and one that has been removed in the meantime have nobody to tell. A repetition tells some members twice,
 // which costs their browsers one more load of their spaces.
 func (w *RestoreNotifyWorker) Work(ctx context.Context, job *river.Job[RestoreNotifyArgs]) error {
 	args := job.Args
@@ -73,7 +75,7 @@ func (w *RestoreNotifyWorker) Work(ctx context.Context, job *river.Job[RestoreNo
 		var rows []dbgen.ListActiveMemberAccountsRow
 		err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 			rows = nil
-			if scope.Space.DeletedAt != nil {
+			if args.RestoredBy != uuid.Nil && scope.Space.DeletedAt != nil {
 				return nil
 			}
 			var err error
@@ -81,7 +83,7 @@ func (w *RestoreNotifyWorker) Work(ctx context.Context, job *river.Job[RestoreNo
 				SpaceID: args.SpaceID, AfterID: after, MaxRows: w.pageSize,
 			})
 			if err != nil {
-				return fmt.Errorf("list members of restored space: %w", err)
+				return fmt.Errorf("list members of space: %w", err)
 			}
 			for _, row := range rows {
 				if row.AccountID != args.RestoredBy {

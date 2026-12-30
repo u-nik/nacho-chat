@@ -7,13 +7,14 @@ import { useSpace } from "@/components/space/use-active-space";
 import { seesWholeSpace } from "@/lib/permissions";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/emoji")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     // A guest uses the emoji of the Space but does not look after them (3.28): the page is not theirs.
-    if (space !== null && space.deletion == null && seesWholeSpace(space.membership.role)) {
+    if (space !== null && isInUse(space) && seesWholeSpace(space.membership.role)) {
       // The list shows its loading and error states itself; the loader only shortens the way to it.
       await context.queryClient.prefetchQuery(customEmojiQueries.list(space.id));
     }

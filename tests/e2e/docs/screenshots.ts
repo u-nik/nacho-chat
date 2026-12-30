@@ -803,6 +803,64 @@ picture("space/import", async (stage) => {
 
 // Automation and integrations
 
+// What an installation holds is none of the pictures' business: the answers name spaces that nobody has.
+picture("installation/administration", async ({ as, content }) => {
+  const page = await as("anna", { width: 1200, height: 1000 });
+  await page.route("**/api/v1/bootstrap*", async (route) => {
+    const response = await route.fetch();
+    const start = (await response.json()) as { account: object };
+    await route.fulfill({ response, json: { ...start, account: { ...start.account, platformAdmin: true } } });
+  });
+  const space = { plan: "free", suspension: null, deletion: null };
+  const suspension = { suspendedAt: "2026-12-14T09:20:00Z", reason: "-" };
+  await page.route("**/api/v1/admin/spaces*", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            ...space,
+            slug: "win-now",
+            members: 1,
+            guests: 0,
+            storageUsed: 0,
+            created: "2026-12-12",
+            last: 13,
+            suspension,
+          },
+          {
+            ...space,
+            slug: "harbor",
+            members: 12,
+            guests: 0,
+            storageUsed: 96_000_000,
+            created: "2026-03-04",
+            last: 28,
+          },
+          {
+            ...space,
+            slug: "aurora",
+            members: 42,
+            guests: 3,
+            storageUsed: 1_840_000_000,
+            created: "2026-02-09",
+            last: 29,
+          },
+        ].map(({ created, last, ...rest }, index) => ({
+          ...rest,
+          id: `00000000-0000-4000-8000-00000000000${index}`,
+          name: ["WIN NOW!!!", content.partnerSpace, content.space][index],
+          createdAt: `${created}T10:00:00Z`,
+          lastMessageAt: `2026-12-${last}T14:00:00Z`,
+        })),
+        nextCursor: null,
+      },
+    }),
+  );
+  await page.goto("/administration");
+  await expect(page.getByTestId("platform-space-row")).toHaveCount(3);
+  return { page };
+});
+
 picture("integrations/overview", async (stage) => {
   const { page } = stage;
   await openView(page, stage, "integrations", "integrations");

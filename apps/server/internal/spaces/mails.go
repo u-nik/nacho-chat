@@ -49,6 +49,8 @@ type ownerNoticeData struct {
 	Link string
 	// PurgeAt is set while the space is deleted.
 	PurgeAt *time.Time
+	// Suspended reports that a platform admin has suspended the space.
+	Suspended bool
 	// Domain is the domain a notice is about.
 	Domain string
 	// Days is the period that waits, nil for forever, and From when it applies; Channel is the channel it is for.
@@ -109,20 +111,22 @@ func ownerNoticeMail(language, to, notice string, data ownerNoticeData) (message
 		letter.Subject = texts.Say("spaces.notices.reactivated.subject", "space", data.Space)
 		letter.Paragraphs = []string{texts.Say("spaces.notices.reactivated.text",
 			"hasActor", hasActor, "actor", data.Actor, "hasSubject", hasSubject, "subject", data.Subject, "space", data.Space)}
-	case NoticeSpaceDeleted:
+	case NoticeSpaceDeleted, NoticeSpaceDeletedByOperator:
 		// The worker sends this only while the space is deleted, so the deadline is known.
 		deadline := ""
 		if data.PurgeAt != nil {
 			deadline = texts.Day(*data.PurgeAt)
 		}
 		letter.Subject = texts.Say("spaces.notices.deleted.subject", "space", data.Space)
-		letter.Paragraphs = []string{
-			texts.Say("spaces.notices.deleted.text", "hasActor", hasActor, "actor", data.Actor, "space", data.Space),
-			texts.Say("spaces.notices.deleted.deadline", "date", deadline),
+		text := texts.Say("spaces.notices.deleted.text", "hasActor", hasActor, "actor", data.Actor, "space", data.Space)
+		if notice == NoticeSpaceDeletedByOperator {
+			text = texts.Say("spaces.notices.deleted.byOperator", "space", data.Space)
 		}
+		letter.Paragraphs = []string{text, texts.Say("spaces.notices.deleted.deadline", "date", deadline, "suspended", data.Suspended)}
 	case NoticeSpaceRestored:
 		letter.Subject = texts.Say("spaces.notices.restored.subject", "space", data.Space)
-		letter.Paragraphs = []string{texts.Say("spaces.notices.restored.text", "hasActor", hasActor, "actor", data.Actor, "space", data.Space)}
+		letter.Paragraphs = []string{texts.Say("spaces.notices.restored.text",
+			"hasActor", hasActor, "actor", data.Actor, "space", data.Space, "suspended", data.Suspended)}
 	case NoticeChannelRetention, NoticeDirectRetention, NoticeRetentionOfChannel:
 		// The worker sends this only while the period waits, so there is a day before which it can be taken back. A channel
 		// has it in its own settings or, for an owner who does not belong to it, in those of the space.

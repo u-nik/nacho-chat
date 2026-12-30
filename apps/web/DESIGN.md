@@ -371,7 +371,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
 
 - Space icons in the rail are 40 px in `rounded-surface`. The active one has a mark at the left edge (4 × 24 px,
   `rounded-full`, `foreground`), a 2 px border in `foreground` and `shadow-raised`; a hovered one `shadow-raised`.
-  "Create a Space" is a dashed outline in `control`.
+  "Create a Space" is a dashed outline in `control`. One that is deleted or suspended is dimmed (`opacity-50`), with a
+  disc of 20 px at its lower right corner that holds `Trash2` or `Ban` in `danger`.
 - At the rail's foot is the account's avatar with one's presence in the open Space on its disc, and nothing else: the
   connection shows only while it is missing, as a bar above the content. While one's notifications are paused, a second
   disc of 16 px sits at the avatar's top right, with `CirclePause` in it.

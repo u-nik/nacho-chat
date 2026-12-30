@@ -222,6 +222,7 @@ where i.space_id = $1
   and i.expires_at > now()
   and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
+  and s.suspended_at is null
 `
 
 type GetInvitationForDeliveryParams struct {
@@ -289,6 +290,7 @@ where i.id = $1
   and i.expires_at > now()
   and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
+  and s.suspended_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = $3
                     and (m.status = 'active'
@@ -467,6 +469,7 @@ where i.kind = 'email'
   and i.expires_at > now()
   and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
+  and s.suspended_at is null
   and not exists (select 1 from memberships m
                   where m.space_id = i.space_id and m.account_id = $2
                     and (m.status = 'active'

@@ -148,7 +148,7 @@ func (s *Scope) Lock(ctx context.Context) error {
 // open reports whether the space lets in the way the principal comes: everybody but an application, and an
 // application while the space allows it to the person who connected it.
 func (s *Scope) open() bool {
-	return s.who.Connection == uuid.Nil || (s.Space.DeletedAt == nil && s.Member.CanConnectApps())
+	return s.who.Connection == uuid.Nil || (InUse(s.Space) && s.Member.CanConnectApps())
 }
 
 // SettingsOf returns what a space allows its plain members and its guests.
@@ -367,22 +367,30 @@ func PresentInvitationToken(ctx context.Context, tx pgx.Tx, tokenHash []byte) er
 type Access int
 
 const (
-	// Live is the normal case: the space exists and is not deleted.
+	// Live is the normal case: the space is in use (InUse).
 	Live Access = iota
-	// IncludingDeleted also admits owners of a space that is deleted but can still be restored. Nothing but
-	// looking at the deletion, taking it back, the icon that shows the space meanwhile and its export uses
-	// this.
-	IncludingDeleted
-	// OwnPart admits every active member into a space that is deleted but can still be restored, to read
+	// IncludingClosed also admits owners of a space that is deleted but can still be restored, or that a platform
+	// admin has suspended. Nothing but looking at the space with its deletion and suspension, deleting it, taking
+	// the deletion back, the icon that shows the space meanwhile and its export uses this.
+	IncludingClosed
+	// OwnPart admits every active member into a space that is suspended, or deleted but can still be restored, to read
 	// what Nacho holds about them there: The account export (Auskunft) uses it, and nothing else. Its
 	// transaction is read-only, so it changes nothing in the space, whoever calls it.
 	OwnPart
 )
 
-// admits reports whether member gets into space: always into a live one, into a deleted one only where the
-// caller asked for deleted spaces, as owner or for what is the member's own.
+// InUse reports whether a space is in use: neither deleted nor suspended by a platform admin (docs/specification.md
+// 3.2, 3.37). Nobody works in one that is not, and nothing is sent, received or notified there. InSpace asks for whoever
+// acts; whatever works in a space for the system or for an address of the space asks here itself, and never looks at the
+// deletion alone.
+func InUse(space dbgen.Space) bool {
+	return space.DeletedAt == nil && space.SuspendedAt == nil
+}
+
+// admits reports whether member gets into space: always into one that is in use, into another only where the
+// caller asked for those as well, as owner or for what is the member's own.
 func admits(space dbgen.Space, member authz.Member, access Access) bool {
-	return space.DeletedAt == nil || access == OwnPart || (access == IncludingDeleted && member.SeesDeletedSpace())
+	return InUse(space) || access == OwnPart || (access == IncludingClosed && member.SeesClosedSpace())
 }
 
 // InSpace runs fn in a transaction bound to the space, after it has made sure that who acts is an active
@@ -451,7 +459,7 @@ func (t *Tenants) InSpaceAsSystem(ctx context.Context, spaceID uuid.UUID, fn fun
 		if err != nil {
 			return fmt.Errorf("load space: %w", err)
 		}
-		return fn(&Scope{Tx: tx, Queries: queries, Space: space, Outbox: outbox, access: IncludingDeleted})
+		return fn(&Scope{Tx: tx, Queries: queries, Space: space, Outbox: outbox, access: IncludingClosed})
 	})
 }
 

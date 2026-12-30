@@ -64,7 +64,7 @@ func TestOwnerNoticesExistInEveryLanguageForEveryNotice(t *testing.T) {
 	purgeAt := time.Date(2027, time.March, 5, 12, 0, 0, 0, time.UTC)
 	data := ownerNoticeData{Space: "Acme", Actor: "Ada", Subject: "Bob", Link: "https://nacho.example/s/acme", PurgeAt: &purgeAt}
 	deadline := map[string]string{locale.German: "05.03.2027", locale.English: "5 March 2027"}
-	for _, notice := range []string{NoticeOwnerAppointed, NoticeOwnerRevoked, NoticeSpaceDeleted, NoticeSpaceRestored} {
+	for _, notice := range []string{NoticeOwnerAppointed, NoticeOwnerRevoked, NoticeSpaceDeleted, NoticeSpaceDeletedByOperator, NoticeSpaceRestored} {
 		subjects := map[string]bool{}
 		for _, language := range []string{locale.German, locale.English} {
 			message, known := ownerNoticeMail(language, "owner@example.com", notice, data)
@@ -72,12 +72,20 @@ func TestOwnerNoticesExistInEveryLanguageForEveryNotice(t *testing.T) {
 				t.Errorf("%s in %s: known %t, message %+v", notice, language, known, message)
 				continue
 			}
-			for _, part := range []string{"Acme", "Ada", data.Link} {
+			parts := []string{"Acme", "Ada", data.Link}
+			if notice == NoticeSpaceDeletedByOperator {
+				// Who of the operator it was stays between them and the log of the installation.
+				parts = []string{"Acme", map[string]string{locale.German: "Der Betreiber", locale.English: "The operator"}[language], data.Link}
+				if strings.Contains(message.Body, "Ada") {
+					t.Errorf("%s in %s names who did it:\n%s", notice, language, message.Body)
+				}
+			}
+			for _, part := range parts {
 				if !strings.Contains(message.Subject+"\n"+message.Body, part) {
 					t.Errorf("%s in %s lacks %q:\n%s", notice, language, part, message.Body)
 				}
 			}
-			if notice == NoticeSpaceDeleted && !strings.Contains(message.Body, deadline[language]) {
+			if (notice == NoticeSpaceDeleted || notice == NoticeSpaceDeletedByOperator) && !strings.Contains(message.Body, deadline[language]) {
 				t.Errorf("%s in %s does not say until when the space can be restored:\n%s", notice, language, message.Body)
 			}
 			// A subject is one line; anything else would be a header of its own.
@@ -147,6 +155,25 @@ func TestOwnerNoticesExistInEveryLanguageForEveryNotice(t *testing.T) {
 	} {
 		if message, _ := ownerNoticeMail(language, "owner@example.com", NoticeOwnerRevoked, self); !strings.Contains(message.Body, want) {
 			t.Errorf("stepping down in %s:\n%s", language, message.Body)
+		}
+	}
+	// Taking back the deletion does not open a space that is suspended, which both notices say.
+	suspended := data
+	suspended.Suspended = true
+	for language, closed := range map[string]string{locale.German: "auch dann geschlossen", locale.English: "closed to its members even then"} {
+		for _, notice := range []string{NoticeSpaceDeleted, NoticeSpaceDeletedByOperator} {
+			for _, about := range []ownerNoticeData{data, suspended} {
+				if message, _ := ownerNoticeMail(language, "owner@example.com", notice, about); strings.Contains(message.Body, closed) != about.Suspended {
+					t.Errorf("%s in %s, suspended %t:\n%s", notice, language, about.Suspended, message.Body)
+				}
+			}
+		}
+	}
+	for language, back := range map[string]string{locale.German: "wieder für alle Mitglieder da", locale.English: "there for all its members again"} {
+		open, _ := ownerNoticeMail(language, "owner@example.com", NoticeSpaceRestored, data)
+		closed, _ := ownerNoticeMail(language, "owner@example.com", NoticeSpaceRestored, suspended)
+		if !strings.Contains(open.Body, back) || strings.Contains(closed.Body, back) {
+			t.Errorf("restored in %s:\n%s\nand while it is suspended:\n%s", language, open.Body, closed.Body)
 		}
 	}
 	// Names that are gone are written around, not left out.

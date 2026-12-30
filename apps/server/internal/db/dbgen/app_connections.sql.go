@@ -470,6 +470,7 @@ where c.account_id = $1
   and c.expires_at > now()
   and m.status = 'active'
   and s.deleted_at is null
+  and s.suspended_at is null
 `
 
 type ListConnectedSpacesParams struct {
@@ -506,12 +507,13 @@ func (q *Queries) ListConnectedSpaces(ctx context.Context, arg ListConnectedSpac
 }
 
 const listSpacesForConnection = `-- name: ListSpacesForConnection :many
-select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, m.role as member_role
+select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, s.suspended_at, s.suspension_reason, m.role as member_role
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = $1
   and m.status = 'active'
   and s.deleted_at is null
+  and s.suspended_at is null
 order by lower(s.name collate name_order), s.id
 `
 
@@ -564,6 +566,8 @@ func (q *Queries) ListSpacesForConnection(ctx context.Context, accountID *uuid.U
 			&i.Space.DirectRetentionDays,
 			&i.Space.DirectRetentionBeforeDays,
 			&i.Space.DirectRetentionFrom,
+			&i.Space.SuspendedAt,
+			&i.Space.SuspensionReason,
 			&i.MemberRole,
 		); err != nil {
 			return nil, err
@@ -577,19 +581,19 @@ func (q *Queries) ListSpacesForConnection(ctx context.Context, accountID *uuid.U
 }
 
 const listSpacesOfAppConnections = `-- name: ListSpacesOfAppConnections :many
-select r.connection_id, s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, m.role as member_role
+select r.connection_id, s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, s.suspended_at, s.suspension_reason, m.role as member_role
 from app_connection_spaces r
 join memberships m on m.space_id = r.space_id and m.account_id = r.account_id
 join spaces s on s.id = r.space_id
 where r.account_id = $1
   and m.status = 'active'
-  and ($2::boolean or s.deleted_at is null)
+  and ($2::boolean or (s.deleted_at is null and s.suspended_at is null))
 order by lower(s.name collate name_order), s.id
 `
 
 type ListSpacesOfAppConnectionsParams struct {
-	AccountID   uuid.UUID
-	WithDeleted bool
+	AccountID  uuid.UUID
+	WithClosed bool
 }
 
 type ListSpacesOfAppConnectionsRow struct {
@@ -599,10 +603,10 @@ type ListSpacesOfAppConnectionsRow struct {
 }
 
 // The live Spaces the connections of an account were allowed in and the person still is an active member of, with what
-// decides whether they are open to applications at the moment. with_deleted adds those that can still be restored, for
-// the access request.
+// decides whether they are open to applications at the moment. with_closed adds the suspended ones and those that can
+// still be restored, for the access request.
 func (q *Queries) ListSpacesOfAppConnections(ctx context.Context, arg ListSpacesOfAppConnectionsParams) ([]ListSpacesOfAppConnectionsRow, error) {
-	rows, err := q.db.Query(ctx, listSpacesOfAppConnections, arg.AccountID, arg.WithDeleted)
+	rows, err := q.db.Query(ctx, listSpacesOfAppConnections, arg.AccountID, arg.WithClosed)
 	if err != nil {
 		return nil, err
 	}
@@ -644,6 +648,8 @@ func (q *Queries) ListSpacesOfAppConnections(ctx context.Context, arg ListSpaces
 			&i.Space.DirectRetentionDays,
 			&i.Space.DirectRetentionBeforeDays,
 			&i.Space.DirectRetentionFrom,
+			&i.Space.SuspendedAt,
+			&i.Space.SuspensionReason,
 			&i.MemberRole,
 		); err != nil {
 			return nil, err

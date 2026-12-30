@@ -6,6 +6,7 @@ import { ACTIVITY_TABS, type ActivityTab, activityFilter } from "@/lib/activity"
 import { activityQueries } from "@/lib/queries/activity";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import * as z from "@/lib/schema";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 // Whatever does not fit there counts as not given: then the view shows everything.
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/_app/s/$slug/activity")({
   loaderDeps: ({ search }) => ({ tab: search.show ?? "all", unread: search.unread === true }),
   loader: async ({ context, params, deps }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null) {
+    if (space !== null && isInUse(space)) {
       // The list shows its loading and error states itself; the loader only shortens the way to it. Not awaited: the
       // tabs stay in view while another list loads.
       void context.queryClient.prefetchInfiniteQuery(

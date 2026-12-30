@@ -366,7 +366,7 @@ func (w *LinkPreviewWorker) Work(ctx context.Context, job *river.Job[LinkPreview
 	var pending []dbgen.LinkPreview
 	switchedOn := false
 	err := w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		switchedOn = scope.Space.LinkPreviews && scope.Space.DeletedAt == nil
+		switchedOn = scope.Space.LinkPreviews && tenant.InUse(scope.Space)
 		// Another job for the same message, queued by an edit, leaves what this one holds alone: a page is
 		// fetched once, and a result is not overwritten by a second, later one.
 		now := w.service.now()

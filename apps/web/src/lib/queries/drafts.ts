@@ -6,6 +6,7 @@ import type { paths } from "@/lib/api/schema";
 import { type DraftWrites, noteWrite, noWrites, withWritesSince } from "@/lib/draft-writes";
 import { collectPages } from "@/lib/lists";
 import { withDraft } from "@/lib/message-drafts";
+import { isInUse } from "@/lib/spaces";
 import type { SavedDraft, SavedDraftList } from "@/types";
 import { reloadAfterFetch, writeKeepingStale } from "./changes";
 import { cursorQuery } from "./cursor";
@@ -62,7 +63,7 @@ export const draftQueries = {
 // that knows drafts, the way goes on without them.
 export async function loadDrafts(queryClient: QueryClient, slug: string): Promise<void> {
   const space = await loadSpaceBySlug(queryClient, slug);
-  if (space === null || space.deletion != null) {
+  if (space === null || !isInUse(space)) {
     return;
   }
   await queryClient.prefetchQuery({ ...draftQueries.list(space.id), retry: false });

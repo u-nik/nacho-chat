@@ -7,6 +7,7 @@ join spaces s on s.id = m.space_id
 where m.account_id = @account_id
   and m.status = 'active'
   and s.deleted_at is null
+  and s.suspended_at is null
 order by lower(s.name collate name_order), s.id;
 
 -- name: GetSessionSignIn :one
@@ -128,7 +129,8 @@ where c.account_id = @account_id
   and c.id = @connection_id
   and c.expires_at > now()
   and m.status = 'active'
-  and s.deleted_at is null;
+  and s.deleted_at is null
+  and s.suspended_at is null;
 
 -- name: ListAppConnections :many
 -- The connections of an account that have not ended, for its settings and its access request, the newest first.
@@ -140,15 +142,15 @@ order by created_at desc, id desc;
 
 -- name: ListSpacesOfAppConnections :many
 -- The live Spaces the connections of an account were allowed in and the person still is an active member of, with what
--- decides whether they are open to applications at the moment. with_deleted adds those that can still be restored, for
--- the access request.
+-- decides whether they are open to applications at the moment. with_closed adds the suspended ones and those that can
+-- still be restored, for the access request.
 select r.connection_id, sqlc.embed(s), m.role as member_role
 from app_connection_spaces r
 join memberships m on m.space_id = r.space_id and m.account_id = r.account_id
 join spaces s on s.id = r.space_id
 where r.account_id = @account_id
   and m.status = 'active'
-  and (@with_deleted::boolean or s.deleted_at is null)
+  and (@with_closed::boolean or (s.deleted_at is null and s.suspended_at is null))
 order by lower(s.name collate name_order), s.id;
 
 -- name: TouchAppConnection :exec

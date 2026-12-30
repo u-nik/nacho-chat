@@ -21,13 +21,14 @@ import { can, canEditRoles } from "@/lib/permissions";
 import { ROLE_PATH, roleQueries } from "@/lib/queries/roles";
 import { loadSpaceBySlug, spaceQueries } from "@/lib/queries/spaces";
 import { builtInRole, isSwitched, listedPermissions, memberCountOf } from "@/lib/roles";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 // `roleId`: the name of a built-in role or the ID of one of the Space (lib/roles.ts, roleKey).
 export const Route = createFileRoute("/_app/s/$slug/roles_/$roleId")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space === null || space.deletion != null || !can(space, "space.manage")) {
+    if (space === null || !isInUse(space) || !can(space, "space.manage")) {
       return;
     }
     const role = builtInRole(params.roleId);

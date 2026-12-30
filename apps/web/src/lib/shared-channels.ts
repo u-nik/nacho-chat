@@ -2,6 +2,7 @@ import { LIMITS } from "../constants/limits.ts";
 import type { components } from "./api/schema";
 import { isChannel } from "./conversations.ts";
 import { can, type Standing } from "./permissions.ts";
+import { isInUse } from "./spaces.ts";
 import { trimSpace } from "./text.ts";
 
 type Schemas = components["schemas"];
@@ -44,7 +45,7 @@ export function sharingOffer(
 export function acceptingSpaces(spaces: readonly Space[], locale: string): Space[] {
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
   return spaces
-    .filter((space) => can(space, "channels.share") && space.deletion == null)
+    .filter((space) => can(space, "channels.share") && isInUse(space))
     .sort((left, right) => collator.compare(left.name, right.name));
 }
 

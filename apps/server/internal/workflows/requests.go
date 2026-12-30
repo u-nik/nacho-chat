@@ -265,7 +265,7 @@ func (s *Service) prepareRequest(ctx context.Context, args RequestArgs, jobID in
 		if err != nil {
 			return fmt.Errorf("read workflow of run: %w", err)
 		}
-		if workflow.RemovedAt != nil || scope.Space.DeletedAt != nil {
+		if workflow.RemovedAt != nil || !tenant.InUse(scope.Space) {
 			gone = true
 			return nil
 		}

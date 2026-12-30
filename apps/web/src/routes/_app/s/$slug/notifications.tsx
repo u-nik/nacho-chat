@@ -4,12 +4,13 @@ import { ContentPage } from "@/components/layout/content-page";
 import { useSpace } from "@/components/space/use-active-space";
 import { keywordQueries } from "@/lib/queries/keywords";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
+import { isInUse } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/s/$slug/notifications")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null) {
+    if (space !== null && isInUse(space)) {
       // The form shows its loading and error states itself; the loader only shortens the way to it.
       await context.queryClient.prefetchQuery(keywordQueries.list(space.id));
     }

@@ -90,9 +90,9 @@ export const HISTORY_ROW_ESTIMATE_PX = 48;
 // This much of a new message's text is heard by screen readers.
 export const ANNOUNCEMENT_LENGTH = 160;
 
-// This is how long the input in the "Browse channels" search field rests before it goes into the URL and thereby
-// becomes the query.
-export const CHANNEL_SEARCH_DELAY_MS = 300;
+// This is how long the input in a search field that lives in the URL ("Browse channels", the Spaces of the
+// administration) rests before it goes there and thereby becomes the query.
+export const ADDRESS_SEARCH_DELAY_MS = 300;
 
 // This is how long the input of a picker that asks the server (members, channels, the quick switcher, "Written by")
 // rests before it becomes the query: a burst of typing is one call (specification 5.12).

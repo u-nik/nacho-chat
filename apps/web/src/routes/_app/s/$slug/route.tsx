@@ -15,6 +15,7 @@ import { useConversationHotkeys } from "@/components/sidebar/use-conversation-ho
 import { DeletedSpace } from "@/components/space/deleted-space";
 import { SpaceNotFound } from "@/components/space/space-not-found";
 import { SpaceSidebar } from "@/components/space/space-sidebar";
+import { SuspendedSpace } from "@/components/space/suspended-space";
 import { useActiveSpace } from "@/components/space/use-active-space";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { callsHere } from "@/lib/calls-here";
@@ -22,6 +23,7 @@ import { channelGroupQueries } from "@/lib/queries/channel-groups";
 import { keywordQueries } from "@/lib/queries/keywords";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { readSidebarWidth, SIDEBAR_WIDTH } from "@/lib/sidebar-width";
+import { isInUse } from "@/lib/spaces";
 import { heldNavigations } from "@/lib/step-back";
 import { writeAccountValue } from "@/lib/storage";
 import { cn } from "@/lib/utils";
@@ -32,7 +34,7 @@ import type { Space } from "@/types";
 export const Route = createFileRoute("/_app/s/$slug")({
   loader: async ({ context, params }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
-    if (space !== null && space.deletion == null) {
+    if (space !== null && isInUse(space)) {
       // The sidebar waits for the person's channel groups along with the channels: they load with the view, not after
       // it. Not awaited: the sidebar shows their loading and error states itself.
       void context.queryClient.prefetchQuery(channelGroupQueries.list(space.id, space.membership.memberId));
@@ -113,7 +115,7 @@ function SpaceLayout() {
     select: (state) => state.isLoading && state.location.href !== state.resolvedLocation?.href,
   });
   const held = useStore(heldNavigations, (state) => state.waiting.length > 0);
-  const usableSpaceId = space !== null && space.deletion == null ? space.id : null;
+  const usableSpaceId = space !== null && isInUse(space) ? space.id : null;
 
   const slug = space?.slug;
 
@@ -133,6 +135,9 @@ function SpaceLayout() {
   if (space.deletion != null) {
     // The key separates the deleted Spaces: the error of one attempt does not belong to the next.
     return <DeletedSpace key={space.id} space={space} deletion={space.deletion} />;
+  }
+  if (space.suspension != null) {
+    return <SuspendedSpace key={space.id} space={space} suspension={space.suspension} />;
   }
   // On a change of Space the key resets what the view holds: input, open dialogs, a link just created.
   return (

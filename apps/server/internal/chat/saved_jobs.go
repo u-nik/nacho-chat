@@ -87,14 +87,14 @@ type dueReminder struct {
 }
 
 // due reads what the job reminds of and whom: of nothing if the entry is gone or names another job, or the space is
-// deleted. A member who is not active any more is not reminded, and their entry stays as it is: it counts as due by its
+// not in use. A member who is not active any more is not reminded, and their entry stays as it is: it counts as due by its
 // time once they are back.
 func (w *SavedReminderWorker) due(ctx context.Context, args SavedReminderArgs, jobID int64) ([]dueReminder, candidate, error) {
 	var due []dueReminder
 	var member candidate
 	err := w.notify.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		due, member = nil, candidate{}
-		if scope.Space.DeletedAt != nil {
+		if !tenant.InUse(scope.Space) {
 			return nil
 		}
 		entries, err := w.entries(ctx, scope, args, jobID)
@@ -204,7 +204,7 @@ func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs
 	s, message, key := w.notify.service, entry.message, args.key(entry.message.ID)
 	err = s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		wait = 0
-		if scope.Space.DeletedAt != nil {
+		if !tenant.InUse(scope.Space) {
 			return nil
 		}
 		// Whatever is gone by now took the entry along; whoever is about to delete it waits.

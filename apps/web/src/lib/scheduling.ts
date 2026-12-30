@@ -164,6 +164,7 @@ export function schedulableInstant(draft: TimeDraft, now: Date): Date | null {
 
 const FAILURES: readonly ScheduledFailure[] = [
   "not_member",
+  "space_suspended",
   "no_access",
   "archived",
   "posting_restricted",
