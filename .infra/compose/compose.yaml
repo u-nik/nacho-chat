@@ -1,0 +1,215 @@
+# Nacho on a single server with Docker Compose (docs/specification.md 7.6). How to install, update and back it up:
+# https://u-nik.github.io/nacho-chat/en/installation/docker-compose/
+#
+# Leave this file as it is: an update replaces it. What belongs to the installation stands next to it, the addresses,
+# the SMTP server and the passwords in .env (env.example), and further settings of the application in nacho.env.
+# A change of the services goes into compose.override.yaml.
+#
+# Like the chart's minimal defaults, it runs one container per component, without calls and without a virus scan.
+name: nacho
+
+x-server: &server
+  # The version of this release (.github/release-please-config.json).
+  image: ghcr.io/u-nik/nacho-chat/server:0.48.0 # x-release-please-version
+  restart: unless-stopped
+  # Rotates the logs, unlike Docker's default, which fills the disk the database is on.
+  logging: &logging { driver: local }
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # Longer than running requests and jobs get to finish, as in the chart.
+  stop_grace_period: 45s
+  healthcheck:
+    test: [CMD, /app/nacho, probe, "http://127.0.0.1:9090/readyz"]
+    interval: 30s
+    timeout: 35s
+    start_period: 60s
+    start_interval: 2s
+  depends_on: &server-needs
+    migrate: { condition: service_completed_successfully }
+    nats: { condition: service_healthy }
+
+x-database: &database
+  NACHO_DB_HOST: postgres
+  NACHO_DB_NAME: nacho
+  # The connection stays in the network of this file, on one machine.
+  NACHO_DB_SSLMODE: disable
+
+x-role: &role
+  <<: *database
+  NACHO_DB_USER: nacho_app
+  NACHO_DB_PASSWORD: ${NACHO_DB_PASSWORD:?see env.example}
+  NACHO_PUBLIC_URL: https://${NACHO_APP_HOST:?see env.example}
+  NACHO_NATS_URL: nats://nats:4222
+  NACHO_NATS_USER: nacho
+  NACHO_NATS_PASSWORD: ${NACHO_NATS_PASSWORD:?see env.example}
+
+# What api and worker know and realtime does not need.
+x-app: &app
+  <<: *role
+  NACHO_SECRET_KEYS: ${NACHO_SECRET_KEYS:?see env.example}
+  NACHO_PUSH_VAPID_PRIVATE_KEY: ${NACHO_PUSH_VAPID_PRIVATE_KEY:?see env.example}
+  NACHO_S3_ENDPOINT: http://object-store:9000
+  NACHO_S3_PUBLIC_URL: https://${NACHO_FILES_HOST:?see env.example}
+  NACHO_S3_BUCKET: nacho
+  NACHO_S3_ACCESS_KEY: nacho
+  NACHO_S3_SECRET_KEY: ${NACHO_S3_SECRET_KEY:?see env.example}
+
+services:
+  # HTTPS for both host names, with certificates it gets and renews itself.
+  caddy:
+    image: docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    logging: *logging
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      NACHO_APP_HOST: ${NACHO_APP_HOST}
+      NACHO_FILES_HOST: ${NACHO_FILES_HOST}
+    configs:
+      - { source: caddy, target: /etc/caddy/Caddyfile }
+    volumes:
+      - caddy:/data
+
+  api:
+    <<: *server
+    command: [api]
+    depends_on:
+      <<: *server-needs
+      object-store: { condition: service_healthy }
+    env_file: &settings
+      - { path: nacho.env, required: false }
+    environment:
+      <<: *app
+      NACHO_S3_MANAGE_BUCKET: "true"
+      NACHO_CAPTCHA_KEY: ${NACHO_CAPTCHA_KEY:?see env.example}
+      # Caddy, which names the browser's address in X-Forwarded-For.
+      NACHO_TRUSTED_PROXIES: 1
+
+  realtime:
+    <<: *server
+    command: [realtime]
+    environment:
+      <<: *role
+
+  worker:
+    <<: *server
+    command: [worker]
+    env_file: *settings
+    environment:
+      <<: *app
+      # As in the chart: enough for the queues of the worker together.
+      NACHO_DB_POOL_SIZE: 37
+      NACHO_SMTP_HOST: ${NACHO_SMTP_HOST:?see env.example}
+      NACHO_SMTP_PORT: ${NACHO_SMTP_PORT:-587}
+      NACHO_SMTP_SECURITY: ${NACHO_SMTP_SECURITY:-starttls}
+      NACHO_SMTP_USER: ${NACHO_SMTP_USER:-}
+      NACHO_SMTP_PASSWORD: ${NACHO_SMTP_PASSWORD:-}
+      NACHO_MAIL_FROM: ${NACHO_MAIL_FROM:?see env.example}
+
+  # Brings the database to the schema of this version and ends; the roles start after it.
+  migrate:
+    <<: *server
+    command: [migrate]
+    restart: "no"
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *database
+      NACHO_MIGRATE_DB_USER: nacho_migrate
+      NACHO_MIGRATE_DB_PASSWORD: ${NACHO_MIGRATE_DB_PASSWORD:?see env.example}
+
+  postgres:
+    # The major version stays: a new one does not read the data of the old one.
+    image: docker.io/library/postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    logging: *logging
+    # What the pools of the three roles can open, with room for the migration and the backup.
+    command: [postgres, -c, max_connections=150]
+    shm_size: 256m
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?see env.example}
+      NACHO_DB_PASSWORD: ${NACHO_DB_PASSWORD}
+      NACHO_MIGRATE_DB_PASSWORD: ${NACHO_MIGRATE_DB_PASSWORD}
+    configs:
+      - { source: postgres-init, target: /docker-entrypoint-initdb.d/nacho.sh }
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while the script below runs, the server listens only on its socket.
+      test: [CMD, pg_isready, --quiet, --host, 127.0.0.1, --username, postgres]
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+
+  # Carries the events between the roles, and holds in memory who is online.
+  nats:
+    image: docker.io/library/nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    restart: unless-stopped
+    logging: *logging
+    command: [--jetstream, --http_port, "8222", --user, nacho, --pass, "${NACHO_NATS_PASSWORD}"]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8222/healthz"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+
+  # The uploaded files (RustFS, S3 interface).
+  object-store:
+    image: docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      # Empty: the log goes to docker compose logs instead of a file in the container.
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+      RUSTFS_ACCESS_KEY: nacho
+      RUSTFS_SECRET_KEY: ${NACHO_S3_SECRET_KEY}
+    volumes:
+      - files:/data
+    healthcheck:
+      test: [CMD, curl, --silent, --fail, --output, /dev/null, "http://127.0.0.1:9000/health"]
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+
+networks:
+  default:
+    # Without it, everybody who comes over IPv6 would have the same address for the limit on failed sign-ins.
+    enable_ipv6: true
+
+volumes:
+  caddy:
+  files:
+  postgres:
+
+configs:
+  caddy:
+    content: |
+      {$$NACHO_APP_HOST} {
+        reverse_proxy /ws realtime:8080
+        reverse_proxy api:8080
+      }
+
+      # Only the bucket of the application, and only with an address that api has signed.
+      {$$NACHO_FILES_HOST} {
+        header X-Content-Type-Options nosniff
+        handle /nacho/* {
+          reverse_proxy object-store:9000
+        }
+        handle {
+          respond 404
+        }
+      }
+  # Runs once, on an empty volume: the application's login may neither change the schema nor bypass row-level security.
+  postgres-init:
+    content: |
+      psql --variable ON_ERROR_STOP=1 --username postgres \
+        --set migrate_password="$$NACHO_MIGRATE_DB_PASSWORD" --set app_password="$$NACHO_DB_PASSWORD" <<'SQL'
+      create role nacho_migrate login password :'migrate_password';
+      create role nacho_app login password :'app_password';
+      create database nacho owner nacho_migrate encoding 'UTF8' locale 'C' template template0;
+      SQL

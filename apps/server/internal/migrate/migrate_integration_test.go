@@ -429,7 +429,7 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 }
 
 // The builds of 00066, 00069, 00072, 00079, 00081, 00088, 00090 and 00098 end their wait whatever the connection comes with. A
-// PgBouncer in between may drop the limit the pod asks for (docs/operations.md, "External data stores"), and 0 would let two
+// PgBouncer in between may drop the limit the pod asks for (the documentation, "Production on Kubernetes"), and 0 would let two
 // pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()

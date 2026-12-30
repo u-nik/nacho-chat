@@ -21,6 +21,7 @@ description: Nacho is a team chat with channels, threads, direct messages, files
 | connect another system | [Integrations: which one fits](./integrations/overview.md) |
 | know who may do what | [Permissions](./reference/permissions.md) |
 | solve a problem | [Troubleshooting](./reference/troubleshooting.md) |
+| run Nacho yourself | [Install Nacho](./installation/overview.md) |
 
 ## How the pages are built
 
@@ -40,4 +41,4 @@ Every page is also available as plain Markdown: follow “View as Markdown” be
 
 ## Run Nacho yourself
 
-Nacho is software you install on your own Kubernetes cluster. These pages are for the people who use it; [Self-hosting](./reference/self-hosting.md) links to what administrators of an installation need.
+Nacho is software you install on your own server or Kubernetes cluster. [Install Nacho](./installation/overview.md) shows how, with Docker Compose or Helm.

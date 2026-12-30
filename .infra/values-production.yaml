@@ -10,7 +10,8 @@
 #     --values nacho/values-production.yaml --values values.yaml
 #
 # What it needs beyond the minimal setup: at least four nodes, a network plugin that enforces NetworkPolicies,
-# Traefik, cert-manager and the Barman Cloud plugin of CloudNativePG (docs/operations.md). Locally and in CI,
+# Traefik, cert-manager and the Barman Cloud plugin of CloudNativePG
+# (https://u-nik.github.io/nacho-chat/en/installation/production/). Locally and in CI,
 # `task up` layers dev/values.local.yaml over it, which brings everything down to one node.
 
 # Two pods per role: draining or losing a node interrupts nobody. More people at a time than in a minimal setup need

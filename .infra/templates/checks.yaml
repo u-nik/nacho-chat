@@ -45,9 +45,9 @@ and whether the bundled PostgreSQL has a connection for every one the pods can o
 A changed name prefix (fullnameOverride) creates an empty database next to the one of this release, which stays
 (postgres.keepOnUninstall), also from before helm uninstall. lookup asks the cluster: where the chart is rendered without
 it (ArgoCD, helm template), it finds nothing, and nobody is warned. The copy of the restore check is no Cluster of the
-release: it does not carry part-of. Whoever wants the empty one takes the old one out of the release first
-(docs/operations.md, Uninstalling), and so does whoever moves by postgres.recovery: its values may stay after a restore
-and say nothing about a move.
+release: it does not carry part-of. Whoever wants the empty one takes the old one out of the release first, by its
+label, once it carries the annotation that keeps it, and so does whoever moves by postgres.recovery: its values may stay
+after a restore and say nothing about a move.
 */}}
 {{- $name := printf "%s-postgres" (include "nacho.fullname" .) }}
 {{- $found := false }}
@@ -62,14 +62,14 @@ and say nothing about a move.
 {{- end }}
 {{- if and $others (not $found) }}
 {{- $old := first $others }}
-{{- fail (printf "the database of the release %s is the Cluster %s, but with the name prefix %q the chart would create another one, %s, next to it. Set fullnameOverride to %q to keep the database; docs/operations.md, Uninstalling, says how to start with an empty one" .Release.Name $old (include "nacho.fullname" .) $name (trimSuffix "-postgres" $old)) }}
+{{- fail (printf "the database of the release %s is the Cluster %s, but with the name prefix %q the chart would create another one, %s, next to it. Set fullnameOverride to %q to keep the database. To start with an empty one and keep the old one, first roll out postgres.keepOnUninstall (the default) under the old name prefix, or Helm deletes the old one. Then take it out of the release: kubectl label cluster %s --namespace %s app.kubernetes.io/instance- . If it writes its backup into the storage of the chart, which the new name replaces, stop it as well, or its volume fills up: kubectl annotate cluster %s --namespace %s --overwrite cnpg.io/hibernation=on" .Release.Name $old (include "nacho.fullname" .) $name (trimSuffix "-postgres" $old) $old .Release.Namespace $old .Release.Namespace) }}
 {{- end }}
 {{- end }}
 {{- if .Values.postgres.enabled }}
 {{- /*
 The largest number of pods of a role, with the one a rollout adds (maxSurge in templates/server.yaml), times what one
 pod holds: its pool, the connection of the readiness check, and in worker the one the job queue listens on. The same
-formula for a PostgreSQL outside the chart: docs/operations.md, "Database connections".
+formula for a PostgreSQL outside the chart: https://u-nik.github.io/nacho-chat/en/installation/production/#postgresql.
 */}}
 {{- $needed := int .Values.postgres.reservedConnections }}
 {{- $parts := list }}
@@ -81,6 +81,6 @@ formula for a PostgreSQL outside the chart: docs/operations.md, "Database connec
 {{- $parts = append $parts (printf "%s %d pods x %d" $role $pods $each) }}
 {{- end }}
 {{- if gt (int $needed) (int .Values.postgres.maxConnections) }}
-{{- fail (printf "postgres.maxConnections is %d, but the installation can need %d connections: %s, and postgres.reservedConnections %d. Raise postgres.maxConnections, or lower <role>.database.poolSize or the number of pods (<role>.replicas, autoscaling.<role>.maxReplicas); docs/operations.md, Database connections" (int .Values.postgres.maxConnections) (int $needed) (join ", " $parts) (int .Values.postgres.reservedConnections)) }}
+{{- fail (printf "postgres.maxConnections is %d, but the installation can need %d connections: %s, and postgres.reservedConnections %d. Raise postgres.maxConnections, or lower <role>.database.poolSize or the number of pods (<role>.replicas, autoscaling.<role>.maxReplicas)" (int .Values.postgres.maxConnections) (int $needed) (join ", " $parts) (int .Values.postgres.reservedConnections)) }}
 {{- end }}
 {{- end }}

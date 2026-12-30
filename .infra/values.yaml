@@ -11,7 +11,7 @@
 # The prefix of all names: the release name, or <release>-nacho if it does not contain "nacho". At most 30
 # characters. It stays as it is once the installation holds data: under another prefix, database and files start empty
 # next to the old ones. Helm refuses that for the database of the same release; under another release name, and with
-# ArgoCD, which renders the chart without the cluster, nobody notices (docs/operations.md, Uninstalling).
+# ArgoCD, which renders the chart without the cluster, nobody notices.
 fullnameOverride: ""
 
 # Before installing, the chart checks that the cluster offers the APIs it needs for what is switched on
@@ -142,12 +142,13 @@ api:
   # signInRateLimit.ipDepth: one more than that). With 0 api knows no browser's address and takes the connection's,
   # which is the controller's and so everybody's: it then refuses nobody and only lets each attempt wait two seconds,
   # which stops no script that sends many at once. Too high a number leads there too; too low a one takes a proxy for
-  # the browser and can refuse everybody at once (docs/operations.md, The brake per IP address).
+  # the browser and can refuse everybody at once
+  # (https://u-nik.github.io/nacho-chat/en/installation/production/#tell-nacho-how-many-proxies-stand-in-front-of-it).
   trustedProxies: 0
   # The connections of a pod to PostgreSQL and how long each may take (docs/specification.md 5.5, 7.1). A request that
   # finds every connection in use waits for one. Every pod needs one connection more than its pool, for the readiness
   # check. The chart checks that postgres.maxConnections is enough for all pods together; for an external PostgreSQL,
-  # docs/operations.md has the formula.
+  # the formula is at https://u-nik.github.io/nacho-chat/en/installation/production/#postgresql.
   database:
     poolSize: 10
     # Opening a connection.
@@ -352,7 +353,8 @@ postgres:
   enabled: true
   # The database stays when the release is uninstalled, its name changes or ArgoCD prunes or deletes it: the Cluster of
   # CloudNativePG, with its volumes, and what it writes its backup with. Whoever wants to delete it does so in a step of
-  # its own (docs/operations.md, Uninstalling). false: it goes with the release, and with it the data.
+  # its own (https://u-nik.github.io/nacho-chat/en/installation/maintenance/#uninstall). false: it goes with the
+  # release, and with it the data.
   keepOnUninstall: true
   # 2 or more: a standby on another node takes over within seconds if the primary fails (production: 2). With one,
   # the chart leaves out CloudNativePG's PodDisruptionBudget, which would otherwise block draining its node.
@@ -366,9 +368,8 @@ postgres:
   sslmode: require
   # The connections PostgreSQL accepts (max_connections). The chart refuses values where the pods can open more: for
   # each role the most pods (replicas, or autoscaling's maxReplicas) and one more during a rollout, times its pool and
-  # the connections next to it, plus reservedConnections. Pods that are stopping are not counted (docs/operations.md,
-  # Database connections). A change restarts PostgreSQL. Every connection in use costs memory: with far more of them,
-  # raise resources.limits.memory as well.
+  # the connections next to it, plus reservedConnections. Pods that are stopping are not counted. A change restarts
+  # PostgreSQL. Every connection in use costs memory: with far more of them, raise resources.limits.memory as well.
   maxConnections: 150
   # What is left for the migration, the backup, the operator and whoever administers the database; the three that
   # PostgreSQL itself keeps for superusers are part of it.
@@ -386,8 +387,9 @@ postgres:
   priorityClassName: ""
   podAnnotations: {}
   podLabels: {}
-  # Only to rebuild a lost cluster (docs/operations.md): it is then created from the backup instead of empty,
-  # with everything up to a point in time. This takes effect only at creation; afterwards the values may stay.
+  # Only to rebuild a lost cluster (https://u-nik.github.io/nacho-chat/en/installation/backup/): it is then created
+  # from the backup instead of empty, with everything up to a point in time. This takes effect only at creation;
+  # afterwards the values may stay.
   recovery:
     enabled: false
     # The folder the lost cluster wrote into: its backup.serverName. backup.serverName itself then needs a
@@ -447,7 +449,7 @@ signIn:
 registration:
   # open: anyone may register. domains: only addresses under `domains`, also at the first sign-in through Google,
   # Microsoft or a provider of signIn.providers with accounts: registration. off: nobody; whoever runs the installation
-  # creates accounts (nacho account create, docs/operations.md), and invitations reach only existing accounts.
+  # creates accounts (nacho account create), and invitations reach only existing accounts.
   mode: open
   # Only with mode=domains, for example [example.com, example.org].
   domains: []
@@ -531,7 +533,8 @@ outbound:
 
 # Connected applications (docs/specification.md 3.30): people let an application they use, such as an AI assistant, act
 # in Nacho as them, over the Model Context Protocol at <publicUrl>/mcp. Even where it is on, a Space stays closed to
-# applications until one of its owners opens it. How people connect one: docs/operations.md, Connected applications.
+# applications until one of its owners opens it. How people connect one:
+# https://u-nik.github.io/nacho-chat/en/integrations/ai-assistants/.
 mcp:
   enabled: true
   # An application introduces itself with the address of a document about itself, which api reads (outbound above
@@ -554,7 +557,7 @@ calls:
   maxParticipants: 50
   # The chart's media server runs as exactly one pod, which carries every call of the installation: a second one
   # needs Redis between them, a later step. A new version or setting of it breaks off the calls that run; people join
-  # again (docs/operations.md, Calls).
+  # again.
   resources:
     requests: { cpu: 500m, memory: 512Mi }
     limits: { memory: 2Gi }
@@ -583,7 +586,8 @@ calls:
   # recognizes hosts.turn by the name in the TLS handshake (SNI), terminates TLS and passes the stream to the media
   # server's TURN port, 5349. traefik: an IngressRouteTCP on the entry points below, with Gateway API too, as long
   # as Traefik runs. none: whoever runs the installation routes it, for example with a load balancer that terminates
-  # TLS on 443 (docs/operations.md, Calls). LiveKit names TURN to the browsers always on port 443.
+  # TLS on 443 (https://u-nik.github.io/nacho-chat/en/installation/calls/). LiveKit names TURN to the browsers always
+  # on port 443.
   turn:
     route: traefik
     entryPoints: [websecure]
@@ -599,8 +603,8 @@ calls:
   podLabels: {}
   # A LiveKit outside the chart, in the same cluster: it reports joins and leaves to
   # http://<prefix>-api.<namespace>.svc:9090/calls/events with the key of secrets.calls as webhook.api_key, and
-  # bounds its rooms at maxParticipants itself (docs/operations.md, Calls). Every key it knows can sign tokens for
-  # Nacho's rooms: it should know only this installation's.
+  # bounds its rooms at maxParticipants itself (https://u-nik.github.io/nacho-chat/en/installation/calls/). Every key
+  # it knows can sign tokens for Nacho's rooms: it should know only this installation's.
   external:
     # How browsers reach it, https only, for example https://calls.example.com. Set, the installation has calls.
     publicURL: ""
@@ -635,7 +639,7 @@ objectStore:
   # coding: if one fails, the distributed setup keeps reading and writing, and the pod catches up on what it
   # missed by itself afterwards; if two of four are missing, it only reads (docs/specification.md 10,
   # question 2). Applies from the first installation on: a single pod does not become a distributed setup, and
-  # a distributed setup does not become a larger one (docs/operations.md).
+  # a distributed setup does not become a larger one.
   replicas: 1
   # The pods of a distributed setup run on different nodes: required enforces that, preferred only attempts it
   # (production: required).
@@ -671,8 +675,8 @@ nats:
   # of presence, and its own nodes among each other (docs/specification.md 5.8).
   credentials:
     # Refuses every connection without credentials. false only for the first of two steps, after an upgrade from a
-    # release whose pods connect without any, or to change the password without a break (docs/operations.md, Upgrades
-    # and Rotating keys): the roles then sign in, and NATS lets everybody in.
+    # release whose pods connect without any, or to change the password without a break: the roles then sign in, and
+    # NATS lets everybody in.
     required: true
     # The Secret (`secrets`, nats). Empty: the name of the NATS resources, for example nacho-nats.
     secret: ""
@@ -765,8 +769,8 @@ nats:
         limits: { memory: 128Mi }
   natsBox:
     enabled: false
-# Only with nats.enabled=false: a NATS outside the chart. It needs JetStream with in-memory storage, and what its user must
-# be allowed to do is in docs/operations.md (External data stores).
+# Only with nats.enabled=false: a NATS outside the chart. It needs JetStream with in-memory storage, and what its user
+# must be allowed to do is at https://u-nik.github.io/nacho-chat/en/installation/production/#nats.
 externalNats:
   # For example tls://nats.example:4222, without credentials. With tls://, the roles connect only over TLS and check the
   # certificate, against extraCA as well; nats:// only for a NATS in this cluster.
@@ -828,7 +832,7 @@ backup:
   # long after it has disappeared from the file storage. At most 85: worker keeps track of which accounts were
   # deleted for this long and a little longer, so that a rebuild does not bring any back
   # (docs/specification.md 7.4). Beyond 30 days, the objects of deleted files come back from the backup by
-  # hand together with the database (docs/operations.md, Restore).
+  # hand together with the database.
   retentionDays: 30
   # Full backup of the database; the schedule has the seconds first (CloudNativePG). At least daily, which the
   # chart checks: the alert for it expects one per day. The alerts for the CronJobs (files, offsite copy,
@@ -838,7 +842,8 @@ backup:
   # hour before the copy outside the cluster (offsite.schedule), so that it takes along what the sync has just brought.
   # A run lists every object, also without a change. How long that takes depends on their number, above all in the
   # largest Space: two to three minutes for 200,000 files in one. With more than that in the eight largest Spaces
-  # together, or close to a million in total, raise the memory in jobResources (docs/operations.md, Sizing).
+  # together, or close to a million in total, raise the memory in jobResources: about 50 MiB, 1.5 KB for
+  # every file in the eight largest Spaces together and 0.35 KB for every file there is.
   filesSchedule: "45 * * * *"
   # The cluster's folder in the database bucket. Empty: <prefix>-postgres. A rebuilt cluster writes into a new one
   # (postgres.recovery), for example nacho-postgres-2.
@@ -879,7 +884,8 @@ backup:
     maxSeconds: 3600
   # The copy outside the cluster, encrypted with rclone crypt: an S3 service at another provider or at another
   # location. It follows the backup buckets hourly. The target keeps earlier versions of its objects: versioning is
-  # switched on there before the first run (docs/operations.md, The target outside the cluster).
+  # switched on there before the first run
+  # (https://u-nik.github.io/nacho-chat/en/installation/backup/#a-backup-storage-in-the-cluster).
   offsite:
     enabled: false
     schedule: "15 * * * *"
@@ -895,7 +901,8 @@ backup:
     # a run six of 31 (19 percent), as long as the days are about equally large. Of the files, what moved to
     # deleted/<day> or stayed there for retentionDays does not count. With retentionDays below 5, one day of the
     # database is 20 percent or more: raise it. To let a larger deletion pass once, leave this value as it is
-    # (docs/operations.md, The backup storage was emptied). At most 99: 100 would switch the guard off.
+    # (https://u-nik.github.io/nacho-chat/en/installation/backup/#the-copy-is-refused). At most 99: 100 would switch
+    # the guard off.
     maxDeletePercent: 20
   jobResources:
     requests: { cpu: 50m, memory: 64Mi }
@@ -937,7 +944,8 @@ secrets:
   # in the cluster: keep a copy of the generated Secrets outside it, and never delete one to rotate it. Secrets
   # that arrive with the chart itself (extraObjects, Sealed Secrets) come after the job: switch it off for them.
   # Several names below may point to one Secret: the job creates it with the fields of all of them, but adds none
-  # to it later, when another switch needs one (docs/operations.md, Secrets). Not objectStore and backupStore: the
+  # to it later, when another switch needs one
+  # (https://u-nik.github.io/nacho-chat/en/installation/production/#secrets). Not objectStore and backupStore: the
   # application must not hold the backup storage's keys.
   generate: true
   app: ""
@@ -971,7 +979,7 @@ extraCA:
   configMap: ""
 
 # Further manifests the chart deploys along with everything else, for example the certificates of cert-manager for
-# the host names (docs/operations.md) or a SecretStore. Each entry is a manifest, as a map or as a string, and passes
+# the host names or a SecretStore. Each entry is a manifest, as a map or as a string, and passes
 # through tpl: it can use the values and the chart's names, for example
 #   - apiVersion: cert-manager.io/v1
 #     kind: Certificate

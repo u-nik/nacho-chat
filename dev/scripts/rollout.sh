@@ -6,7 +6,7 @@
 # when the test fails.
 #
 # The rollout to B is also the second of the two steps in which an installation makes NATS ask for credentials
-# (docs/operations.md, Upgrades): A runs with a NATS that lets everybody in, and the one that comes with B refuses
+# (nats.credentials.required): A runs with a NATS that lets everybody in, and the one that comes with B refuses
 # whoever has none. It must have to refuse nobody.
 #
 # A is what runs (task deploy before this). B is the same source with one line more in the client's entry

@@ -55,7 +55,7 @@ spec:
   {{- end }}
   bootstrap:
     {{- if $recovery.enabled }}
-    # From the backup of a lost cluster (docs/operations.md): databases, roles and data as at the point in
+    # From the backup of a lost cluster (docs/specification.md 7.4): databases, roles and data as at the point in
     # time. CloudNativePG then sets the password of nacho_migrate from the Secret; it sets those of the other
     # logins anyway (managed).
     recovery:

@@ -40,16 +40,19 @@ func chartPermissions(t *testing.T) (publish, subscribe []string) {
 	return permissions.Publish.Allow, permissions.Subscribe.Allow
 }
 
-// Whoever runs a NATS of their own sets up its user by the operations guide.
-func TestTheOperationsGuideNamesWhatTheUserOfAnExternalNATSNeeds(t *testing.T) {
-	guide, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "docs", "operations.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+// Whoever runs a NATS of their own sets up its user by the documentation.
+func TestTheDocumentationNamesWhatTheUserOfAnExternalNATSNeeds(t *testing.T) {
 	publish, subscribe := chartPermissions(t)
-	for _, pattern := range append(publish, subscribe...) {
-		if !strings.Contains(string(guide), "`"+pattern+"`") {
-			t.Errorf("docs/operations.md does not name %s, which the chart allows the roles", pattern)
+	for _, language := range []string{"en", "de"} {
+		page := filepath.Join("apps", "docs", "src", "content", "docs", language, "installation", "production.md")
+		content, err := os.ReadFile(filepath.Join("..", "..", "..", "..", page))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pattern := range append(publish, subscribe...) {
+			if !strings.Contains(string(content), "`"+pattern+"`") {
+				t.Errorf("%s does not name %s, which the chart allows the roles", page, pattern)
+			}
 		}
 	}
 }

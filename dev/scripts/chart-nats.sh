@@ -169,9 +169,9 @@ refused "an unknown way to sign in" "externalNats/auth" "${external[@]}" --set e
 refused "the Secret of an external NATS with the bundled one" "set nats.credentials.secret" --set secrets.nats=events
 refused "a misspelt switch" "nats/credentials" --set nats.credentials.require=false
 
-# The test that compares what the chart allows with the subjects of the server, and with the operations guide. go test
+# The test that compares what the chart allows with the subjects of the server, and with the documentation. go test
 # takes no notice of files outside its module and would repeat its last answer.
-if ! (cd apps/server && go test -count=1 -run '^(TestTheChart|TestTheOperationsGuide)' ./internal/events); then
+if ! (cd apps/server && go test -count=1 -run '^(TestTheChart|TestTheDocumentation)' ./internal/events); then
   failed=1
 fi
 

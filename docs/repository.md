@@ -71,7 +71,8 @@ run from outside.
   conversation resolution would stop it at every open comment.
 - **The names of the checks** are those of the jobs in `ci.yml`. Whoever renames a job changes the ruleset with it.
   "Browser tests in the cluster" and the desktop client's jobs are not required: neither runs on every pull request.
-  "Known vulnerabilities in the image" runs on every one and is not required either; the maintainer can add it.
+  "Known vulnerabilities in the image" and "Installation with Docker Compose" run on every one and are not required
+  either; the maintainer can add them.
 - **A push straight to `main`** is refused, the maintainer's included. In an emergency the maintainer disables the
   ruleset and enables it again.
 
