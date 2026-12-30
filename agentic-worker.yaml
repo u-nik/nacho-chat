@@ -509,7 +509,7 @@ prompt: |
   - Add tests for new or changed behaviour.
   - Tests and linters run in CI, not necessarily on this machine, which other sessions share. Run locally what is necessary or useful, and what CI does not run (AGENTS.md, "Development and verification").
   - Follow the repository's commit conventions and reference the issue.
-  - Run nacho-release and resolve findings.
+  - Run nacho-review and resolve findings.
 
   ## 4. Finish
   - Push and open a pull request that contains "Closes #{{.issue.number}}", a short summary and how you tested it.
