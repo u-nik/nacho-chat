@@ -21,11 +21,15 @@ pub struct Installation {
     /// The file host, as the installation's content security policy named it when it was added or last opened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_origin: Option<String>,
+    /// The person lets the installation use the microphone and the camera (src/media.rs). Only a yes is remembered, and
+    /// it goes with the installation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub media: bool,
 }
 
 impl Installation {
     pub fn new(origin: &Url, file_origin: Option<&Url>) -> Self {
-        Self { origin: text(origin), file_origin: file_origin.map(text) }
+        Self { origin: text(origin), file_origin: file_origin.map(text), media: false }
     }
 
     pub fn origin(&self) -> Option<Url> {
@@ -117,8 +121,10 @@ impl Settings {
         self.installations.iter().find(|installation| installation.origin == origin)
     }
 
-    /// Adds the installation, or moves it to the front with what is known now.
-    pub fn remember(&mut self, installation: Installation) {
+    /// Adds the installation, or moves it to the front with what is known now. One added a second time keeps the
+    /// person's yes to microphone and camera.
+    pub fn remember(&mut self, mut installation: Installation) {
+        installation.media |= self.installations.iter().any(|known| known.origin == installation.origin && known.media);
         self.installations.retain(|known| known.origin != installation.origin);
         self.installations.insert(0, installation);
     }
@@ -133,6 +139,18 @@ impl Settings {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Whether the person lets the installation use the microphone and the camera (src/media.rs).
+    pub fn allows_media(&self, origin: &Url) -> bool {
+        self.find(origin).is_some_and(|installation| installation.media)
+    }
+
+    pub fn allow_media(&mut self, origin: &Url) {
+        let origin = text(origin);
+        if let Some(installation) = self.installations.iter_mut().find(|installation| installation.origin == origin) {
+            installation.media = true;
         }
     }
 
@@ -276,6 +294,40 @@ mod tests {
         let file = fs::read_to_string(&path).unwrap();
         assert!(!file.contains("prereleases"), "{file}");
         assert!(!Settings::load(&path).prereleases);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_yes_to_microphone_and_camera_lasts_until_the_installation_is_removed() {
+        let path = scratch("media");
+        let (chat, other) = (origin("chat.example.com"), origin("other.example.com"));
+        let mut settings = Settings::default();
+        settings.remember(Installation::new(&chat, None));
+        settings.remember(Installation::new(&other, None));
+        assert!(!settings.allows_media(&chat));
+        // Without a yes, the file is the one of an app from before the question, and such a file reads as no.
+        settings.save(&path).unwrap();
+        let file = fs::read_to_string(&path).unwrap();
+        assert!(!file.contains("media"), "{file}");
+
+        settings.allow_media(&chat);
+        settings.save(&path).unwrap();
+        let mut settings = Settings::load(&path);
+        assert!(settings.allows_media(&chat));
+        // For this installation only.
+        assert!(!settings.allows_media(&other));
+        assert!(!settings.allows_media(&origin("chat.example.com:8443")));
+        // Added a second time, with the file host it names now.
+        settings.remember(Installation::new(&chat, Some(&origin("files.example.com"))));
+        assert!(settings.allows_media(&chat));
+        assert_eq!(settings.current().unwrap().file_origin(), Some(origin("files.example.com")));
+
+        settings.forget(&chat);
+        settings.remember(Installation::new(&chat, None));
+        assert!(!settings.allows_media(&chat));
+        // One the app does not know gets nothing.
+        settings.allow_media(&origin("unknown.example.com"));
+        assert!(!settings.allows_media(&origin("unknown.example.com")));
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 

@@ -135,7 +135,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   build; before that, `dropOrphanedAttachments` (`src/lib/queries/attachments.ts`) discards those on conversations that
   no longer have a composer and aborts their uploads.
 - Only `src/lib/clip-recorder.ts` asks for microphone and camera outside a call, and only after a click
-  (`docs/specification.md` 3.7). It holds the one recording of the tab and lets go of the devices in every way a
+  (`docs/specification.md` 3.7). It and `src/lib/call-session.ts` call `allowDevices` (`src/lib/desktop.ts`) before every
+  device they open: the desktop app asks the person there and refuses a page that skips it. It holds the one recording of the tab and lets go of the devices in every way a
   recording ends; whatever else has to end one calls `endClip` with the reason. The formats, names and reasons are pure
   functions in `src/lib/clips.ts`; `finishedClip` (`src/lib/clip-file.ts`) adds what a browser leaves out of a
   recording. A format joins the list there only once a clip of it plays in Chromium, Firefox and WebKit. Clips hold up
@@ -366,7 +367,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   (`desktopSwitches`, `desktopNoticeText` in `src/lib/notifications.ts`; for quiet times `isQuiet` and `cameBeforeEnd` in
   `src/lib/quiet.ts` and `quietTimeOf` in the worker): whoever changes one changes the other. The bridge stays at
   `version: 1` for as long as pages of an earlier build may run in an app; something new is a member of its own, which
-  the page checks for before it uses it.
+  the page checks for before it uses it, such as `media`: the devices with which the page may offer clips and calls in
+  the app (`offersDevices`). When the app's window is closed, the page lets go of them
+  (`src/components/layout/use-window-closed.ts`).
 - Whether the account is quiet (a pause, or outside its working hours; `docs/specification.md` 3.14) the server says, in
   `quietTime` of the account; the client computes no working hours. `src/lib/quiet.ts` reads it, and whatever makes
   itself heard asks: the worker and the desktop app fetch the account at that moment and take the answer as it is,

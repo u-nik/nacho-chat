@@ -50,7 +50,17 @@ Gut zu wissen:
 - Die App kann sich mehrere Installationen merken und zeigt immer eine.
 - „Bei der Anmeldung starten“ im Menü der App lässt sie mit deinem Computer starten, ohne ihr Fenster zu zeigen.
 - Links, die mit `nacho://` beginnen, öffnen sich in der App.
-- [Anrufe](../messages/calls.md) und das [Aufnehmen von Clips](../messages/clips.md) gibt es in der Desktop-App nicht. Nimm dafür den Browser. Abspielen lassen sich Clips auch in der App.
+- Unter macOS kannst du in der App auch [anrufen](../messages/calls.md) und [Clips aufnehmen](../messages/clips.md). Unter Windows und Linux nimmst du dafür den Browser; abspielen lassen sich Clips überall in der App.
+
+### Mikrofon und Kamera unter macOS
+
+Wenn du zum ersten Mal einen Clip aufnimmst oder an einem Anruf teilnimmst, fragt die App „Darf chat.example.com Mikrofon und Kamera verwenden?“, mit der Adresse deiner Installation. Nach „Erlauben“ fragt auch macOS, einmal für das Mikrofon und einmal für die Kamera. Die App merkt sich deine Antwort, bis du die Installation aus ihr entfernst.
+
+- Nach „Nicht erlauben“ wird nichts aufgenommen, und in einem Anruf hörst du nur zu. Beim nächsten Versuch fragt die App wieder.
+- Gibt macOS der App keinen Zugriff, schalte Nacho in den Systemeinstellungen unter „Datenschutz & Sicherheit“ ein, in „Mikrofon“ und in „Kamera“.
+- Schließt du das Fenster, verlässt du einen Anruf, und eine Aufnahme endet. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Minimierst du das Fenster, läuft der Anruf weiter.
+- Deinen Bildschirm kannst du aus der App nicht teilen. Einen Bildschirm, den jemand anderes teilt, siehst du.
+- Fehlen unter macOS die Knöpfe zum Aufnehmen und der Hörer, stammt deine App oder deine Installation aus der Zeit, bevor das ging. [Aktualisiere](#updates) zuerst die App.
 
 ### Updates
 

@@ -4,9 +4,11 @@ import {
   confirmAlert,
   controlEvents,
   conversationUrl,
+  createSpace,
   openSpaceMenu,
   openView,
   signOut,
+  signUp,
 } from "./support/app.ts";
 import { expectFloatingBars, expectStrips } from "./support/bars.ts";
 import {
@@ -22,12 +24,13 @@ import {
   removeFromChannel,
   spaceWithTwo,
 } from "./support/chat.ts";
-import { desktopOf, inDesktopApp } from "./support/desktop.ts";
+import { answerMedia, deliver, desktopOf, inDesktopApp } from "./support/desktop.ts";
 import { usedDevices, watchDevices } from "./support/devices.ts";
 import { expect, test } from "./support/fixtures.ts";
 import type { PageGuard } from "./support/guard.ts";
 import { fakeBrowser } from "./support/notifications.ts";
 import { expectNotice, pauseFor, resume } from "./support/quiet.ts";
+import { newPerson } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
 // The calls need the media server of the installation (docs/specification.md 3.29, 5.15). Chromium hands out its fake
@@ -44,6 +47,7 @@ test.use({
 });
 
 const CONVERSATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+$/;
+const CALLS_PATH = /\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/calls$/;
 const READ_STATE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/read-state$/;
 const MESSAGES_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages$/;
 // The media server needs a moment for the connection; on a busy machine more than the default of five seconds.
@@ -283,7 +287,7 @@ test("a call after a pause rings also in a tab that hears late of its end", asyn
   await page.getByTestId("call-leave").click();
 });
 
-test("the desktop app offers no calls: its notification and the entry lead to no call, and nothing rings", async ({
+test("a desktop app without access to devices offers no calls: its notification and the entry lead to none", async ({
   page,
   newSession,
 }) => {
@@ -291,7 +295,7 @@ test("the desktop app offers no calls: its notification and the entry lead to no
   const annasId = await ownMemberId(page, space);
   const bensId = await ownMemberId(bensPage, space);
   const direct = await openDirect(page, space, [bensId]);
-  // Ben's page runs in the desktop app (3.16), which has no access to microphone, camera and screen yet (3.29).
+  // Ben's page runs in a desktop app that names no devices: an earlier release, or a system without them (3.16, 3.29).
   await inDesktopApp(bensPage);
   await bensPage.reload();
   await openView(bensPage, "members");
@@ -314,6 +318,125 @@ test("the desktop app offers no calls: its notification and the entry lead to no
   await expect(bensPage.getByTestId("call-start")).toHaveCount(0);
   await expect(bensPage.getByTestId("toast-call-ringing")).toHaveCount(0);
   await page.getByTestId("call-leave").click();
+});
+
+test("the desktop app rings, joins with microphone and camera, and leaves when its window is closed", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const direct = await openDirect(page, space, [bensId]);
+  await watchDevices(bensPage);
+  await inDesktopApp(bensPage, { media: "wait" });
+  await bensPage.reload();
+  await openView(bensPage, "members");
+
+  await page.goto(`/s/${space.slug}/c/${direct.id}`);
+  await page.getByTestId("call-start").click();
+  await expectLive(page);
+  // The notification stays without a button (3.14); the window rings.
+  await expect
+    .poll(async () => (await desktopOf(bensPage)).shown.map(({ conversationId, body }) => ({ conversationId, body })))
+    .toContainEqual({ conversationId: direct.id, body: "Ruft an …" });
+  await bensPage.getByTestId("toast-call-ringing").getByRole("button", { name: "Beitreten" }).click();
+  await expectLive(bensPage);
+  await expect(tileOf(page, bensId)).toBeVisible(MEDIA);
+
+  // The app asks before the page opens anything: until Ben answers, he listens.
+  await expect.poll(async () => (await desktopOf(bensPage)).mediaAsked).toBe(1);
+  await expect(bensPage.getByTestId("call-microphone")).toHaveAttribute("data-on", "false");
+  expect(await usedDevices(bensPage)).toEqual([]);
+  await answerMedia(bensPage, "yes");
+  await expect(tileOf(page, bensId)).toHaveAttribute("data-microphone", "true", MEDIA);
+  await bensPage.getByTestId("call-camera").click();
+  await expect(tileOf(page, bensId)).toHaveAttribute("data-camera", "true", MEDIA);
+  // The screen stays with the browser.
+  await expect(page.getByTestId("call-screen")).toBeVisible();
+  await expect(bensPage.getByTestId("call-screen")).toHaveCount(0);
+
+  // The page of a closed window goes on: it lets go of the devices and leaves the call.
+  allowAbruptLeave(guard);
+  await deliver(bensPage, { type: "closed" });
+  await expect(bensPage.getByTestId("call-stage")).toHaveCount(0);
+  await expect.poll(() => usedDevices(bensPage)).toEqual([]);
+  await expect(page.getByTestId("call-tile")).toHaveCount(1, MEDIA);
+
+  // Back in the window, the entry of the call that still runs leads into it again.
+  await bensPage.getByTestId("call-entry-join").click();
+  await expectLive(bensPage);
+  await expect(tileOf(page, bensId)).toHaveAttribute("data-microphone", "true", MEDIA);
+});
+
+test("in the desktop app, a no to its question leaves the person listening, and a click asks again", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await inDesktopApp(page, { media: "no" });
+  // Behind the app's own question stands the system's, which refuses at first.
+  await page.addInitScript(() => {
+    const system = { allows: false };
+    Object.assign(window, { nachoE2eSystem: system });
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const stream = await open(constraints);
+      if (!system.allows) {
+        throw new DOMException("the system allows no device", "NotAllowedError");
+      }
+      return stream;
+    };
+  });
+  await page.reload();
+  await page.getByTestId("call-start").click();
+  await expectLive(page);
+  const microphone = page.getByTestId("call-microphone");
+  await expect.poll(async () => (await desktopOf(page)).mediaAsked).toBe(1);
+  await expect(microphone).toHaveAttribute("data-on", "false");
+
+  await microphone.click();
+  await expect(page.getByTestId("toast-call-refused")).toContainText("dann fragt Nacho noch einmal");
+  expect((await desktopOf(page)).mediaAsked).toBe(2);
+  await expect(microphone).toHaveAttribute("data-on", "false");
+
+  await answerMedia(page, "yes");
+  await microphone.click();
+  await expect(page.getByTestId("toast-call-microphone")).toContainText("Datenschutzeinstellungen des Systems");
+  await expect(microphone).toHaveAttribute("data-on", "false");
+
+  await page.evaluate(() => {
+    (window as unknown as { nachoE2eSystem: { allows: boolean } }).nachoE2eSystem.allows = true;
+  });
+  await microphone.click();
+  await expect(microphone).toHaveAttribute("data-on", "true");
+  await page.getByTestId("call-leave").click();
+});
+
+test("a call that is still being started when the desktop app's window closes is not joined", async ({ page }) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await watchDevices(page);
+  await inDesktopApp(page, { media: "yes" });
+  await page.reload();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(CALLS_PATH, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const started = page.waitForResponse((response) => CALLS_PATH.test(new URL(response.url()).pathname));
+  await page.getByTestId("call-start").click();
+  await expect(page.getByTestId("call-start")).toBeDisabled();
+  await deliver(page, { type: "closed" });
+  answer();
+  await started;
+  // The call runs, and the page shows the way into it, but is not in it.
+  await expect(page.getByTestId("call-join")).toBeVisible();
+  await expect(page.getByTestId("call-stage")).toHaveCount(0);
+  expect(await usedDevices(page)).toEqual([]);
 });
 
 test("whoever loses the channel loses the call in it", async ({ page, newSession, guard }) => {

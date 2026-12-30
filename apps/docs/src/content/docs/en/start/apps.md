@@ -50,7 +50,17 @@ Good to know:
 - The app can remember several installations and shows one at a time.
 - “Start at login” in the menu of the app lets it start with your computer, with its window hidden.
 - Links that begin with `nacho://` open in the app.
-- [Calls](../messages/calls.md) and [recording clips](../messages/clips.md) are not available in the desktop app. Use the browser for them. Clips play in the app.
+- On macOS, you can also [call](../messages/calls.md) and [record clips](../messages/clips.md) in the app. On Windows and Linux, use the browser for that; clips play in the app everywhere.
+
+### Microphone and camera on macOS
+
+The first time you record a clip or join a call, the app asks “Allow chat.example.com to use microphone and camera?”, with the address of your installation. After “Allow”, macOS asks as well, once for the microphone and once for the camera. The app remembers your answer until you remove the installation from it.
+
+- After “Don’t Allow”, nothing is recorded, and in a call you only listen. The app asks again the next time you try.
+- If macOS does not give the app access, turn on Nacho in the system settings under “Privacy & Security”, in “Microphone” and in “Camera”.
+- Closing the window leaves a call and ends a recording. What you have recorded until then waits at the composer. If you minimize the window, the call goes on.
+- You cannot share your screen from the app. You see a screen that somebody else shares.
+- If the buttons to record and the phone are missing on macOS, your app or your installation is from before this was possible. [Update](#updates) the app first.
 
 ### Updates
 

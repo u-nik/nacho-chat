@@ -38,7 +38,7 @@ import {
 } from "./support/clips.ts";
 import { expectField } from "./support/composer.ts";
 import { fileRow } from "./support/conversation.ts";
-import { inDesktopApp } from "./support/desktop.ts";
+import { answerMedia, deliver, desktopOf, inDesktopApp } from "./support/desktop.ts";
 import { holdDevices, unplug, usedDevices, watchDevices } from "./support/devices.ts";
 import { attach, card, FILES_ORIGIN, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
@@ -900,9 +900,9 @@ test("a clip in a thread that is gone does not hold back the reload to a new bui
   await expectShell(page, person);
 });
 
-test("the desktop app plays clips and offers no recording", async ({ page, newSession }) => {
+test("a desktop app without access to devices plays clips and offers no recording", async ({ page, newSession }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
-  // Its window has no access to microphone and camera yet (docs/specification.md 9).
+  // An app of an earlier release, or on a system where it names no devices (docs/specification.md 3.16, 9).
   await inDesktopApp(bensPage);
   await bensPage.reload();
   await openView(bensPage, "members");
@@ -915,6 +915,75 @@ test("the desktop app plays clips and offers no recording", async ({ page, newSe
   await expect(page.getByTestId("pending-attachment")).toHaveAttribute("data-status", "ready");
   await sendMessage(page, "Auch für die App");
   await expect(player(messageAt(bensPage, 1))).toHaveAttribute("data-kind", "audio");
+});
+
+test("the desktop app records clips once the person allows it, and a closed window ends the recording", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await watchDevices(page);
+  await inDesktopApp(page, { media: "wait" });
+  await page.reload();
+  await expectConversation(page, main.name);
+  await page.getByTestId("composer-record-audio").click();
+  const panel = clipPanel(page);
+  await expect(panel).toHaveAttribute("data-phase", "asking");
+  await expect(panel).toContainText("Erlaube den Zugriff auf das Mikrofon.");
+  await expect(panel).not.toContainText("Browser");
+
+  // The window closed while the app asks: nothing opens after a late yes.
+  await deliver(page, { type: "closed" });
+  await expect(panel).toHaveCount(0);
+  await answerMedia(page, "yes");
+  expect(await usedDevices(page)).toEqual([]);
+
+  await attachClip(page, "audio");
+  await expect(page.getByTestId("pending-attachment")).toHaveAttribute("data-status", "ready");
+  await sendMessage(page, "Aus der App");
+  const heard = player(messageAt(bensPage, 1));
+  await expect(heard).toHaveAttribute("data-kind", "audio");
+  await heard.getByTestId("media-toggle").click();
+  await expectPlays(heard);
+
+  // The camera goes off with the window, and what was recorded waits for the person.
+  await page.getByTestId("composer-record-video").click();
+  await expect(panel).toHaveAttribute("data-phase", "recording");
+  await expect(panel.getByTestId("clip-elapsed")).toHaveText("0:01");
+  expect(await usedDevices(page)).toEqual(["audio", "video"]);
+  await deliver(page, { type: "closed" });
+  await expect(panel).toHaveAttribute("data-phase", "review");
+  await expect(panel.getByTestId("clip-ended")).toHaveAttribute("data-reason", "hidden");
+  expect(await usedDevices(page)).toEqual([]);
+  await panel.getByTestId("clip-attach").click();
+  await expect(page.getByTestId("pending-attachment")).toHaveAttribute("data-status", "ready");
+});
+
+test("in the desktop app, a refused clip says whose question it was and how it goes on", async ({ page }) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await inDesktopApp(page, { media: "no" });
+  // The system's own question, behind the app's.
+  const system = await refuseDevices(page);
+  await page.reload();
+  await page.getByTestId("composer-record-video").click();
+  const failed = page.getByTestId("clip-failed");
+  await expect(failed).toHaveAttribute("data-reason", "refused");
+  await expect(failed).toContainText("dann fragt Nacho noch einmal");
+
+  // The next click asks again.
+  await answerMedia(page, "yes");
+  await failed.getByTestId("clip-retry").click();
+  await expect(failed).toHaveAttribute("data-reason", "denied");
+  await expect(failed).toContainText("Datenschutzeinstellungen des Systems");
+  await expect(failed).not.toContainText("Browser");
+  expect((await desktopOf(page)).mediaAsked).toBe(2);
+
+  await system.allow();
+  await failed.getByTestId("clip-retry").click();
+  await expect(clipPanel(page)).toHaveAttribute("data-phase", "recording");
+  await clipPanel(page).getByTestId("clip-discard").click();
+  await expect(clipPanel(page)).toHaveCount(0);
 });
 
 test.describe("on a phone", () => {
