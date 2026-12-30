@@ -54,7 +54,7 @@ Gut zu wissen:
 
 ### Mikrofon und Kamera unter macOS
 
-Wenn du zum ersten Mal einen Clip aufnimmst oder an einem Anruf teilnimmst, fragt die App „Darf chat.example.com Mikrofon und Kamera verwenden?“, mit der Adresse deiner Installation. Nach „Erlauben“ fragt auch macOS, einmal für das Mikrofon und einmal für die Kamera. Die App merkt sich deine Antwort, bis du die Installation aus ihr entfernst.
+Wenn du zum ersten Mal einen Clip aufnimmst oder an einem Anruf teilnimmst, fragt die App „Darf chat.example.com Mikrofon und Kamera verwenden?“, mit der Adresse deiner Installation. Nach „Erlauben“ fragt auch macOS, einmal für das Mikrofon und einmal für die Kamera. Die App merkt sich deine Erlaubnis, bis du die Installation aus ihr entfernst. macOS fragt nach einem Update der App unter Umständen noch einmal.
 
 - Nach „Nicht erlauben“ wird nichts aufgenommen, und in einem Anruf hörst du nur zu. Beim nächsten Versuch fragt die App wieder.
 - Gibt macOS der App keinen Zugriff, schalte Nacho in den Systemeinstellungen unter „Datenschutz & Sicherheit“ ein, in „Mikrofon“ und in „Kamera“.

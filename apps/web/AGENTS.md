@@ -135,12 +135,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   build; before that, `dropOrphanedAttachments` (`src/lib/queries/attachments.ts`) discards those on conversations that
   no longer have a composer and aborts their uploads.
 - Only `src/lib/clip-recorder.ts` asks for microphone and camera outside a call, and only after a click
-  (`docs/specification.md` 3.7). It and `src/lib/call-session.ts` call `allowDevices` (`src/lib/desktop.ts`) before every
-  device they open: the desktop app asks the person there and refuses a page that skips it. It holds the one recording of the tab and lets go of the devices in every way a
+  (`docs/specification.md` 3.7). It holds the one recording of the tab and lets go of the devices in every way a
   recording ends; whatever else has to end one calls `endClip` with the reason. The formats, names and reasons are pure
   functions in `src/lib/clips.ts`; `finishedClip` (`src/lib/clip-file.ts`) adds what a browser leaves out of a
   recording. A format joins the list there only once a clip of it plays in Chromium, Firefox and WebKit. Clips hold up
   the reload like files.
+- Before every microphone or camera the page opens, for a clip or in a call (`src/lib/call-session.ts`), it calls
+  `allowDevices` (`src/lib/desktop.ts`): the desktop app asks the person there and refuses a page that skips it.
 - Audio and video of messages play only in `MediaPlayer` (`src/components/files/`), never through `autoPlay`:
   `src/lib/playback.ts` knows what plays in the tab and stops it for the next one. The row of the history that plays
   stays rendered however far it is scrolled away (`withPlayingRow`): taken out of the page, it would fall silent. That

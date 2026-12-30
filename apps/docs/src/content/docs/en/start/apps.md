@@ -54,7 +54,7 @@ Good to know:
 
 ### Microphone and camera on macOS
 
-The first time you record a clip or join a call, the app asks “Allow chat.example.com to use microphone and camera?”, with the address of your installation. After “Allow”, macOS asks as well, once for the microphone and once for the camera. The app remembers your answer until you remove the installation from it.
+The first time you record a clip or join a call, the app asks “Allow chat.example.com to use microphone and camera?”, with the address of your installation. After “Allow”, macOS asks as well, once for the microphone and once for the camera. The app remembers that you allowed it until you remove the installation from it. macOS may ask again after an update of the app.
 
 - After “Don’t Allow”, nothing is recorded, and in a call you only listen. The app asks again the next time you try.
 - If macOS does not give the app access, turn on Nacho in the system settings under “Privacy & Security”, in “Microphone” and in “Camera”.

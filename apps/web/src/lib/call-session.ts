@@ -269,9 +269,13 @@ export async function joinCall(place: CallPlace): Promise<void> {
   if (state.place?.callId === place.callId && state.status !== "idle") {
     return;
   }
-  await leaveCall();
-  attempt += 1;
+  const left = leaveCall();
   const mine = attempt;
+  await left;
+  // The person left again, joined another call or closed the window in the meantime.
+  if (mine !== attempt) {
+    return;
+  }
   useCallStore.setState({ ...IDLE, status: "joining", place, end: null });
   try {
     const [{ data }, lk] = await Promise.all([
@@ -313,7 +317,8 @@ async function open(own: Room, device: "microphone" | "camera"): Promise<void> {
   if (!(await allowDevices())) {
     throw new CallProblem("refused");
   }
-  // The person has left the call meanwhile, or closed the window: no device opens for it any more.
+  // The person has left the call meanwhile, or closed the window: no device opens for it any more. A camera that was
+  // opening already is sent to nobody and goes off within 15 seconds (docs/specification.md 3.29).
   if (room !== own) {
     return;
   }

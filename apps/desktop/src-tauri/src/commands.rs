@@ -75,5 +75,5 @@ pub fn desktop_notify(app: AppHandle, webview: Webview, notice: Notice) -> bool 
 /// Whether the page may open microphone and camera; asks the person if nobody has said yes yet (src/media.rs).
 #[tauri::command]
 pub async fn desktop_media(app: AppHandle, webview: Webview) -> bool {
-    shell::is_main(&app, webview.label()) && media::request(&app).await
+    media::request(&app, webview.label()).await
 }

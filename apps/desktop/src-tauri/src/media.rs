@@ -30,14 +30,14 @@ pub fn answer(kind: PermissionKind, allowed: bool) -> PermissionResponse {
     }
 }
 
-/// Whether the page of the main window may use microphone and camera: at once after an earlier yes, or else once the
-/// person has answered. Several requests of the page share one question.
-pub async fn request(app: &AppHandle) -> bool {
+/// Whether the page in the window `label` may use microphone and camera, which only the main window's may: at once after
+/// an earlier yes, or else once the person has answered. Several requests of the page share one question.
+pub async fn request(app: &AppHandle, label: &str) -> bool {
     if NAMED.is_empty() {
         return false;
     }
     let (answered, mut answer) = channel(1);
-    match shell::request_media(app, answered) {
+    match shell::request_media(app, label, answered) {
         Media::Allowed => return true,
         Media::Refused => return false,
         Media::Asking => {}

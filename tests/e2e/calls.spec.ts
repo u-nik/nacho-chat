@@ -371,7 +371,11 @@ test("the desktop app rings, joins with microphone and camera, and leaves when i
 
 test("in the desktop app, a no to its question leaves the person listening, and a click asks again", async ({
   page,
+  guard,
 }) => {
+  // livekit-client announces a track before its device opens and logs the media server's answer when it comes after the
+  // refusal.
+  guard.allowConsole(/^missing track resolver for /);
   await signUp(page, newPerson());
   await createSpace(page);
   await inDesktopApp(page, { media: "no" });
@@ -419,6 +423,10 @@ test("a call that is still being started when the desktop app's window closes is
   await watchDevices(page);
   await inDesktopApp(page, { media: "yes" });
   await page.reload();
+  let tokens = 0;
+  page.on("request", (request) => {
+    tokens += Number(/\/calls\/[^/]+\/tokens$/.test(new URL(request.url()).pathname));
+  });
   let answer = () => {};
   const held = new Promise<void>((resolve) => {
     answer = resolve;
@@ -434,7 +442,16 @@ test("a call that is still being started when the desktop app's window closes is
   answer();
   await started;
   // The call runs, and the page shows the way into it, but is not in it.
-  await expect(page.getByTestId("call-join")).toBeVisible();
+  const join = page.getByTestId("call-join");
+  await expect(join).toBeVisible();
+
+  // The same in the moment between the click on "Join" and the way into the call, while the person leaves another one.
+  await join.evaluate(async (button) => {
+    (button as HTMLElement).click();
+    (window as unknown as { __nachoDesktopDeliver: (request: unknown) => void }).__nachoDesktopDeliver({ type: "closed" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  expect(tokens).toBe(0);
   await expect(page.getByTestId("call-stage")).toHaveCount(0);
   expect(await usedDevices(page)).toEqual([]);
 });

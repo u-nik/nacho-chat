@@ -32,8 +32,8 @@ The app's identifier is `io.github.u-nik.nacho` (`src-tauri/tauri.conf.json`). I
 its web view's data and is how the systems know the app; the signed packages of #148 keep it.
 
 On macOS, `nacho://` links reach only an app in a bundle that Launch Services knows. `task desktop:dev` runs the bare
-binary; for links, build the bundle (`npx tauri build --debug --bundles app`) and start it once. The bundle also has what
-macOS wants for microphone and camera: the reasons and the entitlements. The bare binary has neither.
+binary; for links, build the bundle (`npx tauri build --debug --bundles app`) and start it once. The same goes for
+microphone and camera: only the bundle carries the entitlements for them.
 
 ### In CI and in a release
 
@@ -287,7 +287,8 @@ macOS, Windows and Linux, with the packages of the release (or of a run of the w
        to share the screen; a screen shared in the browser is shown in the app.
     4. Start a call in the browser: it rings in the app's window, and "Join" there and on the entry in the history joins.
     5. Minimize the window during a call: the call goes on. Close it: the other person sees that the app has left, and
-       macOS shows neither microphone nor camera in use any more. Close it during a recording: what was recorded waits
+       macOS shows neither microphone nor camera in use any more (a camera that was just being turned on: within 15
+       seconds). Close it during a recording: what was recorded waits
        at the composer.
     6. Turn the microphone off for Nacho in System Settings → Privacy & Security → Microphone: the page names the
        settings of the system. Turned on again, a clip records. The same with the camera.

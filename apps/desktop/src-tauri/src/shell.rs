@@ -131,10 +131,11 @@ impl Shell {
         })
     }
 
-    /// A request of the main window's page for microphone and camera; `answered` gets the answer if the person is asked.
-    /// Only over a window that is `shown`: a question about a closed one would come out of nowhere.
-    fn request_media(&mut self, shown: bool, answered: Sender<bool>) -> Media {
-        let Some(main) = self.main.as_mut() else {
+    /// A request for microphone and camera of the page in the window `label`, which has to be the main window; `answered`
+    /// gets the answer if the person is asked. Only over a window that is `shown`: a question about a closed one would
+    /// come out of nowhere.
+    fn request_media(&mut self, label: &str, shown: bool, answered: Sender<bool>) -> Media {
+        let Some(main) = self.main.as_mut().filter(|main| main.label == label) else {
             return Media::Refused;
         };
         if self.settings.allows_media(&main.origin) {
@@ -787,11 +788,11 @@ fn may_open_media(app: &AppHandle, webview: &Webview) -> bool {
     lock(app).may_open_media(webview.label(), &page)
 }
 
-/// A request of the page for microphone and camera (src/media.rs, request).
-pub fn request_media(app: &AppHandle, answered: Sender<bool>) -> Media {
+/// A request of the page in the window `label` for microphone and camera (src/media.rs, request).
+pub fn request_media(app: &AppHandle, label: &str, answered: Sender<bool>) -> Media {
     // Before the lock: the question goes through the main thread.
     let shown = main_window(app).is_some_and(|window| window.is_visible().unwrap_or(false));
-    lock(app).request_media(shown, answered)
+    lock(app).request_media(label, shown, answered)
 }
 
 /// The person's answer to the question about microphone and camera in the window `label` (src/media.rs).
@@ -890,7 +891,7 @@ pub fn watching(app: &AppHandle) -> bool {
 }
 
 /// The window of the app that is on the screen, the main window or the first-run screen: the one with the focus, or
-/// else the first that is shown. A dialog of the app goes over it (src/update.rs).
+/// else the first that is shown. A dialog of the app goes over it (src/dialog.rs).
 pub fn shown_window(app: &AppHandle) -> Option<WebviewWindow> {
     let shown: Vec<WebviewWindow> = [main_window(app), app.get_webview_window(START)]
         .into_iter()
@@ -1259,7 +1260,8 @@ mod tests {
 
     fn requested(shell: &mut Shell) -> (Media, tauri::async_runtime::Receiver<bool>) {
         let (answered, answer) = tauri::async_runtime::channel(1);
-        (shell.request_media(true, answered), answer)
+        let label = shell.main.as_ref().map(|main| main.label.clone()).unwrap_or_default();
+        (shell.request_media(&label, true, answered), answer)
     }
 
     fn answered(shell: &mut Shell, label: &str, yes: bool) -> usize {
@@ -1294,14 +1296,14 @@ mod tests {
     fn a_closed_window_asks_nothing() {
         let mut shell = shell_with_main();
         let (answered, mut answer) = tauri::async_runtime::channel(1);
-        assert!(matches!(shell.request_media(false, answered), Media::Refused));
+        assert!(matches!(shell.request_media("main-1", false, answered), Media::Refused));
         assert!(answer.try_recv().is_err());
         // The next request, over the window, brings the question.
         assert!(matches!(requested(&mut shell).0, Media::Ask { .. }));
         // An earlier yes holds in a window that is not on the screen, too: a minimized one stays in its call.
         shell.settings.allow_media(&origin());
         let (answered, _answer) = tauri::async_runtime::channel(1);
-        assert!(matches!(shell.request_media(false, answered), Media::Allowed));
+        assert!(matches!(shell.request_media("main-1", false, answered), Media::Allowed));
     }
 
     #[test]
@@ -1318,6 +1320,10 @@ mod tests {
         assert!(matches!(now, Media::Ask { label, .. } if label == "main-2"));
         assert_eq!(answered(&mut shell, "main-1", true), 0);
         assert!(!shell.settings.allows_media(&origin()) && !shell.settings.allows_media(&other));
+
+        // A request that comes from the page before is not taken for one of this page.
+        let (late, _answer) = tauri::async_runtime::channel(1);
+        assert!(matches!(shell.request_media("main-1", true, late), Media::Refused));
 
         // Without a window, there is nothing to ask about.
         shell.main = None;

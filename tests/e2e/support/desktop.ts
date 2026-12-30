@@ -38,6 +38,8 @@ export interface DesktopApp {
   watching: boolean;
   /** How often the page asked the app for microphone and camera. */
   mediaAsked: number;
+  /** How often the page tried to open one of them. */
+  mediaOpened: number;
 }
 
 /** What the person answers the app's question for microphone and camera; "wait": nothing yet. */
@@ -52,6 +54,7 @@ export async function inDesktopApp(page: Page, { media }: { media?: MediaAnswer 
   const stub = `(() => {
     const state = {
       shown: [], asked: 0, badges: [], played: 0, registrations: 0, subscriptions: 0, watching: false, mediaAsked: 0,
+      mediaOpened: 0,
     };
     let answer = ${JSON.stringify(media ?? "no")};
     let allowed = false;
@@ -66,6 +69,7 @@ export async function inDesktopApp(page: Page, { media }: { media?: MediaAnswer 
     if (navigator.mediaDevices !== undefined) {
       const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia = async (constraints) => {
+        state.mediaOpened += 1;
         if (!allowed) {
           throw new DOMException("the app allows no device", "NotAllowedError");
         }

@@ -936,7 +936,7 @@ test("the desktop app records clips once the person allows it, and a closed wind
   await deliver(page, { type: "closed" });
   await expect(panel).toHaveCount(0);
   await answerMedia(page, "yes");
-  expect(await usedDevices(page)).toEqual([]);
+  expect((await desktopOf(page)).mediaOpened).toBe(0);
 
   await attachClip(page, "audio");
   await expect(page.getByTestId("pending-attachment")).toHaveAttribute("data-status", "ready");
