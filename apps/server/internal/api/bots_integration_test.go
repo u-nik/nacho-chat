@@ -109,14 +109,26 @@ func (l *live) openBot(t *testing.T, secret string) *tab {
 	return opened
 }
 
-// ends waits until realtime has closed the connection because what opened it counts no longer.
-func (b *tab) ends(t *testing.T) {
+// ends waits until realtime has closed the connection because what opened it counts no longer. The end comes on a subject
+// of its own, so what was announced just before it may still arrive: before names those types, and nothing else may come.
+func (b *tab) ends(t *testing.T, before ...string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
 	defer cancel()
-	_, payload, err := b.conn.Read(ctx)
-	if status := websocket.CloseStatus(err); status != realtime.CloseSessionEnded {
-		t.Fatalf("the connection of %s went on with %q, status %v (%v), want it to end with %d", b.who.name, payload, status, err, realtime.CloseSessionEnded)
+	for {
+		_, payload, err := b.conn.Read(ctx)
+		if err == nil {
+			var event struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(payload, &event) == nil && slices.Contains(before, event.Type) {
+				continue
+			}
+		}
+		if status := websocket.CloseStatus(err); status != realtime.CloseSessionEnded {
+			t.Fatalf("the connection of %s went on with %q, status %v (%v), want it to end with %d", b.who.name, payload, status, err, realtime.CloseSessionEnded)
+		}
+		return
 	}
 }
 

@@ -636,7 +636,7 @@ func TestASuspendedSpaceIsSilent(t *testing.T) {
 	a.suspend(t, root, acme, "reported")
 	adaTab.hears(t, "space.changed", "memberships.changed")
 	bobTab.hears(t, "space.changed", "memberships.changed")
-	botTab.ends(t)
+	botTab.ends(t, "space.changed")
 	told(1)
 	l.quiet(t, all...)
 
