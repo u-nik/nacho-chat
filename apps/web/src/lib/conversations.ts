@@ -130,6 +130,20 @@ export function withBot(conversation: Pick<Conversation, "kind" | "participants"
   return others.length === 1 && others[0]?.kind === "bot";
 }
 
+// Whether anybody there could acknowledge a message (docs/specification.md 3.7). A direct message keeps its people: with
+// nobody but bots, people who have left and people of another Space, or alone, nobody ever will. A channel gains people.
+export function canAskToAcknowledge(
+  conversation: Pick<Conversation, "kind" | "participants">,
+  ownMemberId: string,
+): boolean {
+  return (
+    isChannel(conversation) ||
+    conversation.participants.some(
+      ({ id, kind, status }) => id !== ownMemberId && kind === "person" && status === "active",
+    )
+  );
+}
+
 // Whether the person has marked the conversation with a star, for themselves alone (specification 3.24). null: there is
 // nothing to mark, as they do not belong to it, or a pod of the previous release answered, which knows no stars.
 export function favoriteOf(conversation: Pick<Conversation, "membership">): boolean | null {

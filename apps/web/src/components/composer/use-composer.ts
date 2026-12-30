@@ -25,6 +25,7 @@ import { type Draft, placeKey } from "@/lib/message-drafts";
 import { openComposer } from "@/lib/open-composers";
 import { canMentionChannel } from "@/lib/permissions";
 import { canPost } from "@/lib/posting";
+import { type MessageMarks, NO_MARKS } from "@/lib/priority";
 import { commandQueries } from "@/lib/queries/commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
@@ -90,6 +91,16 @@ interface Composer {
     disabled: boolean;
     change: (checked: boolean) => void;
   };
+  // The composer of a conversation: the priority of the next message and whether it asks to be acknowledged (3.7). Chosen
+  // anew for each one; the draft does not hold it.
+  marks: {
+    // A reply has neither.
+    offered: boolean;
+    chosen: MessageMarks;
+    // A command goes out without them, and what is on its way keeps its own.
+    disabled: boolean;
+    change: (marks: MessageMarks) => void;
+  };
   // Characters left, once the limit is in sight; negative: too long.
   remaining: number | null;
   // Enter sends; otherwise it starts a new line, and only the button sends.
@@ -134,6 +145,7 @@ export function useComposer(
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const [alsoChecked, setAlsoChecked] = useState(false);
+  const [chosenMarks, setChosenMarks] = useState(NO_MARKS);
   const attachments = useAttachments(spaceId, conversationId, threadRootId);
   const clip = useClip(attachmentPlace(spaceId, conversationId, threadRootId), attachments);
   const drafts = useDraft(spaceId, conversationId, threadRootId, attachments.items.length);
@@ -157,8 +169,9 @@ export function useComposer(
       drafts.erase();
     }
     typing("");
-    // A command can be a reply itself (`/me`): the next one is chosen for anew.
+    // A command can be a message or a reply itself (`/me`): the next one is chosen for anew.
     setAlsoChecked(false);
+    setChosenMarks(NO_MARKS);
   });
   // The files leave the field only once the server has the scheduled message: after an error everything is still there.
   const scheduler = useScheduleMessage(space, conversationId, threadRootId, () => {
@@ -166,6 +179,7 @@ export function useComposer(
     drafts.sent();
     typing("");
     setAlsoChecked(false);
+    setChosenMarks(NO_MARKS);
   });
   // The list says which command expects IDs in its arguments; it is needed as soon as one is in the field.
   const listWanted = storedText(text).startsWith("/");
@@ -193,6 +207,8 @@ export function useComposer(
   const isCommand = submission.kind === "command";
   const alsoOffered = threadRootId !== null && canPost(conversation);
   const alsoInConversation = alsoChecked && alsoOffered && !isCommand;
+  const marksOffered = threadRootId === null;
+  const marks = marksOffered && !isCommand ? chosenMarks : NO_MARKS;
   const heldBackByClip = clip.pending && !isCommand;
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
@@ -357,10 +373,12 @@ export function useComposer(
       },
       attachments.take(),
       alsoInConversation,
+      marks,
     );
     // The draft went with it.
     typing("");
     setAlsoChecked(false);
+    setChosenMarks(NO_MARKS);
   };
 
   // Nothing in it that could be sent or lost: no text, no file, no clip. Of a space alone, the rich-text field reports no
@@ -465,6 +483,12 @@ export function useComposer(
       disabled: running || isCommand,
       change: setAlsoChecked,
     },
+    marks: {
+      offered: marksOffered,
+      chosen: marks,
+      disabled: running || isCommand,
+      change: setChosenMarks,
+    },
     remaining: remainingNearLimit(body),
     enterSends: sendsOnEnter,
     suggestions: field.suggestions,
@@ -483,7 +507,14 @@ export function useComposer(
           return;
         }
         command.clear();
-        scheduler.schedule(submission.body, at, outgoingAttachments(attachments.items), alsoInConversation, onDone);
+        scheduler.schedule(
+          submission.body,
+          at,
+          outgoingAttachments(attachments.items),
+          alsoInConversation,
+          marks,
+          onDone,
+        );
       },
       running: scheduler.running,
       error: scheduler.error,

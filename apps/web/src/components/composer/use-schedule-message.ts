@@ -6,6 +6,7 @@ import { $api } from "@/lib/api/client";
 import type { OutgoingAttachment } from "@/lib/attachments";
 import { type CommandAttempt, nextAttempt } from "@/lib/command-attempt";
 import { formatDue } from "@/lib/format";
+import { type MessageMarks, sentMarks } from "@/lib/priority";
 import { sendScope } from "@/lib/queries/draft-store";
 import { scheduledQueries } from "@/lib/queries/scheduled";
 import { withScheduled } from "@/lib/scheduling";
@@ -16,12 +17,14 @@ const SCHEDULED_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/
 
 export interface ScheduleMessage {
   // `body` as the server stores it, `attachments` already uploaded. `alsoInConversation`: a reply goes to the
-  // conversation as well. `onDone` runs once the server has accepted it.
+  // conversation as well. `marks`: the priority the message goes out with, and whether it asks to be acknowledged.
+  // `onDone` runs once the server has accepted it.
   schedule: (
     body: string,
     at: Date,
     attachments: readonly OutgoingAttachment[],
     alsoInConversation: boolean,
+    marks: MessageMarks,
     onDone?: () => void,
   ) => void;
   running: boolean;
@@ -34,7 +37,7 @@ export interface ScheduleMessage {
 
 // Schedules the composer's message for later, into the conversation or, with `threadRootId`, as a reply in that thread.
 // Text and files stay in the composer until the server has accepted it (`onScheduled`). A repeated attempt with the
-// same text, files and places carries the ID of the first: if that one did arrive, the server answers with the stored message.
+// same text, files, places and marks carries the ID of the first: if that one did arrive, the server answers with the stored message.
 export function useScheduleMessage(
   space: Space,
   conversationId: string,
@@ -75,9 +78,9 @@ export function useScheduleMessage(
     },
   });
   return {
-    schedule: (body, at, attachments, alsoInConversation, onDone) => {
+    schedule: (body, at, attachments, alsoInConversation, marks, onDone) => {
       const fileIds = attachments.map((file) => file.id);
-      const content = JSON.stringify([body, fileIds, alsoInConversation]);
+      const content = JSON.stringify([body, fileIds, alsoInConversation, sentMarks(marks)]);
       attempt.current = nextAttempt(attempt.current, content, () => crypto.randomUUID());
       mutate(
         {
@@ -88,6 +91,7 @@ export function useScheduleMessage(
             sendAt: at.toISOString(),
             ...(threadRootId === null ? {} : { threadRootId }),
             ...(alsoInConversation ? { alsoInConversation } : {}),
+            ...sentMarks(marks),
             ...(fileIds.length > 0 ? { attachments: fileIds } : {}),
           },
         },

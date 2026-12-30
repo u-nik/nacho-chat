@@ -12,6 +12,7 @@ import {
   retried,
   settled,
 } from "@/lib/outbox";
+import { type MessageMarks, NO_MARKS, sentMarks } from "@/lib/priority";
 import { sendScope } from "@/lib/queries/draft-store";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage } from "@/lib/queries/sync";
@@ -32,12 +33,14 @@ export interface SendMentions {
 
 export interface SendMessage {
   // `attachments`: files that are already uploaded and go out with the message. `alsoInConversation`: a reply goes to
-  // the conversation as well.
+  // the conversation as well. `marks`: the priority of a message of the conversation, and whether it asks to be
+  // acknowledged; a reply has neither.
   send: (
     body: string,
     mentioned?: SendMentions,
     attachments?: readonly OutgoingAttachment[],
     alsoInConversation?: boolean,
+    marks?: MessageMarks,
   ) => void;
   // The same text under the same ID: if the first attempt did arrive after all, the server answers with the stored
   // message.
@@ -110,6 +113,7 @@ export function useSendMessage(
     body: string,
     attachments: readonly OutgoingAttachment[],
     alsoInConversation: boolean,
+    marks: MessageMarks,
     keepDraft: boolean,
   ) => {
     const content = {
@@ -119,7 +123,7 @@ export function useSendMessage(
       ...(attachments.length > 0 && { attachments: attachments.map((file) => file.id) }),
     };
     if (threadRootId === null) {
-      message.mutate({ params: { path: { spaceId, conversationId } }, body: content });
+      message.mutate({ params: { path: { spaceId, conversationId } }, body: { ...content, ...sentMarks(marks) } });
     } else {
       reply.mutate({
         params: { path: { spaceId, conversationId, messageId: threadRootId } },
@@ -131,7 +135,7 @@ export function useSendMessage(
   const spot = { spaceId, conversationId, threadRootId };
 
   return {
-    send: (body, mentioned, attachments = [], alsoInConversation = false) => {
+    send: (body, mentioned, attachments = [], alsoInConversation = false, marks = NO_MARKS) => {
       const clientId = crypto.randomUUID();
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         queued(
@@ -145,16 +149,17 @@ export function useSendMessage(
           mentioned?.groupMentions,
           mentioned?.customEmoji,
           alsoInConversation,
+          marks,
         ),
       );
       drafts.take(spot);
-      post(clientId, body, attachments, alsoInConversation, false);
+      post(clientId, body, attachments, alsoInConversation, marks, false);
     },
     retry: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         outbox === undefined ? outbox : retried(outbox, entry.clientId),
       );
-      post(entry.clientId, entry.body, entry.attachments, entry.alsoInConversation, !drafts.retake(spot));
+      post(entry.clientId, entry.body, entry.attachments, entry.alsoInConversation, entry.marks, !drafts.retake(spot));
     },
     discard: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>

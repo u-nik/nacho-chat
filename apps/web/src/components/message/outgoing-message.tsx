@@ -7,10 +7,13 @@ import { describeError } from "@/lib/api/errors";
 import { isChannel } from "@/lib/conversations";
 import type { OutgoingRow } from "@/lib/messages";
 import type { OutgoingMessage as OutgoingEntry } from "@/lib/outbox";
+import { isMarked } from "@/lib/priority";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import { AcknowledgementRequest } from "./acknowledgement-request";
 import { AlsoSentMark } from "./also-sent-mark";
 import { MessageBody } from "./message-body";
+import { PriorityMark } from "./priority-mark";
 
 interface OutgoingMessageProps {
   row: OutgoingRow;
@@ -52,6 +55,12 @@ export function OutgoingMessage({ row, space, conversation, author, onRetry, onD
                 {texts.sending}
               </span>
             )}
+          </p>
+        )}
+        {isMarked(entry.marks) && (
+          <p className="flex min-w-0 flex-wrap items-center gap-2">
+            <PriorityMark priority={entry.marks.priority} />
+            {entry.marks.acknowledgementRequested && <AcknowledgementRequest />}
           </p>
         )}
         <div className={failure === null ? "opacity-50" : undefined}>

@@ -4,6 +4,7 @@ import { withEmojiNames } from "@/lib/custom-emoji";
 import { said, withoutText } from "@/lib/forwarding";
 import { memberLabel } from "@/lib/members";
 import { arrivedSince, summarize } from "@/lib/messages";
+import { shownPriority } from "@/lib/priority";
 import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 
@@ -34,16 +35,21 @@ export function useAnnouncement(
     const arrived = arrivedSince(messages, before.lastSeq, ownMemberId).at(-1);
     if (arrived !== undefined) {
       const { body, attachments, customEmoji } = said(arrived);
+      const priority = shownPriority(arrived.priority);
+      const heard = {
+        author: memberLabel(arrived.author, texts.members.deletedAccount),
+        // A message without text carries files: the announcement then says how many.
+        text:
+          body === ""
+            ? withoutText(attachments.length, texts)
+            : summarize(withEmojiNames(body, customEmoji ?? []), ANNOUNCEMENT_LENGTH),
+      };
       setAnnouncement({
         id: arrived.seq,
-        text: texts.history.announce({
-          author: memberLabel(arrived.author, texts.members.deletedAccount),
-          // A message without text carries files: the announcement then says how many.
-          text:
-            body === ""
-              ? withoutText(attachments.length, texts)
-              : summarize(withEmojiNames(body, customEmoji ?? []), ANNOUNCEMENT_LENGTH),
-        }),
+        text:
+          priority === null
+            ? texts.history.announce(heard)
+            : texts.history.announceMarked({ ...heard, priority: texts.priority.levels[priority] }),
       });
     }
   }, [messages, lastSeq, atEnd, ownMemberId, texts]);

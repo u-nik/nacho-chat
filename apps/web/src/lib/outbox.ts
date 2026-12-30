@@ -1,5 +1,6 @@
 import type { components } from "./api/schema";
 import type { OutgoingAttachment } from "./attachments.ts";
+import { type MessageMarks, NO_MARKS } from "./priority.ts";
 
 type Message = components["schemas"]["Message"];
 
@@ -23,6 +24,8 @@ export interface OutgoingMessage {
   attachments: OutgoingAttachment[];
   // The reply also goes to the conversation, not only into its thread.
   alsoInConversation: boolean;
+  // Its priority and whether it asks everybody to acknowledge it.
+  marks: MessageMarks;
   // What the last attempt failed on; null while it is running.
   error: unknown;
 }
@@ -55,6 +58,7 @@ export function queued(
   groupMentions: readonly OutgoingGroupMention[] = [],
   customEmoji: readonly OutgoingCustomEmoji[] = [],
   alsoInConversation = false,
+  marks: MessageMarks = NO_MARKS,
 ): OutgoingMessage[] {
   if (outbox.some((entry) => entry.clientId === clientId)) {
     return [...outbox];
@@ -73,6 +77,7 @@ export function queued(
       customEmoji: [...customEmoji],
       attachments: [...attachments],
       alsoInConversation,
+      marks,
     },
   ];
 }

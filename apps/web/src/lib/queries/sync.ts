@@ -5,6 +5,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
+import { withOwnAcknowledgement } from "@/lib/acknowledgements";
 import { wasAltered } from "@/lib/activity";
 import { hasErrorCode } from "@/lib/api/errors";
 import { carriedFiles, endMoved, withMessageFiles } from "@/lib/conversation-files";
@@ -49,6 +50,7 @@ import { withPinnedMessage } from "@/lib/pins";
 import { withOwnChange } from "@/lib/reactions";
 import { withSavedMessage } from "@/lib/saved";
 import type {
+  AcknowledgementChange,
   Conversation,
   ConversationFileList,
   ConversationList,
@@ -296,11 +298,12 @@ function applyActivity(
   message: Message,
   before: Message | null,
   change: ReactionChange | undefined,
+  acknowledgement: AcknowledgementChange | undefined,
   ownMemberId: string | null,
 ): void {
   applyActivityMessage(queryClient, spaceId, message);
   const reactedByOther = change !== undefined && change.memberId !== ownMemberId && message.author.id === ownMemberId;
-  const altered = wasAltered(message, before, change !== undefined);
+  const altered = wasAltered(message, before, change !== undefined || acknowledgement !== undefined);
   if (reactedByOther || altered) {
     const named = message.mentions.some((member) => member.id === ownMemberId);
     reloadActivitySoon(queryClient, spaceId, {
@@ -428,25 +431,31 @@ export function cachedMessage(
 }
 
 // A new (`created`), edited or deleted message, including one whose reactions or thread changed. For a reaction,
-// `change` names who added or removed it.
+// `change` names who added or removed it, and `acknowledgement` who acknowledged the message or took that back.
 export function applyMessage(
   queryClient: QueryClient,
   spaceId: string,
   incoming: Message,
   created: boolean,
   change?: ReactionChange,
+  acknowledgement?: AcknowledgementChange,
 ): void {
   const ownMemberId = ownMemberIdIn(queryClient, spaceId);
   const before = cachedMessage(queryClient, spaceId, incoming.conversationId, incoming.id, incoming.threadRootId);
-  const message = withOwnChange(incoming, change, ownMemberId, before);
+  const message = withOwnAcknowledgement(
+    withOwnChange(incoming, change, ownMemberId, before),
+    acknowledgement,
+    ownMemberId,
+  );
   const own = message.author.id === ownMemberId;
   // The response to one's own change and the event about an earlier one arrive in any order.
   const newest = before === null ? message : newerMessage(before, message);
-  applyFiles(queryClient, spaceId, newest, change === undefined && (!created || carriedFiles(newest).length > 0));
+  const onlyCounts = change !== undefined || acknowledgement !== undefined;
+  applyFiles(queryClient, spaceId, newest, !onlyCounts && (!created || carriedFiles(newest).length > 0));
   if (!created) {
     applyPinned(queryClient, spaceId, message);
     applySaved(queryClient, spaceId, message);
-    applyActivity(queryClient, spaceId, message, before, change, ownMemberId);
+    applyActivity(queryClient, spaceId, message, before, change, acknowledgement, ownMemberId);
   } else if (own) {
     // Whoever writes has read what came before.
     reloadActivitySoon(queryClient, spaceId, { mentions: mentionsMayBeGone(queryClient, spaceId) });

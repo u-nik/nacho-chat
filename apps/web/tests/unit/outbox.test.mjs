@@ -19,6 +19,7 @@ test("a sent message waits under its client ID, and only once", () => {
       customEmoji: [],
       attachments: [],
       alsoInConversation: false,
+      marks: { priority: null, acknowledgementRequested: false },
     },
   ]);
   assert.deepEqual(queued(outbox, "a", "Hallo", NOW), outbox);
@@ -125,4 +126,11 @@ test("a reply that also goes to the conversation keeps that across a failure and
   const outbox = queued([], "a", "Ja", NOW, [], false, [], [], [], true);
   const [entry] = retried(failed(outbox, "a", new Error("no connection")), "a");
   assert.equal(entry?.alsoInConversation, true);
+});
+
+test("a message keeps its priority and its request across a failure and its retry", () => {
+  const marks = { priority: "urgent", acknowledgementRequested: true };
+  const outbox = queued([], "a", "Ja", NOW, [], false, [], [], [], false, marks);
+  const [entry] = retried(failed(outbox, "a", new Error("no connection")), "a");
+  assert.deepEqual(entry?.marks, marks);
 });

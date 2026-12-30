@@ -10,6 +10,7 @@ import { useKeywordSet } from "@/components/keywords/use-keyword-set";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
+import { AcknowledgementsDialog } from "@/components/message/acknowledgements-dialog";
 import { DayDivider } from "@/components/message/day-divider";
 import { MessageRow } from "@/components/message/message-row";
 import { OutgoingMessage } from "@/components/message/outgoing-message";
@@ -293,6 +294,18 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
         customEmoji={actions.reactionsEmoji}
         onClose={actions.closeReactions}
       />
+      {actions.acknowledgements !== null && (
+        <AcknowledgementsDialog
+          key={`acknowledgements-${actions.acknowledgements.opening}`}
+          spaceId={space.id}
+          message={
+            [thread.root, ...thread.replies].find((entry) => entry.id === actions.acknowledgements?.message.id) ??
+            actions.acknowledgements.message
+          }
+          open={actions.acknowledgements.open}
+          onClose={actions.closeAcknowledgements}
+        />
+      )}
       {actions.form !== null && (
         <MessageFormDialog
           key={actions.form.opening}
