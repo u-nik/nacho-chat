@@ -722,6 +722,15 @@ type MessageSearch struct {
 	HasLink   *bool
 }
 
+type MessageVersion struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	Number    int32
+	Body      string
+	Via       *string
+	AppliedAt time.Time
+}
+
 type Notification struct {
 	SpaceID        uuid.UUID
 	MemberID       uuid.UUID

@@ -637,8 +637,8 @@ func (a *app) removeEmoji(t *testing.T, who *person, space openapi.Space, emoji 
 }
 
 // The text of a message alone keeps a removed emoji, and so does an edit that put the token into a message while the
-// emoji was there: its use is noted with the edit. An edit that took the token out of the text lets the emoji go,
-// although the note of its use is still there (docs/specification.md 3.28).
+// emoji was there: its use is noted with the edit. An edit that took the token out of the text lets the emoji go once no
+// earlier text is kept that has it, although the note of its use is still there (docs/specification.md 3.28).
 func TestTheTextOfAMessageAloneKeepsARemovedEmojiAsAnEditNotesIt(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
@@ -677,8 +677,14 @@ func TestTheTextOfAMessageAloneKeepsARemovedEmojiAsAnEditNotesIt(t *testing.T) {
 		t.Errorf("the message that got taco by an edit names %v after its removal", names)
 	}
 
-	// An edit takes parrot out of the text: its use is still noted, but nothing carries it any more.
+	// An edit takes parrot out of the text: what the message said before still carries it (3.7), until that goes as well.
+	// Its use is still noted then, but nothing carries it any more.
 	a.edit(t, bob, acme, general.Id, written.Id, "only words")
+	a.cleanUpEmoji(t)
+	if status := pictureOf(parrot); status != http.StatusOK {
+		t.Errorf("the picture of parrot, which an earlier text still carries, after the cleanup: status %d", status)
+	}
+	a.sql(t, `delete from message_versions where message_id = $1`, written.Id)
 	if n := a.count(t, `select count(*) from custom_emoji_uses where emoji_id = $1`, parrot.Id); n != 1 {
 		t.Fatalf("%d notes of the use of parrot before the cleanup, want 1", n)
 	}

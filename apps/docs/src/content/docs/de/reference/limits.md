@@ -13,6 +13,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Erwähnte Personen je Nachricht | 50 |
 | Erwähnte Gruppen je Nachricht | 5 |
 | Verschiedene Emoji je Nachricht | 20 |
+| [Frühere Texte](../messages/write.md#einen-früheren-text-zurückholen), die je bearbeiteter Nachricht erhalten bleiben | 50 |
 | Angeheftete Nachrichten je Unterhaltung | 100 |
 | [Links](../messages/links.md) je Unterhaltung | 25, Titel bis 80 Zeichen, Adresse bis 2.000 |
 | Entwürfe je Person und Space | 200 |
