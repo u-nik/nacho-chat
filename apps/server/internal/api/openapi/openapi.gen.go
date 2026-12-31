@@ -4207,8 +4207,8 @@ type ConversationRetentionUpdate struct {
 // or a bot reads. Changes come with `seen.updated`.
 type ConversationSeen struct {
 	// EverybodyShares Only in a group: whether all the others who are active share what they have seen. If not, nobody learns who does
-	// not, and no message counts as seen by everybody. In a direct message with one person, the field is missing: it would
-	// name them.
+	// not, and no message counts as seen by everybody. Where only one other person is active, the field is missing: it
+	// would name them.
 	EverybodyShares *bool `json:"everybodyShares,omitempty"`
 
 	// LastSeenSeq Up to which message the member has seen the conversation (`ReadStateUpdate.inView`); 0 if nothing yet. It never

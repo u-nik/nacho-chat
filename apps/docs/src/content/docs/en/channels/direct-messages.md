@@ -49,7 +49,7 @@ In a group, open the menu of one of your own messages and choose **Seen by …**
 
 - A message counts as seen once it was in view in a window that was open and in front. Marking a conversation as read, a notification or the [list of all direct messages](#all-direct-messages-in-one-list) does not count.
 - Seen stays seen, even if the other person marks the message as unread afterwards. Nacho does not show when somebody saw it.
-- A reply in a thread has a mark only if it was also sent to the conversation. Channels, your chat with yourself and conversations with a [bot](../integrations/overview.md) have none.
+- A reply in a thread has a mark only if it was also sent to the conversation. Channels, your chat with yourself, a direct message with only a [bot](../integrations/overview.md) and one with somebody [from another space](./shared-channels.md) have none.
 - You can [switch this off for yourself](../account/profile.md#keep-to-yourself-what-you-have-seen), and whoever manages the space can [switch it off for everybody](../space/settings.md#messages). Whoever has switched it off sees no marks. Their conversation partners keep the check mark, and the eye never comes, in a group too; there, **Seen by …** says that not everybody shows what they have seen, without a name.
 
 ## Your chat with yourself

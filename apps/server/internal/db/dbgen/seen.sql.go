@@ -94,6 +94,7 @@ const listAuthorsSeen = `-- name: ListAuthorsSeen :many
 select h.author_id, max(case when h.thread_root_id is null then h.seq else h.conversation_seq end)::bigint as seq,
        (m.status = 'active' and coalesce(a.show_seen, false))::boolean as hears
 from messages h
+join conversation_members cm on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = h.author_id
 join memberships m on m.space_id = h.space_id and m.id = h.author_id
 left join accounts a on a.id = m.account_id and a.deleted_at is null
 where h.space_id = $1
@@ -119,9 +120,10 @@ type ListAuthorsSeenRow struct {
 	Hears    bool
 }
 
-// Whose messages stand in the history between two places, the first left out: each author but the reader with the newest
-// of theirs, and whether they are somebody who learns that it was seen. A reply that was also sent to the conversation
-// stands in the history as well.
+// Whose messages stand in the history between two places, the first left out: each author who takes part in the
+// conversation, but the reader, with the newest of theirs, and whether they are somebody who learns that it was seen. The
+// bot of a custom command answers in a conversation it does not belong to (3.10). A reply that was also sent to the
+// conversation stands in the history as well.
 func (q *Queries) ListAuthorsSeen(ctx context.Context, arg ListAuthorsSeenParams) ([]ListAuthorsSeenRow, error) {
 	rows, err := q.db.Query(ctx, listAuthorsSeen,
 		arg.SpaceID,

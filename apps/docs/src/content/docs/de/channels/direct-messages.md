@@ -49,7 +49,7 @@ In einer Gruppe öffnest du das Menü einer eigenen Nachricht und wählst **Gese
 
 - Eine Nachricht gilt als gesehen, sobald sie in einem offenen Fenster im Vordergrund zu sehen war. Eine Unterhaltung als gelesen zu markieren, eine Benachrichtigung oder die [Liste aller Direktnachrichten](#alle-direktnachrichten-in-einer-liste) zählen nicht.
 - Gesehen bleibt gesehen, auch wenn die andere Person die Nachricht danach als ungelesen markiert. Nacho zeigt nicht, wann jemand sie gesehen hat.
-- Eine Antwort in einem Thread hat nur dann ein Zeichen, wenn sie auch in die Unterhaltung gesendet wurde. Channels, dein Chat mit dir selbst und Unterhaltungen mit einem [Bot](../integrations/overview.md) haben keine.
+- Eine Antwort in einem Thread hat nur dann ein Zeichen, wenn sie auch in die Unterhaltung gesendet wurde. Channels, dein Chat mit dir selbst, eine Direktnachricht nur mit einem [Bot](../integrations/overview.md) und eine mit jemandem [aus einem anderen Space](./shared-channels.md) haben keine.
 - Du kannst das [für dich ausschalten](../account/profile.md#für-dich-behalten-was-du-gesehen-hast), und wer den Space verwaltet, kann es [für alle ausschalten](../space/settings.md#nachrichten). Wer es ausgeschaltet hat, sieht keine Zeichen. Bei den anderen bleibt es beim Häkchen, und das Auge kommt nie, auch nicht in einer Gruppe; dort sagt **Gesehen von …** ohne Namen, dass nicht alle zeigen, was sie gesehen haben.
 
 ## Dein Chat mit dir selbst

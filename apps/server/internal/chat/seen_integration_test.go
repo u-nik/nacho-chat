@@ -327,6 +327,17 @@ func TestWhereNobodyLearnsWhatWasSeen(t *testing.T) {
 		t.Errorf("stored in %d places, want nowhere", n)
 	}
 
+	// The answer of a custom command is by its bot, which takes no part in the direct message: nothing is kept about it.
+	direct := directWith(t, d, ada, acme, bobID)
+	d.Say(t, ada, acme, direct.Id, "one")
+	answer := d.Say(t, ada, acme, direct.Id, "what the command says")
+	d.SQL(t, "update messages set author_id = $1 where id = $2", created.Id, answer.Id)
+	views(t, d, bob, acme, direct.Id, 2)
+	expectSeen(t, d, "an answer of a command below it", ada, acme, direct.Id, map[uuid.UUID]int64{bobID: 1})
+	if n := d.Count(t, "select count(*) from conversation_members where conversation_id = $1 and seen_of ? $2", direct.Id, created.Id.String()); n != 0 {
+		t.Error("what was seen of the bot is stored, although it takes no part")
+	}
+
 	// A bot in a group counts for nothing: it has nothing in view. It learns nothing either, and neither does an
 	// application a person connected.
 	group := directWith(t, d, ada, acme, bobID, created.Id)
