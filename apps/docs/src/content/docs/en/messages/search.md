@@ -29,7 +29,7 @@ Choose under **Order** what comes first:
 - **Newest** – the latest message. This is how every search starts.
 - **Most relevant** – the message that says your words most often and closest together. The whole word comes before longer ones that only begin with it. Older messages count for less, so of two that match equally well the newer one comes first.
 
-**Most relevant** helps when you look for an older message and many newer ones contain the same word. It sorts the latest 500 results, those with the whole word before the others. If there are more, a line above the results says so; narrow the search to reach older ones.
+**Most relevant** helps when you look for an older message and many newer ones contain the same word. It sorts the latest 500 results. If there are more, a line above the results says so, and older messages with the whole word take the place of those that only have its beginning; narrow the search to reach older ones.
 
 ## Narrow the search
 

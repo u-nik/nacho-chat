@@ -29,7 +29,7 @@ Wähle unter **Reihenfolge**, was zuerst kommt:
 - **Neueste** – die jüngste Nachricht. So beginnt jede Suche.
 - **Relevanteste** – die Nachricht, in der deine Wörter am häufigsten und am dichtesten beieinander stehen. Das ganze Wort kommt vor längeren, die nur damit beginnen. Ältere Nachrichten zählen weniger; passen zwei gleich gut, kommt die neuere zuerst.
 
-**Relevanteste** hilft, wenn du eine ältere Nachricht suchst und viele neuere dasselbe Wort enthalten. Sortiert werden die neuesten 500 Treffer, die mit dem ganzen Wort vor den anderen. Gibt es mehr, steht das über den Treffern; enge die Suche ein, um an ältere zu kommen.
+**Relevanteste** hilft, wenn du eine ältere Nachricht suchst und viele neuere dasselbe Wort enthalten. Sortiert werden die neuesten 500 Treffer. Gibt es mehr, steht das über den Treffern, und ältere Nachrichten mit dem ganzen Wort nehmen den Platz derer ein, die nur dessen Anfang enthalten; enge die Suche ein, um an ältere zu kommen.
 
 ## Die Suche einengen
 

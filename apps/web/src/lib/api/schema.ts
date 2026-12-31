@@ -4907,10 +4907,11 @@ export interface paths {
          *     With `sort=relevance` the best matches come first: a message counts for more the more often and the closer
          *     together the words occur in it, and for less the older it is. Messages with the last word as a whole come
          *     before those with words that only begin with it. What is ranked are the latest
-         *     `rankedSearchResults` hits (`x-limits`) after the filters, those with the whole word before the others;
-         *     `truncated` says that there are more. The pages end with them. Later pages go on behind the last hit of the one before and rank nothing that was written since the
-         *     first: a message written or deleted in between moves no other. One edited in between takes its new place alone,
-         *     so it can be missing or come a second time. A cursor belongs to the order it came with; with the other one it is
+         *     `rankedSearchResults` hits (`x-limits`) after the filters, and `truncated` says that there are more. Older ones
+         *     with the whole word then take the place of the oldest that only have its beginning. The pages end with them.
+         *     Later pages go on behind the last hit of the one before and rank nothing that was written since the first: a
+         *     message written or deleted in between moves no other. One edited in between takes its new place alone, so it can
+         *     be missing or come a second time. A cursor belongs to the order it came with; with the other one it is
          *     `invalid_request` with the field `cursor`.
          */
         get: operations["searchMessages"];
@@ -11172,8 +11173,8 @@ export interface components {
             items: components["schemas"]["SearchResult"][];
             nextCursor: string | null;
             /**
-             * @description With `sort=relevance`: more messages match than the latest `rankedSearchResults` (`x-limits`), and only those
-             *     are ranked and listed. Always `false` with `sort=newest`, whose pages lead to every hit.
+             * @description With `sort=relevance`: more messages match than the `rankedSearchResults` (`x-limits`) that are ranked and
+             *     listed. Always `false` with `sort=newest`, whose pages lead to every hit.
              */
             truncated: boolean;
         };

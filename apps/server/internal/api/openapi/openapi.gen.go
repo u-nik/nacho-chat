@@ -7818,8 +7818,8 @@ type SearchResultList struct {
 	Items      []SearchResult `json:"items"`
 	NextCursor *string        `json:"nextCursor"`
 
-	// Truncated With `sort=relevance`: more messages match than the latest `rankedSearchResults` (`x-limits`), and only those
-	// are ranked and listed. Always `false` with `sort=newest`, whose pages lead to every hit.
+	// Truncated With `sort=relevance`: more messages match than the `rankedSearchResults` (`x-limits`) that are ranked and
+	// listed. Always `false` with `sort=newest`, whose pages lead to every hit.
 	Truncated bool `json:"truncated"`
 }
 

@@ -691,7 +691,7 @@ func readThread(ctx context.Context, who *caller, in threadIn) (threadOut, error
 
 var searchMessagesTool = tool{
 	name: "search_messages", title: "Search messages",
-	description: `Searches the messages, replies and file names in the person's conversations of a Space, the newest first. All words must occur, in any form; of the last one, unless it is a very common word, the beginning is enough, from three characters on; "quotes" stand for a phrase, or between two words for one of them, - before a word excludes it. Shows an excerpt of long messages.`,
+	description: `Searches the messages, replies and file names in the person's conversations of a Space, the newest first. All words must occur, in any form; of the last one, unless it is a very common word or in quotes, the beginning is enough, from three characters on; "quotes" stand for a phrase, or between two words for one of them, - before a word excludes it. Shows an excerpt of long messages.`,
 	operations:  []string{"ListSpaces", "SearchMessages", "ListChannels", "GetConversation"},
 	scopes:      []openapi.Scope{readsSpaces, readsConversations, readsMessages},
 }
