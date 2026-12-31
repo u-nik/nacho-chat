@@ -45,6 +45,11 @@ export function withRequest({ priority }: MessageMarks, requested: boolean): Mes
   return { priority, acknowledgementRequested: requested, ...(requested && { ticked: true }) };
 }
 
+// The marks of a message that deletes itself: it asks nobody to acknowledge it, because opening it says as much.
+export function withoutRequest(marks: MessageMarks): MessageMarks {
+  return marks.acknowledgementRequested ? { priority: marks.priority, acknowledgementRequested: false } : marks;
+}
+
 // The marks as a request to the server names them: only what is chosen.
 export function sentMarks(marks: MessageMarks): { priority?: MessagePriority; acknowledgementRequested?: true } {
   return {

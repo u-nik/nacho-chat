@@ -1326,6 +1326,7 @@
     },
     "request": "Um Bestätigung bitten",
     "requestHint": "Alle in der Konversation werden gebeten, die Nachricht zu bestätigen.",
+    "requestOpening": "Mit einer selbstlöschenden Nachricht nicht möglich: Du siehst, wie viele sie geöffnet haben.",
     "requested": "Bittet um Bestätigung",
     "clear": "Priorität und Bitte entfernen"
   },

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isMarked, NO_MARKS, sentMarks, shownPriority, withPriority, withRequest } from "../../src/lib/priority.ts";
+import {
+  isMarked,
+  NO_MARKS,
+  sentMarks,
+  shownPriority,
+  withoutRequest,
+  withPriority,
+  withRequest,
+} from "../../src/lib/priority.ts";
 
 test("a level this client does not know shows as standard", () => {
   assert.equal(shownPriority("important"), "important");
@@ -41,6 +49,15 @@ test("another level takes the request that came with urgent along, and keeps one
 
 test("where nobody could acknowledge the message, urgent asks nobody", () => {
   assert.deepEqual(withPriority(NO_MARKS, "urgent", false), { priority: "urgent", acknowledgementRequested: false });
+});
+
+test("a message that deletes itself keeps its priority and asks nobody", () => {
+  const urgent = withPriority(NO_MARKS, "urgent", true);
+  assert.deepEqual(sentMarks(withoutRequest(urgent)), { priority: "urgent" });
+  assert.equal(isMarked(withoutRequest(withRequest(NO_MARKS, true))), false);
+  // The same marks stay the same object: nothing renders again for them.
+  const important = withPriority(NO_MARKS, "important", true);
+  assert.equal(withoutRequest(important), important);
 });
 
 test("only what is chosen goes out", () => {

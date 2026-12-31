@@ -17,7 +17,7 @@ Vorher muss ein Owner solche Nachrichten im Space [erlauben](../space/settings.m
 
 Nach dem Senden schreibst du wieder gewöhnliche Nachrichten. **Als gewöhnliche Nachricht senden** im selben Menü nimmt die Wahl vorher zurück. Die Wahl gilt auf dem Gerät, auf dem du sie getroffen hast, und bis du dich abmeldest: Schreibst du auf einem anderen Gerät oder nach dem nächsten Anmelden weiter, triff sie noch einmal.
 
-Das geht in Channels und Direktnachrichten, aber nicht in Threads, im Chat mit dir selbst oder nur mit Bots, in [geteilten Channels](../channels/shared-channels.md) und für [geplante Nachrichten](./schedule.md). Die Nachricht enthält nur Text, keine Dateien und keine Aufnahmen.
+Das geht in Channels und Direktnachrichten, aber nicht in Threads, im Chat mit dir selbst oder nur mit Bots, in [geteilten Channels](../channels/shared-channels.md) und für [geplante Nachrichten](./schedule.md). Die Nachricht enthält nur Text, keine Dateien und keine Aufnahmen. Du kannst sie als [wichtig oder dringend](./priority.md) kennzeichnen.
 
 ## Eine lesen
 
@@ -50,6 +50,7 @@ Du kannst sie auch selbst früher löschen, ebenso alle, die [Nachrichten andere
 ## Was damit nicht geht
 
 - Du kannst sie nicht bearbeiten, beantworten, weiterleiten, anheften oder für später speichern. Reaktionen gehen.
+- Du kannst nicht [um Bestätigung bitten](./priority.md#um-bestätigung-bitten). Stattdessen siehst du, wie viele sie geöffnet haben.
 - Die Suche findet sie nicht, und zu Links darin gibt es keine Vorschau.
 - [Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) lösen bei ihr keine Benachrichtigung aus.
 - [Workflows](../integrations/workflows.md) starten nicht durch sie, und der [Export des Space](../space/export-and-deletion.md#einen-space-exportieren) enthält ihren Text nicht.

@@ -329,6 +329,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
                   <PriorityMenu
                     marks={composer.marks.chosen}
                     asks={canAskToAcknowledge(conversation, space.membership.memberId)}
+                    selfDeleting={selfDeleting.seconds !== null}
                     className={cn(stacked && "order-last")}
                     disabled={composer.marks.disabled}
                     onChange={composer.marks.change}

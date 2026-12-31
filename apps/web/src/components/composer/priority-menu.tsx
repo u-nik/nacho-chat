@@ -23,6 +23,8 @@ interface PriorityMenuProps {
   marks: MessageMarks;
   // Whether there is anybody who could acknowledge the message: not in the chat with oneself or with a bot.
   asks: boolean;
+  // The message deletes itself: it takes a priority but no request.
+  selfDeleting: boolean;
   disabled: boolean;
   className?: string;
   onChange: (marks: MessageMarks) => void;
@@ -33,7 +35,15 @@ interface PriorityMenuProps {
 // The button in the composer of a conversation that marks the next message as important or urgent and asks everybody to
 // acknowledge it (specification 3.7). The menu stays open after a choice: "Urgent" ticks the request, and the person sees
 // that and can untick it.
-export function PriorityMenu({ marks, asks, disabled, className, onChange, onChosen }: PriorityMenuProps) {
+export function PriorityMenu({
+  marks,
+  asks,
+  selfDeleting,
+  disabled,
+  className,
+  onChange,
+  onChosen,
+}: PriorityMenuProps) {
   const texts = useMessages().priority;
   const chosen = useRef(false);
   const choose = (next: MessageMarks) => {
@@ -67,7 +77,7 @@ export function PriorityMenu({ marks, asks, disabled, className, onChange, onCho
         <DropdownMenuLabel>{texts.menu}</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={marks.priority ?? STANDARD}
-          onValueChange={(value) => choose(withPriority(marks, shownPriority(value), asks))}
+          onValueChange={(value) => choose(withPriority(marks, shownPriority(value), asks && !selfDeleting))}
         >
           {[STANDARD, ...PRIORITIES].map((level) => {
             const priority = shownPriority(level);
@@ -89,13 +99,16 @@ export function PriorityMenu({ marks, asks, disabled, className, onChange, onCho
             <DropdownMenuSeparator />
             <DropdownMenuCheckboxItem
               checked={marks.acknowledgementRequested}
+              disabled={selfDeleting}
               onCheckedChange={(checked) => choose(withRequest(marks, checked))}
               onSelect={(event) => event.preventDefault()}
               data-testid="composer-acknowledgement"
             >
               <span className="flex min-w-0 flex-col py-1">
                 {texts.request}
-                <span className="text-caption text-muted">{texts.requestHint}</span>
+                <span className="text-caption text-muted">
+                  {selfDeleting ? texts.requestOpening : texts.requestHint}
+                </span>
               </span>
             </DropdownMenuCheckboxItem>
           </>

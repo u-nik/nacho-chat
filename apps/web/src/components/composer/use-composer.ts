@@ -27,7 +27,7 @@ import { type Draft, placeKey } from "@/lib/message-drafts";
 import { openComposer } from "@/lib/open-composers";
 import { canMentionChannel } from "@/lib/permissions";
 import { canPost } from "@/lib/posting";
-import { type MessageMarks, NO_MARKS } from "@/lib/priority";
+import { type MessageMarks, NO_MARKS, withoutRequest } from "@/lib/priority";
 import { commandQueries } from "@/lib/queries/commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
@@ -226,7 +226,7 @@ export function useComposer(
   const alsoOffered = threadRootId !== null && canPost(conversation);
   const alsoInConversation = alsoChecked && alsoOffered && !isCommand;
   const marksOffered = threadRootId === null;
-  const marks = marksOffered && !isCommand ? chosenMarks : NO_MARKS;
+  const marks = !marksOffered || isCommand ? NO_MARKS : selfDeleting ? withoutRequest(chosenMarks) : chosenMarks;
   const heldBackByClip = clip.pending && !isCommand;
   const canSend = isCommand
     ? bodyProblem(body) === null && !running

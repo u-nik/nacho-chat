@@ -147,6 +147,7 @@ export function useSendMessage(
           clientId,
           body: entry.body,
           selfDeleting: { readableSeconds: entry.selfDeleting },
+          ...sentMarks(entry.marks),
           ...(keepDraft && { keepDraft }),
         },
       });

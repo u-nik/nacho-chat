@@ -23,7 +23,7 @@ The priority changes how a message looks, not who is notified. Whoever has muted
 
 ## Ask for acknowledgement
 
-In the same menu, tick **Ask for acknowledgement**. With **Urgent** it is ticked already, and you can untick it. It also works without a priority. The chat with yourself and a direct message with a bot have no such request, because nobody there could answer it.
+In the same menu, tick **Ask for acknowledgement**. With **Urgent** it is ticked already, and you can untick it. It also works without a priority. The chat with yourself and a direct message with a bot have no such request, because nobody there could answer it. A [self-deleting message](./self-deleting.md) can have a priority but no request: you see how many have opened it.
 
 Everybody in the conversation then finds the button **Acknowledge** at the message, guests included. Only you, bots and people of [another space](../channels/shared-channels.md) do not.
 

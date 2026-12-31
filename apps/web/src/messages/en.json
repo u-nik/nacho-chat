@@ -1326,6 +1326,7 @@
     },
     "request": "Ask for acknowledgement",
     "requestHint": "Everybody in the conversation is asked to confirm the message.",
+    "requestOpening": "Not possible with a self-deleting message: you see how many have opened it.",
     "requested": "Asks for acknowledgement",
     "clear": "Remove priority and request"
   },

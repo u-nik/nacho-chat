@@ -27,7 +27,8 @@ const acknowledgementUndo = AcknowledgementUndoMinutes * time.Minute
 // and like a reaction it locks the message alone. The schema removes those of a deleted message, whoever deletes it
 // (migration 00108).
 
-// checkPriority checks what a post asks for with its priority and its request: a reply takes neither.
+// checkPriority checks what a post asks for with its priority and its request: a reply takes neither, and a message that
+// deletes itself no request, because opening it says as much.
 func checkPriority(fields *validate.Fields, post Post) {
 	switch {
 	case post.Priority == nil:
@@ -36,7 +37,7 @@ func checkPriority(fields *validate.Fields, post Post) {
 	case !post.Priority.Valid():
 		fields.Add("priority", apierror.FieldInvalid)
 	}
-	if post.AcknowledgementRequested && post.ThreadRootID != nil {
+	if post.AcknowledgementRequested && (post.ThreadRootID != nil || post.SelfDeleting != nil) {
 		fields.Add("acknowledgementRequested", apierror.FieldNotAllowed)
 	}
 }

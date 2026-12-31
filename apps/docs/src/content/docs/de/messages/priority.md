@@ -23,7 +23,7 @@ Die Priorität ändert, wie eine Nachricht aussieht, nicht, wer benachrichtigt w
 
 ## Um Bestätigung bitten
 
-Setz im selben Menü den Haken bei **Um Bestätigung bitten**. Bei **Dringend** ist er schon gesetzt, und du kannst ihn wegnehmen. Es geht auch ohne Priorität. Im Chat mit dir selbst und in einer Direktnachricht mit einem Bot gibt es die Bitte nicht, weil dort niemand bestätigen könnte.
+Setz im selben Menü den Haken bei **Um Bestätigung bitten**. Bei **Dringend** ist er schon gesetzt, und du kannst ihn wegnehmen. Es geht auch ohne Priorität. Im Chat mit dir selbst und in einer Direktnachricht mit einem Bot gibt es die Bitte nicht, weil dort niemand bestätigen könnte. Eine [selbstlöschende Nachricht](./self-deleting.md) kann eine Priorität haben, aber keine Bitte: Du siehst, wie viele sie geöffnet haben.
 
 Alle in der Unterhaltung finden dann an der Nachricht den Knopf **Bestätigen**, auch Gäste. Nur du selbst, Bots und Personen aus [einem anderen Space](../channels/shared-channels.md) nicht.
 

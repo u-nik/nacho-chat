@@ -348,6 +348,47 @@ test("in the chat with oneself a message has a priority, and there is nobody to 
   await expect(sent.getByTestId("acknowledgement")).toHaveCount(0);
 });
 
+test("a message that deletes itself has a priority and asks nobody: opening it says as much", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const { etag } = await call<{ etag: string }>(page, "GET", `/api/v1/spaces/${main.spaceId}`);
+  await call(page, "PATCH", `/api/v1/spaces/${main.spaceId}`, { settings: { selfDeletingMessages: true } }, etag);
+
+  // The request that comes with "Urgent" goes as soon as the message deletes itself, and the menu says why.
+  await chooseLevel(page, "urgent");
+  await expect(chosenMarks(page).getByTestId("acknowledgement-requested")).toBeVisible();
+  await page.getByTestId("composer-self-deleting").click();
+  await page.locator('[data-testid="self-deleting-time"][data-seconds="600"]').click();
+  await expect(page.getByTestId("composer-self-deleting-notice")).toBeVisible();
+  await expect(priorityIn(chosenMarks(page))).toHaveText("Dringend");
+  await expect(chosenMarks(page).getByTestId("acknowledgement-requested")).toHaveCount(0);
+  await priorityButton(page).click();
+  const request = page.getByTestId("composer-acknowledgement");
+  await expect(request).toHaveAttribute("aria-checked", "false");
+  await expect(request).toHaveAttribute("aria-disabled", "true");
+  await expect(request).toContainText("Mit einer selbstlöschenden Nachricht nicht möglich");
+  await expectAccessible(page, '[data-testid="composer-priority-content"]');
+  await page.keyboard.press("Escape");
+  await expect.poll(() => accessibilityProblems(page)).toEqual([]);
+
+  await page.getByTestId("composer-input").fill("Der Code ist 4711");
+  await page.getByTestId("composer-input").press("Enter");
+  const sent = messageAt(page, 1);
+  await expect(sent.getByTestId("self-deleting")).toHaveAttribute("data-standing", "author");
+  await expect(priorityIn(sent)).toHaveAttribute("data-priority", "urgent");
+  await expect(chosenMarks(page)).toHaveCount(0);
+
+  // Covered, it is urgent for whoever reads it, and there is nothing to acknowledge, also once it is open.
+  const received = messageAt(bensPage, 1);
+  await expect(priorityIn(received)).toHaveText("Dringend");
+  await received.getByTestId("self-deleting-open").click();
+  await expect(received.getByTestId("message-body")).toHaveText("Der Code ist 4711");
+  await expect(received.getByTestId("acknowledge")).toHaveCount(0);
+  await expect(sent.getByTestId("acknowledgement-count")).toHaveCount(0);
+});
+
 test("once the message is gone, by hand or by retention, the list of who acknowledged it closes", async ({
   page,
   newSession,

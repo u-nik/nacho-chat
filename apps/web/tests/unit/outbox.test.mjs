@@ -134,6 +134,11 @@ test("a message keeps its priority and its request across a failure and its retr
   const outbox = queued([], "a", "Ja", NOW, [], false, [], [], [], false, null, marks);
   const [entry] = retried(failed(outbox, "a", new Error("no connection")), "a");
   assert.deepEqual(entry?.marks, marks);
+  // One that deletes itself has a priority as well.
+  const priority = { priority: "important", acknowledgementRequested: false };
+  const covered = queued([], "b", "secret", NOW, [], false, [], [], [], false, 600, priority)[0];
+  assert.equal(covered?.selfDeleting, 600);
+  assert.deepEqual(covered?.marks, priority);
 });
 
 test("a message that deletes itself keeps for how long, across every attempt", () => {
