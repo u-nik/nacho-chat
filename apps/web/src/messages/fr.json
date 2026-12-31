@@ -4408,7 +4408,7 @@
         "place": {
           "step": "étape {position, number}",
           "branch": "branche {position, number}",
-          "otherwise": "sinon",
+          "otherwise": "« Sinon »",
           "separator": ", "
         },
         "draft": "Le workflow contient quelque chose que cette installation n’accepte pas (à cet endroit : {field}).",

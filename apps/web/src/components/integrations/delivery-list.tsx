@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LIMITS } from "@/constants/limits";
 import { deliveryError, deliveryOutcome } from "@/lib/event-subscriptions";
-import { formatDateTime } from "@/lib/format";
+import { atLineStart, formatDateTime } from "@/lib/format";
 import { eventSubscriptionQueries } from "@/lib/queries/event-subscriptions";
 import { findText } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
@@ -115,7 +115,7 @@ function DeliveryRow({ delivery }: { delivery: EventDelivery }) {
         </span>
       )}
       <time className="ms-auto text-caption text-muted" dateTime={delivery.attemptedAt ?? delivery.createdAt}>
-        {formatDateTime(locale, delivery.attemptedAt ?? delivery.createdAt)}
+        {atLineStart(locale, formatDateTime(locale, delivery.attemptedAt ?? delivery.createdAt))}
       </time>
     </li>
   );
