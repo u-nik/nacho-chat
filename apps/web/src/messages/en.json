@@ -1183,6 +1183,10 @@
       "audio": "Allow access to the microphone in the browser.",
       "video": "Allow access to the camera and the microphone in the browser."
     },
+    "askingInApp": {
+      "audio": "Allow access to the microphone.",
+      "video": "Allow access to the camera and the microphone."
+    },
     "cancel": "Cancel",
     "recording": "Recording",
     "preview": "Picture of the camera",
@@ -1208,6 +1212,10 @@
         "audio": "No access to the microphone. Allow it for this page in the settings of the browser.",
         "video": "No access to the camera and the microphone. Allow both for this page in the settings of the browser."
       },
+      "refused": {
+        "audio": "You did not allow access to microphone and camera. Try again, and Nacho asks you once more.",
+        "video": "You did not allow access to microphone and camera. Try again, and Nacho asks you once more."
+      },
       "missing": {
         "audio": "There is no microphone.",
         "video": "There is no camera or no microphone."
@@ -1224,6 +1232,10 @@
         "audio": "The recording failed.",
         "video": "The recording failed."
       }
+    },
+    "deniedInApp": {
+      "audio": "No access to the microphone. Allow it for Nacho in the privacy settings of the system.",
+      "video": "No access to the camera and the microphone. Allow both for Nacho in the privacy settings of the system."
     },
     "retry": "Try again",
     "dismiss": "Dismiss notice"
@@ -1478,8 +1490,13 @@
     "problem": {
       "microphone": "The microphone cannot be turned on. Allow it in the browser.",
       "camera": "The camera cannot be turned on. Allow it in the browser.",
+      "refused": "You did not allow access to microphone and camera. Try again, and Nacho asks you once more.",
       "screen": "The screen cannot be shared.",
       "device": "This device cannot be used. It may be unplugged or in use by another app."
+    },
+    "problemInApp": {
+      "microphone": "The microphone cannot be turned on. Allow it for Nacho in the privacy settings of the system.",
+      "camera": "The camera cannot be turned on. Allow it for Nacho in the privacy settings of the system."
     },
     "screenTaken": "{name} is sharing their screen right now. Only one person shares at a time.",
     "end": {

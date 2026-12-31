@@ -10,6 +10,7 @@ const BRIDGE = readFileSync(new URL("../../../apps/desktop/src-tauri/src/bridge.
 const APP_ORIGIN = new URL(process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443").origin;
 // Under this name the page keeps what the app was asked, for the test to read.
 const STATE = "nachoE2eDesktop";
+const ANSWER = "nachoE2eAnswerMedia";
 
 /** A notification the page asked the app to show. */
 export interface DesktopNotice {
@@ -35,12 +36,46 @@ export interface DesktopApp {
   subscriptions: number;
   /** Whether the person sits in front of the app's window: the app then shows no notification. */
   watching: boolean;
+  /** How often the page asked the app for microphone and camera. */
+  mediaAsked: number;
+  /** How often the page tried to open one of them. */
+  mediaOpened: number;
 }
 
-/** Puts the page into the app, from its next load on. */
-export async function inDesktopApp(page: Page): Promise<void> {
+/** What the person answers the app's question for microphone and camera; "wait": nothing yet. */
+export type MediaAnswer = "yes" | "no" | "wait";
+
+/**
+ * Puts the page into the app, from its next load on. The app names no devices, as one of an earlier release and one on a
+ * system without them, unless `media` says otherwise: then it names microphone and camera, and `media` is the person's
+ * answer, which `answerMedia` changes. Like the app, the window opens a device only after a yes.
+ */
+export async function inDesktopApp(page: Page, { media }: { media?: MediaAnswer } = {}): Promise<void> {
   const stub = `(() => {
-    const state = { shown: [], asked: 0, badges: [], played: 0, registrations: 0, subscriptions: 0, watching: false };
+    const state = {
+      shown: [], asked: 0, badges: [], played: 0, registrations: 0, subscriptions: 0, watching: false, mediaAsked: 0,
+      mediaOpened: 0,
+    };
+    let answer = ${JSON.stringify(media ?? "no")};
+    let allowed = false;
+    let waiting = [];
+    window[${JSON.stringify(ANSWER)}] = (given) => {
+      answer = given;
+      allowed ||= given === "yes";
+      for (const resolve of waiting.splice(0)) {
+        resolve(allowed);
+      }
+    };
+    if (navigator.mediaDevices !== undefined) {
+      const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        state.mediaOpened += 1;
+        if (!allowed) {
+          throw new DOMException("the app allows no device", "NotAllowedError");
+        }
+        return open(constraints);
+      };
+    }
     Object.defineProperty(window, ${JSON.stringify(STATE)}, { value: state });
     // What the bridge calls; the app's commands of src/commands.rs.
     window.__TAURI_INTERNALS__ = {
@@ -56,6 +91,14 @@ export async function inDesktopApp(page: Page): Promise<void> {
           }
           state.shown.push(args.notice);
           return true;
+        }
+        if (command === "desktop_media") {
+          state.mediaAsked += 1;
+          if (answer === "wait") {
+            return new Promise((resolve) => waiting.push(resolve));
+          }
+          allowed ||= answer === "yes";
+          return allowed;
         }
         throw new Error("the app knows no command " + command);
       },
@@ -78,9 +121,19 @@ export async function inDesktopApp(page: Page): Promise<void> {
       };
     }
   })();`;
-  await page.addInitScript({
-    content: `${stub}\n${BRIDGE.replaceAll("__NACHO_ORIGIN__", JSON.stringify(APP_ORIGIN))}`,
-  });
+  const bridge = BRIDGE.replaceAll("__NACHO_ORIGIN__", JSON.stringify(APP_ORIGIN)).replaceAll(
+    "__NACHO_MEDIA__",
+    JSON.stringify(media === undefined ? [] : ["microphone", "camera"]),
+  );
+  await page.addInitScript({ content: `${stub}\n${bridge}` });
+}
+
+/** The person answers the app's question for microphone and camera, or changes what they answer from now on. */
+export async function answerMedia(page: Page, answer: MediaAnswer): Promise<void> {
+  await page.evaluate(
+    ([name, given]) => (window as unknown as Record<string, (answer: string) => void>)[name]?.(given),
+    [ANSWER, answer] as [string, string],
+  );
 }
 
 /** Has the app hand the page a request right as the page starts, before it listens: from its next load on. */
@@ -113,7 +166,10 @@ export async function setWatching(page: Page, watching: boolean): Promise<void> 
   );
 }
 
-/** Hands the page a request of the app (src/shell.rs, deliver): a click on a notification, a command of the menu. */
+/**
+ * Hands the page a request of the app (src/shell.rs, deliver): a click on a notification, a command of the menu, the
+ * closed window.
+ */
 export async function deliver(page: Page, request: unknown): Promise<void> {
   await page.evaluate((given) => {
     (window as unknown as { __nachoDesktopDeliver: (request: unknown) => void }).__nachoDesktopDeliver(given);

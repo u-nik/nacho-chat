@@ -90,7 +90,7 @@ Prüfe deine Internetverbindung. Sobald sie wieder da ist, verbindet sich Nacho 
 
 ### Ich kann keinen Clip aufnehmen
 
-Der Browser muss das Mikrofon erlauben, für ein Video auch die Kamera, und während eines Anrufs lässt sich nichts aufnehmen: [Wenn das Aufnehmen nicht klappt](../messages/clips.md#wenn-das-aufnehmen-nicht-klappt).
+Der Browser, in der Desktop-App das System, muss das Mikrofon erlauben, für ein Video auch die Kamera, und während eines Anrufs lässt sich nichts aufnehmen: [Wenn das Aufnehmen nicht klappt](../messages/clips.md#wenn-das-aufnehmen-nicht-klappt).
 
 ### Die Suche findet eine Nachricht nicht
 
@@ -109,13 +109,13 @@ Sie steht unter **Entwürfe und Geplantes** mit dem Grund: [Wenn eine Nachricht 
 ### Niemand hört mich, oder ich höre niemanden
 
 1. Ist das Mikrofon an? Die Schaltfläche im Anruf zeigt es.
-2. Hat der Browser das Mikrofon für die Adresse von Nacho erlaubt?
+2. Hat der Browser das Mikrofon für die Adresse von Nacho erlaubt, oder in der Desktop-App das System für Nacho?
 3. Ist unter **Geräte wählen** das richtige Gerät eingestellt?
 4. Wähle **Ton einschalten**, wenn die Schaltfläche zu sehen ist.
 
 ### Es gibt kein Telefonsymbol
 
-Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App, der Channel ist archiviert oder mit einem anderen Space geteilt, oder dort dürfen nur bestimmte Personen einen starten.
+Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App unter Windows oder Linux oder unter macOS eine [alte Version](../start/apps.md#updates) davon, der Channel ist archiviert oder mit einem anderen Space geteilt, oder dort dürfen nur bestimmte Personen einen starten.
 
 ## Integrationen
 

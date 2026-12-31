@@ -40,9 +40,9 @@ export function clipName(kind: ClipKind, extension: string, at: Date): string {
   return `${kind}-${day}-${time}.${extension}`;
 }
 
-// Why nothing was recorded. "denied": the person or the system refused access; "missing": there is no such device;
-// "busy": another program holds it.
-export type ClipFailure = "denied" | "missing" | "busy" | "empty" | "unknown";
+// Why nothing was recorded. "denied": the person or the system refused access; "refused": the person said no to the
+// desktop app's own question, which comes again; "missing": there is no such device; "busy": another program holds it.
+export type ClipFailure = "denied" | "refused" | "missing" | "busy" | "empty" | "unknown";
 
 const FAILURES = new Map<string, ClipFailure>([
   ["NotAllowedError", "denied"],

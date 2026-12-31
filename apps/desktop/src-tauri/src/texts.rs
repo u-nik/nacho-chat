@@ -1,4 +1,4 @@
-//! The texts of the menu, the tray and the app's updates in the language of the operating system: German or English,
+//! The texts of the menu, the tray and the app's questions in the language of the operating system: German or English,
 //! like the web client (docs/specification.md 3.16). The first-run screen has its own (src/start.js).
 
 pub struct Texts {
@@ -60,6 +60,11 @@ pub struct Texts {
     pub turn_on_prereleases_text: &'static str,
     pub turn_on: &'static str,
     pub cancel: &'static str,
+    // The question before the page of an installation uses microphone and camera (src/media.rs).
+    pub allow_media: fn(&str) -> String,
+    pub allow_media_text: &'static str,
+    pub allow: &'static str,
+    pub do_not_allow: &'static str,
 }
 
 static DE: Texts = Texts {
@@ -121,6 +126,10 @@ static DE: Texts = Texts {
     turn_on_prereleases_text: "Vorabversionen erscheinen vor einem Release und können Fehler enthalten. Nacho kehrt nicht zu einer älteren Version zurück.",
     turn_on: "Einschalten",
     cancel: "Abbrechen",
+    allow_media: |host| format!("Darf {host} Mikrofon und Kamera verwenden?"),
+    allow_media_text: "Clips und Anrufe brauchen sie. Nacho merkt sich die Erlaubnis, bis du die Installation entfernst.",
+    allow: "Erlauben",
+    do_not_allow: "Nicht erlauben",
 };
 
 static EN: Texts = Texts {
@@ -182,6 +191,10 @@ static EN: Texts = Texts {
     turn_on_prereleases_text: "Pre-release versions come before a release and may have errors. Nacho does not go back to an older version.",
     turn_on: "Turn On",
     cancel: "Cancel",
+    allow_media: |host| format!("Allow {host} to use microphone and camera?"),
+    allow_media_text: "Clips and calls need them. Nacho remembers this until you remove the installation.",
+    allow: "Allow",
+    do_not_allow: "Don’t Allow",
 };
 
 pub fn texts() -> &'static Texts {

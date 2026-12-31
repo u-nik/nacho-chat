@@ -10,7 +10,7 @@ Manches ist schneller gesagt oder gezeigt als geschrieben. Einen Clip nimmst du 
 ![Eine Aufnahme am Eingabefeld mit der aufgenommenen Zeit, der verbleibenden Zeit und den Knöpfen zum Verwerfen und Beenden](../../../../assets/screenshots/de/messages/clip.webp)
 
 1. Wähle neben der Büroklammer **Audio aufnehmen** (das Mikrofon) oder **Video aufnehmen** (die Kamera). Am Telefon oder in einem schmalen Fenster tipp zuerst in das Feld.
-2. Wenn der Browser fragt, erlaube ihm das Mikrofon, für ein Video auch die Kamera.
+2. Wenn der Browser oder die Desktop-App fragt, erlaube das Mikrofon, für ein Video auch die Kamera.
 3. Sprich. Du siehst, wie viel Zeit bleibt.
 4. Wähle **Aufnahme beenden**; nach fünf Minuten endet die Aufnahme von selbst. Mikrofon und Kamera sind ab dann aus.
 5. Hör sie dir an. Wähle **Anhängen**, oder **Neu aufnehmen** oder **Verwerfen**, wenn sie dir nicht gefällt.
@@ -18,7 +18,7 @@ Manches ist schneller gesagt oder gezeigt als geschrieben. Einen Clip nimmst du 
 
 Bevor du die Nachricht sendest, hört und sieht niemand etwas von dem Clip. Solange eine Aufnahme wartet, lässt sich die Nachricht nicht senden: Häng die Aufnahme zuerst an oder verwirf sie.
 
-Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, am Telefon auch, wenn du einen Thread, die angehefteten Nachrichten oder die Dateien öffnest, und ein Video, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite und beim Abmelden geht es verloren, und auch, wenn du den [Entwurf](./write.md#entwürfe) löschst, bei dem es wartet.
+Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, am Telefon auch, wenn du einen Thread, die angehefteten Nachrichten oder die Dateien öffnest, und ein Video, wenn du zu einem anderen Tab wechselst. In der Desktop-App endet sie auch, wenn du das Fenster schließt. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite und beim Abmelden geht es verloren, und auch, wenn du den [Entwurf](./write.md#entwürfe) löschst, bei dem es wartet.
 
 ## Einen Clip abspielen
 
@@ -37,11 +37,12 @@ Aufnahmen aus anderen Programmen spielen genauso, wenn du sie [als Datei sendest
 
 | Was du siehst | Was du tun kannst |
 | --- | --- |
-| „Kein Zugriff auf das Mikrofon.“ oder „Kein Zugriff auf Kamera und Mikrofon.“ | Erlaube der Adresse von Nacho in den Einstellungen des Browsers das Mikrofon, für ein Video auch die Kamera. Wähle dann **Erneut versuchen**. |
+| „Kein Zugriff auf das Mikrofon.“ oder „Kein Zugriff auf Kamera und Mikrofon.“ | Erlaube der Adresse von Nacho in den Einstellungen des Browsers das Mikrofon, für ein Video auch die Kamera. In der Desktop-App erlaubst du es Nacho in den Datenschutzeinstellungen des Systems. Wähle dann **Erneut versuchen**. |
+| „Du hast den Zugriff auf Mikrofon und Kamera nicht erlaubt.“ | Du hast die Frage der Desktop-App verneint. Wähle **Erneut versuchen**, dann fragt sie noch einmal. |
 | „Es ist kein Mikrofon angeschlossen.“ oder „Es fehlt eine Kamera oder ein Mikrofon.“ | Schließ an, was fehlt, oder wähle es in den Einstellungen deines Computers aus. Ein Video braucht beides. |
 | „Das Mikrofon lässt sich nicht einschalten.“ oder „Kamera oder Mikrofon lassen sich nicht einschalten.“ | Schließ andere Programme, die es verwenden, zum Beispiel eine Videokonferenz. |
 | Die Knöpfe sind grau | Du bist in einem Anruf, es läuft schon eine Aufnahme, die letzte wartet noch auf **Anhängen** oder **Verwerfen**, oder die Nachricht hat schon zehn Dateien. |
-| Es gibt keine Knöpfe | Du bist in der Desktop-App, oder dein Browser kann nicht aufnehmen. Öffne Nacho in einem aktuellen Browser. |
+| Es gibt keine Knöpfe | Dein Browser kann nicht aufnehmen, oder du bist unter Windows oder Linux in der Desktop-App. Öffne Nacho in einem aktuellen Browser. Unter macOS [aktualisiere die Desktop-App](../start/apps.md#updates). |
 
 ## Grenzen
 

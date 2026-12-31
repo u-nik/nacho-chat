@@ -19,6 +19,7 @@ import { useLayerHistory } from "@/components/layout/use-layer-history";
 import { useVersionReload } from "@/components/layout/use-version-reload";
 import { useVisualViewport } from "@/components/layout/use-visual-viewport";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
+import { useWindowClosed } from "@/components/layout/use-window-closed";
 import { NotificationPrompt } from "@/components/notifications/notification-prompt";
 import { useAppBadge } from "@/components/notifications/use-app-badge";
 import { useNotificationSetup } from "@/components/notifications/use-notification-setup";
@@ -120,6 +121,7 @@ function AppLayout() {
   useFileDropGuard();
   useNotificationSetup();
   useAppBadge();
+  useWindowClosed();
   useLayerHistory();
   useVisualViewport();
   const account = useSignedInAccount();

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { CLIP_MAX_MS } from "@/constants/clips";
 import type { ClipState } from "@/lib/clip-recorder";
 import { clipTimeLeft, clipWarning } from "@/lib/clips";
+import { inDesktopApp } from "@/lib/desktop";
 import { formatClock } from "@/lib/media";
 import { textWith } from "@/lib/texts";
 import { useMessages } from "@/messages";
@@ -31,6 +32,9 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
   const elapsed = useElapsed(state);
   const left = clipTimeLeft(elapsed);
   const warning = state?.phase === "recording" ? clipWarning(left) : null;
+  // In the desktop app, the system gives the access, not a browser.
+  const asking = inDesktopApp() ? texts.askingInApp : texts.asking;
+  const failed = inDesktopApp() ? { ...texts.failed, denied: texts.deniedInApp } : texts.failed;
   const { againObstacle } = clip;
   // Like the buttons that record: while no recording can begin, the name says why.
   const again = (name: string) => {
@@ -68,7 +72,7 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
               ) : (
                 <Video aria-hidden="true" className="size-4 shrink-0 text-muted" />
               )}
-              <p className="min-w-0 flex-1 text-label">{texts.asking[state.kind]}</p>
+              <p className="min-w-0 flex-1 text-label">{asking[state.kind]}</p>
               <Button ref={targetRef} variant="outline" size="sm" onClick={clip.discard} data-testid="clip-cancel">
                 {texts.cancel}
               </Button>
@@ -153,7 +157,7 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
               data-reason={state.failure}
             >
               <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
-              <p className="min-w-0 flex-1 text-label">{texts.failed[state.failure][state.kind]}</p>
+              <p className="min-w-0 flex-1 text-label">{failed[state.failure][state.kind]}</p>
               <Button
                 ref={targetRef}
                 variant="outline"

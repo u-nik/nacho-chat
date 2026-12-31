@@ -2,6 +2,7 @@ import type { Participant, Room, Track } from "livekit-client";
 import { create } from "zustand";
 import { api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
+import { allowDevices } from "@/lib/desktop";
 
 const TOKENS_PATH =
   "/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls/{callId}/tokens" satisfies keyof paths;
@@ -73,8 +74,9 @@ const IDLE = {
 // loads it.
 export const useCallStore = create<CallState>(() => ({ ...IDLE, end: null, wanted: null }));
 
-// Something the person wanted in the call did not work; the view says what.
-export type CallProblemReason = "microphone" | "camera" | "screen" | "screen_taken" | "device";
+// Something the person wanted in the call did not work; the view says what. "refused": the person said no to the
+// desktop app's question for microphone and camera, which comes again.
+export type CallProblemReason = "microphone" | "camera" | "refused" | "screen" | "screen_taken" | "device";
 
 export class CallProblem extends Error {
   readonly reason: CallProblemReason;
@@ -93,6 +95,8 @@ let kit: LiveKit | null = null;
 let room: Room | null = null;
 // Counts the attempts: an answer that arrives after the person left or joined another call is dropped.
 let attempt = 0;
+// Counts how often the desktop app's window was closed (closeCall).
+let closings = 0;
 
 function loadKit(): Promise<LiveKit> {
   return kit === null
@@ -258,16 +262,20 @@ function silenceAll(): void {
 }
 
 // Joins a call: the server checks whether the person may and hands out a short-lived token (3.29), the media server
-// takes it. The microphone is on from the start; without the browser's permission the person listens. Leaves the call
+// takes it. The microphone is on from the start; without permission for it the person listens. Leaves the call
 // the person is in first. Throws what went wrong; the call is then left again.
 export async function joinCall(place: CallPlace): Promise<void> {
   const state = useCallStore.getState();
   if (state.place?.callId === place.callId && state.status !== "idle") {
     return;
   }
-  await leaveCall();
-  attempt += 1;
+  const left = leaveCall();
   const mine = attempt;
+  await left;
+  // The person left again, joined another call or closed the window in the meantime.
+  if (mine !== attempt) {
+    return;
+  }
   useCallStore.setState({ ...IDLE, status: "joining", place, end: null });
   try {
     const [{ data }, lk] = await Promise.all([
@@ -290,9 +298,9 @@ export async function joinCall(place: CallPlace): Promise<void> {
     useCallStore.setState({ status: "live" });
     refresh();
     try {
-      await next.localParticipant.setMicrophoneEnabled(true);
+      await open(next, "microphone");
     } catch {
-      // The person hears the others and can switch the microphone on once the browser allows it.
+      // The person hears the others and can switch the microphone on once it is allowed.
     }
     refresh();
     await refreshDevices();
@@ -301,6 +309,23 @@ export async function joinCall(place: CallPlace): Promise<void> {
       await leaveCall();
       throw error;
     }
+  }
+}
+
+// Turns the microphone or the camera on, after the desktop app has asked the person (allowDevices).
+async function open(own: Room, device: "microphone" | "camera"): Promise<void> {
+  if (!(await allowDevices())) {
+    throw new CallProblem("refused");
+  }
+  // The person has left the call meanwhile, or closed the window: no device opens for it any more. A camera that was
+  // opening already is sent to nobody and goes off within 15 seconds (docs/specification.md 3.29).
+  if (room !== own) {
+    return;
+  }
+  if (device === "microphone") {
+    await own.localParticipant.setMicrophoneEnabled(true);
+  } else {
+    await own.localParticipant.setCameraEnabled(true);
   }
 }
 
@@ -314,14 +339,27 @@ export async function leaveCall(): Promise<void> {
   await current?.disconnect();
 }
 
+// The desktop app's window was closed, and its page goes on unseen: the person leaves the call, as with a closed tab.
+export function closeCall(): void {
+  closings += 1;
+  void leaveCall();
+}
+
+// Whether the window has stayed open since now: a call the person started before they closed it is not joined after.
+export function untilClosed(): () => boolean {
+  const before = closings;
+  return () => closings === before;
+}
+
 export async function toggleMicrophone(): Promise<void> {
   if (room === null) {
     return;
   }
+  const local = room.localParticipant;
   try {
-    await room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled);
-  } catch {
-    throw new CallProblem("microphone");
+    await (local.isMicrophoneEnabled ? local.setMicrophoneEnabled(false) : open(room, "microphone"));
+  } catch (error) {
+    throw error instanceof CallProblem ? error : new CallProblem("microphone");
   } finally {
     refresh();
     void refreshDevices();
@@ -332,10 +370,11 @@ export async function toggleCamera(): Promise<void> {
   if (room === null) {
     return;
   }
+  const local = room.localParticipant;
   try {
-    await room.localParticipant.setCameraEnabled(!room.localParticipant.isCameraEnabled);
-  } catch {
-    throw new CallProblem("camera");
+    await (local.isCameraEnabled ? local.setCameraEnabled(false) : open(room, "camera"));
+  } catch (error) {
+    throw error instanceof CallProblem ? error : new CallProblem("camera");
   } finally {
     refresh();
     void refreshDevices();
