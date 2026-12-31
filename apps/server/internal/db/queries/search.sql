@@ -11,6 +11,7 @@
 -- for editing and deleting. A lock taken in here would not do. After waiting for it, PostgreSQL reads the message
 -- again, but of the forwarded text and the files it keeps what it saw before the wait, and would write back what was
 -- deleted meanwhile.
+-- A self-deleting message gets no entry: with an empty one, a search that only excludes words would find it.
 insert into message_search (space_id, message_id, search, has_link)
 select m.space_id, m.id,
        to_tsvector(nacho_search_config(s.search_language),
@@ -31,6 +32,10 @@ cross join lateral (
 where m.space_id = @space_id
   and m.id = any (@ids::uuid[])
   and m.deleted_at is null
+  and not exists (select 1
+                  from self_deleting_messages d
+                  where d.space_id = m.space_id
+                    and d.message_id = m.id)
 order by m.id
 on conflict (space_id, message_id) do update set search = excluded.search, has_link = excluded.has_link;
 
@@ -267,7 +272,7 @@ select nacho_spaces_to_index(@max_rows);
 select nacho_spaces_to_fill(@after, @max_rows);
 
 -- name: TakeSearchToFill :one
--- Up to which message the entries of a Space from before 00105 are in the partitions. The row stays held until the batch
+-- Up to which message the entries of a Space from before 00108 are in the partitions. The row stays held until the batch
 -- is in; there is none if the Space is complete, or somebody else fills it right now. The Space is held first: whoever
 -- deletes it for good waits for the batch, and not in the middle of deleting what the batch is about to need.
 select u.filled_upto

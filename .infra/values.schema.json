@@ -333,6 +333,21 @@
             }
           },
           "additionalProperties": false
+        },
+        "opensearch": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "digest": {
+              "$ref": "#/definitions/digest"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false,
@@ -1822,6 +1837,100 @@
       },
       "additionalProperties": false
     },
+    "opensearch": {
+      "type": "object",
+      "description": "The search engine of the chart, a single node; not together with externalOpensearch.url.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "storage": {
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "storageClass": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "size"
+          ]
+        },
+        "resources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits. Half of the memory limit is the heap.",
+          "required": [
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object"
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "memory"
+              ],
+              "properties": {
+                "memory": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
+        },
+        "affinity": {
+          "$ref": "#/definitions/affinity"
+        },
+        "topologySpreadConstraints": {
+          "$ref": "#/definitions/topologySpreadConstraints"
+        },
+        "priorityClassName": {
+          "$ref": "#/definitions/priorityClassName"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/podAnnotations"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/podLabels"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "externalOpensearch": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^(https?://.+)?$|@",
+          "description": "Address without credentials. An address with an @ passes here, because the schema would repeat its password; the templates refuse it."
+        },
+        "indexPrefix": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "What the names of the indexes begin with."
+        }
+      },
+      "additionalProperties": false
+    },
     "clamav": {
       "type": "object",
       "properties": {
@@ -2099,6 +2208,10 @@
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         },
         "nats": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "opensearch": {
           "type": "string",
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         }

@@ -106,7 +106,10 @@ for (const { name, text } of prompts) {
           "apps/web/AGENTS.md", "apps/new/CLAUDE.md", ".claude/skills/nacho-review/SKILL.md", ".claude/settings.json",
           "apps/web/.claude/settings.json", ".claude",
         ];
-        const others = ["README.md", "docs/AGENTS.md.txt", "apps/web/src/claude/a.ts", "dev/agentic-worker.yaml.md", "a.yaml"];
+        const others = [
+          "README.md", "ARCHITECTURE.md", "apps/web/ARCHITECTURE.md", "docs/AGENTS.md.txt", "apps/web/src/claude/a.ts",
+          "dev/agentic-worker.yaml.md", "a.yaml",
+        ];
         const files = [...rules, ...others].map((filename) => ({ filename }));
         const moved = { filename: "docs/old.md", previous_filename: "apps/server/AGENTS.md" };
         assert.deepEqual(jq(filter, [...files, moved]).trim().split("\n"), [...rules, moved.previous_filename], where);

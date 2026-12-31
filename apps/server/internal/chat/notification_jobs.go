@@ -252,7 +252,12 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 		if run.followers {
 			read.about.rootID, read.about.seq = message.ThreadRootID, message.Seq
 		}
-		named := mentionsIn(message.Body)
+		// A self-deleting message notifies whom it names; its words notify nobody (keywordCandidates).
+		text, err := textToTell(ctx, scope, message)
+		if err != nil {
+			return err
+		}
+		named := mentionsIn(text)
 		if namedOnly && !named.named() {
 			return nil
 		}
@@ -291,7 +296,7 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 			}
 		} else {
 			read.about.everyone = named.everyone
-			read.about.connectedOnly = named.everyone && !strings.Contains(message.Body, channelWide)
+			read.about.connectedOnly = named.everyone && !strings.Contains(text, channelWide)
 			members, err := scope.Queries.ListNotificationCandidates(ctx, dbgen.ListNotificationCandidatesParams{
 				MessageID: message.ID, SpaceID: run.spaceID, ConversationID: message.ConversationID,
 				AuthorID: message.AuthorID, AfterID: after, Everyone: named.everyone, NamedOnly: namedOnly, MaxRows: limit,

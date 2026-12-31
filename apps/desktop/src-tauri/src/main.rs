@@ -5,7 +5,9 @@
 mod address;
 mod check;
 mod commands;
+mod dialog;
 mod links;
+mod media;
 mod menu;
 mod policy;
 mod settings;
@@ -43,15 +45,17 @@ fn main() {
             commands::start_browser,
             commands::desktop_badge,
             commands::desktop_notify,
+            commands::desktop_media,
         ])
         .on_menu_event(|app, event| menu::handle(app, &event))
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 if shell::is_main_label(window.label()) {
                     // The page keeps running: its real-time connection brings the number on the icon and the
-                    // notifications.
+                    // notifications. It hears of it, because it lets go of microphone and camera.
                     api.prevent_close();
                     let _ = window.hide();
+                    shell::closed(window.app_handle());
                 } else if window.label() == shell::START {
                     shell::start_closed(window.app_handle());
                 }

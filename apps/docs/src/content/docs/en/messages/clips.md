@@ -10,7 +10,7 @@ Some things are quicker said or shown than written. You record a clip right in t
 ![A recording at the composer with the time recorded, the time left and the buttons to discard and to stop](../../../../assets/screenshots/en/messages/clip.webp)
 
 1. Choose **Record audio** (the microphone) or **Record video** (the camera) next to the paper clip. On a phone or in a narrow window, tap into the field first.
-2. If the browser asks, allow it to use the microphone, for a video also the camera.
+2. If the browser or the desktop app asks, allow the microphone, for a video also the camera.
 3. Speak. You see how much time is left.
 4. Choose **Stop recording**; after five minutes the recording stops by itself. Microphone and camera are off from then on.
 5. Listen to it. Choose **Attach**, or **Record again** or **Discard** if you are not happy with it.
@@ -18,7 +18,7 @@ Some things are quicker said or shown than written. You record a clip right in t
 
 Nobody hears or sees anything of the clip before you send the message. While a recording waits, the message cannot be sent: attach or discard the recording first.
 
-A recording also stops when you open another conversation or a call begins, on a phone also when you open a thread, the pinned messages or the files, and a video when you switch to another tab. What you have recorded until then waits at the composer. Reloading the page or signing out discards it, and so does deleting the [draft](./write.md#drafts) it waits with.
+A recording also stops when you open another conversation or a call begins, on a phone also when you open a thread, the pinned messages or the files, and a video when you switch to another tab. In the desktop app it also stops when you close the window. What you have recorded until then waits at the composer. Reloading the page or signing out discards it, and so does deleting the [draft](./write.md#drafts) it waits with.
 
 ## Play a clip
 
@@ -37,11 +37,12 @@ Recordings from other programs play the same way when you [send them as a file](
 
 | What you see | What to do |
 | --- | --- |
-| “No access to the microphone.” or “No access to the camera and the microphone.” | Allow the microphone, for a video also the camera, for the address of Nacho in the settings of the browser. Then choose **Try again**. |
+| “No access to the microphone.” or “No access to the camera and the microphone.” | Allow the microphone, for a video also the camera, for the address of Nacho in the settings of the browser. In the desktop app, allow it for Nacho in the privacy settings of the system. Then choose **Try again**. |
+| “You did not allow access to microphone and camera.” | You said no to the question of the desktop app. Choose **Try again**, and it asks once more. |
 | “There is no microphone.” or “There is no camera or no microphone.” | Connect what is missing, or choose it in the settings of your computer. A video needs both. |
 | “The microphone cannot be turned on.” or “The camera or the microphone cannot be turned on.” | Close other programs that use it, such as a video conference. |
 | The buttons are gray | You are in a call, another recording is running, the last one still waits for **Attach** or **Discard**, or the message already has ten files. |
-| There are no buttons | You are in the desktop app, or your browser cannot record. Open Nacho in a current browser. |
+| There are no buttons | Your browser cannot record, or you are in the desktop app on Windows or Linux. Open Nacho in a current browser. On macOS, [update the desktop app](../start/apps.md#updates). |
 
 ## Limits
 

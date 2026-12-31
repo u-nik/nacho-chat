@@ -47,6 +47,9 @@ func (s *Service) noteReply(ctx context.Context, scope *tenant.Scope, conversati
 	if root.ThreadRootID != nil || (root.DeletedAt != nil && root.ReplyCount == 0) {
 		return nil, apierror.NotFound()
 	}
+	if err := notSelfDeleting(ctx, scope, root); err != nil {
+		return nil, err
+	}
 	root, err = scope.Queries.NoteReply(ctx, dbgen.NoteReplyParams{SpaceID: scope.Space.ID, ID: rootID, AuthorID: author})
 	if err != nil {
 		return nil, fmt.Errorf("count answer: %w", err)
@@ -367,6 +370,8 @@ func (s *Service) CreateReply(ctx context.Context, who tenant.Principal, spaceID
 	return s.Send(ctx, who, spaceID, conversationID, Post{
 		ClientID: body.ClientId, Body: body.Body, ThreadRootID: &messageID, Attachments: attachmentsIn(body.Attachments),
 		AlsoInConversation: body.AlsoInConversation != nil && *body.AlsoInConversation, FromComposer: fromComposer(body.KeepDraft),
+		// A reply never deletes itself; whoever asks for it must not find the text in the open (preparePost).
+		SelfDeleting: readableFor(body.SelfDeleting),
 	})
 }
 

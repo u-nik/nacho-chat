@@ -55,6 +55,7 @@ Das [Beispiel](https://github.com/u-nik/nacho-chat/blob/main/docs/values.example
 | Dateien | 1 / 1 | 256 MB | 1 GB |
 | ClamAV | 2 / keiner | 2,1 GB | 6 GB |
 | Sicherung | 1 / keiner | 256 MB | 1 GB |
+| OpenSearch, wenn du es [einschaltest](#opensearch) | 1 / 1 | 2 GB | 2 GB |
 
 Zusammen fordert das Profil etwa 2 CPU-Kerne und 8 GB Arbeitsspeicher an, die einfache Installation etwa einen Kern und 2 GB. Ein Pod von `realtime` hält 5.000 Verbindungen, eine für jedes offene Fenster von Nacho.
 
@@ -86,9 +87,61 @@ Nach etwa 30 Antworten je Pod sind fast alle `429`; bleiben sie `401`, ist die Z
 
 Die Adressen von [Webhooks](../integrations/webhooks.md) enthalten ihr Geheimnis. Wenn deine Proxys Zugriffe protokollieren, lass die Pfade unter `/hooks/` weg.
 
+## OpenSearch
+
+Mit OpenSearch findet die Suche auch [Wortteile](../messages/search.md#wortteile) und bleibt mit vielen Millionen Nachrichten schnell. Weder das Profil noch die einfache Installation schaltet es ein:
+
+```yaml
+opensearch:
+  enabled: true
+```
+
+- Es enthält eine Kopie des Textes aller Nachrichten und sonst nichts, gemacht aus der Datenbank. Deshalb braucht es keine Sicherung, und nach einer Wiederherstellung macht Nacho die Kopie von selbst neu. Verschlüssele sein Volume wie das der Datenbank.
+- Eine Million kurzer Nachrichten braucht etwa 0,3 GB, längere mehr. Lass noch einmal so viel Platz, denn OpenSearch braucht ihn ab und zu zum Aufräumen. Das Volume hat 20 GB (`opensearch.storage.size`).
+- Es ist ein einzelner Pod. Solange er nicht läuft, sucht PostgreSQL, ohne Wortteile, und nichts geht verloren. Genauso ist es, während Nacho den Index neu baut, etwa nach manchen Aktualisierungen.
+- Die Hälfte seines Speicherlimits bekommt OpenSearch selbst. Die 2 GB reichen für etwa zehn Millionen kurze Nachrichten. Bei mehr erhöhe `opensearch.resources`.
+
+### Ein OpenSearch, das du schon betreibst
+
+Version 2.15 oder neuer, mit einem Node oder mehreren. Elasticsearch funktioniert nicht.
+
+```yaml
+externalOpensearch:
+  url: https://opensearch.example.com:9200
+```
+
+1. Lege eine Rolle an, die mit den Indizes von Nacho alles darf und sonst nichts:
+
+   ```sh
+   curl --user admin --request PUT https://opensearch.example.com:9200/_plugins/_security/api/roles/nacho \
+     --header 'Content-Type: application/json' --data '{
+       "cluster_permissions": ["indices:data/write/bulk"],
+       "index_permissions": [{"index_patterns": ["nacho-messages*"], "allowed_actions": ["indices_all"]}]
+     }'
+   ```
+
+2. Lege einen Benutzer mit dieser Rolle an und trage `username` und `password` in das Secret `nacho-opensearch` ein. Lass sonst niemanden diese Indizes lesen, denn sie enthalten den Text aller Nachrichten, auch der privaten.
+
+3. Sorge dafür, dass OpenSearch nicht festhält, wonach gesucht wird:
+
+   ```sh
+   curl --user admin --request PUT https://opensearch.example.com:9200/_cluster/settings \
+     --header 'Content-Type: application/json' --data '{"persistent": {
+       "search.insights.top_queries.latency.enabled": false,
+       "search.insights.top_queries.cpu.enabled": false,
+       "search.insights.top_queries.memory.enabled": false
+     }}'
+   ```
+
+   Eine ältere Version lehnt eine Einstellung, die sie nicht kennt, als „not recognized“ ab. Lass sie dann weg. Protokolliert OpenSearch langsame Suchen oder jeden Zugriff, nimm die Indizes von Nacho davon aus.
+
+Teilen sich mehrere Installationen ein OpenSearch, gib jeder ein eigenes `externalOpensearch.indexPrefix` und der Rolle die Namen, die damit beginnen. Hat eine eigene Zertifizierungsstelle das Zertifikat von OpenSearch unterschrieben, trage sie in `extraCA` ein.
+
+Schaltest du OpenSearch wieder aus oder änderst du das Präfix, lösche die bisherigen Indizes dort selbst: `nacho-messages*`, mit einem eigenen Präfix `<Präfix>-messages*`. Sie enthalten weiterhin den Text der Nachrichten.
+
 ## Eigene Datenspeicher
 
-Jeden Datenspeicher des Charts kannst du durch einen Dienst ersetzen, den du schon betreibst. Dann sicherst du ihn auch selbst.
+Jeden Datenspeicher des Charts kannst du durch einen Dienst ersetzen, den du schon betreibst. Dann sicherst du ihn auch selbst. Für OpenSearch steht das [weiter oben](#ein-opensearch-das-du-schon-betreibst).
 
 ### PostgreSQL
 
@@ -110,7 +163,7 @@ postgres:
 
 Die Passwörter stehen in den Secrets `nacho-db-migrate` und `nacho-db-app`, jeweils mit `username` und `password`. `nacho_app` darf kein Superuser sein, Row-Level-Security nicht umgehen und nicht Mitglied von `nacho_migrate` sein.
 
-Der Server muss genug Verbindungen erlauben, 132 für die einfache Installation und 212 für das Profil. Wenn du die Zahl der Pods oder `database.poolSize` änderst, rechne neu:
+Der Server muss genug Verbindungen erlauben, 134 für die einfache Installation und 215 für das Profil. Wenn du die Zahl der Pods oder `database.poolSize` änderst, rechne neu:
 
 ```text
 (Pods von api + 1)      × (api.database.poolSize + 1)
@@ -167,6 +220,7 @@ Der Chart erzeugt vor jeder Installation und jedem Upgrade, was fehlt, und ände
 | `nacho-db-app`, `nacho-db-migrate` | `username` (`nacho_app`, `nacho_migrate`), `password` | Ja |
 | `nacho-nats` | `username`, `password`, `routePassword`, nur Buchstaben und Ziffern | Ja |
 | `nacho-object-store`, `nacho-backup-store` | `accessKey`, `secretKey` | Ja, für die Speicher des Charts |
+| `nacho-opensearch` | `username`, nur Buchstaben, Ziffern und `.` `_` `-`, und `password` | Ja, für das OpenSearch des Charts |
 | `nacho-push` | `vapidPrivateKey`: 32 zufällige Bytes in Base64url | Ja |
 | `nacho-captcha` | `hmacKey` | Ja |
 | `nacho-calls` | `apiKey`, `apiSecret` mit mindestens 32 Zeichen, nur Buchstaben und Ziffern | Ja, für den Medienserver des Charts |

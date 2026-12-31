@@ -550,8 +550,8 @@ func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
 		// A new name of an account, which the Spaces of the account hear of.
 		{100, "accounts", "memberships", "access share"},
 		// Somebody who sends a message, and the jobs that write entries of the search index.
-		{105, "messages", "message_search", "row exclusive"},
-		{105, "message_search", "messages", "row exclusive"},
+		{108, "messages", "message_search", "row exclusive"},
+		{108, "message_search", "messages", "row exclusive"},
 	} {
 		t.Run(fmt.Sprintf("%05d after %s", test.version, test.held), func(t *testing.T) {
 			database := testenv.Database(t)
@@ -674,7 +674,7 @@ func TestTheMigrationOfEndsRunsAgainAfterAnInterruption(t *testing.T) {
 	}
 }
 
-// What the search index held before 00105 is not in its partitions, so every Space there is waits for the job that copies
+// What the search index held before 00108 is not in its partitions, so every Space there is waits for the job that copies
 // it, and is searched as before until then (docs/specification.md 5.11). A pod of the release before that writes an entry
 // from then on has it copied at once, and a Space that is created later never waits. The migration commits statement by
 // statement: it runs again from the top after a pod died halfway.
@@ -691,8 +691,8 @@ func TestTheMigrationOfTheSearchIndexNamesTheSpacesToCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 104); err != nil {
-		t.Fatalf("down to 104: %v", err)
+	if _, err := provider.DownTo(ctx, 107); err != nil {
+		t.Fatalf("down to 107: %v", err)
 	}
 	// A Space with one message in the search index, as the release before writes it.
 	space := func(slug string) (id, member, message uuid.UUID) {
@@ -746,7 +746,7 @@ func TestTheMigrationOfTheSearchIndexNamesTheSpacesToCopy(t *testing.T) {
 	}
 
 	before, ada, old := space("before")
-	if _, err := provider.UpTo(ctx, 105); err != nil {
+	if _, err := provider.UpTo(ctx, 108); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	check("a Space from before", before, ada, old, true, 0)
@@ -758,19 +758,19 @@ func TestTheMigrationOfTheSearchIndexNamesTheSpacesToCopy(t *testing.T) {
 	check("a Space from before with a changed entry", before, ada, old, true, 1)
 
 	// Once more from the top, as if only the version were missing.
-	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 105"); err != nil {
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 108"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(ctx, 105); err != nil {
+	if _, err := provider.UpTo(ctx, 108); err != nil {
 		t.Fatalf("up after the version went missing: %v", err)
 	}
 	check("a Space from before, after a second run", before, ada, old, true, 1)
 	check("a Space created since, after a second run", after, eve, fresh, true, 1)
 	// Down and up again work as well.
-	if _, err := provider.DownTo(ctx, 104); err != nil {
-		t.Fatalf("down to 104 again: %v", err)
+	if _, err := provider.DownTo(ctx, 107); err != nil {
+		t.Fatalf("down to 107 again: %v", err)
 	}
-	if _, err := provider.UpTo(ctx, 105); err != nil {
+	if _, err := provider.UpTo(ctx, 108); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 	check("a Space from before, after down and up", before, ada, old, true, 0)

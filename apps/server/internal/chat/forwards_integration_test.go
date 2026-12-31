@@ -71,6 +71,7 @@ func shown(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.S
 // behind them without (docs/specification.md 5.11): the query for that has to find the same on its own.
 func hits(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, conversation uuid.UUID, query string, filter chat.SearchFilter) []string {
 	t.Helper()
+	d.Index(t)
 	filter.ConversationID = &conversation
 	inOrder := func(sort openapi.SearchSort) []string {
 		t.Helper()
@@ -123,9 +124,7 @@ func fileNames(files []openapi.File) []string {
 // From the moment the original goes with its channel, nobody finds or reads anything of the copy, although the job that
 // clears it has not come by: neither its text, nor the names of its files, in the search or among the files of the
 // conversation, nor where its links lead. The comment and what belongs to it stay.
-func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func nothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
@@ -204,9 +203,7 @@ func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 
 // The index of a space is written anew while somebody deletes an original or takes a file off a message. The job waits for
 // them and writes what they leave behind: what is gone does not come back into the search (docs/specification.md 3.32, 5.11).
-func TestTheIndexIsWrittenAnewWithoutWhatGoesMeanwhile(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func theIndexIsWrittenAnewWithoutWhatGoesMeanwhile(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
@@ -295,9 +292,7 @@ func TestTheIndexIsWrittenAnewWithoutWhatGoesMeanwhile(t *testing.T) {
 // What a message brought from another space (docs/specification.md 3.27) and somebody passed on goes with it, also while
 // the message itself stays: at once for who reads, and for good with the hourly job if no other did it. Whoever passed on
 // the comment of such a message passed on what it says itself: that stays with it.
-func TestWhatWasPassedOnGoesWithTheCopyItCameFrom(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func whatWasPassedOnGoesWithTheCopyItCameFrom(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)

@@ -103,6 +103,8 @@ type App struct {
 	Previews chat.Fetcher
 
 	owner *pgx.Conn
+	// behind is whether SQL may have changed messages without a job for the index of the search engine.
+	behind bool
 }
 
 // New puts an installation together that browsers reach at origin. The options are on except the captcha, which no test
@@ -195,7 +197,7 @@ func (a *App) StartWorkerOn(t *testing.T, store chat.Store) {
 		Providers: a.Deps.Providers, Box: a.Deps.Box, Public: a.Deps.Public, Mail: a.Outbox,
 		Events: events.NewPublisher(a.Deps.Bus, prometheus.NewRegistry()), Store: store, Archives: a.Deps.Store, Marks: a.Deps.Store, WebAssets: a.Deps.Store,
 		Presence: a.Presence, Push: a.Deps.Push, Scanner: a.Scanner, Installation: a.Deps.Installation, Previews: a.Previews,
-		Sandbox: a.Thumbnails, CallPeople: CallPeople, DNS: a.Deps.DNS,
+		Sandbox: a.Thumbnails, CallPeople: CallPeople, DNS: a.Deps.DNS, Search: a.Deps.SearchEngine,
 	}
 	// A nil *media.Server in the interface would count as one.
 	if a.Deps.Calls != nil {
@@ -238,6 +240,7 @@ func (a *App) Owner(t *testing.T) *pgx.Conn {
 // look at what a request left behind.
 func (a *App) SQL(t *testing.T, statement string, args ...any) {
 	t.Helper()
+	a.behind = true
 	if _, err := a.Owner(t).Exec(context.Background(), statement, args...); err != nil {
 		t.Fatalf("%s: %v", statement, err)
 	}

@@ -36,12 +36,12 @@ var searchEndings = map[openapi.SearchLanguage][]string{
 	openapi.SearchLanguageDe: {"enheit", "erinnen", "heit", "isch", "keit", "lich", "lichkeit", "sse", "st", "ung"},
 }
 
-// readSearch has PostgreSQL read what somebody searches for, in the search language of the space, once for all queries of
+// readWords has PostgreSQL read what somebody searches for, in the search language of the space, once for all queries of
 // the search. websearch_to_tsquery reads it: it accepts any text, but knows no beginnings of words. So it also reads the
 // text up to the last word with a mark behind it, and where the mark comes back is where that word ends: there the
 // beginning goes. That way, no rule of reading a search stands here a second time, and nothing somebody types can be a
 // syntax error (docs/specification.md 5.11).
-func readSearch(ctx context.Context, queries *dbgen.Queries, language, text string) (searchWords, error) {
+func readWords(ctx context.Context, queries *dbgen.Queries, language, text string) (searchWords, error) {
 	texts := []string{text}
 	upToWord, word := lastSearchWord(text)
 	mark := searchMark(text)

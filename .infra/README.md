@@ -13,13 +13,15 @@ the [installation guide](https://u-nik.github.io/nacho-chat/en/installation/over
 - `api`, `realtime` and `worker`: the three roles of the server, from one image. `api` also serves the web client and
   signs people in.
 - PostgreSQL through CloudNativePG, NATS, object storage (RustFS) and the virus scan (ClamAV).
+- Optionally OpenSearch for the message search (`opensearch.enabled`): it also finds parts of words, and stays fast with
+  many millions of messages. Without it, PostgreSQL searches for whole words and the beginning of the last one.
 - Optionally the media server of audio and video calls with screen sharing (LiveKit, `calls.enabled`), with TURN over
   TLS on port 443 for browsers behind a firewall that lets only HTTPS through.
 - Backup of database and files with a weekly rehearsed restore, NetworkPolicies, and optionally PodMonitors, alert
   rules and a Grafana dashboard.
 
 Each data store can be switched off and replaced by a service outside the chart: an external PostgreSQL, an S3
-service, a NATS or a `clamd`. An identity provider the organization runs, such as its Keycloak, signs people in next
+service, a NATS, a `clamd` or an OpenSearch. An identity provider the organization runs, such as its Keycloak, signs people in next
 to the password or in its place (`signIn`). Calls can use a LiveKit that already runs (`calls.external`) instead of the
 chart's.
 
@@ -36,6 +38,7 @@ PostgreSQL instances, three NATS nodes, ClamAV, the backup, the limit before sig
 NetworkPolicies. It needs at least four nodes and assumes Traefik; the environment's own values go on top, among
 them the file storage as a distributed setup (`objectStore.replicas`), which is decided at the first installation.
 Neither switches on calls: their media server needs two host names of its own and a load balancer that passes UDP.
+Neither switches on OpenSearch either, which takes 2 GiB of memory more.
 
 ## Prerequisites
 
@@ -92,7 +95,7 @@ environment over the profile is in
 | Settings of the installation | `registration`, `spaces`, `appName`, `smtp`, `push`, `linkPreviews`, `outboundIntegrations`, `outbound`, `mcp`, `clientErrorReports` |
 | Calls | `calls`: the chart's media server (`calls.enabled`) or an existing one (`calls.external`) |
 | Roles | `api`, `realtime`, `worker`, `autoscaling` |
-| Data stores | `postgres`, `objectStore`, `nats` / `externalNats`, `clamav`, each with its way outside the chart |
+| Data stores | `postgres`, `objectStore`, `nats` / `externalNats`, `clamav`, `opensearch` / `externalOpensearch`, each with its way outside the chart |
 | Sign-in | `signIn`: the password, Google, Microsoft and further identity providers over OpenID Connect; `platformAdmins` |
 | Backup | `backup`, including an encrypted copy outside the cluster |
 | Secrets | `secrets`, `externalSecrets` |
@@ -103,8 +106,8 @@ environment over the profile is in
 
 - For every pod: `nodeSelector`, `tolerations`, `priorityClassName`, `podAnnotations`, `podLabels`,
   `imagePullSecrets`, `serviceAccount`; `commonLabels` on every resource.
-- Per component (`api`, `realtime`, `worker`, `clamav`, `objectStore`, `backup.store`, `postgres`, `calls`): the
-  same pod settings plus `affinity` and `topologySpreadConstraints`, on top of those for every pod.
+- Per component (`api`, `realtime`, `worker`, `clamav`, `objectStore`, `backup.store`, `postgres`, `calls`,
+  `opensearch`): the same pod settings plus `affinity` and `topologySpreadConstraints`, on top of those for every pod.
 - `api`, `realtime` and `worker` also take `extraEnv`, `extraEnvFrom`, `extraVolumes`, `extraVolumeMounts`,
   `extraContainers` and `extraInitContainers`; `api` and `realtime` `serviceAnnotations`.
 - `extraObjects`: further manifests, for example cert-manager certificates, rendered with the chart's names.
@@ -120,8 +123,8 @@ target: they name what an upgrade needs, and what skipping releases risks.
 
 `helm uninstall` leaves the data: the database (the `Cluster` of CloudNativePG, `postgres.keepOnUninstall`), the volumes
 of the file storage and of the backup storage, and the generated Secrets. A new installation with the same release name
-in the same namespace goes on with them. How to come back under another
-release name, and how to delete everything: [Uninstall](https://u-nik.github.io/nacho-chat/en/installation/maintenance/#uninstall).
+in the same namespace goes on with them. The volume of OpenSearch goes: `worker` makes its index again from the
+database. How to come back under another release name, and how to delete everything: [Uninstall](https://u-nik.github.io/nacho-chat/en/installation/maintenance/#uninstall).
 
 ## License
 

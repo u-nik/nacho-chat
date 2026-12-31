@@ -27,6 +27,7 @@ import {
   readState,
   searchBodies,
   spaceWithTwo,
+  untilFound,
 } from "./support/chat.ts";
 import { textFile, type Upload } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
@@ -151,6 +152,7 @@ test("an Owner imports the export of a workspace and finds a message of years ag
   );
 
   // The message of 2019 is found, with its author and its time.
+  await untilFound(page, main.spaceId, "leuchtturm", 1);
   await page.goto(`${spacePath(space.slug, "search")}?q=leuchtturm`);
   const hit = page.getByTestId("search-hit");
   await expect(hit).toHaveCount(1);

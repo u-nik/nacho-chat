@@ -12,6 +12,8 @@ type Kind struct {
 	// Under is the kind above for rows that nobody locks without the row of that kind they belong to, which By names,
 	// locked for no key update or for update first. Behind that lock, their own order does not matter.
 	Under, By string
+	// One is a table that has a single row.
+	One bool
 }
 
 // Exception is a lock that breaks the rule and still never closes a circle.
@@ -45,7 +47,7 @@ type Rules struct {
 }
 
 // Order is the order in which every transaction of the server locks rows: from the top to the bottom, several rows of
-// one kind in the order of their primary key. AGENTS.md tells what it means for a change.
+// one kind in the order of their primary key. ARCHITECTURE.md tells what it means for a change.
 var Order = Rules{
 	Kinds: []Kind{
 		// What lines up behind a limit does so before it locks any row.
@@ -110,6 +112,8 @@ var Order = Rules{
 		{Table: "message_search", Under: "messages", By: "message_id"},
 		{Table: "search_entries", Under: "messages", By: "message_id"},
 		{Table: "message_forwards", Under: "messages", By: "message_id"},
+		{Table: "self_deleting_messages", Under: "messages", By: "message_id"},
+		{Table: "message_openings", Under: "messages", By: "message_id"},
 		{Table: "message_versions", Under: "messages", By: "message_id"},
 		{Table: "message_copies"},
 		{Table: "message_actions"},
@@ -150,6 +154,7 @@ var Order = Rules{
 		{Table: "event_subscriptions"},
 		{Table: "event_deliveries", Under: "event_subscriptions", By: "subscription_id"},
 		{Table: "event_delivery_budgets"},
+		{Table: "search_engine", One: true},
 		{Table: "river_job"},
 		{Table: "river_leader"},
 		{Table: "river_queue"},

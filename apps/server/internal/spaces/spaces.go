@@ -220,6 +220,7 @@ func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (open
 const (
 	searchLanguageSetting = "settings.searchLanguage"
 	connectAppsSetting    = "settings.membersMayConnectApps"
+	selfDeletingSetting   = "settings.selfDeletingMessages"
 )
 
 // changedFields names what an update would change, in the spelling of the API.
@@ -249,6 +250,7 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{connectAppsSetting, update.MembersMayConnectApps, space.MembersMayConnectApps},
 		{"settings.invitationLinksEnabled", update.InvitationLinksEnabled, space.InvitationLinksEnabled},
 		{"settings.linkPreviews", update.LinkPreviews, space.LinkPreviews},
+		{selfDeletingSetting, update.SelfDeletingMessages, space.SelfDeletingMessages},
 	} {
 		if setting.next != nil && *setting.next != setting.current {
 			changed = append(changed, setting.name)
@@ -280,6 +282,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.MembersMayConnectApps = body.Settings.MembersMayConnectApps
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
 		update.LinkPreviews = body.Settings.LinkPreviews
+		update.SelfDeletingMessages = body.Settings.SelfDeletingMessages
 		if language := body.Settings.SearchLanguage; language != nil {
 			if !language.Valid() {
 				fields.Add(searchLanguageSetting, apierror.FieldInvalid)
@@ -312,8 +315,11 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 			view = scopeView(scope)
 			return nil
 		}
-		// Whoever changes settings does not decide this one along with them.
+		// Whoever changes settings does not decide these along with them.
 		if slices.Contains(changed, connectAppsSetting) && !scope.Member.CanAsOwner(authz.OpenToApps) {
+			return apierror.Forbidden()
+		}
+		if slices.Contains(changed, selfDeletingSetting) && !scope.Member.CanAsOwner(authz.AllowSelfDeleting) {
 			return apierror.Forbidden()
 		}
 		// The version is part of the condition again, as the second line behind the lock.

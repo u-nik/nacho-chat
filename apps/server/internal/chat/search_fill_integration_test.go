@@ -17,7 +17,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 )
 
-// Migration 00105 brought the search index into partitions, which a job fills (docs/specification.md 5.9, 5.11).
+// Migration 00108 brought the search index into partitions, which a job fills (docs/specification.md 5.9, 5.11).
 
 // beforePartitions leaves the entries of the spaces as they are right after the migration: only in the table the release
 // before searches, and every space on the list of those to fill.

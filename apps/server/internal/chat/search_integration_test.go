@@ -91,7 +91,7 @@ func inSpace(t *testing.T, conn *pgx.Conn, spaceID uuid.UUID, work func(tx pgx.T
 // read has PostgreSQL read a search.
 func read(t *testing.T, conn dbgen.DBTX, language, text string) searchWords {
 	t.Helper()
-	words, err := readSearch(t.Context(), dbgen.New(conn), language, text)
+	words, err := readWords(t.Context(), dbgen.New(conn), language, text)
 	if err != nil {
 		t.Fatalf("read %q: %v", text, err)
 	}

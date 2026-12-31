@@ -1,114 +1,97 @@
 //go:build integration
 
-package chat
+package chat_test
 
 import (
+	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/searchengine"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 )
 
-// What the search makes of what somebody types (docs/specification.md 5.11). What it finds with it is in
-// search_beginnings_integration_test.go.
-func TestASearchIsReadWithItsLastWordAsABeginning(t *testing.T) {
-	t.Parallel()
-	app, err := pgx.Connect(t.Context(), db.DSN(testenv.Database(t).App, "nacho-test"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = app.Close(t.Context()) })
-	for _, tc := range []struct {
-		language, text string
-		want           searchWords
-	}{
-		{"en", "launch pla", searchWords{"'launch' & 'pla':*", "'launch' & 'pla'"}},
-		{"en", "launch or pla", searchWords{"'launch' | 'pla':*", "'launch' | 'pla'"}},
-		{"en", `-draft "next year" pla`, searchWords{"!'draft' & 'next' <-> 'year' & 'pla':*", "!'draft' & 'next' <-> 'year' & 'pla'"}},
-		// A form of a word is found as such; what begins with its stem, but not with it, is not.
-		{"en", "plans", searchWords{"'plans':* | 'plan'", "'plan'"}},
-		// The ending that stemming cuts off is completed.
-		{"en", "launch documentat", searchWords{"'launch' & 'documentat':* | 'launch' & 'document'", "'launch' & 'documentat'"}},
-		{"en", "plann", searchWords{"'plann':* | 'plan'", "'plann'"}},
-		{"de", "Rechnung", searchWords{"'rechnung':*", "'rechnung'"}},
-		{"de", "Rechnungsprü", searchWords{"'rechnungspru':*", "'rechnungspru'"}},
-		{"de", "Rechnungsprüfu", searchWords{"'rechnungsprufu':* | 'rechnungspruf'", "'rechnungsprufu'"}},
-		{"de", "Maß", searchWords{"'mass':*", "'mass'"}},
-		// Not to a stop word, "doing" and "warst": the last word would not count any more. 'do' is the stem of "doingly".
-		{"en", "doi", searchWords{"'doi':* | 'do'", "'doi'"}},
-		{"en", "paper doi", searchWords{"'paper' & 'doi':* | 'paper' & 'do'", "'paper' & 'doi'"}},
-		{"de", "Star Wars", searchWords{"'star' & 'wars':* | 'star' & 'war'", "'star' & 'war'"}},
-		{"de", "-Star Wars", searchWords{"!'star' & 'wars':* | !'star' & 'war'", "!'star' & 'war'"}},
-		{"de", "Star_Wars", searchWords{"'star' <-> 'wars':* | 'star' <-> 'war'", "'star' <-> 'war'"}},
-		// Of "read-only" the whole is left, and that is how it stands in the index.
-		{"en", "read-onl", searchWords{"'read-onl':* <-> 'read' <-> 'onl':* | 'read-on' <-> 'read'", "'read-onl' <-> 'read' <-> 'onl'"}},
-		// One that PostgreSQL reads several words out of: each that ends where the text does.
-		{"en", "dash-boar", searchWords{"'dash-boar':* <-> 'dash' <-> 'boar':*", ""}},
-		// No beginnings: too short, in a phrase, excluded, a stop word, a number that is over.
-		{"en", "launch pl", searchWords{"'launch' & 'pl'", ""}},
-		{"en", "launch dash-bo", searchWords{"'launch' & 'dash-bo' <-> 'dash' <-> 'bo'", ""}},
-		{"en", "launch c++", searchWords{"'launch' & 'c'", ""}},
-		{"de", "öl", searchWords{"'ol'", ""}},
-		{"en", `"launch plan"`, searchWords{"'launch' <-> 'plan'", ""}},
-		{"en", `launch "pla`, searchWords{"'launch' & 'pla'", ""}},
-		{"en", "launch -plan", searchWords{"'launch' & !'plan'", ""}},
-		{"en", "launch the", searchWords{"'launch'", ""}},
-		{"en", "the", searchWords{"", ""}},
-		{"en", "version 1.5", searchWords{"'version' & '1.5'", ""}},
-	} {
-		if tc.want.whole == "" {
-			// The same, except for the word that comes in parts.
-			tc.want.whole = strings.ReplaceAll(tc.want.any, ":*", "")
+// tsquery writes an analyzed query as PostgreSQL would.
+func tsquery(query searchengine.Query) string {
+	groups := make([]string, len(query.Groups))
+	for i, group := range query.Groups {
+		operands := make([]string, len(group))
+		for j, operand := range group {
+			var out strings.Builder
+			for k, word := range operand.Words {
+				if k > 0 {
+					fmt.Fprintf(&out, " <%d> ", word.Place-operand.Words[k-1].Place)
+				}
+				out.WriteString("'" + strings.ReplaceAll(strings.ReplaceAll(word.Text, `\`, `\\`), "'", "''") + "'")
+			}
+			operands[j] = out.String()
+			if len(operand.Words) > 1 {
+				operands[j] = "(" + operands[j] + ")"
+			}
+			if operand.Excluded {
+				operands[j] = "!" + operands[j]
+			}
 		}
-		if got := read(t, app, tc.language, tc.text); got != tc.want {
-			t.Errorf("%q is read as\n%q, want\n%q", tc.text, got, tc.want)
-		}
+		groups[i] = strings.Join(operands, " & ")
 	}
+	return strings.Join(groups, " | ")
 }
 
-// Nothing somebody types is a syntax error, and with the beginnings a search finds everything it finds without them. The
-// texts are made of what means something to PostgreSQL where it reads a query, and the same in every run.
-func TestNoSearchIsASyntaxError(t *testing.T) {
+// notNot is an operand PostgreSQL excludes twice, which is not excluded.
+var notNot = regexp.MustCompile(`!!(?:\( ([^()]*) \)|('))`)
+
+// The search engine understands a query as PostgreSQL does: the same words, phrases and operators, whatever somebody
+// types. PostgreSQL itself says what it makes of the text.
+func TestAQueryIsReadAsPostgreSQLReadsIt(t *testing.T) {
 	t.Parallel()
-	app, err := pgx.Connect(t.Context(), db.DSN(testenv.Database(t).App, "nacho-test"))
-	if err != nil {
-		t.Fatal(err)
+	pool := testenv.Database(t).Pool
+	queries := dbgen.New(pool)
+	typed := []string{
+		"board", "Board plan", "board or plan", "board OR plan", "or", "or board", "board or", "board or ", "board or or plan", "board oR -plan",
+		"orange or-ange", "board or\"plan b\"", "board or(plan)", "-board", "board -plan", "board - plan", "--board", "---board", "board -", "-",
+		`"board plan"`, `-"board plan"`, `"board of the plan"`, `"the board"`, `"board`, `board"plan"`, `""`, `"" board`, `"board plan" or -lunch meeting`,
+		"foo-bar", "report_final.pdf", "ada@example.com", "https://example.com/board?x=1", "/usr/share/board", "1.5 -3 +4 v2.0.1", "it's l'été", "don't",
+		"(board) & plan | lunch !meeting", "board:plan", ":board", "board: plan", "a:b:c", "::", "Prüfung Straße", "der die das", "the of", "board the or the", "the or board",
+		"board\u00a0plan", "board\u2003plan", "board\u202fplan", "🎉 board", "🎉", `\ board`, `bo\ard`, "'board'", "board*", "board:*", "<b>board</b>", "&amp; board", "board,plan;lunch",
 	}
-	t.Cleanup(func() { _ = app.Close(t.Context()) })
 	pieces := []string{
-		"&", "|", "!", "(", ")", ":", "*", ":*", "'", "''", `\`, `"`, "-", "<->", "<", ">", " ", " ", " ", " or ", ":A", "%", "$1", "/", ".", ",", "_", "@", "#", "+",
-		"board", "boar", "planni", "the", "documentat", "doi", "wars", "ü", "ß", "1", "2026", "xqx", "xq", "x", "日本語", "🎉", "e\u0301", "https://example.com/pa", "report_final.p",
+		"board", "plan", "Prüfung", "the", "der", "or", "OR", "-", "-", "--", `"`, `"`, " ", " ", " ", " ", "(", ")", "&", "|", "!", ":", "foo-bar", "a.b", "x@y.de", "'", `\`, "🎉",
+		"\u00a0", "1.5", "/", "_", "*", "<3>", "<b>",
 	}
-	r := rand.New(rand.NewPCG(56, 56))
-	const texts = 4000
-	batch := &pgx.Batch{}
-	for i := range texts {
-		var b strings.Builder
-		for range 1 + r.IntN(9) {
-			b.WriteString(pieces[r.IntN(len(pieces))])
+	random := rand.New(rand.NewPCG(3, 78))
+	for range 3000 {
+		var query strings.Builder
+		for range 1 + random.IntN(9) {
+			query.WriteString(pieces[random.IntN(len(pieces))])
 		}
-		text, language := b.String(), []string{"en", "de"}[i%2]
-		words := read(t, app, language, text)
-		batch.Queue(`
-			select coalesce(bool_and(v @@ $1::text::tsquery or not v @@ websearch_to_tsquery(nacho_search_config($2), $3)), true)
-			from unnest(array['the boards are planned', 'documentation of 2026', 'Größe über 1', 'https://example.com/path', 'report_final.pdf']) d
-			cross join lateral to_tsvector(nacho_search_config($2), d) v`, words.any, language, text).QueryRow(func(row pgx.Row) error {
-			var kept bool
-			if err := row.Scan(&kept); err != nil {
-				t.Errorf("%q, read as %q: %v", text, words.any, err)
-				return err
-			}
-			if !kept {
-				t.Errorf("%q, read as %q, misses what it finds without beginnings", text, words.any)
-			}
-			return nil
-		})
+		typed = append(typed, query.String())
 	}
-	if err := app.SendBatch(t.Context(), batch).Close(); err != nil {
-		t.Fatal(err)
+	for i, text := range typed {
+		language := []string{"en", "de"}[i%2]
+		query := searchengine.Parse(text)
+		texts := query.Texts()
+		rows, err := queries.ListSearchWords(t.Context(), dbgen.ListSearchWordsParams{Words: texts, SearchLanguage: language})
+		if err != nil {
+			t.Fatal(err)
+		}
+		words := make([][]searchengine.Word, len(texts))
+		for _, row := range rows {
+			words[row.Number-1] = append(words[row.Number-1], searchengine.Word{Text: row.Word, Place: int(row.Place)})
+		}
+		query = query.Analyze(words)
+		var got, want string
+		err = pool.QueryRow(t.Context(), "select $1::tsquery::text, websearch_to_tsquery(nacho_search_config($2), $3)::text", tsquery(query), language, text).Scan(&got, &want)
+		if err != nil {
+			t.Fatalf("%q as %s: %v", text, tsquery(query), err)
+		}
+		for strings.Contains(want, "!!!") {
+			want = strings.ReplaceAll(want, "!!!", "!")
+		}
+		if want = notNot.ReplaceAllString(want, "$1$2"); got != want {
+			t.Errorf("%q is read as %s, PostgreSQL reads %s", text, got, want)
+		}
 	}
 }

@@ -57,7 +57,7 @@ Claude and ChatGPT call your installation from their provider's servers. That wo
 | search messages | add and remove reactions |
 | find members by name, without their email address | open direct messages |
 
-It sees the name and type of a file, not its content. It cannot delete messages, upload files, create channels, change who belongs to them, take part in calls, or change settings and your account. It never writes `@channel` or `@here`, even if you may.
+It sees the name and type of a file, not its content, and of a [self-deleting message](../messages/self-deleting.md) only that there is one. It cannot delete messages, upload files, create channels, change who belongs to them, take part in calls, or change settings and your account. It never writes `@channel` or `@here`, even if you may.
 
 What you ask is up to you, for example:
 

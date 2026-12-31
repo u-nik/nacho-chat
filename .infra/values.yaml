@@ -74,6 +74,11 @@ image:
     repository: ""
     tag: ""
     digest: ""
+  # The search engine (opensearch.enabled).
+  opensearch:
+    repository: ""
+    tag: ""
+    digest: ""
 
 # For every pod of the chart, including those of CloudNativePG (<prefix>-postgres and the copy of the restore
 # check); NATS lists them as nats.global.image.pullSecretNames.
@@ -100,8 +105,8 @@ podLabels: {}
 # applications by: the Secrets of secrets.generate carry these labels too, and ArgoCD would prune them.
 commonLabels: {}
 
-# The components that run all the time (api, realtime, worker, clamav, objectStore, backup.store, postgres and calls)
-# also take settings for their own pods, on top of those for every pod above. Jobs get only the latter.
+# The components that run all the time (api, realtime, worker, clamav, objectStore, backup.store, postgres, calls and
+# opensearch) also take settings for their own pods, on top of those for every pod above. Jobs get only the latter.
 #   nodeSelector               wins key by key over the one for every pod.
 #   tolerations                in addition to those for every pod.
 #   affinity                   Kubernetes' affinity of the pod. A key (nodeAffinity, podAffinity, podAntiAffinity)
@@ -221,7 +226,7 @@ worker:
   # nobody waits for a job. Those that take long for a good reason (removing for good, retention) set a limit of
   # their own.
   database:
-    poolSize: 37
+    poolSize: 38
     connectTimeoutSeconds: 5
     statementTimeoutSeconds: 60
     lockTimeoutSeconds: 30
@@ -781,6 +786,42 @@ externalNats:
   # The number of its nodes (1, 3 or 5).
   replicas: 1
 
+# The search in messages with OpenSearch (docs/specification.md 3.12, 5.11): it also finds parts of words and file names,
+# "board" in "dashboard", and stays fast with many millions of messages. Off by default: PostgreSQL then searches alone,
+# for whole words and the beginning of the last one. worker writes the messages from PostgreSQL to it, builds its index
+# at the first start and again whenever it is lost; while it does not answer or its index is being built, PostgreSQL
+# answers instead. Switching it on or off takes nothing but the switch.
+opensearch:
+  enabled: false
+  # For the index alone, which is made from PostgreSQL and needs no backup. It takes about as much again while a new
+  # version of it is built next to the old one. How much a million messages take is at
+  # https://u-nik.github.io/nacho-chat/en/installation/production/#opensearch.
+  storage:
+    size: 20Gi
+    storageClass: ""
+  # Half of the memory limit is OpenSearch's heap, the other half serves the index from memory. Without a limit there
+  # is none to go by, so it must be set.
+  resources:
+    requests: { cpu: 200m, memory: 2Gi }
+    limits: { memory: 2Gi }
+  # Pod settings (above).
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
+# Only with opensearch.enabled=false: an OpenSearch outside the chart, 2.15 or newer or 3.x, with one node or several.
+# What its user must be allowed to do is at https://u-nik.github.io/nacho-chat/en/installation/production/#opensearch.
+externalOpensearch:
+  # For example https://opensearch.example:9200, without credentials: those come from the Secret secrets.opensearch. With
+  # https://, the certificate is checked, against extraCA as well; http:// only for one in this cluster.
+  url: ""
+  # What the names of the indexes begin with: <indexPrefix>-messages. Installations that share one OpenSearch need a
+  # different one each.
+  indexPrefix: nacho
+
 # Virus scan (docs/specification.md 5.10): clamd behind a Service for worker. worker
 # hands it every uploaded file as a data stream; whatever it finds cannot be retrieved by anyone. Off by default:
 # clamd needs 2 GiB of memory and a connection to ClamAV's signature servers. Without it and without
@@ -935,6 +976,9 @@ backup:
 #                  of the bundled NATS to each other (generated with it; its name then stands under
 #                  nats.credentials.secret, because the subchart reads it too). With externalNats.auth, username and
 #                  password, or credentials: the credentials file.
+#   opensearch:    username, password: what api and worker sign in to OpenSearch with (only with opensearch.enabled, then
+#                  generated, or externalOpensearch.url). username only letters, digits and . _ - with the bundled one.
+#                  Another password there empties its volume, and worker builds the index anew.
 secrets:
   # Before every installation and upgrade, a job creates the Secrets marked "generated" above that the other
   # switches require and that are missing, with random values (docs/specification.md 7.6). It never reads or
@@ -960,6 +1004,7 @@ secrets:
   identityProviders: ""
   calls: ""
   nats: ""
+  opensearch: ""
 
 # Creates the Secrets above with External Secrets from OpenBao (specification 7.1): one ExternalSecret per
 # Secret that takes over all fields of the entry <prefix>/<name of the Secret>, for example nacho/nacho-app with

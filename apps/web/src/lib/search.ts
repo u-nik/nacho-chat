@@ -38,6 +38,13 @@ export interface SearchRequest {
   sort?: SearchSort;
 }
 
+// Whether a search did not look for parts of words, although the installation (`offered`) finds them:
+// PostgreSQL answers while the search engine cannot (docs/specification.md 3.12). A pod of the previous release says
+// nothing about it.
+export function missesParts(pages: Pick<SearchResultList, "partsOfWords">[], offered: boolean): boolean {
+  return offered && pages.some((page) => page.partsOfWords === false);
+}
+
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 // An earlier year is only there while someone is still typing the year: on the way to 2026, the date field reports the
 // years 2, 20 and 202.

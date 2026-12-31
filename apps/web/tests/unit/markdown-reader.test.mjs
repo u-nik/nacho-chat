@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MARKDOWN_READINGS_MAX, MARKDOWN_SYNC_LENGTH } from "../../src/constants/chat.ts";
-import { markdownNow, requestReading } from "../../src/lib/markdown-reader.ts";
-import { codeRanges } from "../../src/lib/markdown-syntax.ts";
+import { forgetText, markdownNow, requestReading } from "../../src/lib/markdown-reader.ts";
+import { codeRanges, knownReading } from "../../src/lib/markdown-syntax.ts";
 
 test("the verdict on a text stays the same, even when more texts are visible than the cache holds", () => {
   // This is how every message asks in turn when more search hits are on the page than the cache holds: if the
@@ -22,4 +22,17 @@ test("a verdict on a long text does not change where code is in it", () => {
   requestReading(text);
   assert.equal(markdownNow(text), false);
   assert.deepEqual(codeRanges(text), [[0, 41]]);
+});
+
+test("a text that must not be kept is forgotten, a short one and a long one", () => {
+  const short = "the **code** is 4711";
+  const long = `the code is 4711 ${"lang ".repeat(MARKDOWN_SYNC_LENGTH / 5)}`;
+  assert.equal(markdownNow(short), true);
+  requestReading(long);
+  assert.equal(markdownNow(long), false);
+  assert.notEqual(knownReading(short), undefined);
+  forgetText(short);
+  forgetText(long);
+  assert.equal(knownReading(short), undefined);
+  assert.equal(markdownNow(long), undefined);
 });

@@ -1,6 +1,6 @@
 # What tests/chart/external.yaml expects from outside the chart, for task test:install:external: PostgreSQL in its
 # minimum version with TLS, NATS with JetStream on three nodes, with TLS and a user, two S3 services (files, and
-# backups with the offsite copy) and clamd with the test signature, without volumes. dev/scripts/external-stores.sh
+# backups with the offsite copy), clamd with the test signature and OpenSearch with TLS and a user, without volumes. dev/scripts/external-stores.sh
 # applies it into a namespace of its own after the Secrets it references; tests/chart/install/external.yaml points the
 # chart here.
 apiVersion: apps/v1
@@ -38,7 +38,7 @@ spec:
             - -c
             - ssl_key_file=/etc/postgres-tls/tls.key
             # What the documentation (Production on Kubernetes, PostgreSQL) gives for one pod per role with the pools of the
-            # production profile: 144.
+            # production profile: 150.
             - -c
             - max_connections=150
           envFrom:
@@ -522,3 +522,93 @@ spec:
     - name: clamd
       port: 3310
       targetPort: clamd
+---
+# OpenSearch in the oldest version the application supports, without a volume. The init container is the one of the chart
+# (.infra/templates/opensearch.yaml); its settings are in dev/install/opensearch.yml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opensearch
+  labels: { app.kubernetes.io/name: opensearch }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: opensearch }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: opensearch }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: prepare
+          image: docker.io/opensearchproject/opensearch:2.15.0
+          command: [bash, /etc/nacho-opensearch/prepare.sh]
+          env:
+            - name: MEMORY_LIMIT
+              valueFrom:
+                resourceFieldRef: { containerName: opensearch, resource: limits.memory, divisor: 1Mi }
+          envFrom:
+            - secretRef: { name: opensearch }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: given, mountPath: /etc/nacho-opensearch }
+            - { name: config, mountPath: /config }
+            - { name: data, mountPath: /var/lib/opensearch }
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: opensearch
+          image: docker.io/opensearchproject/opensearch:2.15.0
+          env:
+            - { name: DISABLE_INSTALL_DEMO_CONFIG, value: "true" }
+            - { name: DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI, value: "true" }
+          ports:
+            - name: https
+              containerPort: 9200
+          readinessProbe:
+            httpGet: { path: /_plugins/_security/health, port: https, scheme: HTTPS }
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 1Gi }
+            limits: { memory: 1536Mi }
+          volumeMounts:
+            - { name: config, mountPath: /usr/share/opensearch/config }
+            - { name: tls, mountPath: /usr/share/opensearch/config/tls }
+            - { name: data, mountPath: /var/lib/opensearch }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: given
+          configMap: { name: opensearch }
+        - name: tls
+          secret: { secretName: opensearch-tls }
+        - name: config
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch
+  labels: { app.kubernetes.io/name: opensearch }
+spec:
+  selector: { app.kubernetes.io/name: opensearch }
+  ports:
+    - name: https
+      port: 9200
+      targetPort: https

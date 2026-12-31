@@ -89,6 +89,7 @@ Sieh zuerst nach, was nicht läuft, und dann in sein Log:
 | Neue Nachrichten erscheinen erst nach dem Neuladen | `realtime` oder NATS läuft nicht, oder ein Proxy vor Nacho lässt keine WebSockets durch. |
 | Große Dateien brechen beim Hochladen ab | Ein Proxy vor Nacho begrenzt Größe oder Zeit. Erlaube 1 GB und 15 Minuten. |
 | Uploads schlagen ganz fehl | Der Speicher für Dateien ist voll oder läuft nicht. |
+| Die Suche findet keine Wortteile, obwohl OpenSearch eingeschaltet ist | OpenSearch läuft nicht, oder `worker` baut seinen Index noch. Die Logs von `worker` und OpenSearch nennen den Grund. |
 | Niemand kann sich anmelden, obwohl das Passwort stimmt | Mit Kubernetes ist `api.trustedProxies` [zu niedrig](./production.md#nacho-sagen-wie-viele-proxys-davor-stehen). |
 | Eine Fehlermeldung zeigt eine ID | Suche diese ID im Log von `api`. |
 
@@ -110,8 +111,9 @@ Lösche nie Dateien in den Volumes von Hand, weder die der Datenbank noch die de
 - Docker Compose: mehr Platz auf der Festplatte des Servers. `docker system df` zeigt, was Docker belegt, `docker image prune --all` entfernt alle Images, die kein Container benutzt, zum Beispiel die früherer Versionen.
 - Kubernetes, Datenbank: Erhöhe `postgres.storage.size` und führe `helm upgrade` aus. Steht die Datenbank schon, vergrößere auch ihr Volume, bei mehreren Instanzen jedes: `kubectl patch pvc nacho-postgres-1 --namespace nacho --patch '{"spec": {"resources": {"requests": {"storage": "40Gi"}}}}'`.
 - Kubernetes, Dateien und Sicherung: Vergrößere die Volumes `data-nacho-object-store-0` und `data-nacho-backup-store-0` genauso. Lass die Größe in `values.yaml`, wie sie ist, denn Kubernetes verweigert die Änderung.
+- Kubernetes, OpenSearch: Erhöhe `opensearch.storage.size`, lösche das alte Volume mit `kubectl delete statefulset nacho-opensearch --namespace nacho` und führe `helm upgrade` aus. Nacho baut den Index aus der Datenbank neu und findet bis dahin keine Wortteile.
 
-Die StorageClass muss das erlauben (`kubectl get storageclass`, Spalte `ALLOWVOLUMEEXPANSION`).
+Für Datenbank, Dateien und Sicherung muss die StorageClass das erlauben (`kubectl get storageclass`, Spalte `ALLOWVOLUMEEXPANSION`).
 
 ### Eine neue Hauptversion von PostgreSQL
 
@@ -140,7 +142,7 @@ Um den Tag selbst zu wählen, trage bis dahin das bisherige Image in `image.post
 helm uninstall nacho --namespace nacho
 ```
 
-Die Daten bleiben: die Datenbank, die weiterläuft, die Volumes der Dateien und der Sicherung und die erzeugten Secrets. Installierst du den Chart mit demselben Namen, im selben Namespace und mit denselben Werten noch einmal, ist alles wieder da. Unter einem anderen Namen setze `fullnameOverride: nacho` und übergib dem neuen Namen zuerst, was geblieben ist:
+Die Daten bleiben: die Datenbank, die weiterläuft, die Volumes der Dateien und der Sicherung und die erzeugten Secrets. Nur das Volume von OpenSearch geht, denn seinen Inhalt kann Nacho neu machen. Installierst du den Chart mit demselben Namen, im selben Namespace und mit denselben Werten noch einmal, ist alles wieder da. Unter einem anderen Namen setze `fullnameOverride: nacho` und übergib dem neuen Namen zuerst, was geblieben ist:
 
 ```sh
 for kept in cluster/nacho-postgres objectstore/nacho-backup secret/nacho-backup-region; do   # die letzten zwei: mit Sicherung

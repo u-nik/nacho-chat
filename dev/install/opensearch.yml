@@ -1,0 +1,20 @@
+# The OpenSearch of dev/install/stores.yaml: a single node that takes only TLS and only the user of the Secret opensearch.
+# dev/scripts/external-stores.sh gives it to the script of the chart's own one (.infra/files/opensearch/prepare.sh).
+cluster.name: stores
+node.name: opensearch
+discovery.type: single-node
+path.data: /var/lib/opensearch/data
+path.logs: /tmp
+http.host: 0.0.0.0
+transport.host: 127.0.0.1
+plugins.security.allow_default_init_securityindex: true
+plugins.security.ssl.http.enabled: true
+plugins.security.ssl.http.pemcert_filepath: tls/tls.crt
+plugins.security.ssl.http.pemkey_filepath: tls/tls.key
+plugins.security.ssl.http.pemtrustedcas_filepath: tls/ca.crt
+plugins.security.ssl.transport.keystore_type: PKCS12
+plugins.security.ssl.transport.keystore_filepath: transport.p12
+plugins.security.ssl.transport.truststore_type: PKCS12
+plugins.security.ssl.transport.truststore_filepath: transport.p12
+# The node's disk is that of the computer, which is often nearly full.
+cluster.routing.allocation.disk.threshold_enabled: false

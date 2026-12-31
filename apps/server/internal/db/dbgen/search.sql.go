@@ -60,6 +60,10 @@ cross join lateral (
 where m.space_id = $2
   and m.id = any ($3::uuid[])
   and m.deleted_at is null
+  and not exists (select 1
+                  from self_deleting_messages d
+                  where d.space_id = m.space_id
+                    and d.message_id = m.id)
 order by m.id
 on conflict (space_id, message_id) do update set search = excluded.search, has_link = excluded.has_link
 `
@@ -82,6 +86,7 @@ type IndexMessagesParams struct {
 // for editing and deleting. A lock taken in here would not do. After waiting for it, PostgreSQL reads the message
 // again, but of the forwarded text and the files it keeps what it saw before the wait, and would write back what was
 // deleted meanwhile.
+// A self-deleting message gets no entry: with an empty one, a search that only excludes words would find it.
 func (q *Queries) IndexMessages(ctx context.Context, arg IndexMessagesParams) error {
 	_, err := q.db.Exec(ctx, indexMessages, arg.WithLink, arg.SpaceID, arg.Ids)
 	return err
@@ -838,7 +843,7 @@ for key share of s
 for update of u skip locked
 `
 
-// Up to which message the entries of a Space from before 00105 are in the partitions. The row stays held until the batch
+// Up to which message the entries of a Space from before 00108 are in the partitions. The row stays held until the batch
 // is in; there is none if the Space is complete, or somebody else fills it right now. The Space is held first: whoever
 // deletes it for good waits for the batch, and not in the middle of deleting what the batch is about to need.
 func (q *Queries) TakeSearchToFill(ctx context.Context, spaceID uuid.UUID) (uuid.UUID, error) {

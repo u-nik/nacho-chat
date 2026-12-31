@@ -90,11 +90,11 @@ Check your internet connection. As soon as it is back, Nacho connects by itself 
 
 ### I cannot record a clip
 
-The browser has to allow the microphone, for a video also the camera, and nothing can be recorded during a call: [If recording does not work](../messages/clips.md#if-recording-does-not-work).
+The browser, in the desktop app the system, has to allow the microphone, for a video also the camera, and nothing can be recorded during a call: [If recording does not work](../messages/clips.md#if-recording-does-not-work).
 
 ### The search does not find a message
 
-The search finds whole words, and what begins with the last one, but not the middle or the end of a word. It looks only in conversations you belong to: [What is searched](../messages/search.md#what-is-searched).
+The search covers only conversations you belong to: [What is searched](../messages/search.md#what-is-searched). It finds whole words and what begins with the last one. Only some installations find [other parts of words](../messages/search.md#parts-of-words), and there a new message takes a few seconds to be found.
 
 ### Old messages are gone
 
@@ -109,13 +109,13 @@ It is under **Drafts and scheduled** with the reason: [If a message is not sent]
 ### Nobody hears me, or I hear nobody
 
 1. Is the microphone on? The button in the call shows it.
-2. Has the browser allowed the microphone for the address of Nacho?
+2. Has the browser allowed the microphone for the address of Nacho, or in the desktop app the system for Nacho?
 3. Is the right device selected under **Choose devices**?
 4. Choose **Turn on sound** if the button is shown.
 
 ### There is no phone button
 
-Your installation does not offer calls, you use the desktop app, the channel is archived or shared with another space, or only certain people may start one there.
+Your installation does not offer calls, you use the desktop app on Windows or Linux or an [old version](../start/apps.md#updates) of it on macOS, the channel is archived or shared with another space, or only certain people may start one there.
 
 ## Integrations
 
