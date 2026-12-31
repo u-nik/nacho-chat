@@ -5,8 +5,8 @@ folder.
 
 This file holds only what every change has to keep to, as short as possible. How something is built goes into
 `ARCHITECTURE.md`, what it does into the specification. A feature or a fix therefore changes no `AGENTS.md`: only a new
-or changed rule does, and a person merges that. An `ARCHITECTURE.md` may name an exception to a rule here, but none to
-those under "Security" and "Rollouts": they stand here.
+or changed rule does, and a person merges that. An `ARCHITECTURE.md` names an exception only to a rule that points to it
+for that.
 
 ## Where to read
 
@@ -108,18 +108,20 @@ is fixed in the same pull request.
 - Tenant data is read and written only in a transaction of `internal/tenant` that sets the Space and the account:
   `InSpace` for what a member does, `AsAccount` for what an account sees across Spaces. Every door that checks less is
   on a list that a test keeps; a new caller needs a line there and a justification in the review. A query that reads a
-  private channel for somebody who does not belong to it never returns what was said or by whom, and its caller checks
-  the right. The application's database user never bypasses Row-Level Security. Every tenant-scoped table carries
-  `space_id` in its keys and foreign keys.
+  private channel for somebody who does not belong to it is on such a list too: its caller checks the right and leaves
+  out what the reader may not see, above all what was said and by whom. The application's database user never bypasses
+  Row-Level Security. Every tenant-scoped table carries `space_id` in its keys and foreign keys.
 - A connected application works only through the tools of `internal/mcpserver`, and a tool only through operations of
   the API; what answers across Spaces leaves out what the connection does not reach (`Account.Reaches`).
-- An event that carries data goes only to subjects whose listeners may read it anyway. One about a message is built for
-  everybody in the conversation, never from what a guest gets back.
-- An address that a member or an application names is called through `internal/outbound` and nothing else.
+- An event that carries data goes only to subjects whose listeners may read it anyway; what it says of presence is the
+  one exception, whether the notifications of a member are paused. One about a message is built for everybody in the
+  conversation, never from what a guest gets back.
+- An address that a member or an application names is called through `internal/outbound` and nothing else; only Web Push
+  keeps its own, stricter list of push services.
 - Objects in object storage are never overwritten and never permanently deleted right away, except the exports of Slack
   workspaces under `imports/` once their import has ended. Only `api` issues download URLs, only for cleared files,
   after a permission check. The prefix `web/` belongs to `internal/web` alone: `api` serves what lies there as scripts.
-  The picture of a person, a Space or an emoji is rewritten before it is stored (`internal/imaging`).
+  A picture shown as an avatar, an icon or an emoji is rewritten before it is stored (`internal/imaging`).
 
 ## Server
 
@@ -138,9 +140,9 @@ is fixed in the same pull request.
 - Exactly one function each determines a request's Space, builds URLs for emails and notifications, and returns the
   allowed origins. No code assembles hostnames or `/s/<slug>` by hand; the session cookie applies to one hostname, never
   to a domain.
-- Before you add another way to end a session, set a password, delete or unshare a channel, change, store, count or
-  compare messages or reactions, show a status, or notify somebody, read "What goes with a change" and "Events" in
-  `ARCHITECTURE.md`: each has steps that go along.
+- Before you add another way to end a session, set a password, delete or unshare a channel, add somebody to a
+  conversation or remove them, change, store, count or compare messages or reactions, show a status, or notify somebody,
+  read "What goes with a change" and "Events" in `ARCHITECTURE.md`: each has steps that go along.
 - Texts the server writes to people are ICU messages in `apps/server/internal/locale/messages/<language>.json`, by the
   rules of the web client's (`apps/web/AGENTS.md`, "Texts"). Code names a text by its key as a literal and never
   compares a language to choose one; only the templates of workflows are documents per language.
@@ -158,7 +160,8 @@ Old and new pods run side by side, tabs stay open for days, and installed deskto
   field, which the release before drops when it saves.
 - A new NATS subject is allowed in the chart one release before the first pod uses it.
 - What installed desktop apps rely on (`ARCHITECTURE.md`, "Desktop client") stays as it is, for apps of any earlier
-  release; something new comes next to it.
+  release; something new comes next to it. Another key for the updates or a newer minimum system takes a release in
+  between.
 - Migrations stay short: while one is running, no pod starts. What can take minutes is a job.
 
 ## Chart and configuration

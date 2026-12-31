@@ -1,9 +1,9 @@
 # Architecture of the web client
 
-How the client is built, and which hook, component or function does what. The rules are in [`AGENTS.md`](AGENTS.md); an
-exception to one may be named here, but none to those under "Security"; tokens and roles of the design are in
-[`DESIGN.md`](DESIGN.md); the reasons for this stack are in `docs/specification.md`, section 5.12. Paths are relative to
-`apps/web/` unless stated otherwise.
+How the client is built, and which hook, component or function does what. The rules are in [`AGENTS.md`](AGENTS.md);
+nothing here loosens them, and an exception stands here only where the rule points to it; tokens and roles of the design
+are in [`DESIGN.md`](DESIGN.md); the reasons for this stack are in `docs/specification.md`, section 5.12. Paths are
+relative to `apps/web/` unless stated otherwise.
 
 Read the sections your change touches before you write code. Whoever changes what a section describes, or adds what the
 next change has to know, updates it in the same pull request. It describes the current state only, in as few words as it

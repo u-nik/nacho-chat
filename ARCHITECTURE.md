@@ -1,8 +1,8 @@
 # Architecture
 
 How the server, the chart, the desktop client and the tests are put together, what goes with which change, and which
-function does it. The rules are in [`AGENTS.md`](AGENTS.md); an exception to one may be named here, but none to those
-under "Security" and "Rollouts"; what is built and why is in [`docs/specification.md`](docs/specification.md); the web
+function does it. The rules are in [`AGENTS.md`](AGENTS.md); nothing here loosens them, and an exception stands here
+only where the rule points to it; what is built and why is in [`docs/specification.md`](docs/specification.md); the web
 client has [its own](apps/web/ARCHITECTURE.md).
 
 Read the sections your change touches before you write code. Whoever changes what a section describes, or adds what the

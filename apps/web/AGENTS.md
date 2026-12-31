@@ -4,8 +4,8 @@ Rules for `apps/web/`, in addition to `../../AGENTS.md`. Paths are relative to `
 
 `ARCHITECTURE.md` next to this file says how the client is built and which hook, component or function does what: read
 the sections your change touches before you write code, and update them with it. `DESIGN.md` holds the design system.
-Only a new or changed rule goes into this file, and a person merges that. `ARCHITECTURE.md` may name an exception to a
-rule here, but none to those under "Security".
+Only a new or changed rule goes into this file, and a person merges that. `ARCHITECTURE.md` names an exception only to a
+rule that points to it for that.
 
 ## Code
 
@@ -31,11 +31,11 @@ rule here, but none to those under "Security".
 
 - Server data goes through React Query and `$api`: queries in `src/lib/queries/<area>.ts`, writes with
   `$api.useMutation`. No own `fetch` or fetch effects, no handwritten paths, types or query keys, no counters or caches
-  next to it.
+  next to it (exceptions in `ARCHITECTURE.md`, "Server data").
 - Only `src/lib/realtime/` holds the connection, reads events and writes them into the cache. Unknown events and fields
   are ignored.
-- Loading, error and empty states are visible in every view. Errors are told apart by `code` through `ERROR_POLICIES`,
-  never by `instanceof` or HTTP status, and shown with their `requestId`.
+- Loading, error and empty states are visible in every view (exceptions there too). Errors are told apart by `code`
+  through `ERROR_POLICIES`, never by `instanceof` or HTTP status, and shown with their `requestId`.
 - After a mutation the new state is there at once, from its response; nothing waits for `invalidateQueries` before the
   view moves on.
 - Link only through the router; read and set search params only through it, never through `window.location`. No code
@@ -65,8 +65,9 @@ rule here, but none to those under "Security".
 - Nothing depends on hover. On a touch screen, whatever can be tapped is at least 44 px.
 - Menus and selection panels use the popover components, modal layers Dialog, AlertDialog or Sheet, which register with
   `src/lib/layers.ts`. No `window.alert`, `confirm` or `prompt`: `alert(...)` from `src/lib/alertdialog.ts` asks.
-- Keyboard shortcuts are listed in `src/constants/hotkeys.ts` and bound with `useHotkey`; no `keydown` listener for one.
-  A handler of a text field that interprets Enter, Escape or arrow keys asks `isComposing` first.
+- Keyboard shortcuts are listed in `src/constants/hotkeys.ts` and bound with `useHotkey`; no `keydown` listener for one
+  (exceptions in `ARCHITECTURE.md`, "Keyboard and focus"). A handler of a text field that interprets Enter, Escape or
+  arrow keys asks `isComposing` first.
 - Forms validate before submitting and show the errors of `ApiError.fields` at the field, only after the first submit
   and from then on as the input changes. While saving, further submits and competing actions are blocked.
 - Checks in the client are never stricter than the server's: `src/lib/validation.ts` follows

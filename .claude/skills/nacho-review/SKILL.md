@@ -43,7 +43,8 @@ For each changed unit (route, service method, query, job, event, hook, component
 - **Specification.** Read the sections of `docs/specification.md` and the `ARCHITECTURE.md` that the change
   touches, and the `AGENTS.md`; do not infer from the name. Does the change deviate without changing them in the
   same pull request? Does it write into an `AGENTS.md` what is no rule for every change (it belongs in the
-  `ARCHITECTURE.md`), or does an `ARCHITECTURE.md` now loosen a rule on security or rollouts?
+  `ARCHITECTURE.md`), or does an `ARCHITECTURE.md` name an exception to a rule that
+  does not point to it for that?
 
 Then check the diff against `patterns.md`.
 
