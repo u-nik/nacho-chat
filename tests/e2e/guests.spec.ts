@@ -169,6 +169,23 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(gilsPage.getByTestId("conversation-menu-content")).toBeHidden();
   // The channel's header tells its members that a guest belongs to it.
   await expect(bensPage.getByTestId("conversation-guests")).toHaveAttribute("data-count", "1");
+  // With the files beside it there is no room for the whole line: it ends before the header's buttons, not under them.
+  await bensPage.setViewportSize({ width: 960, height: 720 });
+  await bensPage.getByTestId("conversation-files").click();
+  await expect
+    .poll(() =>
+      bensPage.getByTestId("conversation-guests").evaluate((guests) => {
+        const { right, top, height } = guests.getBoundingClientRect();
+        const room = guests.parentElement?.getBoundingClientRect().right ?? 0;
+        return {
+          tooLong: right > room + 2,
+          seenBeyond: document.elementsFromPoint(right - 1, top + height / 2).includes(guests),
+        };
+      }),
+    )
+    .toEqual({ tooLong: true, seenBeyond: false });
+  await bensPage.getByTestId("conversation-files").click();
+  await bensPage.setViewportSize({ width: 1280, height: 720 });
   const fromBen = await sendMessage(bensPage, "Willkommen, Gil!");
   const bensSeq = Number(await fromBen.getAttribute("data-seq"));
   await expect(bodyAt(gilsPage, bensSeq)).toHaveText("Willkommen, Gil!");

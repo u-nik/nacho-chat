@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { channelMenu } from "@/lib/channels";
 import { directPeer, inactiveParticipants, isChannel, otherParticipants, withBot } from "@/lib/conversations";
 import { externalSpaceOf } from "@/lib/members";
+import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import type { ColumnControl } from "./column-control";
@@ -106,7 +107,12 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
               </Badge>
             )}
           </h1>
-          <p className="flex min-w-0 items-center gap-2 text-caption text-muted" data-testid="conversation-meta">
+          {/* Beside an open column the counts alone may be too long: they end here, not under the buttons. The status of a
+              direct message fits itself in, and its button keeps the ring of its focus. */}
+          <p
+            className={cn("flex min-w-0 items-center gap-2 text-caption text-muted", counted && "overflow-hidden")}
+            data-testid="conversation-meta"
+          >
             {peer !== undefined && <CustomStatusMark status={peer.customStatus} withText />}
             {counted && (
               <span className="shrink-0" data-testid="conversation-members" data-count={conversation.memberCount}>
