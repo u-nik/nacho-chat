@@ -25,6 +25,8 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/lockorder"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
+	"github.com/u-nik/nacho-chat/apps/server/internal/opensearch"
+	"github.com/u-nik/nacho-chat/apps/server/internal/searchengine"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 )
 
@@ -253,6 +255,39 @@ func NATS(t *testing.T) *nats.Conn {
 func ClamdAddress(t *testing.T) string {
 	t.Helper()
 	return env(t, "NACHO_TEST_CLAMD_ADDRESS")
+}
+
+// SearchEngine is the OpenSearch of the test run for this test alone: its indices have a prefix of their own and go with
+// the test.
+func SearchEngine(t *testing.T) *searchengine.Engine {
+	t.Helper()
+	return SearchEngineAt(t, env(t, "NACHO_TEST_OPENSEARCH_URL"))
+}
+
+// SearchEngineAt is SearchEngine at another address, such as that of a proxy a test puts before it.
+func SearchEngineAt(t *testing.T, address string) *searchengine.Engine {
+	t.Helper()
+	at, err := url.Parse(address)
+	if err != nil {
+		t.Fatalf("address of OpenSearch: %v", err)
+	}
+	direct, err := url.Parse(env(t, "NACHO_TEST_OPENSEARCH_URL"))
+	if err != nil {
+		t.Fatalf("NACHO_TEST_OPENSEARCH_URL: %v", err)
+	}
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		t.Fatal(err)
+	}
+	prefix := "test-" + hex.EncodeToString(suffix)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := searchengine.New(opensearch.New(opensearch.Config{URL: direct}), prefix).RemoveOthers(ctx, ""); err != nil {
+			t.Errorf("remove the indices of the test: %v", err)
+		}
+	})
+	return searchengine.New(opensearch.New(opensearch.Config{URL: at}), prefix)
 }
 
 // objectStoreBucket is shared by all tests of a run: every object gets a random key, so they do not meet.

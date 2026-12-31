@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -47,14 +48,20 @@ func (a *app) tenants() *tenant.Tenants {
 	return tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
 }
 
-// removal works the removal of a space once, in batches of that many messages; with a turn of 0 a run ends after one.
-func (a *app) removal(t *testing.T, space openapi.Space, batch int32, turn time.Duration) func(ctx context.Context) error {
+// inserter queues what the jobs of a test queue in turn.
+func (a *app) inserter(t *testing.T) *river.Client[pgx.Tx] {
 	t.Helper()
 	jobs, err := worker.NewInserter(a.database.Pool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	removal := spaces.NewRemovalWorker(a.tenants(), jobs).WithBatches(batch, turn)
+	return jobs
+}
+
+// removal works the removal of a space once, in batches of that many messages; with a turn of 0 a run ends after one.
+func (a *app) removal(t *testing.T, space openapi.Space, batch int32, turn time.Duration) func(ctx context.Context) error {
+	t.Helper()
+	removal := spaces.NewRemovalWorker(a.tenants(), a.inserter(t)).WithBatches(batch, turn)
 	return func(ctx context.Context) error {
 		return removal.Work(ctx, &river.Job[spaces.RemovalArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: spaces.RemovalArgs{SpaceID: space.Id}})
 	}
@@ -78,11 +85,7 @@ func TestEverySpaceThatIsDueGetsOneRemovalOfItsOwn(t *testing.T) {
 		a.pastRestoring(t, space)
 	}
 	a.sql(t, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1", recent.Id)
-	jobs, err := worker.NewInserter(a.database.Pool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	purge := spaces.NewPurgeWorker(a.tenants(), jobs).WithPageSize(1)
+	purge := spaces.NewPurgeWorker(a.tenants(), a.inserter(t)).WithPageSize(1)
 	for range 2 {
 		if err := purge.Work(t.Context(), &river.Job[spaces.PurgeArgs]{JobRow: &rivertype.JobRow{ID: 1}}); err != nil {
 			t.Fatal(err)
@@ -314,7 +317,7 @@ func TestABatchOfARemovalWaitsForWhoeverHoldsTheSpace(t *testing.T) {
 	if err := tx.QueryRow(t.Context(), "select pg_current_xact_id()::xid::text").Scan(&xid); err != nil {
 		t.Fatal(err)
 	}
-	purge := chat.MessagePurge{Tenants: a.tenants(), SpaceID: acme.Id, Batch: 4}
+	purge := chat.MessagePurge{Tenants: a.tenants(), Jobs: a.inserter(t), SpaceID: acme.Id, Batch: 4}
 	done := make(chan error, 1)
 	go func() {
 		_, err := purge.Run(context.Background())
@@ -385,7 +388,7 @@ func TestAnInterruptedRemovalOfAChannelGoesOnWhereItStopped(t *testing.T) {
 	file := a.upload(t, ada, acme, doomed.Id, "in-channel.txt", []byte("content"))
 	a.sayWith(t, ada, acme, doomed.Id, "with a file", file.Id)
 
-	purge := chat.NewPurgeWorker(a.tenants()).WithBatches(5, 0)
+	purge := chat.NewPurgeWorker(a.tenants(), a.inserter(t)).WithBatches(5, 0)
 	work := func() error {
 		return purge.Work(t.Context(), &river.Job[chat.PurgeArgs]{
 			JobRow: &rivertype.JobRow{ID: 1}, Args: chat.PurgeArgs{SpaceID: acme.Id, ConversationID: doomed.Id},

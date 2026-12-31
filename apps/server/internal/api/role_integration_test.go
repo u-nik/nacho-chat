@@ -47,6 +47,7 @@ func everythingOn(t *testing.T) func(*api.Dependencies) {
 		deps.Store, deps.ManageBucket = storage.New(testenv.NewBucket(t)), true
 		deps.UploadOrigins = []string{"https://desktop.nacho.example"}
 		deps.AppName = "Acme Chat"
+		deps.SearchEngine = testenv.SearchEngine(t)
 		deps.Limits.(*apptest.Limits).Set.Store(ratelimit.NewSet(ratelimit.Defaults().Scaled(1000), nil))
 	}
 }
@@ -169,7 +170,7 @@ func TestEveryOptionReachesTheRole(t *testing.T) {
 	want := web.PublicConfig{
 		Registration: true, AppName: "Acme Chat", LinkPreviews: true, OutboundIntegrations: true, Captcha: true,
 		PasswordSignIn: true, Providers: []web.SignInProvider{{ID: testProvider, Name: "Test"}}, Calls: true, ConnectedApplications: true,
-		ClientErrorReports: true,
+		ClientErrorReports: true, PartsOfWords: true,
 	}
 	if got := a.publicConfig(t); !reflect.DeepEqual(got, want) {
 		t.Errorf("public configuration %+v, want %+v", got, want)

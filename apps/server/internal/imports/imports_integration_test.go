@@ -147,7 +147,7 @@ func (w *workspace) purge(t *testing.T) {
 	}
 	rows.Close()
 	for id, args := range queued {
-		if err := chat.NewPurgeWorker(w.Tenants).Work(t.Context(), &river.Job[chat.PurgeArgs]{JobRow: &rivertype.JobRow{}, Args: args}); err != nil {
+		if err := chat.NewPurgeWorker(w.Tenants, w.Jobs).Work(t.Context(), &river.Job[chat.PurgeArgs]{JobRow: &rivertype.JobRow{}, Args: args}); err != nil {
 			t.Fatalf("purge channel: %v", err)
 		}
 		w.SQL(t, "update river.river_job set state = 'completed', finalized_at = now() where id = $1", id)

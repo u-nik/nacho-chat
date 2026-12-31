@@ -825,6 +825,19 @@ type ScheduledMessage struct {
 	AlsoInConversation bool
 }
 
+type SearchEngine struct {
+	OnlyRow      bool
+	IndexName    *string
+	Layout       int32
+	Complete     bool
+	AfterSpace   uuid.UUID
+	AfterMessage uuid.UUID
+	Looks        int64
+	LookedAt     time.Time
+	ProgressedAt time.Time
+	Earliest     time.Time
+}
+
 type Session struct {
 	ID                uuid.UUID
 	TokenHash         []byte

@@ -7818,8 +7818,14 @@ type SearchResultList struct {
 	Items      []SearchResult `json:"items"`
 	NextCursor *string        `json:"nextCursor"`
 
-	// Truncated With `sort=relevance`: more messages match than the latest `rankedSearchResults` (`x-limits`), and only those
-	// are ranked and listed. Always `false` with `sort=newest`, whose pages lead to every hit.
+	// PartsOfWords Whether words were also looked for inside other words. Always `false` in an installation without a search
+	// engine (the public configuration says so as well, `partsOfWords`), and in one with an engine while it cannot
+	// answer.
+	PartsOfWords bool `json:"partsOfWords"`
+
+	// Truncated With `sort=relevance`: more messages match than `rankedSearchResults` (`x-limits`), and only that many are
+	// listed: with `partsOfWords` the best of all, without it the latest, which alone are ranked. Always `false` with
+	// `sort=newest`, whose pages lead to every hit.
 	Truncated bool `json:"truncated"`
 }
 

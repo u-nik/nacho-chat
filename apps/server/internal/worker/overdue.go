@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 )
@@ -44,6 +45,24 @@ func NewRetentionDelay(pool *pgxpool.Pool) *RetentionDelay {
 		delay: prometheus.NewDesc(
 			"nacho_retention_delay_seconds",
 			"For how long the message that has waited longest should have been deleted by retention, 0 without one; the same on every pod.",
+			nil, nil,
+		),
+	}}
+}
+
+// SearchIndexDelay says for how long the index of the search engine has been behind (docs/specification.md 5.11): a few
+// seconds normally. While an index is being built it says for how long that has made no progress. It asks as
+// SpacePurgeDelay does; only an installation with a search engine has it.
+type SearchIndexDelay struct {
+	overdue
+}
+
+func NewSearchIndexDelay(pool *pgxpool.Pool) *SearchIndexDelay {
+	return &SearchIndexDelay{overdue{
+		read: func(ctx context.Context) (float64, error) { return chat.SearchIndexDelay(ctx, pool) }, what: "index of the search engine",
+		delay: prometheus.NewDesc(
+			"nacho_search_index_delay_seconds",
+			"For how long the index of the search engine has been behind the messages, or its building without progress, 0 if neither; the same on every pod.",
 			nil, nil,
 		),
 	}}

@@ -197,7 +197,7 @@ func TestTheOwnConversationGoesWithTheAccount(t *testing.T) {
 		if n := d.Count(t, "select count(*) from conversations where id = $1 and deleted_at is null", gone.ConversationID); n != 0 {
 			t.Error("the conversation Bob had with nobody else is still in use")
 		}
-		if err := chat.NewPurgeWorker(d.Tenants).Work(t.Context(), &river.Job[chat.PurgeArgs]{Args: gone}); err != nil {
+		if err := chat.NewPurgeWorker(d.Tenants, d.Jobs).Work(t.Context(), &river.Job[chat.PurgeArgs]{Args: gone}); err != nil {
 			t.Fatalf("remove the conversation: %v", err)
 		}
 		for _, query := range []string{

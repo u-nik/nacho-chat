@@ -1,0 +1,324 @@
+package searchengine
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/opensearch"
+)
+
+// openSearch answers as a test wants it to.
+type openSearch struct {
+	*Engine
+	mu       sync.Mutex
+	at       time.Time
+	answer   http.HandlerFunc
+	requests []string
+}
+
+func newOpenSearch(t *testing.T, answer http.HandlerFunc) *openSearch {
+	t.Helper()
+	o := &openSearch{at: time.Now(), answer: answer}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o.mu.Lock()
+		o.requests = append(o.requests, r.Method+" "+r.URL.Path)
+		answer := o.answer
+		o.mu.Unlock()
+		answer(w, r)
+	}))
+	t.Cleanup(server.Close)
+	address, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Engine = New(opensearch.New(opensearch.Config{URL: address}), "nacho")
+	o.now = func() time.Time {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		return o.at
+	}
+	return o
+}
+
+func (o *openSearch) passes(d time.Duration) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.at = o.at.Add(d)
+}
+
+func (o *openSearch) answers(answer http.HandlerFunc) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.answer = answer
+}
+
+func (o *openSearch) asked() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	asked := o.requests
+	o.requests = nil
+	return asked
+}
+
+func says(status int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}
+}
+
+const current = "nacho-messages-v1-20261231120000-0123abcd"
+
+// publishes is an engine whose searches go to this index.
+func publishes(index string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/_alias/") {
+			_, _ = io.WriteString(w, `{"`+index+`":{"aliases":{"nacho-messages":{}}}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"hits":{"hits":[]}}`)
+	}
+}
+
+func TestSearchesGoToAnEngineWhoseIndexIsUpToDate(t *testing.T) {
+	t.Parallel()
+	good := State{Index: current, Layout: Layout, Complete: true, Delay: LargestDelay - time.Second}
+	for name, tc := range map[string]struct {
+		change func(*State)
+		answer http.HandlerFunc
+		want   bool
+		up     float64
+	}{
+		"up to date":                {func(*State) {}, publishes(current), true, 1},
+		"behind":                    {func(s *State) { s.Delay = LargestDelay }, publishes(current), false, 1},
+		"being built":               {func(s *State) { s.Complete = false }, publishes(current), false, 1},
+		"another layout":            {func(s *State) { s.Layout++ }, publishes(current), false, 1},
+		"another index published":   {func(*State) {}, publishes("nacho-messages-v1-20261231120000-ffffffff"), false, 1},
+		"none known":                {func(s *State) { s.Index = "" }, publishes(current), false, 1},
+		"none published":            {func(*State) {}, says(404, `{"error":"alias [nacho-messages] missing","status":404}`), false, 1},
+		"it refuses":                {func(*State) {}, says(503, `{"error":{"type":"cluster_block_exception"},"status":503}`), false, 0},
+		"it wants another password": {func(*State) {}, says(401, "Unauthorized"), false, 0},
+		"its shards are not there": {func(*State) {}, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/_alias/") {
+				publishes(current)(w, r)
+				return
+			}
+			says(503, `{"error":{"type":"search_phase_execution_exception"},"status":503}`)(w, r)
+		}, false, 0},
+	} {
+		o := newOpenSearch(t, tc.answer)
+		if o.Ready() {
+			t.Errorf("%s: ready before the first look", name)
+		}
+		state := good
+		tc.change(&state)
+		o.Look(t.Context(), state)
+		if got := o.Ready(); got != tc.want {
+			t.Errorf("%s: ready %t, want %t", name, got, tc.want)
+		}
+		if got := testutil.ToFloat64(o.up); got != tc.up {
+			t.Errorf("%s: nacho_search_engine_up is %v, want %v", name, got, tc.up)
+		}
+	}
+}
+
+// After a search that failed nobody asks the engine for a while, however it answers a look, and then again.
+func TestAFailedSearchKeepsTheNextOnesAway(t *testing.T) {
+	t.Parallel()
+	o := newOpenSearch(t, publishes(current))
+	state := State{Index: current, Layout: Layout, Complete: true}
+	o.Look(t.Context(), state)
+	o.Pause(t.Context(), errors.New("too slow"))
+	o.passes(pause - time.Second)
+	o.Look(t.Context(), state)
+	// Another search that was under way fails as well: the pause does not begin again.
+	o.Pause(t.Context(), errors.New("too slow"))
+	if o.Ready() {
+		t.Error("asked again before the pause is over")
+	}
+	o.passes(time.Second)
+	if !o.Ready() {
+		t.Error("not asked again after the pause")
+	}
+}
+
+// Writing that failed holds up every other job for a while instead of having each of them fail; what the engine refuses
+// for good is passed over.
+func TestWritingThatFailedWaits(t *testing.T) {
+	t.Parallel()
+	o := newOpenSearch(t, publishes(current))
+	if o.Await(t.Context(), 0) {
+		t.Error("written to before the first look")
+	}
+	o.Look(t.Context(), State{})
+	if !o.Await(t.Context(), 0) {
+		t.Fatal("not written to although it answers")
+	}
+	document := Document{ID: uuid.New(), Revision: 1}
+	write := func() error { return o.Write(t.Context(), current, []Document{document}, uuid.New(), nil) }
+	for name, tc := range map[string]struct {
+		answer  http.HandlerFunc
+		noIndex bool
+		fails   bool
+	}{
+		"written":            {says(200, `{"items":[{"index":{"status":201}}]}`), false, false},
+		"a newer one there":  {says(200, `{"items":[{"index":{"status":409,"error":{"type":"version_conflict_engine_exception"}}}]}`), false, false},
+		"refused for good":   {says(200, `{"items":[{"index":{"status":400,"error":{"type":"mapper_parsing_exception"}}}]}`), false, false},
+		"nothing to remove":  {says(200, `{"items":[{"delete":{"status":404}}]}`), false, false},
+		"no index":           {says(200, `{"items":[{"index":{"status":404,"error":{"type":"index_not_found_exception"}}}]}`), true, false},
+		"no index at all":    {says(404, `{"error":{"type":"index_not_found_exception"},"status":404}`), true, false},
+		"too much at once":   {says(200, `{"items":[{"index":{"status":429,"error":{"type":"rejected_execution_exception"}}}]}`), false, true},
+		"its disk is full":   {says(200, `{"items":[{"index":{"status":429,"error":{"type":"cluster_block_exception"}}}]}`), false, true},
+		"it does not answer": {says(503, ""), false, true},
+	} {
+		o.answers(tc.answer)
+		err := write()
+		if errors.Is(err, ErrNoIndex) != tc.noIndex || (err != nil && !tc.noIndex) != tc.fails {
+			t.Errorf("%s: %v", name, err)
+		}
+		if held := !o.Await(t.Context(), 0); held != tc.fails {
+			t.Errorf("%s: writing waits: %t, want %t", name, held, tc.fails)
+		}
+		o.passes(hold)
+		if !o.Await(t.Context(), 0) {
+			t.Errorf("%s: writing still waits after %s", name, hold)
+		}
+	}
+}
+
+// Messages written at the same time share their requests, and each writer hears of its own ones.
+func TestWritersAtTheSameTimeShareARequest(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	o := newOpenSearch(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		<-release
+		var items []string
+		for range strings.Count(string(body), `{"index":`) {
+			items = append(items, `{"index":{"status":201}}`)
+		}
+		_, _ = io.WriteString(w, `{"items":[`+strings.Join(items, ",")+`]}`)
+	})
+	const writers = 20
+	var done sync.WaitGroup
+	for range writers {
+		done.Go(func() {
+			if err := o.Write(t.Context(), current, []Document{{ID: uuid.New(), Revision: 1}}, uuid.New(), nil); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	// As many requests as may be under way have begun; the others wait together.
+	for len(o.flight) < bulks {
+		time.Sleep(time.Millisecond)
+	}
+	waiting := func() int {
+		o.Engine.mu.Lock()
+		defer o.Engine.mu.Unlock()
+		if batch := o.next[current]; batch != nil {
+			return len(batch.actions)
+		}
+		return 0
+	}
+	for end := time.Now().Add(5 * time.Second); waiting() == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	done.Wait()
+	if n := len(o.asked()); n >= writers {
+		t.Errorf("%d requests for %d writers", n, writers)
+	}
+}
+
+// Another installation can use the same OpenSearch with a prefix that begins like this one: its indices stay.
+func TestTheIndicesOfOthersStay(t *testing.T) {
+	t.Parallel()
+	const old = "nacho-messages-v1-20261230120000-0123abcd"
+	o := newOpenSearch(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"`+current+`":{"aliases":{}},"`+old+`":{"aliases":{}},"nacho-messages-very-much-ours":{"aliases":{}},
+				"nacho-messages-v2-messages-v1-20261230120000-0123abcd":{"aliases":{}}}`)
+		}
+	})
+	if err := o.RemoveOthers(t.Context(), current); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := o.asked(), []string{"GET /nacho-messages-v*/_alias", "DELETE /" + old}; !slices.Equal(got, want) {
+		t.Errorf("requests %q, want %q", got, want)
+	}
+}
+
+// Whatever somebody types is a value of the request; nothing of it is read as a query, a field or a script.
+func TestAQueryOfSomebodyIsOnlyAValue(t *testing.T) {
+	t.Parallel()
+	const typed = `"} },"script":{"source":"evil"},"own_parts:*`
+	words := [][]Word{}
+	query := Parse(typed)
+	for _, text := range query.Texts() {
+		words = append(words, []Word{{Text: text, Place: 1}})
+	}
+	for _, ranked := range []bool{false, true} {
+		body := request(t.Context(), Search{Space: uuid.New(), Conversations: []uuid.UUID{uuid.New()}, Query: query.Analyze(words), Language: "de", Ranked: ranked, Size: 10}, []string{own}, nil)
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded any
+		if err := json.Unmarshal(encoded, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		keys := map[string]bool{}
+		var visit func(value any)
+		visit = func(value any) {
+			switch value := value.(type) {
+			case map[string]any:
+				for key, inner := range value {
+					keys[key] = true
+					if key == "source" && inner != weigh {
+						t.Errorf("another script than the one of the search: %v", inner)
+					}
+					visit(inner)
+				}
+			case []any:
+				for _, inner := range value {
+					visit(inner)
+				}
+			}
+		}
+		visit(decoded)
+		for key := range keys {
+			if strings.ContainsAny(key, `"}: *`) || key == "query_string" || key == "simple_query_string" || key == "wildcard" || key == "regexp" {
+				t.Errorf("a key of the request is %q", key)
+			}
+		}
+	}
+}
+
+// The two numbers of an ID sort as the ID does.
+func TestThePlaceOfAnIDSortsAsTheID(t *testing.T) {
+	t.Parallel()
+	ids := []uuid.UUID{
+		uuid.Nil, uuid.MustParse("01a2c9f1-c137-7457-7fff-ffffffffffff"), uuid.MustParse("01a2c9f1-c137-7457-8000-000000000000"),
+		uuid.MustParse("7fffffff-ffff-ffff-ffff-ffffffffffff"), uuid.MustParse("80000000-0000-0000-0000-000000000000"), uuid.Max,
+	}
+	for i := 1; i < len(ids); i++ {
+		a, b := ids[i-1], ids[i]
+		place, rest := placeOf(a)
+		nextPlace, nextRest := placeOf(b)
+		if place > nextPlace || (place == nextPlace && rest >= nextRest) {
+			t.Errorf("%s is not before %s", a, b)
+		}
+	}
+}

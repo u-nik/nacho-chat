@@ -29,6 +29,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/retention"
+	"github.com/u-nik/nacho-chat/apps/server/internal/searchengine"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -100,6 +101,8 @@ type Service struct {
 	// be in one call at once (UseMedia).
 	media         Media
 	maxCallPeople int
+	// engine is the search engine beside PostgreSQL, nil where the installation has none (UseSearchEngine).
+	engine *searchengine.Engine
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, public *urls.Public, store Store) *Service {

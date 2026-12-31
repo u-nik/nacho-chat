@@ -28,6 +28,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/searchengine"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
@@ -119,6 +120,9 @@ type Dependencies struct {
 	Calls *media.Server
 	// CallPeople is how many people may be in one call at once; required with Calls, without effect otherwise.
 	CallPeople int
+	// SearchEngine is the search engine beside PostgreSQL (docs/specification.md 5.11); nil, and PostgreSQL alone
+	// searches, for whole words.
+	SearchEngine *searchengine.Engine
 	// ConnectedApplications lets people connect applications (docs/specification.md 3.30); false, and nothing of it
 	// exists.
 	ConnectedApplications bool
@@ -223,6 +227,10 @@ func NewServices(deps Dependencies) (*Services, error) {
 		deps.Metrics.MustRegister(deps.Calls)
 		chatService.UseMedia(deps.Calls, deps.CallPeople)
 	}
+	if deps.SearchEngine != nil {
+		deps.Metrics.MustRegister(deps.SearchEngine)
+		chatService.UseSearchEngine(deps.SearchEngine)
+	}
 	spaceService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
 	// An owner has the record of a domain looked up at once; worker looks for those of the proven ones every day
 	// (docs/specification.md 3.36).
@@ -276,6 +284,7 @@ func New(deps Dependencies) (*Role, error) {
 		LinkPreviews: deps.LinkPreviews, OutboundIntegrations: deps.OutboundIntegrations,
 		Captcha: deps.Captcha != nil, PasswordSignIn: deps.PasswordSignIn, Providers: providerButtons(deps.Providers),
 		ConnectedApplications: deps.ConnectedApplications, ClientErrorReports: deps.ClientErrorReports,
+		PartsOfWords: deps.SearchEngine != nil,
 	}
 	if deps.Calls != nil {
 		features.Calls = deps.Calls.PublicURL()
@@ -292,6 +301,11 @@ func New(deps Dependencies) (*Role, error) {
 	// On its own, not after the bucket is set up: the rules for uploads from the browser do not hold it up.
 	// Until the bucket exists, it tries again.
 	role.background = append(role.background, site.Publish)
+	if deps.SearchEngine != nil {
+		role.background = append(role.background, func(ctx context.Context) {
+			chat.WatchSearchEngine(ctx, deps.Pool, deps.SearchEngine)
+		})
+	}
 	var caller commands.Caller
 	if deps.OutboundIntegrations {
 		caller = deps.Outbound

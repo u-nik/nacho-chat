@@ -1315,6 +1315,9 @@ func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid
 	if err := scope.Queries.RemoveFromSearch(ctx, dbgen.RemoveFromSearchParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 		return deleted, nil, fmt.Errorf("remove from search index: %w", err)
 	}
+	if err := queueForIndex(ctx, scope, s.jobs, []uuid.UUID{messageID}); err != nil {
+		return deleted, nil, err
+	}
 	// So are the previews of its links, which say what the text linked to.
 	if err := s.removePreviews(ctx, scope, cleared, messageID); err != nil {
 		return deleted, nil, err

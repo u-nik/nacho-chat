@@ -30,11 +30,13 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
+	"github.com/u-nik/nacho-chat/apps/server/internal/opensearch"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
+	"github.com/u-nik/nacho-chat/apps/server/internal/searchengine"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
@@ -270,6 +272,7 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 		LinkPreviews:          cfg.LinkPreviews,
 		OutboundIntegrations:  cfg.OutboundIntegrations,
 		Calls:                 calls,
+		SearchEngine:          searchEngineOf(cfg.Search),
 		CallPeople:            cfg.Calls.MaxParticipants,
 		ConnectedApplications: cfg.MCP.Enabled,
 		ClientErrorReports:    cfg.ClientErrorReports,
@@ -446,6 +449,10 @@ func runWorker(ctx context.Context) error {
 		registry.MustRegister(mediaServer)
 		calls = mediaServer
 	}
+	searchEngine := searchEngineOf(cfg.Search)
+	if searchEngine != nil {
+		registry.MustRegister(searchEngine, worker.NewSearchIndexDelay(pool))
+	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 
 		Providers: providers,
@@ -466,6 +473,7 @@ func runWorker(ctx context.Context) error {
 		Previews:     previews,
 		Integrations: integrations,
 		Calls:        calls,
+		Search:       searchEngine,
 		CallPeople:   cfg.Calls.MaxParticipants,
 		Metrics:      registry,
 		Mail: mail.NewSMTP(mail.Config{
@@ -491,6 +499,14 @@ func runWorker(ctx context.Context) error {
 	group.Go(func() error { return serveOne(groupCtx, internal) })
 	group.Go(func() error { return worker.Run(groupCtx, client) })
 	return group.Wait()
+}
+
+// searchEngineOf is the search engine beside PostgreSQL, nil where the installation has none.
+func searchEngineOf(cfg config.Search) *searchengine.Engine {
+	if cfg.URL == nil {
+		return nil
+	}
+	return searchengine.New(opensearch.New(opensearch.Config{URL: cfg.URL, User: cfg.User, Password: cfg.Password}), cfg.IndexPrefix)
 }
 
 // mediaServerOf is the media server of calls, nil where the installation has none.
