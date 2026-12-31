@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expectAccessible } from "./support/accessibility.ts";
 import {
   allowAbruptLeave,
@@ -31,9 +31,43 @@ const NO_SIZE = "could not determine track dimensions";
 // What livekit-client logs once it is back in the call after a full reconnect.
 const BACK = /^connection state changed: reconnecting -> connected/;
 
+// What it logs if something did not get out again then, and tells nobody.
+const RESENT_NOT = /^error trying to re-publish tracks after reconnection/;
+
 async function share(page: Page): Promise<void> {
   await page.getByTestId("call-screen").click();
   await expect(page.getByTestId("call-screen")).toHaveAttribute("data-on", "true", MEDIA);
+}
+
+/** From now on, no picture of the page tells its size: livekit-client waits a second for it before it sends one. */
+async function hidesSizes(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const original = MediaStreamTrack.prototype.getSettings;
+    MediaStreamTrack.prototype.getSettings = function (this: MediaStreamTrack): MediaTrackSettings {
+      const settings = original.call(this);
+      if (this.kind === "video") {
+        delete settings.width;
+        delete settings.height;
+      }
+      return settings;
+    };
+  });
+}
+
+/** The next picture that livekit-client looks at to send it is stopped in the browser's own bar at that moment. */
+async function stopsNextPicture(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const original = MediaStreamTrack.prototype.getSettings;
+    MediaStreamTrack.prototype.getSettings = function (this: MediaStreamTrack): MediaTrackSettings {
+      const settings = original.call(this);
+      if (this.kind === "video") {
+        MediaStreamTrack.prototype.getSettings = original;
+        this.stop();
+        this.dispatchEvent(new Event("ended"));
+      }
+      return settings;
+    };
+  });
 }
 
 /** From now on, the page gets no picture out; what this returns lets them out again. */
@@ -52,6 +86,14 @@ async function sendsNoPicture(page: Page): Promise<() => Promise<void>> {
     add.evaluate((original) => {
       RTCPeerConnection.prototype.addTransceiver = original;
     });
+}
+
+/** Waits until the picture of a screen goes on: one that is off stands still. */
+async function expectMoving(screen: Locator): Promise<void> {
+  const frames = () =>
+    screen.locator("video").evaluate((video: HTMLVideoElement) => video.getVideoPlaybackQuality().totalVideoFrames);
+  const before = await frames();
+  await expect.poll(frames, MEDIA).toBeGreaterThan(before);
 }
 
 async function boxOf(page: Page, memberId: string) {
@@ -288,8 +330,7 @@ test("a screen that does not get out again after an outage goes off, and the per
   const picker = await fakePicker(bensPage, "Ben");
   await watchDevices(bensPage);
   const connection = await callConnection(bensPage, guard);
-  // What livekit-client logs then, and tells nobody.
-  guard.allowConsole(/^error trying to re-publish tracks after reconnection/);
+  guard.allowConsole(RESENT_NOT);
   await bensPage.reload();
   await callOf(page, bensPage);
   // Whoever has stopped theirs before the outage hears of nothing.
@@ -315,6 +356,108 @@ test("a screen that does not get out again after an outage goes off, and the per
   await restore();
   await share(bensPage);
   await expect(screensOn(page)).toHaveCount(1, MEDIA);
+});
+
+test("a screen that takes a moment to get out again after an outage comes back, even if the microphone does not", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  await fakePicker(bensPage, "Ben");
+  const connection = await callConnection(bensPage, guard);
+  guard.allowConsole(RESENT_NOT);
+  guard.allowConsole(new RegExp(`^${NO_SIZE}`));
+  await bensPage.reload();
+  await callOf(page, bensPage);
+  await share(bensPage);
+  await expect(screensOn(page)).toHaveCount(1, MEDIA);
+
+  await hidesSizes(bensPage);
+  await bensPage.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException("another program holds it", "NotReadableError");
+    };
+  });
+  const back = bensPage.waitForEvent("console", { predicate: (message) => BACK.test(message.text()), ...MEDIA });
+  await connection.cut({ media: true });
+  connection.restore();
+  await back;
+  const began = Date.now();
+  await expect.poll(() => Date.now() - began, { timeout: 2 * SETTLED }).toBeGreaterThan(SETTLED);
+  await expect(bensPage.getByTestId("toast-call-screen_lost")).toHaveCount(0);
+  await expect(bensPage.getByTestId("call-screen")).toHaveAttribute("data-on", "true");
+  await expect(screensOn(page)).toHaveCount(1, MEDIA);
+  await expectMoving(screensOn(page));
+});
+
+test("a screen that is stopped just as it goes out again after an outage shows for nobody", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  await fakePicker(bensPage, "Ben");
+  const connection = await callConnection(bensPage, guard);
+  guard.allowConsole(new RegExp(`^${NO_SIZE}`));
+  await bensPage.reload();
+  await callOf(page, bensPage);
+  await share(bensPage);
+  await expect(screensOn(page)).toHaveCount(1, MEDIA);
+
+  await stopsNextPicture(bensPage);
+  const back = bensPage.waitForEvent("console", { predicate: (message) => BACK.test(message.text()), ...MEDIA });
+  await connection.cut({ media: true });
+  connection.restore();
+  await back;
+  const began = Date.now();
+  await expect.poll(() => Date.now() - began, { timeout: 2 * SETTLED }).toBeGreaterThan(SETTLED);
+  await expect(bensPage.getByTestId("call-screen")).toHaveAttribute("data-on", "false");
+  await expect(bensPage.getByTestId("toast-call-screen_lost")).toHaveCount(0);
+  await expect(page.getByTestId("call-screen-share")).toHaveCount(0);
+});
+
+test("a screen chosen while the one before goes out again after an outage takes its place", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const picker = await fakePicker(bensPage, "Ben");
+  const connection = await callConnection(bensPage, guard);
+  guard.allowConsole(new RegExp(`^${NO_SIZE}`));
+  await bensPage.reload();
+  await callOf(page, bensPage);
+  await share(bensPage);
+  await expect(screensOn(page)).toHaveCount(1, MEDIA);
+
+  // Ben sees for a moment that the screen is off, and shares it again.
+  await picker.hold();
+  await hidesSizes(bensPage);
+  await bensPage.getByTestId("call-screen").evaluate((button: HTMLElement) => {
+    const watch = new MutationObserver(() => {
+      if (button.dataset.on === "false") {
+        watch.disconnect();
+        button.click();
+      }
+    });
+    watch.observe(button, { attributes: true });
+  });
+  await connection.cut({ media: true });
+  connection.restore();
+  await expect.poll(() => picker.asked(), MEDIA).toBe(2);
+  await expect(bensPage.getByTestId("call-screen")).toHaveAttribute("data-on", "true", MEDIA);
+  await picker.answer("screen");
+  // The one before is off from here on.
+  const began = Date.now();
+  await expect.poll(() => Date.now() - began, { timeout: 2 * SETTLED }).toBeGreaterThan(SETTLED);
+  await expect(screensOn(page)).toHaveCount(1, MEDIA);
+  await expectMoving(screensOn(page));
+  await bensPage.getByTestId("call-screen").click();
+  await expect(screensOn(page)).toHaveCount(0, MEDIA);
 });
 
 test("a screen whose window is minimized keeps its place, and nobody takes it meanwhile", async ({

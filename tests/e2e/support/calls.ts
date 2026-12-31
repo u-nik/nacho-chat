@@ -77,6 +77,9 @@ export async function callConnection(page: Page, guard: PageGuard): Promise<Call
   guard.allowConsole(/^Websocket got closed during a \(re\)connection attempt/);
   guard.allowConsole(/^NegotiationError: negotiation timed out/);
   guard.allowConsole(/^Received leave request while trying to \(re\)connect/);
+  // `cut` may close the connection while the two are still agreeing on something.
+  guard.allowConsole(/^unable to set answer/);
+  guard.allowConsole(/^NegotiationError: Failed to execute 'setRemoteDescription'.*signalingState is 'closed'/);
   let down = false;
   let refused = () => {};
   const open = new Set<WebSocketRoute>();

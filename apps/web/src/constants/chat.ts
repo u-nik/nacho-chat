@@ -213,6 +213,10 @@ export const CALL_SCREENS_MAX = 2;
 // the own one goes back. A screen that has run longer stays.
 export const CALL_SCREEN_SETTLE_MS = 5000;
 
+// How long one's own screen may take to get out again after an outage before it counts as lost: livekit-client waits up
+// to ten seconds for the media server's answer.
+export const CALL_SCREEN_RETURN_MS = 12_000;
+
 // After how long without a screen, microphone or camera a call that began with a screen is over: every client leaves it.
 export const CALL_QUIET_MS = 30_000;
 

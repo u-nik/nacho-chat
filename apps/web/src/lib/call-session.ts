@@ -1,6 +1,6 @@
 import type { Participant, Room, Track } from "livekit-client";
 import { create } from "zustand";
-import { CALL_QUIET_MS } from "@/constants/chat";
+import { CALL_QUIET_MS, CALL_SCREEN_RETURN_MS } from "@/constants/chat";
 import { api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
 import { beganWithScreen, fallsQuiet, screenOrder, screensInTheWay, sendsAnything, takesScreenBack } from "@/lib/calls";
@@ -130,6 +130,8 @@ const openings = new Set<symbol>();
 let brought: Brought | null = null;
 // Runs while the call has nothing to see or hear.
 let quietTimer: ReturnType<typeof setTimeout> | null = null;
+// Runs after an outage, while the person's screen may still get out again.
+let returnTimer: ReturnType<typeof setTimeout> | null = null;
 // What the person shows, from their choice until the screen is off again.
 let capture: MediaStream | null = null;
 // When their screen went out (performance.now()), or once more after a long outage; null until the media server has it.
@@ -231,6 +233,31 @@ function leaveQuiet(): void {
   }
 }
 
+function forgetReturn(): void {
+  if (returnTimer !== null) {
+    clearTimeout(returnTimer);
+  }
+  returnTimer = null;
+}
+
+// After a full reconnect LiveKit sends the screen again. If that fails, it says so to nobody, and the browser goes on
+// capturing what no one sees. If the connection is gone once more, the next reconnect asks again.
+function missScreen(own: Room, lk: LiveKit): void {
+  returnTimer = null;
+  const sent = own.localParticipant.getTrackPublication(lk.Track.Source.ScreenShare) !== undefined;
+  if (
+    room === own &&
+    own.state === lk.ConnectionState.Connected &&
+    choosingFor !== own &&
+    capture !== null &&
+    !isOff(capture) &&
+    !sent
+  ) {
+    useCallStore.setState({ screenGone: "lost" });
+    endScreen(own, lk).catch(() => {});
+  }
+}
+
 async function refreshDevices(): Promise<void> {
   if (room === null || kit === null) {
     return;
@@ -296,9 +323,13 @@ function wire(lk: LiveKit, next: Room): void {
   // Before `refresh` runs for the same event. After a full reconnect LiveKit sends the screen again: others may have taken
   // its place meanwhile, so it counts as one that has just begun.
   next.on(RoomEvent.LocalTrackPublished, (publication) => {
-    if (room === next && publication.source === lk.Track.Source.ScreenShare) {
+    if (room !== next) {
+      return;
+    }
+    if (publication.source === lk.Track.Source.ScreenShare && shows(publication.track)) {
       sharedAt = performance.now();
     }
+    takeBackOff(next, lk).catch(() => {});
   });
   for (const event of [
     RoomEvent.ParticipantConnected,
@@ -343,13 +374,8 @@ function wire(lk: LiveKit, next: Room): void {
   next.on(RoomEvent.Reconnected, () => {
     if (room === next) {
       useCallStore.setState({ status: "live" });
-      // After a full reconnect LiveKit has tried by now to send the screen again. If that failed, it says so to nobody,
-      // and the browser goes on capturing what no one sees.
-      const sent = next.localParticipant.getTrackPublication(lk.Track.Source.ScreenShare) !== undefined;
-      if (capture !== null && !isOff(capture) && choosingFor !== next && !sent) {
-        useCallStore.setState({ screenGone: "lost" });
-        endScreen(next, lk).catch(() => {});
-      }
+      forgetReturn();
+      returnTimer = setTimeout(() => missScreen(next, lk), CALL_SCREEN_RETURN_MS);
       refresh();
     }
   });
@@ -369,6 +395,7 @@ function forgetRoom(): void {
   silenceAll();
   dropCapture();
   forgetQuiet();
+  forgetReturn();
   openings.clear();
   mutedScreens.clear();
 }
@@ -602,9 +629,11 @@ export async function toggleScreen(): Promise<void> {
       stopCapture(stream);
       return;
     }
-    // The one before is still on if it did not get out again while the person chose.
+    // The one before is still on if the person chose while it was on its way out again after an outage; it may be out by
+    // now.
     dropCapture();
     capture = stream;
+    takeBackOff(own, lk).catch(() => {});
     // Others may have begun while the person chose.
     refuseThirdScreen();
     await sendScreen(own, lk, stream);
@@ -660,21 +689,32 @@ async function sendScreen(own: Room, lk: LiveKit, stream: MediaStream): Promise<
       throw error;
     }
   }
-  // The person may have stopped it in the browser's own bar before it was out: while the call reconnects, that takes a
-  // moment, and LiveKit listens for the end of a track only afterwards.
-  if (isOff(stream) && room === own) {
-    await endScreen(own, lk);
-  }
 }
 
 async function endScreen(own: Room, lk: LiveKit): Promise<void> {
   dropCapture();
+  await takeBackOff(own, lk);
+}
+
+// Whether this is the picture or the sound of what the person shows, and still on.
+function shows(track: Track | undefined): boolean {
+  return (
+    capture !== null &&
+    !isOff(capture) &&
+    capture.getTracks().some((one) => one === track?.mediaStreamTrack && one.readyState === "live")
+  );
+}
+
+// Takes back every screen the others see of the person that is off, or that another one has replaced. LiveKit also
+// sends one that went off on its way out: while the call reconnects, that takes a moment, and LiveKit listens for the
+// end of a track only afterwards.
+async function takeBackOff(own: Room, lk: LiveKit): Promise<void> {
   const local = own.localParticipant;
-  // Both at once: the sound goes even if taking the picture back fails.
+  const { ScreenShare, ScreenShareAudio } = lk.Track.Source;
+  // All at once: the sound goes even if taking the picture back fails.
   await Promise.all(
-    [lk.Track.Source.ScreenShare, lk.Track.Source.ScreenShareAudio].map(async (source) => {
-      const track = local.getTrackPublication(source)?.track;
-      if (track !== undefined) {
+    [...local.trackPublications.values()].map(async ({ source, track }) => {
+      if ((source === ScreenShare || source === ScreenShareAudio) && track !== undefined && !shows(track)) {
         await local.unpublishTrack(track);
       }
     }),
