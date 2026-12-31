@@ -10,8 +10,8 @@ import { savedKeys } from "./saved";
 import { threadKeys } from "./threads";
 
 // What shows people with their picture (`avatarUrl` on Member and MemberRef): histories, replies and root messages of
-// threads, pinned and saved messages, who reacted or acknowledged, the members of Space and channel including searches in them, the
-// conversation lists with the participants of direct messages.
+// threads, pinned and saved messages, who reacted or acknowledged, the members of Space and channel including searches
+// in them, the conversation lists with the participants of direct messages.
 const WITH_AVATARS = [
   messageKeys.histories(),
   threadKeys.replies(),

@@ -37,7 +37,8 @@ export interface ScheduleMessage {
 
 // Schedules the composer's message for later, into the conversation or, with `threadRootId`, as a reply in that thread.
 // Text and files stay in the composer until the server has accepted it (`onScheduled`). A repeated attempt with the
-// same text, files, places and marks carries the ID of the first: if that one did arrive, the server answers with the stored message.
+// same text, files, places and marks carries the ID of the first: if that one did arrive, the server answers with the
+// stored message.
 export function useScheduleMessage(
   space: Space,
   conversationId: string,

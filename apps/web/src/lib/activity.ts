@@ -120,8 +120,8 @@ export function withActivityMessage(
 
 // Whether a message that changed was edited or deleted since `before`, as far as the client knew it; only that takes a
 // mention away. The event of a reaction may bring an edit whose own event comes later. Of a message the client does not
-// know, the last edit may be long past: a reply in its thread brings the message as well, and so does a reaction to it or an
-// acknowledgement (`counted`), and none of them edits it.
+// know, the last edit may be long past: a reply in its thread brings the message as well, and so does a reaction to it
+// or an acknowledgement (`counted`), and none of them edits it.
 export function wasAltered(message: Message, before: Message | null, counted: boolean): boolean {
   if (before !== null) {
     return before.editedAt !== message.editedAt || before.deletedAt !== message.deletedAt;

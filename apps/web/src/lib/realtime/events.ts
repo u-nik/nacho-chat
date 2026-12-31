@@ -467,8 +467,8 @@ function parseForwarded(value: unknown): Schemas["ForwardedMessage"] | null {
 
 // What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
 // groups (groupMentions), with webhooks (label), with buttons (actions), with the emoji of a Space (customEmoji), with
-// calls (call), with forwarding (forwarded) and with priorities (priority, acknowledgement) is missing in events from an older server and then gets the value of a
-// message without any of it.
+// calls (call), with forwarding (forwarded) and with priorities (priority, acknowledgement) is missing in events from
+// an older server and then gets the value of a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;

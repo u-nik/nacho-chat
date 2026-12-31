@@ -247,11 +247,11 @@ findings:
   what they are given, in one statement (`InsertManyTx`). A job that cleans up across all Spaces locks no Space: it skips
   rows that someone holds (`for update skip locked`) and checks its condition on the locked row.
 - Lock no more than it takes. Sending, editing and deleting a message lock the conversation and not the Space, so that a
-  busy channel does not hold up the rest. A reaction, an acknowledgement and the choice of a button lock only their message and read
-  membership and archive state without a lock: they can outlive a concurrent archiving or removal by a moment, no more.
-  A member is locked with `for no key update`: whoever is writing references the member's row and must not wait for it.
-  Whoever only needs a row to stay holds it with `for key share` (a job that notifies about a message), or with `for
-  share` if it has to stay as it is. The reasons case by case are in the specification (5.5).
+  busy channel does not hold up the rest. A reaction, an acknowledgement and the choice of a button lock only their
+  message and read membership and archive state without a lock: they can outlive a concurrent archiving or removal by a
+  moment, no more. A member is locked with `for no key update`: whoever is writing references the member's row and must
+  not wait for it. Whoever only needs a row to stay holds it with `for key share` (a job that notifies about a message),
+  or with `for share` if it has to stay as it is. The reasons case by case are in the specification (5.5).
 - A transaction that ends in a deadlock all the same runs once more (`db.Repeat`), so what is given to `InSpace`,
   `AsAccount`, `Unbound` or `db.InTx` may run twice: it sets every variable of the function around it at its beginning,
   and does nothing in there that a rollback does not take back. A test looks for such variables
