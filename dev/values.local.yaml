@@ -101,6 +101,16 @@ signInRateLimit:
   average: 100
   burst: 400
 
+# The search with OpenSearch, so that the browser tests cover it: without it, only the parts of words are missing
+# (docs/specification.md 5.11).
+opensearch:
+  enabled: true
+  storage:
+    size: 2Gi
+  resources:
+    requests: { cpu: 100m, memory: 1Gi }
+    limits: { memory: 1536Mi }
+
 # Only the EICAR test signature: the ClamAV signatures would need gigabytes and a connection to the outside.
 clamav:
   replicas: 1

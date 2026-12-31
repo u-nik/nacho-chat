@@ -70,7 +70,7 @@ networkPolicies.ingressController.namespaceSelector reaches the application:
 If browsers get no answer, the selector does not match where the controller runs.
 {{- else }}
 
-No NetworkPolicies (networkPolicies.enabled): every pod in the cluster reaches the database, NATS and the storage of
+No NetworkPolicies (networkPolicies.enabled): every pod in the cluster reaches the database, NATS{{ if .Values.opensearch.enabled }}, OpenSearch{{ end }} and the storage of
 this installation.
 {{- end }}
 {{- if and .Values.nats.enabled (not .Values.nats.credentials.required) }}

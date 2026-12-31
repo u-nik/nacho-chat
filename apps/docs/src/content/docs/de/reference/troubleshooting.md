@@ -94,7 +94,7 @@ Der Browser, in der Desktop-App das System, muss das Mikrofon erlauben, für ein
 
 ### Die Suche findet eine Nachricht nicht
 
-Die Suche kennt ganze Wörter, keine Wortteile, und nur Unterhaltungen, denen du angehörst: [Was durchsucht wird](../messages/search.md#was-durchsucht-wird).
+Die Suche umfasst nur Unterhaltungen, denen du angehörst: [Was durchsucht wird](../messages/search.md#was-durchsucht-wird). [Wortteile](../messages/search.md#wortteile) finden nur manche Installationen, und dort dauert es einige Sekunden, bis eine neue Nachricht gefunden wird.
 
 ### Alte Nachrichten sind weg
 

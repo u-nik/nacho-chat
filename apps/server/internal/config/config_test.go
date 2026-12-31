@@ -48,6 +48,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_CALLS_MAX_PARTICIPANTS": "", "NACHO_MCP_ENABLED": "", "NACHO_MCP_APPLICATIONS": "",
 		"NACHO_NATS_USER": "", "NACHO_NATS_PASSWORD": "", "NACHO_NATS_CREDENTIALS": "",
 		"NACHO_CLIENT_ERROR_REPORTS": "",
+		"NACHO_OPENSEARCH_URL":       "", "NACHO_OPENSEARCH_USER": "", "NACHO_OPENSEARCH_PASSWORD": "", "NACHO_OPENSEARCH_INDEX_PREFIX": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -936,6 +937,47 @@ func TestCalls(t *testing.T) {
 		setAPIEnv(t, env)
 		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), secret) {
 			t.Errorf("%s=%q: err = %v", name, value, err)
+		}
+	}
+}
+
+func TestSearchEngine(t *testing.T) {
+	setAPIEnv(t, map[string]string{"NACHO_OPENSEARCH_USER": "nacho"})
+	api, err := LoadAPI()
+	if err != nil || api.Search != (Search{}) {
+		t.Fatalf("by default: %+v, %v", api.Search, err)
+	}
+
+	const secret = "a password of the engine"
+	on := map[string]string{
+		"NACHO_OPENSEARCH_URL": "http://nacho-opensearch:9200", "NACHO_OPENSEARCH_USER": "nacho", "NACHO_OPENSEARCH_PASSWORD": secret,
+	}
+	setAPIEnv(t, on)
+	api, err = LoadAPI()
+	if s := api.Search; err != nil || s.URL.String() != "http://nacho-opensearch:9200" || s.User != "nacho" || s.Password != secret || s.IndexPrefix != "nacho" {
+		t.Fatalf("switched on: %+v, %v", api.Search, err)
+	}
+	worker, err := LoadWorker()
+	if err != nil || worker.Search.User != "nacho" || worker.Search.IndexPrefix != "nacho" {
+		t.Fatalf("worker: %+v, %v", worker.Search, err)
+	}
+
+	for _, tc := range []struct{ name, value string }{
+		{"NACHO_OPENSEARCH_URL", "nacho-opensearch:9200"},
+		{"NACHO_OPENSEARCH_URL", "https://nacho:" + secret + "@search.example.com"},
+		{"NACHO_OPENSEARCH_USER", ""},
+		{"NACHO_OPENSEARCH_USER", "na:cho"},
+		{"NACHO_OPENSEARCH_PASSWORD", ""},
+		{"NACHO_OPENSEARCH_INDEX_PREFIX", "Nacho"},
+		{"NACHO_OPENSEARCH_INDEX_PREFIX", "-nacho"},
+		{"NACHO_OPENSEARCH_INDEX_PREFIX", "nacho*"},
+		{"NACHO_OPENSEARCH_INDEX_PREFIX", strings.Repeat("n", 64)},
+	} {
+		env := maps.Clone(on)
+		env[tc.name] = tc.value
+		setAPIEnv(t, env)
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), tc.name) || strings.Contains(err.Error(), secret) {
+			t.Errorf("%s=%q: err = %v", tc.name, tc.value, err)
 		}
 	}
 }

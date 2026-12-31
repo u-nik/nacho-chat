@@ -13,7 +13,7 @@ failed=0
 images() {
   # shellcheck disable=SC2086 # the helm command is a word list on purpose
   $helm template nacho .infra --set checkAPIs=false --values .infra/values-production.yaml \
-    --values tests/chart/calls.yaml "$@" | sed -n -E 's/^ *(- )?(image|imageName): "?([^"]+)"?$/\3/p' | sort -u
+    --values tests/chart/calls.yaml --set opensearch.enabled=true "$@" | sed -n -E 's/^ *(- )?(image|imageName): "?([^"]+)"?$/\3/p' | sort -u
 }
 
 fail() {
