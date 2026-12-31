@@ -571,14 +571,15 @@ order by w.id;
 
 -- name: GetTriggerMessage :one
 -- The message of a trigger, with whether its author is a person: only what a person writes or reacts to counts. A
--- deleted message is not there.
+-- deleted message is not there, nor is one that deletes itself: its text goes to no workflow, and none could answer it.
 select msg.id, msg.body, msg.author_id, msg.thread_root_id, msg.conversation_seq, (m.kind = 'person')::boolean as by_person
 from messages msg
 join memberships m on m.space_id = msg.space_id and m.id = msg.author_id
 where msg.space_id = @space_id
   and msg.conversation_id = @conversation_id
   and msg.id = @id
-  and msg.deleted_at is null;
+  and msg.deleted_at is null
+  and not exists (select 1 from self_deleting_messages s where s.space_id = msg.space_id and s.message_id = msg.id);
 
 -- name: GetTriggerReaction :one
 -- Whether the reaction of a trigger is still there, whether it is a person's, and the spelling the message carries

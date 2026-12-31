@@ -48,12 +48,14 @@ test("where only certain people may post, only they start a call; everybody join
   assert.equal(offersCall(conversation({ membership: { ...reads, canPost: true }, call: null }), true), true);
 });
 
-test("a page offers calls where the installation runs a media server, but not in the desktop app", () => {
-  assert.equal(callsOnPage(true, false), true);
-  // The desktop app has no access to microphone, camera and screen yet (3.29).
-  assert.equal(callsOnPage(true, true), false);
-  assert.equal(callsOnPage(false, false), false);
-  assert.equal(callsOnPage(false, true), false);
+test("a page offers calls with a media server, the devices and WebRTC", () => {
+  const all = { installation: true, devices: true, webRtc: true };
+  assert.equal(callsOnPage(all), true);
+  assert.equal(callsOnPage({ ...all, installation: false }), false);
+  // The desktop app names microphone and camera only where it lets its page use them (tests/unit/desktop.test.mjs).
+  assert.equal(callsOnPage({ ...all, devices: false }), false);
+  // A web view without WebRTC.
+  assert.equal(callsOnPage({ ...all, webRtc: false }), false);
 });
 
 test("only a call that has not ended runs; a pod of the previous release names none", () => {

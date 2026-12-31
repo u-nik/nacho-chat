@@ -33,6 +33,7 @@ import { useHistory } from "./use-history";
 import { useHistoryScroll } from "./use-history-scroll";
 import { useMessageActions } from "./use-message-actions";
 import { useReadState } from "./use-read-state";
+import { useCoverOnLeaving } from "./use-self-deleting";
 import { useUnreadReplies } from "./use-unread-replies";
 import { VersionsDialog } from "./versions-dialog";
 
@@ -73,6 +74,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     onUserScroll: history.readOn,
   });
   const { scrollerRef, virtualizer } = scroll;
+  useCoverOnLeaving(conversation.id);
   const { markUnread } = useReadState(space.id, conversation, {
     positioned: scroll.positioned,
     atBottom: scroll.atBottom,

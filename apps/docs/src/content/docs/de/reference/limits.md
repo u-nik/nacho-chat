@@ -21,12 +21,15 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
 | [Gespeicherte Nachrichten](../messages/saved.md) je Person und Space | 500 |
 | Wie weit im Voraus sich eine Erinnerung setzen lässt | 1 Minute bis 120 Tage |
+| Wie lange eine [selbstlöschende Nachricht](../messages/self-deleting.md) nach dem Öffnen lesbar ist | 1 Minute, 10 Minuten, 1 Stunde oder 1 Tag |
+| Wie lange es eine selbstlöschende Nachricht höchstens gibt | 7 Tage |
 | [Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) je Person und Space | 20 |
 | Länge eines Schlüsselworts | 2 bis 50 Zeichen, höchstens 3 Wörter |
 | Wie weit die [Aktivität](../messages/activity.md) zurückreicht | 30 Tage |
 | [Frist](../space/retention.md), nach der Nachrichten gelöscht werden | 1 bis 3.650 Tage; eine kürzere gilt nach 7 Tagen |
 | Länge eines Suchbegriffs | 200 Zeichen |
-| Nach Relevanz sortierte Suchtreffer | die neuesten 500 |
+| Nach Relevanz sortierte Suchtreffer | die neuesten 500; mit [Wortteilen](../messages/search.md#wortteile) die besten 500 von allen |
+| Wort, das auch innerhalb anderer Wörter gefunden wird | mindestens 3 Zeichen |
 
 ## Dateien und Bilder
 

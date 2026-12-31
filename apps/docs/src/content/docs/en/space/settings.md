@@ -36,6 +36,10 @@ The section is missing if the installation has switched off connected applicatio
 
 **Previews of links** decides whether Nacho shows a card for links in messages. For that, the server opens the linked page. The switch is missing if the installation does not allow such calls.
 
+## Self-deleting messages
+
+**Allow self-deleting messages** is off at first, and only owners change it. When it is on, everybody can send a message in channels and direct messages that is covered until its readers open it, and gone a short time later: [Self-deleting messages](../messages/self-deleting.md). After you switch it off, nobody can send new ones; those already sent stay until their time is over. The [audit log](./audit-log.md) records the change.
+
 ## Search
 
 **Search language** is German or English and decides which forms of a word the search recognizes. After a change it takes a moment until older messages are found that way.

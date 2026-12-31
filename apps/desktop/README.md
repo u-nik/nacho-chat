@@ -32,7 +32,8 @@ The app's identifier is `io.github.u-nik.nacho` (`src-tauri/tauri.conf.json`). I
 its web view's data and is how the systems know the app; the signed packages of #148 keep it.
 
 On macOS, `nacho://` links reach only an app in a bundle that Launch Services knows. `task desktop:dev` runs the bare
-binary; for links, build the bundle (`npx tauri build --debug --bundles app`) and start it once.
+binary; for links, build the bundle (`npx tauri build --debug --bundles app`) and start it once. The same goes for
+microphone and camera: only the bundle carries the entitlements for them.
 
 ### In CI and in a release
 
@@ -62,7 +63,8 @@ The packages are not signed for the systems yet, and the systems say so:
 - macOS: the app carries an ad-hoc signature only (`bundle.macOS.signingIdentity: "-"`). Opened the first time, macOS
   refuses it ("Apple could not verify …"); System Settings → Privacy & Security → "Open Anyway", confirmed once more,
   starts it, and from then on it opens like any app. Without that signature, macOS would call the downloaded app
-  damaged and offer no way to open it.
+  damaged and offer no way to open it. macOS ties its permission for microphone and camera to the signature, and this
+  one differs with every build, so it is expected to ask again after each update.
 - Windows: SmartScreen warns about an unknown publisher; "More info" → "Run anyway" installs it.
 - Linux: AppImage, `.deb` and `.rpm` carry no signature that the systems check.
 
@@ -212,21 +214,24 @@ pre-release into `releases/download/desktop-prerelease/`.
 
 ## Where things are
 
-| Path                        | What                                                                                                     |
-| --------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `src/`                      | The first-run screen: the installations the app knows, a field for another one, the wait for the sign-in |
-| `src/messages/`             | The app's own texts, a file per language with English as the source; a further language is one more file |
-| `src-tauri/src/shell.rs`    | The windows and what happens between them: sign-in, links, badge, notifications, zoom                    |
-| `src-tauri/src/policy.rs`   | What a window of an installation may load; everything else goes to the system browser                    |
-| `src-tauri/src/signin.rs`   | The sign-in through the system browser with a code that only this app can use                            |
-| `src-tauri/src/check.rs`    | What the app asks an installation itself: the check of an address, the exchange of the sign-in's code    |
-| `src-tauri/src/links.rs`    | `nacho://` links                                                                                         |
-| `src-tauri/src/bridge.js`   | The app's end of the bridge to the page (`apps/web/src/lib/desktop.ts` is the other)                     |
-| `src-tauri/src/commands.rs` | What the pages may ask of the app; `capabilities/` and `build.rs` grant it                               |
-| `src-tauri/src/menu.rs`     | Menu and tray                                                                                            |
-| `src-tauri/src/texts.rs`    | The app's own texts in the language of the system, for the menu, the tray, the updates and `src/`        |
-| `src-tauri/src/update.rs`   | The app's own updates: the check, the download, the question and the restart                             |
-| `src-tauri/icons/`          | The app's icon: `npx tauri icon` on the logo as a PNG of 1024 pixels, cut like the web's `icon-512.png`  |
+| Path                             | What                                                                                                     |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `src/`                           | The first-run screen: the installations the app knows, a field for another one, the wait for the sign-in |
+| `src/messages/`                  | The app's own texts, a file per language with English as the source; a further language is one more file |
+| `src-tauri/src/shell.rs`         | The windows and what happens between them: sign-in, links, badge, notifications, zoom                    |
+| `src-tauri/src/policy.rs`        | What a window of an installation may load; everything else goes to the system browser                    |
+| `src-tauri/src/signin.rs`        | The sign-in through the system browser with a code that only this app can use                            |
+| `src-tauri/src/check.rs`         | What the app asks an installation itself: the check of an address, the exchange of the sign-in's code    |
+| `src-tauri/src/links.rs`         | `nacho://` links                                                                                         |
+| `src-tauri/src/bridge.js`        | The app's end of the bridge to the page (`apps/web/src/lib/desktop.ts` is the other)                     |
+| `src-tauri/src/commands.rs`      | What the pages may ask of the app; `capabilities/` and `build.rs` grant it                               |
+| `src-tauri/src/menu.rs`          | Menu and tray                                                                                            |
+| `src-tauri/src/texts.rs`         | The app's own texts in the language of the system, for the menu, the tray, the questions and `src/`      |
+| `src-tauri/src/media.rs`         | Microphone and camera: on which systems the page gets them, the question, the answer to the web view     |
+| `src-tauri/src/dialog.rs`        | The system's dialogs for the app's questions                                                             |
+| `src-tauri/src/update.rs`        | The app's own updates: the check, the download, the question and the restart                             |
+| `src-tauri/Info.plist`, `macos/` | What macOS wants for microphone and camera: the reasons in German and English, the entitlements          |
+| `src-tauri/icons/`               | The app's icon: `npx tauri icon` on the logo as a PNG of 1024 pixels, cut like the web's `icon-512.png`  |
 
 ## By hand, before every release
 
@@ -260,7 +265,8 @@ macOS, Windows and Linux, with the packages of the release (or of a run of the w
     installed from the `.dmg`, the `-setup.exe` and as an AppImage: "Check for updates …" downloads the new version
     and asks; "Later" leaves the entry "Restart to update to …", "Restart now" starts the new version with its window
     shown, still signed in, without a warning of Gatekeeper or SmartScreen and with notifications still allowed, and
-    "Check for updates …" then says that the app is up to date. Once without a click: start the app and close its
+    "Check for updates …" then says that the app is up to date. On macOS, microphone and camera are still allowed: a
+    clip records without a question of the app; note whether macOS itself asks again ("Unsigned until #148"). Once without a click: start the app and close its
     window within the first minute; a notification says that the version is ready, and the question comes with the
     window. An app from the `.msi`, a `.deb` or an `.rpm` names the version and opens the page of the release. After
     the release itself is published, one app of the release before updates once more; if it does not, make the last
@@ -274,3 +280,24 @@ macOS, Windows and Linux, with the packages of the release (or of a run of the w
     `.msi`, a `.deb` or an `.rpm` has no such entry.
 13. Dragging with the mouse: a channel and a direct message into a group of the sidebar and back out, a link of a
     conversation to another place, a file onto the composer. A file dropped next to the composer changes nothing.
+14. Clips and calls on macOS, with a real microphone and camera and a second person in a browser:
+    1. "Record audio" in the composer: the app asks whether the installation may use microphone and camera. "Don't
+       Allow" opens nothing, and the composer says so; "Try again" asks once more. After "Allow", macOS asks for the
+       microphone with Nacho's reason.
+    2. Record a clip with sound and one with video, listen to each, send them: both play in the browser of the other
+       person, with sound and picture.
+    3. Start a call in the app and join it in the browser: sound and picture arrive on both sides. The app has no button
+       to share the screen; a screen shared in the browser is shown in the app.
+    4. Start a call in the browser: it rings in the app's window, and "Join" there and on the entry in the history joins.
+    5. Minimize the window during a call: the call goes on. Close it: the other person sees that the app has left, and
+       macOS shows neither microphone nor camera in use any more (a camera that was just being turned on: within 15
+       seconds). Close it during a recording: what was recorded waits
+       at the composer.
+    6. Turn the microphone off for Nacho in System Settings → Privacy & Security → Microphone: the page names the
+       settings of the system. Turned on again, a clip records. The same with the camera.
+    7. Quit the app and start it again: neither the app nor macOS asks.
+    8. Remove the installation and add it again: the app asks once more.
+
+    On Windows and Linux, the app offers neither: no buttons to record at the composer, no phone in the header, and the
+    entry of a running call has no "Join". Whoever has tried both there with a real microphone and camera names them in
+    `src-tauri/src/media.rs` (specification 9).

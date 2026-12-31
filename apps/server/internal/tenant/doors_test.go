@@ -78,6 +78,9 @@ var doors = map[string][]string{
 		"internal/chat/scheduled.go: failScheduled",
 		"internal/chat/search.go: SearchIndexWorker.Work",
 		"internal/chat/search.go: indexSpace",
+		"internal/chat/search_index.go: documents",
+		"internal/chat/search_index.go: fillSpace",
+		"internal/chat/self_deleting.go: SelfDeletingEndWorker.Work",
 		// Shared channels (docs/specification.md 5.14): each job reads the space it copies from in one transaction
 		// and writes the other space in another; none sees two spaces at once.
 		"internal/chat/shared_forwards.go: forgetForwardAuthor",
@@ -177,6 +180,9 @@ var doors = map[string][]string{
 		"internal/chat/reaction_keys.go: ReactionKeysWorker.Work",
 		"internal/chat/retention_jobs.go: RetentionWorker.Work",
 		"internal/chat/search.go: SearchSweepWorker.Work",
+		"internal/chat/search_index.go: aboutIndex",
+		"internal/chat/search_index.go: leaveIndex",
+		"internal/chat/search_index.go: searchIndex",
 		"internal/imports/jobs.go: CleanupWorker.stale",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/cleanup.go: CommandResponseCleanupWorker.Work",

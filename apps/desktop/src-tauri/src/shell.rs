@@ -13,18 +13,20 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
+use tauri::async_runtime::Sender;
 use tauri::image::Image;
 use tauri::ipc::CapabilityBuilder;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::{Cookie, DownloadEvent, NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
-use crate::address;
+use crate::address::{self, same_origin};
 use crate::check;
 use crate::links::{self, DeepLink};
+use crate::media;
 use crate::menu;
 use crate::policy::{Decision, NewWindow, Policy};
 use crate::settings::{Installation, Settings};
@@ -63,6 +65,20 @@ struct Main {
     label: String,
     origin: Url,
     policy: Policy,
+    /// The page's requests for microphone and camera that wait for the question on the screen (src/media.rs).
+    asking: Vec<Sender<bool>>,
+}
+
+/// What becomes of a request of the page for microphone and camera (src/media.rs).
+pub enum Media {
+    /// The person has said yes before.
+    Allowed,
+    /// Nobody has said yes, and there is no window to ask over.
+    Refused,
+    /// The question is on the screen already.
+    Asking,
+    /// The person is asked now, for the window with this label and the installation on this host.
+    Ask { label: String, host: String },
 }
 
 fn lock(app: &AppHandle) -> MutexGuard<'_, Shell> {
@@ -105,6 +121,47 @@ impl Shell {
         if self.pending.as_ref().is_some_and(|pending| &pending.origin == origin) {
             self.pending = None;
         }
+    }
+
+    /// Whether a window may open microphone and camera: the main window, while it shows a page of its installation, once
+    /// the person has said yes. Never a viewer, the first-run screen or an address from elsewhere, the file host's
+    /// included.
+    fn may_open_media(&self, label: &str, page: &Url) -> bool {
+        self.main.as_ref().is_some_and(|main| {
+            main.label == label && same_origin(&main.origin, page) && self.settings.allows_media(&main.origin)
+        })
+    }
+
+    /// A request for microphone and camera of the page in the window `label`, which has to be the main window; `answered`
+    /// gets the answer if the person is asked. Only over a window that is `shown`: a question about a closed one would
+    /// come out of nowhere.
+    fn request_media(&mut self, label: &str, shown: bool, answered: Sender<bool>) -> Media {
+        let Some(main) = self.main.as_mut().filter(|main| main.label == label) else {
+            return Media::Refused;
+        };
+        if self.settings.allows_media(&main.origin) {
+            return Media::Allowed;
+        }
+        if !shown {
+            return Media::Refused;
+        }
+        main.asking.push(answered);
+        if main.asking.len() > 1 {
+            return Media::Asking;
+        }
+        Media::Ask { label: main.label.clone(), host: Installation::new(&main.origin, None).host().to_owned() }
+    }
+
+    /// The person's answer to the question in the window `label`, and the requests that wait for it. One for a window
+    /// that is gone counts for nothing: another installation may be on the screen by then.
+    fn answer_media(&mut self, label: &str, yes: bool) -> Vec<Sender<bool>> {
+        let Some(main) = self.main.as_mut().filter(|main| main.label == label) else {
+            return Vec::new();
+        };
+        if yes {
+            self.settings.allow_media(&main.origin);
+        }
+        std::mem::take(&mut main.asking)
     }
 
     fn save(&self) {
@@ -229,7 +286,8 @@ pub fn open_main(app: &AppHandle, origin: &Url, page: Option<Url>, show: bool) {
         let mut shell = lock(app);
         let label = shell.next_label(MAIN_PREFIX);
         let policy = Policy::new(origin.clone(), installation.file_origin());
-        let previous = shell.main.replace(Main { label: label.clone(), origin: origin.clone(), policy });
+        let previous =
+            shell.main.replace(Main { label: label.clone(), origin: origin.clone(), policy, asking: Vec::new() });
         // A sign-in at the installation before ends with its window.
         if shell.pending.as_ref().is_some_and(|pending| &pending.origin != origin) {
             shell.pending = None;
@@ -247,13 +305,13 @@ pub fn open_main(app: &AppHandle, origin: &Url, page: Option<Url>, show: bool) {
         .window(&label)
         .permission("allow-desktop-badge")
         .permission("allow-desktop-notify")
+        .permission("allow-desktop-media")
         // The notification plugin asks this on every page; the installation sends its notifications through the bridge.
         .permission("notification:allow-is-permission-granted");
     if let Err(error) = app.add_capability(capability) {
         eprintln!("nacho: bridge not granted: {error}");
     }
     let target = page.unwrap_or_else(|| origin.clone());
-    let origin_json = serde_json::to_string(origin.as_str().trim_end_matches('/')).unwrap_or_default();
     let window = window_builder(app, &label, target)
         .inner_size(1200.0, 800.0)
         .min_inner_size(640.0, 480.0)
@@ -262,7 +320,7 @@ pub fn open_main(app: &AppHandle, origin: &Url, page: Option<Url>, show: bool) {
         // and the notifications. WebKit would otherwise suspend it after a few minutes (macOS 14 and later); for the
         // other web views, the bridge holds a lock (src/bridge.js).
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .initialization_script(BRIDGE.replace("__NACHO_ORIGIN__", &origin_json))
+        .initialization_script(bridge(origin, media::NAMED))
         .build();
     match window {
         Ok(window) => {
@@ -279,6 +337,13 @@ pub fn open_main(app: &AppHandle, origin: &Url, page: Option<Url>, show: bool) {
         let _ = start.hide();
     }
     refresh_file_origin(app, origin.clone());
+}
+
+/// The script of the bridge for the page of an installation, with the devices it may offer clips and calls with.
+fn bridge(origin: &Url, media: &[&str]) -> String {
+    BRIDGE
+        .replace("__NACHO_ORIGIN__", &serde_json::json!(origin.as_str().trim_end_matches('/')).to_string())
+        .replace("__NACHO_MEDIA__", &serde_json::json!(media).to_string())
 }
 
 /// The file host may have changed since the installation was added: the app asks again in the background.
@@ -303,8 +368,10 @@ fn window_builder<'a>(app: &'a AppHandle, label: &'a str, url: Url) -> WebviewWi
     let navigating = app.clone();
     let opening = app.clone();
     let downloading = app.clone();
+    let asked = app.clone();
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("Nacho")
+        .on_permission_request(move |webview, kind| media::answer(kind, may_open_media(&asked, &webview)))
         .on_navigation(move |url| navigation(&navigating, url))
         .on_new_window(move |url, _| {
             new_window(&opening, url);
@@ -453,6 +520,7 @@ pub fn open_start(app: &AppHandle) {
             local
         })
         .initialization_script(texts::start_script())
+        .on_permission_request(|_, kind| media::answer(kind, false))
         .build();
     match window {
         Ok(window) => show_window(&window),
@@ -707,6 +775,43 @@ pub fn deliver(app: &AppHandle, request: &serde_json::Value) {
     }
 }
 
+/// The person has closed the main window. Its page goes on unseen and must not hold on to microphone and camera: it
+/// leaves a call and ends a recording (apps/web/src/lib/desktop-protocol.ts).
+pub fn closed(app: &AppHandle) {
+    deliver(app, &serde_json::json!({ "type": "closed" }));
+}
+
+/// Whether the web view may open microphone and camera now (src/media.rs, answer).
+fn may_open_media(app: &AppHandle, webview: &Webview) -> bool {
+    // Before the lock: the question goes through the main thread.
+    let Ok(page) = webview.url() else {
+        return false;
+    };
+    lock(app).may_open_media(webview.label(), &page)
+}
+
+/// A request of the page in the window `label` for microphone and camera (src/media.rs, request).
+pub fn request_media(app: &AppHandle, label: &str, answered: Sender<bool>) -> Media {
+    // Before the lock: the question goes through the main thread.
+    let shown = main_window(app).is_some_and(|window| window.is_visible().unwrap_or(false));
+    lock(app).request_media(label, shown, answered)
+}
+
+/// The person's answer to the question about microphone and camera in the window `label` (src/media.rs).
+pub fn answer_media(app: &AppHandle, label: &str, yes: bool) {
+    let waiting = {
+        let mut shell = lock(app);
+        let waiting = shell.answer_media(label, yes);
+        if yes {
+            shell.save();
+        }
+        waiting
+    };
+    for answered in waiting {
+        let _ = answered.try_send(yes);
+    }
+}
+
 /// The number on the app's icon and in the tray; 0 removes it. macOS and Linux have one number for the whole app, which
 /// any window sets; Windows puts it on the taskbar button of the main window, which takes it along when it closes.
 pub fn set_badge(app: &AppHandle, count: i64) {
@@ -788,7 +893,7 @@ pub fn watching(app: &AppHandle) -> bool {
 }
 
 /// The window of the app that is on the screen, the main window or the first-run screen: the one with the focus, or
-/// else the first that is shown. A dialog of the app goes over it (src/update.rs).
+/// else the first that is shown. A dialog of the app goes over it (src/dialog.rs).
 pub fn shown_window(app: &AppHandle) -> Option<WebviewWindow> {
     let shown: Vec<WebviewWindow> = [main_window(app), app.get_webview_window(START)]
         .into_iter()
@@ -1048,8 +1153,12 @@ mod tests {
     }
 
     #[test]
-    fn the_bridge_names_the_installation() {
-        assert!(BRIDGE.contains("const origin = __NACHO_ORIGIN__;"));
+    fn the_bridge_names_the_installation_and_the_devices() {
+        let script = bridge(&origin(), &["microphone", "camera"]);
+        assert!(script.contains(r#"const origin = "https://chat.example.com";"#));
+        assert!(script.contains(r#"const media = ["microphone","camera"];"#));
+        assert!(bridge(&origin(), &[]).contains("const media = [];"));
+        assert!(!script.contains("__NACHO_ORIGIN__;") && !script.contains("__NACHO_MEDIA__;"));
     }
 
     fn shell() -> Shell {
@@ -1113,5 +1222,113 @@ mod tests {
         assert_eq!(shell.waiting_for(&exchange), None);
         assert!(!shell.finish(&exchange));
         assert!(shell.pending.is_some());
+    }
+
+    /// A shell whose main window `main-1` shows the installation.
+    fn shell_with_main() -> Shell {
+        let mut shell = shell();
+        shell.settings.remember(Installation::new(&origin(), None));
+        let policy = Policy::new(origin(), Url::parse("https://files.example.com").ok());
+        shell.main = Some(Main { label: "main-1".to_owned(), origin: origin(), policy, asking: Vec::new() });
+        shell
+    }
+
+    #[test]
+    fn only_the_page_of_the_installation_in_the_main_window_opens_devices() {
+        let page = Url::parse("https://chat.example.com/s/acme/c/1").unwrap();
+        let mut shell = shell_with_main();
+        // A page that skips the question.
+        assert!(!shell.may_open_media("main-1", &page));
+        shell.settings.allow_media(&origin());
+        assert!(shell.may_open_media("main-1", &page));
+        for label in ["viewer-2", START, "main-2", ""] {
+            assert!(!shell.may_open_media(label, &page), "{label}");
+        }
+        for address in [
+            "https://files.example.com/nacho-files/abc",
+            "https://chat.example.com:8443/",
+            "http://chat.example.com/",
+            "https://chat.example.com.evil.example/",
+            "about:blank",
+        ] {
+            assert!(!shell.may_open_media("main-1", &Url::parse(address).unwrap()), "{address}");
+        }
+        // The installation removed, then the window closed for good.
+        shell.settings.forget(&origin());
+        assert!(!shell.may_open_media("main-1", &page));
+        shell.main = None;
+        assert!(!shell.may_open_media("main-1", &page));
+    }
+
+    fn requested(shell: &mut Shell) -> (Media, tauri::async_runtime::Receiver<bool>) {
+        let (answered, answer) = tauri::async_runtime::channel(1);
+        let label = shell.main.as_ref().map(|main| main.label.clone()).unwrap_or_default();
+        (shell.request_media(&label, true, answered), answer)
+    }
+
+    fn answered(shell: &mut Shell, label: &str, yes: bool) -> usize {
+        let waiting = shell.answer_media(label, yes);
+        waiting.iter().for_each(|answered| answered.try_send(yes).unwrap());
+        waiting.len()
+    }
+
+    #[test]
+    fn microphone_and_camera_are_asked_for_once() {
+        let mut shell = shell_with_main();
+        let (first, mut answer) = requested(&mut shell);
+        assert!(matches!(first, Media::Ask { label, host } if label == "main-1" && host == "chat.example.com"));
+        // A second request waits for the question on the screen.
+        let (second, mut also) = requested(&mut shell);
+        assert!(matches!(second, Media::Asking));
+
+        // A no is not remembered: the next request asks again.
+        assert_eq!(answered(&mut shell, "main-1", false), 2);
+        assert_eq!((answer.try_recv(), also.try_recv()), (Ok(false), Ok(false)));
+        assert!(!shell.settings.allows_media(&origin()));
+        let (again, mut answer) = requested(&mut shell);
+        assert!(matches!(again, Media::Ask { .. }));
+
+        // A yes is.
+        assert_eq!(answered(&mut shell, "main-1", true), 1);
+        assert_eq!(answer.try_recv(), Ok(true));
+        assert!(matches!(requested(&mut shell).0, Media::Allowed));
+    }
+
+    #[test]
+    fn a_closed_window_asks_nothing() {
+        let mut shell = shell_with_main();
+        let (answered, mut answer) = tauri::async_runtime::channel(1);
+        assert!(matches!(shell.request_media("main-1", false, answered), Media::Refused));
+        assert!(answer.try_recv().is_err());
+        // The next request, over the window, brings the question.
+        assert!(matches!(requested(&mut shell).0, Media::Ask { .. }));
+        // An earlier yes holds in a window that is not on the screen, too: a minimized one stays in its call.
+        shell.settings.allow_media(&origin());
+        let (answered, _answer) = tauri::async_runtime::channel(1);
+        assert!(matches!(shell.request_media("main-1", false, answered), Media::Allowed));
+    }
+
+    #[test]
+    fn an_answer_for_a_window_that_is_gone_counts_for_nothing() {
+        let mut shell = shell_with_main();
+        let (_, mut answer) = requested(&mut shell);
+        let other = Url::parse("https://other.example.com").unwrap();
+        shell.settings.remember(Installation::new(&other, None));
+        let policy = Policy::new(other.clone(), None);
+        shell.main = Some(Main { label: "main-2".to_owned(), origin: other.clone(), policy, asking: Vec::new() });
+        // The page before gets no answer any more, and nobody the yes that was meant for it.
+        assert!(answer.is_closed() && answer.try_recv().is_err());
+        let (now, _) = requested(&mut shell);
+        assert!(matches!(now, Media::Ask { label, .. } if label == "main-2"));
+        assert_eq!(answered(&mut shell, "main-1", true), 0);
+        assert!(!shell.settings.allows_media(&origin()) && !shell.settings.allows_media(&other));
+
+        // A request that comes from the page before is not taken for one of this page.
+        let (late, _answer) = tauri::async_runtime::channel(1);
+        assert!(matches!(shell.request_media("main-1", true, late), Media::Refused));
+
+        // Without a window, there is nothing to ask about.
+        shell.main = None;
+        assert!(matches!(requested(&mut shell).0, Media::Refused));
     }
 }

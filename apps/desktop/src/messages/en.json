@@ -63,6 +63,12 @@
     "turnOn": "Turn On",
     "cancel": "Cancel"
   },
+  "media": {
+    "question": "Allow {host} to use microphone and camera?",
+    "questionText": "Clips and calls need them. Nacho remembers this until you remove the installation.",
+    "allow": "Allow",
+    "doNotAllow": "Don’t Allow"
+  },
   "start": {
     "known": "Your installations",
     "add": "Add an installation",

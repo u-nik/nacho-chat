@@ -162,7 +162,7 @@ func (w *RemovalWorker) Work(ctx context.Context, job *river.Job[RemovalArgs]) e
 	if err != nil {
 		return fmt.Errorf("begin removal of space %s: %w", spaceID, err)
 	}
-	purge := chat.MessagePurge{Tenants: w.tenants, SpaceID: spaceID, Batch: w.batch, Turn: w.turn}
+	purge := chat.MessagePurge{Tenants: w.tenants, Jobs: w.jobs, SpaceID: spaceID, Batch: w.batch, Turn: w.turn}
 	done, err := purge.Run(ctx)
 	if err == nil && !done {
 		return river.JobSnooze(0)

@@ -9,7 +9,7 @@ Pins collect messages that everybody in a conversation needs again and again: a 
 
 ## Pin a message
 
-Open the menu of the message and choose **Pin**. Replies in a thread can be pinned as well. The message then shows who pinned it.
+Open the menu of the message and choose **Pin**. Replies in a thread can be pinned as well, [self-deleting messages](./self-deleting.md) cannot. The message then shows who pinned it.
 
 Pinning sends no notification. If others should know about it, write a message.
 

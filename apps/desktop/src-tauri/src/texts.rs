@@ -1,5 +1,5 @@
-//! The app's own texts in the language of the operating system: the menu, the tray, the updates and the first-run screen
-//! (src/start.js). Each language is a file, src/messages/<language>.json, in the format of the web client's and the
+//! The app's own texts in the language of the operating system: the menu, the tray, the app's questions and the first-run
+//! screen (src/start.js). Each language is a file, src/messages/<language>.json, in the format of the web client's and the
 //! server's with nothing but placeholders in it (docs/specification.md 3.16, 5.12). A further one takes only its file.
 
 use std::sync::LazyLock;
@@ -27,6 +27,7 @@ pub struct Texts {
     pub tray: Tray,
     pub updates: Updates,
     pub prereleases: Prereleases,
+    pub media: Media,
     /// Those of the first-run screen, which src/start.js takes (`start_script`).
     #[serde(rename = "start")]
     _start: IgnoredAny,
@@ -110,6 +111,16 @@ pub struct Prereleases {
     pub cancel: String,
 }
 
+/// The question before the page of an installation uses microphone and camera (src/media.rs).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Media {
+    pub question: WithHost,
+    pub question_text: String,
+    pub allow: String,
+    pub do_not_allow: String,
+}
+
 /// A text with the placeholder `{version}`.
 #[derive(Deserialize)]
 pub struct WithVersion(String);
@@ -127,6 +138,16 @@ pub struct WithCount(String);
 impl WithCount {
     pub fn with(&self, count: i64) -> String {
         self.0.replace("{count}", &count.to_string())
+    }
+}
+
+/// A text with the placeholder `{host}`.
+#[derive(Deserialize)]
+pub struct WithHost(String);
+
+impl WithHost {
+    pub fn with(&self, host: &str) -> String {
+        self.0.replace("{host}", host)
     }
 }
 
@@ -298,7 +319,7 @@ mod tests {
             texts.into_iter().filter(|(key, text)| !key.starts_with("start.") && text.contains('{')).count()
         };
         for (language, _) in FILES {
-            let Texts { tray, updates, .. } = texts_in(language);
+            let Texts { tray, updates, media, .. } = texts_in(language);
             let version = [
                 &updates.downloading,
                 &updates.restart,
@@ -314,8 +335,10 @@ mod tests {
             }
             let said = tray.unread.with(1204);
             assert!(said.contains("1204") && !said.contains(['{', '}']), "{language}: {said}");
+            let said = media.question.with("chat.example.com");
+            assert!(said.contains("chat.example.com") && !said.contains(['{', '}']), "{language}: {said}");
             // Any other text with a placeholder would be shown as it is written.
-            assert_eq!(own(tree_of(language)), version.len() + 1, "{language}: another text has a placeholder");
+            assert_eq!(own(tree_of(language)), version.len() + 2, "{language}: another text has a placeholder");
         }
     }
 

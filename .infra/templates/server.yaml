@@ -330,6 +330,21 @@ spec:
             - name: NACHO_CALLS_MAX_PARTICIPANTS
               value: {{ $.Values.calls.maxParticipants | quote }}
             {{- end }}
+            {{- if and (ne $role "realtime") (include "nacho.searchEngine" $) }}
+            # The search engine (docs/specification.md 5.11): worker writes the messages to it, api asks it what matches.
+            - name: NACHO_OPENSEARCH_URL
+              value: {{ include "nacho.searchEngineURL" $ | quote }}
+            - name: NACHO_OPENSEARCH_USER
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "opensearch" | quote }}, key: username }
+            - name: NACHO_OPENSEARCH_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "opensearch" | quote }}, key: password }
+            {{- if not $.Values.opensearch.enabled }}
+            - name: NACHO_OPENSEARCH_INDEX_PREFIX
+              value: {{ $.Values.externalOpensearch.indexPrefix | quote }}
+            {{- end }}
+            {{- end }}
             {{- if and (eq $role "api") (ne (int $.Values.api.rateLimitFactor) 1) }}
             # More headroom for frequent actions than in production, for example for browser tests
             # (docs/specification.md 5.7).

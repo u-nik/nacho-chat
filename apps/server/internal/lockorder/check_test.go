@@ -15,6 +15,7 @@ var (
 			{Table: "marks", Under: "links", By: "link_id"},
 			{Table: "members"},
 			{Table: "river_job"},
+			{Table: "settings", One: true},
 		},
 		Exceptions: []Exception{
 			{Query: "Passed", Reason: "of a library"},
@@ -104,6 +105,9 @@ func TestATransactionLocksInTheOrder(t *testing.T) {
 		"several in no order": {
 			steps: []step{{"E", unsorted, []any{"s", "guest"}}},
 			want:  "E locks several rows of members without the order of their key",
+		},
+		"the only row of its table, twice": {
+			steps: []step{{"O", "update settings set name = $1", []any{"a"}}, {"P", "update settings set name = $1", []any{"b"}}},
 		},
 		"several in no order, as an exception": {
 			steps: []step{{"SweepMembers", unsorted, []any{"s", "guest"}}},

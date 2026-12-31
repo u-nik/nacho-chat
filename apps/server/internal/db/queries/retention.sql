@@ -245,7 +245,9 @@ named as (
 reacted as (
     delete from reactions x where x.space_id = @space_id and x.message_id = any (@ids::uuid[])),
 pinned as (
-    delete from pinned_messages x where x.space_id = @space_id and x.message_id = any (@ids::uuid[]))
+    delete from pinned_messages x where x.space_id = @space_id and x.message_id = any (@ids::uuid[])),
+covered as (
+    delete from self_deleting_messages x where x.space_id = @space_id and x.message_id = any (@ids::uuid[]))
 delete from message_search x where x.space_id = @space_id and x.message_id = any (@ids::uuid[]);
 
 -- name: DeleteNotificationsOfMessages :exec

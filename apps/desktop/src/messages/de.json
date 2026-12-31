@@ -63,6 +63,12 @@
     "turnOn": "Einschalten",
     "cancel": "Abbrechen"
   },
+  "media": {
+    "question": "Darf {host} Mikrofon und Kamera verwenden?",
+    "questionText": "Clips und Anrufe brauchen sie. Nacho merkt sich die Erlaubnis, bis du die Installation entfernst.",
+    "allow": "Erlauben",
+    "doNotAllow": "Nicht erlauben"
+  },
   "start": {
     "known": "Deine Installationen",
     "add": "Installation hinzufügen",

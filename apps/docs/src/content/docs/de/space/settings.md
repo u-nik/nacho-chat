@@ -36,6 +36,10 @@ Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet 
 
 **Vorschauen für Links** entscheidet, ob Nacho zu Links in Nachrichten eine Karte zeigt. Dafür ruft der Server die verlinkte Seite auf. Der Schalter fehlt, wenn die Installation solche Aufrufe nicht erlaubt.
 
+## Selbstlöschende Nachrichten
+
+**Selbstlöschende Nachrichten erlauben** ist anfangs aus, und nur Owner ändern es. Ist es an, können alle in Channels und Direktnachrichten eine Nachricht senden, die verdeckt ist, bis man sie öffnet, und kurz danach weg: [Selbstlöschende Nachrichten](../messages/self-deleting.md). Schaltest du es aus, kann niemand neue senden; schon gesendete bleiben, bis ihre Zeit vorbei ist. Das [Audit-Protokoll](./audit-log.md) hält die Änderung fest.
+
 ## Suche
 
 **Suchsprache** ist Deutsch oder Englisch und bestimmt, welche Formen eines Worts die Suche erkennt. Nach einer Änderung dauert es einen Moment, bis ältere Nachrichten so gefunden werden.

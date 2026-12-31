@@ -138,6 +138,7 @@ export interface LineTexts {
   // Before what a message without a comment forwards, and for one that forwards nothing that is left.
   forwarded: string;
   forwardedMessage: string;
+  selfDeleting: string;
   call: string;
   deleted: string;
   deletedAccount: string;
@@ -173,11 +174,19 @@ export function lastLine(
     before.push(texts.by({ name: author }));
   }
   if (what.length === 0) {
-    what.push({ kind: "text", text: message.kind === "call" ? texts.call : texts.forwardedMessage });
+    what.push({ kind: "text", text: withoutAnything(message, texts) });
   } else if (message.body === "" && message.forwarded != null) {
     before.push(texts.forwarded);
   }
   return before.length === 0 ? what : [{ kind: "text", text: `${before.join(" ")} ` }, ...what];
+}
+
+// What stands for a message that has neither text nor files.
+function withoutAnything(message: Message, texts: LineTexts): string {
+  if (message.selfDeleting != null) {
+    return texts.selfDeleting;
+  }
+  return message.kind === "call" ? texts.call : texts.forwardedMessage;
 }
 
 // What a message without a word says: the names of its files, or nothing but signs of the formatting, such as a single

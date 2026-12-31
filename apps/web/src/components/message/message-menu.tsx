@@ -34,6 +34,7 @@ import {
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { canForward, said } from "@/lib/forwarding";
 import { pinOf } from "@/lib/pins";
+import { isSelfDeleting } from "@/lib/self-deleting";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Message, SavedMessageMark } from "@/types";
@@ -118,20 +119,24 @@ export function MessageMenu({
     ...(markUnread === null
       ? []
       : [{ testId: "message-mark-unread", icon: CircleDot, label: texts.markUnread, run: () => markUnread(message) }]),
-    // Likewise what they saved for themselves.
-    {
-      testId: mark === null ? "message-save" : "message-unsave",
-      icon: mark === null ? Bookmark : BookmarkX,
-      label: mark === null ? messages.saved.save : messages.saved.remove,
-      run: () => (mark === null ? saved.save(message.id) : saved.remove(message.id)),
-    },
-    {
-      testId: "message-remind",
-      icon: AlarmClock,
-      label: mark === null || mark.remindAt === null ? messages.saved.remind : messages.saved.changeReminder,
-      run: () => {},
-      remind: true,
-    },
+    // Likewise what they saved for themselves. A message that deletes itself is not there to come back to (3.7).
+    ...(isSelfDeleting(message)
+      ? []
+      : [
+          {
+            testId: mark === null ? "message-save" : "message-unsave",
+            icon: mark === null ? Bookmark : BookmarkX,
+            label: mark === null ? messages.saved.save : messages.saved.remove,
+            run: () => (mark === null ? saved.save(message.id) : saved.remove(message.id)),
+          },
+          {
+            testId: "message-remind",
+            icon: AlarmClock,
+            label: mark === null || mark.remindAt === null ? messages.saved.remind : messages.saved.changeReminder,
+            run: () => {},
+            remind: true,
+          },
+        ]),
     ...(openThread !== null && canReply
       ? [
           {

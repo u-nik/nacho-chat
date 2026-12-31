@@ -5,6 +5,7 @@ use tauri::{AppHandle, Webview};
 
 use crate::address::{self, AddressError};
 use crate::check;
+use crate::media;
 use crate::shell::{self, Notice, StartState};
 
 #[tauri::command]
@@ -69,4 +70,10 @@ pub fn desktop_badge(app: AppHandle, webview: Webview, count: i64) {
 #[tauri::command]
 pub fn desktop_notify(app: AppHandle, webview: Webview, notice: Notice) -> bool {
     shell::is_main(&app, webview.label()) && shell::notify(&app, notice)
+}
+
+/// Whether the page may open microphone and camera; asks the person if nobody has said yes yet (src/media.rs).
+#[tauri::command]
+pub async fn desktop_media(app: AppHandle, webview: Webview) -> bool {
+    media::request(&app, webview.label()).await
 }

@@ -2,7 +2,8 @@
 
 Not another chat, obviously: a multi-tenant chat platform. It is open source, can be run on your own server or
 Kubernetes cluster, and will also be available as a hosted service. What is built and how is defined in
-[docs/specification.md](docs/specification.md); the working rules are in [AGENTS.md](AGENTS.md).
+[docs/specification.md](docs/specification.md); how the code is put together is in
+[ARCHITECTURE.md](ARCHITECTURE.md), and the working rules are in [AGENTS.md](AGENTS.md).
 
 Status: milestones M0 to M5 are implemented (specification 9), as is the chart for existing clusters. The
 [documentation](https://u-nik.github.io/nacho-chat/) in English and German says how to use Nacho and
@@ -74,7 +75,7 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 |---|---|
 | `task check` | Formatting, linting, types, unit tests, generated code, chart (also validated against the oldest and newest supported Kubernetes with `kubeconform` from a container, which fetches each schema from the network once), alert rules with `promtool` and the script of the copy outside the cluster with `rclone`, each from a container, the prompts of the unattended agents with `jq`, actions of the workflows pinned to commits, images to digests, known vulnerabilities in the libraries of server, web client and desktop client, looked up over the network (specification 7.5); without a cluster |
 | `task vulnerabilities:image` | Builds the server's image and checks it for known vulnerabilities with Trivy from a container |
-| `task test:integration` | Server against real PostgreSQL, NATS, object storage, and clamd in throwaway containers |
+| `task test:integration` | Server against real PostgreSQL, NATS, object storage, clamd and OpenSearch in throwaway containers |
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
 | `task test:nats` | NATS in the cluster from `task up` refuses a pod without credentials that the network lets through, and allows the roles only their subjects (specification 5.8) |
@@ -142,6 +143,7 @@ their prompts.
 - The agents' own rules are `agentic-worker.yaml`, every `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`, and everything
   in a `.claude/`. A pull request that changes one is always `risk:high`, and the merge workflow does not merge it: once
   everything else is in order, it sets the issue to Needs Info, and a person merges the pull request.
+  What a change adds to know about the code therefore goes into an `ARCHITECTURE.md`, which is none of these.
 - Every workflow can ask in the issue (Needs Info) or stop (Blocked). Answer or unblock it, then move the issue back
   to the ready status of that workflow: its thread continues.
 - The build and the review share one session at a time, the merge runs one at a time, the classification without a

@@ -1,0 +1,3 @@
+/* The texts of Info.plist in English. */
+"NSMicrophoneUsageDescription" = "Nacho uses the microphone when you record a clip or join a call.";
+"NSCameraUsageDescription" = "Nacho uses the camera when you record a video clip or turn it on in a call.";

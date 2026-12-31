@@ -98,7 +98,7 @@ services:
     environment:
       <<: *app
       # As in the chart: enough for the queues of the worker together.
-      NACHO_DB_POOL_SIZE: 37
+      NACHO_DB_POOL_SIZE: 38
       NACHO_SMTP_HOST: ${NACHO_SMTP_HOST:?see env.example}
       NACHO_SMTP_PORT: ${NACHO_SMTP_PORT:-587}
       NACHO_SMTP_SECURITY: ${NACHO_SMTP_SECURITY:-starttls}

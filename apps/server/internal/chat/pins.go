@@ -51,6 +51,9 @@ func (s *Service) pin(ctx context.Context, who tenant.Principal, spaceID, conver
 		if err := checkPosting(ctx, scope, conversation, false); err != nil {
 			return err
 		}
+		if err := notSelfDeleting(ctx, scope, message); err != nil {
+			return err
+		}
 		changed, err := change(scope)
 		if err != nil {
 			return err

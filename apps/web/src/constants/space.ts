@@ -14,8 +14,16 @@ export const MESSAGE_SWITCHES = ["linkPreviews"] as const satisfies readonly Swi
 // The switch that opens the Space to connected applications; the form leaves it out where the installation has none.
 export const APPLICATION_SWITCHES = ["membersMayConnectApps"] as const satisfies readonly SwitchKey[];
 
+// The switch that allows messages that delete themselves (specification 3.7).
+export const SELF_DELETING_SWITCHES = ["selfDeletingMessages"] as const satisfies readonly SwitchKey[];
+
 // Every switch the form saves.
-export const SETTING_SWITCHES = [...INVITATION_SWITCHES, ...MESSAGE_SWITCHES, ...APPLICATION_SWITCHES] as const;
+export const SETTING_SWITCHES = [
+  ...INVITATION_SWITCHES,
+  ...MESSAGE_SWITCHES,
+  ...APPLICATION_SWITCHES,
+  ...SELF_DELETING_SWITCHES,
+] as const;
 
 export type SettingSwitch = (typeof SETTING_SWITCHES)[number];
 

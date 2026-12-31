@@ -34,7 +34,9 @@ export function RefusedFiles({ refused, onDismiss }: RefusedFilesProps) {
               ? texts.refused.too_large({ name: entry.name, limit })
               : entry.reason === "too_many"
                 ? texts.refused.too_many({ name: entry.name, limit: LIMITS.attachmentsPerMessage })
-                : texts.refused.empty({ name: entry.name })}
+                : entry.reason === "text_only"
+                  ? texts.refused.text_only({ name: entry.name })
+                  : texts.refused.empty({ name: entry.name })}
           </li>
         ))}
       </ul>
