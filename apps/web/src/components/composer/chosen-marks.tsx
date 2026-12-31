@@ -15,7 +15,7 @@ interface ChosenMarksProps {
 export function ChosenMarks({ marks, disabled, onClear }: ChosenMarksProps) {
   const texts = useMessages().priority;
   return (
-    <div className="flex min-w-0 items-center gap-2 px-2 pt-1" data-testid="composer-marks">
+    <div className="flex min-w-0 items-center gap-2 ps-2 pt-1" data-testid="composer-marks">
       <PriorityMark priority={marks.priority} />
       {marks.acknowledgementRequested && <AcknowledgementRequest />}
       <Button
