@@ -252,6 +252,8 @@ type failingEngine struct {
 	*httptest.Server
 	mode     atomic.Pointer[string]
 	requests atomic.Int64
+	// meanwhile is done before each request is answered, if there is anything.
+	meanwhile atomic.Pointer[func()]
 }
 
 const (
@@ -277,6 +279,9 @@ func newFailingEngine(t *testing.T) *failingEngine {
 	forwards := httputil.NewSingleHostReverseProxy(address)
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
+		if meanwhile := f.meanwhile.Load(); meanwhile != nil {
+			(*meanwhile)()
+		}
 		mode := *f.mode.Load()
 		if mode == engineForgets && !strings.HasSuffix(r.URL.Path, "/_mapping") ||
 			mode == engineIsFull && (r.Method != http.MethodPut || strings.Contains(r.URL.Path[1:], "/")) {
@@ -959,6 +964,63 @@ func TestAListGoesOnBehindEveryHit(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The last hit of a page is deleted after PostgreSQL has checked it and before the page is read. Of several words, the
+// list goes on behind it all the same.
+func TestAListGoesOnBehindAHitThatIsDeletedMeanwhile(t *testing.T) {
+	t.Parallel()
+	engine := newFailingEngine(t)
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	remove := func(message openapi.Message) {
+		if err := d.Chat.DeleteMessage(t.Context(), ada.Principal(), acme.Id, general.Id, message.Id); err != nil {
+			t.Error(err)
+		}
+	}
+	for range 3 {
+		d.Say(t, ada, acme, general.Id, "red dashboard, still there")
+	}
+	// As many as the engine is asked for at first, but for one: the index does not know yet that they are gone, so the
+	// engine is asked once more, after the check of the last.
+	var gone []openapi.Message
+	for range 6 {
+		gone = append(gone, d.Say(t, ada, acme, general.Id, "red dashboard"))
+	}
+	last := d.Say(t, ada, acme, general.Id, "red dashboard")
+	d.Index(t)
+	for _, message := range gone {
+		remove(message)
+	}
+	chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
+
+	// The engine is asked for whole words and for parts, then for more.
+	var asked atomic.Int64
+	meanwhile := func() {
+		if asked.Add(1) == 3 {
+			remove(last)
+		}
+	}
+	engine.meanwhile.Store(&meanwhile)
+	size, sort := 1, openapi.Relevance
+	list, err := d.Chat.SearchMessages(t.Context(), ada.Principal(), acme.Id, "red dash", chat.SearchFilter{}, &sort, nil, &size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 || !list.PartsOfWords || list.NextCursor == nil {
+		t.Fatalf("the page behind the deleted hit has %d messages, from the engine %t, and goes on %t", len(list.Items), list.PartsOfWords, list.NextCursor != nil)
+	}
+	engine.is(engineRefuses)
+	size = 50
+	list, err = d.Chat.SearchMessages(t.Context(), ada.Principal(), acme.Id, "red dash", chat.SearchFilter{}, &sort, list.NextCursor, &size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 3 || list.PartsOfWords {
+		t.Errorf("behind the deleted hit PostgreSQL lists %d messages, want 3", len(list.Items))
 	}
 }
 

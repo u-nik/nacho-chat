@@ -103,32 +103,30 @@ func cursorBehind(ctx context.Context, scope *tenant.Scope, words searchWords, s
 	behind := rankedCursor{
 		Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed, Truncated: list.Truncated,
 	}
-	// Without its message, the hit has just been deleted.
-	var message *openapi.Message
+	// A message that is not there has just been deleted. An ID begins with the time as well.
+	at := time.Unix(hit.ID.Time().UnixTime())
 	if last := len(list.Items) - 1; last >= 0 && list.Items[last].Message.Id == hit.ID {
-		message = &list.Items[last].Message
+		at = list.Items[last].Message.CreatedAt
 	}
 	if hit.Inside() && search.Query.PartsByAge() {
 		// The list has shown every hit on the whole words, and of the beginnings those that are newer than this hit, or
 		// than what is worth as much by its age.
 		before := hit.ID
-		if message != nil && !hit.ByAge(message.CreatedAt) {
+		if !hit.ByAge(at) {
 			before = lastIDOf(hit.WorthLessUntil())
 		}
 		behind.Relevance, behind.Before = behindWholeWords, &before
 		return page.Encode(behind)
 	}
-	if message == nil {
-		return page.Encode(behind)
-	}
 	least := float32(leastRank)
 	if hit.Inside() {
-		least = hit.Rank(message.CreatedAt)
+		least = hit.Rank(at)
 	}
 	ranked, err := rank(ctx, scope.Queries, search.Space, search.Language, words, []uuid.UUID{hit.ID}, least)
 	if err != nil {
 		return nil, err
 	}
+	// Of a deleted message, PostgreSQL knows no place, and the list ends.
 	if len(ranked) == 1 {
 		behind.Relevance = ranked[0].Relevance
 	}

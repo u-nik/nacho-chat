@@ -421,17 +421,20 @@ func TestThePlaceOfAnIDSortsAsTheID(t *testing.T) {
 
 func TestAHitWithAPartOfAWordHasTheRankOfItsMentions(t *testing.T) {
 	t.Parallel()
-	at := time.Date(2026, time.December, 31, 12, 0, 0, 0, time.UTC)
+	// Near the end of a step of the index, where it knows an age the least.
+	at := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
 	age := indexed(ageOf(at), 0)
 	if off := age / ageOf(at); off > 1 || off < 1-1.0/256 {
 		t.Errorf("the index has %v of an age, want it rounded down by at most one in 256", off)
 	}
-	for _, times := range []float64{1, 2, 4, 10, 60, 300} {
+	for _, times := range []float64{1, 2, 4, 10, 60, 255, 600} {
 		r := times / 10
 		hit := Place{Worth: float64(float32(baseWorth + math.Log2(r/(r+1)) + math.Log2(age)))}
 		if hit.ByAge(at) {
 			t.Errorf("a hit that says the word %v times counts by its age alone", times)
 		}
+		// PostgreSQL counts no more than 255.
+		r = min(times, 255) / 10
 		if got := hit.Rank(at); math.Abs(float64(got)-r/(r+1)) > 1e-7 {
 			t.Errorf("a hit that says the word %v times has the rank %v, want %v", times, got, r/(r+1))
 		}

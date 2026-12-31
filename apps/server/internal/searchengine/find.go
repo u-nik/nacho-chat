@@ -106,11 +106,16 @@ func (p Place) WorthLessUntil() time.Time {
 // time, has it as a part: r/(r+1), with r a tenth of how often. A hit that counts by its age alone has a rank far below
 // that of any word.
 func (p Place) Rank(at time.Time) float32 {
-	// The weight of a word in PostgreSQL, a number of single precision.
-	const word = float64(float32(0.1))
+	const (
+		// word is the weight of a word in PostgreSQL, a number of single precision.
+		word = float64(float32(0.1))
+		// places is how many times PostgreSQL counts a word in a message.
+		places = 255
+	)
 	rank := min(math.Exp2(p.Worth-baseWorth)/indexed(ageOf(at), 0), 0.9999)
 	// A worth is a number of single precision as well: a whole number of times leaves nothing of its rounding.
 	if times := math.Round(rank / (1 - rank) / word); times >= 1 {
+		times = min(times, places)
 		rank = times * word / (times*word + 1)
 	}
 	return float32(rank)
