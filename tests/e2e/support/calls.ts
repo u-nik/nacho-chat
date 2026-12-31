@@ -55,12 +55,16 @@ export async function silentMicrophone(page: Page): Promise<void> {
 /** The person's connection to the media server, which a test cuts and brings back. */
 export interface CallConnection {
   /**
-   * Until `restore`, every attempt to come back fails; the first one has when this returns. With `media`, the pictures
+   * Until `restore`, every attempt to come back fails; the first one has begun when this returns. With `media`, the pictures
    * and voices are cut as well, and the media server lets the person go.
    */
   cut: (options?: { media: boolean }) => Promise<void>;
   restore: () => void;
 }
+
+// How long an attempt to come back takes to fail. livekit-client gives up after ten: failing at once, they would hardly
+// last until the media server has let the person go.
+const ATTEMPT_MS = 3_000;
 
 interface ConnectionWindow {
   nachoE2eConnections: RTCPeerConnection[];
@@ -69,14 +73,14 @@ interface ConnectionWindow {
 /** To be called before the page loads. */
 export async function callConnection(page: Page, guard: PageGuard): Promise<CallConnection> {
   // livekit-client logs every attempt that fails, and that the media server no longer knows the person.
-  guard.allowConsole(/^Websocket closed during connection establishment/);
+  guard.allowConsole(/^Websocket got closed during a \(re\)connection attempt/);
   guard.allowConsole(/^Received leave request while trying to \(re\)connect/);
   let down = false;
   let refused = () => {};
   const open = new Set<WebSocketRoute>();
   await page.routeWebSocket(/\/rtc\b/, (socket) => {
     if (down) {
-      void socket.close();
+      setTimeout(() => void socket.close(), ATTEMPT_MS);
       refused();
       return;
     }

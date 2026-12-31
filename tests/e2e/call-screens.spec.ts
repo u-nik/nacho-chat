@@ -213,8 +213,13 @@ test("a screen stopped in the browser's own bar while the call reconnects shows 
   await expect.poll(() => Date.now() - began, { timeout: 2 * SETTLED }).toBeGreaterThan(SETTLED);
   await expect(bensPage.getByTestId("call-screen")).toHaveAttribute("data-on", "false");
   await expect(page.getByTestId("call-screen-share")).toHaveCount(0);
-  await bensPage.getByTestId("call-screen").click();
-  await expect.poll(picker.asked).toBe(2);
+  // The button asks again, once the first choice is dealt with.
+  await expect
+    .poll(async () => {
+      await bensPage.getByTestId("call-screen").click();
+      return picker.asked();
+    })
+    .toBe(2);
 });
 
 test("whoever comes back after a long outage takes their screen back if two others show theirs", async ({
