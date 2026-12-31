@@ -60,6 +60,8 @@ export interface Content {
   drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
   clip: string;
+  /** What a message of Deniz said, the first text first. */
+  edited: [string, string, string];
   offerName: string;
   emojiName: string;
   buildBot: string;
@@ -189,6 +191,11 @@ const en: Content = {
   },
   composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up. :nacho:" },
   clip: "What we agreed with Harbor Print, in a few words:",
+  edited: [
+    "Workshop with Harbor Print: **Tuesday** at 10:00, big meeting room. Please bring your drafts.",
+    "Workshop with Harbor Print: **Wednesday** at 10:00, big meeting room. Please bring your drafts.",
+    "Workshop with Harbor Print: **Wednesday** at 10:00, online.",
+  ],
   offerName: "offer.pdf",
   emojiName: "nacho",
   buildBot: "Build server",
@@ -322,6 +329,11 @@ const de: Content = {
   },
   composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite. :nacho:" },
   clip: "Was wir mit Hafendruck vereinbart haben, in wenigen Worten:",
+  edited: [
+    "Workshop mit Hafendruck: **Dienstag** um 10 Uhr im großen Besprechungsraum. Bringt bitte eure Entwürfe mit.",
+    "Workshop mit Hafendruck: **Mittwoch** um 10 Uhr im großen Besprechungsraum. Bringt bitte eure Entwürfe mit.",
+    "Workshop mit Hafendruck: **Mittwoch** um 10 Uhr, online.",
+  ],
   offerName: "angebot.pdf",
   emojiName: "nacho",
   buildBot: "Build-Server",

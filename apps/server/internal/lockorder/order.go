@@ -110,6 +110,7 @@ var Order = Rules{
 		{Table: "message_search", Under: "messages", By: "message_id"},
 		{Table: "search_entries", Under: "messages", By: "message_id"},
 		{Table: "message_forwards", Under: "messages", By: "message_id"},
+		{Table: "message_versions", Under: "messages", By: "message_id"},
 		{Table: "message_copies"},
 		{Table: "message_actions"},
 		{Table: "link_previews"},

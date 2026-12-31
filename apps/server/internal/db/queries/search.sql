@@ -267,7 +267,7 @@ select nacho_spaces_to_index(@max_rows);
 select nacho_spaces_to_fill(@after, @max_rows);
 
 -- name: TakeSearchToFill :one
--- Up to which message the entries of a Space from before 00104 are in the partitions. The row stays held until the batch
+-- Up to which message the entries of a Space from before 00105 are in the partitions. The row stays held until the batch
 -- is in; there is none if the Space is complete, or somebody else fills it right now. The Space is held first: whoever
 -- deletes it for good waits for the batch, and not in the middle of deleting what the batch is about to need.
 select u.filled_upto

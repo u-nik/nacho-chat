@@ -333,6 +333,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"mentionsPerMessage":             chat.MaxMentionsPerMessage,
 		"reactionsPerMessage":            chat.MaxReactionsPerMessage,
 		"pinsPerConversation":            chat.MaxPinsPerConversation,
+		"versionsPerMessage":             chat.MaxVersionsPerMessage,
 		"linksPerConversation":           chat.MaxLinksPerConversation,
 		"linkTitleLength":                chat.MaxLinkTitleLength,
 		"linkUrlLength":                  chat.MaxLinkURLLength,
