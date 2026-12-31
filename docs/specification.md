@@ -3383,10 +3383,10 @@ What follows describes an installation with the chart's production profile, as t
   |---|---|---|---|
   | `api` | 10 | 15 | 1, for the readiness check |
   | `realtime` | 5 | 8 | 1, for the readiness check |
-  | `worker` | 37 | 37 | 2, for the readiness check and for listening for new jobs (5.9) |
+  | `worker` | 38 | 38 | 2, for the readiness check and for listening for new jobs (5.9) |
   | `postgres.maxConnections` | 150 | 500 | |
 
-  - With the bundled PostgreSQL, the chart sets `max_connections` and refuses values where it is too small: for each role, the most pods it can have (`replicas`, or autoscaling's `maxReplicas`) plus the one a rollout adds, times its pool and what it holds next to it; all roles together, plus `postgres.reservedConnections` (20) for migration, backup, operator and administration. The message names the sum. The minimal defaults need 132, the production profile 212, with autoscaling of all roles up to the default of six pods 468.
+  - With the bundled PostgreSQL, the chart sets `max_connections` and refuses values where it is too small: for each role, the most pods it can have (`replicas`, or autoscaling's `maxReplicas`) plus the one a rollout adds, times its pool and what it holds next to it; all roles together, plus `postgres.reservedConnections` (20) for migration, backup, operator and administration. The message names the sum. The minimal defaults need 134, the production profile 215, with autoscaling of all roles up to the default of six pods 475.
   - The copy of the restore rehearsal (7.4) gets the same `max_connections`: PostgreSQL replays the WAL of a cluster only with at least as many.
   - A pod that is stopping keeps the connections its pool has open until it has finished its requests, for up to 45 seconds next to the pod that replaces it. The formula does not count it: that all pools are full at once during a rollout is unlikely, and both profiles leave room beyond their sum. A connection PostgreSQL refuses then costs a request `500 internal`; where the pools are that busy, whoever runs the installation leaves more room.
   - How many connections a PostgreSQL outside the chart accepts is not known to the chart; the installation guide (7.6) gives the formula.

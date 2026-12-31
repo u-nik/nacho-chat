@@ -1,0 +1,159 @@
+{{- if and .Values.opensearch.enabled (include "nacho.searchEngine" .) }}
+{{- /*
+The search engine (docs/specification.md 5.11): a single node of OpenSearch behind a Service for api and worker. It
+holds nothing but the index of the messages, which worker makes from PostgreSQL: its volume needs no backup and goes
+with it, so that no copy of the messages stays behind.
+*/}}
+{{- $name := printf "%s-opensearch" (include "nacho.fullname" .) }}
+{{- $secret := get (include "nacho.secrets" . | fromYaml) "opensearch" }}
+{{- $image := include "nacho.imageOf" (dict "root" . "name" "opensearch") }}
+{{- $files := dict }}
+{{- range $file := list "opensearch.yml" "prepare.sh" "security/config.yml" "security/roles.yml" }}
+{{- $_ := set $files (base $file) ($.Files.Get (printf "files/opensearch/%s" $file)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "opensearch") | nindent 4 }}
+data:
+  {{- range $key, $content := $files }}
+  {{ $key }}: |
+    {{- $content | nindent 4 }}
+  {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "opensearch") | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: {{ $name }}
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Delete
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "root" . "component" "opensearch") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nacho.podLabels" (dict "root" . "component" "opensearch" "values" .Values.opensearch) | nindent 8 }}
+      annotations:
+        {{- /* OpenSearch reads its configuration only at startup. */}}
+        {{- $checksum := toJson $files | sha256sum }}
+        {{- include "nacho.podAnnotations" (dict "root" . "values" .Values.opensearch "extra" (dict "checksum/config" $checksum)) | nindent 8 }}
+    spec:
+      {{- include "nacho.podSpec" (dict "root" . "component" "opensearch" "values" .Values.opensearch) | nindent 6 }}
+      securityContext:
+        {{- include "nacho.podSecurityContext" . | nindent 8 }}
+        # The image's user; the volume belongs to its group.
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      # What was written last goes to the disk before the node stops.
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        # Puts the configuration together, with the user from the Secret, and empties the volume where it does not fit.
+        - name: prepare
+          image: {{ $image | quote }}
+          command: [bash, /etc/nacho-opensearch/prepare.sh]
+          env:
+            - name: MEMORY_LIMIT
+              valueFrom:
+                resourceFieldRef: { containerName: opensearch, resource: limits.memory, divisor: 1Mi }
+            - name: SEARCH_USER
+              valueFrom:
+                secretKeyRef: { name: {{ $secret | quote }}, key: username }
+            - name: SEARCH_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $secret | quote }}, key: password }
+          securityContext:
+            {{- include "nacho.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.opensearch.resources | nindent 12 }}
+          volumeMounts:
+            - name: given
+              mountPath: /etc/nacho-opensearch
+            - name: config
+              mountPath: /config
+            - name: data
+              mountPath: /var/lib/opensearch
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: opensearch
+          image: {{ $image | quote }}
+          env:
+            # The image's start script would otherwise set up demo certificates and users, and a second process that
+            # collects figures nobody reads.
+            - name: DISABLE_INSTALL_DEMO_CONFIG
+              value: "true"
+            - name: DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 9200
+          # It answers here without credentials, and only once it knows its user. Starting takes half a minute, on a busy
+          # node several.
+          startupProbe:
+            httpGet: { path: /_plugins/_security/health, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /_plugins/_security/health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /_plugins/_security/health, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 4
+          securityContext:
+            {{- include "nacho.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.opensearch.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /usr/share/opensearch/config
+            - name: data
+              mountPath: /var/lib/opensearch
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: given
+          configMap:
+            name: {{ $name }}
+        - name: config
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.opensearch.storage.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.opensearch.storage.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "opensearch") | nindent 4 }}
+spec:
+  selector:
+    {{- include "nacho.selectorLabels" (dict "root" . "component" "opensearch") | nindent 4 }}
+  ports:
+    - name: http
+      port: 9200
+      targetPort: http
+{{- end }}

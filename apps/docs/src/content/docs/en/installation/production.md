@@ -55,6 +55,7 @@ The [example](https://github.com/u-nik/nacho-chat/blob/main/docs/values.example.
 | Files | 1 / 1 | 256 MB | 1 GB |
 | ClamAV | 2 / none | 2.1 GB | 6 GB |
 | Backup | 1 / none | 256 MB | 1 GB |
+| OpenSearch, if you [switch it on](#opensearch) | 1 / 1 | 2 GB | 2 GB |
 
 Together, the profile requests about 2 CPU cores and 8 GB of memory, the simple installation about 1 core and 2 GB. One pod of `realtime` holds 5,000 connections, one for each open window of Nacho.
 
@@ -86,9 +87,57 @@ After about 30 answers per pod, nearly all are `429`; if they stay `401`, the nu
 
 The addresses of [webhooks](../integrations/webhooks.md) contain their secret. If your proxies write access logs, leave out the paths under `/hooks/`.
 
+## OpenSearch
+
+With OpenSearch, the search also finds [parts of words](../messages/search.md#parts-of-words) and stays fast with many millions of messages. Neither the profile nor the simple installation switches it on:
+
+```yaml
+opensearch:
+  enabled: true
+```
+
+- It holds a copy of the text of all messages and nothing else, made from the database. So it needs no backup, and after a restore Nacho makes the copy again by itself. Encrypt its volume like that of the database.
+- A million short messages take about 0.5 GB, and the same again for a while when Nacho builds the index anew, as some updates do. The volume has 20 GB (`opensearch.storage.size`).
+- It is one pod. While it does not run, the search goes on with whole words, and nothing is lost.
+- Half of its memory limit goes to OpenSearch itself. For more than ten million messages, raise `opensearch.resources`.
+
+### An OpenSearch you already run
+
+Version 2.15 or newer, with one node or several. Elasticsearch does not work.
+
+```yaml
+externalOpensearch:
+  url: https://opensearch.example.com:9200
+```
+
+1. Create a role that may do everything with the indexes of Nacho and nothing else:
+
+   ```sh
+   curl --user admin --request PUT https://opensearch.example.com:9200/_plugins/_security/api/roles/nacho \
+     --header 'Content-Type: application/json' --data '{
+       "cluster_permissions": ["cluster:monitor/main", "indices:data/write/bulk"],
+       "index_permissions": [{"index_patterns": ["nacho-messages*"], "allowed_actions": ["indices_all"]}]
+     }'
+   ```
+
+2. Create a user with this role, and put its `username` and `password` into the Secret `nacho-opensearch`. Let nobody else read these indexes, because they hold the text of all messages, private ones included.
+
+3. Keep OpenSearch from noting down what people search for:
+
+   ```sh
+   curl --user admin --request PUT https://opensearch.example.com:9200/_cluster/settings \
+     --header 'Content-Type: application/json' --data '{"persistent": {
+       "search.insights.top_queries.latency.enabled": false,
+       "search.insights.top_queries.cpu.enabled": false,
+       "search.insights.top_queries.memory.enabled": false
+     }}'
+   ```
+
+If several installations share one OpenSearch, give each its own `externalOpensearch.indexPrefix` and the role the names that begin with it. If a certificate authority of your own signed the certificate of OpenSearch, add it to `extraCA`.
+
 ## Data stores of your own
 
-Each data store of the chart can be replaced by a service you already run. You then back it up yourself.
+Each data store of the chart can be replaced by a service you already run. You then back it up yourself. For OpenSearch, see [above](#an-opensearch-you-already-run).
 
 ### PostgreSQL
 
@@ -110,7 +159,7 @@ postgres:
 
 The passwords stand in the Secrets `nacho-db-migrate` and `nacho-db-app`, each with `username` and `password`. `nacho_app` must not be a superuser, bypass row-level security, or be a member of `nacho_migrate`.
 
-The server has to allow enough connections, 132 for the simple installation and 212 for the profile. If you change the number of pods or `database.poolSize`, calculate anew:
+The server has to allow enough connections, 134 for the simple installation and 215 for the profile. If you change the number of pods or `database.poolSize`, calculate anew:
 
 ```text
 (api pods + 1)      × (api.database.poolSize + 1)
@@ -167,6 +216,7 @@ The chart generates what is missing before each installation and upgrade, and ne
 | `nacho-db-app`, `nacho-db-migrate` | `username` (`nacho_app`, `nacho_migrate`), `password` | Yes |
 | `nacho-nats` | `username`, `password`, `routePassword`, only letters and digits | Yes |
 | `nacho-object-store`, `nacho-backup-store` | `accessKey`, `secretKey` | Yes, for the storages of the chart |
+| `nacho-opensearch` | `username`, only letters, digits and `.` `_` `-`, and `password` | Yes, for the OpenSearch of the chart |
 | `nacho-push` | `vapidPrivateKey`: 32 random bytes in base64url | Yes |
 | `nacho-captcha` | `hmacKey` | Yes |
 | `nacho-calls` | `apiKey`, `apiSecret` with at least 32 characters, only letters and digits | Yes, for the media server of the chart |

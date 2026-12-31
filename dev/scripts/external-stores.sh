@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Brings up what tests/chart/external.yaml expects outside the chart (docs/specification.md 7.5, 7.6), in a namespace
 # of its own: PostgreSQL 17 with TLS and the logins of 7.4, NATS with JetStream, TLS and a user, an S3 service for
-# files with the bucket and the CORS rule of 7.1, one for the backups and the offsite copy with their buckets, and clamd
-# with the test signature (dev/install/stores.yaml). Logins and keys are those of the Secrets the chart reads in the
+# files with the bucket and the CORS rule of 7.1, one for the backups and the offsite copy with their buckets, clamd with
+# the test signature, and OpenSearch with TLS and a user (dev/install/stores.yaml). Logins and keys are those of the Secrets the chart reads in the
 # application's namespace (dev/manifests/secrets.yaml), so that both ends match.
 # Usage: external-stores.sh <kubeconfig> <context> <namespace of the stores> <namespace of the application> <ca.pem>
 set -euo pipefail
@@ -83,8 +83,22 @@ mkcert -cert-file "$work/nats.crt" -key-file "$work/nats.key" "nats.$stores.svc"
 "${kubectl[@]}" --namespace "$stores" create configmap clamd --from-file .infra/files/clamd.conf \
   --from-file nacho-test.hdb=.infra/files/clamav-test.hdb --dry-run=client -o yaml | "${kubectl[@]}" apply -f -
 
+# OpenSearch: the user of the application with the rights the documentation names, which are those of the chart's own
+# OpenSearch, put together by its script; and a certificate of the local authority, checked like that of NATS.
+field opensearch SEARCH_USER nacho-opensearch username
+field opensearch SEARCH_PASSWORD nacho-opensearch password
+secret_from opensearch opensearch
+mkdir "$work/opensearch-tls"
+mkcert -cert-file "$work/opensearch-tls/tls.crt" -key-file "$work/opensearch-tls/tls.key" "opensearch.$stores.svc" 2>/dev/null
+cp "$ca" "$work/opensearch-tls/ca.crt"
+secret_from opensearch-tls opensearch-tls
+"${kubectl[@]}" --namespace "$stores" create configmap opensearch --from-file .infra/files/opensearch/prepare.sh \
+  --from-file .infra/files/opensearch/security/config.yml --from-file .infra/files/opensearch/security/roles.yml \
+  --from-file dev/install/opensearch.yml --dry-run=client -o yaml | "${kubectl[@]}" apply -f -
+
 "${kubectl[@]}" --namespace "$stores" apply -f dev/install/stores.yaml
-for workload in deployment/postgres statefulset/nats deployment/object-store deployment/backup-store deployment/clamd; do
+for workload in deployment/postgres statefulset/nats deployment/object-store deployment/backup-store deployment/clamd \
+  deployment/opensearch; do
   "${kubectl[@]}" --namespace "$stores" rollout status "$workload" --timeout 5m
 done
 "${kubectl[@]}" --namespace "$stores" wait --for=condition=Complete job/backup-buckets --timeout 5m

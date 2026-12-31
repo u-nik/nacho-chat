@@ -1,0 +1,12 @@
+_meta:
+  type: roles
+  config_version: 2
+# What the application needs, for an external OpenSearch as well (docs, Production on Kubernetes, OpenSearch): its own
+# indexes with everything about them, nothing else.
+nacho:
+  cluster_permissions:
+    - cluster:monitor/main
+    - indices:data/write/bulk
+  index_permissions:
+    - index_patterns: ["nacho-messages*"]
+      allowed_actions: [indices_all]

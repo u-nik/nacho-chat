@@ -122,6 +122,19 @@ mcp:
 
 With Docker Compose, the same list stands as JSON in `NACHO_MCP_APPLICATIONS`. Each space also has to [allow applications](../integrations/ai-assistants.md#open-a-space-to-applications).
 
+## Search for parts of words
+
+By default, PostgreSQL searches the messages, for whole words. With OpenSearch, the search also finds [parts of words](../messages/search.md#parts-of-words) and stays fast with many millions of messages.
+
+| What | Helm | Docker Compose |
+| --- | --- | --- |
+| The OpenSearch of the chart, which needs 2 GB of memory | `opensearch.enabled` | Not available |
+| Or an [OpenSearch you already run](./production.md#an-opensearch-you-already-run), by its address | `externalOpensearch.url` | `NACHO_OPENSEARCH_URL` |
+| The user and the password for yours | the Secret `nacho-opensearch` | `NACHO_OPENSEARCH_USER`, `NACHO_OPENSEARCH_PASSWORD` |
+| What the names of its indexes begin with, if several installations share it: `nacho` (default) | `externalOpensearch.indexPrefix` | `NACHO_OPENSEARCH_INDEX_PREFIX` |
+
+You can switch it on and off at any time. Nacho fills it by itself, a million messages in about three minutes; until then, and whenever OpenSearch does not run, the search finds whole words.
+
 ## All settings
 
 Every value of the chart is described in its [values.yaml](https://github.com/u-nik/nacho-chat/blob/main/.infra/values.yaml).

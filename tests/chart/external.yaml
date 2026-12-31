@@ -18,6 +18,10 @@ externalNats:
   url: tls://nats.queue.example:4222
   auth: password
   replicas: 3
+opensearch:
+  enabled: false
+externalOpensearch:
+  url: https://opensearch.search.example:9200
 clamav:
   enabled: false
   external:
