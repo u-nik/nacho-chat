@@ -225,7 +225,21 @@ func findMessages(ctx context.Context, queries *dbgen.Queries, search dbgen.Sear
 		if len(candidates) == 0 {
 			return found, nil
 		}
-		among, err := findAmong(ctx, queries, search, candidates)
+		among, err := queries.SearchAmongCandidates(ctx, dbgen.SearchAmongCandidatesParams{
+			SearchLanguage: search.SearchLanguage,
+			Words:          search.Words,
+			MemberID:       search.MemberID,
+			SpaceID:        search.SpaceID,
+			Candidates:     candidates,
+			ConversationID: search.ConversationID,
+			AuthorID:       search.AuthorID,
+			Since:          search.Since,
+			Until:          search.Until,
+			HasFile:        search.HasFile,
+			HasLink:        search.HasLink,
+			InThreads:      search.InThreads,
+			MaxRows:        search.MaxRows,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -241,25 +255,6 @@ func findMessages(ctx context.Context, queries *dbgen.Queries, search dbgen.Sear
 		return nil, err
 	}
 	return append(found, rest...), nil
-}
-
-// findAmong returns which of the candidates the member finds with a search, the latest first, at most search.MaxRows.
-func findAmong(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, candidates []uuid.UUID) ([]uuid.UUID, error) {
-	return queries.SearchAmongCandidates(ctx, dbgen.SearchAmongCandidatesParams{
-		SearchLanguage: search.SearchLanguage,
-		Words:          search.Words,
-		MemberID:       search.MemberID,
-		SpaceID:        search.SpaceID,
-		Candidates:     candidates,
-		ConversationID: search.ConversationID,
-		AuthorID:       search.AuthorID,
-		Since:          search.Since,
-		Until:          search.Until,
-		HasFile:        search.HasFile,
-		HasLink:        search.HasLink,
-		InThreads:      search.InThreads,
-		MaxRows:        search.MaxRows,
-	})
 }
 
 // searchStart reads the cursor of a search in the given order: before which message to look for hits, and behind which
@@ -312,51 +307,44 @@ func newestFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.Searc
 	return result, err
 }
 
-// findToRank returns the IDs of the hits a ranked search puts in order, at most one more than it ranks: the latest ones.
-// If there are more than that, the latest of those that match whole, the search with its last word as a word, come first,
-// and the latest of the others fill up. Those stand behind them in the list, and are not to push them out of it because
-// they are newer. Mostly the latest hits have the whole word anyway, and nothing needs to be searched for again.
-func findToRank(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, whole string) ([]uuid.UUID, error) {
-	search.MaxRows = MaxRankedSearchResults + 1
-	latest, err := findMessages(ctx, queries, search)
-	if err != nil || whole == search.Words || len(latest) < int(search.MaxRows) {
-		return latest, err
-	}
-	search.Words = whole
-	found, err := findAmong(ctx, queries, search, latest)
-	if err != nil || len(found) == len(latest) {
-		return latest, err
-	}
-	found, err = findMessages(ctx, queries, search)
-	if err != nil {
-		return nil, err
-	}
-	begun := slices.DeleteFunc(latest, func(id uuid.UUID) bool { return slices.Contains(found, id) })
-	return append(found, begun[:int(search.MaxRows)-len(found)]...), nil
-}
-
 // mostRelevantFirst finds the page of a search in the order of relevance, behind a place or, without one, from the start.
 // It ranks the latest hits the member finds, so what they may not read moves nothing and is not counted. Those that match
-// whole come before those that only have the beginning of its last word.
+// whole, the search with its last word as a word, come before those that only have the beginning of that word, and are
+// not left out for them: if there are more hits than are ranked, older ones that match whole take the place of the oldest
+// that do not.
 func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, whole string, behind *rankedCursor, size int) (searchPage, error) {
-	found, err := findToRank(ctx, queries, search, whole)
+	search.MaxRows = MaxRankedSearchResults + 1
+	found, err := findMessages(ctx, queries, search)
 	if err != nil || len(found) == 0 {
 		return searchPage{}, err
 	}
+	newest := found[0]
 	latest, truncated := page.Next(found, MaxRankedSearchResults)
-	ranked, err := queries.RankMessages(ctx, dbgen.RankMessagesParams{
-		SpaceID:         search.SpaceID,
-		Ids:             latest,
-		SearchLanguage:  search.SearchLanguage,
-		Words:           search.Words,
-		Whole:           whole,
-		Beginning:       beginningRelevance,
-		Normalization:   rankNormalization,
-		LeastRank:       leastRank,
-		HalfLifeSeconds: rankHalfLife.Seconds(),
-	})
+	ranked, err := rank(ctx, queries, search, whole, latest)
 	if err != nil {
 		return searchPage{}, err
+	}
+	var begun []uuid.UUID
+	for _, hit := range ranked {
+		if !hit.Whole {
+			begun = append(begun, hit.MessageID)
+		}
+	}
+	if truncated && len(begun) > 0 {
+		words := search
+		words.Words, words.BeforeID, words.MaxRows = whole, latest[len(latest)-1], int32(len(begun))
+		older, err := findMessages(ctx, queries, words)
+		if err != nil {
+			return searchPage{}, err
+		}
+		if len(older) > 0 {
+			slices.SortFunc(begun, compareIDs)
+			left := begun[:len(older)]
+			latest = slices.DeleteFunc(latest, func(id uuid.UUID) bool { return slices.Contains(left, id) })
+			if ranked, err = rank(ctx, queries, search, whole, append(latest, older...)); err != nil {
+				return searchPage{}, err
+			}
+		}
 	}
 	if behind != nil {
 		ranked = slices.DeleteFunc(ranked, func(hit dbgen.RankMessagesRow) bool { return !behind.precedes(hit) })
@@ -368,9 +356,24 @@ func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen
 	}
 	if more {
 		last := hits[len(hits)-1]
-		result.next, err = page.Encode(rankedCursor{Relevance: last.Relevance, MessageID: last.MessageID, Newest: slices.MaxFunc(found, compareIDs)})
+		result.next, err = page.Encode(rankedCursor{Relevance: last.Relevance, MessageID: last.MessageID, Newest: newest})
 	}
 	return result, err
+}
+
+// rank puts hits in the order of their relevance for a search (RankMessages).
+func rank(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, whole string, hits []uuid.UUID) ([]dbgen.RankMessagesRow, error) {
+	return queries.RankMessages(ctx, dbgen.RankMessagesParams{
+		SpaceID:         search.SpaceID,
+		Ids:             hits,
+		SearchLanguage:  search.SearchLanguage,
+		Words:           search.Words,
+		Whole:           whole,
+		Beginning:       beginningRelevance,
+		Normalization:   rankNormalization,
+		LeastRank:       leastRank,
+		HalfLifeSeconds: rankHalfLife.Seconds(),
+	})
 }
 
 // SearchMessages returns a page of the messages of a space that match a query, the latest or the most relevant first.

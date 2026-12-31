@@ -411,7 +411,8 @@ select x.message_id,
                                  $4::integer),
                       $5::real)::double precision) / ln(2::double precision)
         + extract(epoch from m.created_at)::double precision / $6::double precision
-       )::double precision as relevance
+       )::double precision as relevance,
+       hit.whole::boolean as whole
 from message_search x
 join messages m on m.space_id = x.space_id and m.id = x.message_id
 cross join lateral (
@@ -427,6 +428,8 @@ cross join lateral (
         then to_tsvector(nacho_search_config($7),
                          regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
         else x.search end as search
+    -- Keeps PostgreSQL from asking once for every place that names the words.
+    offset 0
 ) words
 cross join lateral (select words.search @@ cast($2::text as tsquery) as whole) hit
 where x.space_id = $8
@@ -449,6 +452,7 @@ type RankMessagesParams struct {
 type RankMessagesRow struct {
 	MessageID uuid.UUID
 	Relevance float64
+	Whole     bool
 }
 
 // The given messages, of which the member finds each, by how well they match the query, the best first. A match loses
@@ -479,7 +483,7 @@ func (q *Queries) RankMessages(ctx context.Context, arg RankMessagesParams) ([]R
 	var items []RankMessagesRow
 	for rows.Next() {
 		var i RankMessagesRow
-		if err := rows.Scan(&i.MessageID, &i.Relevance); err != nil {
+		if err := rows.Scan(&i.MessageID, &i.Relevance, &i.Whole); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

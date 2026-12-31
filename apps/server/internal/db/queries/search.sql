@@ -160,7 +160,8 @@ select x.message_id,
                                  @normalization::integer),
                       @least_rank::real)::double precision) / ln(2::double precision)
         + extract(epoch from m.created_at)::double precision / @half_life_seconds::double precision
-       )::double precision as relevance
+       )::double precision as relevance,
+       hit.whole::boolean as whole
 from message_search x
 join messages m on m.space_id = x.space_id and m.id = x.message_id
 cross join lateral (
@@ -176,6 +177,8 @@ cross join lateral (
         then to_tsvector(nacho_search_config(@search_language),
                          regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
         else x.search end as search
+    -- Keeps PostgreSQL from asking once for every place that names the words.
+    offset 0
 ) words
 cross join lateral (select words.search @@ cast(@whole::text as tsquery) as whole) hit
 where x.space_id = @space_id
