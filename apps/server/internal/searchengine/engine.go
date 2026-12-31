@@ -160,7 +160,8 @@ func (e *Engine) Look(ctx context.Context, state State) {
 // not there answers no search.
 func (e *Engine) published(ctx context.Context) (string, error) {
 	var aliases map[string]ignored
-	err := e.client.Do(ctx, http.MethodGet, "_alias/"+e.alias(), nil, nil, &aliases)
+	// Among its own indices: OpenSearch refuses a question about all of them to a user who may only see these.
+	err := e.client.Do(ctx, http.MethodGet, e.alias()+"-v*/_alias/"+e.alias(), nil, nil, &aliases)
 	if opensearch.Missing(err) {
 		return "", nil
 	}

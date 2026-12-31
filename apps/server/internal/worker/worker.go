@@ -258,8 +258,8 @@ func queues() map[string]river.QueueConfig {
 }
 
 // waitingOutside names the queues whose jobs spend their time without a connection to the database: they wait for an
-// address outside, the object store, the scanner, the media server, the search engine or the mail server, or compute, and come to the
-// database for a few short transactions. The jobs of every other queue work in the database all along.
+// address outside, the object store, the scanner, the media server, the search engine or the mail server, or compute,
+// and come to the database for a few short transactions. The jobs of every other queue work in the database all along.
 func waitingOutside() []string {
 	return []string{
 		chat.QueueImages, chat.QueueScans, chat.QueueDigests, push.Queue, chat.QueuePreviews, chat.QueueForwards,

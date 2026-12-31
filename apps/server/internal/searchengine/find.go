@@ -9,41 +9,55 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
 
-// How a hit is weighed (docs/specification.md 5.11). Everything is taken from the message itself, never from others.
+// How a hit is weighed (docs/specification.md 5.11). Everything is taken from the message itself, never from others. The
+// worth of a hit is the logarithm of its rank in PostgreSQL, a sum: what the words are worth (worthOfWords), and the age.
+// Of both, the index knows the best in every stretch of messages, and OpenSearch passes over those in which nothing gets
+// into the page. A script for every hit would take seconds for a word that stands in millions of messages.
 const (
 	// wholeWords is what a hit with whole words is worth more than any with a part of one. What the rest is worth stays
-	// below it until the year 2108.
+	// below it until the year 2115.
 	wholeWords = 128
+	// baseWorth keeps what words are worth above zero, which OpenSearch asks for, also at the greatest distance.
+	baseWorth = 12
 	// distance is up to how many words may lie between those of a query for their closeness to count.
 	distance = 50
-	// scattered is what a word is worth, against one that stands next to the others, where several are searched for.
-	scattered = 0.01
 	// halfLife is the age at which a hit is worth half as much as a new one, as in PostgreSQL (rankHalfLife in
 	// internal/chat).
 	halfLife = 365 * 24 * time.Hour
-	// before is how many half-lives lie before 2010: an older message counts as one from there, and nothing falls below
-	// zero, which OpenSearch refuses.
-	before = 40
-	// leastRank stands in for the rank of a hit without any word of the query, as in internal/chat.
-	leastRank = 1e-9
 )
 
-// weigh turns the sum of the occurrences, one that stands by itself being 1, into the worth of a hit: 0.1 for each,
-// scaled as r/(r+1), as ts_rank_cd does it, and then as a logarithm, in which an age is a sum.
-const weigh = `double r = 0.1 * _score;
-double worth = Math.log(Math.max(r / (r + 1), params.least)) / Math.log(2) - Math.log(params.least) / Math.log(2);
-return params.whole + Math.max(0, worth + doc['at'].value / params.half_life - params.before);`
+// worthOfWords is the similarity of the index. A word that occurs in the message counts 0.1 each time, scaled as r/(r+1),
+// as ts_rank_cd does it; several that stand apart count less the more lies between them (doc.freq). How often a word
+// occurs elsewhere, and how long a text is, says nothing: what others wrote, in conversations somebody may not read,
+// would show in the order otherwise.
+var worthOfWords = fmt.Sprintf("double r = 0.1 * doc.freq; return query.boost * (%d + Math.log(r / (r + 1)) / Math.log(2));", baseWorth)
+
+// agesFrom is the time from which on age counts. An older message counts as one from then.
+var agesFrom = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+// ageOf is the age of a message as the index holds it: twice as much for every halfLife later. Its logarithm is what the
+// age is worth.
+func ageOf(at time.Time) float64 {
+	return math.Exp2(max(at.Sub(agesFrom).Hours()/halfLife.Hours(), 0))
+}
+
+// byAge gives every message what its age is worth.
+func byAge() object {
+	return object{"rank_feature": object{"field": fieldAge, "boost": 1 / math.Ln2, "log": object{"scaling_factor": 1}}}
+}
 
 // Relevance is the relevance PostgreSQL gives a hit of about this worth (RankMessages), for a list that one of the two
 // began and the other goes on with. It reports false for one with only a part of a word: PostgreSQL finds none of these,
 // and all it finds comes before.
 func Relevance(worth float64) (float64, bool) {
-	return worth - wholeWords + math.Log2(leastRank) + before, worth >= wholeWords
+	return worth - wholeWords - baseWorth + agesFrom.Sub(time.Unix(0, 0)).Hours()/halfLife.Hours(), worth >= wholeWords
 }
 
 // Search is a search in the messages of a space.
@@ -86,17 +100,54 @@ type Found struct {
 
 // Find asks the index.
 func (e *Engine) Find(ctx context.Context, search Search) (Found, error) {
-	return e.ask(ctx, search, []string{own, forwarded}, nil)
+	return e.find(ctx, search, []string{own, forwarded}, nil)
 }
 
 // FindOwn asks the index which of these messages it finds by their own text alone, without that of a message they
 // forward, and where they stand then.
 func (e *Engine) FindOwn(ctx context.Context, search Search, ids []uuid.UUID) (Found, error) {
 	search.Behind, search.Size, search.Count = nil, len(ids), 0
-	return e.ask(ctx, search, []string{own}, ids)
+	return e.find(ctx, search, []string{own}, ids)
 }
 
-func (e *Engine) ask(ctx context.Context, search Search, texts []string, among []uuid.UUID) (Found, error) {
+// find asks for the newest at once. The most relevant come in two parts: those with whole words, and only where these do
+// not fill the list, those with a part of one.
+func (e *Engine) find(ctx context.Context, search Search, texts []string, among []uuid.UUID) (Found, error) {
+	if !search.Ranked {
+		return e.ask(ctx, search, matching{language: search.Language, texts: texts, words: true, parts: true}, among)
+	}
+	whole := search
+	if search.Behind != nil {
+		if search.Behind.Worth < wholeWords {
+			// Only their number is of interest any more.
+			whole.Behind, whole.Size = nil, 0
+		} else {
+			whole.Behind = &Place{Worth: search.Behind.Worth - wholeWords, ID: search.Behind.ID}
+		}
+	}
+	found, err := e.ask(ctx, whole, matching{language: search.Language, texts: texts, words: true}, among)
+	if err != nil {
+		return Found{}, err
+	}
+	for i := range found.Hits {
+		found.Hits[i].Worth += wholeWords
+	}
+	rest := search
+	rest.Size, rest.Count = search.Size-len(found.Hits), max(search.Count-found.Total, 0)
+	if len(search.Query.parts()) == 0 || rest.Size == 0 && rest.Count == 0 {
+		return found, nil
+	}
+	if search.Behind != nil && search.Behind.Worth >= wholeWords {
+		rest.Behind = nil
+	}
+	inside, err := e.ask(ctx, rest, matching{language: search.Language, texts: texts, parts: true}, among)
+	if err != nil {
+		return Found{}, err
+	}
+	return Found{Hits: append(found.Hits, inside.Hits...), Total: found.Total + inside.Total}, nil
+}
+
+func (e *Engine) ask(ctx context.Context, search Search, how matching, among []uuid.UUID) (Found, error) {
 	var answer struct {
 		TimedOut bool `json:"timed_out"`
 		Hits     struct {
@@ -115,7 +166,7 @@ func (e *Engine) ask(ctx context.Context, search Search, texts []string, among [
 		"allow_partial_search_results": {"false"},
 		"filter_path":                  {"timed_out,hits.total.value,hits.hits._id,hits.hits.sort"},
 	}
-	if err := e.client.Do(ctx, http.MethodPost, e.alias()+"/_search", query, request(ctx, search, texts, among), &answer); err != nil {
+	if err := e.client.Do(ctx, http.MethodPost, e.alias()+"/_search", query, request(ctx, search, how, among), &answer); err != nil {
 		return Found{}, fmt.Errorf("search: %w", err)
 	}
 	if answer.TimedOut {
@@ -140,7 +191,7 @@ func (e *Engine) ask(ctx context.Context, search Search, texts []string, among [
 }
 
 // request is the body of a search. Whatever somebody typed is a value in it and never read as a query.
-func request(ctx context.Context, search Search, texts []string, among []uuid.UUID) object {
+func request(ctx context.Context, search Search, how matching, among []uuid.UUID) object {
 	filters := []object{
 		{"term": object{fieldSpace: search.Space}},
 		{"terms": object{fieldConversation: search.Conversations}},
@@ -167,10 +218,6 @@ func request(ctx context.Context, search Search, texts []string, among []uuid.UU
 	if among != nil {
 		filters = append(filters, object{"ids": object{"values": among}})
 	}
-	words := matching{language: search.Language, texts: texts}
-	parts := words
-	parts.inside = true
-
 	body := object{"size": search.Size, "track_total_hits": false}
 	if search.Count > 0 {
 		body["track_total_hits"] = search.Count
@@ -178,25 +225,29 @@ func request(ctx context.Context, search Search, texts []string, among []uuid.UU
 	if deadline, ok := ctx.Deadline(); ok {
 		body["timeout"] = strconv.FormatInt(max(time.Until(deadline).Milliseconds(), 1), 10) + "ms"
 	}
+	if !search.Ranked {
+		body["query"] = object{"bool": object{"filter": append(filters, how.query(search.Query))}}
+	} else {
+		ranked := object{"filter": filters, "must": []object{byAge(), how.query(search.Query)}}
+		if !how.words {
+			ranked["must_not"] = matching{language: how.language, texts: how.texts, words: true}.query(search.Query)
+		}
+		body["query"] = object{"bool": ranked}
+	}
+	if search.Size == 0 {
+		return body
+	}
 	order := []object{{"place": "desc"}, {"rest": "desc"}}
 	var behind []any
 	if search.Behind != nil {
 		place, rest := placeOf(search.Behind.ID)
 		behind = []any{place, rest}
 	}
-	if !search.Ranked {
-		body["query"] = object{"bool": object{"filter": append(filters, parts.query(search.Query))}}
-	} else {
+	if search.Ranked {
 		order = append([]object{{"_score": "desc"}}, order...)
 		if search.Behind != nil {
 			behind = append([]any{search.Behind.Worth}, behind...)
 		}
-		worth := []object{worthOf(words.query(search.Query), wholeWords)}
-		if len(search.Query.parts()) > 0 {
-			worth = append(worth, worthOf(parts.query(search.Query), 0))
-		}
-		// The better of the two counts.
-		body["query"] = object{"bool": object{"filter": filters, "must": object{"dis_max": object{"queries": worth}}}}
 	}
 	body["sort"] = order
 	if behind != nil {
@@ -213,20 +264,14 @@ func ceilMicro(at time.Time) int64 {
 	return micros
 }
 
-func worthOf(query object, whole int) object {
-	return object{"script_score": object{"query": query, "script": object{
-		"source": weigh,
-		"params": object{"whole": whole, "least": leastRank, "half_life": float64(halfLife.Microseconds()), "before": before},
-	}}}
-}
-
 // matching says where and how the operands of a query are searched for.
 type matching struct {
 	language string
 	// texts are the texts of a message that count: its own, that of the one it forwards.
 	texts []string
-	// inside finds words also inside other words.
-	inside bool
+	// words finds whole words, parts what stands inside a word. With parts, whole words count as one wherever a query has
+	// several operands: one of them may be found as a part and the others as words.
+	words, parts bool
 }
 
 func (m matching) query(query Query) object {
@@ -234,11 +279,11 @@ func (m matching) query(query Query) object {
 	for i, group := range query.Groups {
 		groups[i] = m.group(group)
 	}
-	return anyOf(groups)
+	return bestOf(groups)
 }
 
-// group finds the messages with every operand of a group. Several words count by how close together they stand; that they
-// occur at all then only decides between messages in which they stand apart.
+// group finds the messages with every operand of a group. Several words are worth something by how close together they
+// stand; where one of them is only a part of a word, by nothing but their age.
 func (m matching) group(operands []Operand) object {
 	var wanted []Operand
 	excluded := []object{}
@@ -246,25 +291,21 @@ func (m matching) group(operands []Operand) object {
 		if operand.Excluded {
 			// Only the word itself: "-board" does not leave out "dashboard".
 			whole := m
-			whole.inside = false
-			excluded = append(excluded, whole.operand(operand, 1))
+			whole.words, whole.parts = true, false
+			excluded = append(excluded, whole.operand(operand))
 			continue
 		}
 		wanted = append(wanted, operand)
 	}
-	boost := 1.0
-	if len(wanted) > 1 {
-		boost = 1 / float64(len(wanted))
-		if !m.inside {
-			boost *= scattered
-		}
-	}
 	must := make([]object, len(wanted))
 	for i, operand := range wanted {
-		must[i] = m.operand(operand, boost)
+		must[i] = m.operand(operand)
 	}
-	group := object{"must": must, "must_not": excluded}
-	if len(wanted) > 1 && !m.inside {
+	if len(wanted) < 2 {
+		return object{"bool": object{"must": must, "must_not": excluded}}
+	}
+	group := object{"filter": must, "must_not": excluded}
+	if !m.parts {
 		var words []Word
 		for _, operand := range wanted {
 			// One operand after the other, each with the places its words have among themselves.
@@ -278,34 +319,41 @@ func (m matching) group(operands []Operand) object {
 		}
 		var close []object
 		for _, text := range m.texts {
-			close = append(close, object{"match_phrase": object{text + "_" + m.language: object{"query": placed(words), "slop": distance}}})
+			close = append(close, m.inOrder(text, words, distance))
 		}
-		group["should"] = close
+		group["should"] = bestOf(close)
 	}
 	return object{"bool": group}
 }
 
 // operand finds the messages with one operand, in any of the texts.
-func (m matching) operand(operand Operand, boost float64) object {
+func (m matching) operand(operand Operand) object {
 	var ways []object
 	for _, text := range m.texts {
-		field := text + "_" + m.language
-		if words := placed(operand.Words); len(operand.Words) == 1 {
-			ways = append(ways, object{"term": object{field: object{"value": words, "boost": boost}}})
-		} else {
-			ways = append(ways, object{"match_phrase": object{field: object{"query": words, "boost": boost}}})
-		}
-		if part := operand.part(); m.inside && part != "" {
-			ways = append(ways, object{"match_phrase": object{text + partsSuffix: object{"query": part, "boost": boost}}})
+		ways = append(ways, m.inOrder(text, operand.Words, 0))
+		if part := operand.part(); m.parts && part != "" {
+			ways = append(ways, phrase(text+partsSuffix, part, utf8.RuneCountInString(part)-MinPart+1, 0))
 		}
 	}
-	return anyOf(ways)
+	return bestOf(ways)
 }
 
-// anyOf finds what at least one of the queries finds.
-func anyOf(queries []object) object {
+// inOrder finds words one after the other in a text, with as many as slop between them.
+func (m matching) inOrder(text string, words []Word, slop int) object {
+	written := placed(words)
+	return phrase(text+"_"+m.language, written, len(strings.Fields(strings.ReplaceAll(written, gap, ""))), slop)
+}
+
+// phrase finds what the index makes of text: as many terms as number, one after the other. It asks for the worth of each
+// and adds them up, so every one counts for its share.
+func phrase(field, text string, number, slop int) object {
+	return object{"match_phrase": object{field: object{"query": text, "slop": slop, "boost": 1 / float64(number)}}}
+}
+
+// bestOf finds what at least one of the queries finds, and what is worth most counts.
+func bestOf(queries []object) object {
 	if len(queries) == 1 {
 		return queries[0]
 	}
-	return object{"bool": object{"should": queries, "minimum_should_match": 1}}
+	return object{"dis_max": object{"queries": queries}}
 }

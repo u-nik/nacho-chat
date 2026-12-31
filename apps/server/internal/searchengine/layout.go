@@ -35,10 +35,8 @@ func definition(index string) object {
 	keyword := object{"type": "keyword", "doc_values": false}
 	flag := object{"type": "boolean", "doc_values": false}
 	number := object{"type": "long"}
-	// Neither the length of a text nor how often a word occurs elsewhere says anything here: only the text itself counts
-	// (the similarity below).
 	text := func(analyzer string) object {
-		return object{"type": "text", "analyzer": analyzer, "norms": false, "similarity": "occurrences"}
+		return object{"type": "text", "analyzer": analyzer, "norms": false, "similarity": "worth"}
 	}
 	return object{
 		"aliases": object{writeAlias(index): object{}},
@@ -73,11 +71,7 @@ func definition(index string) object {
 					"gaps": object{"type": "stop", "stopwords": []string{gap}},
 				},
 			},
-			"similarity": object{
-				// How often a word occurs in the message, and nothing about any other message: what others wrote, in
-				// conversations somebody may not read, would show in the order otherwise.
-				"occurrences": object{"type": "scripted", "script": object{"source": "return query.boost * doc.freq;"}},
-			},
+			"similarity": object{"worth": object{"type": "scripted", "script": object{"source": worthOfWords}}},
 		},
 		"mappings": object{
 			"dynamic": "strict",
@@ -88,7 +82,7 @@ func definition(index string) object {
 				fieldSpace: keyword, fieldConversation: keyword, fieldAuthor: keyword,
 				// The ID as two numbers that sort as it does.
 				"place": number, "rest": object{"type": "long", "index": false},
-				fieldAt:   number,
+				fieldAt: number, fieldAge: object{"type": "rank_feature"},
 				fieldFile: flag, fieldLink: flag, fieldThread: flag,
 				own + "_de": text("words"), own + "_en": text("words"), own + partsSuffix: partsField(text("parts")),
 				forwarded + "_de": text("words"), forwarded + "_en": text("words"), forwarded + partsSuffix: partsField(text("parts")),
@@ -110,6 +104,7 @@ const (
 	fieldConversation = "conversation"
 	fieldAuthor       = "author"
 	fieldAt           = "at"
+	fieldAge          = "age"
 	fieldFile         = "file"
 	fieldLink         = "link"
 	fieldThread       = "thread"
@@ -147,7 +142,7 @@ func (d Document) fields() object {
 	place, rest := placeOf(d.ID)
 	fields := object{
 		fieldSpace: d.Space, fieldConversation: d.Conversation, fieldAuthor: d.Author,
-		"place": place, "rest": rest, fieldAt: d.At.UnixMicro(),
+		"place": place, "rest": rest, fieldAt: d.At.UnixMicro(), fieldAge: ageOf(d.At),
 		fieldFile: d.HasFile, fieldLink: d.HasLink, fieldThread: d.InThread,
 	}
 	for name, text := range map[string]Text{own: d.Own, forwarded: d.Forwarded} {

@@ -3,6 +3,7 @@ package searchengine
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -81,10 +82,14 @@ func says(status int, body string) http.HandlerFunc {
 
 const current = "nacho-messages-v1-20261231120000-0123abcd"
 
+// published is where the engine is asked for the index: among those of the installation only, as its user may see no
+// others.
+const published = "/nacho-messages-v*/_alias/nacho-messages"
+
 // publishes is an engine whose searches go to this index.
 func publishes(index string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/_alias/") {
+		if r.URL.Path == published {
 			_, _ = io.WriteString(w, `{"`+index+`":{"aliases":{"nacho-messages":{}}}}`)
 			return
 		}
@@ -111,7 +116,7 @@ func TestSearchesGoToAnEngineWhoseIndexIsUpToDate(t *testing.T) {
 		"it refuses":                {func(*State) {}, says(503, `{"error":{"type":"cluster_block_exception"},"status":503}`), false, 0},
 		"it wants another password": {func(*State) {}, says(401, "Unauthorized"), false, 0},
 		"its shards are not there": {func(*State) {}, func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasPrefix(r.URL.Path, "/_alias/") {
+			if r.URL.Path == published {
 				publishes(current)(w, r)
 				return
 			}
@@ -270,7 +275,8 @@ func TestAQueryOfSomebodyIsOnlyAValue(t *testing.T) {
 		words = append(words, []Word{{Text: text, Place: 1}})
 	}
 	for _, ranked := range []bool{false, true} {
-		body := request(t.Context(), Search{Space: uuid.New(), Conversations: []uuid.UUID{uuid.New()}, Query: query.Analyze(words), Language: "de", Ranked: ranked, Size: 10}, []string{own}, nil)
+		how := matching{language: "de", texts: []string{own}, parts: true}
+		body := request(t.Context(), Search{Space: uuid.New(), Conversations: []uuid.UUID{uuid.New()}, Query: query.Analyze(words), Language: "de", Ranked: ranked, Size: 10}, how, nil)
 		encoded, err := json.Marshal(body)
 		if err != nil {
 			t.Fatal(err)
@@ -286,9 +292,6 @@ func TestAQueryOfSomebodyIsOnlyAValue(t *testing.T) {
 			case map[string]any:
 				for key, inner := range value {
 					keys[key] = true
-					if key == "source" && inner != weigh {
-						t.Errorf("another script than the one of the search: %v", inner)
-					}
 					visit(inner)
 				}
 			case []any:
@@ -299,10 +302,85 @@ func TestAQueryOfSomebodyIsOnlyAValue(t *testing.T) {
 		}
 		visit(decoded)
 		for key := range keys {
-			if strings.ContainsAny(key, `"}: *`) || key == "query_string" || key == "simple_query_string" || key == "wildcard" || key == "regexp" {
+			if strings.ContainsAny(key, `"}: *`) || key == "query_string" || key == "simple_query_string" || key == "wildcard" || key == "regexp" || key == "script" {
 				t.Errorf("a key of the request is %q", key)
 			}
 		}
+	}
+}
+
+// The most relevant messages have whole words. Those with a part of one are asked for only where the list has room left.
+func TestPartsOfWordsAreAskedForAfterWholeOnes(t *testing.T) {
+	t.Parallel()
+	whole, inside := uuid.New(), uuid.New()
+	hits := func(total int, id uuid.UUID, scores ...string) string {
+		var written []string
+		for _, score := range scores {
+			written = append(written, fmt.Sprintf(`{"_id":%q,"sort":[%s,1,2]}`, id, score))
+		}
+		return fmt.Sprintf(`{"timed_out":false,"hits":{"total":{"value":%d},"hits":[%s]}}`, total, strings.Join(written, ","))
+	}
+	search := Search{Query: Parse("board").Analyze([][]Word{{{Text: "board", Place: 1}}}), Language: "de", Ranked: true, Size: 2, Count: 5}
+	for name, test := range map[string]struct {
+		behind  *Place
+		answers []string
+		// asked are how many hits each request wants, and behind which worth.
+		asked []string
+		want  []float64
+		total int
+	}{
+		"whole words fill the list": {
+			answers: []string{hits(5, whole, "30.5", "30.25")},
+			asked:   []string{"2 of 5 behind <nil>"}, want: []float64{158.5, 158.25}, total: 5,
+		},
+		"there are fewer than are counted": {
+			answers: []string{hits(3, whole, "30.5", "30.25"), hits(2, inside)},
+			asked:   []string{"2 of 5 behind <nil>", "0 of 2 behind <nil>"}, want: []float64{158.5, 158.25}, total: 5,
+		},
+		"the list goes on with parts": {
+			behind:  &Place{Worth: 158.25, ID: whole},
+			answers: []string{hits(3, whole, "30"), hits(1, inside, "31")},
+			asked:   []string{"2 of 5 behind 30.25", "1 of 2 behind <nil>"}, want: []float64{158, 31}, total: 4,
+		},
+		"the list is among the parts": {
+			behind:  &Place{Worth: 31, ID: inside},
+			answers: []string{hits(3, whole), hits(2, inside, "30")},
+			asked:   []string{"0 of 5 behind <nil>", "2 of 2 behind 31"}, want: []float64{30}, total: 5,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var asked []string
+			o := newOpenSearch(t, func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Size  int       `json:"size"`
+					Count int       `json:"track_total_hits"`
+					After []float64 `json:"search_after"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				var behind any
+				if len(body.After) > 0 {
+					behind = body.After[0]
+				}
+				asked = append(asked, fmt.Sprintf("%d of %d behind %v", body.Size, body.Count, behind))
+				_, _ = io.WriteString(w, test.answers[min(len(asked), len(test.answers))-1])
+			})
+			search := search
+			search.Behind = test.behind
+			found, err := o.Find(t.Context(), search)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var worth []float64
+			for _, hit := range found.Hits {
+				worth = append(worth, hit.Worth)
+			}
+			if !slices.Equal(asked, test.asked) || !slices.Equal(worth, test.want) || found.Total != test.total {
+				t.Errorf("asked %q, found %v of %d; want %q, %v of %d", asked, worth, found.Total, test.asked, test.want, test.total)
+			}
+		})
 	}
 }
 
