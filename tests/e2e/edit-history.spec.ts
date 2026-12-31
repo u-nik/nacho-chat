@@ -339,7 +339,8 @@ test("what retention deleted is not shown in an open history either", async ({ p
   guard.allowStatus(404, VERSIONS_PATH);
   await page.route(VERSIONS_PATH, (route) => route.fulfill(apiError(404, "not_found")));
   expire();
-  await expect(dialog(page)).toHaveCount(0);
+  // The client asks again up to five seconds after the event (EXPIRY_RELOAD_PACE_MS).
+  await expect(dialog(page)).toHaveCount(0, { timeout: 15_000 });
 });
 
 test("the history is accessible in both color schemes and fits a narrow window", async ({ page, newSession }) => {
