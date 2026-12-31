@@ -62,7 +62,7 @@ export function SearchForm({ space }: { space: Space }) {
         </div>
         {problem === null ? (
           <p id={`${id}-hint`} className="text-caption text-muted">
-            {texts.hint}
+            {texts.hint({ min: LIMITS.searchBeginningLength })}
           </p>
         ) : (
           <p id={`${id}-hint`} role="alert" className="text-caption text-danger" data-testid="search-input-error">

@@ -574,6 +574,7 @@ func TestACancelledImportLeavesNothing(t *testing.T) {
 		"select count(*) from messages":                                   0,
 		"select count(*) from reactions":                                  0,
 		"select count(*) from message_search":                             0,
+		"select count(*) from search_entries":                             0,
 		"select count(*) from pinned_messages":                            0,
 		"select count(*) from conversations":                              conversations,
 		"select count(*) from imported_members":                           0,

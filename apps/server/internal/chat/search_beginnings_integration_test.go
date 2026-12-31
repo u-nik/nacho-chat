@@ -45,6 +45,13 @@ func TestTheLastWordOfASearchFindsWhatBeginsWithIt(t *testing.T) {
 			"documentat":    {draft, release},
 			"documentatio":  {draft, release},
 			"documentation": {draft, release},
+			// With what stands behind it in a sentence.
+			"docu?":    {draft, release},
+			"docu.":    {draft, release},
+			"docu …":   {draft, release},
+			"'docu',":  {draft, release},
+			"docu*":    {draft, release},
+			"(docu):;": {draft, release},
 			// Words before it, in any order; the beginning is the last one only.
 			"ready docu":   {release},
 			"release docu": {draft, release},

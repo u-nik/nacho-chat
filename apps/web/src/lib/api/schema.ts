@@ -4897,7 +4897,8 @@ export interface paths {
          *     nothing.
          *
          *     The last word also finds the words that begin with it: "docu" finds "documentation". It does so with at
-         *     least three characters, and neither in a phrase, nor behind a `-`, nor as a stop word.
+         *     least `searchBeginningLength` characters (`x-limits`), and neither in a phrase, nor behind a `-`, nor as a
+         *     stop word.
          *
          *     The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
          *     member as author, to a time span, to messages with a file or a link and to replies in threads. All of them

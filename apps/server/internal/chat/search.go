@@ -57,6 +57,9 @@ const (
 	// time. It ends in time for the run to end well, and before the next one begins; that one goes on.
 	searchFillTime  = 8 * time.Minute
 	searchFillBatch = 1000
+	// searchFillRest is how many times as long as a batch took nothing is copied after it, for the reason an import rests
+	// (imports.writeRest): whoever sends a message waits for the same disk.
+	searchFillRest = 3
 )
 
 // How a search weighs its hits when it orders them by relevance (docs/specification.md 5.11). None of it is measured:
@@ -589,19 +592,22 @@ func (w *SearchIndexWorker) Work(ctx context.Context, job *river.Job[SearchIndex
 //
 // A batch holds its messages before it reads their entries, like indexSpace: whoever edits or deletes one of them has
 // done so before, and the batch copies what is there after that, or waits for the batch, and the triggers find the copy.
-func (s *Service) fillSpace(ctx context.Context, spaceID uuid.UUID, until time.Time) error {
-	for complete := false; !complete && time.Now().Before(until); {
-		err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
-			complete = false
+//
+// It says whether it copied the last entry: not if the time is up, or if somebody else has the space in hand.
+func (s *Service) fillSpace(ctx context.Context, spaceID uuid.UUID, until time.Time) (complete bool, err error) {
+	for time.Now().Before(until) {
+		began, taken := time.Now(), false
+		err = s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+			complete, taken = false, false
 			after, err := scope.Queries.TakeSearchToFill(ctx, spaceID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				// Complete already, or in the hands of somebody else.
-				complete = true
 				return nil
 			}
 			if err != nil {
 				return fmt.Errorf("take the space: %w", err)
 			}
+			taken = true
 			batch, err := scope.Queries.ListSearchEntriesToFill(ctx, dbgen.ListSearchEntriesToFillParams{
 				SpaceID: spaceID, After: after, MaxRows: searchFillBatch,
 			})
@@ -618,10 +624,10 @@ func (s *Service) fillSpace(ctx context.Context, spaceID uuid.UUID, until time.T
 				}
 			}
 			if len(batch) < searchFillBatch {
-				complete = true
 				if err := scope.Queries.CompleteSearchToFill(ctx, spaceID); err != nil {
 					return fmt.Errorf("note that the space is complete: %w", err)
 				}
+				complete = true
 				return nil
 			}
 			err = scope.Queries.NoteSearchFilled(ctx, dbgen.NoteSearchFilledParams{SpaceID: spaceID, FilledUpto: batch[len(batch)-1]})
@@ -631,17 +637,25 @@ func (s *Service) fillSpace(ctx context.Context, spaceID uuid.UUID, until time.T
 			return nil
 		})
 		if errors.Is(err, tenant.ErrSpaceGone) {
-			return nil
+			return false, nil
 		}
 		if err != nil {
-			return err
+			return false, err
+		}
+		if complete || !taken {
+			return complete, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(searchFillRest * time.Since(began)):
 		}
 	}
-	return nil
+	return false, nil
 }
 
-// fillSpaces fills the spaces that are not complete yet, one after the other, until the time is up. If one fails, the
-// others are still filled.
+// fillSpaces fills the spaces that are not complete yet, one after the other, until the time is up or the job ends. If
+// one fails, the others are still filled.
 func (s *Service) fillSpaces(ctx context.Context, until time.Time) error {
 	var failed []error
 	filled := 0
@@ -659,11 +673,16 @@ func (s *Service) fillSpaces(ctx context.Context, until time.Time) error {
 			break
 		}
 		for _, spaceID := range due {
-			if err := s.fillSpace(ctx, spaceID, until); err != nil {
+			complete, err := s.fillSpace(ctx, spaceID, until)
+			if err != nil {
 				failed = append(failed, fmt.Errorf("fill the search index of space %s: %w", spaceID, err))
-				continue
 			}
-			filled++
+			if complete {
+				filled++
+			}
+			if ctx.Err() != nil || !time.Now().Before(until) {
+				break
+			}
 		}
 	}
 	if filled > 0 {

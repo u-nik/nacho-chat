@@ -59,7 +59,9 @@ export function SearchResults({ space }: { space: Space }) {
       <div className="flex flex-col gap-1" data-testid="search-empty" data-filtered={filterCount(address) > 0}>
         {list.isError && <ErrorNote error={list.error} testId="search-error" />}
         <p className="text-heading">{texts.empty.title({ query: request.query })}</p>
-        <p className="text-muted">{filterCount(address) > 0 ? texts.empty.filtered : texts.empty.text}</p>
+        <p className="text-muted">
+          {filterCount(address) > 0 ? texts.empty.filtered : texts.empty.text({ min: LIMITS.searchBeginningLength })}
+        </p>
       </div>
     );
   }

@@ -1633,6 +1633,40 @@ func TestTheCandidatesOfASearchStayInTheSpaceOfTheTransaction(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A search locks the partition of its space and no other: with all 64 and their indexes, a few dozen searches at once
+	// would fill the lock table of the server.
+	err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
+		if got := ask(scope.Queries, w.adaInAcme, "hello", uuid.Max, 100); len(got) == 0 {
+			t.Error("nothing found in acme")
+		}
+		var partitions int
+		if err := scope.Tx.QueryRow(ctx, `select count(distinct l.relation) from pg_locks l join pg_inherits i on i.inhrelid = l.relation
+			where l.pid = pg_backend_pid() and i.inhparent = 'search_entries'::regclass`).Scan(&partitions); err != nil {
+			return err
+		}
+		if partitions != 1 {
+			t.Errorf("a search locks %d partitions, want the one of its space", partitions)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The messages of a deleted channel stay for a while, and its members with them. They are no candidates.
+	if _, err := w.owner.Exec(ctx, "update conversations set deleted_at = now(), is_main = false, is_default = false where space_id = $1", w.acme); err != nil {
+		t.Fatal(err)
+	}
+	err = w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
+		if got := ask(scope.Queries, w.adaInAcme, "hello", uuid.Max, 100); len(got) > 0 {
+			t.Errorf("candidates in deleted channels: %v", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// Nobody else may call it, and it finds its tables whatever the caller's search_path says.
 	var open, application bool
 	var settings []string

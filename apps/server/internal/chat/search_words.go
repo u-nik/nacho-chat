@@ -4,15 +4,17 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 )
 
-// minSearchBeginning is how many characters the last word of a search needs to be the beginning of others as well.
-// Fewer begin too much: the words that match would be read from the index only to be thrown away.
-const minSearchBeginning = 3
+// MinSearchBeginning is how many characters the last word of a search needs to be the beginning of others as well.
+// Fewer begin too much: the words that match would be read from the index only to be thrown away. Clients read it from
+// x-limits of the API description (searchBeginningLength).
+const MinSearchBeginning = 3
 
 // searchWords is what somebody searches for, as PostgreSQL reads it (tsquery).
 type searchWords struct {
@@ -25,7 +27,7 @@ type searchWords struct {
 // searchEndings are the endings the stemmer of a search language cuts off a word: "documentation" stands in the index as
 // "document", which does not begin with "documentat". One more ending belongs here only if it leaves another stem than
 // these do for a beginning that reaches into it. They were chosen from the 45,000 most frequent words of each language:
-// all but three in ten thousand of their beginnings lead to the word (docs/specification.md 5.11).
+// all but one in a thousand of their beginnings lead to the word (docs/specification.md 5.11).
 var searchEndings = map[openapi.SearchLanguage][]string{
 	openapi.SearchLanguageEn: {
 		"ability", "ance", "ation", "ative", "ator", "edly", "ence", "ful", "ibility", "ies", "ing", "ingly", "ion",
@@ -43,7 +45,7 @@ func readSearch(ctx context.Context, queries *dbgen.Queries, language, text stri
 	texts := []string{text}
 	upToWord, word := lastSearchWord(text)
 	mark := searchMark(text)
-	if utf8.RuneCountInString(word) >= minSearchBeginning {
+	if utf8.RuneCountInString(word) >= MinSearchBeginning {
 		texts = append(texts, word, upToWord+mark)
 		for _, rest := range searchCompletions(language, word) {
 			texts = append(texts, upToWord+rest)
@@ -83,7 +85,7 @@ func partsBeforeMark(reading, mark string) ([]string, bool) {
 		return nil, false
 	}
 	for _, part := range parts[:len(parts)-1] {
-		if utf8.RuneCountInString(part[strings.LastIndexByte(part, '\'')+1:]) < minSearchBeginning {
+		if utf8.RuneCountInString(part[strings.LastIndexByte(part, '\'')+1:]) < MinSearchBeginning {
 			return nil, false
 		}
 	}
@@ -124,7 +126,8 @@ func searchCompletions(language, word string) []string {
 	}
 	for _, ending := range searchEndings[openapi.SearchLanguage(language)] {
 		for typed := 1; typed < len(ending); typed++ {
-			if strings.HasSuffix(word, ending[:typed]) {
+			// Too many words end with an "n" to take it for the start of "ness": "even" would find "Eve".
+			if strings.HasSuffix(word, ending[:typed]) && ending[:typed] != "n" {
 				add(ending[typed:])
 			}
 		}
@@ -137,7 +140,8 @@ func searchCompletions(language, word string) []string {
 }
 
 // lastSearchWord returns the last word of a search and the text up to its end, or nothing if the search ends with a phrase
-// or with something a minus excludes. It parts the text where websearch_to_tsquery does.
+// or with something a minus excludes. It parts the text where websearch_to_tsquery does. What stands behind the last
+// letter or digit of a word, as in "docu?" or "docu ...", does not belong to it: PostgreSQL would part the mark from it.
 func lastSearchWord(text string) (upToWord, word string) {
 	const parting = " \t\n\v\f\r\"!&|()<"
 	excluded := false
@@ -160,9 +164,14 @@ func lastSearchWord(text string) (upToWord, word string) {
 			if next := strings.IndexAny(text[at:], parting); next >= 0 {
 				end = at + next
 			}
-			upToWord, word = text[:end], text[at:end]
-			if excluded {
+			typed := strings.TrimRightFunc(text[at:end], func(r rune) bool {
+				return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r)
+			})
+			switch {
+			case excluded:
 				upToWord, word = "", ""
+			case typed != "":
+				upToWord, word = text[:at+len(typed)], typed
 			}
 			excluded = false
 			at = end
