@@ -99,6 +99,17 @@ async function expectMoving(screen: Locator): Promise<void> {
   await expect.poll(frames, MEDIA).toBeGreaterThan(before);
 }
 
+/** How many sounds a page gets from the others: their microphones, also while they are off, and those of their screens. */
+function soundsOn(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      [...document.querySelectorAll<HTMLAudioElement>("[data-call-audio]")].filter(
+        ({ srcObject }) =>
+          srcObject instanceof MediaStream && srcObject.getAudioTracks().some((track) => track.readyState === "live"),
+      ).length,
+  );
+}
+
 async function boxOf(page: Page, memberId: string) {
   const box = await screenOf(page, memberId).boundingBox();
   if (box === null) {
@@ -538,9 +549,40 @@ test("the sound of a screen ends with its picture", async ({ page, newSession })
   await page.getByTestId("call-microphone").click();
   await share(page);
   await expect.poll(() => loudness(bensPage), MEDIA).toBeGreaterThan(0.1);
+  expect(await soundsOn(bensPage)).toBe(2);
   await picker.stop("picture");
   await expect(screensOn(bensPage)).toHaveCount(0, MEDIA);
-  await expect.poll(() => loudness(bensPage), MEDIA).toBeLessThan(0.01);
+  // Only the microphone is left, which is off.
+  await expect.poll(() => soundsOn(bensPage), MEDIA).toBe(1);
+  expect(await loudness(bensPage)).toBeLessThan(0.01);
+});
+
+test("the sound of a screen ends with its picture, even if that has not got out again after an outage", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const picker = await fakePicker(bensPage, "Ben", { sound: true });
+  const connection = await callConnection(bensPage, guard);
+  guard.allowConsole(RESENT_NOT);
+  await bensPage.reload();
+  await callOf(page, bensPage);
+  await share(bensPage);
+  await expect.poll(() => soundsOn(page), MEDIA).toBe(2);
+
+  await sendsNoPicture(bensPage);
+  const back = bensPage.waitForEvent("console", { predicate: (message) => BACK.test(message.text()), ...MEDIA });
+  await connection.cut({ media: true });
+  connection.restore();
+  await back;
+  // The sound arrives without a picture.
+  await expect(screensOn(page)).toHaveCount(0, MEDIA);
+  await expect.poll(() => soundsOn(page), MEDIA).toBe(2);
+  await picker.stop("picture");
+  await expect.poll(() => soundsOn(page), { timeout: 2 * LOST }).toBe(1);
+  await expect(bensPage.getByTestId("toast-call-screen_lost")).toHaveCount(0);
 });
 
 test("a screen chosen after the person has left the call goes off at once, and a cancelled choice says nothing", async ({

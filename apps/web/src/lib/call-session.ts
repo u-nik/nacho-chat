@@ -244,6 +244,8 @@ function forgetReturn(): void {
 // capturing what no one sees. If the connection is gone once more, the next reconnect asks again.
 function missScreen(own: Room, lk: LiveKit): void {
   returnTimer = null;
+  // If the picture ended before it was out again, nothing has told that its sound is.
+  takeBackOff(own, lk).catch(() => {});
   const sent = own.localParticipant.getTrackPublication(lk.Track.Source.ScreenShare) !== undefined;
   if (
     room === own &&
@@ -695,6 +697,8 @@ async function sendScreen(own: Room, lk: LiveKit, stream: MediaStream): Promise<
       throw error;
     }
   }
+  // The sound may be out although the person stopped the screen before its picture was.
+  await takeBackOff(own, lk).catch(() => {});
 }
 
 async function endScreen(own: Room, lk: LiveKit): Promise<void> {
