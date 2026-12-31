@@ -11,7 +11,7 @@ description: Wie du alles herunterlädst, was Nacho über dich speichert, wie du
 - deinen laufenden Sitzungen, den Zeitpunkten, zu denen du dich in den letzten 90 Tagen in einem Browser mit deinem Passwort angemeldet hast (nicht, welcher es war), und den Browsern, die Web Push empfangen,
 - den Namen deiner Passkeys und den Anbietern, die du verbunden hast,
 - den Anwendungen, die du verbunden hast,
-- für jeden Space, dem du angehörst: deiner Mitgliedschaft, dem Titel und der Telefonnummer auf deiner [Profilkarte](./profile-card.md) und deinem [Status](./status.md) dort, deinen Unterhaltungen, dem, was du geschrieben hast, den Angaben zu deinen Dateien, deinen Reaktionen und angehefteten Nachrichten, den Links, die du hinzugefügt hast, deinen geplanten Nachrichten, deinen Entwürfen, deinen Schlüsselwörtern und dazu, welche Nachrichten du gespeichert und bis wohin du [deine Direktnachrichten gesehen](./profile.md#für-dich-behalten-was-du-gesehen-hast) hast.
+- für jeden Space, dem du angehörst: deiner Mitgliedschaft, dem Titel und der Telefonnummer auf deiner [Profilkarte](./profile-card.md) und deinem [Status](./status.md) dort, deinen Unterhaltungen, dem, was du geschrieben hast und was in deinen Nachrichten stand, [bevor du sie bearbeitet hast](../messages/write.md#einen-früheren-text-zurückholen), den Angaben zu deinen Dateien, deinen Reaktionen und angehefteten Nachrichten, den Links, die du hinzugefügt hast, deinen geplanten Nachrichten, deinen Entwürfen, deinen Schlüsselwörtern und dazu, welche Nachrichten du gespeichert und bis wohin du [deine Direktnachrichten gesehen](./profile.md#für-dich-behalten-was-du-gesehen-hast) hast.
 
 Nicht enthalten sind Nachrichten anderer, auch wenn du sie [weitergeleitet](../messages/forward.md) hast, Passwörter und Spaces, die du verlassen hast. Auch die Dateien selbst sind nicht dabei, nur ihre Angaben.
 
@@ -27,7 +27,7 @@ Bist du der einzige Owner eines Space, nennt Nacho ihn vorher. Mach dort jemand 
 
 ## Was bleibt
 
-Deine Nachrichten und Dateien bleiben in den Spaces, damit Unterhaltungen lesbar bleiben; hat ein Space eine [Frist für seine Nachrichten](../space/retention.md), bis diese vorbei ist. Statt deines Namens steht dort **Gelöschter Nutzer**. Willst du einzelne Nachrichten entfernen, lösche sie, bevor du deinen Account löschst. Ein privater Channel, in dem ohne dich niemand mehr ist, wird mit allem darin gelöscht, ebenso in jedem Space dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
+Deine Nachrichten und Dateien bleiben in den Spaces, damit Unterhaltungen lesbar bleiben; hat ein Space eine [Frist für seine Nachrichten](../space/retention.md), bis diese vorbei ist. Statt deines Namens steht dort **Gelöschter Nutzer**. Was in einer Nachricht stand, bevor du sie bearbeitet hast, wird mit deinem Account gelöscht. Willst du einzelne Nachrichten entfernen, lösche sie, bevor du deinen Account löschst. Ein privater Channel, in dem ohne dich niemand mehr ist, wird mit allem darin gelöscht, ebenso in jedem Space dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
 
 Mit derselben Adresse kannst du dich später neu registrieren, als neuer Account ohne Spaces.
 

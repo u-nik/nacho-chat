@@ -19,6 +19,7 @@ import { keepFocusIn } from "@/lib/focus";
 import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { type FieldMentions, NO_MENTIONS } from "@/lib/mentions";
+import { hasVersions } from "@/lib/message-versions";
 import { isEditable, type MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
@@ -210,6 +211,7 @@ export const MessageRow = memo(function MessageRow({
   }
 
   const edited = message.editedAt !== null;
+  const versioned = hasVersions(message, ownMemberId);
   // A message with a file, or one that forwards another, does without text.
   const text = (
     <div className="min-w-0" {...(touched ? KEEPS_TAPS : {})}>
@@ -229,9 +231,23 @@ export const MessageRow = memo(function MessageRow({
       {edited && (
         <>
           {" "}
-          <span className="text-caption text-muted" data-testid="message-edited">
-            {messages.message.edited}
-          </span>
+          {versioned ? (
+            // As high as its line, like a mention: the message's menu has the same entry for a finger.
+            <button
+              type="button"
+              className="cursor-pointer rounded-control text-caption text-muted underline underline-offset-2 hover:text-foreground"
+              aria-label={messages.message.editedShow}
+              aria-haspopup="dialog"
+              onClick={() => handlers.showVersions(message)}
+              data-testid="message-edited"
+            >
+              {messages.message.edited}
+            </button>
+          ) : (
+            <span className="text-caption text-muted" data-testid="message-edited">
+              {messages.message.edited}
+            </span>
+          )}
         </>
       )}
     </div>
@@ -408,6 +424,7 @@ export const MessageRow = memo(function MessageRow({
             canReply={mayReply}
             canPin={!archived && canPost(conversation)}
             own={message.author.id === ownMemberId}
+            hasVersions={versioned}
             mark={saved}
             handlers={handlers}
             triggerRef={menuRef}

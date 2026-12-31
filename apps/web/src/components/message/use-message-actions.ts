@@ -88,6 +88,8 @@ export interface MessageActionHandlers {
   showReactions: (message: Message) => void;
   // Opens the list of who has seen one's own message; null where a mark says all there is, or nobody learns it.
   showSeen: ((message: Message) => void) | null;
+  // Opens what the person's own message said before they edited it.
+  showVersions: (message: Message) => void;
   // Opens the form the button of the message stands for.
   openForm: (message: Message) => void;
   // Opens the dialog that forwards the message.
@@ -102,8 +104,8 @@ export interface MessageActionHandlers {
   openThread: ((message: Message) => void) | null;
 }
 
-// A message in a dialog of its own: its form, or the one that forwards it. It stays while the dialog closes; every
-// opening starts anew.
+// A message in a dialog of its own: its form, what it said before, or the one that forwards it. It stays while the
+// dialog closes; every opening starts anew.
 interface DialogOpening {
   message: Message;
   open: boolean;
@@ -141,6 +143,9 @@ interface MessageActions {
   // The place in the history of the message for which the "Seen by" dialog is open.
   seenOf: number | null;
   closeSeen: () => void;
+  // The message whose earlier texts are open in their dialog, or were last; null before any were.
+  versions: DialogOpening | null;
+  closeVersions: () => void;
   // The message whose form is open in its dialog, or was last; null before any was opened.
   form: DialogOpening | null;
   closeForm: () => void;
@@ -201,6 +206,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const [editTurn, setEditTurn] = useState(0);
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
   const [seenOf, setSeenOf] = useState<number | null>(null);
+  const [versions, setVersions] = useState<DialogOpening | null>(null);
   const [form, setForm] = useState<DialogOpening | null>(null);
   const [forward, setForward] = useState<DialogOpening | null>(null);
   const [reminder, setReminder] = useState<ReminderOpening | null>(null);
@@ -520,6 +526,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       },
       showReactions: (message) => setReactionsOf({ id: message.id, emoji: message.customEmoji ?? [] }),
       showSeen: namesSeen ? (message) => setSeenOf(message.seq) : null,
+      showVersions: (message) => setVersions((current) => opened(current, message)),
       openForm: (message) => setForm((current) => opened(current, message)),
       forward: (message) => setForward((current) => opened(current, message)),
       togglePin: (message) => {
@@ -599,6 +606,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     closeReactions: () => setReactionsOf(null),
     seenOf,
     closeSeen: () => setSeenOf(null),
+    versions,
+    closeVersions: () => setVersions(closed),
     form,
     closeForm: () => setForm(closed),
     forward,

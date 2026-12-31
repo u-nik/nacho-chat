@@ -955,6 +955,7 @@
   },
   "message": {
     "edited": "(bearbeitet)",
+    "editedShow": "(bearbeitet), Bearbeitungsverlauf anzeigen",
     "label": "Vom Webhook für diese Nachricht angegeben",
     "via": "via {application}",
     "viaHint": "Über die verbundene Anwendung {application} geschrieben oder bearbeitet",
@@ -1258,6 +1259,17 @@
     "closedForm": "Dieses Formular ist nicht mehr offen.",
     "onlyFillers": "{count, plural, one {Nur {names} kann es ausfüllen.} other {Nur {names} können es ausfüllen.}}",
     "onlyNamedFillers": "Nur die genannten Mitglieder können es ausfüllen."
+  },
+  "versions": {
+    "show": "Bearbeitungsverlauf",
+    "title": "Bearbeitungsverlauf",
+    "description": "Was in deiner Nachricht stand, bevor du sie bearbeitet hast. Nur du siehst das. Der erste Text und die letzten bleiben erhalten, höchstens {max, number}, bis die Nachricht gelöscht wird.",
+    "current": "Aktuell",
+    "restore": "Wiederherstellen",
+    "restoring": "Wird wiederhergestellt …",
+    "restoreFrom": "Wiederherstellen: Text von {when}",
+    "noText": "Kein Text",
+    "incomplete": "Diese Nachricht wurde schon bearbeitet, bevor frühere Texte aufgehoben wurden. Was bis dahin darin stand, ist nicht hier."
   },
   "reactions": {
     "label": "Reaktionen",

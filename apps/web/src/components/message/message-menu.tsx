@@ -7,6 +7,7 @@ import {
   Ellipsis,
   Eye,
   Forward,
+  History,
   Link,
   MessageSquare,
   PenLine,
@@ -52,6 +53,8 @@ interface MessageMenuProps {
   canPin: boolean;
   // The message is one's own: where the actions name who has seen it (`showSeen`), the menu offers that.
   own: boolean;
+  // The person's own message that was edited, in an archived channel too.
+  hasVersions: boolean;
   // The person's entry for the message among what they saved; null if they have not saved it.
   mark: SavedMessageMark | null;
   handlers: MessageActionHandlers;
@@ -78,6 +81,7 @@ export function MessageMenu({
   canReply,
   canPin,
   own,
+  hasVersions,
   mark,
   handlers,
   triggerRef,
@@ -188,6 +192,17 @@ export function MessageMenu({
           },
         ]
       : []),
+    ...(hasVersions
+      ? [
+          {
+            testId: "message-show-versions",
+            icon: History,
+            label: messages.versions.show,
+            run: () => handlers.showVersions(message),
+            apart: !canEdit,
+          },
+        ]
+      : []),
     ...(canDelete
       ? [
           {
@@ -196,7 +211,7 @@ export function MessageMenu({
             label: texts.delete,
             run: () => handlers.remove(message),
             danger: true,
-            apart: !canEdit,
+            apart: !canEdit && !hasVersions,
           },
         ]
       : []),

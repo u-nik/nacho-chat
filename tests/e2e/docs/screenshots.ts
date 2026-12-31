@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
   type Conversation,
+  call,
   channelRow,
   expectConversation,
   history,
@@ -9,6 +10,7 @@ import {
   openChannelSettings,
   openDirect,
   openMessageMenu,
+  postMessages,
 } from "../support/chat.ts";
 import { attachClip, clipPanel, player } from "../support/clips.ts";
 import { holdSend } from "../support/interaction.ts";
@@ -150,6 +152,33 @@ picture("messages/actions", async (stage) => {
   await message.scrollIntoViewIfNeeded();
   await openMessageMenu(page, message);
   return { parts: [message, page.getByTestId("message-menu-content")] };
+});
+
+picture("messages/edit-history", async (stage) => {
+  // Deniz writes to themselves, where no other picture shows the message.
+  const page = await stage.as("deniz");
+  const { space, members } = stage.demo;
+  const [first, ...later] = stage.content.edited;
+  await openView(page, stage, "channels", "channels");
+  const own = await openDirect(page, space, [members.deniz]);
+  const [message] = await postMessages(page, own, [first]);
+  const path = `/api/v1/spaces/${own.spaceId}/conversations/${own.id}/messages/${message?.id}`;
+  for (const body of later) {
+    await call(page, "PATCH", path, { body });
+  }
+  // As if some time had passed between the texts.
+  await page.route(/\/versions$/, async (route) => {
+    const response = await route.fetch();
+    const versions = (await response.json()) as { items: { appliedAt: string }[] };
+    for (const [index, version] of versions.items.entries()) {
+      version.appliedAt = new Date(Date.parse(version.appliedAt) - index * 37 * 60_000).toISOString();
+    }
+    await route.fulfill({ response, json: versions });
+  });
+  await openChannel(page, stage, own, `${PEOPLE.deniz} (${stage.language === "de" ? "du" : "you"})`);
+  await messageOf(page, "Workshop").last().getByTestId("message-edited").click();
+  await expect(page.getByTestId("version")).toHaveCount(3);
+  return { page, parts: [page.getByTestId("versions-dialog")] };
 });
 
 picture("messages/formatted", async (stage) => {

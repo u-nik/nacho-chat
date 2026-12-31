@@ -16,6 +16,7 @@ import { OutgoingMessage } from "@/components/message/outgoing-message";
 import { ReactionsDialog } from "@/components/message/reactions-dialog";
 import { UnreadDivider } from "@/components/message/unread-divider";
 import { useMessageActions } from "@/components/message/use-message-actions";
+import { VersionsDialog } from "@/components/message/versions-dialog";
 import { ReminderDialog } from "@/components/saved/reminder-dialog";
 import { useSavedMarks } from "@/components/saved/use-saved-marks";
 import { Button } from "@/components/ui/button";
@@ -296,6 +297,21 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
         customEmoji={actions.reactionsEmoji}
         onClose={actions.closeReactions}
       />
+      {actions.versions !== null && (
+        <VersionsDialog
+          key={`versions-${actions.versions.opening}`}
+          space={space}
+          message={
+            [thread.root, ...thread.replies].find((entry) => entry.id === actions.versions?.message.id) ??
+            actions.versions.message
+          }
+          threadRootId={rootId}
+          archived={archived}
+          open={actions.versions.open}
+          onClose={actions.closeVersions}
+          list={() => scrollerRef.current}
+        />
+      )}
       {actions.form !== null && (
         <MessageFormDialog
           key={actions.form.opening}

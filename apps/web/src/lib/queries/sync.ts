@@ -66,6 +66,7 @@ import { conversationKeys, conversationQueries } from "./conversations";
 import { applyDirect } from "./directs";
 import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
+import { messageVersionQueries } from "./message-versions";
 import { isHistoryKey, messageQueries } from "./messages";
 import { pinQueries } from "./pins";
 import { savedKeys } from "./saved";
@@ -288,6 +289,16 @@ function applySaved(queryClient: QueryClient, spaceId: string, message: Message)
   }
 }
 
+// An edit adds what the message said before to its history. The list is there only while its dialog is open.
+function applyVersions(queryClient: QueryClient, spaceId: string, message: Message, before: Message | null): void {
+  if (before?.editedAt !== message.editedAt) {
+    void queryClient.invalidateQueries({
+      queryKey: messageVersionQueries.list(spaceId, message.conversationId, message.id).queryKey,
+      exact: true,
+    });
+  }
+}
+
 // A changed message may be one the activity lists: a reaction of somebody else to one of the person's own, an edit or
 // deletion that took something from it, or an edit that names somebody whom a keyword had notified, which makes their
 // notification a mention. None of these comes with a notification.
@@ -447,6 +458,7 @@ export function applyMessage(
   if (!created) {
     applyPinned(queryClient, spaceId, message);
     applySaved(queryClient, spaceId, message);
+    applyVersions(queryClient, spaceId, message, before);
     applyActivity(queryClient, spaceId, message, before, change, ownMemberId);
   } else if (own) {
     // Whoever writes has read what came before.

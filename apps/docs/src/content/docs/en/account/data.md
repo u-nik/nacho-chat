@@ -11,7 +11,7 @@ Open your profile, go to **Your data** and choose **Download data**. You get a J
 - your current sessions, when you signed in with your password in a browser in the last 90 days (not which browser it was), and the browsers that receive web push,
 - the names of your passkeys and the providers you linked,
 - the applications you connected,
-- for every space you belong to: your membership, the title and the phone number on your [profile card](./profile-card.md) and the [status](./status.md) you set there, your conversations, what you wrote, details of your files, your reactions and pins, the links you added, your scheduled messages, your drafts, which messages you saved, up to where you have [seen your direct messages](./profile.md#keep-to-yourself-what-you-have-seen), and your keywords.
+- for every space you belong to: your membership, the title and the phone number on your [profile card](./profile-card.md) and the [status](./status.md) you set there, your conversations, what you wrote and what your messages [said before you edited them](../messages/write.md#get-an-earlier-text-back), details of your files, your reactions and pins, the links you added, your scheduled messages, your drafts, which messages you saved, up to where you have [seen your direct messages](./profile.md#keep-to-yourself-what-you-have-seen), and your keywords.
 
 Not included are messages of other people, also when you [forwarded](../messages/forward.md) them, passwords and spaces you have left. The files themselves are not in it either, only their details.
 
@@ -27,7 +27,7 @@ If you are the only owner of a space, Nacho names it first. Make somebody else a
 
 ## What stays
 
-Your messages and files stay in the spaces, so that conversations remain readable; if a space has a [period for its messages](../space/retention.md), until that is over. Instead of your name they show **Deleted user**. If you want to remove single messages, delete them before you delete your account. A private channel in which nobody is left without you is deleted with everything in it, and so is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself) in every space.
+Your messages and files stay in the spaces, so that conversations remain readable; if a space has a [period for its messages](../space/retention.md), until that is over. Instead of your name they show **Deleted user**. What a message said before you edited it is deleted with your account. If you want to remove single messages, delete them before you delete your account. A private channel in which nobody is left without you is deleted with everything in it, and so is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself) in every space.
 
 You can register again with the same address later, as a new account without spaces.
 

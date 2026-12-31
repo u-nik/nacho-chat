@@ -62,12 +62,17 @@ func replies(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi
 	return reply
 }
 
-// edits gives a message of who another text.
-func edits(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, message openapi.Message, text string) {
+// edits gives a message of who one text after the other and returns it as the last one left it.
+func edits(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, message openapi.Message, texts ...string) openapi.Message {
 	t.Helper()
-	if _, err := d.Chat.UpdateMessage(t.Context(), who.Principal(), space.Id, message.ConversationId, message.Id, openapi.MessageUpdate{Body: text}); err != nil {
-		t.Fatalf("%s edits: %v", who.Name, err)
+	for _, text := range texts {
+		edited, err := d.Chat.UpdateMessage(t.Context(), who.Principal(), space.Id, message.ConversationId, message.Id, openapi.MessageUpdate{Body: text})
+		if err != nil {
+			t.Fatalf("%s edits %q to %q: %v", who.Name, message.Body, text, err)
+		}
+		message = edited
 	}
+	return message
 }
 
 // hears checks what who was told about and has not read: the reason by message.
