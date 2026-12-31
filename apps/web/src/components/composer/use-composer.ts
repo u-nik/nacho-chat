@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReadableSeconds } from "@/constants/self-deleting";
 import { attachmentPlace, outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, type EditLast, isArrowUp, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
@@ -17,6 +18,7 @@ import {
   NO_MENTIONS,
   pickText,
   replacedMentions,
+  type Submission,
   splitMentions,
   submissionOf,
   trackMentions,
@@ -29,6 +31,8 @@ import { commandQueries } from "@/lib/queries/commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
 import type { FieldKey } from "@/lib/rich-text/view";
+import { offersSelfDeleting } from "@/lib/self-deleting";
+import { useSelfDeletingStore } from "@/lib/self-deleting-store";
 import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, CustomEmoji, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
@@ -90,6 +94,16 @@ interface Composer {
     disabled: boolean;
     change: (checked: boolean) => void;
   };
+  // The next message deletes itself (specification 3.7). Chosen anew for each one.
+  selfDeleting: {
+    // Where the Space allows it, and as long as it is on: a text never goes out in the open because that has changed.
+    offered: boolean;
+    // For how long whoever opens the message can read it; null: an ordinary message.
+    seconds: ReadableSeconds | null;
+    // It takes text only: what is attached or recorded already is in the way.
+    obstacle: "files" | "clip" | null;
+    change: (seconds: ReadableSeconds | null) => void;
+  };
   // Characters left, once the limit is in sight; negative: too long.
   remaining: number | null;
   // Enter sends; otherwise it starts a new line, and only the button sends.
@@ -134,7 +148,11 @@ export function useComposer(
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const [alsoChecked, setAlsoChecked] = useState(false);
-  const attachments = useAttachments(spaceId, conversationId, threadRootId);
+  const composerKey = placeKey({ conversationId, threadRootId });
+  const readableSeconds = useSelfDeletingStore((state) => state.places[composerKey] ?? null);
+  const chooseReadable = useSelfDeletingStore((state) => state.choose);
+  const selfDeleting = readableSeconds !== null;
+  const attachments = useAttachments(spaceId, conversationId, threadRootId, selfDeleting);
   const clip = useClip(attachmentPlace(spaceId, conversationId, threadRootId), attachments);
   const drafts = useDraft(spaceId, conversationId, threadRootId, attachments.items.length);
   const { setLocked } = drafts;
@@ -168,7 +186,7 @@ export function useComposer(
     setAlsoChecked(false);
   });
   // The list says which command expects IDs in its arguments; it is needed as soon as one is in the field.
-  const listWanted = storedText(text).startsWith("/");
+  const listWanted = !selfDeleting && storedText(text).startsWith("/");
   const commandList = useQuery({ ...commandQueries.list(spaceId), enabled: listWanted });
   const commands = commandList.data?.items;
   // Whether waiting for the list is still worth it: as long as it is missing and its fetch has not failed. Without a
@@ -189,7 +207,9 @@ export function useComposer(
   const running = commandRunning || scheduler.running;
   useEffect(() => setLocked(running), [setLocked, running]);
   // A command carries no files and no clip: they stay on the field and do not hold it up.
-  const submission = submissionOf(body);
+  // A message that deletes itself is no command, whatever it begins with: `/` and a password must not go to one.
+  const typed = submissionOf(body);
+  const submission: Submission = selfDeleting && typed.kind === "command" ? { kind: "message", body } : typed;
   const isCommand = submission.kind === "command";
   const alsoOffered = threadRootId !== null && canPost(conversation);
   const alsoInConversation = alsoChecked && alsoOffered && !isCommand;
@@ -228,7 +248,7 @@ export function useComposer(
     inputRef,
     text,
     ranges: mentions.ranges,
-    commands: true,
+    commands: !selfDeleting,
     caretText: controller === null ? undefined : rich.view.caret,
     insert: (range, inserted, pick) => {
       // What is on its way no longer changes the emoji picker either.
@@ -357,10 +377,12 @@ export function useComposer(
       },
       attachments.take(),
       alsoInConversation,
+      readableSeconds,
     );
     // The draft went with it.
     typing("");
     setAlsoChecked(false);
+    chooseReadable(composerKey, null);
   };
 
   // Nothing in it that could be sent or lost: no text, no file, no clip. Of a space alone, the rich-text field reports no
@@ -465,6 +487,12 @@ export function useComposer(
       disabled: running || isCommand,
       change: setAlsoChecked,
     },
+    selfDeleting: {
+      offered: selfDeleting || offersSelfDeleting(space, conversation, threadRootId !== null),
+      seconds: readableSeconds,
+      obstacle: attachments.items.length > 0 ? "files" : clip.pending ? "clip" : null,
+      change: (seconds) => chooseReadable(composerKey, seconds),
+    },
     remaining: remainingNearLimit(body),
     enterSends: sendsOnEnter,
     suggestions: field.suggestions,
@@ -476,10 +504,11 @@ export function useComposer(
       dismissReply: command.clear,
     },
     schedule: {
-      available: canSend && !isCommand,
+      // Nor is a message that deletes itself sent later.
+      available: canSend && !isCommand && !selfDeleting,
       // The text goes out as it would on sending now: with the IDs of the mentions, and `//` as a literal `/`.
       run: (at, onDone) => {
-        if (!canSend || submission.kind !== "message") {
+        if (!canSend || selfDeleting || submission.kind !== "message") {
           return;
         }
         command.clear();

@@ -17,7 +17,7 @@ const (
 	// Search: the search over the messages of a space.
 	Search Class = "search"
 	// Reactions: setting and removing an emoji, pinning and unpinning a message, saving one, marking a conversation as a
-	// favorite, changing the links of a conversation.
+	// favorite, changing the links of a conversation, opening a self-deleting message.
 	Reactions Class = "reactions"
 	// Members: the member list of a space and the search in it, asked again whenever the typing of a mention
 	// rests. The files of a conversation and the search in their names count here as well.

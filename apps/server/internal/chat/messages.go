@@ -42,6 +42,10 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 	if err != nil {
 		return nil, err
 	}
+	selfDeleting, err := selfDeletingAmong(ctx, scope, messages)
+	if err != nil {
+		return nil, err
+	}
 	named := make([]mentioned, len(messages))
 	var memberIDs, messageIDs, groupIDs []uuid.UUID
 	need := func(id uuid.UUID) {
@@ -243,6 +247,9 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			if view.Actions, err = actionsView(shown, members, s.now()); err != nil {
 				return nil, err
 			}
+		}
+		if ending, ok := selfDeleting[message.ID]; ok {
+			view.SelfDeleting = &ending
 		}
 		// A deleted entry shows no call either.
 		if call, ok := calls[message.ID]; ok && message.DeletedAt == nil {
@@ -465,6 +472,9 @@ type Post struct {
 	// Forward is a message whose copy goes along, nil for none; the text is the comment then, and may be empty
 	// (docs/specification.md 3.32).
 	Forward *uuid.UUID
+	// SelfDeleting is for how many seconds whoever opens the message reads it, 0 for one that does not delete itself
+	// (docs/specification.md 3.7). Only a person who is here sends one.
+	SelfDeleting int
 	// AlsoInConversation gives an answer a place in the history of the conversation as well (docs/specification.md
 	// 3.8).
 	AlsoInConversation bool
@@ -540,6 +550,7 @@ func minBodyLength(attachments int) int {
 func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.ConversationMessageCreate) (openapi.Message, bool, error) {
 	return s.Send(ctx, who, spaceID, conversationID, Post{
 		ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body.Attachments), Forward: forwardIn(body.Forward),
+		SelfDeleting: readableFor(body.SelfDeleting),
 		// What somebody writes to a forwarded message, they write next to the composer: its draft stays, whatever the
 		// request says.
 		FromComposer: body.Forward == nil && fromComposer(body.KeepDraft),
@@ -711,6 +722,21 @@ func preparePost(post Post) (prepared, error) {
 			fields.Add("attachments", apierror.FieldNotAllowed)
 		}
 	}
+	if post.SelfDeleting != 0 {
+		// Of text alone: the object of a deleted file stays for a while, and a copy would be another message's.
+		least = 1
+		if len(post.Attachments) > 0 {
+			fields.Add("attachments", apierror.FieldNotAllowed)
+		}
+		if post.Forward != nil {
+			fields.Add("forward", apierror.FieldNotAllowed)
+		}
+		if post.ThreadRootID != nil {
+			fields.Add("selfDeleting", apierror.FieldNotAllowed)
+		} else if post.SelfDeleting == invalidReadable {
+			fields.Add("selfDeleting", apierror.FieldInvalid)
+		}
+	}
 	text := fields.Text("body", post.Body, least, MaxMessageLength)
 	if post.ClientID == uuid.Nil {
 		fields.Add("clientId", apierror.FieldRequired)
@@ -821,6 +847,9 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if post.author != uuid.Nil {
 		author = post.author
 	}
+	if post.SelfDeleting != 0 && (scope.Member.Bot || scope.Via != nil) {
+		return openapi.Message{}, false, apierror.Forbidden()
+	}
 	var counted []uuid.UUID
 	if post.Forward != nil {
 		if scope.Member.Bot || scope.Via != nil {
@@ -867,6 +896,14 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailurePostingRestricted, err)
 		}
 	}
+	// Its text is stored apart, and nothing below sees it.
+	body := post.text
+	if post.SelfDeleting != 0 {
+		if err := maySelfDelete(ctx, scope, conversation); err != nil {
+			return openapi.Message{}, false, err
+		}
+		body = ""
+	}
 	var taken *forwarding
 	if post.Forward != nil {
 		if taken, err = s.takeForward(ctx, scope, *post.Forward, counted); err != nil {
@@ -903,7 +940,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		Seq:             seq,
 		AuthorID:        author,
 		ClientID:        post.ClientID,
-		Body:            post.text,
+		Body:            body,
 		Kind:            string(post.Kind),
 		ThreadRootID:    post.ThreadRootID,
 		LabelName:       post.labelName(),
@@ -913,6 +950,11 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	})
 	if err != nil {
 		return openapi.Message{}, false, fmt.Errorf("store message: %w", err)
+	}
+	if post.SelfDeleting != 0 {
+		if err := s.storeSelfDeleting(ctx, scope, message, post.text, post.SelfDeleting); err != nil {
+			return openapi.Message{}, false, err
+		}
 	}
 	if err := recordMentions(ctx, scope, message, post.named, nil); err != nil {
 		return openapi.Message{}, false, err
@@ -974,7 +1016,12 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err != nil {
 		return openapi.Message{}, false, err
 	}
-	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, result, messageChange{occurred: tenant.MessageCreated, mentioned: post.named.members}); err != nil {
+	change := messageChange{occurred: tenant.MessageCreated, mentioned: post.named.members}
+	if post.SelfDeleting != 0 {
+		// Whom the text names, it says to nobody but them: no address outside hears it.
+		change.mentioned = nil
+	}
+	if err := s.emitMessage(ctx, scope, openapi.MessageCreated, result, change); err != nil {
 		return openapi.Message{}, false, err
 	}
 	if root != nil {
@@ -1160,6 +1207,9 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if !scope.Member.CanEditMessage(message.AuthorID) || message.Kind == string(openapi.CallEntry) {
 			return apierror.Forbidden()
 		}
+		if err := notSelfDeleting(ctx, scope, message); err != nil {
+			return err
+		}
 		if conversation.ArchivedAt != nil {
 			return apierror.ConversationArchived()
 		}
@@ -1291,6 +1341,10 @@ func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid
 	}
 	cleared, err := clearForwards(ctx, scope, copies)
 	if err != nil {
+		return deleted, nil, err
+	}
+	// The text of one that deletes itself stands apart, with who has opened it.
+	if err := dropSelfDeleting(ctx, scope, messageID); err != nil {
 		return deleted, nil, err
 	}
 	// So does what it forwarded itself.

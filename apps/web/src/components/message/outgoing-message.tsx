@@ -1,4 +1,4 @@
-import { LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
+import { LoaderCircle, RotateCcw, Timer, TriangleAlert } from "lucide-react";
 import { OutgoingAttachments } from "@/components/files/outgoing-attachments";
 import { MemberName } from "@/components/members/member-name";
 import { MemberPicture } from "@/components/members/member-picture";
@@ -52,6 +52,12 @@ export function OutgoingMessage({ row, space, conversation, author, onRetry, onD
                 {texts.sending}
               </span>
             )}
+          </p>
+        )}
+        {entry.selfDeleting !== null && (
+          <p className="flex items-center gap-2 text-caption text-muted" data-testid="outgoing-self-deleting">
+            <Timer aria-hidden="true" className="size-4 shrink-0" />
+            {messages.selfDeleting.message}
           </p>
         )}
         <div className={failure === null ? "opacity-50" : undefined}>

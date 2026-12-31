@@ -24,6 +24,7 @@ import { canDeleteMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
 import { canPost, canReply } from "@/lib/posting";
 import { justArrived } from "@/lib/realtime/arrivals";
+import { isSelfDeleting } from "@/lib/self-deleting";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, SavedMessageMark, Space } from "@/types";
@@ -42,6 +43,7 @@ import { NewerReplies } from "./newer-replies";
 import { PinnedMark } from "./pinned-mark";
 import { RepliedMark } from "./replied-mark";
 import { SavedMark } from "./saved-mark";
+import { SelfDeletingMessage } from "./self-deleting-message";
 import { ThreadSummary } from "./thread-summary";
 import type { MessageActionHandlers } from "./use-message-actions";
 import { KEEPS_TAPS, usePress } from "./use-press";
@@ -148,7 +150,9 @@ export const MessageRow = memo(function MessageRow({
   // (RepliedMark). With a mouse, a click stays free for selecting text.
   const touched = coarse && !editing && !deleted;
   // Where only certain people may post, whoever may not still reads and reacts, and perhaps replies in threads (3.5).
-  const mayReply = !archived && canReply(conversation);
+  // Nobody replies to a message that deletes itself (3.7).
+  const selfDeleting = isSelfDeleting(message);
+  const mayReply = !archived && !selfDeleting && canReply(conversation);
   const startsThread = touched && openThread !== null && mayReply && message.thread === null && place === null;
   const press = usePress({
     onHold: touched ? () => setMenuOpen(true) : null,
@@ -202,6 +206,7 @@ export const MessageRow = memo(function MessageRow({
   // A message with a file, or one that forwards another, does without text.
   const text = (
     <div className="min-w-0" {...(touched ? KEEPS_TAPS : {})}>
+      {selfDeleting && <SelfDeletingMessage space={space} conversation={conversation} message={message} />}
       {message.body !== "" && (
         <MessageBody
           body={message.body}
@@ -392,7 +397,7 @@ export const MessageRow = memo(function MessageRow({
             canEdit={!archived && isEditable(space, message)}
             canDelete={!archived && canDeleteMessage(space, message.author.id)}
             canReply={mayReply}
-            canPin={!archived && canPost(conversation)}
+            canPin={!archived && !selfDeleting && canPost(conversation)}
             mark={saved}
             handlers={handlers}
             triggerRef={menuRef}

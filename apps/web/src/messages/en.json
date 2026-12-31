@@ -416,6 +416,7 @@
     "workflow_failing": "This workflow was switched off because its runs kept failing.",
     "workflow_newer_version": "This workflow was made with a newer version of Nacho. It runs once the server is updated.",
     "workflow_no_access": "The bot of this workflow is no longer in this channel.",
+    "opening_ended": "Your time to read this message is over.",
     "network": "The server cannot be reached. Please check your connection.",
     "timeout": "The server took too long to answer.",
     "unknown": "Something went wrong."
@@ -1051,6 +1052,51 @@
       "lost": "not included: could not be copied"
     }
   },
+  "selfDeleting": {
+    "message": "Self-deleting message",
+    "menu": "Once opened, readable for",
+    "times": {
+      "minute": "1 minute",
+      "tenMinutes": "10 minutes",
+      "hour": "1 hour",
+      "day": "1 day"
+    },
+    "suggested": "Suggested",
+    "ordinary": "Send as an ordinary message",
+    "unavailable": {
+      "files": "not possible with files",
+      "clip": "not possible with a recording"
+    },
+    "sending": {
+      "minute": "This message deletes itself: whoever opens it can read it for 1 minute.",
+      "tenMinutes": "This message deletes itself: whoever opens it can read it for 10 minutes.",
+      "hour": "This message deletes itself: whoever opens it can read it for 1 hour.",
+      "day": "This message deletes itself: whoever opens it can read it for 1 day."
+    },
+    "promise": "Text only, without files. After {days, plural, one {# day} other {# days}} it is gone for everybody. A reader can still copy the text or take a picture of the screen, and a backup of Nacho can hold it for up to {backupDays, plural, one {# day} other {# days}}.",
+    "noFiles": "not possible with a self-deleting message",
+    "covered": {
+      "minute": "Once you open it, you can read it for 1 minute.",
+      "tenMinutes": "Once you open it, you can read it for 10 minutes.",
+      "hour": "Once you open it, you can read it for 1 hour.",
+      "day": "Once you open it, you can read it for 1 day."
+    },
+    "open": "Open",
+    "openAgain": "Open again",
+    "left": {
+      "seconds": "{count, plural, one {# second left} other {# seconds left}}",
+      "minutes": "{count, plural, one {# minute left} other {# minutes left}}",
+      "hours": "{count, plural, one {# hour left} other {# hours left}}",
+      "hoursAndMinutes": "{hours, number} h {minutes, number} min left"
+    },
+    "over": "Your time to read it is over.",
+    "outsider": "Only people who were here when it was sent can open it.",
+    "own": {
+      "show": "Show text",
+      "opened": "{readers, plural, =0 {Nobody can open it.} one {Opened by {opened, number} of # person.} other {Opened by {opened, number} of # people.}}",
+      "ends": "Gone for everybody by {at}."
+    }
+  },
   "linkPreviews": {
     "list": "Link previews",
     "label": "Preview: {name}",
@@ -1079,7 +1125,8 @@
     "refused": {
       "empty": "{name} is empty and was not attached.",
       "too_large": "{name} is larger than {limit} and was not attached.",
-      "too_many": "{name} was not attached: a message takes at most {limit, number} files."
+      "too_many": "{name} was not attached: a message takes at most {limit, number} files.",
+      "text_only": "{name}: a self-deleting message takes no files."
     },
     "dismiss": "Dismiss notice",
     "dropHere": "Drop files here",
@@ -2356,7 +2403,15 @@
       "membersMayConnectApps": {
         "label": "Open this space to applications",
         "hint": "Everybody but guests may then connect an application. Whoever provides it receives what it reads: everything its person can see here, private channels and direct messages included. While this is off, no application reaches this space."
+      },
+      "selfDeletingMessages": {
+        "label": "Allow self-deleting messages",
+        "hint": "Leave this off if you have to keep what is written here. Turning it off stops new ones; those already sent run out."
       }
+    },
+    "selfDeleting": {
+      "title": "Self-deleting messages",
+      "text": "A message that is covered until its readers open it, and gone a short time later: for a door code or a temporary password."
     },
     "applications": {
       "title": "Connected applications",
@@ -3601,7 +3656,8 @@
         "membersMayAddEmoji": "members may add emoji",
         "membersMayConnectApps": "open to applications",
         "membersMayManageBots": "members may manage bots",
-        "linkPreviews": "link previews"
+        "linkPreviews": "link previews",
+        "selfDeletingMessages": "self-deleting messages"
       },
       "picture": "picture",
       "handle": "handle",

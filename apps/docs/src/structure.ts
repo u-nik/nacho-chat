@@ -28,6 +28,7 @@ export const SECTIONS: Section[] = [
       "messages/saved",
       "messages/forward",
       "messages/schedule",
+      "messages/self-deleting",
       "messages/slash-commands",
       "messages/calls",
     ],

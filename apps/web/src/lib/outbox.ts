@@ -1,3 +1,4 @@
+import type { ReadableSeconds } from "../constants/self-deleting.ts";
 import type { components } from "./api/schema";
 import type { OutgoingAttachment } from "./attachments.ts";
 
@@ -23,6 +24,8 @@ export interface OutgoingMessage {
   attachments: OutgoingAttachment[];
   // The reply also goes to the conversation, not only into its thread.
   alsoInConversation: boolean;
+  // The message deletes itself: for how long whoever opens it can read it. null: an ordinary message.
+  selfDeleting: ReadableSeconds | null;
   // What the last attempt failed on; null while it is running.
   error: unknown;
 }
@@ -55,6 +58,7 @@ export function queued(
   groupMentions: readonly OutgoingGroupMention[] = [],
   customEmoji: readonly OutgoingCustomEmoji[] = [],
   alsoInConversation = false,
+  selfDeleting: ReadableSeconds | null = null,
 ): OutgoingMessage[] {
   if (outbox.some((entry) => entry.clientId === clientId)) {
     return [...outbox];
@@ -73,6 +77,7 @@ export function queued(
       customEmoji: [...customEmoji],
       attachments: [...attachments],
       alsoInConversation,
+      selfDeleting,
     },
   ];
 }

@@ -1,6 +1,8 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useDraftSync } from "@/components/drafts/use-draft-sync";
-import { $api } from "@/lib/api/client";
+import type { ReadableSeconds } from "@/constants/self-deleting";
+import { $api, api } from "@/lib/api/client";
+import { clientError } from "@/lib/api/errors";
 import type { OutgoingAttachment } from "@/lib/attachments";
 import {
   failed,
@@ -38,11 +40,22 @@ export interface SendMessage {
     mentioned?: SendMentions,
     attachments?: readonly OutgoingAttachment[],
     alsoInConversation?: boolean,
+    // The message deletes itself: for how long whoever opens it can read it (specification 3.7).
+    selfDeleting?: ReadableSeconds | null,
   ) => void;
   // The same text under the same ID: if the first attempt did arrive after all, the server answers with the stored
   // message.
   retry: (entry: OutgoingMessage) => void;
   discard: (entry: OutgoingMessage) => void;
+}
+
+// What the call that sends a self-deleting message knows of it. The text stays in the outbox, which lets go of it as soon
+// as the server has it: a mutation is remembered with its variables for a while.
+interface SelfDeletingCall {
+  spaceId: string;
+  conversationId: string;
+  clientId: string;
+  keepDraft: boolean;
 }
 
 // Sending is optimistic: the message is in the cache at once with its client ID until the response or the event
@@ -105,13 +118,57 @@ export function useSendMessage(
     },
   });
 
+  const selfDeletingMessage = useMutation({
+    scope,
+    mutationFn: async ({ spaceId, conversationId, clientId, keepDraft }: SelfDeletingCall) => {
+      const entry = queryClient
+        .getQueryData(messageQueries.outbox(spaceId, conversationId).queryKey)
+        ?.find((candidate) => candidate.clientId === clientId);
+      if (entry === undefined || entry.selfDeleting === null) {
+        throw clientError("unknown", "The message is not in the outbox");
+      }
+      const { data } = await api.POST(MESSAGES_PATH, {
+        params: { path: { spaceId, conversationId } },
+        body: {
+          clientId,
+          body: entry.body,
+          selfDeleting: { readableSeconds: entry.selfDeleting },
+          ...(keepDraft && { keepDraft }),
+        },
+      });
+      if (data === undefined) {
+        throw clientError("unknown", "Response without body");
+      }
+      return data;
+    },
+    onSuccess: (sent, { spaceId, conversationId, keepDraft }) => {
+      applyMessage(queryClient, spaceId, sent, true);
+      if (!keepDraft) {
+        drafts.sent({ spaceId, conversationId, threadRootId: null });
+      }
+    },
+    onError: (error, { spaceId, conversationId, clientId, keepDraft }) => {
+      if (!keepDraft) {
+        drafts.failed({ spaceId, conversationId, threadRootId: null });
+      }
+      queryClient.setQueryData(messageQueries.outbox(spaceId, conversationId).queryKey, (outbox) =>
+        outbox === undefined ? outbox : failed(outbox, clientId, error),
+      );
+    },
+  });
+
   const post = (
     clientId: string,
     body: string,
     attachments: readonly OutgoingAttachment[],
     alsoInConversation: boolean,
     keepDraft: boolean,
+    selfDeleting: ReadableSeconds | null,
   ) => {
+    if (selfDeleting !== null) {
+      selfDeletingMessage.mutate({ spaceId, conversationId, clientId, keepDraft });
+      return;
+    }
     const content = {
       clientId,
       body,
@@ -131,7 +188,7 @@ export function useSendMessage(
   const spot = { spaceId, conversationId, threadRootId };
 
   return {
-    send: (body, mentioned, attachments = [], alsoInConversation = false) => {
+    send: (body, mentioned, attachments = [], alsoInConversation = false, selfDeleting = null) => {
       const clientId = crypto.randomUUID();
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         queued(
@@ -145,16 +202,24 @@ export function useSendMessage(
           mentioned?.groupMentions,
           mentioned?.customEmoji,
           alsoInConversation,
+          selfDeleting,
         ),
       );
       drafts.take(spot);
-      post(clientId, body, attachments, alsoInConversation, false);
+      post(clientId, body, attachments, alsoInConversation, false, selfDeleting);
     },
     retry: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         outbox === undefined ? outbox : retried(outbox, entry.clientId),
       );
-      post(entry.clientId, entry.body, entry.attachments, entry.alsoInConversation, !drafts.retake(spot));
+      post(
+        entry.clientId,
+        entry.body,
+        entry.attachments,
+        entry.alsoInConversation,
+        !drafts.retake(spot),
+        entry.selfDeleting,
+      );
     },
     discard: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>

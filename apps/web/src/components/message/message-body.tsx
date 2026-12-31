@@ -10,7 +10,7 @@ import { seesWholeSpace } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
-import { CodeBlock } from "./code-block";
+import { CodeBlock, PlainCodeBlock } from "./code-block";
 import { Mention } from "./mention";
 import { useMarkdownReading } from "./use-markdown-reading";
 import { type MentionScope, MentionScopeContext } from "./use-mention-scope";
@@ -65,6 +65,8 @@ const COMPONENTS: Components = {
   ),
 };
 
+const PASSING_COMPONENTS: Components = { ...COMPONENTS, pre: PlainCodeBlock };
+
 const NO_MENTIONS: MentionScope["mentions"] = [];
 const NO_GROUPS: MentionScope["groupMentions"] = [];
 const NO_EMOJI: MentionScope["customEmoji"] = [];
@@ -111,6 +113,8 @@ interface MessageBodyProps {
   keywords?: KeywordSet;
   // The text continues a line (`/me`): its emoji keep the size of the text, even if there is nothing else.
   inSentence?: boolean;
+  // The text must not outlast this component (a self-deleting message, specification 3.7): no query learns of it.
+  passing?: boolean;
   className?: string;
 }
 
@@ -126,6 +130,7 @@ export const MessageBody = memo(function MessageBody({
   matches = NO_MATCHES,
   keywords = NO_KEYWORDS,
   inSentence = false,
+  passing = false,
   className,
 }: MessageBodyProps) {
   const spaceId = space.id;
@@ -173,7 +178,7 @@ export const MessageBody = memo(function MessageBody({
             allowedElements={ELEMENTS}
             unwrapDisallowed
             urlTransform={linkTarget}
-            components={COMPONENTS}
+            components={passing ? PASSING_COMPONENTS : COMPONENTS}
           >
             {body}
           </Markdown>

@@ -139,7 +139,7 @@ function textOf(
   if (message.kind === "call") {
     return reactions === null ? null : messages.call.entry;
   }
-  return withoutText(shown.attachments.length, messages);
+  return withoutText(shown, messages);
 }
 
 // The server names three of those who reacted; if there are more, two and how many others.

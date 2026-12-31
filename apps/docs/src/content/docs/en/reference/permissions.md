@@ -25,6 +25,7 @@ The last column is about [roles of the space](../space/members-and-roles.md#role
 | Deactivate or remove people | yes | yes, except owners | no | no | **Manage members**, except owners and people whose role allows more |
 | Appoint and demote owners | yes | no | no | no | no |
 | Set after how many days [messages are deleted](../space/retention.md), in the space or in one channel | yes | no | no | no | no |
+| Allow [self-deleting messages](../messages/self-deleting.md) | yes | no | no | no | no |
 | Read the audit log | yes | no | no | no | **Read the audit log** |
 | [Import a Slack workspace](../space/import.md) | yes | no | no | no | no |
 | Export the space | yes | no | no | no | no |
@@ -67,6 +68,7 @@ Owners, admins and everybody with **Manage channels** have these rights in publi
 | Forward messages they can read to where they may write | yes | yes | yes | yes | yes |
 | Add, change, move and remove links of a conversation, those of others too | yes | yes | yes | yes | yes |
 | Schedule messages | yes | yes | yes | yes | yes |
+| Send [self-deleting messages](../messages/self-deleting.md), and open those of others that were sent since they belong to the conversation | if the space allows it | if the space allows it | if the space allows it | if the space allows it | if the space allows it |
 | Save messages for later, with a reminder | yes | yes | yes | yes | yes |
 | Be notified about [keywords of your own](../account/notifications.md#be-notified-about-words-of-your-own) | yes | yes | yes | yes | yes |
 | Use `@channel` and `@here` | yes | yes | setting | setting | **Use @channel and @here** |
