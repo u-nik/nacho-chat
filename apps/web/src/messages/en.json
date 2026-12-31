@@ -1632,6 +1632,7 @@
     "submit": "Search",
     "tooLong": "A search holds at most {max, number} characters.",
     "hint": "All words must occur, in any form of their stem. Text in quotes is searched as a phrase, “or” between two words lets one of them do, a minus in front of a word excludes it.",
+    "hintWithParts": "All words must occur, in any form of their stem or, from three characters on, inside another word: “board” finds “dashboard”. Text in quotes is searched as a phrase of whole words, “or” between two words lets one of them do, a minus in front of a word excludes it.",
     "filters": {
       "title": "Narrow the search",
       "conversation": "Conversation",
@@ -1665,12 +1666,15 @@
     "empty": {
       "title": "Nothing found for “{query}”",
       "text": "The search finds whole words, not parts of words. Check the spelling or leave a word out.",
+      "textWithParts": "Check the spelling or leave a word out.",
       "filtered": "The search is narrowed. Without filters there may be hits."
     },
     "results": "Hits",
     "count": "{count, plural, one {# hit} other {# hits}}",
     "countMore": "{count, plural, one {# hit} other {# hits}}, more to come",
     "mostRelevantOf": "The most relevant of the latest {count, number} results",
+    "mostRelevantOfAll": "The {count, number} most relevant of all results",
+    "wholeWordsOnly": "Parts of words are not searched at the moment",
     "open": "Go to message",
     "inThread": "Reply in a thread"
   },

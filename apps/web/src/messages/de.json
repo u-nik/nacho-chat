@@ -1632,6 +1632,7 @@
     "submit": "Suchen",
     "tooLong": "Die Suche fasst höchstens {max, number} Zeichen.",
     "hint": "Alle Wörter müssen vorkommen, in jeder Form ihres Stamms. Ein Text in Anführungszeichen steht als Wortfolge, „or“ zwischen zwei Wörtern lässt eines genügen, ein Minus vor einem Wort schließt es aus.",
+    "hintWithParts": "Alle Wörter müssen vorkommen, in jeder Form ihres Stamms oder, ab drei Zeichen, innerhalb eines anderen Worts: „board“ findet „Dashboard“. Ein Text in Anführungszeichen steht als Folge ganzer Wörter, „or“ zwischen zwei Wörtern lässt eines genügen, ein Minus vor einem Wort schließt es aus.",
     "filters": {
       "title": "Suche einengen",
       "conversation": "Konversation",
@@ -1665,12 +1666,15 @@
     "empty": {
       "title": "Nichts gefunden für „{query}“",
       "text": "Die Suche findet ganze Wörter, keine Wortteile. Prüfe die Schreibweise oder nimm ein Wort heraus.",
+      "textWithParts": "Prüfe die Schreibweise oder nimm ein Wort heraus.",
       "filtered": "Die Suche ist eingeengt. Ohne Filter gibt es vielleicht Treffer."
     },
     "results": "Treffer",
     "count": "{count, number} Treffer",
     "countMore": "{count, number} Treffer, weitere folgen",
     "mostRelevantOf": "Die relevantesten der neuesten {count, number} Treffer",
+    "mostRelevantOfAll": "Die {count, number} relevantesten aller Treffer",
+    "wholeWordsOnly": "Wortteile werden gerade nicht durchsucht",
     "open": "Zur Nachricht",
     "inThread": "Antwort in einem Thread"
   },
