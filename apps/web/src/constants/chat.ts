@@ -58,11 +58,16 @@ export const FORMULA_FONT_WAIT_MS = 3000;
 // This many macros a formula may use, and this large one of its rules and gaps may be, in the font size of the text.
 export const FORMULA_EXPANSIONS_MAX = 500;
 export const FORMULA_SIZE_MAX_EM = 5;
-// A formula may become this many elements, and this deep (src/lib/formula-tree.ts); beyond that it appears as its
-// source.
-export const FORMULA_ELEMENTS_BASE = 100;
-export const FORMULA_ELEMENTS_PER_CHARACTER = 2;
+// A formula may become this many elements and as many characters (partsMax in src/lib/formula-tree.ts), and this deep;
+// beyond that it appears as its source.
+export const FORMULA_PARTS_BASE = 100;
+export const FORMULA_PARTS_PER_CHARACTER = 2;
 export const FORMULA_DEPTH_MAX = 100;
+// A sign that grows with what it stands around counts as this many of these parts (growthIn in src/lib/formula.ts).
+export const FORMULA_GROWING_PARTS = 8;
+// For each of these parts, WebKit may come by the elements of a formula this often (visitsIn): fractions in each other's
+// numerators double that with every one more, and 25 of them take minutes.
+export const FORMULA_VISITS_PER_PART = 10;
 
 // Up to this many emoji are shown large when a message holds nothing else (src/lib/large-emoji.ts).
 export const LARGE_EMOJI_MAX = 3;

@@ -4,7 +4,7 @@ import { FORMULA_DEPTH_MAX, FORMULA_LENGTH_MAX, FORMULA_SIZE_MAX_EM } from "../.
 import { formulaTree } from "../../src/lib/formula.ts";
 import { styledLetters } from "../../src/lib/formula-letters.ts";
 import { parseFormulaReply, parseFormulaRequest } from "../../src/lib/formula-protocol.ts";
-import { elementsMax, isFormulaElement } from "../../src/lib/formula-tree.ts";
+import { isFormulaElement, partsMax } from "../../src/lib/formula-tree.ts";
 
 // Every element of a formula, the outermost first.
 function elements(formula) {
@@ -61,7 +61,10 @@ test("letters in another style are characters of their own", () => {
   assert.equal(styledLetters("CNz1", "double-struck"), "ℂℕ𝕫𝟙");
   assert.equal(styledLetters("ä+", "bold"), "ä+");
   assert.equal(styledLetters("x", "unknown"), "x");
-  assert.equal(text(formulaTree("\\text{Grüße}", false)), "Grüße");
+  // Letters with accents stay letters, also where KaTeX takes the dot from below one or puts two on it.
+  for (const words of ["Grüße", "français", "naïf", "está aquí", "Çeşme", "Tiếng Việt", "příliš žluťoučký"]) {
+    assert.equal(text(formulaTree(`\\text{${words}}`, false)), words);
+  }
 });
 
 test("a formula that cannot be read is none", () => {
@@ -116,11 +119,140 @@ test("a formula has no more elements than its length allows, and no deeper ones"
   assert.equal(formulaTree(sizes(60, 100), true), null);
   assert.equal(named(formulaTree(sizes(2, 100), true), "mtr").length, 100);
   const usual = "\\hat{x}".repeat(FORMULA_LENGTH_MAX / 7);
-  assert.ok(elements(formulaTree(usual, false)).length <= elementsMax(usual) + 2);
+  assert.ok(elements(formulaTree(usual, false)).length <= partsMax(usual));
   assert.equal(
     formulaTree(`${"\\sqrt{".repeat(FORMULA_DEPTH_MAX + 1)}x${"}".repeat(FORMULA_DEPTH_MAX + 1)}`, false),
     null,
   );
+});
+
+test("a formula has no more characters than its length allows", () => {
+  // Neighboring letters in words and neighboring digits are one element, however many they are.
+  const words = `\\def\\a{${"aक".repeat(145)}}\\def\\b{${"\\a".repeat(22)}}\\text{${"\\b".repeat(21)}}`;
+  const digits = `\\def\\a{${"1".repeat(100)}}${"\\a".repeat(100)}`;
+  const once = `\\def\\a{${"x".repeat(200)}}\\text{\\a\\a\\a\\a}`;
+  // Few enough as KaTeX writes them, but each of them becomes two.
+  const bold = `\\def\\a{${"1".repeat(40)}}\\mathbf{\\a\\a\\a\\a\\a}`;
+  for (const source of [words, digits, once, bold]) {
+    assert.ok(source.length <= FORMULA_LENGTH_MAX);
+    assert.equal(formulaTree(source, false), null, source);
+    assert.equal(formulaTree(source, true), null, source);
+  }
+  // As long as it was typed, a formula is drawn, also if every letter becomes two characters.
+  for (const source of [
+    `\\text{${"aक".repeat(480)}}`,
+    "1".repeat(FORMULA_LENGTH_MAX),
+    `\\text{${"<".repeat(900)}}`,
+    `\\mathbf{${"x".repeat(980)}}`,
+    "\\def\\a{abc}\\text{\\a\\a\\a}",
+    // The source, which KaTeX adds to its answer, does not count.
+    `\\def\\a{${"1".repeat(100)}}\\a\\a\\a`,
+  ]) {
+    const formula = formulaTree(source, false);
+    assert.notEqual(formula, null, source);
+    assert.ok(text(formula).length <= partsMax(source), source);
+  }
+  assert.equal(text(formulaTree(`\\text{${"<".repeat(900)}}`, false)), "<".repeat(900));
+});
+
+test("a formula has only so many signs that grow with what they stand around", () => {
+  // `count` signs of a macro within each other, `beside` times.
+  const nested = (sign, count, beside) =>
+    `\\def\\a#1{${sign}}\\def\\b{${"\\a{".repeat(count)}x${"}".repeat(count)}}${"\\b ".repeat(beside)}`.padEnd(980);
+  for (const sign of ["\\left\\{#1\\right\\}", "\\sqrt[3]{#1}", "\\sqrt{#1}", "\\underbrace{#1}"]) {
+    assert.equal(formulaTree(nested(sign, 48, 5), false), null, sign);
+    assert.notEqual(formulaTree(nested(sign, 12, 5), false), null, sign);
+  }
+  // Beside each other as well.
+  const bars = (count) => `\\def\\m{${"\\middle|".repeat(20)}}\\left|${"\\m ".repeat(count)}\\right|`.padEnd(980);
+  assert.equal(formulaTree(bars(15), false), null);
+  assert.notEqual(formulaTree(bars(10), false), null);
+  // What somebody types stays below it: brackets around fractions, binomials, roots, a matrix of roots.
+  for (const source of [
+    "\\left(\\frac ab\\right)+".repeat(41),
+    "\\binom12".repeat(120),
+    "\\sqrt2+".repeat(140),
+    "\\big|".repeat(200),
+    `\\begin{pmatrix}${`${"\\sqrt2&".repeat(9)}\\\\`.repeat(14)}\\end{pmatrix}`,
+    `${"\\left(".repeat(16)}x${"\\right)".repeat(16)}`,
+  ]) {
+    assert.ok(source.length <= FORMULA_LENGTH_MAX);
+    assert.notEqual(formulaTree(source, true), null, source);
+  }
+});
+
+test("a sign grows only where LaTeX lets it", () => {
+  // Browsers let these grow with whatever is beside them, unless they are told not to.
+  for (const sign of ["\\mid", "\\parallel", "\\uparrow", "\\Updownarrow", "\\to", "("]) {
+    const [mo] = named(formulaTree(`${sign} x \\frac{a}{b}`, true), "mo");
+    assert.equal(mo.attributes.stretchy, "false", sign);
+  }
+  for (const source of [
+    "\\left(x\\right)",
+    "\\left\\uparrow x\\right.",
+    "\\binom nk",
+    "\\xrightarrow{x}",
+    "\\widehat{x}",
+  ]) {
+    const [mo] = named(formulaTree(source, true), "mo");
+    assert.equal(mo.attributes.stretchy, "true", source);
+  }
+  // Browsers have space around a bar, which none has as a bracket.
+  const [bar] = named(formulaTree("\\left.\\frac ab\\right|", true), "mo");
+  assert.deepEqual(bar.attributes, { fence: "true", stretchy: "true", lspace: "0.05em", rspace: "0.05em" });
+  // An accent is left to the browser, and counts as one that grows.
+  assert.equal(named(formulaTree("\\hat x", true), "mo")[0].attributes.stretchy, undefined);
+});
+
+test("a formula has only so many fractions in each other's numerators", () => {
+  const above = (count, open = "\\frac{", close = "}{y}") => `${open.repeat(count)}x${close.repeat(count)}`;
+  // Whatever is between them, and whatever command makes them.
+  for (const [open, close] of [
+    ["\\frac{", "}{y}"],
+    ["\\sqrt{\\frac{", "}{y}}"],
+    ["\\dfrac{y}{\\tfrac{", "}{y}}"],
+    ["{", "\\atop y}"],
+    ["\\left(\\frac{", "}{y}\\right)"],
+  ]) {
+    assert.notEqual(formulaTree(above(8, open, close), false), null, open);
+    assert.equal(formulaTree(above(16, open, close), false), null, open);
+  }
+  // Many such towers beside each other count together.
+  const towers = `\\def\\a{${above(9)}}`;
+  assert.notEqual(formulaTree(`${towers}\\a`, false), null);
+  assert.equal(formulaTree(`${towers}${"\\a".repeat(12)}`, false), null);
+  // A proof has its premises above the line, a continued fraction the rest of it below.
+  assert.equal(named(formulaTree(above(10, "\\dfrac{", "}{B}"), true), "mfrac").length, 10);
+  assert.equal(named(formulaTree(above(20, "\\cfrac{1}{1+", "}"), true), "mfrac").length, 20);
+  assert.equal(named(formulaTree("\\frac{a}{b}+".repeat(40), true), "mfrac").length, 40);
+});
+
+test("an operator or a letter that KaTeX makes of other parts shows all of them", () => {
+  for (const [source, reads] of [
+    ["a\\overset{!}{=}b", "a=!b"],
+    ["a\\stackrel{f}{\\to}b", "a→fb"],
+    ["\\underset{x\\in X}{\\max}f", "max\u2061x∈Xf"],
+    ["\\overset{\\circ}{A}", "A∘"],
+    ["7\\bmod3", "7mod3"],
+    ["a\\coloneqq b", "a≔b"],
+    ["a\\mathbin{xy}b", "axyb"],
+    ["a\\mathrel{\\overset{!}{=}}b", "a=!b"],
+    ["\\bm{=}\\dddot{x}", "=x..."],
+    ["a\\plim_n b", "aplim\u2061nb"],
+    ["\\mathop{\\sum\\sum}_i x", "∑∑ix"],
+    ["\\ulcorner a\\urcorner", "⌜a⌝"],
+  ]) {
+    assert.equal(text(formulaTree(source, true)).replaceAll(/\s/gu, ""), reads, source);
+  }
+  const gaps = (source) => named(formulaTree(source, false), "mspace").map(({ attributes }) => attributes.width);
+  // The space of a relation, the one KaTeX asks for, and none where nothing stands beside it.
+  assert.deepEqual(gaps("a\\overset{!}{=}b"), ["0.278em", "0.278em"]);
+  assert.deepEqual(gaps("\\overset{!}{=}b"), ["0.278em"]);
+  assert.deepEqual(gaps("a\\overset{f}{+}b"), ["0.22em", "0.22em"]);
+  assert.deepEqual(gaps("a\\mathop{xy}b"), ["0.167em", "0.167em"]);
+  assert.deepEqual(gaps("a\\plim b"), ["0.167em", "0.167em"]);
+  assert.deepEqual(gaps("\\ulcorner a\\urcorner"), []);
+  assert.deepEqual(gaps("\\overset{\\circ}{A}B"), []);
 });
 
 test("the page takes only elements it knows from the worker", () => {

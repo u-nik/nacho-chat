@@ -1,4 +1,4 @@
-import { FORMULA_ELEMENTS_BASE, FORMULA_ELEMENTS_PER_CHARACTER } from "../constants/chat.ts";
+import { FORMULA_PARTS_BASE, FORMULA_PARTS_PER_CHARACTER } from "../constants/chat.ts";
 
 // A formula as the elements the page makes of it (src/lib/formula.ts builds them, src/components/message/formula.tsx
 // draws them). It comes from a worker as a message: the page takes only what it knows (isFormulaElement).
@@ -85,10 +85,10 @@ const STYLES: ReadonlySet<string> = new Set([
   "textAlign",
 ]);
 
-// This many elements a formula may become. A macro can make a long formula of a short text: what a message costs those
-// who read it stays in proportion to its length.
-export function elementsMax(source: string): number {
-  return FORMULA_ELEMENTS_BASE + FORMULA_ELEMENTS_PER_CHARACTER * source.length;
+// This many elements a formula may become, and this many characters: many letters or digits can be one element. A macro
+// can make a long formula of a short text: what a message costs those who read it stays in proportion to its length.
+export function partsMax(source: string): number {
+  return FORMULA_PARTS_BASE + FORMULA_PARTS_PER_CHARACTER * source.length;
 }
 
 function isValues(value: unknown, names: ReadonlySet<string>): boolean {

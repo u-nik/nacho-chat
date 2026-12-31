@@ -1,7 +1,13 @@
 import katex from "katex";
-import { FORMULA_DEPTH_MAX, FORMULA_EXPANSIONS_MAX, FORMULA_SIZE_MAX_EM } from "../constants/chat.ts";
+import {
+  FORMULA_DEPTH_MAX,
+  FORMULA_EXPANSIONS_MAX,
+  FORMULA_GROWING_PARTS,
+  FORMULA_SIZE_MAX_EM,
+  FORMULA_VISITS_PER_PART,
+} from "../constants/chat.ts";
 import { styledLetters } from "./formula-letters.ts";
-import { elementsMax, type FormulaElement, type FormulaNode, type FormulaStyle } from "./formula-tree.ts";
+import { type FormulaElement, type FormulaNode, type FormulaStyle, partsMax } from "./formula-tree.ts";
 
 // A formula in LaTeX as the elements that draw it (specification 3.7). KaTeX reads it and answers with MathML as a
 // text. That text never reaches the page: this module takes it apart, keeps the elements and attributes it knows, and
@@ -18,11 +24,12 @@ interface MathNode {
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", gt: ">", lt: "<", quot: '"', "#x27": "'" };
 const unescaped = (text: string): string => text.replaceAll(/&(#?\w+);/gu, (all, name) => ENTITIES[name] ?? all);
 
-// Takes KaTeX's MathML apart. null: more elements or deeper than a formula may be.
+// Takes KaTeX's MathML apart. null: more elements, more characters or deeper than a formula may be.
 function mathNodes(markup: string, most: number): MathNode | null {
   const root: MathNode = { name: "", attributes: {}, children: [] };
   const open = [root];
   let count = 0;
+  let characters = 0;
   for (const [, closing, name, attributes = "", empty, text] of markup.matchAll(
     /<(\/?)([a-z]+)((?: [a-zA-Z:-]+ ?="[^"]*")*)(\/?)>|([^<]+)/gu,
   )) {
@@ -31,7 +38,15 @@ function mathNodes(markup: string, most: number): MathNode | null {
       return null;
     }
     if (text !== undefined) {
-      parent.children.push(unescaped(text));
+      // The LaTeX itself stands in there as well, and nobody sees it.
+      if (parent.name !== "annotation") {
+        const shown = unescaped(text);
+        characters += shown.length;
+        if (characters > most) {
+          return null;
+        }
+        parent.children.push(shown);
+      }
     } else if (closing === "/") {
       open.pop();
     } else {
@@ -140,6 +155,45 @@ function textElement(node: MathNode): FormulaElement {
   }
   const style = Object.assign({}, ...WORDS.filter(([part]) => part.test(variant)).map(([, look]) => look));
   return element(node.name, [text], keptAttributes(node), style);
+}
+
+// An operator beside other parts. Browsers let some signs grow by themselves (`\uparrow`), and others not even as a
+// bracket (`\right|`); in LaTeX exactly the brackets grow, with hardly any space around them.
+function operatorElement(node: MathNode): FormulaElement {
+  const drawn = textElement(node);
+  const usual =
+    drawn.attributes.fence === "true"
+      ? { stretchy: "true", lspace: "0.05em", rspace: "0.05em" }
+      : { stretchy: "false" };
+  return { ...drawn, attributes: { ...usual, ...drawn.attributes } };
+}
+
+// KaTeX puts other parts into an operator or a letter (`\overset{!}{=}`, `\bmod`, `\bm{xy}`), where browsers draw only
+// text.
+const isComposed = ({ name, children }: MathNode): boolean =>
+  (name === "mi" || name === "mn" || name === "mo" || name === "mtext") && children.some(isElement);
+
+const textOf = (node: MathNode | string): string => (isElement(node) ? node.children.map(textOf).join("") : node);
+
+// The space beside such an operator if KaTeX does not say it: none at a corner (`\ulcorner`), little at a name
+// (`\mathop{ab}`, `\plim`), and that of a relation at everything else.
+function spaceBeside(node: MathNode): number {
+  const text = textOf(node);
+  return node.name !== "mo" || /^[\u231c-\u231f]$/u.test(text) ? 0 : /^\p{L}+\u2061?$/u.test(text) ? 1 / 6 : 5 / 18;
+}
+
+// Such a part as a row, with its space where something stands before or after it.
+function composed(node: MathNode, size: number, before: boolean, after: boolean): FormulaElement {
+  const usual = spaceBeside(node);
+  const beside = (there: boolean, own: string | undefined) => {
+    const width = there ? (length(own) ?? usual) : 0;
+    return width === 0 ? [] : [space(width)];
+  };
+  return element("mrow", [
+    ...beside(before, node.attributes.lspace),
+    ...content(node, size),
+    ...beside(after, node.attributes.rspace),
+  ]);
 }
 
 // What a frame around a part looks like, by the name MathML has for it.
@@ -284,17 +338,25 @@ const ACCENTS: Readonly<Record<string, string>> = {
   "\u02da": "\u030a",
   "\u02dd": "\u030b",
   "\u02c7": "\u030c",
+  "\u00b8": "\u0327",
 };
 
-// A letter of a word with its accent (`\text{Grüße}`), which KaTeX takes apart into two elements; null for anything
-// else.
+// KaTeX writes an i or a j below an accent without its dot.
+const DOTLESS: Readonly<Record<string, string>> = { "\u0131": "i", "\u0237": "j" };
+
+// A letter of a word with its accent (`\text{Grüße}`), which KaTeX takes apart into two elements, or with two of them
+// (`ế`), one around the other; null for anything else.
 function accentedLetter({ children: [base, sign] }: MathNode): string | null {
-  if (base === undefined || !isElement(base) || base.name !== "mtext" || sign === undefined || !isElement(sign)) {
+  if (base === undefined || !isElement(base) || sign === undefined || !isElement(sign)) {
     return null;
   }
+  const below = base.name === "mtext" ? String(base.children[0]) : base.name === "mover" ? accentedLetter(base) : null;
   const accent = ACCENTS[String(sign.children[0])];
-  const letter = `${base.children[0]}${accent}`.normalize("NFC");
-  return accent !== undefined && Array.from(letter).length === 1 ? letter : null;
+  if (below === null || accent === undefined) {
+    return null;
+  }
+  const letter = `${DOTLESS[below] ?? below}${accent}`.normalize("NFC");
+  return Array.from(letter).length === 1 ? letter : null;
 }
 
 function translated(node: MathNode, size: number): FormulaElement {
@@ -304,7 +366,7 @@ function translated(node: MathNode, size: number): FormulaElement {
     case "mn":
     case "mo":
     case "mtext":
-      return textElement(node);
+      return isComposed(node) ? composed(node, size, false, false) : textElement(node);
     case "mtable":
       return tableElement(node, size);
     case "menclose":
@@ -369,11 +431,26 @@ function translated(node: MathNode, size: number): FormulaElement {
 const APPLIED = "\u2061";
 const OPENING = /^[([{|\u27e8]$/u;
 
+// The parts of these stand above, below or behind each other, not in a row.
+const NO_ROW = new Set(["mfrac", "mover", "mroot", "msub", "msubsup", "msup", "munder", "munderover"]);
+
 function content(node: MathNode, size: number): FormulaElement[] {
   const parts = node.children.filter(isElement);
+  const inRow = !NO_ROW.has(node.name);
   return parts.map((part, index) => {
-    if (part.name !== "mo" || part.children[0] !== APPLIED) {
+    if (isComposed(part)) {
+      return composed(part, size, inRow && index > 0, inRow && index < parts.length - 1);
+    }
+    if (part.name !== "mo") {
       return translated(part, size);
+    }
+    if (part.children[0] !== APPLIED) {
+      // An accent is placed and sized by the browser.
+      const drawn = node.attributes.accent === "true" ? textElement(part) : operatorElement(part);
+      // An operator alone in one of parts: the space is around the whole.
+      return parts.length === 1 && isComposed(node)
+        ? { ...drawn, attributes: { ...drawn.attributes, lspace: "0em", rspace: "0em" } }
+        : drawn;
     }
     // A gap follows it as after an operator, none before a bracket. Browsers do not agree on that themselves.
     const next = parts[index + 1];
@@ -382,8 +459,36 @@ function content(node: MathNode, size: number): FormulaElement[] {
   });
 }
 
-function countOf(nodes: readonly FormulaNode[]): number {
-  return nodes.reduce((sum, node) => (typeof node === "string" ? sum : sum + 1 + countOf(node.children)), 0);
+const elementsIn = (node: FormulaNode): number =>
+  typeof node === "string" ? 0 : node.children.reduce((sum, child) => sum + elementsIn(child), 1);
+
+const charactersIn = (node: FormulaNode): number =>
+  typeof node === "string" ? node.length : node.children.reduce((sum, child) => sum + charactersIn(child), 0);
+
+// The signs that are as large as what they stand around (`\left(`, a root, a brace, an arrow with text on it): each counts
+// FORMULA_GROWING_PARTS, and one more for every one around it. Many beside each other cost WebKit time, and many within
+// each other Firefox.
+function growthIn(node: FormulaNode, around = 0): number {
+  if (typeof node === "string") {
+    return 0;
+  }
+  const signs = node.name === "msqrt" || node.name === "mroot" ? 1 : node.children.filter(isGrowing).length;
+  const within = signs > 0 ? around + 1 : around;
+  return node.children.reduce((sum, child) => sum + growthIn(child, within), signs * (FORMULA_GROWING_PARTS + around));
+}
+
+const isGrowing = (node: FormulaNode): boolean =>
+  typeof node !== "string" && node.name === "mo" && node.attributes.stretchy !== "false";
+
+// How often WebKit comes by the elements that hold others: each numerator they stand in doubles it.
+function visitsIn(node: FormulaNode, times = 1): number {
+  if (typeof node === "string" || node.children.every((child) => typeof child === "string")) {
+    return 0;
+  }
+  return node.children.reduce(
+    (sum, child, index) => sum + visitsIn(child, node.name === "mfrac" && index === 0 ? times * 2 : times),
+    times,
+  );
 }
 
 // The formula as elements; null if it cannot be read or would be too large. `display`: it stands on its own line.
@@ -404,8 +509,9 @@ export function formulaTree(source: string, display: boolean): FormulaElement | 
     // Not only what KaTeX refuses: it works recursively and fails on thousands of nested parts itself.
     return null;
   }
+  const most = partsMax(source);
   // span > math > semantics > the formula, and next to it the LaTeX it was made of.
-  let formula = mathNodes(markup, elementsMax(source));
+  let formula = mathNodes(markup, most);
   for (let step = 0; step < 4 && formula !== null; step += 1) {
     formula = formula.children.find(isElement) ?? null;
   }
@@ -413,9 +519,13 @@ export function formulaTree(source: string, display: boolean): FormulaElement | 
     return null;
   }
   const drawn = formula.name === "mrow" ? linesOf(formula, 1, display) : [translated(formula, 1)];
-  // Counted once more: sizes within each other over many lines become one of each for every line.
-  if (countOf(drawn) > elementsMax(source)) {
-    return null;
-  }
-  return element("math", drawn, display ? { display: "block" } : {});
+  const math = element("math", drawn, display ? { display: "block" } : {});
+  // Counted once more: sizes within each other over many lines become one of each for every line, and a letter in another
+  // style two characters.
+  const isTooLarge =
+    elementsIn(math) > most ||
+    charactersIn(math) > most ||
+    growthIn(math) > most ||
+    visitsIn(math) > FORMULA_VISITS_PER_PART * most;
+  return isTooLarge ? null : math;
 }
