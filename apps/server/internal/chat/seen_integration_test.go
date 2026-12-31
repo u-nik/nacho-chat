@@ -20,7 +20,7 @@ import (
 )
 
 // What the author of a direct message learns about who has seen it (docs/specification.md 3.13). Who hears of a change,
-// and what bots, applications and other spaces get, is tested in internal/api.
+// what the exports hold and a direct message with another space are tested in internal/api.
 
 // views reports that who has the messages up to seq in front of them.
 func views(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, conversation uuid.UUID, seq int64) {

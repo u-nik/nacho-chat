@@ -173,9 +173,10 @@ test("seeing a message neither acknowledges it nor opens it, and acknowledging s
   const post = (content: object) =>
     call<{ id: string }>(page, "POST", messages, { clientId: crypto.randomUUID(), ...content });
   const asked = await post({ body: "Heute Abend ist Wartung", priority: "urgent", acknowledgementRequested: true });
-  await post({ body: "Der Code ist 4711", selfDeleting: { readableSeconds: 600 } });
+  const covered = await post({ body: "Der Code ist 4711", selfDeleting: { readableSeconds: 600 } });
+  const unanswered = await post({ body: "Morgen noch einmal", acknowledgementRequested: true });
   await openAt(page, space, direct);
-  await expect.poll(() => marks(page)).toEqual(["2: sent"]);
+  await expect.poll(() => marks(page)).toEqual(["3: sent"]);
 
   // Ben confirms the first one from somewhere else: he has not had it in front of him.
   await call(bensPage, "PUT", `${messages}/${asked.id}/acknowledgement`);
@@ -183,10 +184,18 @@ test("seeing a message neither acknowledges it nor opens it, and acknowledging s
   expect(await seenAtServer(page, space, direct)).toEqual([]);
 
   await openAt(bensPage, space, direct);
-  await expect.poll(() => marks(page)).toEqual(["2: seen"]);
-  // The covered message was seen, and nobody has opened it.
+  await expect.poll(() => marks(page)).toEqual(["3: seen"]);
+  // He has seen all of them. The covered one is not opened for that, nor the last one acknowledged.
   await expect(messageAt(bensPage, 2).getByTestId("self-deleting")).toHaveAttribute("data-state", "covered");
-  await expect(messageAt(page, 2).getByTestId("self-deleting-count")).toHaveAttribute("data-opened", "0");
+  await expect(messageAt(bensPage, 3).getByTestId("acknowledge")).toHaveAttribute("aria-pressed", "false");
+  const openings = await call<{ opened: number }>(page, "GET", `${messages}/${covered.id}/openings`);
+  expect(openings.opened).toBe(0);
+  const given = await call<{ items: unknown[] }>(
+    page,
+    "GET",
+    `${messages}/${unanswered.id}/acknowledgements?state=given`,
+  );
+  expect(given.items).toEqual([]);
 });
 
 test("a reply that is only in its thread has no mark; one that was also sent to the conversation has", async ({
