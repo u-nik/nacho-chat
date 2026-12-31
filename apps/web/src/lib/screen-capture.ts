@@ -52,8 +52,8 @@ export function isOff(stream: MediaStream): boolean {
 }
 
 // Sends the picture and the sound of a screen, and waits for both, even if one of them fails: what went out afterwards
-// would stay. Throws what went wrong, unless the person stopped the screen in the browser's own bar meanwhile. Only then
-// does the browser report its end: livekit-client stops a track itself that is not out after 15 seconds.
+// would stay. Throws what went wrong, unless the person stopped the screen in the browser's own bar meanwhile. The
+// browser reports an end only then, not where a script stops the track, as livekit-client may when it gives up on one.
 export async function sendCapture(
   stream: MediaStream,
   send: (track: MediaStreamTrack) => Promise<unknown>,

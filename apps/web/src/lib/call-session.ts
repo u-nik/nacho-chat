@@ -58,8 +58,9 @@ interface CallState {
   people: CallPerson[];
   // Who shows their screen, in the order in which they began (screenOrder).
   screens: readonly string[];
-  // The person's own screen went back because others began at the same moment (takesScreenBack); the view says so.
-  screenTakenBack: boolean;
+  // Why the person's own screen went off without them, until the view has said so. "taken_back": others began at the same
+  // moment (takesScreenBack). "lost": it did not get out again after a long outage.
+  screenGone: "taken_back" | "lost" | null;
   microphone: boolean;
   camera: boolean;
   screen: boolean;
@@ -80,7 +81,7 @@ const IDLE = {
   place: null,
   people: [],
   screens: [],
-  screenTakenBack: false,
+  screenGone: null,
   microphone: false,
   camera: false,
   screen: false,
@@ -208,7 +209,7 @@ function refresh(): void {
     sharedAt !== null &&
     takesScreenBack(screens.length, performance.now() - sharedAt)
   ) {
-    useCallStore.setState({ screenTakenBack: true });
+    useCallStore.setState({ screenGone: "taken_back" });
     // The capture is off either way.
     endScreen(room, lk).catch(() => {});
   }
@@ -342,6 +343,13 @@ function wire(lk: LiveKit, next: Room): void {
   next.on(RoomEvent.Reconnected, () => {
     if (room === next) {
       useCallStore.setState({ status: "live" });
+      // After a full reconnect LiveKit has tried by now to send the screen again. If that failed, it says so to nobody,
+      // and the browser goes on capturing what no one sees.
+      const sent = next.localParticipant.getTrackPublication(lk.Track.Source.ScreenShare) !== undefined;
+      if (capture !== null && !isOff(capture) && choosingFor !== next && !sent) {
+        useCallStore.setState({ screenGone: "lost" });
+        endScreen(next, lk).catch(() => {});
+      }
       refresh();
     }
   });
@@ -594,6 +602,8 @@ export async function toggleScreen(): Promise<void> {
       stopCapture(stream);
       return;
     }
+    // The one before is still on if it did not get out again while the person chose.
+    dropCapture();
     capture = stream;
     // Others may have begun while the person chose.
     refuseThirdScreen();
@@ -638,11 +648,18 @@ function refuseThirdScreen(): void {
 
 async function sendScreen(own: Room, lk: LiveKit, stream: MediaStream): Promise<void> {
   const { ScreenShare, ScreenShareAudio } = lk.Track.Source;
-  await sendCapture(stream, (track) =>
-    own.localParticipant.publishTrack(track, {
-      source: track.kind === "video" ? ScreenShare : ScreenShareAudio,
-    }),
-  );
+  try {
+    await sendCapture(stream, (track) =>
+      own.localParticipant.publishTrack(track, {
+        source: track.kind === "video" ? ScreenShare : ScreenShareAudio,
+      }),
+    );
+  } catch (error) {
+    // Otherwise the page has turned it off itself meanwhile, and said why (takesScreenBack).
+    if (capture === stream) {
+      throw error;
+    }
+  }
   // The person may have stopped it in the browser's own bar before it was out: while the call reconnects, that takes a
   // moment, and LiveKit listens for the end of a track only afterwards.
   if (isOff(stream) && room === own) {
@@ -720,9 +737,9 @@ export function takeWantedCall(callId: string): boolean {
   return true;
 }
 
-// The view has said that the person's screen went back.
-export function forgetTakenBack(): void {
-  useCallStore.setState({ screenTakenBack: false });
+// The view has said why the person's screen is off.
+export function forgetScreenGone(): void {
+  useCallStore.setState({ screenGone: null });
 }
 
 // The view has said why the person is out of the call.

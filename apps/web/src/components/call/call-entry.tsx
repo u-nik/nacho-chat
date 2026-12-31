@@ -15,8 +15,8 @@ interface CallEntryProps {
 }
 
 // The entry of a call in the history: while it runs, who is in it and a way in; afterwards how long it took and how
-// many people took part ("Call, 12 minutes, 4 people", "Screen shared, …" if it began with one). Who is in it comes from
-// the conversation, which call.changed reloads; the message changes only when the call ends.
+// many people took part ("Call, 12 minutes, 4 people", "Screen shared, …" if it began with one). Who is in it comes
+// from the conversation, which call.changed reloads; the message changes only when the call ends.
 export function CallEntry({ message, space, conversation }: CallEntryProps) {
   const texts = useMessages().call;
   const actions = useCallActions(space);

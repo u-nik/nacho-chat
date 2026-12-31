@@ -1553,7 +1553,10 @@
       "camera": "The camera cannot be turned on. Allow it for Nacho in the privacy settings of the system."
     },
     "screenTaken": "{names} are sharing their screens right now. At most two people share at a time: wait until one of them stops.",
-    "screenTakenBack": "Your screen is no longer shared: at most two people share at a time, and there was one too many. You can try again.",
+    "screenGone": {
+      "taken_back": "Your screen is no longer shared: at most two people share at a time, and there was one too many. You can try again.",
+      "lost": "Your screen is no longer shared: the connection was lost for a while. You can try again."
+    },
     "end": {
       "removed": "You are no longer in this call: the conversation is no longer yours, or you are signed out.",
       "ended": "The call has ended.",

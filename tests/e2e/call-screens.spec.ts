@@ -28,9 +28,30 @@ const SETTLED = 6_000;
 // What livekit-client logs when it sends a screen that is off already.
 const NO_SIZE = "could not determine track dimensions";
 
+// What livekit-client logs once it is back in the call after a full reconnect.
+const BACK = /^connection state changed: reconnecting -> connected/;
+
 async function share(page: Page): Promise<void> {
   await page.getByTestId("call-screen").click();
   await expect(page.getByTestId("call-screen")).toHaveAttribute("data-on", "true", MEDIA);
+}
+
+/** From now on, the page gets no picture out; what this returns lets them out again. */
+async function sendsNoPicture(page: Page): Promise<() => Promise<void>> {
+  const add = await page.evaluateHandle(() => {
+    const original = RTCPeerConnection.prototype.addTransceiver;
+    RTCPeerConnection.prototype.addTransceiver = function (this: RTCPeerConnection, track, init) {
+      if (track instanceof MediaStreamTrack && track.kind === "video") {
+        throw new DOMException("no picture", "InvalidStateError");
+      }
+      return original.call(this, track, init);
+    };
+    return original;
+  });
+  return () =>
+    add.evaluate((original) => {
+      RTCPeerConnection.prototype.addTransceiver = original;
+    });
 }
 
 async function boxOf(page: Page, memberId: string) {
@@ -255,6 +276,45 @@ test("whoever comes back after a long outage takes their screen back if two othe
     await expect(screenOf(own, cleosId)).toBeVisible(MEDIA);
     await expect(screensOn(own)).toHaveCount(2);
   }
+});
+
+test("a screen that does not get out again after an outage goes off, and the person hears of it", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const picker = await fakePicker(bensPage, "Ben");
+  await watchDevices(bensPage);
+  const connection = await callConnection(bensPage, guard);
+  // What livekit-client logs then, and tells nobody.
+  guard.allowConsole(/^error trying to re-publish tracks after reconnection/);
+  await bensPage.reload();
+  await callOf(page, bensPage);
+  // Whoever has stopped theirs before the outage hears of nothing.
+  await share(bensPage);
+  await picker.stop();
+  await expect(bensPage.getByTestId("call-screen")).toHaveAttribute("data-on", "false");
+  const back = bensPage.waitForEvent("console", { predicate: (message) => BACK.test(message.text()), ...MEDIA });
+  await connection.cut({ media: true });
+  connection.restore();
+  await back;
+  await share(bensPage);
+  await expect(screensOn(page)).toHaveCount(1, MEDIA);
+  await expect(bensPage.getByTestId("toast-call-screen_lost")).toHaveCount(0);
+
+  const restore = await sendsNoPicture(bensPage);
+  await connection.cut({ media: true });
+  connection.restore();
+  await expect(bensPage.getByTestId("toast-call-screen_lost")).toBeVisible(MEDIA);
+  await expect(bensPage.getByTestId("call-screen")).toHaveAttribute("data-on", "false");
+  await expect.poll(() => usedDevices(bensPage)).toEqual(["audio"]);
+  await expect(screensOn(page)).toHaveCount(0, MEDIA);
+
+  await restore();
+  await share(bensPage);
+  await expect(screensOn(page)).toHaveCount(1, MEDIA);
 });
 
 test("a screen whose window is minimized keeps its place, and nobody takes it meanwhile", async ({
