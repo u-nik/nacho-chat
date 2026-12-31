@@ -446,7 +446,7 @@ func runRemove(ctx context.Context, s *Service, c call) (openapi.CommandResult, 
 
 // change changes the channel the command was typed in. A command says what shall be there, not what to
 // change in something the person looked at: it reads the version itself, and the last word wins. That is
-// the one thing a command does differently from the route (AGENTS.md).
+// the one thing a command does differently from the route (ARCHITECTURE.md).
 func (c call) change(ctx context.Context, s *Service, update openapi.ConversationUpdate) (openapi.CommandResult, error) {
 	etag := c.conversation.Etag
 	_, err := s.chat.UpdateConversation(ctx, c.actor.Principal(), c.spaceID, c.conversation.Id, &etag, update)

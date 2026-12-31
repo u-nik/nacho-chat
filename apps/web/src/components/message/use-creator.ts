@@ -26,7 +26,7 @@ export function useCreator(spaceId: string, conversation: Conversation, written:
           },
         ];
   const [creator] = useQueries({ queries: lookups });
-  // A failure without "not found" stays silent: the line is left out (apps/web/AGENTS.md, Data flow and interaction).
+  // A failure without "not found" stays silent: the line is left out (apps/web/ARCHITECTURE.md, Server data).
   if (creator === undefined || hasErrorCode(creator.error, "not_found")) {
     return { state: "known", member: null };
   }

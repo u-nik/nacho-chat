@@ -2,7 +2,7 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
+This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md); how the code is put together is in [`ARCHITECTURE.md`](../ARCHITECTURE.md) and [`apps/web/ARCHITECTURE.md`](../apps/web/ARCHITECTURE.md).
 
 It describes the current state and has no version and no list of changes; what a change brought is in its pull request. Numbers such as "since v0.67" in the text come from a numbering of its own that this document had up to v0.116. They are not releases of Nacho, and no new ones are added.
 
@@ -3002,7 +3002,7 @@ In detail (proposed, M4):
 
 ### 5.12 Web client
 
-The complete rules are in [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
+The rules are in [`apps/web/AGENTS.md`](../apps/web/AGENTS.md), which hook, component or function does what in [`apps/web/ARCHITECTURE.md`](../apps/web/ARCHITECTURE.md).
 
 **Building blocks:**
 
@@ -3651,7 +3651,7 @@ tests/           Tests against the running stack; browser tests in tests/e2e/, t
 docs/            Specification, domain documentation, example of the values, setup of the repository, changelog
 .claude/skills/  nacho-review: check before every PR, with the patterns flagged so far
 .github/         CI, the release workflows, the configuration of release-please and Dependabot, the exceptions for known vulnerabilities and the security policy
-Taskfile.yml  README.md  LICENSE  AGENTS.md  CLAUDE.md  .dockerignore
+Taskfile.yml  README.md  LICENSE  AGENTS.md  ARCHITECTURE.md  CLAUDE.md  .dockerignore
 ```
 
 ## 9. Milestones

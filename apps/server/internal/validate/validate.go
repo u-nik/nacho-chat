@@ -1,5 +1,5 @@
 // Package validate checks what arrives at the HTTP boundary for format, length and range, and collects
-// what is wrong field by field (AGENTS.md, Reifegrad).
+// what is wrong field by field (AGENTS.md, Security).
 package validate
 
 import (

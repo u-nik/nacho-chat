@@ -63,7 +63,7 @@
                   "!**/rich-text/view",
                   "!**/rich-text/view.ts"
                 ],
-                "message": "The editor is loaded on demand: only `use-rich-field.ts` imports `@/lib/rich-text/controller`, everything else `@/lib/rich-text/view` (apps/web/AGENTS.md)."
+                "message": "The editor is loaded on demand: only `use-rich-field.ts` imports `@/lib/rich-text/controller`, everything else `@/lib/rich-text/view` (apps/web/ARCHITECTURE.md)."
               }
             ]
           }
