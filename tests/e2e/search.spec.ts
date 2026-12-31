@@ -12,6 +12,7 @@ import {
   searchBodies,
   sendMessage,
   spaceWithTwo,
+  untilFound,
 } from "./support/chat.ts";
 import { attach, pending, textFile } from "./support/files.ts";
 import { expectField } from "./support/composer.ts";
@@ -37,6 +38,7 @@ test("the search finds words in every form of their stem, highlights them and le
   await openThread(page, inHistory(page, 1));
   const reply = await replyInThread(page, "Zum Bericht noch eine Frage");
   const replyId = await reply.getAttribute("data-message-id");
+  await untilFound(page, main.spaceId, "bericht", 3);
 
   await openView(page, "search");
   await expect(page).toHaveTitle(new RegExp(` · ${space.name} · Nacho$`));
@@ -80,8 +82,8 @@ test("the search finds words in every form of their stem, highlights them and le
   await expect(page.getByTestId("search-input")).toHaveValue("bericht");
   await expect(hits).toHaveCount(3);
 
-  // What nobody wrote is not found; part of a word is not a word.
-  await page.getByTestId("search-input").fill("Beri");
+  // What nobody wrote is not found.
+  await page.getByTestId("search-input").fill("Vertrag");
   await page.getByTestId("search-input").press("Enter");
   await expect(page.getByTestId("search-empty")).toHaveAttribute("data-filtered", "false");
   await expect(hits).toHaveCount(0);
@@ -112,6 +114,7 @@ test("filters narrow the search, and nobody finds what they may not read", async
   await attach(page, [sketch]);
   await expect(pending(page, sketch.name)).toHaveAttribute("data-status", "ready");
   await sendMessage(page, "Anbei");
+  await untilFound(page, main.spaceId, "Plan", 4);
 
   await openView(page, "search");
   const input = page.getByTestId("search-input");
@@ -212,6 +215,7 @@ test("the most relevant hits come first on request, and links and replies can be
     throw new Error("the first message was not sent");
   }
   await postReplies(page, main, root, ["Zum Umzug komme ich", "Weg zum Umzug: https://example.com/weg"]);
+  await untilFound(page, main.spaceId, "Umzug", 5);
 
   await openView(page, "search");
   await page.getByTestId("search-input").fill("Umzug");
@@ -290,6 +294,7 @@ test("/search and a keyboard shortcut lead into the search", async ({ page }) =>
   await openConversation(page, main.name);
   await postMessages(page, main, ["Der Vertrag liegt bei"]);
   await expect(messageAt(page, 1)).toBeVisible();
+  await untilFound(page, main.spaceId, "Vertrag", 1);
   const input = page.getByTestId("composer-input");
 
   // The command is in the list; when run, it opens the search with what followed it.
@@ -315,6 +320,7 @@ test("/search and a keyboard shortcut lead into the search", async ({ page }) =>
   // The same command again is a new search: it also finds what was written since.
   await postMessages(page, main, ["Der zweite Vertrag folgt"]);
   await expect(messageAt(page, 2)).toBeVisible();
+  await untilFound(page, main.spaceId, "Vertrag", 2);
   await input.fill("/search Vertrag");
   await input.press("Enter");
   await expect(page).toHaveURL(/\/search\?q=Vertrag$/);
@@ -355,12 +361,72 @@ test("/search and a keyboard shortcut lead into the search", async ({ page }) =>
   await expect(shortcut(page, "search.open")).toBeVisible();
 });
 
+test("a word is also found inside other words, and the view says when it is not", { tag: "@stores" }, async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  await postMessages(page, main, [
+    "Das Board tagt am Montag",
+    "Das **Dashboard** ist fertig",
+    "Die Rechnungsprüfung dauert noch",
+  ]);
+  const sheet = textFile("Dashboard_2026.txt", "Zahlen\n");
+  await attach(page, [sheet]);
+  await expect(pending(page, sheet.name)).toHaveAttribute("data-status", "ready");
+  await sendMessage(page, "Anbei");
+  await untilFound(page, main.spaceId, "board", 3);
+
+  await openView(page, "search");
+  await expect(page.getByTestId("search-hint")).toContainText("„board“ findet „Dashboard“");
+  const input = page.getByTestId("search-input");
+  const hits = page.getByTestId("search-hit");
+  const bodies = hits.getByTestId("message-body");
+  await input.fill("board");
+  await input.press("Enter");
+  await expect(bodies).toHaveText(["Anbei", "Das Dashboard ist fertig", "Das Board tagt am Montag"]);
+  // The whole word is highlighted, also inside formatting.
+  await expect(hits.nth(1).getByTestId("search-match")).toHaveText("Dashboard");
+  await expect(page.getByTestId("search-whole-words")).toHaveCount(0);
+
+  // The most relevant first: a message with the whole word comes before newer ones with a part of one.
+  await page.getByTestId("search-sort").selectOption("relevance");
+  await expect(bodies).toHaveText(["Das Board tagt am Montag", "Anbei", "Das Dashboard ist fertig"]);
+
+  // Case and umlauts make no difference.
+  await input.fill("PRUFUNG");
+  await input.press("Enter");
+  await expect(bodies).toHaveText(["Die Rechnungsprüfung dauert noch"]);
+  await expect(hits.getByTestId("search-match")).toHaveText("Rechnungsprüfung");
+
+  // A minus and a phrase mean whole words.
+  await input.fill("dashboard -board");
+  await input.press("Enter");
+  await expect(bodies).toHaveText(["Anbei", "Das Dashboard ist fertig"]);
+  await input.fill('"das board"');
+  await input.press("Enter");
+  await expect(bodies).toHaveText(["Das Board tagt am Montag"]);
+
+  // While the engine does not answer, the server says so with its hits, and the view tells whoever searches.
+  await page.route(
+    (url) => SEARCH_PATH.test(url.pathname),
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), partsOfWords: false } });
+    },
+  );
+  await page.reload();
+  await expect(bodies).toHaveText(["Das Board tagt am Montag"]);
+  await expect(page.getByTestId("search-whole-words")).toHaveText("Wortteile werden gerade nicht durchsucht");
+});
+
 test("a long list of hits comes in pages", async ({ page }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   // The oldest carries a link: its screen-reader-only hint is positioned absolutely and sits at the end of the list.
   await postMessages(page, main, ["Serie https://example.com/plan", ...numbered(54, "Serie")]);
+  await untilFound(page, main.spaceId, "Serie", 55);
 
   await openView(page, "search");
   await page.getByTestId("search-input").fill("Serie");
@@ -388,9 +454,10 @@ test("the search language of the Space determines which word forms belong togeth
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
-  await postMessages(page, main, ["We are running late"]);
-  // German does not know the stem that English reduces "running" to.
-  expect(await searchBodies(page, main.spaceId, "run")).toEqual([]);
+  await postMessages(page, main, ["The companies are late"]);
+  await untilFound(page, main.spaceId, "companies", 1);
+  // German does not know the stem that English reduces both words to, and neither holds the other.
+  expect(await searchBodies(page, main.spaceId, "company")).toEqual([]);
 
   await openView(page, "settings");
   const language = page.getByTestId("setting-searchLanguage");
@@ -401,13 +468,13 @@ test("the search language of the Space determines which word forms belong togeth
   expect((await sent).postDataJSON()).toEqual({ settings: { searchLanguage: "en" } });
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
 
-  // A job rewrites the index; afterwards the search also finds what was there before.
-  await expect.poll(() => searchBodies(page, main.spaceId, "run")).toEqual(["We are running late"]);
+  // Afterwards the search also finds what was there before.
+  await expect.poll(() => searchBodies(page, main.spaceId, "company")).toEqual(["The companies are late"]);
   await openView(page, "search");
-  await page.getByTestId("search-input").fill("run");
+  await page.getByTestId("search-input").fill("company");
   await page.getByTestId("search-input").press("Enter");
   await expect(page.getByTestId("search-hit")).toHaveCount(1);
-  await expect(page.getByTestId("search-hit").getByTestId("search-match")).toHaveText("running");
+  await expect(page.getByTestId("search-hit").getByTestId("search-match")).toHaveText("companies");
 });
 
 test("the same search submitted again also finds what was written since", async ({ page }) => {
@@ -415,6 +482,7 @@ test("the same search submitted again also finds what was written since", async 
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   await postMessages(page, main, ["Termin am Montag"]);
+  await untilFound(page, main.spaceId, "Termin", 1);
 
   await openView(page, "search");
   const input = page.getByTestId("search-input");
@@ -425,6 +493,7 @@ test("the same search submitted again also finds what was written since", async 
 
   // The hits stay as they were at search time; the next search asks again, even if it is the same.
   await postMessages(page, main, ["Termin verschoben"]);
+  await untilFound(page, main.spaceId, "Termin", 2);
   await expect(page.getByTestId("search-results")).toHaveAttribute("data-stale", "false");
   await expect(hits).toHaveCount(1);
   const searched = page.waitForRequest((request) => SEARCH_PATH.test(new URL(request.url()).pathname));

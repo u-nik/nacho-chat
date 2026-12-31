@@ -12,6 +12,8 @@ type Kind struct {
 	// Under is the kind above for rows that nobody locks without the row of that kind they belong to, which By names,
 	// locked for no key update or for update first. Behind that lock, their own order does not matter.
 	Under, By string
+	// One is a table that has a single row.
+	One bool
 }
 
 // Exception is a lock that breaks the rule and still never closes a circle.
@@ -149,6 +151,7 @@ var Order = Rules{
 		{Table: "event_subscriptions"},
 		{Table: "event_deliveries", Under: "event_subscriptions", By: "subscription_id"},
 		{Table: "event_delivery_budgets"},
+		{Table: "search_engine", One: true},
 		{Table: "river_job"},
 		{Table: "river_leader"},
 		{Table: "river_queue"},

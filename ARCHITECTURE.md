@@ -11,8 +11,8 @@ takes: no history, nothing the code says at first glance, nothing the specificat
 
 In short: one Go program with the roles `api`, `realtime`, and `worker`, a React client, PostgreSQL for everything
 persistent, NATS for distributing events, a sign-in of its own with identity providers over OpenID Connect, S3 object
-storage for files. The same Helm chart runs on Kubernetes locally, in the hosted service, and in self-hosted
-installations (specification 7.6).
+storage for files, and, where an installation wants it, OpenSearch as a second engine of the search. The same Helm
+chart runs on Kubernetes locally, in the hosted service, and in self-hosted installations (specification 7.6).
 
 ## Folders
 
@@ -34,7 +34,8 @@ The [README](README.md#structure) lists them. Beyond that:
   installation with Docker Compose runs the same image.
 - Uninstalling the chart, another name or ArgoCD's pruning never deletes data (specification 7.1). The database and what
   it writes its backup with carry `nacho.keepAnnotations`; the claims of a StatefulSet, which Helm leaves anyway, carry
-  `nacho.argoKeepAnnotation`.
+  `nacho.argoKeepAnnotation`. The volume of the search engine is no data in this sense and goes with it: what is on it
+  is made from PostgreSQL.
 
 ## Desktop client
 
@@ -145,7 +146,7 @@ The application's database user must not bypass Row-Level Security; migrations r
   | 8 | workflows, then their runs |
   | 9 | members, then bots and what belongs to them |
   | 10 | scheduled messages, files, followed threads, saved messages, notifications, drafts, who belongs to a conversation |
-  | 11 | event subscriptions, then the budget of their calls; then jobs |
+  | 11 | event subscriptions, then the budget of their calls; the state of the search engine's index; then jobs |
 
   The integration tests hold every transaction to it (`testenv.Database`): they fail when one locks against the order,
   when a statement locks several rows of a kind in no order, and when a query locks a table that has no place yet. An
@@ -266,6 +267,17 @@ The application's database user must not bypass Row-Level Security; migrations r
   picture of an emoji of a Space) before storing it (`imaging.MakeSquare`, for the emoji `imaging.MakeFittedPNG` and, if
   it moves, `imaging.MakeAnimation`); what arrived is never stored or served (specification 5.10).
 
+## Search
+
+- The search engine (OpenSearch, off by default) is never the source of anything (specification 5.11): what is in its
+  index is made from PostgreSQL and may be lost at any time, who may read a hit is asked of PostgreSQL, and PostgreSQL
+  answers while the engine does not. Whatever changes what the search finds of a message (its text, its files, the
+  original it forwards, whether it is deleted) calls `queueForIndex` in the same transaction. Only
+  `internal/searchengine` speaks to it, no request to it holds a transaction open, and what somebody typed reaches it as
+  a value, never as a query. Both engines pass the same table of cases
+  (`internal/chat/search_engine_integration_test.go`); whoever changes what the index holds or how it reads it raises
+  `searchengine.Layout`.
+
 ## API: who may call what
 
 - Every operation that needs a session declares what a bot's token may do with it: `x-scope` with the scope it needs, or
@@ -311,8 +323,8 @@ The application's database user must not bypass Row-Level Security; migrations r
 
 ## Tests
 
-- Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
-  others run without services with `go test ./...`.
+- Go tests that need PostgreSQL, NATS or OpenSearch carry the build tag `integration` and get them from
+  `internal/testenv`; all others run without services with `go test ./...`.
 - A rule of a domain package (who may, what counts, what goes with what) is tested in that package, without HTTP:
   `apptest.NewDomain` puts the domain packages together as the role `api` does;
   `internal/chat/unread_integration_test.go` shows how. `internal/api` tests what the routes add: the status and body of

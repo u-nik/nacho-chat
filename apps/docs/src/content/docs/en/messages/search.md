@@ -1,6 +1,6 @@
 ---
 title: Search
-description: How to find messages and files, sort them by time or relevance, narrow a search by conversation, person and time, and what the search does not find.
+description: How to find messages and files, sort them by time or relevance, narrow a search by conversation, person and time, and when parts of words are found.
 ---
 
 Choose **Search** in the sidebar or press <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.
@@ -28,7 +28,7 @@ Choose under **Order** what comes first:
 - **Newest** – the latest message. This is how every search starts.
 - **Most relevant** – the message that says your words most often and closest together. Older messages count for less, so of two that match equally well the newer one comes first.
 
-**Most relevant** helps when you look for an older message and many newer ones contain the same word. It sorts the latest 500 results. If there are more, a line above the results says so; narrow the search to reach older ones.
+**Most relevant** helps when you look for an older message and many newer ones contain the same word. The list ends after 500 results: the best of all where Nacho finds [parts of words](#parts-of-words), otherwise the latest 500 in the order of relevance. If there are more, a line above the results says so; narrow the search to reach the others.
 
 ## Narrow the search
 
@@ -45,10 +45,21 @@ You can combine all of them. **Reset filters** clears them and keeps the order. 
 
 - Messages, replies in threads and the names of files, in every conversation you belong to, archived channels included.
 - Not the content of files, not deleted messages and not public channels you have not joined. Join the channel first to search it.
-- Whole words and their forms, not parts of words: “board” does not find “dashboard”.
+- Whole words and their forms. Whether [parts of words](#parts-of-words) count as well depends on the installation.
 - Mentions are not text. To find messages of a person, use **Written by**.
 
 A query has at most 200 characters. The forms of words follow the search language of the space, German or English. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Manage the space** choose it in the [settings](../space/settings.md).
+
+## Parts of words
+
+On some installations, the search also finds your words inside other words, in messages and in the names of files: “board” finds “dashboard”. The text below the search field says whether yours does.
+
+- A word needs at least three characters for this. A shorter one is found only as a whole word.
+- Words in quotation marks stay a sequence of whole words. `-board` leaves out messages with “board”, not those with “dashboard”.
+- With **Most relevant**, messages with the whole word come first.
+- A new message is found a few seconds after it was sent.
+
+If you see **Parts of words are not searched at the moment** above the results, the search finds only whole words for now. Try again later.
 
 ## Looking for a channel or person?
 

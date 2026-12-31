@@ -28,7 +28,8 @@ for that.
 Nacho is a multi-tenant chat platform. Anyone can run it, and the maintainer will also host it.
 
 - `apps/server`: one Go program with the roles `api` (HTTP, also serves the web client), `realtime` (WebSocket) and
-  `worker` (jobs). PostgreSQL holds everything persistent, NATS distributes events, S3 object storage holds files.
+  `worker` (jobs). PostgreSQL holds everything persistent, NATS distributes events, S3 object storage holds files,
+  OpenSearch is an optional engine of the search.
 - `apps/web`: the React client. `apps/desktop`: a window onto it (Tauri, Rust). `apps/docs`: the user documentation.
 - `.infra/`: the Helm chart for every installation; `.infra/compose/`: a single server with Docker Compose.
 - `dev/`: local development only. `tests/`: tests against the running stack. `docs/`: specification and repository.
@@ -116,6 +117,8 @@ is fixed in the same pull request.
 - An event that carries data goes only to subjects whose listeners may read it anyway; what it says of presence is the
   one exception, whether the notifications of a member are paused. One about a message is built for everybody in the
   conversation, never from what a guest gets back.
+- Who may read what the search engine finds is asked of PostgreSQL, and what somebody typed reaches the engine as a
+  value, never as a query.
 - An address that a member or an application names is called through `internal/outbound` and nothing else; only Web Push
   keeps its own, stricter list of push services.
 - Objects in object storage are never overwritten and never permanently deleted right away, except the exports of Slack
@@ -142,7 +145,7 @@ is fixed in the same pull request.
   to a domain.
 - Before you add another way to end a session, set a password, delete or unshare a channel, add somebody to a
   conversation or remove them, change, store, count or compare messages or reactions, show a status, or notify somebody,
-  read "What goes with a change" and "Events" in `ARCHITECTURE.md`: each has steps that go along.
+  read "What goes with a change", "Events" and "Search" in `ARCHITECTURE.md`: each has steps that go along.
 - Texts the server writes to people are ICU messages in `apps/server/internal/locale/messages/<language>.json`, by the
   rules of the web client's (`apps/web/AGENTS.md`, "Texts"). Code names a text by its key as a literal and never
   compares a language to choose one; only the templates of workflows are documents per language.
@@ -171,7 +174,7 @@ Old and new pods run side by side, tabs stay open for days, and installed deskto
 - The chart serves installations nobody here knows: nothing in it assumes the hosted service, every data store can be
   replaced by an external one, and every value is described in `values.yaml` and `values.schema.json`. A setting that a
   role cannot start without also goes into `.infra/compose/compose.yaml`.
-- Uninstalling or renaming never deletes data.
+- Uninstalling or renaming never deletes data; the index of the search engine is none, it is made from PostgreSQL.
 - Of PostgreSQL and object storage, only what a managed service also offers: no extensions and no features of a specific
   S3 server without prior agreement.
 

@@ -133,7 +133,7 @@ func TestWhatTakesLongForAGoodReasonHasALimitOfItsOwn(t *testing.T) {
 			})
 		},
 		"removal of a channel": func(ctx context.Context) error {
-			return chat.NewPurgeWorker(tenants).Work(ctx, &river.Job[chat.PurgeArgs]{
+			return chat.NewPurgeWorker(tenants, jobs).Work(ctx, &river.Job[chat.PurgeArgs]{
 				JobRow: row, Args: chat.PurgeArgs{SpaceID: acme.Id, ConversationID: general.Id},
 			})
 		},

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 )
@@ -30,6 +31,9 @@ const (
 // count. Every pod counts the jobs of the whole queue, so whoever reads the metric takes the highest value
 // of the pods, never their sum.
 //
+// The queue of the search engine is not in it: its jobs wait for an engine that is away, and more pods would not bring
+// that back. SearchEngineDelay says how far behind it is.
+//
 // It counts when it is scraped. A database that does not answer leaves the metric out: no number is better
 // than one that is not true, and an autoscaler that misses a metric does not scale down.
 type Backlog struct {
@@ -41,9 +45,11 @@ type Backlog struct {
 }
 
 func NewBacklog(pool *pgxpool.Pool) *Backlog {
+	counted := queues()
+	delete(counted, chat.QueueSearch)
 	return &Backlog{
 		pool:   pool,
-		queues: slices.Sorted(maps.Keys(queues())),
+		queues: slices.Sorted(maps.Keys(counted)),
 		// One index scan per queue, cut off at the limit (river_job_prioritized_fetching_index). A job that comes back
 		// within seconds, such as a call that waits for its turn, is available already but not due yet.
 		query: `select q.name,

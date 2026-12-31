@@ -8,6 +8,7 @@ import {
   postMessages,
   sendMessage,
   spaceWithTwo,
+  untilFound,
 } from "./support/chat.ts";
 import { expectField } from "./support/composer.ts";
 import { addEmoji, chooseEmoji, customEmoji, emojiRow, expectPicture, submitEmoji } from "./support/emoji.ts";
@@ -112,6 +113,7 @@ test("a message of up to three emoji shows them large, for both people; with tex
   await expect(body(action)).toHaveAttribute("data-large-emoji", "false");
 
   // The search shows the messages as the history does.
+  await untilFound(page, main.spaceId, "-hallo", 5);
   await openView(page, "search");
   await page.getByTestId("search-input").fill("-hallo");
   await page.getByTestId("search-input").press("Enter");

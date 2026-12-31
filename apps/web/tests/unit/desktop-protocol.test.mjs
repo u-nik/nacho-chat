@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isAppSignIn, isDesktopShell, parseDesktopRequest } from "../../src/lib/desktop-protocol.ts";
+import { isAppSignIn, isDesktopShell, parseDesktopMedia, parseDesktopRequest } from "../../src/lib/desktop-protocol.ts";
 
 const SPACE = "0193a5b4-0000-7000-8000-000000000001";
 const CONVERSATION = "0193a5b4-0000-7000-8000-000000000002";
@@ -20,6 +20,20 @@ test("only the app's object counts as the app", () => {
   assert.equal(isDesktopShell({ ...shell, notify: true }), false);
   const { listen: _, ...withoutListen } = shell;
   assert.equal(isDesktopShell(withoutListen), false);
+  // The devices are an addition: whatever stands there, badge and notifications go on.
+  for (const media of [undefined, null, "microphone", 7, [{}], ["microphone"]]) {
+    assert.equal(isDesktopShell({ ...shell, media }), true, JSON.stringify(media));
+  }
+});
+
+test("of the devices the app names, the page takes those it knows", () => {
+  assert.deepEqual(parseDesktopMedia(["microphone", "camera"]), ["microphone", "camera"]);
+  assert.deepEqual(parseDesktopMedia(["camera"]), ["camera"]);
+  assert.deepEqual(parseDesktopMedia(["camera", "screen", 1, null, "microphone", "camera"]), ["microphone", "camera"]);
+  // An app from before the field names none.
+  for (const media of [undefined, null, [], "microphone", { 0: "microphone", length: 1 }, true, ["Microphone"], [[]]]) {
+    assert.deepEqual(parseDesktopMedia(media), [], JSON.stringify(media));
+  }
 });
 
 test("a click on a notification opens its message", () => {
@@ -40,6 +54,10 @@ test("the menu opens only the dialogs it names", () => {
   });
   assert.equal(parseDesktopRequest({ type: "command", command: "create-space" }), null);
   assert.equal(parseDesktopRequest({ type: "command" }), null);
+});
+
+test("the app says that its window was closed", () => {
+  assert.deepEqual(parseDesktopRequest({ type: "closed", extra: 1 }), { type: "closed" });
 });
 
 test("nothing else from the app is read", () => {

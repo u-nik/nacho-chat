@@ -296,6 +296,30 @@ groups:
             For a quarter of an hour every scan has ended without a result. New files stay blocked until clamd responds
             again (5.10).
 
+  - name: nacho.search
+    rules:
+      # Only where the installation has a search engine: without one, neither metric exists (5.11).
+      - alert: NachoSearchEngineDown
+        expr: min by (namespace, pod) (nacho_search_engine_up) == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpenSearch does not answer {{ $labels.pod }}"
+          description: >-
+            For ten minutes {{ $labels.pod }} has had no answer from OpenSearch. PostgreSQL answers the searches as long
+            as that lasts, without the parts of words, and nothing gets into the index (5.11).
+      - alert: NachoSearchEngineBehind
+        expr: max by (namespace) (nacho_search_engine_delay_seconds) > 600
+        labels:
+          severity: warning
+        annotations:
+          summary: "The index of the message search is behind"
+          description: >-
+            For {{ $value | humanizeDuration }} a change to a message has not reached OpenSearch, or the building of the
+            index has made no progress. Until it catches up PostgreSQL answers the searches, without the parts of words
+            (5.11). Either OpenSearch refuses what worker writes, as with a full volume, or worker does not keep up.
+
   - name: nacho.calls
     rules:
       # api and worker ask the media server who is in a call (participants) and take people out of it (remove);
@@ -432,12 +456,12 @@ groups:
         expr: |
           max by (namespace, persistentvolumeclaim, resource) (
             label_replace(
-              1 - kubelet_volume_stats_available_bytes{persistentvolumeclaim=~"nacho-postgres-[0-9]+|data-nacho-(object-store|backup-store)-[0-9]+"}
+              1 - kubelet_volume_stats_available_bytes{persistentvolumeclaim=~"nacho-postgres-[0-9]+|data-nacho-(object-store|backup-store|opensearch)-[0-9]+"}
                 / kubelet_volume_stats_capacity_bytes,
               "resource", "space", "", ""
             )
             or label_replace(
-              1 - kubelet_volume_stats_inodes_free{persistentvolumeclaim=~"nacho-postgres-[0-9]+|data-nacho-(object-store|backup-store)-[0-9]+"}
+              1 - kubelet_volume_stats_inodes_free{persistentvolumeclaim=~"nacho-postgres-[0-9]+|data-nacho-(object-store|backup-store|opensearch)-[0-9]+"}
                 / (kubelet_volume_stats_inodes > 0),
               "resource", "inodes", "", ""
             )
@@ -452,8 +476,9 @@ groups:
           description: >-
             For a quarter of an hour more than 80% of {{ $labels.persistentvolumeclaim }} has been in use
             ({{ $labels.resource }}), now {{ $value | humanizePercentage }}. Expand it before it is full (4.4).
+      # Not for the index of the search: with a full volume it stays as it is, and PostgreSQL answers (5.11).
       - alert: NachoVolumeAlmostFull
-        expr: namespace_persistentvolumeclaim:nacho_volume_used:ratio > 0.9
+        expr: namespace_persistentvolumeclaim:nacho_volume_used:ratio{persistentvolumeclaim!~"data-nacho-opensearch-.*"} > 0.9
         for: 5m
         labels:
           severity: critical

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
@@ -725,7 +726,7 @@ type MessageOpening struct {
 type MessageSearch struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
-	Search    interface{}
+	Search    pgtype.TSVector
 	HasLink   *bool
 }
 
@@ -840,6 +841,19 @@ type ScheduledMessage struct {
 	CreatedAt          time.Time
 	Via                *string
 	AlsoInConversation bool
+}
+
+type SearchEngine struct {
+	OnlyRow      bool
+	IndexName    *string
+	Layout       int32
+	Complete     bool
+	AfterSpace   uuid.UUID
+	AfterMessage uuid.UUID
+	Looks        int64
+	LookedAt     time.Time
+	ProgressedAt time.Time
+	Earliest     time.Time
 }
 
 type SelfDeletingMessage struct {

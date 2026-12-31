@@ -171,6 +171,8 @@ type API struct {
 	// Calls is the media server of calls: api hands out the tokens for it and takes what it reports
 	// (docs/specification.md 3.29).
 	Calls Calls
+	// Search is the search engine: api asks it.
+	Search Search
 	// MCP is whether people may connect applications, and which ones the installation names (docs/specification.md 3.30).
 	MCP MCP
 }
@@ -227,6 +229,18 @@ type Worker struct {
 	Outbound             Outbound
 	// Calls is the media server of calls: worker asks it who is in a call and removes who may no longer be there.
 	Calls Calls
+	// Search is the search engine: worker writes its index.
+	Search Search
+}
+
+// Search is the search engine beside PostgreSQL, OpenSearch (docs/specification.md 5.11). Without URL the installation has
+// none, and PostgreSQL alone searches.
+type Search struct {
+	URL      *url.URL
+	User     string
+	Password string
+	// IndexPrefix is what the names of its indices begin with, so that several installations can share one OpenSearch.
+	IndexPrefix string
 }
 
 // Calls is the media server of audio and video calls, LiveKit (docs/specification.md 3.29, 5.15). Without
@@ -731,8 +745,33 @@ func LoadAPI() (API, error) {
 	cfg.Outbound = r.outbound()
 	cfg.ClientErrorReports = r.switchOn("NACHO_CLIENT_ERROR_REPORTS")
 	cfg.Calls = r.calls()
+	cfg.Search = r.search()
 	cfg.MCP = r.mcp()
 	return cfg, r.err()
+}
+
+// indexPrefix is what OpenSearch takes as the beginning of a name.
+var indexPrefix = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// search reads the search engine; without its address the installation has none.
+func (r *reader) search() Search {
+	const urlName, prefixName = "NACHO_OPENSEARCH_URL", "NACHO_OPENSEARCH_INDEX_PREFIX"
+	if r.optional(urlName, "") == "" {
+		return Search{}
+	}
+	cfg := Search{
+		URL:         r.endpoint(urlName, "http", "https"),
+		User:        r.required("NACHO_OPENSEARCH_USER"),
+		Password:    r.required("NACHO_OPENSEARCH_PASSWORD"),
+		IndexPrefix: r.optional(prefixName, "nacho"),
+	}
+	if strings.Contains(cfg.User, ":") {
+		r.fail("NACHO_OPENSEARCH_USER", "expected a name without a colon")
+	}
+	if !indexPrefix.MatchString(cfg.IndexPrefix) {
+		r.fail(prefixName, "expected up to 63 lower-case letters, digits and hyphens, beginning with a letter or digit")
+	}
+	return cfg
 }
 
 // Limits of the media server's settings. LiveKit refuses a secret shorter than 32 characters.
@@ -828,6 +867,7 @@ func LoadWorker() (Worker, error) {
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
 	cfg.SignIn = r.signIn()
 	cfg.Calls = r.calls()
+	cfg.Search = r.search()
 	return cfg, r.err()
 }
 

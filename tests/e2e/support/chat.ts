@@ -297,6 +297,24 @@ export async function searchBodies(page: Page, spaceId: string, query: string): 
   return list.items.map((item) => item.message.body);
 }
 
+/**
+ * Waits until the person of the page can find at least so many messages for a query. The search engine learns of a
+ * message a moment after it was sent (docs/specification.md 3.12, 5.11), and an open search asks only once.
+ */
+export async function untilFound(page: Page, spaceId: string, query: string, count: number): Promise<void> {
+  const path = `/api/v1/spaces/${spaceId}/messages?limit=100&query=${encodeURIComponent(query)}`;
+  await expect
+    .poll(
+      async () => {
+        const list = await call<{ items: unknown[]; partsOfWords: boolean }>(page, "GET", path);
+        // Until the engine is there, PostgreSQL answers and finds every message at once.
+        return list.partsOfWords ? list.items.length : 0;
+      },
+      { message: `the search engine finds ${count} for "${query}"`, timeout: 40_000 },
+    )
+    .toBeGreaterThanOrEqual(count);
+}
+
 export interface Pair {
   anna: Person;
   ben: Person;

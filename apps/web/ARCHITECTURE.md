@@ -340,6 +340,8 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   functions in `src/lib/clips.ts`; `finishedClip` (`src/lib/clip-file.ts`) adds what a browser leaves out of a
   recording. A format joins the list there only once a clip of it plays in Chromium, Firefox and WebKit. Clips hold up
   the reload like files.
+- Before every microphone or camera the page opens, for a clip or in a call (`src/lib/call-session.ts`), it calls
+  `allowDevices` (`src/lib/desktop.ts`): the desktop app asks the person there and refuses a page that skips it.
 - Audio and video of messages play only in `MediaPlayer` (`src/components/files/`), never through `autoPlay`:
   `src/lib/playback.ts` knows what plays in the tab and stops it for the next one. The row of the history that plays
   stays rendered however far it is scrolled away (`withPlayingRow`): taken out of the page, it would fall silent. That
@@ -476,7 +478,9 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   `decide` (`desktopSwitches`, `desktopNoticeText` in `src/lib/notifications.ts`; for quiet times `isQuiet` and
   `cameBeforeEnd` in `src/lib/quiet.ts` and `quietTimeOf` in the worker): whoever changes one changes the other. The
   bridge stays at `version: 1` for as long as pages of an earlier build may run in an app; something new is a member of
-  its own, which the page checks for before it uses it.
+  its own, which the page checks for before it uses it, such as `media`: the devices with which the page may offer clips
+  and calls in the app (`offersDevices`). When the app's window is closed, the page lets go of them
+  (`src/components/layout/use-window-closed.ts`).
 - Whether the account is quiet (a pause, or outside its working hours; `docs/specification.md` 3.14) the server says, in
   `quietTime` of the account; the client computes no working hours. `src/lib/quiet.ts` reads it, and whatever makes
   itself heard asks: the worker and the desktop app fetch the account at that moment and take the answer as it is,

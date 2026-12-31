@@ -44,12 +44,13 @@ func (PurgeArgs) InsertOpts() river.InsertOpts {
 type PurgeWorker struct {
 	river.WorkerDefaults[PurgeArgs]
 	tenants *tenant.Tenants
+	jobs    Inserter
 	batch   int32
 	turn    time.Duration
 }
 
-func NewPurgeWorker(tenants *tenant.Tenants) *PurgeWorker {
-	return &PurgeWorker{tenants: tenants, batch: PurgeBatch, turn: PurgeTurn}
+func NewPurgeWorker(tenants *tenant.Tenants, jobs Inserter) *PurgeWorker {
+	return &PurgeWorker{tenants: tenants, jobs: jobs, batch: PurgeBatch, turn: PurgeTurn}
 }
 
 // WithBatches makes the worker remove that many messages per transaction and go on for that long; for tests of what
@@ -67,7 +68,7 @@ func (w *PurgeWorker) Timeout(*river.Job[PurgeArgs]) time.Duration {
 // run that is interrupted, or whose turn is over, has removed what it has removed, and the next one goes on behind it.
 func (w *PurgeWorker) Work(ctx context.Context, job *river.Job[PurgeArgs]) error {
 	args := job.Args
-	purge := MessagePurge{Tenants: w.tenants, SpaceID: args.SpaceID, ConversationID: &args.ConversationID, Batch: w.batch, Turn: w.turn}
+	purge := MessagePurge{Tenants: w.tenants, Jobs: w.jobs, SpaceID: args.SpaceID, ConversationID: &args.ConversationID, Batch: w.batch, Turn: w.turn}
 	done, err := purge.Run(ctx)
 	if err == nil && !done {
 		return river.JobSnooze(0)
@@ -122,6 +123,8 @@ func lockDeletedChannel(ctx context.Context, scope *tenant.Scope, id uuid.UUID) 
 // hangs on them: the part of either removal that grows with what was said there. The schema refuses it anywhere else.
 type MessagePurge struct {
 	Tenants *tenant.Tenants
+	// Jobs queues what takes the messages out of the search engine.
+	Jobs    Inserter
 	SpaceID uuid.UUID
 	// ConversationID is the channel; nil for every conversation of the space.
 	ConversationID *uuid.UUID
@@ -212,7 +215,10 @@ func (p MessagePurge) step(ctx context.Context, from *purgePosition) (bool, erro
 		} else {
 			ids = replies
 		}
-		return purgeMessages(ctx, scope, ids)
+		if err := purgeMessages(ctx, scope, ids); err != nil {
+			return err
+		}
+		return queueForIndex(ctx, scope, p.Jobs, ids)
 	})
 	if err != nil {
 		return false, err

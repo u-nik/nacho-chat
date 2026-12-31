@@ -37,6 +37,7 @@ Some things these pages describe depend on how an installation is set up. If som
 | Outgoing calls of [integrations](../integrations/overview.md) | On or off, and which systems of the internal network can be reached |
 | [Connected applications](../integrations/ai-assistants.md) | On or off, and which applications the installation names itself |
 | [Check for viruses](../messages/files.md#the-check-for-viruses) | On or off |
+| [Search](../messages/search.md#parts-of-words) | Whether it finds parts of words |
 | Notifications | Whether web push and email are set up |
 
 ## Related pages

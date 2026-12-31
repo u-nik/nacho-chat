@@ -728,12 +728,185 @@
     },
     {
       "type": "row",
+      "title": "Search",
+      "id": 32,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 33,
+      "title": "Searches",
+      "description": "Searches in messages per second by what answered them. PostgreSQL answers while OpenSearch cannot, without the parts of words. Only with a search engine.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (engine) (rate(nacho_searches_total{namespace=\"$namespace\"}[$__rate_interval]))",
+          "legendFormat": "{{engine}}"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 8,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 34,
+      "title": "Connection to OpenSearch",
+      "description": "1 as long as OpenSearch answers the pod. Only with a search engine.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "min by (pod) (nacho_search_engine_up{namespace=\"$namespace\"})",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "gridPos": {
+        "x": 8,
+        "y": 36,
+        "w": 8,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 35,
+      "title": "Index behind",
+      "description": "How long the oldest change to a message has waited for the index of OpenSearch, or its building has made no progress. Only with a search engine.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "max(nacho_search_engine_delay_seconds{namespace=\"$namespace\"})",
+          "legendFormat": "behind"
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 36,
+        "w": 8,
+        "h": 8
+      }
+    },
+    {
+      "type": "row",
       "title": "Sign-in and limits",
       "id": 15,
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 44,
         "w": 24,
         "h": 1
       },
@@ -786,7 +959,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 45,
         "w": 12,
         "h": 8
       }
@@ -842,7 +1015,7 @@
       ],
       "gridPos": {
         "x": 12,
-        "y": 36,
+        "y": 45,
         "w": 12,
         "h": 8
       }
@@ -854,7 +1027,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 44,
+        "y": 53,
         "w": 24,
         "h": 1
       },
@@ -949,7 +1122,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 45,
+        "y": 54,
         "w": 12,
         "h": 8
       }
@@ -1010,7 +1183,7 @@
       ],
       "gridPos": {
         "x": 12,
-        "y": 45,
+        "y": 54,
         "w": 12,
         "h": 8
       }
@@ -1022,7 +1195,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 53,
+        "y": 62,
         "w": 24,
         "h": 1
       },
@@ -1084,7 +1257,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 54,
+        "y": 63,
         "w": 8,
         "h": 8
       }
@@ -1136,7 +1309,7 @@
       ],
       "gridPos": {
         "x": 8,
-        "y": 54,
+        "y": 63,
         "w": 8,
         "h": 8
       }
@@ -1192,7 +1365,7 @@
       ],
       "gridPos": {
         "x": 16,
-        "y": 54,
+        "y": 63,
         "w": 8,
         "h": 8
       }
@@ -1204,7 +1377,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 62,
+        "y": 71,
         "w": 24,
         "h": 1
       },
@@ -1257,7 +1430,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 63,
+        "y": 72,
         "w": 12,
         "h": 8
       }
@@ -1309,7 +1482,7 @@
       ],
       "gridPos": {
         "x": 12,
-        "y": 63,
+        "y": 72,
         "w": 12,
         "h": 8
       }
@@ -1362,7 +1535,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 71,
+        "y": 80,
         "w": 12,
         "h": 8
       }
@@ -1374,7 +1547,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 79,
+        "y": 88,
         "w": 24,
         "h": 1
       },
@@ -1431,7 +1604,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 80,
+        "y": 89,
         "w": 12,
         "h": 8
       }
@@ -1483,7 +1656,7 @@
       ],
       "gridPos": {
         "x": 12,
-        "y": 80,
+        "y": 89,
         "w": 12,
         "h": 8
       }

@@ -4,10 +4,10 @@ import { canPost } from "./posting.ts";
 type Schemas = components["schemas"];
 type Call = Schemas["Call"];
 
-// Whether the page offers calls at all (3.29): the installation runs a media server, and the page is not in the desktop
-// app, which has no access to microphone, camera and screen yet.
-export function callsOnPage(installation: boolean, desktopApp: boolean): boolean {
-  return installation && !desktopApp;
+// Whether the page offers calls at all (3.29): the installation runs a media server, the page may use microphone and
+// camera, which the desktop app lets it only on some systems, and the browser speaks WebRTC.
+export function callsOnPage(has: { installation: boolean; devices: boolean; webRtc: boolean }): boolean {
+  return has.installation && has.devices && has.webRtc;
 }
 
 // What decides whether a conversation offers a call (3.29): its members start one, in a channel in which only certain

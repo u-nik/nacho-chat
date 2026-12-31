@@ -122,6 +122,19 @@ mcp:
 
 Mit Docker Compose steht dieselbe Liste als JSON in `NACHO_MCP_APPLICATIONS`. Außerdem muss jeder Space [Anwendungen zulassen](../integrations/ai-assistants.md#einen-space-für-anwendungen-öffnen).
 
+## Suche nach Wortteilen
+
+Ohne weitere Einstellung durchsucht PostgreSQL die Nachrichten, nach ganzen Wörtern. Mit OpenSearch findet die Suche auch [Wortteile](../messages/search.md#wortteile) und bleibt mit vielen Millionen Nachrichten schnell.
+
+| Was | Helm | Docker Compose |
+| --- | --- | --- |
+| Das OpenSearch des Charts, das 2 GB Arbeitsspeicher braucht | `opensearch.enabled` | Nicht verfügbar |
+| Oder ein [OpenSearch, das du schon betreibst](./production.md#ein-opensearch-das-du-schon-betreibst), mit seiner Adresse | `externalOpensearch.url` | `NACHO_OPENSEARCH_URL` |
+| Benutzer und Passwort für deines | das Secret `nacho-opensearch` | `NACHO_OPENSEARCH_USER`, `NACHO_OPENSEARCH_PASSWORD` |
+| Womit die Namen seiner Indizes beginnen, falls mehrere Installationen es sich teilen: `nacho` (Standard) | `externalOpensearch.indexPrefix` | `NACHO_OPENSEARCH_INDEX_PREFIX` |
+
+Du kannst es jederzeit ein- und ausschalten. Nacho füllt es von selbst, eine Million Nachrichten in ein bis zwei Minuten. Direkt nach einer Aktualisierung auf eine Version, die OpenSearch mitbringt, beginnt es 15 Minuten später. Bis dahin, und immer wenn OpenSearch nicht läuft, findet die Suche ganze Wörter.
+
 ## Alle Einstellungen
 
 Alle Werte des Charts beschreibt seine [values.yaml](https://github.com/u-nik/nacho-chat/blob/main/.infra/values.yaml) (auf Englisch).

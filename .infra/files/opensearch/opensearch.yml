@@ -1,0 +1,39 @@
+# The bundled OpenSearch (docs/specification.md 5.11, 7.1): a single node that holds nothing but the index of the
+# message search, which worker builds from PostgreSQL. templates/opensearch.yaml mounts the file, prepare.sh adds the
+# certificate.
+cluster.name: nacho
+node.name: opensearch
+discovery.type: single-node
+
+path.data: /var/lib/opensearch/data
+path.logs: /tmp
+
+# How much of the volume stays free, whatever its size: below the second value a new index gets no place any more, below
+# the third nothing is written. By default these are parts of the disk, so a large one would stop with a lot of room
+# left. The first one only counts for copies on other nodes.
+cluster.routing.allocation.disk.watermark.low: 1500mb
+cluster.routing.allocation.disk.watermark.high: 1gb
+cluster.routing.allocation.disk.watermark.flood_stage: 500mb
+
+# Only the API is reachable; nobody joins the node.
+http.host: 0.0.0.0
+http.port: 9200
+transport.host: 127.0.0.1
+
+# Without a sign-in nothing is answered. The one user is that of the application (security/roles.yml); the
+# configuration is loaded when the volume is empty, afterwards it lies in an index of its own.
+plugins.security.allow_default_init_securityindex: true
+plugins.security.restapi.roles_enabled: []
+# Neither a log of requests nor a list of the slowest queries: both would keep what people search for, as indexes.
+plugins.security.audit.type: noop
+search.insights.top_queries.latency.enabled: false
+search.insights.top_queries.cpu.enabled: false
+search.insights.top_queries.memory.enabled: false
+search.insights.top_queries.exporter.type: none
+# Within the cluster's network without TLS, like the other bundled services. The transport cannot do without: with a
+# certificate that prepare.sh makes anew at every start and that nobody else knows.
+plugins.security.ssl.http.enabled: false
+plugins.security.ssl.transport.keystore_type: PKCS12
+plugins.security.ssl.transport.keystore_filepath: transport.p12
+plugins.security.ssl.transport.truststore_type: PKCS12
+plugins.security.ssl.transport.truststore_filepath: transport.p12

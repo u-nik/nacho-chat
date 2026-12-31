@@ -3,7 +3,7 @@ title: Backup and restore
 description: Back up the database, the files and the keys of an installation with Docker Compose or Kubernetes, and restore them.
 ---
 
-A backup of Nacho has three parts: the database, the uploaded files, and the passwords and keys. Set it up before people rely on Nacho, keep a copy in another place, and try the restore once.
+A backup of Nacho has three parts: the database, the uploaded files, and the passwords and keys. Set it up before people rely on Nacho, keep a copy in another place, and try the restore once. [OpenSearch](./production.md#opensearch) needs no backup, because Nacho fills it again from the database.
 
 ## Docker Compose
 

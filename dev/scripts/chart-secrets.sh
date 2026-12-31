@@ -62,6 +62,8 @@ expect "nacho-app nacho-captcha nacho-push" \
   "every data store outside: none of their credentials" --values "$profile" --values tests/chart/external.yaml
 expect "$with_calls" "the chart's media server: its key pair as well" --values "$profile" \
   --values tests/chart/calls.yaml
+expect "${bundled/nacho-object-store/nacho-object-store nacho-opensearch}" \
+  "the chart's search engine: its login as well" --set opensearch.enabled=true
 expect "$with_backup" "an existing media server: not its key pair" --values "$profile" \
   --values tests/chart/calls-external.yaml
 release=chat expect "$organization" \

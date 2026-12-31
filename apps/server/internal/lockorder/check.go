@@ -261,6 +261,9 @@ func (t *Transaction) under(kind Kind, lock Lock, args []any) bool {
 
 // rows returns the primary keys of the rows a lock names, if it names them all, and whether it is one row at the most.
 func (t *Transaction) rows(lock Lock, args []any) (rows []string, single bool) {
+	if position := t.rules.position(lock.Table); position >= 0 && t.rules.Kinds[position].One {
+		return []string{"/"}, true
+	}
 	for i, key := range t.schema.Keys[lock.Table] {
 		values := []string{""}
 		one, named, known := true, true, true

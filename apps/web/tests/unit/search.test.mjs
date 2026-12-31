@@ -6,6 +6,7 @@ import {
   filterCount,
   isEnteredDay,
   matchPattern,
+  missesParts,
   queryProblem,
   searchAddress,
   searchHits,
@@ -195,4 +196,17 @@ test("a match that comes again on a later page stays where it was", () => {
     ["as loaded", "b", "c"],
   );
   assert.deepEqual(searchHits([]), []);
+});
+
+test("a search misses parts of words only where the installation would find them", () => {
+  const whole = { partsOfWords: false };
+  const parts = { partsOfWords: true };
+  assert.equal(missesParts([whole], true), true);
+  // PostgreSQL went on with a list the search engine began.
+  assert.equal(missesParts([parts, whole], true), true);
+  assert.equal(missesParts([parts], true), false);
+  assert.equal(missesParts([whole], false), false);
+  assert.equal(missesParts([], true), false);
+  // A pod of the previous release says nothing about it.
+  assert.equal(missesParts([{}], true), false);
 });

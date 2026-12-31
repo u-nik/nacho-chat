@@ -38,6 +38,9 @@ const schema = z.object({
   // Whether the client reports its errors to the installation (4.4). A pod of the previous release does not name it and
   // has no route for them. The script in index.html reads it as well: it speaks up when this module cannot.
   clientErrorReports: z.boolean().default(false),
+  // Whether the search also finds words inside other words (3.12): the installation has a search engine. A pod of the
+  // previous release does not name it and has none.
+  partsOfWords: z.boolean().default(false),
 });
 
 export type PublicConfig = z.infer<typeof schema>;

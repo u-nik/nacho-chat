@@ -75,7 +75,7 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 |---|---|
 | `task check` | Formatting, linting, types, unit tests, generated code, chart (also validated against the oldest and newest supported Kubernetes with `kubeconform` from a container, which fetches each schema from the network once), alert rules with `promtool` and the script of the copy outside the cluster with `rclone`, each from a container, the prompts of the unattended agents with `jq`, actions of the workflows pinned to commits, images to digests, known vulnerabilities in the libraries of server, web client and desktop client, looked up over the network (specification 7.5); without a cluster |
 | `task vulnerabilities:image` | Builds the server's image and checks it for known vulnerabilities with Trivy from a container |
-| `task test:integration` | Server against real PostgreSQL, NATS, object storage, and clamd in throwaway containers |
+| `task test:integration` | Server against real PostgreSQL, NATS, object storage, clamd and OpenSearch in throwaway containers |
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
 | `task test:nats` | NATS in the cluster from `task up` refuses a pod without credentials that the network lets through, and allows the roles only their subjects (specification 5.8) |

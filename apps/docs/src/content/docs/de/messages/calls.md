@@ -10,7 +10,7 @@ In jeder Unterhaltung ist ein Anruf möglich: mit Ton, Kamera und geteiltem Bild
 ## Einen Anruf starten oder beitreten
 
 1. Öffne die Unterhaltung und klick auf den Hörer in der Kopfzeile (**Anruf starten**). Läuft schon ein Anruf, heißt der Knopf **Dem Anruf beitreten**.
-2. Erlaube dem Browser, dein Mikrofon zu verwenden.
+2. Erlaube dem Browser oder der Desktop-App, dein Mikrofon zu verwenden.
 
 Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer Direktnachricht sehen die anderen, dass du anrufst, mit einem Knopf zum Beitreten, oder bekommen eine Benachrichtigung; in einem Channel nur die, die dort über jede Nachricht benachrichtigt werden wollen. Bei jemandem, dessen [Benachrichtigungen pausiert](../account/notifications.md#benachrichtigungen-pausieren) sind oder der außerhalb seiner Arbeitszeit ist, klingelt nichts; ein Pausezeichen neben dem Status sagt dir das vor dem Anruf. Im Verlauf steht ein Eintrag mit den Personen im Anruf, über den alle beitreten können.
 
@@ -24,18 +24,18 @@ Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer
 | **Geräte wählen** | Wählt Mikrofon, Kamera und, wo der Browser es erlaubt, den Lautsprecher. |
 | **Anruf verlassen** | Beendet den Anruf für dich. |
 
-Du kannst in anderen Unterhaltungen lesen und schreiben, während der Anruf weiterläuft. Eine Leiste über dem Inhalt führt zurück. Schließt du den Tab oder meldest dich ab, verlässt du den Anruf.
+Du kannst in anderen Unterhaltungen lesen und schreiben, während der Anruf weiterläuft. Eine Leiste über dem Inhalt führt zurück. Schließt du den Tab, in der Desktop-App das Fenster, oder meldest dich ab, verlässt du den Anruf.
 
 Für alle endet der Anruf, wenn die letzte Person gegangen ist. Im Verlauf steht dann, wie lange er gedauert hat und wie viele dabei waren.
 
 ## Wenn etwas nicht funktioniert
 
 - Kein Ton: Wähle **Ton einschalten**, wenn der Knopf da ist; manche Browser warten auf einen Klick.
-- Mikrofon oder Kamera fehlt: Erlaube beides für die Adresse von Nacho in den Einstellungen des Browsers und wähle dann das richtige Gerät unter **Geräte wählen**.
-- Kein Hörer in der Kopfzeile: Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App, der Channel ist archiviert oder [mit einem anderen Space geteilt](../channels/shared-channels.md), dort dürfen [nur bestimmte Personen schreiben](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) und noch niemand hat einen Anruf gestartet, oder es ist dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
+- Mikrofon oder Kamera fehlt: Erlaube beides für die Adresse von Nacho in den Einstellungen des Browsers und wähle dann das richtige Gerät unter **Geräte wählen**. In der Desktop-App erlaubst du beides Nacho in den Datenschutzeinstellungen des Systems.
+- Kein Hörer in der Kopfzeile: Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App unter Windows oder Linux oder unter macOS eine [alte Version](../start/apps.md#updates) davon, der Channel ist archiviert oder [mit einem anderen Space geteilt](../channels/shared-channels.md), dort dürfen [nur bestimmte Personen schreiben](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) und noch niemand hat einen Anruf gestartet, oder es ist dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
 
 ## Grenzen
 
 - Ein Anruf je Unterhaltung zur selben Zeit.
 - Bis zu 50 Personen in einem Anruf; eine Installation kann einen anderen Wert festlegen.
-- Die Desktop-App bietet noch keine Anrufe. Nimm den Browser.
+- Die Desktop-App bietet Anrufe unter macOS, ohne dass du deinen Bildschirm teilen kannst. Unter Windows und Linux nimmst du den Browser.
