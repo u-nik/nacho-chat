@@ -408,12 +408,20 @@ test("a formula that cannot be read, or would do anything but show, is its sourc
 
 test("a formula stands on the line of its text, in a box as wide as it is", async ({ page }) => {
   const main = await ownChannel(page);
-  const short = ["x", "E=mc^2", "\\frac12", "\\hat{H}", "\\hat{A}=\\hat{B}", "\\hat{\\jmath}", "\\widehat{ab}"];
+  const short = [
+    "x",
+    "E=mc^2",
+    "\\frac12",
+    "\\hat{H}",
+    "\\hat{A}=\\hat{B}",
+    "\\hat{\\jmath}",
+    "\\widehat{ab}",
+    "\\left(x\\right)",
+  ];
   await postMessages(page, main, [
     short.map((source) => `Text $$${source}$$`).join(" "),
     `Text $$${Array(12).fill(INTEGRAL).join(" + ")}$$`,
     "$$\n\\hat{H}\\psi=\\overrightarrow{AB}\n$$",
-    "Text $$\\left|\\frac12\\right|$$",
   ]);
   // How far each formula of a message stands from the line of its text, and how much of it its box hides.
   const drawn = (index: number) =>
@@ -449,11 +457,6 @@ test("a formula stands on the line of its text, in a box as wide as it is", asyn
   for (const index of [1, 3]) {
     await expect(bodyAt(page, index).locator("[data-formula][tabindex]")).toHaveCount(0);
   }
-  // The page draws the bars beside a fraction.
-  await expect(bodyAt(page, 4).locator("[data-bar-left][data-bar-right]")).toHaveCSS(
-    "background-image",
-    /linear-gradient/,
-  );
 });
 
 test("the dialog of a formula says when its preview cannot be drawn", async ({ page, guard }) => {

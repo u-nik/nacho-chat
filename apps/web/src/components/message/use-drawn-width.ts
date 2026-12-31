@@ -1,23 +1,25 @@
 import { type RefObject, useLayoutEffect } from "react";
 import type { FormulaElement } from "@/lib/formula-tree";
 
-// Gives the box around a formula the width of what is drawn in it. Browsers reserve less for some signs: WebKit for those
-// that grow to the side the width they have before (`\overrightarrow{AB}`), and what stands beyond the box is cut off.
+// Gives the box around a formula the width of what is drawn in it. Browsers reserve another one where signs grow: WebKit
+// too little for an arrow over letters, of which the page would cut off the rest, WebKit and Firefox too much for
+// brackets, which leaves a gap before the next word.
 export function useDrawnWidth(ref: RefObject<HTMLElement | null>, formula: FormulaElement | null): void {
   useLayoutEffect(() => {
     const box = ref.current;
-    if (box === null || formula === null) {
+    const math = box?.querySelector("math");
+    if (box == null || math == null || formula === null) {
       return;
     }
     const measure = () => {
-      if (box.style.minWidth !== "") {
-        box.style.minWidth = "";
-      }
-      const drawn = box.scrollWidth;
-      // A pixel more can come from rounding alone, and each new width has the browser lay out the formula again.
-      if (drawn > box.clientWidth + 1) {
-        // In em, so that it holds at every size of the text.
-        box.style.minWidth = `${drawn / Number.parseFloat(getComputedStyle(box).fontSize)}em`;
+      const drawn = math.getBoundingClientRect().width;
+      const given = box.getBoundingClientRect().width;
+      // A fraction of a pixel is not worth laying out the formula again.
+      if (given > 0 && Math.abs(drawn - given) > 1) {
+        // The two are measured as they appear, also in a dialog that is still growing; the style is without that. In em,
+        // the width holds at every size of the text.
+        const { width, fontSize } = getComputedStyle(box);
+        box.style.width = `${((drawn / given) * Number.parseFloat(width)) / Number.parseFloat(fontSize)}em`;
       }
     };
     measure();

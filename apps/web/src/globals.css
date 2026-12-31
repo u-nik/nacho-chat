@@ -697,8 +697,15 @@
     white-space: nowrap;
   }
 
+  /* The box around it has a little space. Its line is as high as the formula, so that a small one with that space still
+     fits into the line of the text. */
+  [data-formula="drawn"] {
+    line-height: 1;
+  }
+
   /* Lines through a part of a formula (`\cancel`, `\sout`), which not every browser can draw in MathML. */
   math [data-strike] {
+    print-color-adjust: exact;
     --strike:
       transparent calc(50% - 0.04em), currentColor calc(50% - 0.04em), currentColor calc(50% + 0.04em),
       transparent calc(50% + 0.04em);
@@ -714,36 +721,6 @@
   }
   math [data-strike="across"] {
     background-image: linear-gradient(to bottom, var(--strike));
-  }
-
-  /* The bars around a part of a formula (`\left|…\right|`), which not every browser lets grow. They stand where the font
-     has them in the characters, which are transparent there. */
-  math :is([data-bar-left], [data-bar-right]) {
-    --left: none;
-    --left-second: none;
-    --right: none;
-    --right-second: none;
-    --bar: linear-gradient(currentColor, currentColor);
-    background-image: var(--left), var(--left-second), var(--right), var(--right-second);
-    background-position:
-      left 0.155em top,
-      left 0.385em top,
-      right 0.155em top,
-      right 0.385em top;
-    background-repeat: no-repeat;
-    background-size: 0.065em 100%;
-  }
-  math [data-bar-left] {
-    --left: var(--bar);
-  }
-  math [data-bar-left="double"] {
-    --left-second: var(--bar);
-  }
-  math [data-bar-right] {
-    --right: var(--bar);
-  }
-  math [data-bar-right="double"] {
-    --right-second: var(--bar);
   }
 
   /* The row a permalink leads to, with reduced motion: its ring shows also when a click led there, inside the row,

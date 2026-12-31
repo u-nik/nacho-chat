@@ -31,7 +31,7 @@ test("a formula becomes elements of MathML, and nothing else", () => {
       assert.ok(formula !== null, source);
       assert.ok(isFormulaElement(formula), source);
       assert.equal(formula.name, "math");
-      assert.equal(formula.attributes.display, display ? "block" : undefined);
+      assert.equal(formula.attributes.displaystyle, display ? "true" : undefined);
     }
   }
   // Equations with a number stand on their own line alone.
@@ -180,7 +180,7 @@ test("a formula has only so many signs that grow with what they stand around", (
     ["{", "}^2"],
   ]) {
     const sign = `${open.repeat(5)}\\left(#1\\right)${close.repeat(5)}`;
-    assert.equal(formulaTree(above(sign, 8, 11), false), null, sign);
+    assert.equal(formulaTree(above(sign, 3, 20), false), null, sign);
     assert.notEqual(formulaTree(above(sign, 2, 3), false), null, sign);
   }
   // One with something above or below counts twice.
@@ -222,42 +222,65 @@ test("a sign grows only where LaTeX lets it", () => {
   assert.deepEqual(bar.attributes, { fence: "true", stretchy: "true", lspace: "0.05em", rspace: "0.05em" });
 });
 
-test("the bars at the ends of a part are drawn as high as it is", () => {
+test("the bars beside a part are lines as high as it is", () => {
+  // The elements with a line to their left or right.
   const bars = (source) =>
-    elements(formulaTree(source, true)).flatMap(({ attributes }) =>
-      "data-bar-left" in attributes || "data-bar-right" in attributes
-        ? [[attributes["data-bar-left"], attributes["data-bar-right"]]]
-        : [],
-    );
-  for (const [source, sides] of [
-    ["\\left|\\frac12\\right|", ["single", "single"]],
-    ["\\left.\\frac x2\\right|_0^1", [undefined, "single"]],
-    ["\\left|x\\right.", ["single", undefined]],
-    ["\\left\\|x\\right\\|", ["double", "double"]],
-    ["\\left\\lvert x\\right)", ["single", undefined]],
-    ["\\begin{vmatrix}a&b\\end{vmatrix}", ["single", "single"]],
-    ["\\begin{Vmatrix}a&b\\end{Vmatrix}", ["double", "double"]],
+    elements(formulaTree(source, true)).flatMap(({ style }) => {
+      const sides = [style.borderLeft, style.borderRight].map((line) => (line === undefined ? "." : "|"));
+      return sides.includes("|") ? [sides.join("x")] : [];
+    });
+  for (const [source, ...lines] of [
+    ["\\left|\\frac12\\right|", "|x|"],
+    ["\\left.\\frac x2\\right|_0^1", ".x|"],
+    ["\\left|x\\right.", "|x."],
+    ["\\left\\lvert x\\right)", "|x."],
+    ["\\begin{vmatrix}a&b\\end{vmatrix}", "|x|"],
+    ["\\left|\\left|x\\right|\\right|", "|x|", "|x|"],
+    // Two lines are two elements.
+    ["\\left\\|x\\right\\|", "|x|", "|x|"],
+    ["\\begin{Vmatrix}a&b\\end{Vmatrix}", "|x|", "|x|"],
+    ["\\left|x\\right\\|", "|x|", ".x|"],
+    // One of a size of its own stands alone, also with an index.
+    ["\\bigl|x\\bigr\\|", "|x.", "|x.", "|x."],
+    ["f\\Big|_{x=0}", "|x."],
+    // Letters, relations and one in the middle are characters.
+    ["|x|"],
+    ["\\lvert x\\rvert"],
+    ["x\\mid y"],
+    ["\\left(x\\middle|y\\right)"],
   ]) {
-    assert.deepEqual(bars(source), [sides], source);
+    assert.deepEqual(bars(source), lines, source);
   }
-  // The character stays where it was, for whoever hears or copies the formula.
-  const [, row] = elements(formulaTree("\\left|x\\right|", true));
-  assert.equal(text(row), "∣x∣");
-  for (const bar of [row.children[0], row.children[2]]) {
-    assert.deepEqual([bar.attributes.stretchy, bar.style], ["false", { color: "transparent" }]);
-  }
-  // One of a size of its own, one that is a letter or a relation, and one in the middle are left to the browser.
-  for (const source of [
-    "\\bigl|x\\bigr|",
-    "|x|",
-    "\\lvert x\\rvert",
-    "\\mid x",
-    "\\left(x\\middle|y\\right)",
-    "\\left(x\\right)",
+  // The character stays where it was, for whoever hears or copies the formula, too small to see.
+  for (const [source, copied] of [
+    ["\\left|x\\right|", "∣x∣"],
+    ["\\left\\|x\\right\\|", "∥x∥"],
   ]) {
-    assert.deepEqual(bars(source), [], source);
+    const formula = formulaTree(source, true);
+    assert.equal(text(formula), copied);
+    const hidden = named(formula, "mpadded");
+    assert.equal(hidden.length, 2);
+    for (const bar of hidden) {
+      assert.deepEqual(bar.attributes, { width: "0.167em", height: "0.75em", depth: "0.25em" });
+      assert.equal(bar.children[0].attributes.stretchy, "false");
+      assert.equal(bar.children[0].style.color, "transparent");
+    }
   }
-  assert.equal(bars("\\left|\\left|x\\right|-\\left|y\\right|\\right|").length, 3);
+  // `\Big` is 1.8 em high, around the middle of the line.
+  const [big] = named(formulaTree("\\Big|", true), "mpadded");
+  assert.deepEqual(big.attributes, { width: "0.167em", height: "1.15em", depth: "0.65em" });
+});
+
+test("only the end of a text in italics has room for its last letter", () => {
+  const room = (source) =>
+    named(formulaTree(source, true), "mtext").map(({ children, style }) => [children[0], style.paddingRight]);
+  assert.deepEqual(room("\\textit{Größe}+x"), [
+    ["Gr", undefined],
+    ["ö", undefined],
+    ["ße", "0.15em"],
+  ]);
+  assert.deepEqual(room("\\textit{f}"), [["f", "0.15em"]]);
+  assert.deepEqual(room("\\text{f}"), [["f", undefined]]);
 });
 
 test("an accent stands in a box of its own, right above its letter", () => {

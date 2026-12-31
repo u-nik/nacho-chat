@@ -301,44 +301,87 @@ function partsOf(node: MathNode): MathNode[] {
   });
 }
 
-// The bars at the ends of a row (`\left|…\right|`, a determinant): WebKit never lets them grow. src/globals.css draws them
-// as high as the row; the characters stay, for whoever hears the formula or copies it.
-const BARS: Readonly<Record<string, string>> = {
-  "\u2223": "single",
-  "|": "single",
-  "\u2225": "double",
-  "\u2016": "double",
-};
+// The bars of `\left|…\right|`, of a determinant and of `\Big|`, with the lines that each is drawn as: WebKit often
+// leaves their characters too short. A line is as high as what it stands beside, also in print and in the colors of a
+// system. The characters stay, too small to see, for whoever hears the formula or copies it.
+const BARS: Readonly<Record<string, number>> = { "\u2223": 1, "|": 1, "\u2225": 2, "\u2016": 2 };
+// The space on each side of a bar, as wide as `\!` takes away: Firefox misplaces what moves back beyond the bar.
+const BESIDE_BAR = inEm(1 / 6);
 
-function barOf(part: MathNode | string | undefined): string | undefined {
-  return part !== undefined &&
-    isElement(part) &&
-    part.attributes.fence === "true" &&
-    part.attributes.minsize === undefined
-    ? BARS[String(part.children[0])]
-    : undefined;
+interface Bar {
+  character: string;
+  lines: number;
 }
+
+function barOf(part: MathNode | string | undefined): Bar | null {
+  if (part === undefined || !isElement(part) || part.name !== "mo" || part.attributes.stretchy === "false") {
+    return null;
+  }
+  const character = textOf(part);
+  const lines = BARS[character];
+  return lines === undefined ? null : { character, lines };
+}
+
+// It is the space between the bar and what stands beside it, around the middle of the line, a quarter of an em above it.
+function hiddenBar({ character }: Bar, size: number): FormulaElement {
+  const attributes = { stretchy: "false", lspace: "0em", rspace: "0em" };
+  return element("mpadded", [element("mo", [character], attributes, { color: "transparent", fontSize: "0.1em" })], {
+    width: BESIDE_BAR,
+    height: inEm(size / 2 + 0.25),
+    depth: inEm(size / 2 - 0.25),
+  });
+}
+
+// So many lines to the left and right of a part. Each has an element of its own: of the two lines of one border, a small
+// one shows only one.
+function besideLines(parts: FormulaNode[], left: number, right: number): FormulaElement {
+  const isLast = left <= 1 && right <= 1;
+  return element(
+    "mrow",
+    isLast ? parts : [besideLines(parts, left - 1, right - 1)],
+    {},
+    {
+      ...(left > 0 ? { borderLeft: RULE } : {}),
+      ...(left > 1 ? { paddingLeft: BESIDE_BAR } : {}),
+      ...(right > 0 ? { borderRight: RULE } : {}),
+      ...(right > 1 ? { paddingRight: BESIDE_BAR } : {}),
+    },
+  );
+}
+
+function withSpace(drawn: FormulaElement, style: FormulaStyle): FormulaElement {
+  return { ...drawn, style: { ...drawn.style, ...style } };
+}
+
+// A bar of a size of its own (`\Big|`).
+function barElement(part: MathNode): FormulaElement | null {
+  const bar = barOf(part);
+  const size = length(part.attributes.minsize);
+  return bar === null || size === null
+    ? null
+    : withSpace(besideLines([hiddenBar(bar, size)], bar.lines, 0), { marginLeft: BESIDE_BAR });
+}
+
+// The bar at the end of a row, which is as high as the row.
+const barAtEnd = (part: MathNode | string | undefined): Bar | null =>
+  part !== undefined && isElement(part) && part.attributes.fence === "true" && part.attributes.minsize === undefined
+    ? barOf(part)
+    : null;
 
 function rowElement(node: MathNode, size: number): FormulaElement {
   const drawn = content(node, size);
-  const left = barOf(node.children[0]);
-  const right = node.children.length > 1 ? barOf(node.children.at(-1)) : undefined;
-  if (left === undefined && right === undefined) {
-    return element("mrow", drawn);
+  const [first, ...others] = node.children;
+  const [left, right] = [barAtEnd(first), barAtEnd(others.at(-1))];
+  if (left !== null) {
+    drawn.splice(0, 1, hiddenBar(left, 1));
   }
-  return element(
-    "mrow",
-    drawn.map((part, index) =>
-      (index === 0 && left !== undefined) || (index === drawn.length - 1 && right !== undefined)
-        ? { ...part, attributes: { ...part.attributes, stretchy: "false" }, style: { color: "transparent" } }
-        : part,
-    ),
-    {
-      ...(left === undefined ? {} : { "data-bar-left": left }),
-      ...(right === undefined ? {} : { "data-bar-right": right }),
-    },
-    { paddingTop: "0.1em", paddingBottom: "0.1em" },
-  );
+  if (right !== null) {
+    drawn.splice(-1, 1, hiddenBar(right, 1));
+  }
+  return withSpace(besideLines(drawn, left?.lines ?? 0, right?.lines ?? 0), {
+    ...(left === null ? {} : { marginLeft: BESIDE_BAR }),
+    ...(right === null ? {} : { marginRight: BESIDE_BAR }),
+  });
 }
 
 // What a frame around a part looks like, by the name MathML has for it.
@@ -645,10 +688,14 @@ const OPENING = /^[([{|\u27e8]$/u;
 
 function drawnPart(part: MathNode, next: MathNode | undefined, size: number): FormulaElement {
   if (part.name !== "mo" || isComposed(part)) {
-    return translated(part, size);
+    const drawn = translated(part, size);
+    // The last letter of a text leans out of it. `ö` in the middle is a part of its own.
+    return drawn.style.fontStyle === "italic" && next === undefined
+      ? withSpace(drawn, { paddingRight: "0.15em" })
+      : drawn;
   }
   if (part.children[0] !== APPLIED) {
-    return operatorElement(part);
+    return barElement(part) ?? operatorElement(part);
   }
   // A gap follows it as after an operator, none before a bracket. Browsers do not agree on that themselves.
   const gap = next === undefined || (next.name === "mo" && OPENING.test(String(next.children[0]))) ? 0 : 1 / 6;
@@ -745,7 +792,9 @@ export function formulaTree(source: string, display: boolean): FormulaElement | 
     return null;
   }
   const drawn = formula.name === "mrow" ? linesOf(formula, 1, display) : [translated(formula, 1)];
-  const math = element("math", drawn, display ? { display: "block" } : {});
+  // Not `display="block"`: as a block it would be as wide as its box, and nothing would say how wide it is drawn
+  // (useDrawnWidth in src/components/message/).
+  const math = element("math", drawn, display ? { displaystyle: "true" } : {});
   // Counted once more: sizes within each other over many lines become one of each for every line, and a letter in another
   // style two characters.
   const isTooLarge =

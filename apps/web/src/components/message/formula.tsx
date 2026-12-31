@@ -41,11 +41,12 @@ function FormulaFrame({ ref, source, display, inField, formula, pending }: Formu
     <span
       ref={ref}
       className={cn(
+        "max-w-full",
         // A grid stands on the line of the text also when it cuts off or scrolls; an inline block then stands above it.
         display ? "block w-fit self-start" : formula === null ? "inline-block" : "inline-grid",
-        // What a formula draws stays within its own box, because it can move its parts anywhere. Some letters and signs
-        // stand a little outside theirs (`f`, a short brace): that much more is shown.
-        formula === null ? "max-w-full" : "-m-[0.25em] max-w-[calc(100%+0.5em)] p-[0.25em]",
+        // What a formula draws stays within its own box: it can move its parts anywhere. Some letters and signs lean out
+        // of theirs (`f`, a short brace): the space around them keeps them whole.
+        formula !== null && "p-0.5",
         overflows ? "overflow-x-auto overflow-y-hidden" : formula !== null && "overflow-clip",
       )}
       data-testid="formula"

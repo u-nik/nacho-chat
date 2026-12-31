@@ -37,7 +37,7 @@ test("one worker reads the formulas, the one asked for last first", async () => 
   assert.equal((await readFormula("x", false)).name, "math");
   sent = [];
   const formulas = await Promise.all(["a", "b", "c"].map((source) => readFormula(source, true)));
-  assert.ok(formulas.every((formula) => formula.attributes.display === "block"));
+  assert.ok(formulas.every((formula) => formula.attributes.displaystyle === "true"));
   assert.deepEqual(sent, ["a", "c", "b"]);
   assert.equal(await readFormula("\\frac{", false), null);
   assert.equal(started, 1);
