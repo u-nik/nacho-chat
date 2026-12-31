@@ -162,7 +162,7 @@ func (a *app) guestWorld(t *testing.T) guestWorld {
 		// The space's group, its bot, its own command, its workflow and a member's own channel group are among them:
 		// what the space has built for itself is not a guest's to see (docs/specification.md 3.3).
 		secrets: []string{
-			"Mia", "backroom", "vault", main.Name, "the backroom plan", "the vault code", "plan.txt", "code.txt", "see the notes", "notes.txt", "invited@example.com",
+			"Mia", "backroom", "vault", main.Name, "the backroom plan", "the vault code", "plan.txt", "code.txt", "see the notes", "please confirm", "notes.txt", "invited@example.com",
 			"crew", "Crew", "Deploy", "deploy", "Standup", "Mine", "Role of kim", "Moderator",
 		},
 	}
@@ -171,7 +171,7 @@ func (a *app) guestWorld(t *testing.T) guestWorld {
 // aimed is the world with the targets of the paths set to what is given.
 func (g guestWorld) aimed(conversation openapi.Conversation, message, file, member uuid.UUID) world {
 	w := g.world
-	w.channel, w.message, w.file, w.member = conversation, message, file, member
+	w.channel, w.message, w.asking, w.file, w.member = conversation, message, message, file, member
 	return w
 }
 
@@ -201,7 +201,7 @@ func TestAGuestSeesOnlyWhatTheyBelongTo(t *testing.T) {
 	visible := g.aimed(g.shared, g.said.Id, g.file, g.adaMember)
 	missing := func(w world, conversation, member bool) world {
 		if conversation {
-			w.channel.Id, w.message, w.file = uuid.New(), uuid.New(), uuid.New()
+			w.channel.Id, w.message, w.asking, w.file = uuid.New(), uuid.New(), uuid.New(), uuid.New()
 		}
 		if member {
 			w.member = uuid.New()

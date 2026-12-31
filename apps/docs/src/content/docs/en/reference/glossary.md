@@ -8,6 +8,7 @@ Terms are sorted by the alphabet.
 | Term | Meaning |
 | --- | --- |
 | Account | You, with one sign-in for all spaces of an installation. [Create an account](../start/account.md) |
+| Acknowledgement | A click that says you have taken note of a message whose author asked for it. [Priority and acknowledgement](../messages/priority.md) |
 | Activity | The list of what concerned you: mentions, your keywords, replies, direct messages and reactions to your messages. [Activity](../messages/activity.md) |
 | Admin | A role that manages members, channels, settings and integrations. [Members and roles](../space/members-and-roles.md) |
 | Audit log | The list of who changed what in a space, visible to owners and to roles that allow it. [Audit log](../space/audit-log.md) |
@@ -31,6 +32,7 @@ Terms are sorted by the alphabet.
 | Mention | A name with `@` in a message that notifies the person. [Mentions](../messages/mentions.md) |
 | Owner | The role with all rights, including deleting the space. [Members and roles](../space/members-and-roles.md) |
 | Pin | Keeps a message within reach for everybody in the conversation. [Pinned messages](../messages/pins.md) |
+| Priority | Marks a message as important or urgent. It does not change who is notified. [Priority and acknowledgement](../messages/priority.md) |
 | Quick switcher | Opens every conversation and page after typing a few letters. [The interface](../start/interface.md#jump-anywhere-with-the-quick-switcher) |
 | Reaction | An emoji on a message. [Emoji reactions](../messages/reactions.md) |
 | Run | One pass of a workflow, from its start to its end. [Build a workflow](../integrations/workflows.md#see-what-happened) |

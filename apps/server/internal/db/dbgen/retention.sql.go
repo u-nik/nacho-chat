@@ -299,13 +299,15 @@ func (q *Queries) DeleteSubscriptionsOfThreads(ctx context.Context, arg DeleteSu
 
 const expireMessages = `-- name: ExpireMessages :exec
 update messages
-set body        = '',
-    via         = null,
-    label_name  = null,
-    label_emoji = null,
-    deleted_at  = coalesce(deleted_at, now()),
-    expired_at  = now(),
-    revision    = revision + 1
+set body                      = '',
+    via                       = null,
+    label_name                = null,
+    label_emoji               = null,
+    priority                  = null,
+    acknowledgement_requested = false,
+    deleted_at                = coalesce(deleted_at, now()),
+    expired_at                = now(),
+    revision                  = revision + 1
 where space_id = $1
   and id = any ($2::uuid[])
 `

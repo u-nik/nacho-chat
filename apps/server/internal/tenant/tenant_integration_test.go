@@ -184,6 +184,7 @@ func newWorld(t *testing.T) *world {
 			// What hangs on a message: its first one carries a reaction and buttons, mentions its author, uses an emoji
 			// of the space, is followed, pinned and saved, was edited, and its author was told about it.
 			exec("insert into reactions (space_id, message_id, emoji, member_id) values ($1, $2, '👍', $3)", spaceID, messageID, members[0])
+			exec("insert into message_acknowledgements (space_id, message_id, member_id) values ($1, $2, $3)", spaceID, messageID, members[0])
 			emojiID := id(t)
 			exec(`insert into custom_emoji (space_id, id, name, image_id, media_type, data, created_by)
 			      values ($1, $2::uuid, left(replace($2::uuid::text, '-', ''), 30), $3, 'image/png', '\x00', $4)`, spaceID, emojiID, id(t), members[0])
@@ -486,7 +487,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		for table, want := range map[string]int{
 			"spaces": 1, "memberships": 5, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 5, "messages": 3,
-			"reactions": 2, "message_actions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
+			"reactions": 2, "message_acknowledgements": 2, "message_actions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"conversation_links": 2,
 			"calls":              2, "call_participants": 2, "call_joins": 2,
 			"link_previews": 2, "message_forwards": 2, "message_versions": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
@@ -528,6 +529,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"update notifications set mail_pending = true where space_id = $1",
 			"delete from notifications where space_id = $1",
 			"delete from reactions where space_id = $1",
+			"delete from message_acknowledgements where space_id = $1",
 			"delete from pinned_messages where space_id = $1",
 			"update conversation_links set url = 'https://taken-over.example.com' where space_id = $1",
 			"delete from conversation_links where space_id = $1",
@@ -964,8 +966,8 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		// Nothing but the spaces themselves: no invitations of theirs, no audit entries, nothing said in them.
 		for _, table := range []string{
 			"invitations", "audit_events", "conversations", "conversation_members", "messages",
-			"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages", "calls", "call_participants",
-			"call_joins", "message_forwards", "message_versions", "conversation_links",
+			"reactions", "message_acknowledgements", "mentions", "thread_subscriptions", "notifications", "pinned_messages", "calls",
+			"call_participants", "call_joins", "message_forwards", "message_versions", "conversation_links",
 		} {
 			if got := count(t, tx, "select count(*) from "+table); got != 0 {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)

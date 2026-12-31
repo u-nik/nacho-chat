@@ -79,6 +79,26 @@ curl --request POST "$NACHO_API/conversations/<conversation ID>/messages" \
 
 `clientId` is a UUID you choose for each message. If you repeat a call with the same one, for example after a network error, the message is not sent twice.
 
+### Mark a message and ask for acknowledgement
+
+Add `priority` with `important` or `urgent`, `acknowledgementRequested`, or both when you send a message. Replies take neither.
+
+```sh
+curl --request POST "$NACHO_API/conversations/<conversation ID>/messages" \
+  --header "Authorization: Bearer $NACHO_TOKEN" \
+  --header 'Content-Type: application/json' \
+  --data "{\"clientId\": \"$(uuidgen)\", \"body\": \"Maintenance tonight at 10 pm\", \"priority\": \"urgent\", \"acknowledgementRequested\": true}"
+```
+
+Who has [acknowledged](../messages/priority.md) the message, and with `state=missing` who has not, a token with `messages:read` finds out like this:
+
+```sh
+curl "$NACHO_API/conversations/<conversation ID>/messages/<message ID>/acknowledgements?state=missing" \
+  --header "Authorization: Bearer $NACHO_TOKEN"
+```
+
+A bot itself is never asked and acknowledges nothing.
+
 ### Read messages
 
 Needs `messages:read`. Without `before` and `after` you get the newest ones, oldest first.

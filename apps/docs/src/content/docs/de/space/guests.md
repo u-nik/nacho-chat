@@ -30,7 +30,7 @@ Andere Channels, die Liste der Channels, Gruppen, Einladungen und Einstellungen 
 
 | Erlaubt | Nicht erlaubt |
 | --- | --- |
-| schreiben, reagieren, in Threads antworten | Channels beitreten oder anlegen |
+| schreiben, reagieren, [Nachrichten bestätigen](../messages/priority.md), in Threads antworten | Channels beitreten oder anlegen |
 | Dateien senden, suchen, anheften, Links hinzufügen, Nachrichten planen | andere einladen oder hinzufügen |
 | Anrufe starten und beitreten | Gruppen erwähnen |
 | Direktnachrichten an Personen schreiben, die er sieht | Commands und Workflows des Space nutzen |

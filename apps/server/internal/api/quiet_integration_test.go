@@ -237,6 +237,9 @@ func TestAQuietAccountIsLeftAloneAndMissesNothing(t *testing.T) {
 	earlyIn(chat.DigestDelay, 20*time.Second)
 	a.settles(t, bob, object{"pauseFor": "two_hours"})
 	first := a.say(t, ada, acme, direct.Id, "psst")
+	// Not even an urgent message that asks to be acknowledged (specification 3.7).
+	urgent := into[openapi.Message](t, a.call(t, ada, http.MethodPost, conversationPath(acme, direct.Id, "/messages"),
+		object{"clientId": uuid.NewString(), "body": "now!", "priority": "urgent", "acknowledgementRequested": true}), http.StatusCreated)
 	second := a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" and <@channel>, read this")
 	a.told(t)
 	eventually(t, "the push for cy", func() bool { return a.pushes.Pushed("cy-laptop") == 1 })
@@ -246,8 +249,8 @@ func TestAQuietAccountIsLeftAloneAndMissesNothing(t *testing.T) {
 	if n := a.count(t, "select count(*) from river.river_job where kind = 'push_wake' and args->>'accountId' = $1", bob.id.String()); n != 0 {
 		t.Errorf("%d pushes queued for bob, who has paused", n)
 	}
-	// The counters know both messages.
-	a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{first.Id: openapi.NotificationKindDirect, second.Id: openapi.NotificationKindMention})
+	// The counters know all of them.
+	a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{first.Id: openapi.NotificationKindDirect, urgent.Id: openapi.NotificationKindDirect, second.Id: openapi.NotificationKindMention})
 	// One job waits for the end of the pause; cy's comes after the usual time.
 	if times := a.digestsDue(t, bobMember.Id); len(times) != 1 || !around(&times[0], 2*time.Hour) {
 		t.Errorf("bob's e-mail is due at %v, want at the end of the pause", times)
@@ -277,7 +280,7 @@ func TestAQuietAccountIsLeftAloneAndMissesNothing(t *testing.T) {
 	if got := a.pushes.Pushed("laptop"); got != 0 {
 		t.Errorf("bob was woken %d times for what came during the pause", got)
 	}
-	a.reads(t, bob, acme, direct.Id, first.Seq)
+	a.reads(t, bob, acme, direct.Id, urgent.Seq)
 	if err := a.digest(t, acme, bobMember.Id); err != nil {
 		t.Fatal(err)
 	}

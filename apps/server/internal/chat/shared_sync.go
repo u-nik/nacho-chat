@@ -1415,7 +1415,7 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 		SpaceID: spaceID, ID: id, ConversationID: conversation.ID, Seq: seq, AuthorID: author, ClientID: original.ClientID,
 		Body: text, Kind: original.Kind, ThreadRootID: rootID, LabelName: original.LabelName,
 		LabelEmoji: original.LabelEmoji, Via: original.Via, CreatedAt: original.CreatedAt, PeerRevision: original.Revision,
-		PeerMessageID: original.ID, ConversationSeq: conversationSeq,
+		PeerMessageID: original.ID, ConversationSeq: conversationSeq, Priority: original.Priority,
 	})
 	if err != nil {
 		return dbgen.Message{}, false, fmt.Errorf("store copy of message: %w", err)

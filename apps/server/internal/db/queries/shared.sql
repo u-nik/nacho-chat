@@ -270,13 +270,14 @@ where cm.space_id = @space_id
 group by cm.conversation_id;
 
 -- name: CreateCopiedMessage :one
--- The copy of a message of the other Space: its ID, client ID, time, label and application, a sequence number of this
--- conversation, and the external member as its author. Like CreateMessage, in the search index at once.
+-- The copy of a message of the other Space: its ID, client ID, time, label, application and priority, a sequence number of
+-- this conversation, and the external member as its author. Whether it asks to be acknowledged stays there. Like
+-- CreateMessage, in the search index at once.
 insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
-                      label_name, label_emoji, via, created_at, peer_revision, peer_message_id, conversation_seq)
+                      label_name, label_emoji, via, created_at, peer_revision, peer_message_id, conversation_seq, priority)
 values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id, true,
         sqlc.narg('label_name'), sqlc.narg('label_emoji'), sqlc.narg('via'), @created_at, @peer_revision::integer,
-        @peer_message_id::uuid, sqlc.narg('conversation_seq'))
+        @peer_message_id::uuid, sqlc.narg('conversation_seq'), sqlc.narg('priority'))
 returning *;
 
 -- name: SetPeerRevision :execrows

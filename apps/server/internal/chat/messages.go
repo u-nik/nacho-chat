@@ -164,6 +164,10 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		reacted := row.Reacted
 		reactions[row.MessageID] = append(reactions[row.MessageID], openapi.Reaction{Emoji: row.Emoji, Count: row.Count, Reacted: &reacted})
 	}
+	acknowledgements, err := acknowledgementsOf(ctx, scope, messages)
+	if err != nil {
+		return nil, err
+	}
 	emoji, err := customEmojiRefs(ctx, scope, messages, reactions)
 	if err != nil {
 		return nil, err
@@ -205,9 +209,13 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 				Seq: *message.ConversationSeq, ThreadSeq: message.Seq, Root: replied[*message.ThreadRootID],
 			}
 		}
-		// A pod of the previous release deletes the message and leaves the mark.
+		// A pod of the previous release deletes the message and leaves these.
 		if message.DeletedAt == nil {
 			view.Via = message.Via
+			view.Priority = (*openapi.MessagePriority)(message.Priority)
+			if given, ok := acknowledgements[message.ID]; ok {
+				view.Acknowledgement = &given
+			}
 		}
 		for _, id := range named[i].members {
 			// An id nobody in the space answers to stays text, and so does one the reader does not see.
@@ -482,6 +490,11 @@ type Post struct {
 	// AlsoInConversation gives an answer a place in the history of the conversation as well (docs/specification.md
 	// 3.8).
 	AlsoInConversation bool
+	// Priority says how the message stands out, nil for one like any other, and AcknowledgementRequested asks
+	// everybody in the conversation to confirm it (docs/specification.md 3.7). A reply takes neither, nor does an
+	// application send them.
+	Priority                 *openapi.MessagePriority
+	AcknowledgementRequested bool
 	// Label is how a message of an incoming webhook or of a workflow labels itself, next to its bot, and how the
 	// notice the application writes as a bot marks itself (3.26); nil for every other message. Whoever sends checked
 	// it (docs/specification.md 3.23, 3.25).
@@ -554,6 +567,7 @@ func minBodyLength(attachments int) int {
 func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.ConversationMessageCreate) (openapi.Message, bool, error) {
 	return s.Send(ctx, who, spaceID, conversationID, Post{
 		ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body.Attachments), Forward: forwardIn(body.Forward),
+		Priority: body.Priority, AcknowledgementRequested: body.AcknowledgementRequested != nil && *body.AcknowledgementRequested,
 		SelfDeleting: readableFor(body.SelfDeleting),
 		// What somebody writes to a forwarded message, they write next to the composer: its draft stays, whatever the
 		// request says.
@@ -748,6 +762,7 @@ func preparePost(post Post) (prepared, error) {
 	if post.AlsoInConversation && post.ThreadRootID == nil {
 		fields.Add("alsoInConversation", apierror.FieldNotAllowed)
 	}
+	checkPriority(fields, post)
 	post.Actions = prepareActions(fields, post.Actions)
 	if err := fields.Err(); err != nil {
 		return prepared{}, err
@@ -781,13 +796,15 @@ func (s *Service) Send(ctx context.Context, who tenant.Principal, spaceID, conve
 	return result, created, err
 }
 
-// messageChange is what caused an event about a message besides the message itself, if anything: a reaction
-// or a pin. occurred is what the bots that subscribed to the conversation hear of it (docs/specification.md 3.26),
-// empty where they hear nothing: a preview, a thumbnail, a pin, the count of a thread's replies.
+// messageChange is what caused an event about a message besides the message itself, if anything: a reaction, an
+// acknowledgement or a pin. occurred is what the bots that subscribed to the conversation hear of it
+// (docs/specification.md 3.26), empty where they hear nothing: a preview, a thumbnail, an acknowledgement, a pin, the
+// count of a thread's replies.
 type messageChange struct {
-	reaction *openapi.ReactionChange
-	pin      *openapi.PinChange
-	occurred tenant.OccurrenceKind
+	reaction        *openapi.ReactionChange
+	acknowledgement *openapi.AcknowledgementChange
+	pin             *openapi.PinChange
+	occurred        tenant.OccurrenceKind
 	// mentioned are the members a new message names, or an edit names anew.
 	mentioned []uuid.UUID
 	// actor, if set, is who caused what occurred: the stand-in whose message or reaction a copy from the other space
@@ -851,7 +868,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if post.author != uuid.Nil {
 		author = post.author
 	}
-	if post.SelfDeleting != nil && (scope.Member.Bot || scope.Via != nil) {
+	if marksForbidden(scope, post.Post) || (post.SelfDeleting != nil && (scope.Member.Bot || scope.Via != nil)) {
 		return openapi.Message{}, false, apierror.Forbidden()
 	}
 	var counted []uuid.UUID
@@ -938,19 +955,21 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		via = post.via
 	}
 	message, err := scope.Queries.CreateMessage(ctx, dbgen.CreateMessageParams{
-		SpaceID:         spaceID,
-		ID:              post.id,
-		ConversationID:  conversationID,
-		Seq:             seq,
-		AuthorID:        author,
-		ClientID:        post.ClientID,
-		Body:            body,
-		Kind:            string(post.Kind),
-		ThreadRootID:    post.ThreadRootID,
-		LabelName:       post.labelName(),
-		LabelEmoji:      post.labelEmoji(),
-		Via:             via,
-		ConversationSeq: conversationSeq,
+		SpaceID:                  spaceID,
+		ID:                       post.id,
+		ConversationID:           conversationID,
+		Seq:                      seq,
+		AuthorID:                 author,
+		ClientID:                 post.ClientID,
+		Body:                     body,
+		Kind:                     string(post.Kind),
+		ThreadRootID:             post.ThreadRootID,
+		LabelName:                post.labelName(),
+		LabelEmoji:               post.labelEmoji(),
+		Via:                      via,
+		ConversationSeq:          conversationSeq,
+		Priority:                 (*string)(post.Priority),
+		AcknowledgementRequested: post.AcknowledgementRequested,
 	})
 	if err != nil {
 		return openapi.Message{}, false, fmt.Errorf("store message: %w", err)
@@ -1047,7 +1066,7 @@ func passesOnly(message dbgen.Message, via *string) (int64, bool) {
 }
 
 // emitMessage tells the conversation about a message. The event goes to everybody there: what the message
-// is to the acting member alone (their own reactions) stays out of it.
+// is to the acting member alone (their own reactions, their own acknowledgement) stays out of it.
 func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind openapi.MessageEventType, message openapi.Message, change messageChange) error {
 	if !scope.Member.SeesWholeSpace() {
 		// What a guest gets back names only whom they see. The event is everybody's in the conversation, and
@@ -1067,12 +1086,15 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 		reactions = append(reactions, openapi.Reaction{Emoji: entry.Emoji, Count: entry.Count})
 	}
 	message.Reactions = reactions
+	if message.Acknowledgement != nil {
+		message.Acknowledgement = &openapi.MessageAcknowledgement{Count: message.Acknowledgement.Count}
+	}
 	if err := narrowToEveryoneIn(ctx, scope, &message); err != nil {
 		return err
 	}
 	scope.Emit(events.ToConversation(scope.Space.ID, message.ConversationId), openapi.MessageEvent{
 		Type: kind, SpaceId: scope.Space.ID, ConversationId: message.ConversationId, Message: message,
-		Reaction: change.reaction, Pin: change.pin,
+		Reaction: change.reaction, Acknowledgement: change.acknowledgement, Pin: change.pin,
 	})
 	if change.occurred != "" {
 		occurrence := tenant.Occurrence{
@@ -1090,6 +1112,10 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 			occurrence.MemberID, occurrence.Emoji = change.reaction.MemberId, change.reaction.Emoji
 		}
 		scope.Outbox.Occur(occurrence)
+	}
+	if change.acknowledgement != nil {
+		// The copy in the other space of a shared conversation asks nobody to acknowledge it: there is nothing to copy.
+		return nil
 	}
 	// What changes about a message of a shared conversation reaches the other space's copy as well (5.14).
 	return s.shareMessage(ctx, scope, message.ConversationId, message.Id)

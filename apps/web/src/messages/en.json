@@ -355,6 +355,8 @@
     "closed": "No connection. Nacho keeps trying."
   },
   "errors": {
+    "acknowledgement_final": "This message stays acknowledged: the time to take that back is over.",
+    "acknowledgement_not_requested": "This message does not ask to be acknowledged.",
     "call_ended": "This call has ended. Start a new one if you want to talk.",
     "call_full": "This call is full. Somebody has to leave before you can join.",
     "calls_off": "This installation offers no calls at the moment.",
@@ -952,7 +954,8 @@
     "newMessagesShort": "New messages",
     "jumpToLatest": "Jump to latest",
     "unreadDivider": "New",
-    "announce": "{author}: {text}"
+    "announce": "{author}: {text}",
+    "announceMarked": "{priority}: {author}: {text}"
   },
   "message": {
     "edited": "(edited)",
@@ -1312,6 +1315,42 @@
     "closedForm": "This form is no longer open.",
     "onlyFillers": "{count, plural, one {Only {names} can fill it in.} other {Only {names} can fill it in.}}",
     "onlyNamedFillers": "Only the members named can fill it in."
+  },
+  "priority": {
+    "button": "Priority",
+    "menu": "Priority of the message",
+    "standard": "Standard",
+    "levels": {
+      "important": "Important",
+      "urgent": "Urgent"
+    },
+    "request": "Ask for acknowledgement",
+    "requestHint": "Everybody in the conversation is asked to confirm the message.",
+    "requestOpening": "Not possible with a self-deleting message: you see how many have opened it.",
+    "requested": "Asks for acknowledgement",
+    "clear": "Remove priority and request"
+  },
+  "acknowledgements": {
+    "acknowledge": "Acknowledge",
+    "acknowledged": "Acknowledged",
+    "undoHint": "Click again within {minutes, plural, one {# minute} other {# minutes}} to take it back.",
+    "final": "You have acknowledged this message. That can no longer be taken back.",
+    "count": "{count, plural, =0 {No acknowledgements yet} one {# acknowledgement} other {# acknowledgements}}",
+    "show": "Show who has acknowledged",
+    "title": "Acknowledgements",
+    "description": "Who has confirmed the message, and who has not. Whoever has only read it is not among those who have.",
+    "tabs": {
+      "given": "Acknowledged",
+      "missing": "Not yet"
+    },
+    "empty": {
+      "given": "Nobody has acknowledged this message yet.",
+      "missing": "Nobody is missing."
+    },
+    "beforeEdit": "before the last edit",
+    "failed": "Your acknowledgement was not saved",
+    "undoFailed": "Your acknowledgement was not taken back",
+    "undoOver": "An acknowledgement can be taken back for {minutes, plural, one {# minute} other {# minutes}}."
   },
   "versions": {
     "show": "Edit history",

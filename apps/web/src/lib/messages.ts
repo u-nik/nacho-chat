@@ -1,4 +1,5 @@
 import { HISTORY_PAGE_SIZE, HISTORY_PAGES_MAX, MESSAGE_GROUP_MS } from "../constants/chat.ts";
+import { keepMarks } from "./acknowledgements.ts";
 import type { components } from "./api/schema";
 import { said } from "./forwarding.ts";
 import { sameCustomStatus } from "./members.ts";
@@ -295,7 +296,10 @@ export function newerMessage(current: Message, next: Message): Message {
       return current;
     }
   }
-  return keepStatus(current, keepPlace(current, keepOrigin(current, keepOwnReactions(current, next))));
+  return keepStatus(
+    current,
+    keepPlace(current, keepOrigin(current, keepMarks(current, keepOwnReactions(current, next)))),
+  );
 }
 
 // The message without one of its files, as the server shows it after the removal. The same object if the file is no

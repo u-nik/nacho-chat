@@ -12,6 +12,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const addAcknowledgement = `-- name: AddAcknowledgement :one
+insert into message_acknowledgements (space_id, message_id, member_id)
+values ($1, $2, $3)
+returning acknowledged_at
+`
+
+type AddAcknowledgementParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	MemberID  uuid.UUID
+}
+
+func (q *Queries) AddAcknowledgement(ctx context.Context, arg AddAcknowledgementParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, addAcknowledgement, arg.SpaceID, arg.MessageID, arg.MemberID)
+	var acknowledged_at time.Time
+	err := row.Scan(&acknowledged_at)
+	return acknowledged_at, err
+}
+
 const addMentionOfEveryone = `-- name: AddMentionOfEveryone :exec
 insert into mentions (space_id, message_id, conversation_id, thread_root_id, seq, author_id, member_id)
 values ($1, $2, $3, $4, $5, $6, null)
@@ -204,31 +223,35 @@ func (q *Queries) CountUnreadMentions(ctx context.Context, arg CountUnreadMentio
 
 const createMessage = `-- name: CreateMessage :one
 insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
-                      label_name, label_emoji, via, conversation_seq)
+                      label_name, label_emoji, via, conversation_seq, priority, acknowledgement_requested)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true,
-        $10, $11, $12, $13)
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+        $10, $11, $12, $13,
+        $14, $15)
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 `
 
 type CreateMessageParams struct {
-	SpaceID         uuid.UUID
-	ID              uuid.UUID
-	ConversationID  uuid.UUID
-	Seq             int64
-	AuthorID        uuid.UUID
-	ClientID        uuid.UUID
-	Body            string
-	Kind            string
-	ThreadRootID    *uuid.UUID
-	LabelName       *string
-	LabelEmoji      *string
-	Via             *string
-	ConversationSeq *int64
+	SpaceID                  uuid.UUID
+	ID                       uuid.UUID
+	ConversationID           uuid.UUID
+	Seq                      int64
+	AuthorID                 uuid.UUID
+	ClientID                 uuid.UUID
+	Body                     string
+	Kind                     string
+	ThreadRootID             *uuid.UUID
+	LabelName                *string
+	LabelEmoji               *string
+	Via                      *string
+	ConversationSeq          *int64
+	Priority                 *string
+	AcknowledgementRequested bool
 }
 
 // Whoever stores a message adds it to the search index in the same transaction (IndexMessages). A message posted
 // through a webhook may carry a label (label_name, label_emoji), one sent through a connected application its name (via).
-// A reply that also goes to the conversation has its place there in conversation_seq.
+// A reply that also goes to the conversation has its place there in conversation_seq. Only a message that is no reply has
+// a priority or asks to be acknowledged.
 func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, createMessage,
 		arg.SpaceID,
@@ -244,6 +267,8 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		arg.LabelEmoji,
 		arg.Via,
 		arg.ConversationSeq,
+		arg.Priority,
+		arg.AcknowledgementRequested,
 	)
 	var i Message
 	err := row.Scan(
@@ -273,6 +298,8 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }
@@ -487,8 +514,30 @@ func (q *Queries) FollowThreadAsMembers(ctx context.Context, arg FollowThreadAsM
 	return items, nil
 }
 
+const getAcknowledgement = `-- name: GetAcknowledgement :one
+select acknowledged_at
+from message_acknowledgements
+where space_id = $1
+  and message_id = $2
+  and member_id = $3
+`
+
+type GetAcknowledgementParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	MemberID  uuid.UUID
+}
+
+// When the member acknowledged the message. The caller holds the message, as whoever writes these rows does.
+func (q *Queries) GetAcknowledgement(ctx context.Context, arg GetAcknowledgementParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, getAcknowledgement, arg.SpaceID, arg.MessageID, arg.MemberID)
+	var acknowledged_at time.Time
+	err := row.Scan(&acknowledged_at)
+	return acknowledged_at, err
+}
+
 const getMessage = `-- name: GetMessage :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and conversation_id = $2
@@ -531,12 +580,14 @@ func (q *Queries) GetMessage(ctx context.Context, arg GetMessageParams) (Message
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }
 
 const getMessageByClientID = `-- name: GetMessageByClientID :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and conversation_id = $2
@@ -586,6 +637,8 @@ func (q *Queries) GetMessageByClientID(ctx context.Context, arg GetMessageByClie
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }
@@ -692,6 +745,74 @@ func (q *Queries) KeyReactions(ctx context.Context, arg KeyReactionsParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listAcknowledgements = `-- name: ListAcknowledgements :many
+select k.acknowledged_at, m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+from message_acknowledgements k
+join memberships m on m.space_id = k.space_id and m.id = k.member_id
+left join accounts a on a.id = m.account_id
+where k.space_id = $1
+  and k.message_id = $2
+  and (k.acknowledged_at, k.member_id) > ($3::timestamptz, $4::uuid)
+order by k.acknowledged_at, k.member_id
+limit $5
+`
+
+type ListAcknowledgementsParams struct {
+	SpaceID     uuid.UUID
+	MessageID   uuid.UUID
+	AfterAt     time.Time
+	AfterMember uuid.UUID
+	MaxRows     int32
+}
+
+type ListAcknowledgementsRow struct {
+	AcknowledgedAt time.Time
+	ID             uuid.UUID
+	Status         string
+	Kind           string
+	Role           string
+	AvatarID       *uuid.UUID
+	Name           string
+	ExternalSpace  *string
+}
+
+// Who has acknowledged a message, in the order they did, whether or not they still belong to the conversation.
+func (q *Queries) ListAcknowledgements(ctx context.Context, arg ListAcknowledgementsParams) ([]ListAcknowledgementsRow, error) {
+	rows, err := q.db.Query(ctx, listAcknowledgements,
+		arg.SpaceID,
+		arg.MessageID,
+		arg.AfterAt,
+		arg.AfterMember,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAcknowledgementsRow
+	for rows.Next() {
+		var i ListAcknowledgementsRow
+		if err := rows.Scan(
+			&i.AcknowledgedAt,
+			&i.ID,
+			&i.Status,
+			&i.Kind,
+			&i.Role,
+			&i.AvatarID,
+			&i.Name,
+			&i.ExternalSpace,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMemberRefs = `-- name: ListMemberRefs :many
@@ -822,7 +943,7 @@ func (q *Queries) ListMentionCountChanges(ctx context.Context, arg ListMentionCo
 }
 
 const listMessagesAfter = `-- name: ListMessagesAfter :many
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq, m.priority, m.acknowledgement_requested
 from (
     (select h.id, h.seq as place
      from messages h
@@ -899,6 +1020,8 @@ func (q *Queries) ListMessagesAfter(ctx context.Context, arg ListMessagesAfterPa
 			&i.Message.ConversationSeq,
 			&i.Message.ExpiredAt,
 			&i.Message.ExpiredReplySeq,
+			&i.Message.Priority,
+			&i.Message.AcknowledgementRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -911,7 +1034,7 @@ func (q *Queries) ListMessagesAfter(ctx context.Context, arg ListMessagesAfterPa
 }
 
 const listMessagesBefore = `-- name: ListMessagesBefore :many
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq, m.priority, m.acknowledgement_requested
 from (
     (select h.id, h.seq as place
      from messages h
@@ -991,6 +1114,8 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 			&i.Message.ConversationSeq,
 			&i.Message.ExpiredAt,
 			&i.Message.ExpiredReplySeq,
+			&i.Message.Priority,
+			&i.Message.AcknowledgementRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -1003,7 +1128,7 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 }
 
 const listMessagesByIDs = `-- name: ListMessagesByIDs :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and id = any ($2::uuid[])
@@ -1050,6 +1175,8 @@ func (q *Queries) ListMessagesByIDs(ctx context.Context, arg ListMessagesByIDsPa
 			&i.ConversationSeq,
 			&i.ExpiredAt,
 			&i.ExpiredReplySeq,
+			&i.Priority,
+			&i.AcknowledgementRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -1160,6 +1287,88 @@ func (q *Queries) ListMessagesWithUnkeyedReactions(ctx context.Context, arg List
 	return items, nil
 }
 
+const listMissingAcknowledgements = `-- name: ListMissingAcknowledgements :many
+select m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
+from conversation_members cm
+join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
+left join accounts a on a.id = m.account_id
+where cm.space_id = $1
+  and cm.conversation_id = $2
+  and cm.member_id <> $3
+  and m.kind = 'person'
+  and m.status = 'active'
+  and not exists (select 1
+                  from message_acknowledgements k
+                  where k.space_id = cm.space_id
+                    and k.message_id = $4
+                    and k.member_id = cm.member_id)
+  and (lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id) > ($5::text, $6::uuid)
+order by lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order), m.id
+limit $7
+`
+
+type ListMissingAcknowledgementsParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	AuthorID       uuid.UUID
+	MessageID      uuid.UUID
+	AfterName      string
+	AfterID        uuid.UUID
+	MaxRows        int32
+}
+
+type ListMissingAcknowledgementsRow struct {
+	ID            uuid.UUID
+	Status        string
+	Kind          string
+	Role          string
+	AvatarID      *uuid.UUID
+	Name          string
+	ExternalSpace *string
+	SortName      string
+}
+
+// Who could acknowledge a message and has not, by the name they appear under: the active people who belong to its
+// conversation now, without its author. Bots do not, nor do external members, who are not here.
+func (q *Queries) ListMissingAcknowledgements(ctx context.Context, arg ListMissingAcknowledgementsParams) ([]ListMissingAcknowledgementsRow, error) {
+	rows, err := q.db.Query(ctx, listMissingAcknowledgements,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.AuthorID,
+		arg.MessageID,
+		arg.AfterName,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMissingAcknowledgementsRow
+	for rows.Next() {
+		var i ListMissingAcknowledgementsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.Kind,
+			&i.Role,
+			&i.AvatarID,
+			&i.Name,
+			&i.ExternalSpace,
+			&i.SortName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReactions = `-- name: ListReactions :many
 with shown as (
     select x.member_id, x.created_at, x.emoji_key,
@@ -1247,7 +1456,7 @@ func (q *Queries) ListReactions(ctx context.Context, arg ListReactionsParams) ([
 }
 
 const listRepliesAfter = `-- name: ListRepliesAfter :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and thread_root_id = $2::uuid
@@ -1304,6 +1513,8 @@ func (q *Queries) ListRepliesAfter(ctx context.Context, arg ListRepliesAfterPara
 			&i.ConversationSeq,
 			&i.ExpiredAt,
 			&i.ExpiredReplySeq,
+			&i.Priority,
+			&i.AcknowledgementRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -1316,7 +1527,7 @@ func (q *Queries) ListRepliesAfter(ctx context.Context, arg ListRepliesAfterPara
 }
 
 const listRepliesBefore = `-- name: ListRepliesBefore :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and thread_root_id = $2::uuid
@@ -1374,6 +1585,8 @@ func (q *Queries) ListRepliesBefore(ctx context.Context, arg ListRepliesBeforePa
 			&i.ConversationSeq,
 			&i.ExpiredAt,
 			&i.ExpiredReplySeq,
+			&i.Priority,
+			&i.AcknowledgementRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -1459,7 +1672,7 @@ func (q *Queries) ListThreadFollowers(ctx context.Context, arg ListThreadFollowe
 }
 
 const listThreadsOfMember = `-- name: ListThreadsOfMember :many
-select r.space_id, r.id, r.conversation_id, r.seq, r.author_id, r.client_id, r.body, r.edited_at, r.deleted_at, r.created_at, r.thread_root_id, r.kind, r.revision, r.reply_count, r.last_reply_seq, r.last_reply_at, r.reply_authors, r.search_indexed, r.label_name, r.label_emoji, r.peer_revision, r.peer_message_id, r.via, r.conversation_seq, r.expired_at, r.expired_reply_seq, ts.last_read_seq,
+select r.space_id, r.id, r.conversation_id, r.seq, r.author_id, r.client_id, r.body, r.edited_at, r.deleted_at, r.created_at, r.thread_root_id, r.kind, r.revision, r.reply_count, r.last_reply_seq, r.last_reply_at, r.reply_authors, r.search_indexed, r.label_name, r.label_emoji, r.peer_revision, r.peer_message_id, r.via, r.conversation_seq, r.expired_at, r.expired_reply_seq, r.priority, r.acknowledgement_requested, ts.last_read_seq,
        coalesce(r.last_reply_at, r.created_at)::timestamptz as moved_at
 from thread_subscriptions ts
 join messages r on r.space_id = ts.space_id and r.id = ts.root_id
@@ -1535,6 +1748,8 @@ func (q *Queries) ListThreadsOfMember(ctx context.Context, arg ListThreadsOfMemb
 			&i.Message.ConversationSeq,
 			&i.Message.ExpiredAt,
 			&i.Message.ExpiredReplySeq,
+			&i.Message.Priority,
+			&i.Message.AcknowledgementRequested,
 			&i.LastReadSeq,
 			&i.MovedAt,
 		); err != nil {
@@ -1603,7 +1818,7 @@ func (q *Queries) ListUnreadThreadPositions(ctx context.Context, arg ListUnreadT
 }
 
 const lockMessage = `-- name: LockMessage :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and conversation_id = $2
@@ -1647,6 +1862,8 @@ func (q *Queries) LockMessage(ctx context.Context, arg LockMessageParams) (Messa
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }
@@ -1711,13 +1928,15 @@ func (q *Queries) LockMessagesToPurge(ctx context.Context, arg LockMessagesToPur
 
 const markMessageDeleted = `-- name: MarkMessageDeleted :one
 update messages
-set body       = '',
-    via        = null,
-    deleted_at = now(),
-    revision   = revision + 1
+set body                      = '',
+    via                       = null,
+    priority                  = null,
+    acknowledgement_requested = false,
+    deleted_at                = now(),
+    revision                  = revision + 1
 where space_id = $1
   and id = $2
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 `
 
 type MarkMessageDeletedParams struct {
@@ -1725,7 +1944,8 @@ type MarkMessageDeletedParams struct {
 	ID      uuid.UUID
 }
 
-// The text disappears immediately, with the application it came through; the row stays as a placeholder in the sequence.
+// The text disappears immediately, with the application it came through and what marked the message; the row stays as a
+// placeholder in the sequence.
 func (q *Queries) MarkMessageDeleted(ctx context.Context, arg MarkMessageDeletedParams) (Message, error) {
 	row := q.db.QueryRow(ctx, markMessageDeleted, arg.SpaceID, arg.ID)
 	var i Message
@@ -1756,6 +1976,8 @@ func (q *Queries) MarkMessageDeleted(ctx context.Context, arg MarkMessageDeleted
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }
@@ -1790,7 +2012,7 @@ set reply_count    = reply_count + 1,
     revision       = revision + 1
 where space_id = $2
   and id = $3
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 `
 
 type NoteReplyParams struct {
@@ -1831,6 +2053,8 @@ func (q *Queries) NoteReply(ctx context.Context, arg NoteReplyParams) (Message, 
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }
@@ -1922,6 +2146,24 @@ func (q *Queries) ReadThreads(ctx context.Context, arg ReadThreadsParams) error 
 	return err
 }
 
+const removeAcknowledgement = `-- name: RemoveAcknowledgement :exec
+delete from message_acknowledgements
+where space_id = $1
+  and message_id = $2
+  and member_id = $3
+`
+
+type RemoveAcknowledgementParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	MemberID  uuid.UUID
+}
+
+func (q *Queries) RemoveAcknowledgement(ctx context.Context, arg RemoveAcknowledgementParams) error {
+	_, err := q.db.Exec(ctx, removeAcknowledgement, arg.SpaceID, arg.MessageID, arg.MemberID)
+	return err
+}
+
 const removeReaction = `-- name: RemoveReaction :execrows
 delete from reactions
 where space_id = $1
@@ -2003,6 +2245,51 @@ func (q *Queries) SpacesWithUnkeyedReactions(ctx context.Context, maxRows int32)
 	return items, nil
 }
 
+const summarizeAcknowledgements = `-- name: SummarizeAcknowledgements :many
+select given.message_id, given.count, own.acknowledged_at as own_at
+from (select k.message_id, count(*)::bigint as count
+      from message_acknowledgements k
+      where k.space_id = $1
+        and k.message_id = any ($2::uuid[])
+      group by k.message_id) given
+left join message_acknowledgements own
+    on own.space_id = $1 and own.message_id = given.message_id and own.member_id = $3
+`
+
+type SummarizeAcknowledgementsParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
+	MemberID   uuid.UUID
+}
+
+type SummarizeAcknowledgementsRow struct {
+	MessageID uuid.UUID
+	Count     int64
+	OwnAt     *time.Time
+}
+
+// Per message: how many members have acknowledged it, and when @member_id did. A message nobody has acknowledged is not in
+// the result.
+func (q *Queries) SummarizeAcknowledgements(ctx context.Context, arg SummarizeAcknowledgementsParams) ([]SummarizeAcknowledgementsRow, error) {
+	rows, err := q.db.Query(ctx, summarizeAcknowledgements, arg.SpaceID, arg.MessageIds, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SummarizeAcknowledgementsRow
+	for rows.Next() {
+		var i SummarizeAcknowledgementsRow
+		if err := rows.Scan(&i.MessageID, &i.Count, &i.OwnAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const summarizeReactions = `-- name: SummarizeReactions :many
 select message_id,
        (array_agg(emoji order by created_at, emoji))[1]::text as emoji,
@@ -2065,7 +2352,7 @@ update messages
 set revision = revision + 1
 where space_id = $1
   and id = $2
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 `
 
 type TouchMessageParams struct {
@@ -2104,6 +2391,8 @@ func (q *Queries) TouchMessage(ctx context.Context, arg TouchMessageParams) (Mes
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }
@@ -2137,7 +2426,7 @@ set body      = $1,
     revision  = revision + 1
 where space_id = $3
   and id = $4
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 `
 
 type UpdateMessageBodyParams struct {
@@ -2183,6 +2472,8 @@ func (q *Queries) UpdateMessageBody(ctx context.Context, arg UpdateMessageBodyPa
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }

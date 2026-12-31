@@ -4,7 +4,9 @@ import { CircleAlert, Clock, Paperclip, Pencil, SendHorizontal, Trash2, Triangle
 import { useMemo } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { AcknowledgementRequest } from "@/components/message/acknowledgement-request";
 import { MessageBody } from "@/components/message/message-body";
+import { PriorityMark } from "@/components/message/priority-mark";
 import { ViaMark } from "@/components/message/via-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -88,6 +90,8 @@ export function ScheduledRow({
           </span>
         )}
         <ViaMark via={message.via} />
+        <PriorityMark priority={message.priority} />
+        {message.acknowledgementRequested === true && <AcknowledgementRequest />}
         {failed && (
           <Badge variant="danger" className="ml-auto" data-testid="scheduled-not-sent">
             <TriangleAlert aria-hidden="true" className="text-danger" />

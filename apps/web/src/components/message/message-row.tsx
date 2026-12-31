@@ -24,12 +24,14 @@ import { isEditable, type MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
 import { canPost, canReply } from "@/lib/posting";
+import { shownPriority } from "@/lib/priority";
 import { justArrived } from "@/lib/realtime/arrivals";
 import { isSelfDeleting } from "@/lib/self-deleting";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, SavedMessageMark, Space } from "@/types";
 import { AlsoSentMark } from "./also-sent-mark";
+import { MessageAcknowledgement } from "./message-acknowledgement";
 import { MessageActions } from "./message-actions";
 import { MessageBody } from "./message-body";
 import { MessageButtons } from "./message-buttons";
@@ -42,6 +44,7 @@ import { MessageReactions } from "./message-reactions";
 import { MessageTime } from "./message-time";
 import { NewerReplies } from "./newer-replies";
 import { PinnedMark } from "./pinned-mark";
+import { PriorityMark } from "./priority-mark";
 import { RepliedMark } from "./replied-mark";
 import { SavedMark } from "./saved-mark";
 import { SelfDeletingMessage } from "./self-deleting-message";
@@ -274,6 +277,7 @@ export const MessageRow = memo(function MessageRow({
       data-pinned={pin !== null}
       data-starts-thread={startsThread}
       data-also-sent={place !== null}
+      data-priority={shownPriority(message.priority) ?? undefined}
     >
       {grouped ? (
         <span className={GROUPED_TIME} data-testid="message-group-time">
@@ -301,9 +305,12 @@ export const MessageRow = memo(function MessageRow({
             <ImportedMark kind={message.author.kind} />
             <MessageLabel label={message.label} />
             <ViaMark via={message.via} />
+            <PriorityMark priority={message.priority} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
           </p>
         )}
+        {/* Without a line of its author, the message carries its priority above its text. */}
+        {grouped && <PriorityMark priority={message.priority} className="my-1" />}
         {place !== null && openThread !== null && (
           <RepliedMark spaceId={space.id} root={place.root} onOpen={() => openThread(message)} />
         )}
@@ -371,6 +378,14 @@ export const MessageRow = memo(function MessageRow({
                 (preview) => handlers.removePreview(message, preview, () => menuRef.current?.focus())
           }
         />
+        {message.acknowledgement != null && (
+          <MessageAcknowledgement
+            acknowledgement={message.acknowledgement}
+            canAcknowledge={!archived && message.author.id !== ownMemberId}
+            onToggle={() => handlers.acknowledge(message)}
+            onShow={() => handlers.showAcknowledgements(message)}
+          />
+        )}
         <MessageReactions
           message={message}
           spaceId={space.id}

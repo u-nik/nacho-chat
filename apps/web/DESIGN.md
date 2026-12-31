@@ -145,6 +145,15 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   `gradient-primary` as well.
 - A reaction is a button in `rounded-full` with emoji and count. One's own reaction is pressed (border in `control` on
   `surface-raised`) and carries a check mark: the border alone would not say so.
+- The priority of a message (specification 3.7) is the `Badge` variant `warning` with `Flag` for "Important" and `danger`
+  with `Siren` for "Urgent" (`PriorityMark`), the same wherever messages are listed: in the history after the name, in
+  a row without a header above the text, in a list on the line of the author. The message itself gets no surface and no
+  border of its own. That it asks to be acknowledged is `CircleCheck` and a text in `caption` and `muted`
+  (`AcknowledgementRequest`), only where there is no button to say so: at the composer and on a scheduled message.
+- "Acknowledge" below such a message, before the reactions, is the `Button` primitive in `outline` and `sm` with
+  `CircleCheck`; pressed it is on `surface-raised` with a check mark and says "Acknowledged". Once it can no longer be
+  taken back it stays as it is, keeps its focus and says so on hover (`aria-disabled`, without fading). The number next
+  to it is a button in `ghost` that opens the dialog.
 - Buttons in a message (specification 3.7) stand below its text, in the order of the message, as the `Button`
   primitive in `sm` with 8 px between them; nothing new is drawn for them. Their three looks are variants that exist
   (`BUTTON_VARIANTS` in `src/lib/message-buttons.ts`):
@@ -552,7 +561,8 @@ since it asks first. In the account menu, what holds about one's notifications s
 line in `caption` and `muted`, with the way out of it right below; the pauses are a submenu. A submenu opens beside its
 entry; in the narrow layout, which has no room there, it unfolds below it in the same menu, indented by 24 px, so that
 its entries begin where the text above them does. In a list of choices, the chosen entry's check mark leads, in a slot
-of 16 px that the others keep empty, so that the names line up.
+of 16 px that the others keep empty, so that the names line up. A choice that can be ticked in a menu
+(`DropdownMenuCheckboxItem`) leads with a box drawn like `Checkbox`, centered over that slot, and the menu stays open.
 
 The suggestion list at the composer has a heading in `caption` at 600 and `muted`. Its rows reach from edge to edge,
 with 16 px to the sides; with any pointer, the selected one is `surface-raised` with a 4 px bar in `foreground` at its
@@ -569,19 +579,23 @@ At rest the box is one line high, whatever the field holds: of a longer text the
 grows only while someone writes (`useComposerActive`), without a transition. In a wide window the toolbar then appears
 above the line. In the narrow layout only the paper clip, the field and Send are there at rest; while someone writes, the
 field takes the full width with the buttons in a row below it, Send at its end, and its text starts where their icons do
-(`px-3`). The toolbar would take two rows there: the button "Formatting" shows it. The placeholder names the
-conversation, a channel with its "#"; in the narrow layout it is only "Write a message". In a thread the box
-begins with a row for the next reply: a checkbox and "Also send to", the channel's name at 600; at rest it is there only
-while the checkbox is ticked or has focus. Two buttons (`iconLg`, `ghost`) next to the paper clip record a clip. What
-is recorded lies above the box, below the files, in a panel with a border: a dot in `danger`, the time and what is left
-of it, "Discard" (`ghost`) and "Stop recording" (`primary`), for a video the camera's picture above them; then the
-player without a frame of its own, with "Attach" (`primary`), "Record again" (`outline`) and "Discard" (`ghost`). A
-screen reader hears what changes there, not the running clock. Until the clip is decided on, a line in `caption` and
-`muted` below the box says why nothing can be sent. Where the Space allows it, a stopwatch (`iconLg`, `ghost`) right of
-the field, in every width, opens the times of a self-deleting message, the suggested one marked in `caption` and
-`muted`; while one is chosen, the button has a border in `control` on `surface-raised`. The box then begins with what
-becomes of the message, at 600, and in `caption` and `muted` what that does not promise, with a cross to take it back;
-what cannot go with it is dimmed, and its label says why. Where the person may not post, a notice in `surface-raised`
+(`px-3`). Only the flag for the priority and the stopwatch of a self-deleting message stand at the end of the text: with
+the lightning, that row is full at 360 px. The toolbar would take two rows there: the button "Formatting" shows it. The
+placeholder names the conversation, a channel with its "#"; in the narrow layout it is only "Write a message". In a
+thread the box begins with a row for the next reply: a checkbox and "Also send to", the channel's name at 600; at rest
+it is there only while the checkbox is ticked or has focus. Two buttons (`iconLg`, `ghost`) next to the paper clip
+record a clip, and except in a thread a flag before the field opens the menu for the priority. What is chosen there
+stands in a row at the top of the box, above the toolbar, with an `X` at its end, also at rest: nothing goes out marked
+unseen. What is recorded lies above the box, below the files, in a panel with a border: a dot in `danger`, the time and
+what is left of it, "Discard" (`ghost`) and "Stop recording" (`primary`), for a video the camera's picture above them;
+then the player without a frame of its own, with "Attach" (`primary`), "Record again" (`outline`) and "Discard"
+(`ghost`). A screen reader hears what changes there, not the running clock. Until the clip is decided on, a line in
+`caption` and `muted` below the box says why nothing can be sent. Where the Space allows it, a stopwatch (`iconLg`,
+`ghost`) right of the field, in every width, opens the times of a self-deleting message, the suggested one marked in
+`caption` and `muted`; while one is chosen, the button has a border in `control` on `surface-raised`. The box then
+begins with what becomes of the message, at 600, and in `caption` and `muted` what that does not promise, with a cross
+to take it back; what cannot go with it is dimmed, and its label says why, also the request for acknowledgement in the
+menu of the flag; the chosen priority stands below that. Where the person may not post, a notice in `surface-raised`
 with a megaphone stands in the box's place, as for an archived channel; a megaphone as a `muted` badge after the name in
 the header marks such a channel. Editing a message is the same box with its files inside; below it, the hint on the
 left, "Cancel" (`outline`) and "Save" (`primary`) on the right.

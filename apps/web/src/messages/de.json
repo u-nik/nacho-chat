@@ -355,6 +355,8 @@
     "closed": "Keine Verbindung. Nacho versucht es erneut."
   },
   "errors": {
+    "acknowledgement_final": "Diese Nachricht bleibt bestätigt: Die Zeit, das zurückzunehmen, ist vorbei.",
+    "acknowledgement_not_requested": "Diese Nachricht bittet nicht um Bestätigung.",
     "call_ended": "Dieser Anruf ist beendet. Starte einen neuen, wenn ihr sprechen wollt.",
     "call_full": "Dieser Anruf ist voll. Erst wenn jemand geht, kannst du dazukommen.",
     "calls_off": "Diese Installation bietet gerade keine Anrufe an.",
@@ -952,7 +954,8 @@
     "newMessagesShort": "Neue Nachrichten",
     "jumpToLatest": "Zur neuesten Nachricht",
     "unreadDivider": "Neu",
-    "announce": "{author}: {text}"
+    "announce": "{author}: {text}",
+    "announceMarked": "{priority}: {author}: {text}"
   },
   "message": {
     "edited": "(bearbeitet)",
@@ -1312,6 +1315,42 @@
     "closedForm": "Dieses Formular ist nicht mehr offen.",
     "onlyFillers": "{count, plural, one {Nur {names} kann es ausfüllen.} other {Nur {names} können es ausfüllen.}}",
     "onlyNamedFillers": "Nur die genannten Mitglieder können es ausfüllen."
+  },
+  "priority": {
+    "button": "Priorität",
+    "menu": "Priorität der Nachricht",
+    "standard": "Standard",
+    "levels": {
+      "important": "Wichtig",
+      "urgent": "Dringend"
+    },
+    "request": "Um Bestätigung bitten",
+    "requestHint": "Alle in der Konversation werden gebeten, die Nachricht zu bestätigen.",
+    "requestOpening": "Mit einer selbstlöschenden Nachricht nicht möglich: Du siehst, wie viele sie geöffnet haben.",
+    "requested": "Bittet um Bestätigung",
+    "clear": "Priorität und Bitte entfernen"
+  },
+  "acknowledgements": {
+    "acknowledge": "Bestätigen",
+    "acknowledged": "Bestätigt",
+    "undoHint": "Klicke innerhalb von {minutes, plural, one {# Minute} other {# Minuten}} noch einmal, um das zurückzunehmen.",
+    "final": "Du hast diese Nachricht bestätigt. Das lässt sich nicht mehr zurücknehmen.",
+    "count": "{count, plural, =0 {Noch keine Bestätigung} one {# Bestätigung} other {# Bestätigungen}}",
+    "show": "Zeigen, wer bestätigt hat",
+    "title": "Bestätigungen",
+    "description": "Wer die Nachricht bestätigt hat und wer nicht. Wer sie nur gelesen hat, zählt nicht dazu.",
+    "tabs": {
+      "given": "Bestätigt",
+      "missing": "Noch nicht"
+    },
+    "empty": {
+      "given": "Diese Nachricht hat noch niemand bestätigt.",
+      "missing": "Es fehlt niemand."
+    },
+    "beforeEdit": "vor der letzten Bearbeitung",
+    "failed": "Deine Bestätigung wurde nicht gespeichert",
+    "undoFailed": "Deine Bestätigung wurde nicht zurückgenommen",
+    "undoOver": "Eine Bestätigung lässt sich {minutes, plural, one {# Minute} other {# Minuten}} lang zurücknehmen."
   },
   "versions": {
     "show": "Bearbeitungsverlauf",

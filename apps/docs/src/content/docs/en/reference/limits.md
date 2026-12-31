@@ -15,6 +15,7 @@ These limits are the same for every space. Only the number of people in a call c
 | Different emoji per message | 20 |
 | [Earlier texts](../messages/write.md#get-an-earlier-text-back) kept per edited message | 50 |
 | Pinned messages per conversation | 100 |
+| Take back an [acknowledgement](../messages/priority.md#acknowledge-a-message) | within 5 minutes |
 | [Links](../messages/links.md) per conversation | 25, title up to 80 characters, address up to 2,000 |
 | Drafts per person and space | 200 |
 | Scheduled messages per person and space | 100 |
