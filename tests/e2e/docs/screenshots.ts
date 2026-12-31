@@ -419,6 +419,36 @@ picture("messages/scheduled", async (stage) => {
   return undefined;
 });
 
+picture("messages/self-deleting", async (stage) => {
+  const { page, demo } = stage;
+  // The Space of the pictures does not allow it, so that the button is not in the composer of every other one.
+  await page.route(/\/api\/v1\/bootstrap(\?.*)?$/, async (route) => {
+    const response = await route.fetch();
+    const start = (await response.json()) as {
+      spaces: { items: { settings: { selfDeletingMessages: boolean } }[] };
+    };
+    for (const { settings } of start.spaces.items) {
+      settings.selfDeletingMessages = true;
+    }
+    await route.fulfill({ response, json: start });
+  });
+  await openChannel(page, stage, demo.channels.social);
+  await page.getByTestId("composer-self-deleting").click();
+  const menu = page.getByTestId("composer-self-deleting-content");
+  await expect(menu).toBeVisible();
+  return { parts: [page.getByTestId("composer-box"), menu] };
+});
+
+picture("messages/self-deleting-covered", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.leads);
+  const message = history(page)
+    .getByTestId("message")
+    .filter({ has: page.getByTestId("self-deleting") });
+  await expect(message.getByTestId("self-deleting")).toHaveAttribute("data-state", "covered");
+  return { parts: [message], padding: 4 };
+});
+
 picture("messages/slash-commands", async (stage) => {
   const { page, demo } = stage;
   await openChannel(page, stage, demo.channels.social);

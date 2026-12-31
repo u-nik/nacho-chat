@@ -134,3 +134,41 @@ func TestTheRetentionDelayIsThatOfTheMessageDueForLongest(t *testing.T) {
 	exec("delete from messages")
 	expect("with nothing left", 0)
 }
+
+// The delay is that of the self-deleting message whose end came first; one whose end is still ahead does not count,
+// however long ago whoever opened it could read it.
+func TestTheSelfDeletingDelayIsThatOfTheMessageDueForLongest(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	owner := database.Owner(t)
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := owner.Exec(context.Background(), statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	collector := worker.NewSelfDeletingDelay(database.Pool)
+	expect := func(when string, want float64) {
+		t.Helper()
+		if got, reported := delay(t, "nacho_self_deleting_delay_seconds", collector); !reported || got < want || got > want+60 {
+			t.Errorf("%s the delay is %v s (reported %t), want %v", when, got, reported, want)
+		}
+	}
+	space, member, channel := uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, display_name, role, status) values ($1, $2, 'Ada', 'owner', 'active')", space, member)
+	exec("insert into conversations (space_id, id, kind, name) values ($1, $2, 'public', 'town')", space, channel)
+	expect("without a message", 0)
+	for i, ends := range []string{"1 hour", "-1 hour", "-3 hours"} {
+		id := uuid.New()
+		exec(`insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body)
+			values ($1, $2, $3, $4, $5, gen_random_uuid(), '')`, space, id, channel, i+1, member)
+		exec(`insert into self_deleting_messages (space_id, message_id, body, readable_seconds, ends_at)
+			values ($1, $2, 'secret', 60, now() + $3::text::interval)`, space, id, ends)
+		if i == 0 {
+			exec("insert into message_openings (space_id, message_id, member_id, opened_at) values ($1, $2, $3, now() - interval '2 days')", space, id, member)
+			expect("with one whose end is ahead", 0)
+		}
+	}
+	expect("with two that should be gone", 3*60*60)
+}

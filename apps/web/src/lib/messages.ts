@@ -185,7 +185,12 @@ export function lastAuthor(messages: readonly Message[], memberId: string): Mess
 // Whether the person can edit the message as long as its channel is not archived: not a deleted one, and not the entry of
 // a call, which the server writes (3.29).
 export function isEditable(space: Standing, message: Message): boolean {
-  return message.deletedAt === null && message.kind !== "call" && canEditMessage(space, message.author.id);
+  return (
+    message.deletedAt === null &&
+    message.kind !== "call" &&
+    message.selfDeleting == null &&
+    canEditMessage(space, message.author.id)
+  );
 }
 
 // The message as the conversation's history holds it: a reply that was also sent there (`conversationPlace`) has a place of

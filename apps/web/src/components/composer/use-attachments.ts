@@ -44,7 +44,13 @@ export interface Attachments {
 
 // The files on the composer of a conversation or a thread: register, upload to object storage, confirm. The state lives
 // in the store and not here, so that an upload keeps running while the person looks at another conversation.
-export function useAttachments(spaceId: string, conversationId: string, threadRootId: string | null): Attachments {
+// `textOnly`: the next message takes none.
+export function useAttachments(
+  spaceId: string,
+  conversationId: string,
+  threadRootId: string | null,
+  textOnly: boolean,
+): Attachments {
   const place = attachmentPlace(spaceId, conversationId, threadRootId);
   const items = useAttachmentStore((state) => state.places[place.key]?.items ?? NONE);
   const update = useAttachmentStore((state) => state.update);
@@ -101,7 +107,7 @@ export function useAttachments(spaceId: string, conversationId: string, threadRo
     refused,
     dismissRefused: () => setRefused([]),
     add: (files, media) => {
-      const offer = sortOffer(attachmentsAt(place).length, files);
+      const offer = sortOffer(attachmentsAt(place).length, files, textOnly);
       setRefused(offer.refused.map((entry) => ({ ...entry, id: crypto.randomUUID() })));
       for (const content of offer.accepted) {
         const localId = crypto.randomUUID();

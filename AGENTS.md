@@ -333,8 +333,9 @@ findings:
   of the store holds up only what needs the store, and a canceled call is not a failure of the store.
 - An event carries no data, only the hint of what the client reloads; the data comes via REST with its permission
   check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, one's own read
-  state, and up to where retention has removed messages, with the pins that are left (`messages.expired`): they go only
-  to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load
+  state, up to where retention has removed messages, with the pins that are left (`messages.expired`), and how many have
+  opened the author's self-deleting message (`message.opened`): they go only to subjects whose listeners may read them
+  anyway. Also excepted is ephemeral data, for which there is nothing to load
   (`typing`, `presence`): it names only
   member, name, status, and whether the notifications of the member are paused. That last one is stored data, which no
   route gives for somebody else; the rules it follows from pass between the pods of `realtime` only and reach no

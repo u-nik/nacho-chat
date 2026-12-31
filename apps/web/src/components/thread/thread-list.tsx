@@ -71,7 +71,7 @@ export function ThreadList({ space }: { space: Space }) {
             root.deletedAt !== null
               ? messages.message.deleted
               : shown.body === ""
-                ? withoutText(shown.attachments.length, messages)
+                ? withoutText(shown, messages)
                 : decodeMentions(
                     unstructured(shown.body),
                     shown.mentions,

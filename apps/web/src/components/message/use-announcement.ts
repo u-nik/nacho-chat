@@ -34,15 +34,16 @@ export function useAnnouncement(
     }
     const arrived = arrivedSince(messages, before.lastSeq, ownMemberId).at(-1);
     if (arrived !== undefined) {
-      const { body, attachments, customEmoji } = said(arrived);
+      const shown = said(arrived);
+      const { body, customEmoji } = shown;
       setAnnouncement({
         id: arrived.seq,
         text: texts.history.announce({
           author: memberLabel(arrived.author, texts.members.deletedAccount),
-          // A message without text carries files: the announcement then says how many.
+          // A message without text carries files, or deletes itself: the announcement then says so.
           text:
             body === ""
-              ? withoutText(attachments.length, texts)
+              ? withoutText(shown, texts)
               : summarize(withEmojiNames(unstructured(body), customEmoji ?? []), ANNOUNCEMENT_LENGTH),
         }),
       });

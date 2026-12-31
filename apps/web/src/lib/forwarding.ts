@@ -10,7 +10,7 @@ type ForwardedMessage = Schemas["ForwardedMessage"];
 // What a message says where only one text has room (pins, threads, announcements).
 export type Said = Pick<
   Message,
-  "kind" | "body" | "mentions" | "groupMentions" | "customEmoji" | "attachments" | "deletedAt"
+  "kind" | "body" | "mentions" | "groupMentions" | "customEmoji" | "attachments" | "deletedAt" | "selfDeleting"
 >;
 
 // The comment or, without one, what the message forwards; the server puts the same into notifications.
@@ -23,13 +23,20 @@ export function said(message: Said & Pick<Message, "forwarded">): Said {
   return { kind, body, mentions, groupMentions, customEmoji, attachments, deletedAt: message.deletedAt };
 }
 
-// What stands for a message without text: how many files it carries. A message without a comment has neither once the
-// original is deleted, or if none of its files went along.
+// What stands for a message without text: that it deletes itself, or how many files it carries. A message without a
+// comment has neither once the original is deleted, or if none of its files went along.
 export function withoutText(
-  files: number,
-  texts: { files: { count: (values: { count: number }) => string }; forward: { message: string } },
+  { attachments, selfDeleting }: Pick<Said, "selfDeleting"> & { attachments: { readonly length: number } },
+  texts: {
+    files: { count: (values: { count: number }) => string };
+    forward: { message: string };
+    selfDeleting: { message: string };
+  },
 ): string {
-  return files === 0 ? texts.forward.message : texts.files.count({ count: files });
+  if (selfDeleting != null) {
+    return texts.selfDeleting.message;
+  }
+  return attachments.length === 0 ? texts.forward.message : texts.files.count({ count: attachments.length });
 }
 
 // The block of a message that is passed on without a comment: what it forwards is forwarded again, blocks do not nest.

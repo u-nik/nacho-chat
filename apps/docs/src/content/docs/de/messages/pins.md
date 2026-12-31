@@ -9,7 +9,7 @@ Angeheftet werden Nachrichten, die alle in einer Unterhaltung immer wieder brauc
 
 ## Eine Nachricht anheften
 
-Öffne das Menü der Nachricht und wähle **Anheften**. Das geht auch mit Antworten in einem Thread. An der Nachricht steht dann, wer sie angeheftet hat.
+Öffne das Menü der Nachricht und wähle **Anheften**. Das geht auch mit Antworten in einem Thread, aber nicht mit [selbstlöschenden Nachrichten](./self-deleting.md). An der Nachricht steht dann, wer sie angeheftet hat.
 
 Das Anheften benachrichtigt niemanden. Sollen andere davon wissen, schreib eine Nachricht.
 

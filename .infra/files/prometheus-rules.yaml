@@ -272,6 +272,17 @@ groups:
           description: >-
             A message should have been deleted {{ $value | humanizeDuration }} ago, by the period its Space or channel
             has set, and still exists (3.35). The deletion fails, does not run or is still under way (5.9).
+      - alert: NachoSelfDeletingOverdue
+        # When healthy, a job deletes the message within seconds. Until then nobody gets its text any more, but the
+        # database still holds it.
+        expr: max by (namespace) (nacho_self_deleting_delay_seconds) > 900
+        labels:
+          severity: warning
+        annotations:
+          summary: "Self-deleting messages are still there although their time is over"
+          description: >-
+            A self-deleting message should have been deleted {{ $value | humanizeDuration }} ago and the database still
+            holds its text, which nobody gets to see any more (3.7). Its deletion fails or does not run (5.9).
       - alert: NachoScansFailing
         expr: |
           sum by (namespace) (rate(nacho_file_scans_total{result="error"}[15m])) > 0

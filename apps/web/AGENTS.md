@@ -107,6 +107,16 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   the sidebar holds for as long as the Space shows, and `useSavedMarks` hands them to the rows. While it has not loaded,
   no message counts as saved; `nav-saved` says with `data-count` that it has, and a browser test waits for that. Whoever
   changes an entry puts the answer into every query that holds it and reloads them (`adoptSaved`, `dropSaved`).
+- The text of a self-deleting message is in no query, no storage and no cache: `useSelfDeleting`
+  (`src/components/message/use-self-deleting.ts`) asks for it on a click, keeps it in its own state and lets go of it
+  when the time is over. Do not pass it on: not through a mutation's variables or result, not to a store, not to a
+  component that remembers it. `MessageBody` takes it with `passing`, which leaves out or clears what remembers a text
+  by its content (the highlighted code, the query of a formula, the cache of the Markdown reader). What a message of
+  this kind says elsewhere comes from `withoutText`. For which messages the time of this person runs is one query per
+  Space (`openingQueries.own`); how many have opened one of their own is another. The composer's choice is kept per
+  composer in the browser's storage (`src/lib/self-deleting-store.ts`), next to the draft and not in it: it must follow
+  the text through a reload, into another tab and past a message that failed, or that text would go out as an ordinary
+  message.
 - The activity (`src/lib/queries/activity.ts`) has no event of its own. Whatever may change it calls
   `reloadActivitySoon`, which gathers what arrives and reloads the lists on screen once, within a second and at a
   different moment in every browser. Its counter in the sidebar counts mentions alone: it reloads only if one may have

@@ -96,7 +96,7 @@ Zeig auf die Nachricht und öffne das Menü mit den drei Punkten. Auf dem Telefo
 
 Deine letzte Nachricht korrigierst du ohne Maus: Drück <kbd>↑</kbd> im leeren Feld am unteren Rand. In einem Thread öffnet die Taste deine letzte Antwort. <kbd>Enter</kbd> speichert, <kbd>Esc</kbd> bricht ab, und du schreibst im Feld am unteren Rand weiter. Stehen schon viele neuere Nachrichten darunter, bewirkt die Taste vielleicht nichts; nimm dann das Menü.
 
-Ein Space kann außerdem alle Nachrichten nach einer Zahl von Tagen löschen: [Aufbewahrung](../space/retention.md).
+Ein Space kann außerdem alle Nachrichten nach einer Zahl von Tagen löschen: [Aufbewahrung](../space/retention.md). Eine Nachricht, die kurz nach dem Lesen weg ist, ist eine [selbstlöschende Nachricht](./self-deleting.md).
 
 Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channel lässt sich nichts ändern oder löschen. Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Nachrichten anderer löschen** erlaubt, können das; es steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
 

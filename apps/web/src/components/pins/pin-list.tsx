@@ -79,7 +79,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
           // A message without text carries files.
           const text =
             shown.body === ""
-              ? withoutText(shown.attachments.length, messages)
+              ? withoutText(shown, messages)
               : decodeMentions(
                   unstructured(shown.body),
                   shown.mentions,

@@ -215,6 +215,9 @@ func newWorld(t *testing.T) *world {
 			      values ($1, $2, 0, 'https://example.com/', 'ready', 'Example', now())`, spaceID, messageID)
 			exec(`insert into message_forwards (space_id, message_id, original_id, original_conversation_id, author_id, kind, body, said_at)
 			      values ($1, $2, $3, $4, $5, 'text', 'forwarded', now())`, spaceID, messageID, id(t), conversationID, members[0])
+			exec(`insert into self_deleting_messages (space_id, message_id, body, readable_seconds, ends_at)
+			      values ($1, $2, 'for a minute', 60, now() + interval '7 days')`, spaceID, messageID)
+			exec("insert into message_openings (space_id, message_id, member_id) values ($1, $2, $3)", spaceID, messageID, members[0])
 			exec(`insert into message_versions (space_id, message_id, account_id, number, body, applied_at)
 			      select space_id, $2, account_id, 1, 'hullo', now() from memberships where space_id = $1 and id = $3`, spaceID, messageID, members[0])
 		}
@@ -495,6 +498,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"shared_conversations": 1, "channel_invitations": 1, "external_members": 0, "message_copies": 0,
 			"space_imports": 1, "import_channels": 1, "import_people": 1, "imported_members": 1,
 			"scheduled_messages": 2, "drafts": 2, "space_roles": 1,
+			// A view: it sees what whoever asks it sees. Of the two others in the general channel, one is active.
+			"self_deleting_messages": 2, "message_openings": 2, "self_deleting_readers": 1,
 		} {
 			column := "space_id"
 			if table == "spaces" {
@@ -534,6 +539,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from link_previews where space_id = $1",
 			"update message_forwards set body = 'rewritten' where space_id = $1",
 			"delete from message_forwards where space_id = $1",
+			"delete from self_deleting_messages where space_id = $1",
 			"delete from message_versions where space_id = $1",
 			"update link_preview_budgets set used = 99 where space_id = $1",
 			"update link_preview_images_removed set removed_at = now() where space_id = $1",

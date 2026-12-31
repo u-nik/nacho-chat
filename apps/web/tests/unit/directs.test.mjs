@@ -26,6 +26,7 @@ const TEXTS = {
   by: ({ name }) => `${name}:`,
   forwarded: "Forwarded:",
   forwardedMessage: "Forwarded message",
+  selfDeleting: "Self-deleting message",
   call: "Call",
   deleted: "Message deleted",
   deletedAccount: "Deleted user",
@@ -258,4 +259,10 @@ test("once the last message is deleted, only the server knows which one is the l
   // One before it goes without a trace.
   const before = list(message("2", "a", { seq: 2 }));
   assert.deepEqual(withLastMessage(before, deleted, true), { list: before, reload: false });
+});
+
+test("the line of a message that deletes itself says that and nothing of the text, with who sent it", () => {
+  const selfDeleting = { readableSeconds: 600, endsAt: "2026-12-27T10:00:00Z" };
+  assert.equal(line(message("1", "a", { body: "", selfDeleting })), "Self-deleting message");
+  assert.equal(line(message("1", "a", { author: OWN, body: "", selfDeleting })), "You: Self-deleting message");
 });

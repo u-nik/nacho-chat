@@ -102,12 +102,15 @@ const (
 	// ManageDomains names the domains whose addresses may join the space, and proves them (docs/specification.md 3.36).
 	// Whoever does lets in people nobody has invited.
 	ManageDomains
+	// AllowSelfDeleting lets people send messages that delete themselves, or rules them out (docs/specification.md 3.7).
+	// What the space has to keep, its owners answer for.
+	AllowSelfDeleting
 )
 
 // CanAsOwner answers for what is left to the owners.
 func (m Member) CanAsOwner(action OwnerAction) bool {
 	switch action {
-	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, EditRoles, ManageDomains:
+	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, EditRoles, ManageDomains, AllowSelfDeleting:
 		return m.owns()
 	default:
 		return false

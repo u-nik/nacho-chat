@@ -30,6 +30,7 @@ import { invitationQueries } from "@/lib/queries/invitations";
 import { keywordKeys } from "@/lib/queries/keywords";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
+import { applyOpened, reloadOpenings } from "@/lib/queries/openings";
 import { applyExpiry } from "@/lib/queries/retention";
 import { roleQueries } from "@/lib/queries/roles";
 import { reloadSaved } from "@/lib/queries/saved";
@@ -553,6 +554,14 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       if (isMemberOf(queryClient, event.spaceId)) {
         reloadSaved(queryClient, event.spaceId);
       }
+      return;
+    case "openings.changed":
+      if (isMemberOf(queryClient, event.spaceId)) {
+        reloadOpenings(queryClient, event.spaceId);
+      }
+      return;
+    case "message.opened":
+      applyOpened(queryClient, event, { opened: event.opened, readers: event.readers });
       return;
     case "channel-groups.changed":
       if (isMemberOf(queryClient, event.spaceId)) {

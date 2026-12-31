@@ -745,6 +745,7 @@ where msg.space_id = $1
   and msg.conversation_id = $2
   and msg.id = $3
   and msg.deleted_at is null
+  and not exists (select 1 from self_deleting_messages s where s.space_id = msg.space_id and s.message_id = msg.id)
 `
 
 type GetTriggerMessageParams struct {
@@ -763,7 +764,7 @@ type GetTriggerMessageRow struct {
 }
 
 // The message of a trigger, with whether its author is a person: only what a person writes or reacts to counts. A
-// deleted message is not there.
+// deleted message is not there, nor is one that deletes itself: its text goes to no workflow, and none could answer it.
 func (q *Queries) GetTriggerMessage(ctx context.Context, arg GetTriggerMessageParams) (GetTriggerMessageRow, error) {
 	row := q.db.QueryRow(ctx, getTriggerMessage, arg.SpaceID, arg.ConversationID, arg.ID)
 	var i GetTriggerMessageRow

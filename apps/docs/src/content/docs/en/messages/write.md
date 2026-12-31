@@ -96,7 +96,7 @@ Point at the message and open the menu with the three dots. On a phone, press an
 
 To correct your last message without the mouse, press <kbd>↑</kbd> in the empty field at the bottom. In a thread, it opens your last reply. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels, and you write on in the field at the bottom. If many newer messages follow yours, the key may do nothing; use the menu then.
 
-A space can also delete all messages after a number of days: [Retention](../space/retention.md).
+A space can also delete all messages after a number of days: [Retention](../space/retention.md). A message that is gone soon after somebody has read it is a [self-deleting message](./self-deleting.md).
 
 You can edit only your own messages. In an archived channel, nothing can be changed or deleted. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Delete messages of others** can delete them; that is recorded in the [audit log](../space/audit-log.md), without the text.
 

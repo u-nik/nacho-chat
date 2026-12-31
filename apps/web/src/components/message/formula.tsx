@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef } from "react";
+import { type RefObject, useRef } from "react";
+import type { FormulaElement } from "@/lib/formula-tree";
 import { formulaQueries } from "@/lib/queries/formulas";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import { FormulaDrawing } from "./formula-drawing";
 import { useOverflow } from "./use-overflow";
+import { usePassingFormula } from "./use-passing-formula";
 import { useSeen } from "./use-seen";
 
 interface FormulaProps {
@@ -18,17 +20,20 @@ interface FormulaProps {
   inField?: boolean;
 }
 
-// A formula: in a message, in the composer and in the dialog that changes one. The tool that reads it loads once the
-// first formula is visible. Until then, and if it cannot be read, is too long or takes too long, its source appears as
-// it stands in the text (src/lib/formula-runner.ts).
-export function Formula({ source, display, drawn = true, inField = false }: FormulaProps) {
+interface FormulaFrameProps {
+  ref: RefObject<HTMLSpanElement | null>;
+  source: string;
+  display: boolean;
+  inField: boolean;
+  // What it is drawn with; null: its source appears.
+  formula: FormulaElement | null;
+  // It may still be drawn.
+  pending: boolean;
+}
+
+function FormulaFrame({ ref, source, display, inField, formula, pending }: FormulaFrameProps) {
   const messages = useMessages();
-  const ref = useRef<HTMLSpanElement>(null);
-  const readable = drawn && source.trim() !== "";
-  const seen = useSeen(ref, readable);
-  const { data, isPending } = useQuery({ ...formulaQueries.formula(source, display), enabled: seen && readable });
   const overflows = useOverflow(ref);
-  const formula = readable ? (data ?? null) : null;
   return (
     <span
       ref={ref}
@@ -42,7 +47,7 @@ export function Formula({ source, display, drawn = true, inField = false }: Form
       // For copying it into a field (src/lib/rich-text/formula-node.ts).
       data-latex={source}
       data-display={display ? "block" : "inline"}
-      data-formula={formula !== null ? "drawn" : readable && isPending ? "pending" : "source"}
+      data-formula={formula !== null ? "drawn" : pending ? "pending" : "source"}
       {...(overflows && !inField ? { role: "group", tabIndex: 0, "aria-label": messages.message.formula } : {})}
     >
       {formula === null ? (
@@ -58,5 +63,34 @@ export function Formula({ source, display, drawn = true, inField = false }: Form
         <FormulaDrawing formula={formula} />
       )}
     </span>
+  );
+}
+
+// A formula: in a message, in the composer and in the dialog that changes one. The tool that reads it loads once the
+// first formula is visible. Until then, and if it cannot be read, is too long or takes too long, its source appears as
+// it stands in the text (src/lib/formula-runner.ts).
+export function Formula({ source, display, drawn = true, inField = false }: FormulaProps) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const readable = drawn && source.trim() !== "";
+  const seen = useSeen(ref, readable);
+  const { data, isPending } = useQuery({ ...formulaQueries.formula(source, display), enabled: seen && readable });
+  const formula = readable ? (data ?? null) : null;
+  return <FormulaFrame ref={ref} {...{ source, display, inField, formula }} pending={readable && isPending} />;
+}
+
+// The same formula for a text that must not outlast the component that shows it: no query learns of it.
+export function PassingFormula({ source, display, drawn = true }: Omit<FormulaProps, "inField">) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const readable = drawn && source.trim() !== "";
+  const seen = useSeen(ref, readable);
+  const read = usePassingFormula(source, display, seen && readable);
+  const formula = readable ? (read ?? null) : null;
+  return (
+    <FormulaFrame
+      ref={ref}
+      {...{ source, display, formula }}
+      inField={false}
+      pending={readable && read === undefined}
+    />
   );
 }

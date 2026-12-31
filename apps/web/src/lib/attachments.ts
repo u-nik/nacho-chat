@@ -24,7 +24,7 @@ export interface OutgoingAttachment {
   size: number;
 }
 
-export type RefusalReason = FileProblem | "too_many";
+export type RefusalReason = FileProblem | "too_many" | "text_only";
 
 export interface Refusal {
   name: string;
@@ -72,8 +72,16 @@ export function placesWithout(
 }
 
 // Which of the offered files the composer accepts when it already holds `count`. Only what the server would also reject
-// is refused: empty files, files that are too large and everything beyond the maximum per message.
-export function sortOffer<T extends { name: string; size: number }>(count: number, files: readonly T[]): Offer<T> {
+// is refused: empty files, files that are too large, everything beyond the maximum per message, and any file for a
+// message that deletes itself (`textOnly`).
+export function sortOffer<T extends { name: string; size: number }>(
+  count: number,
+  files: readonly T[],
+  textOnly = false,
+): Offer<T> {
+  if (textOnly) {
+    return { accepted: [], refused: files.map((file) => ({ name: file.name, reason: "text_only" })) };
+  }
   const offer: Offer<T> = { accepted: [], refused: [] };
   for (const file of files) {
     const problem = fileProblem(file.size);

@@ -1,4 +1,4 @@
-import { type ComponentProps, memo, useMemo } from "react";
+import { type ComponentProps, memo, useEffect, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { ProfileTriggersContext } from "@/components/members/use-profile-triggers";
 import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
@@ -12,15 +12,16 @@ import {
   markMentions,
   matchMarker,
 } from "@/lib/markdown";
+import { forgetText } from "@/lib/markdown-reader";
 import { SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
 import { mentionToken, referencedChannels, splitMentions } from "@/lib/mentions";
 import { seesWholeSpace } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
-import { CodeBlock } from "./code-block";
+import { CodeBlock, PlainCodeBlock } from "./code-block";
 import { Mention } from "./mention";
-import { MessageFormula } from "./message-formula";
+import { MessageFormula, PassingMessageFormula } from "./message-formula";
 import { MessageTable } from "./message-table";
 import { useMarkdownReading } from "./use-markdown-reading";
 import { type MentionScope, MentionScopeContext } from "./use-mention-scope";
@@ -113,6 +114,8 @@ const COMPONENTS: Components = {
   ),
 };
 
+const PASSING_COMPONENTS: Components = { ...COMPONENTS, pre: PlainCodeBlock, var: PassingMessageFormula };
+
 const NO_MENTIONS: MentionScope["mentions"] = [];
 const NO_GROUPS: MentionScope["groupMentions"] = [];
 const NO_EMOJI: MentionScope["customEmoji"] = [];
@@ -159,6 +162,9 @@ interface MessageBodyProps {
   keywords?: KeywordSet;
   // The text continues a line (`/me`): its emoji keep the size of the text, even if there is nothing else.
   inSentence?: boolean;
+  // The text must not outlast this component (a self-deleting message, specification 3.7): no query learns of it, and the
+  // reader of the Markdown forgets it.
+  passing?: boolean;
   className?: string;
 }
 
@@ -174,6 +180,7 @@ export const MessageBody = memo(function MessageBody({
   matches = NO_MATCHES,
   keywords = NO_KEYWORDS,
   inSentence = false,
+  passing = false,
   className,
 }: MessageBodyProps) {
   const spaceId = space.id;
@@ -207,6 +214,7 @@ export const MessageBody = memo(function MessageBody({
   // Read first, then render: rendering works recursively and would fail on a text nested too deeply; a long one is read
   // by a worker with a time limit. Until then it appears as text.
   const markdown = useMarkdownReading(body);
+  useEffect(() => (passing ? () => forgetText(body) : undefined), [passing, body]);
   return (
     <div
       className={cn("flex min-w-0 flex-col gap-2 wrap-anywhere", largeEmoji ? "text-emoji" : "text-body", className)}
@@ -221,7 +229,7 @@ export const MessageBody = memo(function MessageBody({
             allowedElements={ELEMENTS}
             unwrapDisallowed
             urlTransform={linkTarget}
-            components={COMPONENTS}
+            components={passing ? PASSING_COMPONENTS : COMPONENTS}
           >
             {body}
           </Markdown>
