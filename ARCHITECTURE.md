@@ -54,6 +54,13 @@ The [README](README.md#structure) lists them. Beyond that:
   (specification 5.12, 7.6). Apps that receive pre-release versions ask the release with the tag `desktop-prerelease`
   for its `latest.json` as well (`.github/scripts/desktop-prerelease.mjs`): under another tag they would get no
   pre-release any more, and nobody would notice.
+- What the app says itself (menu, tray, questions, first-run screen) is in `apps/desktop/src/messages/<language>.json`,
+  by the rules of the web client's texts (`apps/web/AGENTS.md`, "Texts"), with placeholders such as `{version}` and
+  nothing else of an ICU message: no plural forms, so a text that counts fits every number (specification 5.12).
+- The rule that matches a person's languages with those there are stands in four places:
+  `apps/server/internal/locale/locale.go`, `apps/web/src/lib/locale.ts`, and `src-tauri/src/texts.rs` and
+  `src/language.js` in `apps/desktop`. Whoever changes it changes all four; their tests read the same examples
+  (`apps/server/internal/locale/testdata/languages.json`).
 
 ## Packages of the server
 
