@@ -26,7 +26,7 @@ You join with the microphone on and the camera off. In a direct message, the oth
 
 ### Watch shared screens
 
-Two people can share their screens at the same time. Both screens stand side by side, each with the name of the person. On a phone, or beside an open thread, one is large and the other small.
+Two people can share their screens at the same time. Both screens stand side by side, each with the name of the person. Where there is little room, as on a phone, one is large and the other small.
 
 ![Two shared screens side by side in a call, with the people in a row below them](../../../../assets/screenshots/en/messages/call-screens.webp)
 
@@ -35,7 +35,7 @@ Two people can share their screens at the same time. Both screens stand side by 
 - A screen shared with sound has a button that mutes it, for you alone.
 - Your own screen shows only as a small picture. Click it to see what the others see.
 
-If two people already share, wait until one of them stops. If several people start at the same moment, Nacho takes a screen back and tells its owner: they can try again.
+If two people already share, wait until one of them stops. If several people start at the same moment and that makes more than two, Nacho takes back the screens that have just begun and tells their owners: they can try again.
 
 ### Do something else meanwhile
 

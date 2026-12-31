@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 import type { CallPerson } from "@/lib/call-session";
-import { arrangeScreens, gridColumns, screenClick } from "@/lib/calls";
+import { arrangeScreens, gridColumns, keptChoice, screenClick } from "@/lib/calls";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import { CallScreen } from "./call-screen";
@@ -22,9 +22,9 @@ export function CallScreens({ screens, children, tiles }: CallScreensProps) {
   const area = useRef<HTMLDivElement>(null);
   const narrow = useNarrowCall(area);
   const [chosen, setChosen] = useState<string | null>(null);
-  // Whoever stops and shows their screen again later has not been chosen for that one.
-  if (chosen !== null && !screens.some((person) => person.id === chosen)) {
-    setChosen(null);
+  const kept = keptChoice(screens, chosen);
+  if (kept !== chosen) {
+    setChosen(kept);
   }
   const { large } = arrangeScreens(screens, chosen, narrow);
   const layout = large.length === 0 ? "grid" : screens.length === 1 ? "beside" : "below";

@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expectAccessible } from "./support/accessibility.ts";
 import {
   allowAbruptLeave,
+  callConnection,
   callOf,
   expectLive,
   FAKE_DEVICES,
@@ -23,6 +24,9 @@ const STAGE = '[data-testid="call-stage"]';
 
 // A screen that has run for longer than CALL_SCREEN_SETTLE_MS (apps/web/src/constants/chat.ts) goes back for nobody.
 const SETTLED = 6_000;
+
+// What livekit-client logs when it sends a screen that is off already.
+const NO_SIZE = "could not determine track dimensions";
 
 async function share(page: Page): Promise<void> {
   await page.getByTestId("call-screen").click();
@@ -182,6 +186,64 @@ test("two who begin at the same moment never displace a screen that runs", async
   await expect(page.getByTestId("call-screen")).toHaveAttribute("data-on", "true");
   await expect(screenOf(bensPage, annasId)).toBeVisible();
   await expect(screenOf(cleosPage, annasId)).toBeVisible();
+});
+
+test("a screen stopped in the browser's own bar while the call reconnects shows for nobody", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  guard.allowConsole(new RegExp(`^${NO_SIZE}`));
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const picker = await fakePicker(bensPage, "Ben");
+  const connection = await callConnection(bensPage, guard);
+  await bensPage.reload();
+  await callOf(page, bensPage);
+  await connection.cut();
+  await bensPage.getByTestId("call-screen").click();
+  await expect.poll(picker.asked).toBe(1);
+  await picker.stop();
+  await picker.hold();
+  // livekit-client looks for the size of the screen, which is off by then: from here on it goes out.
+  const sending = bensPage.waitForEvent("console", (message) => message.text().startsWith(NO_SIZE));
+  connection.restore();
+  await sending;
+  const began = Date.now();
+  await expect.poll(() => Date.now() - began, { timeout: 2 * SETTLED }).toBeGreaterThan(SETTLED);
+  await expect(bensPage.getByTestId("call-screen")).toHaveAttribute("data-on", "false");
+  await expect(page.getByTestId("call-screen-share")).toHaveCount(0);
+  await bensPage.getByTestId("call-screen").click();
+  await expect.poll(picker.asked).toBe(2);
+});
+
+test("whoever comes back after a long outage takes their screen back if two others show theirs", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  const { bensPage, cleosPage, annasId, bensId, cleosId } = await spaceWithThree(page, newSession);
+  const connection = await callConnection(bensPage, guard);
+  await bensPage.reload();
+  await callOf(page, bensPage, cleosPage);
+  await share(page);
+  await share(bensPage);
+  await expect(screensOn(cleosPage)).toHaveCount(2, MEDIA);
+
+  await connection.cut({ media: true });
+  await expect(screenOf(cleosPage, bensId)).toHaveCount(0, MEDIA);
+  await share(cleosPage);
+  const began = Date.now();
+  await expect.poll(() => Date.now() - began, { timeout: 2 * SETTLED }).toBeGreaterThan(SETTLED);
+  connection.restore();
+  await expect(bensPage.getByTestId("toast-call-screen_taken_back")).toBeVisible(MEDIA);
+  await expect(bensPage.getByTestId("call-screen")).toHaveAttribute("data-on", "false");
+  for (const own of [page, bensPage, cleosPage]) {
+    await expect(screenOf(own, annasId)).toBeVisible(MEDIA);
+    await expect(screenOf(own, cleosId)).toBeVisible(MEDIA);
+    await expect(screensOn(own)).toHaveCount(2);
+  }
 });
 
 test("where the call is narrow, one screen is large, and a tap swaps them", async ({ page, newSession }) => {

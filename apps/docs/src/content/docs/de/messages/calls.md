@@ -26,7 +26,7 @@ Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer
 
 ### Geteilte Bildschirme ansehen
 
-Zwei Personen können ihren Bildschirm gleichzeitig teilen. Beide stehen nebeneinander, jeder mit dem Namen der Person. Auf dem Handy oder neben einem geöffneten Thread ist einer groß und der andere klein.
+Zwei Personen können ihren Bildschirm gleichzeitig teilen. Beide stehen nebeneinander, jeder mit dem Namen der Person. Wo wenig Platz ist, etwa auf dem Handy, ist einer groß und der andere klein.
 
 ![Zwei geteilte Bildschirme nebeneinander in einem Anruf, darunter die Personen in einer Reihe](../../../../assets/screenshots/de/messages/call-screens.webp)
 
@@ -35,7 +35,7 @@ Zwei Personen können ihren Bildschirm gleichzeitig teilen. Beide stehen nebenei
 - Ein Bildschirm mit Ton hat einen Knopf, der ihn stumm schaltet, nur für dich.
 - Dein eigener Bildschirm ist nur ein kleines Bild. Klick darauf, um zu sehen, was die anderen sehen.
 
-Teilen schon zwei Personen, warte, bis eine von ihnen aufhört. Fangen mehrere im selben Moment an, nimmt Nacho einen Bildschirm zurück und sagt das der Person: Sie kann es noch einmal versuchen.
+Teilen schon zwei Personen, warte, bis eine von ihnen aufhört. Fangen mehrere im selben Moment an und sind es dann mehr als zwei, nimmt Nacho die gerade begonnenen Bildschirme zurück und sagt das den Personen: Sie können es noch einmal versuchen.
 
 ### Nebenbei etwas anderes tun
 

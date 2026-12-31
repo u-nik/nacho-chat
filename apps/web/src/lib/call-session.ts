@@ -113,7 +113,7 @@ let closings = 0;
 let choosingFor: Room | null = null;
 // What the person shows, from their choice until the screen is off again.
 let capture: MediaStream | null = null;
-// When their screen went out (performance.now()); null until the media server has it.
+// When their screen went out (performance.now()), or once more after a long outage; null until the media server has it.
 let sharedAt: number | null = null;
 // Whose screens the person hears nothing of, for as long as they are in the call.
 const mutedScreens = new Set<string>();
@@ -244,6 +244,13 @@ function endOf(lk: LiveKit, reason: number | undefined): CallEnd | null {
 
 function wire(lk: LiveKit, next: Room): void {
   const { RoomEvent } = lk;
+  // Before `refresh` runs for the same event. After a full reconnect LiveKit sends the screen again: others may have taken
+  // its place meanwhile, so it counts as one that has just begun.
+  next.on(RoomEvent.LocalTrackPublished, (publication) => {
+    if (room === next && publication.source === lk.Track.Source.ScreenShare) {
+      sharedAt = performance.now();
+    }
+  });
   for (const event of [
     RoomEvent.ParticipantConnected,
     RoomEvent.ParticipantDisconnected,
@@ -497,34 +504,44 @@ function refuseThirdScreen(): void {
 }
 
 async function sendScreen(own: Room, lk: LiveKit, stream: MediaStream): Promise<void> {
-  // The person may have stopped it in the browser's own bar already.
-  if (stream.getVideoTracks().every((track) => track.readyState === "ended")) {
-    dropCapture();
+  const { ScreenShare, ScreenShareAudio } = lk.Track.Source;
+  const stopped = () => stream.getVideoTracks().every((track) => track.readyState === "ended");
+  // Picture and sound are both waited for, even if one of them fails: what went out afterwards would stay.
+  const sent = stopped()
+    ? []
+    : await Promise.allSettled(
+        stream.getTracks().map((track) =>
+          own.localParticipant.publishTrack(track, {
+            source: track.kind === "video" ? ScreenShare : ScreenShareAudio,
+          }),
+        ),
+      );
+  // The person may have stopped it in the browser's own bar before it was out: while the call reconnects, that takes a
+  // moment, and LiveKit listens for the end of a track only afterwards.
+  if (stopped()) {
+    if (room === own) {
+      await endScreen(own, lk);
+    }
     return;
   }
-  const { ScreenShare, ScreenShareAudio } = lk.Track.Source;
-  await Promise.all(
-    stream
-      .getTracks()
-      .map((track) =>
-        own.localParticipant.publishTrack(track, { source: track.kind === "video" ? ScreenShare : ScreenShareAudio }),
-      ),
-  );
-  // Not when the person has stopped or left in the meantime.
-  if (capture === stream) {
-    sharedAt = performance.now();
+  const failed = sent.find((result) => result.status === "rejected");
+  if (failed !== undefined) {
+    throw failed.reason;
   }
 }
 
 async function endScreen(own: Room, lk: LiveKit): Promise<void> {
   dropCapture();
   const local = own.localParticipant;
-  for (const source of [lk.Track.Source.ScreenShare, lk.Track.Source.ScreenShareAudio]) {
-    const track = local.getTrackPublication(source)?.track;
-    if (track !== undefined) {
-      await local.unpublishTrack(track);
-    }
-  }
+  // Both at once: the sound goes even if taking the picture back fails.
+  await Promise.all(
+    [lk.Track.Source.ScreenShare, lk.Track.Source.ScreenShareAudio].map(async (source) => {
+      const track = local.getTrackPublication(source)?.track;
+      if (track !== undefined) {
+        await local.unpublishTrack(track);
+      }
+    }),
+  );
 }
 
 // Mutes the sound of somebody's screen for the person alone, or lets it sound again.

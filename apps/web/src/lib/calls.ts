@@ -99,6 +99,14 @@ export function arrangeScreens<T extends Screen>(
   return { large, small: screens.filter((screen) => !large.includes(screen)) };
 }
 
+// The choice as long as it says something: not once the chosen screen has stopped, nor where it is large without it, as
+// after the other one has stopped. The next one to begin would come small otherwise.
+export function keptChoice<T extends Screen>(screens: readonly T[], chosen: string | null): string | null {
+  const byItself = arrangeScreens(screens, null, false).large;
+  const largeAnyway = byItself.length === 1 && byItself[0]?.id === chosen;
+  return largeAnyway || !screens.some((screen) => screen.id === chosen) ? null : chosen;
+}
+
 // What a click on a screen does: it makes the screen large ("enlarge") or takes it back ("shrink"), and `chosen` is the
 // choice after it. Null where a click changes nothing, as on the only screen there is.
 export function screenClick<T extends Screen>(

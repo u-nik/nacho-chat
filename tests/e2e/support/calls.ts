@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { addMember, signUp } from "./app.ts";
 import { expectConversation, ownMemberId, type Pair, spaceWithTwo } from "./chat.ts";
 import type { PageGuard } from "./guard.ts";
@@ -45,16 +45,94 @@ export function screenOf(page: Page, memberId: string): Locator {
   return page.locator(`[data-testid="call-screen-share"][data-member-id="${memberId}"]`);
 }
 
+/** From its next load on, the page gets a silent microphone; for browsers that were not started with FAKE_DEVICES. */
+export async function silentMicrophone(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
+  });
+}
+
+/** The person's connection to the media server, which a test cuts and brings back. */
+export interface CallConnection {
+  /**
+   * Until `restore`, every attempt to come back fails; the first one has when this returns. With `media`, the pictures
+   * and voices are cut as well, and the media server lets the person go.
+   */
+  cut: (options?: { media: boolean }) => Promise<void>;
+  restore: () => void;
+}
+
+interface ConnectionWindow {
+  nachoE2eConnections: RTCPeerConnection[];
+}
+
+/** To be called before the page loads. */
+export async function callConnection(page: Page, guard: PageGuard): Promise<CallConnection> {
+  // livekit-client logs every attempt that fails, and that the media server no longer knows the person.
+  guard.allowConsole(/^Websocket closed during connection establishment/);
+  guard.allowConsole(/^Received leave request while trying to \(re\)connect/);
+  let down = false;
+  let refused = () => {};
+  const open = new Set<WebSocketRoute>();
+  await page.routeWebSocket(/\/rtc\b/, (socket) => {
+    if (down) {
+      void socket.close();
+      refused();
+      return;
+    }
+    socket.connectToServer();
+    open.add(socket);
+  });
+  await page.addInitScript(() => {
+    const connections: RTCPeerConnection[] = [];
+    Object.assign(window, { nachoE2eConnections: connections });
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+      constructor(configuration?: RTCConfiguration) {
+        super(configuration);
+        connections.push(this);
+      }
+    };
+  });
+  return {
+    cut: async ({ media } = { media: false }) => {
+      down = true;
+      const triedAgain = new Promise<void>((resolve) => {
+        refused = resolve;
+      });
+      if (media) {
+        await page.evaluate(() => {
+          for (const connection of (window as unknown as ConnectionWindow).nachoE2eConnections) {
+            connection.close();
+          }
+        });
+      }
+      await Promise.all([...open].map((socket) => socket.close()));
+      open.clear();
+      await triedAgain;
+    },
+    restore: () => {
+      down = false;
+    },
+  };
+}
+
 export interface Picker {
   /** From now on the choice stays open until `answer`, as with a person who takes their time. */
   hold: () => Promise<void>;
   answer: (choice: "screen" | "cancel") => Promise<void>;
   /** How often the page has asked. */
   asked: () => Promise<number>;
+  /** Stops what was chosen last, as "Stop sharing" in the browser's own bar does. */
+  stop: () => Promise<void>;
 }
 
 interface PickerWindow {
-  nachoE2ePicker: { held: boolean; asked: number; answer: ((choice: "screen" | "cancel") => void) | null };
+  nachoE2ePicker: {
+    held: boolean;
+    asked: number;
+    answer: ((choice: "screen" | "cancel") => void) | null;
+    chosen: MediaStream | null;
+  };
 }
 
 /**
@@ -64,7 +142,7 @@ interface PickerWindow {
 export async function fakePicker(page: Page, label: string, { sound = false } = {}): Promise<Picker> {
   await page.addInitScript(
     ({ text, withSound }) => {
-      const picker: PickerWindow["nachoE2ePicker"] = { held: false, asked: 0, answer: null };
+      const picker: PickerWindow["nachoE2ePicker"] = { held: false, asked: 0, answer: null, chosen: null };
       Object.assign(window, { nachoE2ePicker: picker });
       const draw = () => {
         const canvas = document.createElement("canvas");
@@ -110,7 +188,8 @@ export async function fakePicker(page: Page, label: string, { sound = false } = 
             throw new DOMException("Permission denied", "NotAllowedError");
           }
         }
-        return draw();
+        picker.chosen = draw();
+        return picker.chosen;
       };
     },
     { text: label, withSound: sound },
@@ -125,6 +204,14 @@ export async function fakePicker(page: Page, label: string, { sound = false } = 
         (window as unknown as PickerWindow).nachoE2ePicker.answer?.(answer);
       }, choice),
     asked: () => page.evaluate(() => (window as unknown as PickerWindow).nachoE2ePicker.asked),
+    stop: () =>
+      page.evaluate(() => {
+        for (const track of (window as unknown as PickerWindow).nachoE2ePicker.chosen?.getTracks() ?? []) {
+          track.stop();
+          // The browser says so only if it was not the page that stopped it.
+          track.dispatchEvent(new Event("ended"));
+        }
+      }),
   };
 }
 

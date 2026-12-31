@@ -6,6 +6,7 @@ import {
   callMinutes,
   callsOnPage,
   gridColumns,
+  keptChoice,
   offersCall,
   ringsFor,
   runningCall,
@@ -161,6 +162,16 @@ test("a click enlarges a screen and a second one goes back", () => {
   assert.deepEqual(screenClick(own, "me", false, "me"), { chosen: null, action: "shrink" });
   assert.deepEqual(screenClick(own, "me", false, "a"), { chosen: null, action: "enlarge" });
   assert.deepEqual(screenClick(sharing("me"), null, false, "me"), { chosen: "me", action: "enlarge" });
+});
+
+test("a choice lasts as long as there is something to choose", () => {
+  assert.equal(keptChoice(sharing("a", "b"), "a"), "a");
+  assert.equal(keptChoice(sharing("me", "a"), "me"), "me");
+  assert.equal(keptChoice(sharing("me"), "me"), "me");
+  assert.equal(keptChoice(sharing("a", "b"), null), null);
+  // The chosen one has stopped, or is the only one left: the next one to begin stands beside it again.
+  assert.equal(keptChoice(sharing("b"), "a"), null);
+  assert.equal(keptChoice(sharing("a"), "a"), null);
 });
 
 test("in a narrow call a tap on either screen swaps them", () => {

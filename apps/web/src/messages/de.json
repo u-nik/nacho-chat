@@ -1505,7 +1505,7 @@
       "camera": "Die Kamera lässt sich nicht einschalten. Erlaube sie Nacho in den Datenschutzeinstellungen des Systems."
     },
     "screenTaken": "{names} teilen gerade den Bildschirm. Es teilen höchstens zwei Personen gleichzeitig: Warte, bis jemand aufhört.",
-    "screenTakenBack": "Dein Bildschirm wird nicht mehr geteilt: Andere haben im selben Moment angefangen, und es teilen höchstens zwei Personen gleichzeitig. Versuche es noch einmal.",
+    "screenTakenBack": "Dein Bildschirm wird nicht mehr geteilt: Es teilen höchstens zwei Personen gleichzeitig, und es war einer zu viel. Du kannst es noch einmal versuchen.",
     "end": {
       "removed": "Du bist nicht mehr in diesem Anruf: Die Konversation gehört dir nicht mehr, oder du bist abgemeldet.",
       "ended": "Der Anruf ist beendet.",
