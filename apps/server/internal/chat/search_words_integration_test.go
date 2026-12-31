@@ -38,6 +38,12 @@ func TestASearchIsReadWithItsLastWordAsABeginning(t *testing.T) {
 		{"de", "Rechnungsprü", searchWords{"'rechnungspru':*", "'rechnungspru'"}},
 		{"de", "Rechnungsprüfu", searchWords{"'rechnungsprufu':* | 'rechnungspruf'", "'rechnungsprufu'"}},
 		{"de", "Maß", searchWords{"'mass':*", "'mass'"}},
+		// Not to a stop word, "doing" and "warst": the last word would not count any more. 'do' is the stem of "doingly".
+		{"en", "doi", searchWords{"'doi':* | 'do'", "'doi'"}},
+		{"en", "paper doi", searchWords{"'paper' & 'doi':* | 'paper' & 'do'", "'paper' & 'doi'"}},
+		{"de", "Star Wars", searchWords{"'star' & 'wars':* | 'star' & 'war'", "'star' & 'war'"}},
+		{"de", "-Star Wars", searchWords{"!'star' & 'wars':* | !'star' & 'war'", "!'star' & 'war'"}},
+		{"de", "Star_Wars", searchWords{"'star' <-> 'wars':* | 'star' <-> 'war'", "'star' <-> 'war'"}},
 		// One that PostgreSQL reads several words out of: each that ends where the text does.
 		{"en", "dash-boar", searchWords{"'dash-boar':* <-> 'dash' <-> 'boar':*", ""}},
 		// No beginnings: too short, in a phrase, excluded, a stop word, a number that is over.
@@ -73,7 +79,7 @@ func TestNoSearchIsASyntaxError(t *testing.T) {
 	t.Cleanup(func() { _ = app.Close(t.Context()) })
 	pieces := []string{
 		"&", "|", "!", "(", ")", ":", "*", ":*", "'", "''", `\`, `"`, "-", "<->", "<", ">", " ", " ", " ", " or ", ":A", "%", "$1", "/", ".", ",", "_", "@", "#", "+",
-		"board", "boar", "planni", "the", "documentat", "ü", "ß", "1", "2026", "xqx", "xq", "x", "日本語", "🎉", "e\u0301", "https://example.com/pa", "report_final.p",
+		"board", "boar", "planni", "the", "documentat", "doi", "wars", "ü", "ß", "1", "2026", "xqx", "xq", "x", "日本語", "🎉", "e\u0301", "https://example.com/pa", "report_final.p",
 	}
 	r := rand.New(rand.NewPCG(56, 56))
 	const texts = 4000

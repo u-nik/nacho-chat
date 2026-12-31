@@ -1664,7 +1664,7 @@
     "pending": "Searching …",
     "empty": {
       "title": "Nothing found for “{query}”",
-      "text": "The search finds whole words; of the last one, the first {min, number} letters are enough. Check the spelling or leave a word out.",
+      "text": "The search finds whole words and skips very common ones; of the last word, the first {min, number} letters are enough. Check the spelling or leave a word out.",
       "filtered": "The search is narrowed. Without filters there may be hits."
     },
     "results": "Hits",

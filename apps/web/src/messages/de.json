@@ -1664,7 +1664,7 @@
     "pending": "Suche läuft …",
     "empty": {
       "title": "Nichts gefunden für „{query}“",
-      "text": "Die Suche findet ganze Wörter; vom letzten reichen die ersten {min, number} Buchstaben. Prüfe die Schreibweise oder nimm ein Wort heraus.",
+      "text": "Die Suche findet ganze Wörter und übergeht sehr häufige; vom letzten Wort reichen die ersten {min, number} Buchstaben. Prüfe die Schreibweise oder nimm ein Wort heraus.",
       "filtered": "Die Suche ist eingeengt. Ohne Filter gibt es vielleicht Treffer."
     },
     "results": "Treffer",

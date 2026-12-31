@@ -64,8 +64,13 @@ func readSearch(ctx context.Context, queries *dbgen.Queries, language, text stri
 	if !ok {
 		return words, nil
 	}
+	// A completed word may be a stop word, as "doing" is behind "doi". PostgreSQL leaves it out, and what remains would find
+	// every message without regard to the last word, or be no query at all.
+	completed := slices.DeleteFunc(readings[3:], func(reading string) bool {
+		return strings.Count(reading, "'") < strings.Count(readings[2], "'")
+	})
 	alternatives := []string{strings.Join(parts, "':*")}
-	for _, reading := range append(readings[:1:1], readings[3:]...) {
+	for _, reading := range append(readings[:1:1], completed...) {
 		if !begins(reading, parts) && !slices.Contains(alternatives, reading) {
 			alternatives = append(alternatives, reading)
 		}
