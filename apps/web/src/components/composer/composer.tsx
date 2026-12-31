@@ -13,7 +13,7 @@ import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
 import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
 import type { EditLast } from "@/lib/composer";
-import { canAskToAcknowledge, isChannel, isOwnChat } from "@/lib/conversations";
+import { isChannel, isOwnChat, reachesSomebody } from "@/lib/conversations";
 import { isMarked, NO_MARKS } from "@/lib/priority";
 import { cn } from "@/lib/utils";
 import { channelWorkflowRights } from "@/lib/workflows";
@@ -266,9 +266,9 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
               />
             )}
             {/* Also at rest: what the next message is marked with never goes out unnoticed. */}
-            {isMarked(composer.marks.chosen) && (
+            {isMarked(composer.marks.sent) && (
               <ChosenMarks
-                marks={composer.marks.chosen}
+                marks={composer.marks.sent}
                 disabled={composer.marks.disabled}
                 onClear={() => {
                   composer.marks.change(NO_MARKS);
@@ -328,7 +328,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
                 {composer.marks.offered && buttons && (
                   <PriorityMenu
                     marks={composer.marks.chosen}
-                    asks={canAskToAcknowledge(conversation, space.membership.memberId)}
+                    asks={reachesSomebody(conversation, space.membership.memberId)}
                     selfDeleting={selfDeleting.seconds !== null}
                     className={cn(stacked && "order-last")}
                     disabled={composer.marks.disabled}

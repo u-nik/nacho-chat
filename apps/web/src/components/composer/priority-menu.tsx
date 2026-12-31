@@ -12,7 +12,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { type MessageMarks, PRIORITIES, shownPriority, withPriority, withRequest } from "@/lib/priority";
+import {
+  type MessageMarks,
+  PRIORITIES,
+  shownPriority,
+  withoutRequest,
+  withPriority,
+  withRequest,
+} from "@/lib/priority";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 
@@ -23,7 +30,7 @@ interface PriorityMenuProps {
   marks: MessageMarks;
   // Whether there is anybody who could acknowledge the message: not in the chat with oneself or with a bot.
   asks: boolean;
-  // The message deletes itself: it takes a priority but no request.
+  // The message deletes itself: it takes a priority but no request, whatever is ticked for an ordinary one.
   selfDeleting: boolean;
   disabled: boolean;
   className?: string;
@@ -77,7 +84,7 @@ export function PriorityMenu({
         <DropdownMenuLabel>{texts.menu}</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={marks.priority ?? STANDARD}
-          onValueChange={(value) => choose(withPriority(marks, shownPriority(value), asks && !selfDeleting))}
+          onValueChange={(value) => choose(withPriority(marks, shownPriority(value), asks))}
         >
           {[STANDARD, ...PRIORITIES].map((level) => {
             const priority = shownPriority(level);
@@ -98,7 +105,7 @@ export function PriorityMenu({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuCheckboxItem
-              checked={marks.acknowledgementRequested}
+              checked={(selfDeleting ? withoutRequest(marks) : marks).acknowledgementRequested}
               disabled={selfDeleting}
               onCheckedChange={(checked) => choose(withRequest(marks, checked))}
               onSelect={(event) => event.preventDefault()}

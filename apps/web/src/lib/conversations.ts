@@ -130,9 +130,10 @@ export function withBot(conversation: Pick<Conversation, "kind" | "participants"
   return others.length === 1 && others[0]?.kind === "bot";
 }
 
-// Whether anybody there could acknowledge a message (docs/specification.md 3.7). A direct message keeps its people: with
-// nobody but bots, people who have left and people of another Space, or alone, nobody ever will. A channel gains people.
-export function canAskToAcknowledge(
+// Whether anybody there could open a self-deleting message or acknowledge one (docs/specification.md 3.7). A direct
+// message keeps its people: with nobody but bots, people who have left and people of another Space, or alone, nobody ever
+// will. A channel gains people.
+export function reachesSomebody(
   conversation: Pick<Conversation, "kind" | "participants">,
   ownMemberId: string,
 ): boolean {

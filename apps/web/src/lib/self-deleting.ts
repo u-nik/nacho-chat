@@ -1,5 +1,5 @@
 import type { components } from "./api/schema";
-import { isChannel } from "./conversations.ts";
+import { reachesSomebody } from "./conversations.ts";
 
 type Schemas = components["schemas"];
 type Message = Schemas["Message"];
@@ -20,12 +20,12 @@ export function offersSelfDeleting(
   conversation: Pick<Conversation, "kind" | "participants"> & Partial<Pick<Conversation, "shared">>,
   inThread: boolean,
 ): boolean {
-  const reachable =
-    isChannel(conversation) ||
-    conversation.participants.some(
-      ({ id, kind, status }) => id !== space.membership.memberId && kind === "person" && status === "active",
-    );
-  return space.settings.selfDeletingMessages === true && !inThread && reachable && conversation.shared == null;
+  return (
+    space.settings.selfDeletingMessages === true &&
+    !inThread &&
+    reachesSomebody(conversation, space.membership.memberId) &&
+    conversation.shared == null
+  );
 }
 
 // What the person is to the message: its author, somebody who may open it, or somebody who was not there when it was

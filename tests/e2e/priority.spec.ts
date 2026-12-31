@@ -62,6 +62,19 @@ function postMarked(page: Page, conversation: Conversation, body: string, marks:
   return call(page, "POST", path, { clientId: crypto.randomUUID(), body, ...marks });
 }
 
+/** Lets the Space have messages that delete themselves, as its owner does it in the settings. */
+async function allowSelfDeleting(owner: Page, spaceId: string): Promise<void> {
+  const { etag } = await call<{ etag: string }>(owner, "GET", `/api/v1/spaces/${spaceId}`);
+  await call(owner, "PATCH", `/api/v1/spaces/${spaceId}`, { settings: { selfDeletingMessages: true } }, etag);
+}
+
+/** Makes the next message one that deletes itself. */
+async function chooseSelfDeleting(page: Page): Promise<void> {
+  await page.getByTestId("composer-self-deleting").click();
+  await page.locator('[data-testid="self-deleting-time"][data-seconds="600"]').click();
+  await expect(page.getByTestId("composer-self-deleting-notice")).toBeVisible();
+}
+
 /** Opens the list of who has acknowledged a message. */
 async function openAcknowledgements(page: Page, message: Locator): Promise<Locator> {
   await message.getByTestId("acknowledgement-count").click();
@@ -299,7 +312,8 @@ test("in a narrow window the buttons of the composer stay in one row, and nothin
   page,
   newSession,
 }) => {
-  const { bensPage } = await spaceWithTwo(page, newSession);
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await allowSelfDeleting(page, main.spaceId);
   for (const each of [page, bensPage]) {
     await each.setViewportSize({ width: 320, height: 700 });
   }
@@ -308,14 +322,19 @@ test("in a narrow window the buttons of the composer stay in one row, and nothin
   await expect(priorityButton(page)).toHaveCount(0);
   await input.click();
   await expect(priorityButton(page)).toBeVisible();
-  // The flag stands at the end of the text; for one more button, the row below it has no room.
-  const [priority, field, attach, send] = await Promise.all(
-    ["composer-priority", "composer-input", "composer-attach", "composer-send"].map((testId) =>
+  // The flag and the timer stand at the end of the text; for one more button, the row below it has no room.
+  await expect(page.getByTestId("composer-self-deleting")).toBeVisible();
+  const [priority, timer, field, attach, send] = await Promise.all(
+    ["composer-priority", "composer-self-deleting", "composer-input", "composer-attach", "composer-send"].map((testId) =>
       page.getByTestId(testId).boundingBox(),
     ),
   );
-  expect(priority?.y).toBeLessThan(send?.y ?? 0);
-  expect(priority?.x).toBeGreaterThanOrEqual((field?.x ?? 0) + (field?.width ?? 0));
+  for (const button of [priority, timer]) {
+    expect(button?.y).toBeLessThan(send?.y ?? 0);
+    expect(button?.x).toBeGreaterThanOrEqual((field?.x ?? 0) + (field?.width ?? 0));
+  }
+  expect(priority?.y).toBe(timer?.y);
+  expect(field?.width).toBeGreaterThan(160);
   expect(attach?.y).toBe(send?.y);
   await chooseLevel(page, "urgent");
   await expect(priorityIn(chosenMarks(page))).toBeVisible();
@@ -353,15 +372,12 @@ test("a message that deletes itself has a priority and asks nobody: opening it s
   newSession,
 }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
-  const { etag } = await call<{ etag: string }>(page, "GET", `/api/v1/spaces/${main.spaceId}`);
-  await call(page, "PATCH", `/api/v1/spaces/${main.spaceId}`, { settings: { selfDeletingMessages: true } }, etag);
+  await allowSelfDeleting(page, main.spaceId);
 
   // The request that comes with "Urgent" goes as soon as the message deletes itself, and the menu says why.
   await chooseLevel(page, "urgent");
   await expect(chosenMarks(page).getByTestId("acknowledgement-requested")).toBeVisible();
-  await page.getByTestId("composer-self-deleting").click();
-  await page.locator('[data-testid="self-deleting-time"][data-seconds="600"]').click();
-  await expect(page.getByTestId("composer-self-deleting-notice")).toBeVisible();
+  await chooseSelfDeleting(page);
   await expect(priorityIn(chosenMarks(page))).toHaveText("Dringend");
   await expect(chosenMarks(page).getByTestId("acknowledgement-requested")).toHaveCount(0);
   await priorityButton(page).click();
@@ -372,6 +388,14 @@ test("a message that deletes itself has a priority and asks nobody: opening it s
   await expectAccessible(page, '[data-testid="composer-priority-content"]');
   await page.keyboard.press("Escape");
   await expect.poll(() => accessibilityProblems(page)).toEqual([]);
+
+  // Back to an ordinary message, the request counts again, also after another level in between.
+  await chooseLevel(page, "important");
+  await chooseLevel(page, "urgent");
+  await page.getByTestId("composer-self-deleting-off").click();
+  await expect(chosenMarks(page).getByTestId("acknowledgement-requested")).toBeVisible();
+  await chooseSelfDeleting(page);
+  await expect(chosenMarks(page).getByTestId("acknowledgement-requested")).toHaveCount(0);
 
   await page.getByTestId("composer-input").fill("Der Code ist 4711");
   await page.getByTestId("composer-input").press("Enter");

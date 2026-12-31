@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  canAskToAcknowledge,
   conversationName,
   conversationSections,
   countMessage,
@@ -22,6 +21,7 @@ import {
   neighbourConversation,
   nothingUnread,
   pinned,
+  reachesSomebody,
   reportedCount,
   reportedUnread,
   sidebarCounters,
@@ -696,7 +696,7 @@ test("somebody of another space in a direct message has no status here", () => {
 test("a message can ask for acknowledgement where somebody could give it", () => {
   const person = (member, overrides) => ({ ...member, kind: "person", ...overrides });
   const ada = person(ADA);
-  const asks = (...others) => canAskToAcknowledge(direct("d1", [ada, ...others]), ADA.id);
+  const asks = (...others) => reachesSomebody(direct("d1", [ada, ...others]), ADA.id);
   assert.equal(asks(person(BEN)), true);
   assert.equal(asks(person(CY), person(BEN)), true);
   assert.equal(asks(), false);
@@ -704,7 +704,7 @@ test("a message can ask for acknowledgement where somebody could give it", () =>
   assert.equal(asks({ ...BEN, kind: "bot" }), false);
   assert.equal(asks({ ...BEN, kind: "external" }), false);
   // More people can join a channel.
-  assert.equal(canAskToAcknowledge(channel("c1", "a"), ADA.id), true);
+  assert.equal(reachesSomebody(channel("c1", "a"), ADA.id), true);
 });
 
 // What the start of a channel takes from a catalog.

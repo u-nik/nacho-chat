@@ -110,7 +110,9 @@ interface Composer {
   marks: {
     // A reply has neither.
     offered: boolean;
+    // What the person chose, and what of it the message goes out with: one that deletes itself asks nobody.
     chosen: MessageMarks;
+    sent: MessageMarks;
     // A command goes out without them, and what is on its way keeps its own.
     disabled: boolean;
     change: (marks: MessageMarks) => void;
@@ -510,7 +512,8 @@ export function useComposer(
     },
     marks: {
       offered: marksOffered,
-      chosen: marks,
+      chosen: chosenMarks,
+      sent: marks,
       disabled: running || isCommand,
       change: setChosenMarks,
     },
