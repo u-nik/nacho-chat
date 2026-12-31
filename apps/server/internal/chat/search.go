@@ -701,7 +701,7 @@ func (w *SearchIndexWorker) Work(ctx context.Context, job *river.Job[SearchIndex
 	return nil
 }
 
-// fillPartitions copies the entries of a space from before migration 00108 into the partitions of the search index, in the
+// fillPartitions copies the entries of a space from before migration 00109 into the partitions of the search index, in the
 // order of their messages, until the space is complete or the time is up. The space is searched in the partitions from
 // then on. A batch is a transaction of its own and notes how far it came, so that whoever comes next goes on there: a
 // run after this one, or the same one again. What is written meanwhile, triggers bring over.

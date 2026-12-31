@@ -20,6 +20,8 @@ import (
 type Code string
 
 const (
+	CodeAcknowledgementFinal     Code = "acknowledgement_final"
+	CodeAcknowledgementNotAsked  Code = "acknowledgement_not_requested"
 	CodeActionClosed             Code = "action_closed"
 	CodeCallEnded                Code = "call_ended"
 	CodeCallFull                 Code = "call_full"
@@ -86,7 +88,7 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeDomainTaken, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
+	CodeAcknowledgementFinal, CodeAcknowledgementNotAsked, CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeDomainTaken, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeImportMovedOn, CodeImportRunning, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOpeningEnded, CodeOriginRejected,
@@ -262,6 +264,17 @@ func ChannelShared() *Error {
 // Space as well: they take part there (docs/specification.md 3.27).
 func MemberOfOtherSpace() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeMemberOfOtherSpace, Message: "the person takes part through the other space"}
+}
+
+// AcknowledgementNotRequested answers whoever acknowledges a message that does not ask for it (docs/specification.md
+// 3.7).
+func AcknowledgementNotRequested() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeAcknowledgementNotAsked, Message: "the message does not ask to be acknowledged"}
+}
+
+// AcknowledgementFinal answers whoever takes back that they acknowledged a message when the time for that is over.
+func AcknowledgementFinal() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeAcknowledgementFinal, Message: "the acknowledgement can no longer be taken back"}
 }
 
 // ActionClosed answers a choice of buttons that take none any more: decided, expired or closed.

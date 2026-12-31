@@ -17,7 +17,7 @@ An owner has to [allow such messages](../space/settings.md#self-deleting-message
 
 After sending, the field is back to ordinary messages. **Send as an ordinary message** in the same menu takes the choice back before that. The choice applies on the device you made it on and until you sign out: if you go on writing on another device or after signing in again, choose it once more.
 
-It works in channels and in direct messages, but not in threads, in your chat with yourself or with bots alone, in [shared channels](../channels/shared-channels.md) and for [scheduled messages](./schedule.md). It holds text only, no files and no recordings.
+It works in channels and in direct messages, but not in threads, in your chat with yourself or with bots alone, in [shared channels](../channels/shared-channels.md) and for [scheduled messages](./schedule.md). It holds text only, no files and no recordings. You can mark it as [important or urgent](./priority.md).
 
 ## Read one
 
@@ -50,6 +50,7 @@ You can delete it earlier yourself, and so can everybody who may [delete message
 ## What does not work with it
 
 - You cannot edit it, reply to it, forward it, pin it or save it for later. Reactions work.
+- You cannot [ask for acknowledgement](./priority.md#ask-for-acknowledgement). You see how many have opened it instead.
 - Search does not find it, and links in it get no preview.
 - [Keywords](../account/notifications.md#be-notified-about-words-of-your-own) do not notify anybody about it.
 - [Workflows](../integrations/workflows.md) do not start on it, and the [export of the space](../space/export-and-deletion.md#export-a-space) does not contain its text.

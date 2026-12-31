@@ -211,7 +211,7 @@ func (q *Queries) ListSearchEntriesToFill(ctx context.Context, arg ListSearchEnt
 }
 
 const listSearchHits = `-- name: ListSearchHits :many
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq,
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq, m.priority, m.acknowledgement_requested,
        ts_headline(nacho_search_config($1),
                    regexp_replace(m.body || coalesce(E'\n' || w.body, ''), '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    cast($2::text as tsquery),
@@ -297,6 +297,8 @@ func (q *Queries) ListSearchHits(ctx context.Context, arg ListSearchHitsParams) 
 			&i.Message.ConversationSeq,
 			&i.Message.ExpiredAt,
 			&i.Message.ExpiredReplySeq,
+			&i.Message.Priority,
+			&i.Message.AcknowledgementRequested,
 			&i.Marked,
 		); err != nil {
 			return nil, err
@@ -310,7 +312,7 @@ func (q *Queries) ListSearchHits(ctx context.Context, arg ListSearchHitsParams) 
 }
 
 const lockMessagesToIndex = `-- name: LockMessagesToIndex :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and id = any ($2::uuid[])
@@ -363,6 +365,8 @@ func (q *Queries) LockMessagesToIndex(ctx context.Context, arg LockMessagesToInd
 			&i.ConversationSeq,
 			&i.ExpiredAt,
 			&i.ExpiredReplySeq,
+			&i.Priority,
+			&i.AcknowledgementRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -843,7 +847,7 @@ for key share of s
 for update of u skip locked
 `
 
-// Up to which message the entries of a Space from before 00108 are in the partitions. The row stays held until the batch
+// Up to which message the entries of a Space from before 00109 are in the partitions. The row stays held until the batch
 // is in; there is none if the Space is complete, or somebody else fills it right now. The Space is held first: whoever
 // deletes it for good waits for the batch, and not in the middle of deleting what the batch is about to need.
 func (q *Queries) TakeSearchToFill(ctx context.Context, spaceID uuid.UUID) (uuid.UUID, error) {

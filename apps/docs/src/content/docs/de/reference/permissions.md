@@ -64,6 +64,8 @@ Owner, Admins und alle mit **Channels verwalten** haben diese Rechte in öffentl
 | Eigene Nachrichten bearbeiten und löschen, ihren [Bearbeitungsverlauf](../messages/write.md#einen-früheren-text-zurückholen) sehen | ja | ja | ja | ja | ja |
 | Nachrichten anderer bearbeiten, ihren Bearbeitungsverlauf sehen | nein | nein | nein | nein | nein |
 | Nachrichten anderer löschen, ihre Dateien entfernen | ja | ja | nein | nein | **Nachrichten anderer löschen**, in Unterhaltungen, denen sie angehören |
+| Eine Nachricht als wichtig oder dringend kennzeichnen und um [Bestätigung](../messages/priority.md) bitten | ja | ja | ja | ja | ja |
+| Nachrichten anderer bestätigen | ja | ja | ja | ja | ja |
 | Nachrichten anheften und lösen, auch die anderer | ja | ja | ja | ja | ja |
 | Nachrichten, die sie lesen können, dorthin weiterleiten, wo sie schreiben dürfen | ja | ja | ja | ja | ja |
 | Links einer Unterhaltung hinzufügen, ändern, verschieben und entfernen, auch die anderer | ja | ja | ja | ja | ja |
@@ -76,7 +78,7 @@ Owner, Admins und alle mit **Channels verwalten** haben diese Rechte in öffentl
 | Anrufe starten und ihnen beitreten | ja | ja | ja | ja | ja |
 | Die eingebauten Commands verwenden | ja | ja | ja | ja | ja |
 
-In einem Channel, in dem [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), müssen alle außer Ownern, Admins und Personen mit **Channels verwalten** auf seiner Liste stehen, um dort Nachrichten zu schreiben, dorthin weiterzuleiten oder zu planen, einen Anruf oder einen Workflow zu starten, etwas anzuheften oder Links zu ändern. Lesen, reagieren, einem Anruf beitreten und eigene Nachrichten ändern können sie weiterhin, und in Threads antworten, solange der Channel nicht auch das einschränkt.
+In einem Channel, in dem [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen), müssen alle außer Ownern, Admins und Personen mit **Channels verwalten** auf seiner Liste stehen, um dort Nachrichten zu schreiben, dorthin weiterzuleiten oder zu planen, einen Anruf oder einen Workflow zu starten, etwas anzuheften oder Links zu ändern. Lesen, reagieren, Nachrichten bestätigen, einem Anruf beitreten und eigene Nachrichten ändern können sie weiterhin, und in Threads antworten, solange der Channel nicht auch das einschränkt.
 
 ## Gruppen, Emoji und Integrationen
 

@@ -79,6 +79,26 @@ curl --request POST "$NACHO_API/conversations/<Unterhaltungs-ID>/messages" \
 
 `clientId` ist eine UUID, die du für jede Nachricht wählst. Wiederholst du einen Aufruf mit derselben, etwa nach einem Netzwerkfehler, wird die Nachricht nicht doppelt gesendet.
 
+### Eine Nachricht kennzeichnen und um Bestätigung bitten
+
+Gib beim Senden `priority` mit `important` oder `urgent` an, `acknowledgementRequested` oder beides. Antworten nehmen keins von beiden an.
+
+```sh
+curl --request POST "$NACHO_API/conversations/<Unterhaltungs-ID>/messages" \
+  --header "Authorization: Bearer $NACHO_TOKEN" \
+  --header 'Content-Type: application/json' \
+  --data "{\"clientId\": \"$(uuidgen)\", \"body\": \"Wartung heute um 22 Uhr\", \"priority\": \"urgent\", \"acknowledgementRequested\": true}"
+```
+
+Wer die Nachricht [bestätigt](../messages/priority.md) hat und mit `state=missing` wer nicht, erfährt ein Token mit `messages:read` so:
+
+```sh
+curl "$NACHO_API/conversations/<Unterhaltungs-ID>/messages/<Nachrichten-ID>/acknowledgements?state=missing" \
+  --header "Authorization: Bearer $NACHO_TOKEN"
+```
+
+Ein Bot selbst wird nie gebeten und bestätigt nichts.
+
 ### Nachrichten lesen
 
 Braucht `messages:read`. Ohne `before` und `after` bekommst du die neuesten, die älteste davon zuerst.

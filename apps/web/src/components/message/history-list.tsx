@@ -21,6 +21,7 @@ import { lastAuthor, messageToEdit } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
+import { AcknowledgementsDialog } from "./acknowledgements-dialog";
 import { DayDivider } from "./day-divider";
 import { HistoryStart } from "./history-start";
 import { MessageRow } from "./message-row";
@@ -326,6 +327,19 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
         customEmoji={actions.reactionsEmoji}
         onClose={actions.closeReactions}
       />
+      {actions.acknowledgements !== null && (
+        <AcknowledgementsDialog
+          key={`acknowledgements-${actions.acknowledgements.opening}`}
+          spaceId={space.id}
+          message={
+            history.messages.find((entry) => entry.id === actions.acknowledgements?.message.id) ??
+            actions.acknowledgements.message
+          }
+          open={actions.acknowledgements.open}
+          onClose={actions.closeAcknowledgements}
+          list={() => scrollerRef.current}
+        />
+      )}
       {actions.versions !== null && (
         <VersionsDialog
           key={`versions-${actions.versions.opening}`}

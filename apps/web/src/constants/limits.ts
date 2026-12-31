@@ -10,6 +10,7 @@ export const LIMITS = {
   mentionsPerMessage: 50,
   reactionsPerMessage: 20,
   pinsPerConversation: 100,
+  acknowledgementUndoMinutes: 5,
   versionsPerMessage: 50,
   linksPerConversation: 25,
   linkTitleLength: 80,

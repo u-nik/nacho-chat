@@ -188,6 +188,12 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   `src/lib/messages.ts` keeps what an answer said, and the block asks for the one message where nothing is known. What
   shows a message in one line takes its text from `said` (`src/lib/forwarding.ts`): without a comment, that is the text
   it forwards.
+- Priority and acknowledgement (`docs/specification.md` 3.7): a level reaches a component only through `shownPriority`
+  (`src/lib/priority.ts`), which makes a level this client does not know a message without one, and `PriorityMark` draws
+  it. An event has the number of acknowledgements, not whether the person's own is among them: `keepMarks` and the
+  functions next to it (`src/lib/acknowledgements.ts`) keep that when a message is merged, as `reactions` do, and take
+  it from the event only where it names the person. The names in the dialog are loaded when it opens and reloaded when
+  the number changes.
 - What the person saved for later is their own as well: the marks of a Space are one query (`savedQueries.marks`), which
   the sidebar holds for as long as the Space shows, and `useSavedMarks` hands them to the rows. While it has not loaded,
   no message counts as saved; `nav-saved` says with `data-count` that it has, and a browser test waits for that. Whoever

@@ -1,6 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
+import { reloadAcknowledgements } from "@/lib/queries/acknowledgements";
 import { mentionsMayBeGone, reloadActivitySoon } from "@/lib/queries/activity";
 import { botKeys } from "@/lib/queries/bots";
 import {
@@ -471,7 +472,17 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "message.created":
     case "message.updated":
-      applyMessage(queryClient, event.spaceId, event.message, event.type === "message.created", event.reaction);
+      applyMessage(
+        queryClient,
+        event.spaceId,
+        event.message,
+        event.type === "message.created",
+        event.reaction,
+        event.acknowledgement,
+      );
+      if (event.acknowledgement !== undefined) {
+        reloadAcknowledgements(queryClient, event.spaceId, event.conversationId, event.message.id);
+      }
       if (event.pin !== undefined) {
         applyPinCount(queryClient, event.spaceId, event.conversationId, event.pin.pinCount);
       }

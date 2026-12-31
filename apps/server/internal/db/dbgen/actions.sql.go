@@ -390,7 +390,7 @@ func (q *Queries) LockFormAnswers(ctx context.Context, arg LockFormAnswersParams
 }
 
 const lockMessageByID = `-- name: LockMessageByID :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and id = $2
@@ -434,6 +434,8 @@ func (q *Queries) LockMessageByID(ctx context.Context, arg LockMessageByIDParams
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }

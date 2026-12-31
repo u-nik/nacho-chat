@@ -1,6 +1,7 @@
 import type { ReadableSeconds } from "../constants/self-deleting.ts";
 import type { components } from "./api/schema";
 import type { OutgoingAttachment } from "./attachments.ts";
+import { type MessageMarks, NO_MARKS } from "./priority.ts";
 
 type Message = components["schemas"]["Message"];
 
@@ -26,6 +27,8 @@ export interface OutgoingMessage {
   alsoInConversation: boolean;
   // The message deletes itself: for how long whoever opens it can read it. null: an ordinary message.
   selfDeleting: ReadableSeconds | null;
+  // Its priority and whether it asks everybody to acknowledge it.
+  marks: MessageMarks;
   // What the last attempt failed on; null while it is running.
   error: unknown;
 }
@@ -59,6 +62,7 @@ export function queued(
   customEmoji: readonly OutgoingCustomEmoji[] = [],
   alsoInConversation = false,
   selfDeleting: ReadableSeconds | null = null,
+  marks: MessageMarks = NO_MARKS,
 ): OutgoingMessage[] {
   if (outbox.some((entry) => entry.clientId === clientId)) {
     return [...outbox];
@@ -78,6 +82,7 @@ export function queued(
       attachments: [...attachments],
       alsoInConversation,
       selfDeleting,
+      marks,
     },
   ];
 }

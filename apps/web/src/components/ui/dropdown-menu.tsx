@@ -87,6 +87,28 @@ export function DropdownMenuRadioItem({
   );
 }
 
+// A choice of its own that is on or off, with the box of a checkbox (`Checkbox`) in the slot of the check mark.
+export function DropdownMenuCheckboxItem({
+  className,
+  children,
+  ...props
+}: ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
+  return (
+    <DropdownMenuPrimitive.CheckboxItem
+      data-slot="dropdown-menu-checkbox-item"
+      className={cn(ITEM, "group/checkbox pl-8", className)}
+      {...props}
+    >
+      <span className="pointer-events-none absolute left-1.5 flex size-5 items-center justify-center rounded-control border border-control bg-surface text-accent-foreground group-data-[state=checked]/checkbox:border-accent group-data-[state=checked]/checkbox:bg-accent">
+        <DropdownMenuPrimitive.ItemIndicator>
+          <Check aria-hidden="true" />
+        </DropdownMenuPrimitive.ItemIndicator>
+      </span>
+      {children}
+    </DropdownMenuPrimitive.CheckboxItem>
+  );
+}
+
 export function DropdownMenuLabel({ className, ...props }: ComponentProps<typeof DropdownMenuPrimitive.Label>) {
   return (
     <DropdownMenuPrimitive.Label

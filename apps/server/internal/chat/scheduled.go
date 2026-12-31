@@ -132,10 +132,13 @@ func (s *Service) presentScheduled(ctx context.Context, scope *tenant.Scope, row
 			Attachments:        []openapi.File{},
 			SendAt:             row.SendAt,
 			AlsoInConversation: &row.AlsoInConversation,
+			Priority:           (*openapi.MessagePriority)(row.Priority),
 			State:              openapi.ScheduledMessageState(row.State),
 			Etag:               etag.Of(row.Version),
 			CreatedAt:          row.CreatedAt,
 			Via:                row.Via,
+
+			AcknowledgementRequested: &row.AcknowledgementRequested,
 		}
 		if row.Failure != nil {
 			failure := openapi.ScheduledMessageFailure(*row.Failure)
@@ -231,6 +234,7 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 	ready, err := preparePost(Post{
 		ClientID: body.ClientId, Body: body.Body, ThreadRootID: body.ThreadRootId, Attachments: attachments,
 		AlsoInConversation: body.AlsoInConversation != nil && *body.AlsoInConversation,
+		Priority:           body.Priority, AcknowledgementRequested: body.AcknowledgementRequested != nil && *body.AcknowledgementRequested,
 	})
 	if err != nil {
 		return openapi.ScheduledMessage{}, false, err
@@ -240,6 +244,9 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 	var created bool
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		result, created = openapi.ScheduledMessage{}, false
+		if marksForbidden(scope, ready.Post) {
+			return apierror.Forbidden()
+		}
 		conversation, err := readable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -316,6 +323,9 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 			JobID:              &jobID,
 			Via:                scope.Via,
 			AlsoInConversation: ready.AlsoInConversation,
+			Priority:           (*string)(ready.Priority),
+
+			AcknowledgementRequested: ready.AcknowledgementRequested,
 		})
 		if ready.ThreadRootID != nil && refersToNothing(err) {
 			// Retention has just removed the message it answers.
@@ -666,6 +676,7 @@ func (s *Service) sendScheduled(ctx context.Context, args ScheduledSendArgs, job
 		ready, err := preparePost(Post{
 			ClientID: row.ClientID, Body: row.Body, ThreadRootID: row.ThreadRootID, Attachments: attachments,
 			AlsoInConversation: row.AlsoInConversation, scheduled: &row.ID, via: row.Via,
+			Priority: (*openapi.MessagePriority)(row.Priority), AcknowledgementRequested: row.AcknowledgementRequested,
 		})
 		if err != nil {
 			return refusedAs(openapi.ScheduledMessageFailureInvalid, err)

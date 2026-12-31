@@ -15,6 +15,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Verschiedene Emoji je Nachricht | 20 |
 | [Frühere Texte](../messages/write.md#einen-früheren-text-zurückholen), die je bearbeiteter Nachricht erhalten bleiben | 50 |
 | Angeheftete Nachrichten je Unterhaltung | 100 |
+| Eine [Bestätigung](../messages/priority.md#eine-nachricht-bestätigen) zurücknehmen | innerhalb von 5 Minuten |
 | [Links](../messages/links.md) je Unterhaltung | 25, Titel bis 80 Zeichen, Adresse bis 2.000 |
 | Entwürfe je Person und Space | 200 |
 | Geplante Nachrichten je Person und Space | 100 |
