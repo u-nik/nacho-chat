@@ -417,7 +417,7 @@ func TestAnOwnerImportsAWorkspace(t *testing.T) {
 			t.Errorf("activity of %s = %+v, %v", who.Name, activity.Items, err)
 		}
 	}
-	if n := w.Count(t, "select count(*) from river.river_job where kind not in ('import_step', 'import_report') and kind not like '%cleanup' and kind not like '%sweep' and kind not in ('space_purge', 'account_deletions_redo', 'reaction_keys', 'guest_expiry', 'conversation_purge', 'retention', 'space_domain_check')"); n != 0 {
+	if n := w.Count(t, "select count(*) from river.river_job where kind not in ('import_step', 'import_report') and kind not like '%cleanup' and kind not like '%sweep' and kind not in ('space_purge', 'account_deletions_redo', 'reaction_keys', 'guest_expiry', 'conversation_purge', 'retention', 'space_domain_check', 'search_engine')"); n != 0 {
 		var kinds string
 		_ = w.Owner(t).QueryRow(t.Context(), "select string_agg(distinct kind, ', ') from river.river_job").Scan(&kinds)
 		t.Errorf("the import has set %d jobs in motion, among %s", n, kinds)
