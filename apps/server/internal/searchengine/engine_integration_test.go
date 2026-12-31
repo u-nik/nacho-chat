@@ -3,7 +3,6 @@
 package searchengine_test
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -46,15 +45,7 @@ func TestAnIndexWithoutItsShardsIsNotWhole(t *testing.T) {
 	if got := found(); !got.Whole || !got.Writable || got.Published {
 		t.Fatalf("a new index is found as %+v", got)
 	}
-	client := itself(t)
-	nowhere := map[string]any{"index.routing.allocation.require._name": "nobody"}
-	if err := errors.Join(
-		client.Do(t.Context(), http.MethodPost, index+"/_close", nil, nil, nil),
-		client.Do(t.Context(), http.MethodPut, index+"/_settings", nil, nowhere, nil),
-		client.Do(t.Context(), http.MethodPost, index+"/_open", url.Values{"wait_for_active_shards": {"0"}}, nil, nil),
-	); err != nil {
-		t.Fatal(err)
-	}
+	testenv.LoseShards(t, index)
 	if got := found(); got.Whole || !got.Writable {
 		t.Errorf("an index without its shards is found as %+v", got)
 	}

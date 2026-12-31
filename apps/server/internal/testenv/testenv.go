@@ -290,6 +290,38 @@ func SearchEngineAt(t *testing.T, address string) *searchengine.Engine {
 	return searchengine.New(opensearch.New(opensearch.Config{URL: at}), prefix)
 }
 
+// LoseShards makes an index one whose shards are nowhere, as when the disk that held them is lost. Its name, its aliases
+// and what it notes of itself stay. It is made anew for that: a node does not reliably give up shards it once held.
+func LoseShards(t *testing.T, index string) {
+	t.Helper()
+	address, err := url.Parse(env(t, "NACHO_TEST_OPENSEARCH_URL"))
+	if err != nil {
+		t.Fatalf("NACHO_TEST_OPENSEARCH_URL: %v", err)
+	}
+	client := opensearch.New(opensearch.Config{URL: address})
+	type definition struct {
+		Aliases  map[string]any            `json:"aliases"`
+		Mappings map[string]any            `json:"mappings"`
+		Settings map[string]map[string]any `json:"settings"`
+	}
+	var found map[string]definition
+	if err := client.Do(t.Context(), http.MethodGet, index, nil, nil, &found); err != nil {
+		t.Fatalf("read index: %v", err)
+	}
+	lost := found[index]
+	settings := lost.Settings["index"]
+	for _, own := range []string{"uuid", "creation_date", "provided_name", "version"} {
+		delete(settings, own) // OpenSearch gives these itself
+	}
+	settings["routing"] = map[string]any{"allocation": map[string]any{"require": map[string]any{"_name": "nobody"}}}
+	if err := client.Do(t.Context(), http.MethodDelete, index, nil, nil, nil); err != nil {
+		t.Fatalf("remove index: %v", err)
+	}
+	if err := client.Do(t.Context(), http.MethodPut, index, url.Values{"wait_for_active_shards": {"0"}}, lost, nil); err != nil {
+		t.Fatalf("make index without shards: %v", err)
+	}
+}
+
 // objectStoreBucket is shared by all tests of a run: every object gets a random key, so they do not meet.
 const objectStoreBucket = "nacho-test"
 

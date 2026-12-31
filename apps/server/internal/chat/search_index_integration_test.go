@@ -26,7 +26,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
-	"github.com/u-nik/nacho-chat/apps/server/internal/opensearch"
 	"github.com/u-nik/nacho-chat/apps/server/internal/searchengine"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
@@ -591,19 +590,6 @@ func TestAnIndexThatIsNotRightIsBuiltAnew(t *testing.T) {
 	general := d.MainChannel(t, ada, acme)
 	d.Index(t)
 	said, left := 0, ""
-	// unusable has the shards of an index stay away, as when the disk that held them is lost.
-	unusable := func(index string) error {
-		address, err := url.Parse(os.Getenv("NACHO_TEST_OPENSEARCH_URL"))
-		if err != nil {
-			return err
-		}
-		client := opensearch.New(opensearch.Config{URL: address})
-		return errors.Join(
-			client.Do(t.Context(), http.MethodPost, index+"/_close", nil, nil, nil),
-			client.Do(t.Context(), http.MethodPut, index+"/_settings", nil, map[string]any{"index.routing.allocation.require._name": "nobody"}, nil),
-			client.Do(t.Context(), http.MethodPost, index+"/_open", url.Values{"wait_for_active_shards": {"0"}}, nil, nil),
-		)
-	}
 	for _, tc := range []struct {
 		name   string
 		breaks func(index string) error
@@ -630,7 +616,10 @@ func TestAnIndexThatIsNotRightIsBuiltAnew(t *testing.T) {
 			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set looked_at = now() - interval '16 minutes'")
 			return err
 		}},
-		{name: "a part of it is missing", breaks: unusable, kept: true, waits: true},
+		{name: "a part of it is missing", breaks: func(index string) error {
+			testenv.LoseShards(t, index)
+			return nil
+		}, kept: true, waits: true},
 		{name: "that part stays away", breaks: func(string) error {
 			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set looked_at = looked_at - interval '16 minutes'")
 			return err
