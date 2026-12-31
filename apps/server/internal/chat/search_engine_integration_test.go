@@ -57,6 +57,7 @@ func TestBothSearchesKeepTheRules(t *testing.T) {
 		"what was passed on goes with the copy it came from":               whatWasPassedOnGoesWithTheCopyItCameFrom,
 		"nothing is left of a message whose period is over":                nothingIsLeftOfAMessageWhosePeriodIsOver,
 		"the link of an expired message goes from its copies":              theLinkOfAnExpiredMessageGoesFromItsCopies,
+		"a self-deleting message is never found":                           aSelfDeletingMessageIsNeverFound,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -69,6 +70,40 @@ func TestBothSearchesKeepTheRules(t *testing.T) {
 				rule(t, apptest.NewDomainWithSearchEngine(t, testenv.SearchEngine(t)))
 			})
 		})
+	}
+}
+
+// What a self-deleting message says is in no index, not even in part, and the message itself in none either: a search that
+// only leaves words out would find it (docs/specification.md 3.7, 3.12).
+func aSelfDeletingMessageIsNeverFound(t *testing.T, d *apptest.Domain) {
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	d.Join(t, ada, acme, bob)
+	general := d.MainChannel(t, ada, acme)
+	allowsSelfDeleting(t, d, acme, true)
+	before := covers(t, d, ada, acme, general.Id, "the harvest is in the barn")
+	open := d.Say(t, ada, acme, general.Id, "the harvest is finished")
+	d.Index(t) // with an engine, the index is built only now
+	after := covers(t, d, ada, acme, general.Id, "the harvest is on the wagon")
+	opens(t, d, bob, before, acme)
+
+	for _, who := range []*apptest.Person{ada, bob} {
+		for query, want := range map[string][]string{
+			"harvest":          {open.Id.String() + " harvest"},
+			"-broccoli":        {open.Id.String()},
+			"barn or wagon":    {},
+			"arves -finished":  {},
+			"wago or \"barn\"": {},
+		} {
+			if got := hits(t, d, who, acme, general.Id, query, chat.SearchFilter{}); !slices.Equal(got, want) {
+				t.Errorf("%s searches %s and finds %q, want %q", who.Name, query, got, want)
+			}
+		}
+	}
+	if d.Deps.SearchEngine != nil {
+		if got := inIndex(t, d, acme, "harvest", general.Id); !slices.Equal(got, []uuid.UUID{open.Id}) {
+			t.Errorf("the index finds %v, want only %v and neither %v nor %v", got, open.Id, before.Id, after.Id)
+		}
 	}
 }
 

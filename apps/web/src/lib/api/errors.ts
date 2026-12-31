@@ -73,6 +73,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },
+  // The person has read the self-deleting message for as long as they could.
+  opening_ended: { tone: "info", retryable: false },
   // Only certain people may post in the channel, and the person is none of them.
   posting_restricted: { tone: "warning", retryable: false },
   precondition_failed: { tone: "warning", retryable: false },

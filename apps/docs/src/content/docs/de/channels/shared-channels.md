@@ -37,7 +37,7 @@ Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachr
 - `@channel` und `@here` erreichen die Personen in beiden Spaces. Gruppen erreichen nur den eigenen.
 - Suche, Benachrichtigungen und Zähler arbeiten wie sonst in deinem eigenen Space.
 - Ein Emoji eines Space erscheint im anderen als sein Name, etwa `:nacho:`.
-- [Anrufe](../messages/calls.md) sind in geteilten Channels nicht möglich.
+- [Anrufe](../messages/calls.md) und neue [selbstlöschende Nachrichten](../messages/self-deleting.md) sind in geteilten Channels nicht möglich.
 - Im Space, der angenommen hat, fügt nur weitere Personen hinzu, wer Channels teilen darf.
 - Solange ein Channel geteilt ist, lässt er sich nicht archivieren und wird weder Standard- noch Haupt-Channel, und alle in ihm dürfen schreiben.
 - Was du schreibst, liegt auch im anderen Space. Bots, Exporte und [verbundene Anwendungen](../integrations/ai-assistants.md) seiner Mitglieder können es dort lesen, auch wenn dein eigener Space für Anwendungen geschlossen ist.

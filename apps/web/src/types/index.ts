@@ -85,6 +85,7 @@ export type {
   MessageList,
   MessagePin,
   MessageVersion,
+  OpenedMessage,
   PinChange,
   PinList,
   Reaction,

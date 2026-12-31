@@ -551,6 +551,31 @@ tests:
                 A message should have been deleted 1d 1h 0m 0s ago, by the period its Space or channel has set, and
                 still exists (3.35). The deletion fails, does not run or is still under way (5.9).
 
+  - name: Self-deleting messages
+    interval: 1m
+    input_series:
+      # Two pods report the same message, which stays although its time is over.
+      - series: nacho_self_deleting_delay_seconds{namespace="nacho", pod="nacho-worker-1"}
+        values: 0 0 0+60x20
+      - series: nacho_self_deleting_delay_seconds{namespace="nacho", pod="nacho-worker-2"}
+        values: 0 0 0+60x20
+      # worker was away for a few minutes.
+      - series: nacho_self_deleting_delay_seconds{namespace="late", pod="nacho-worker-1"}
+        values: 0+60x10 0x12
+    alert_rule_test:
+      # Due for exactly a quarter of an hour.
+      - eval_time: 17m
+        alertname: NachoSelfDeletingOverdue
+      - eval_time: 18m
+        alertname: NachoSelfDeletingOverdue
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho }
+            exp_annotations:
+              summary: Self-deleting messages are still there although their time is over
+              description: >-
+                A self-deleting message should have been deleted 16m 0s ago and the database still holds its text, which
+                nobody gets to see any more (3.7). Its deletion fails or does not run (5.9).
+
   - name: Queue without a count
     interval: 1m
     input_series:

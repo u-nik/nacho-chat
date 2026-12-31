@@ -82,6 +82,8 @@ var nothingThere = map[string]string{
 	"getMessageForm":              "no message with a form",
 	"createFormSubmission":        "no message with a form",
 	"createMessageChoice":         "no message with buttons",
+	"openMessage":                 "no self-deleting message",
+	"countMessageOpenings":        "no self-deleting message",
 	"getNotification":             "no notification of the owner",
 	"getSavedMessageNotification": "no reminder of the owner is due",
 	"getChannelInvitation":        "no invitation to a shared channel",

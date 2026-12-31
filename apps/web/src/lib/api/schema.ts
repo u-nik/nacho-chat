@@ -1098,7 +1098,8 @@ export interface paths {
         /**
          * Change name, icon and settings
          * @description Needs `space.manage`. The slug is fixed after creation. Only an owner opens the Space to connected
-         *     applications or closes it (`settings.membersMayConnectApps`).
+         *     applications or closes it (`settings.membersMayConnectApps`), and only an owner allows self-deleting messages
+         *     or rules them out (`settings.selfDeletingMessages`).
          */
         patch: operations["updateSpace"];
         trace?: never;
@@ -3711,6 +3712,14 @@ export interface paths {
          *     copied and count toward the quota of the Space (`limit_reached`) and toward what it may occupy
          *     (`storage_occupied`). Only a person who is signed in forwards; a bot and a connected application get
          *     `forbidden`.
+         *
+         *     With `selfDeleting`, the message deletes itself (`Message.selfDeleting`): its text is in no answer and in no
+         *     event, also not in the answer to this request, and a member gets it from `openMessage` alone. It needs the
+         *     setting of the Space (`settings.selfDeletingMessages`, `forbidden` otherwise, for whoever it is) and a person
+         *     who is signed in: a bot and a connected application get `forbidden`. It is text only (`invalid_request` on
+         *     `attachments` and `forward`), and goes neither into the conversation with oneself or a direct message in which
+         *     no other active person is (`invalid_request` on `selfDeleting`) nor into a channel shared with another Space
+         *     (`channel_shared`).
          */
         post: operations["createMessage"];
         delete?: never;
@@ -4015,6 +4024,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a self-deleting message
+         * @description Answers with the text of a message that deletes itself (`Message.selfDeleting`): the only way to it. The first
+         *     call starts the member's time, `readableSeconds` from then on; every further one, on any device, answers with
+         *     what is left and starts nothing anew. Once it is over, the answer is `opening_ended`, whether or not the message
+         *     is deleted yet, and so it is for everybody after `endsAt`.
+         *
+         *     Active people open it who belonged to the conversation when the message was sent, guests included; whoever came
+         *     later gets `forbidden`. Its author gets the text until the message ends, and does not count as somebody who has
+         *     opened it. A message that does not delete itself, or is deleted, is `not_found`. An archived channel does not
+         *     matter. Closed to tokens, so to bots and to connected applications.
+         *
+         *     The author hears `message.opened`, the member themselves `openings.changed`; nobody else learns of it, and it
+         *     says nothing about what the member has read. No cache may keep the answer (`Cache-Control: no-store`).
+         */
+        post: operations["openMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/openings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * How many have opened a self-deleting message
+         * @description For the author of the message alone; everybody else gets `forbidden`, whatever they may do in the Space. A message
+         *     that does not delete itself, or is deleted, is `not_found`. The author hears a change as `message.opened`.
+         */
+        get: operations["countMessageOpenings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/message-openings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Which self-deleting messages one has opened
+         * @description The self-deleting messages the member has opened in the conversations they belong to, the latest first, as long as
+         *     the messages exist. `Message` does not say it, because it is the same for everybody. The member hears a change as
+         *     `openings.changed`.
+         */
+        get: operations["listMessageOpenings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form": {
         parameters: {
             query?: never;
@@ -4113,8 +4206,8 @@ export interface paths {
          * @description Every member of the conversation pins a message or a reply there; where only certain people may post, only they
          *     do (`posting_restricted`). A message that is already pinned
          *     comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
-         *     Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
-         *     (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
+         *     Nobody pins a deleted message (`not_found`) or one that deletes itself (`forbidden`); in an archived channel
+         *     everything stays as it is (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
          *     `message.updated`.
          */
         put: operations["putPin"];
@@ -5223,7 +5316,7 @@ export interface paths {
          * Save a message for later, or change its reminder
          * @description Saves a message or a reply for the member alone: nobody else learns of it. Any message of a conversation the
          *     member belongs to, also of an archived channel; a deleted one, one that does not exist and one of a conversation
-         *     the member does not belong to are `not_found` alike.
+         *     the member does not belong to are `not_found` alike. One that deletes itself is `forbidden`.
          *
          *     `remindAt` is when the member wants to be reminded: an instant at least `scheduleMinSeconds` and at most
          *     `scheduleMaxDays` ahead (`invalid_request` on the field `remindAt`). At that time they are notified through the
@@ -6329,6 +6422,12 @@ export interface components {
              *     has no effect.
              */
             linkPreviews: boolean;
+            /**
+             * @description People may send messages that delete themselves (`MessageCreate.selfDeleting`). Off by default; only owners
+             *     change it. Switched off, nobody sends another one, and those that exist run out. Missing in the answers of a
+             *     pod of an earlier release; a client then takes it as off.
+             */
+            selfDeletingMessages: boolean;
         };
         /**
          * @description Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
@@ -6343,6 +6442,8 @@ export interface components {
             membersMayAddEmoji?: boolean;
             /** @description Only an owner changes it; anybody else gets `forbidden`. */
             membersMayConnectApps?: boolean;
+            /** @description Only an owner changes it; anybody else gets `forbidden`. */
+            selfDeletingMessages?: boolean;
             guestsMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             linkPreviews?: boolean;
@@ -6635,6 +6736,11 @@ export interface components {
              */
             savedMessages?: components["schemas"]["ExportedSavedMessage"][];
             /**
+             * @description The self-deleting messages the account has opened, as long as they exist, without what they say. Missing in a
+             *     file of a server that did not know them yet.
+             */
+            openings?: components["schemas"]["ExportedOpening"][];
+            /**
              * @description The links the account added below the headers of conversations that still exist. Missing in a file of a
              *     server that did not know them yet.
              */
@@ -6745,6 +6851,14 @@ export interface components {
              * @description When the account wanted to be reminded; `null` without a reminder.
              */
             remindAt: string | null;
+        };
+        ExportedOpening: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            openedAt: string;
         };
         ExportedScheduledMessage: {
             /** Format: uuid */
@@ -6891,6 +7005,12 @@ export interface components {
              *     the files of the copy. `null` for every other message. Missing in a file of a pod of an earlier release.
              */
             forwarded?: components["schemas"]["ExportedForward"] | null;
+            /**
+             * @description For a message that deletes itself, for how long it is readable and when it ends; `null` for every other one.
+             *     `body` is its text in the export of its author, and empty in that of a Space. Missing in a file of a pod of
+             *     an earlier release.
+             */
+            selfDeleting?: components["schemas"]["SelfDeleting"] | null;
         };
         ExportedForward: {
             /**
@@ -9956,6 +10076,59 @@ export interface components {
              *     and events of a pod of an earlier release.
              */
             forwarded?: components["schemas"]["ForwardedMessage"] | null;
+            /**
+             * @description Says that the message deletes itself (specification 3.7); `null` for every other message and for a deleted
+             *     one. `body` is empty then, and `mentions`, `mentionsAll` and `groupMentions` say nothing about the text:
+             *     whoever may open the message gets it from `openMessage`. The same for every reader: which of them a member
+             *     has opened, only they learn (`listMessageOpenings`). Such a message can be neither edited nor answered,
+             *     forwarded, pinned or saved (`forbidden`; `invalid_request` on `forward`). Missing in the answers and events
+             *     of a pod of an earlier release; a client that does not know the field shows a message without text.
+             */
+            selfDeleting?: components["schemas"]["SelfDeleting"] | null;
+        };
+        SelfDeleting: {
+            readableSeconds: components["schemas"]["ReadableSeconds"];
+            /**
+             * Format: date-time
+             * @description When the message is deleted for everybody at the latest: `selfDeletingDays` after it was sent, or earlier with
+             *     the period of the Space or the channel. It goes before that once everybody who may open it has done so and
+             *     their time is over.
+             */
+            endsAt: string;
+        };
+        /** @description What a self-deleting message says, with the names behind the identifiers in its text, as in `Message`. */
+        OpenedMessage: {
+            /** @description The text, Markdown, as in `Message.body`. */
+            body: string;
+            mentions: components["schemas"]["MemberRef"][];
+            groupMentions: components["schemas"]["GroupRef"][];
+            customEmoji: components["schemas"]["CustomEmojiRef"][];
+            /**
+             * @description For how many more seconds the member may read the text, rounded up. A client counts them itself from the moment
+             *     it asked, whatever the clock of the device says, and takes the text away at the end.
+             */
+            secondsLeft: number;
+        };
+        /** @description A self-deleting message the member has opened. */
+        MessageOpening: {
+            /** Format: uuid */
+            messageId: string;
+            /** @description For how many more seconds the member may read it, rounded up; 0 once their time is over. */
+            secondsLeft: number;
+        };
+        MessageOpeningList: {
+            items: components["schemas"]["MessageOpening"][];
+            nextCursor: string | null;
+        };
+        /** @description How many have opened a self-deleting message, never who. */
+        MessageOpeningCount: {
+            /** @description How many have opened it. */
+            opened: number;
+            /**
+             * @description How many may open it, with those who have: the active people who belonged to the conversation when it was sent,
+             *     without its author.
+             */
+            readers: number;
         };
         /**
          * @description The copy of a message as it was when it was forwarded: later edits of the original do not reach it. If the
@@ -10242,7 +10415,20 @@ export interface components {
              *     draft.
              */
             keepDraft?: boolean;
+            selfDeleting?: components["schemas"]["SelfDeletingCreate"];
         };
+        /**
+         * @description Makes the message one that deletes itself (`createMessage`). A reply never does (`invalid_request` on
+         *     `selfDeleting`): the field is part of it so that nobody who sends one there finds the text in the open.
+         */
+        SelfDeletingCreate: {
+            readableSeconds: components["schemas"]["ReadableSeconds"];
+        };
+        /**
+         * @description For how long somebody reads a self-deleting message once they have opened it.
+         * @enum {integer}
+         */
+        ReadableSeconds: 60 | 600 | 3600 | 86400;
         ConversationMessageCreate: components["schemas"]["MessageCreate"] & {
             forward?: components["schemas"]["ForwardCreate"];
         };
@@ -10285,7 +10471,10 @@ export interface components {
         MessageVersion: {
             /** @description Names the text within its message and counts up with every edit. Numbers beyond the limit are missing. */
             number: number;
-            /** @description As `Message.body`; empty for a message that had files or forwarded another one and no text. */
+            /**
+             * @description As `Message.body`; empty for a message that had files or forwarded another one and no text, and for one that
+             *     deletes itself (`Message.selfDeleting`), which cannot be edited.
+             */
             body: string;
             /** @description As `Message.via`, while the message said this. */
             via: string | null;
@@ -11592,6 +11781,33 @@ export interface components {
             type: "saved.changed";
             /** Format: uuid */
             spaceId: string;
+        };
+        /**
+         * @description The member has opened a self-deleting message (`openMessage`); the client reloads what they have opened
+         *     (`listMessageOpenings`). Carries no data. Goes only to this member, on all devices.
+         */
+        OpeningsChangedEvent: {
+            /** @enum {string} */
+            type: "openings.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
+         * @description Somebody has opened a self-deleting message for the first time. Goes only to its author, on all devices, and says
+         *     how many have by now, of how many who may (`countMessageOpenings`), never who. Of two events about a message,
+         *     the one with the higher `opened` applies.
+         */
+        MessageOpenedEvent: {
+            /** @enum {string} */
+            type: "message.opened";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
+            opened: number;
+            readers: number;
         };
         /**
          * @description The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
@@ -17310,6 +17526,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    openMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The text, and for how long the member may read it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    countMessageOpenings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageOpeningCount"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listMessageOpenings: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the openings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageOpeningList"];
                 };
             };
             default: components["responses"]["Error"];

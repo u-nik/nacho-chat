@@ -10,16 +10,19 @@ const ICONS = { audio: Mic, video: Video } satisfies Record<ClipKind, unknown>;
 interface RecordButtonsProps {
   disabled: boolean;
   obstacle: ClipObstacle | null;
+  // Why the next message takes no clip at all.
+  reason: string | null;
   onStart: (kind: ClipKind) => void;
 }
 
 // Recording a clip, one button for sound and one for video. The browser asks for access only after the click. While no
 // recording can begin, the name of the button says why.
-export function RecordButtons({ disabled, obstacle, onStart }: RecordButtonsProps) {
+export function RecordButtons({ disabled, obstacle, reason, onStart }: RecordButtonsProps) {
   const texts = useMessages().clip;
+  const why = reason ?? (obstacle === null ? null : texts.unavailable[obstacle]);
   return clipKinds.map((kind) => {
     const Icon = ICONS[kind];
-    const label = obstacle === null ? texts.record[kind] : `${texts.record[kind]} (${texts.unavailable[obstacle]})`;
+    const label = why === null ? texts.record[kind] : `${texts.record[kind]} (${why})`;
     return (
       <Button
         key={kind}
@@ -27,7 +30,7 @@ export function RecordButtons({ disabled, obstacle, onStart }: RecordButtonsProp
         size="iconLg"
         aria-label={label}
         title={label}
-        disabled={disabled || obstacle !== null}
+        disabled={disabled || why !== null}
         onClick={() => onStart(kind)}
         data-testid={`composer-record-${kind}`}
       >

@@ -80,6 +80,7 @@ var doors = map[string][]string{
 		"internal/chat/search.go: indexSpace",
 		"internal/chat/search_index.go: documents",
 		"internal/chat/search_index.go: fillSpace",
+		"internal/chat/self_deleting.go: SelfDeletingEndWorker.Work",
 		// Shared channels (docs/specification.md 5.14): each job reads the space it copies from in one transaction
 		// and writes the other space in another; none sees two spaces at once.
 		"internal/chat/shared_forwards.go: forgetForwardAuthor",

@@ -56,10 +56,18 @@ test("a message says its comment, and without one what it forwards", () => {
   assert.equal(said(message({ body: "", forwarded: undefined })).body, "");
 });
 
-test("without text a message shows its files, and without either that it forwards something", () => {
-  const texts = { files: { count: ({ count }) => `${count} files` }, forward: { message: "Forwarded" } };
-  assert.equal(withoutText(2, texts), "2 files");
-  assert.equal(withoutText(0, texts), "Forwarded");
+test("without text a message shows that it deletes itself, its files, or that it forwards something", () => {
+  const texts = {
+    files: { count: ({ count }) => `${count} files` },
+    forward: { message: "Forwarded" },
+    selfDeleting: { message: "Deletes itself" },
+  };
+  const selfDeleting = { readableSeconds: 600, endsAt: "2030-03-12T12:00:00Z" };
+  assert.equal(withoutText(message({ body: "", attachments: [file("a"), file("b")] }), texts), "2 files");
+  assert.equal(withoutText(message({ body: "" }), texts), "Forwarded");
+  assert.equal(withoutText(message({ body: "", selfDeleting }), texts), "Deletes itself");
+  // Nothing of it can go anywhere else.
+  assert.equal(canForward(message({ body: "", selfDeleting })), false);
 });
 
 test("a message with text or files can be forwarded, a deleted one and a call cannot", () => {
