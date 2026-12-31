@@ -103,24 +103,27 @@ func cursorBehind(ctx context.Context, scope *tenant.Scope, words searchWords, s
 	behind := rankedCursor{
 		Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed, Truncated: list.Truncated,
 	}
-	if len(list.Items) == 0 || list.Items[len(list.Items)-1].Message.Id != hit.ID {
-		// The message has just been deleted.
+	// Without its message, the hit has just been deleted.
+	var message *openapi.Message
+	if last := len(list.Items) - 1; last >= 0 && list.Items[last].Message.Id == hit.ID {
+		message = &list.Items[last].Message
+	}
+	if hit.Inside() && search.Query.PartsByAge() {
+		// The list has shown every hit on the whole words, and of the beginnings those that are newer than this hit, or
+		// than what is worth as much by its age.
+		before := hit.ID
+		if message != nil && !hit.ByAge(message.CreatedAt) {
+			before = lastIDOf(hit.WorthLessUntil())
+		}
+		behind.Relevance, behind.Before = behindWholeWords, &before
+		return page.Encode(behind)
+	}
+	if message == nil {
 		return page.Encode(behind)
 	}
 	least := float32(leastRank)
 	if hit.Inside() {
-		at := list.Items[len(list.Items)-1].Message.CreatedAt
-		if search.Query.PartsByAge() {
-			// The list has shown every hit on the whole words, and of the beginnings those that are newer than this hit, or
-			// than what is worth as much by its age.
-			before := hit.ID
-			if !hit.ByAge(at) {
-				before = lastIDOf(hit.SameAge())
-			}
-			behind.Relevance, behind.Before = behindWholeWords, &before
-			return page.Encode(behind)
-		}
-		least = hit.Rank(at)
+		least = hit.Rank(message.CreatedAt)
 	}
 	ranked, err := rank(ctx, scope.Queries, search.Space, search.Language, words, []uuid.UUID{hit.ID}, least)
 	if err != nil {

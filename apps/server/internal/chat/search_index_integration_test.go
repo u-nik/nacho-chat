@@ -918,7 +918,8 @@ func handedOver(t *testing.T, d *apptest.Domain, engine *failingEngine, who *app
 	}
 }
 
-// Behind whichever hit the engine stops, PostgreSQL lists every hit it knows that has not been shown, and none twice.
+// Behind whichever hit the engine stops, PostgreSQL lists every hit it knows that has not been shown, and none twice, as
+// long as both count the words of a message alike. Where they do not, as in a link, is in docs/specification.md 5.11.
 func TestAListGoesOnBehindEveryHit(t *testing.T) {
 	t.Parallel()
 	engine := newFailingEngine(t)
@@ -930,6 +931,7 @@ func TestAListGoesOnBehindEveryHit(t *testing.T) {
 		"winery", "red dashboard", "red dash", "red dashboard, red dashboard, red dashboard", "the dashboard",
 		// Only parts in the middle or at the end, once and more often.
 		"balderdash", "balderdash, balderdash, balderdash, balderdash", "red balderdash", "wineries and wineries",
+		strings.Repeat("balderdash ", 60), strings.Repeat("dashboard ", 60),
 		"dashboard", "dashboards and dashboards", "red winery", "blue-dashboard", "dashing", "red wine, dashing",
 	} {
 		d.Say(t, ada, acme, general.Id, text)

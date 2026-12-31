@@ -422,11 +422,13 @@ func TestThePlaceOfAnIDSortsAsTheID(t *testing.T) {
 func TestAHitWithAPartOfAWordHasTheRankOfItsMentions(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.December, 31, 12, 0, 0, 0, time.UTC)
-	// The index rounds an age down, by at most one in 256.
-	age := ageOf(at) * (1 - 1.0/256)
-	for _, times := range []float64{1, 2, 4, 10, 20} {
+	age := indexed(ageOf(at), 0)
+	if off := age / ageOf(at); off > 1 || off < 1-1.0/256 {
+		t.Errorf("the index has %v of an age, want it rounded down by at most one in 256", off)
+	}
+	for _, times := range []float64{1, 2, 4, 10, 60, 300} {
 		r := times / 10
-		hit := Place{Worth: baseWorth + math.Log2(r/(r+1)) + math.Log2(age)}
+		hit := Place{Worth: float64(float32(baseWorth + math.Log2(r/(r+1)) + math.Log2(age)))}
 		if hit.ByAge(at) {
 			t.Errorf("a hit that says the word %v times counts by its age alone", times)
 		}
@@ -438,7 +440,8 @@ func TestAHitWithAPartOfAWordHasTheRankOfItsMentions(t *testing.T) {
 	if !alone.ByAge(at) || alone.Rank(at) > 1e-3 {
 		t.Errorf("a hit worth its age counts by it: %t, with the rank %v", alone.ByAge(at), alone.Rank(at))
 	}
-	if off := at.Sub(alone.SameAge()); off < 0 || off > 3*24*time.Hour {
-		t.Errorf("a message with the worth of the hit is %v older, want up to three days", off)
+	// The index does not tell the hit from messages up to this time.
+	if off := alone.WorthLessUntil().Sub(at); off <= 0 || off > 3*24*time.Hour {
+		t.Errorf("messages up to %v newer are worth no more, want up to three days", off)
 	}
 }

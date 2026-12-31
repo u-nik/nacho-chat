@@ -87,22 +87,29 @@ type Place struct {
 // Inside reports whether a ranked hit has only a part of a word: those with whole words come before.
 func (p Place) Inside() bool { return p.Worth < wholeWords }
 
+// indexed is an age as the index keeps it: a rank_feature has the first nine binary digits of a number, so the age of a
+// message is known to a day or two. steps is how many of its steps to go up.
+func indexed(age float64, steps uint32) float64 {
+	return float64(math.Float32frombits((math.Float32bits(float32(age))>>15 + steps) << 15))
+}
+
 // ByAge reports whether a hit with only a part of a word, in a message of this time, counts by its age alone: where
 // several words have to occur, the parts are worth nothing (matching.group).
 func (p Place) ByAge(at time.Time) bool { return p.Worth-math.Log2(ageOf(at)) < baseWorth/2 }
 
-// SameAge is the time from which a message is worth as much as the hit by its age alone.
-func (p Place) SameAge() time.Time {
-	return agesFrom.Add(time.Duration(p.Worth * float64(halfLife)))
+// WorthLessUntil is the time before which a message is worth less than the hit by its age alone.
+func (p Place) WorthLessUntil() time.Time {
+	return agesFrom.Add(time.Duration(math.Log2(indexed(math.Exp2(p.Worth), 1)) * float64(halfLife)))
 }
 
 // Rank is the rank PostgreSQL gives the words of a message that says a word as often as this hit, in a message of this
-// time, has it as a part: r/(r+1), with r a tenth of how often. The index knows an age to a day or two only, hence the
-// whole number. A hit that counts by its age alone has a rank far below that of any word.
+// time, has it as a part: r/(r+1), with r a tenth of how often. A hit that counts by its age alone has a rank far below
+// that of any word.
 func (p Place) Rank(at time.Time) float32 {
 	// The weight of a word in PostgreSQL, a number of single precision.
 	const word = float64(float32(0.1))
-	rank := min(math.Exp2(p.Worth-baseWorth)/ageOf(at), 0.9999)
+	rank := min(math.Exp2(p.Worth-baseWorth)/indexed(ageOf(at), 0), 0.9999)
+	// A worth is a number of single precision as well: a whole number of times leaves nothing of its rounding.
 	if times := math.Round(rank / (1 - rank) / word); times >= 1 {
 		rank = times * word / (times*word + 1)
 	}
