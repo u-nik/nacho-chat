@@ -123,6 +123,29 @@ func TestTheTitleOfANotificationSaysWhoWroteWhere(t *testing.T) {
 	}
 }
 
+func TestTheTitleOfANotificationBeginsWithThePriority(t *testing.T) {
+	important, urgent, unknown := openapi.Important, openapi.Urgent, openapi.MessagePriority("extreme")
+	cases := []struct {
+		language string
+		priority *openapi.MessagePriority
+		want     string
+	}{
+		{"en", nil, "Ada in #general (Acme)"},
+		{"de", nil, "Ada in #general (Acme)"},
+		{"en", &important, "Important: Ada in #general (Acme)"},
+		{"de", &important, "Wichtig: Ada in #general (Acme)"},
+		{"en", &urgent, "Urgent: Ada in #general (Acme)"},
+		{"de", &urgent, "Dringend: Ada in #general (Acme)"},
+		// A pod of a later release may know more of them.
+		{"en", &unknown, "Ada in #general (Acme)"},
+	}
+	for _, tc := range cases {
+		if got := priorityTitle(tc.language, "Ada in #general (Acme)", tc.priority); got != tc.want {
+			t.Errorf("title(%s, %v) = %q, want %q", tc.language, tc.priority, got, tc.want)
+		}
+	}
+}
+
 func TestTheBodyOfANotificationReadsWithoutIDs(t *testing.T) {
 	bob, open, hidden, design, party := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	channels := map[uuid.UUID]string{open: "open"}

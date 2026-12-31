@@ -174,7 +174,9 @@
       "thread": "{author} in a thread ({space})",
       "channelThread": "{author} in a thread in {place} ({space})",
       "reminder": "Reminder: {title}",
-      "keyword": "{title}: {keyword}"
+      "keyword": "{title}: {keyword}",
+      "important": "Important: {title}",
+      "urgent": "Urgent: {title}"
     },
     "files": "{count, plural, one {File: {names}} other {Files: {names}}}",
     "forwarded": {

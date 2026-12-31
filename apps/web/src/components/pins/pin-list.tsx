@@ -10,6 +10,7 @@ import { GuestMark } from "@/components/members/guest-mark";
 import { ImportedMark } from "@/components/members/imported-mark";
 import { MessageLabel } from "@/components/message/message-label";
 import { MessageTime } from "@/components/message/message-time";
+import { PriorityMark } from "@/components/message/priority-mark";
 import { ViaMark } from "@/components/message/via-mark";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
@@ -107,6 +108,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                   <ImportedMark kind={message.author.kind} />
                   <MessageLabel label={message.label} />
                   <ViaMark via={message.via} />
+                  <PriorityMark priority={message.priority} />
                   <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
                 </span>
                 {message.threadRootId !== null && <span className="text-caption text-muted">{texts.reply}</span>}

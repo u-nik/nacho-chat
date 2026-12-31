@@ -260,10 +260,13 @@ func TestOnlyWhoeverMayPostWritesInARestrictedChannelByAnyWay(t *testing.T) {
 	a.restrict(t, ada, acme, news.Id, false, false)
 	mine, gone := a.say(t, mia, acme, news.Id, "mine"), a.say(t, mia, acme, news.Id, "mine too")
 	a.restrict(t, ada, acme, news.Id, true, true)
+	asking := into[openapi.Message](t, a.call(t, ada, http.MethodPost, in("/messages"),
+		object{"clientId": uuid.NewString(), "body": "please confirm", "acknowledgementRequested": true}), http.StatusCreated)
 	for name, got := range map[string]answer{
 		"read":               a.call(t, mia, http.MethodGet, in("/messages"), nil),
 		"react":              a.call(t, mia, http.MethodPut, messagePath(acme, news.Id, root.Id)+"/reactions/%F0%9F%91%8D", nil),
 		"take back":          a.call(t, mia, http.MethodDelete, messagePath(acme, news.Id, root.Id)+"/reactions/%F0%9F%91%8D", nil),
+		"acknowledge":        a.call(t, mia, http.MethodPut, messagePath(acme, news.Id, asking.Id)+"/acknowledgement", nil),
 		"follow a thread":    a.call(t, mia, http.MethodPut, threadPath(acme, news.Id, root.Id, "/subscription"), nil),
 		"edit their own":     a.call(t, mia, http.MethodPatch, messagePath(acme, news.Id, mine.Id), object{"body": "still mine"}),
 		"delete their own":   a.call(t, mia, http.MethodDelete, messagePath(acme, news.Id, gone.Id), nil),

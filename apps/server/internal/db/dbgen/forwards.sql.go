@@ -388,7 +388,7 @@ func (q *Queries) GetForward(ctx context.Context, arg GetForwardParams) (Message
 }
 
 const holdOriginals = `-- name: HoldOriginals :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and id = any ($2::uuid[])
@@ -439,6 +439,8 @@ func (q *Queries) HoldOriginals(ctx context.Context, arg HoldOriginalsParams) ([
 			&i.ConversationSeq,
 			&i.ExpiredAt,
 			&i.ExpiredReplySeq,
+			&i.Priority,
+			&i.AcknowledgementRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -759,7 +761,7 @@ func (q *Queries) ListForwardsOf(ctx context.Context, arg ListForwardsOfParams) 
 }
 
 const lockForwardingMessages = `-- name: LockForwardingMessages :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and id = any ($2::uuid[])
@@ -809,6 +811,8 @@ func (q *Queries) LockForwardingMessages(ctx context.Context, arg LockForwarding
 			&i.ConversationSeq,
 			&i.ExpiredAt,
 			&i.ExpiredReplySeq,
+			&i.Priority,
+			&i.AcknowledgementRequested,
 		); err != nil {
 			return nil, err
 		}

@@ -497,6 +497,10 @@ func TestOnlyAPersonSendsASelfDeletingMessageAndOnlyWhereItMayGo(t *testing.T) {
 		"a forwarded message": {general.Id, func(b *openapi.ConversationMessageCreate) {
 			b.Forward = &openapi.ForwardCreate{MessageId: said.Id}
 		}, "forward: not_allowed"},
+		"a request to acknowledge it": {general.Id, func(b *openapi.ConversationMessageCreate) {
+			urgent, asks := openapi.Urgent, true
+			b.Priority, b.AcknowledgementRequested = &urgent, &asks
+		}, "acknowledgementRequested: not_allowed"},
 		"no text": {general.Id, func(b *openapi.ConversationMessageCreate) { b.Body = " " }, "body: required"},
 	} {
 		if err := send(ada.Principal(), test.conversation, test.change); !apptest.Refused(err, apierror.CodeInvalidRequest, test.field) {
@@ -593,6 +597,41 @@ func TestASelfDeletingMessageNotifiesWhomItNamesAndNobodyForAWord(t *testing.T) 
 		if got := told(t, d, who); len(got) == 0 || got[0].MessageId != everybody.Id || got[0].Kind != openapi.NotificationKindMention {
 			t.Errorf("%s is told about %+v", who.Name, got)
 		}
+	}
+}
+
+// A priority says nothing about the text: it goes with the covered message and in front of its notification, and is gone
+// with it.
+func TestASelfDeletingMessageKeepsItsPriorityUntilItGoes(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob)
+	general := d.MainChannel(t, ada, acme)
+	allowsSelfDeleting(t, d, acme, true)
+	urgent := openapi.Urgent
+	body := covering("the code is 4711, "+at(bobMember), openapi.ReadableForTenMinutes)
+	body.Priority = &urgent
+	sent, _, err := d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []*apptest.Person{ada, bob} {
+		if got := shown(t, d, who, acme, sent); got.Priority == nil || *got.Priority != urgent || got.Acknowledgement != nil || got.Body != "" || got.SelfDeleting == nil {
+			t.Errorf("%s sees %+v with the priority %v", who.Name, got, got.Priority)
+		}
+	}
+	notifies(t, d, acme, sent)
+	titled(t, d, "an urgent self-deleting message", bob, acme, sent.Id, "en", "Urgent: Ada in #general (Acme)")
+	if _, err := d.Chat.Acknowledge(t.Context(), bob.AccountID, acme.Id, general.Id, sent.Id); !apptest.Refused(err, apierror.CodeAcknowledgementNotAsked) {
+		t.Errorf("bob acknowledges a message that asks nobody: %v", err)
+	}
+	opens(t, d, bob, sent, acme)
+	openedBefore(t, d, sent, bobMember.Id, time.Hour)
+	ends(t, d, sent, acme)
+	if left := d.Count(t, "select count(*) from messages where id = $1 and deleted_at is not null and priority is null", sent.Id); left != 1 {
+		t.Error("after its end the message is there, or keeps its priority")
 	}
 }
 

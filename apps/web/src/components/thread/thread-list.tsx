@@ -10,6 +10,7 @@ import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { ImportedMark } from "@/components/members/imported-mark";
+import { PriorityMark } from "@/components/message/priority-mark";
 import { ViaMark } from "@/components/message/via-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
 import { unstructured } from "@/lib/plain-text";
+import { shownPriority } from "@/lib/priority";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { threadQueries } from "@/lib/queries/threads";
 import { useLocale, useMessages } from "@/messages";
@@ -134,6 +136,12 @@ export function ThreadList({ space }: { space: Space }) {
                       <>
                         {" "}
                         <ViaMark via={root.via} />
+                      </>
+                    )}
+                    {shownPriority(root.priority) !== null && (
+                      <>
+                        {" "}
+                        <PriorityMark priority={root.priority} />
                       </>
                     )}
                     :{" "}

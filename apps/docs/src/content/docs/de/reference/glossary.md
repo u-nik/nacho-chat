@@ -11,6 +11,7 @@ Die Begriffe sind nach dem Alphabet sortiert.
 | Admin | Eine Rolle, die Mitglieder, Channels, Einstellungen und Integrationen verwaltet. [Mitglieder und Rollen](../space/members-and-roles.md) |
 | Aktivität | Die Liste dessen, was dich betraf: Erwähnungen, deine Schlüsselwörter, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten. [Aktivität](../messages/activity.md) |
 | Audit-Protokoll | Die Liste, wer was in einem Space geändert hat, sichtbar für Owner und für Rollen, die es erlauben. [Audit-Protokoll](../space/audit-log.md) |
+| Bestätigung | Ein Klick, mit dem du sagst, dass du eine Nachricht zur Kenntnis genommen hast, wenn darum gebeten wurde. [Priorität und Bestätigung](../messages/priority.md) |
 | Bot | Ein Mitglied ohne Account, als das ein Programm oder ein Workflow handelt. [Bots](../integrations/bots.md) |
 | Channel | Eine Unterhaltung zu einem Thema, öffentlich oder privat. [Channels](../channels/channels.md) |
 | Command | Eine Abkürzung, die mit einem Schrägstrich beginnt, etwa `/join`. [Slash-Commands](../messages/slash-commands.md) |
@@ -30,6 +31,7 @@ Die Begriffe sind nach dem Alphabet sortiert.
 | Mitglied | Alle in einem Space; auch der Name der üblichen Rolle. [Mitglieder und Rollen](../space/members-and-roles.md) |
 | Owner | Die Rolle mit allen Rechten, auch dem, den Space zu löschen. [Mitglieder und Rollen](../space/members-and-roles.md) |
 | Pin | Hält eine Nachricht für alle in der Unterhaltung griffbereit. [Angeheftete Nachrichten](../messages/pins.md) |
+| Priorität | Kennzeichnet eine Nachricht als wichtig oder dringend. Sie ändert nicht, wer benachrichtigt wird. [Priorität und Bestätigung](../messages/priority.md) |
 | Reaktion | Ein Emoji an einer Nachricht. [Reaktionen](../messages/reactions.md) |
 | Schlüsselwort | Ein Wort, über das du benachrichtigt wirst, sobald es jemand schreibt. [Benachrichtigungen](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) |
 | Schnellwechsler | Öffnet jede Unterhaltung und Seite nach ein paar Buchstaben. [Die Oberfläche](../start/interface.md#mit-dem-schnellwechsler-überallhin) |

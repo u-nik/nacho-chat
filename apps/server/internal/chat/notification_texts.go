@@ -47,6 +47,22 @@ func keywordTitle(language, title, keyword string) string {
 	return locale.In(language).Say("notifications.title.keyword", "title", title, "keyword", keyword)
 }
 
+// priorityTitle puts the priority of a message (docs/specification.md 3.7) at the beginning of the title of its
+// notification, ahead of everything else it says. A message without one, or with one this release does not know, keeps
+// its title.
+func priorityTitle(language, title string, priority *openapi.MessagePriority) string {
+	if priority == nil {
+		return title
+	}
+	switch *priority {
+	case openapi.Important:
+		return locale.In(language).Say("notifications.title.important", "title", title)
+	case openapi.Urgent:
+		return locale.In(language).Say("notifications.title.urgent", "title", title)
+	}
+	return title
+}
+
 // notificationBody turns a message into the text of its notification: names in place of the ids of
 // mentions, :name: in place of an emoji of the space, on one line, cut to a length. Markup stays as it was typed, except
 // that a heading is its text and a table its cells. channels are the names of the channels the reader may know. A message

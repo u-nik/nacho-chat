@@ -343,9 +343,11 @@ test("the toolbar is a labeled toolbar operated by keyboard, and the field a lab
   `);
   await expect(formatButton(page, "format.bold")).toHaveAttribute("title", /^Fett \(.+\)$/);
 
-  // The toolbar is one stop for Tab, before the switch, the paper clip and the buttons that record a clip; the arrow
-  // keys move within it.
+  // The toolbar is one stop for Tab, before the switch, the paper clip, the buttons that record a clip and the one for
+  // the priority; the arrow keys move within it.
   await input.press("Shift+Tab");
+  await expect(page.getByTestId("composer-priority")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
   await expect(page.getByTestId("composer-record-video")).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(page.getByTestId("composer-record-audio")).toBeFocused();
@@ -371,7 +373,7 @@ test("the toolbar is a labeled toolbar operated by keyboard, and the field a lab
   await expect(input).toBeFocused();
   await expect(formatButton(page, "format.italic")).toHaveAttribute("aria-pressed", "true");
   await input.pressSequentially("schräg");
-  for (let step = 0; step < 5; step++) {
+  for (let step = 0; step < 6; step++) {
     await page.keyboard.press("Shift+Tab");
   }
   await expect(formatButton(page, "format.italic")).toBeFocused();

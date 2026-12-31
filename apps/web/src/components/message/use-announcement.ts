@@ -5,6 +5,7 @@ import { said, withoutText } from "@/lib/forwarding";
 import { memberLabel } from "@/lib/members";
 import { arrivedSince, summarize } from "@/lib/messages";
 import { unstructured } from "@/lib/plain-text";
+import { shownPriority } from "@/lib/priority";
 import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 
@@ -36,16 +37,21 @@ export function useAnnouncement(
     if (arrived !== undefined) {
       const shown = said(arrived);
       const { body, customEmoji } = shown;
+      const priority = shownPriority(arrived.priority);
+      const heard = {
+        author: memberLabel(arrived.author, texts.members.deletedAccount),
+        // A message without text carries files, or deletes itself: the announcement then says so.
+        text:
+          body === ""
+            ? withoutText(shown, texts)
+            : summarize(withEmojiNames(unstructured(body), customEmoji ?? []), ANNOUNCEMENT_LENGTH),
+      };
       setAnnouncement({
         id: arrived.seq,
-        text: texts.history.announce({
-          author: memberLabel(arrived.author, texts.members.deletedAccount),
-          // A message without text carries files, or deletes itself: the announcement then says so.
-          text:
-            body === ""
-              ? withoutText(shown, texts)
-              : summarize(withEmojiNames(unstructured(body), customEmoji ?? []), ANNOUNCEMENT_LENGTH),
-        }),
+        text:
+          priority === null
+            ? texts.history.announce(heard)
+            : texts.history.announceMarked({ ...heard, priority: texts.priority.levels[priority] }),
       });
     }
   }, [messages, lastSeq, atEnd, ownMemberId, texts]);
