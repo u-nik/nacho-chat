@@ -252,7 +252,8 @@ var glimpses = map[string][]string{
 		"internal/chat/private_channels.go: PrivateChannelsLeftBehind",
 	},
 	// The messages of the space with the words of a search, as IDs, from every conversation as long as the space is not
-	// complete in the partitions of the index (docs/specification.md 5.11). The caller asks under row-level security which of them the member finds and hands on only those.
+	// complete in the partitions of the index (docs/specification.md 5.11). The caller asks under row-level security
+	// which of them the member finds and hands on only those.
 	"SearchCandidates": {
 		"internal/chat/search.go: findMessages",
 	},
