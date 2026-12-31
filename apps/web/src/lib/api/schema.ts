@@ -4897,7 +4897,7 @@ export interface paths {
          *     nothing.
          *
          *     The last word also finds the words that begin with it: "docu" finds "documentation". It does so with at
-         *     least three characters, and neither in a phrase nor behind a `-`.
+         *     least three characters, and neither in a phrase, nor behind a `-`, nor as a stop word.
          *
          *     The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
          *     member as author, to a time span, to messages with a file or a link and to replies in threads. All of them
@@ -4906,8 +4906,8 @@ export interface paths {
          *     With `sort=relevance` the best matches come first: a message counts for more the more often and the closer
          *     together the words occur in it, and for less the older it is. Messages with the last word as a whole come
          *     before those with words that only begin with it. What is ranked are the latest
-         *     `rankedSearchResults` hits (`x-limits`) after the filters; `truncated` says that there are more. The pages end
-         *     with them. Later pages go on behind the last hit of the one before and rank nothing that was written since the
+         *     `rankedSearchResults` hits (`x-limits`) after the filters, those with the whole word before the others;
+         *     `truncated` says that there are more. The pages end with them. Later pages go on behind the last hit of the one before and rank nothing that was written since the
          *     first: a message written or deleted in between moves no other. One edited in between takes its new place alone,
          *     so it can be missing or come a second time. A cursor belongs to the order it came with; with the other one it is
          *     `invalid_request` with the field `cursor`.

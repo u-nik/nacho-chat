@@ -405,8 +405,10 @@ func (q *Queries) NoteSearchFilled(ctx context.Context, arg NoteSearchFilledPara
 
 const rankMessages = `-- name: RankMessages :many
 select x.message_id,
-       (case when words.search @@ cast($1::text as tsquery) then 0 else $2::double precision end
-        + ln(greatest(ts_rank_cd(words.search, cast($3::text as tsquery), $4::integer),
+       (case when hit.whole then 0 else $1::double precision end
+        + ln(greatest(ts_rank_cd(words.search,
+                                 case when hit.whole then cast($2::text as tsquery) else cast($3::text as tsquery) end,
+                                 $4::integer),
                       $5::real)::double precision) / ln(2::double precision)
         + extract(epoch from m.created_at)::double precision / $6::double precision
        )::double precision as relevance
@@ -426,14 +428,15 @@ cross join lateral (
                          regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
         else x.search end as search
 ) words
+cross join lateral (select words.search @@ cast($2::text as tsquery) as whole) hit
 where x.space_id = $8
   and x.message_id = any ($9::uuid[])
 order by relevance desc, x.message_id desc
 `
 
 type RankMessagesParams struct {
-	Whole           string
 	Beginning       float64
+	Whole           string
 	Words           string
 	Normalization   int32
 	LeastRank       float32
@@ -453,14 +456,14 @@ type RankMessagesRow struct {
 // not occur, so the same messages have the same relevance, and stand in the same order, whenever somebody asks. Of two
 // that match equally well, the newer one comes first. least_rank stands in for the rank of a message that matches
 // without any word of the query, as for one that only excludes words: zero has no logarithm.
-// whole is the query with its last word as a word, and not as the beginning of one as well: what matches only words, and
-// not whole, gets beginning on top, a number so far below zero that it stands behind everything that matches whole.
+// whole is the query with its last word as a word, and not as the beginning of one as well: what matches it is ranked by
+// it, and what matches only words gets beginning on top, a number so far below zero that it stands behind all of those.
 // A copy whose original is gone counts for its own text alone, as in SearchMessages: its place would otherwise tell of
 // the words the index still has.
 func (q *Queries) RankMessages(ctx context.Context, arg RankMessagesParams) ([]RankMessagesRow, error) {
 	rows, err := q.db.Query(ctx, rankMessages,
-		arg.Whole,
 		arg.Beginning,
+		arg.Whole,
 		arg.Words,
 		arg.Normalization,
 		arg.LeastRank,

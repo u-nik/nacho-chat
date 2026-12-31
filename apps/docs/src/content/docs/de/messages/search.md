@@ -29,7 +29,7 @@ Wähle unter **Reihenfolge**, was zuerst kommt:
 - **Neueste** – die jüngste Nachricht. So beginnt jede Suche.
 - **Relevanteste** – die Nachricht, in der deine Wörter am häufigsten und am dichtesten beieinander stehen. Das ganze Wort kommt vor längeren, die nur damit beginnen. Ältere Nachrichten zählen weniger; passen zwei gleich gut, kommt die neuere zuerst.
 
-**Relevanteste** hilft, wenn du eine ältere Nachricht suchst und viele neuere dasselbe Wort enthalten. Sortiert werden die neuesten 500 Treffer. Gibt es mehr, steht das über den Treffern; enge die Suche ein, um an ältere zu kommen.
+**Relevanteste** hilft, wenn du eine ältere Nachricht suchst und viele neuere dasselbe Wort enthalten. Sortiert werden die neuesten 500 Treffer, die mit dem ganzen Wort vor den anderen. Gibt es mehr, steht das über den Treffern; enge die Suche ein, um an ältere zu kommen.
 
 ## Die Suche einengen
 
@@ -46,7 +46,7 @@ Du kannst alle kombinieren. **Filter zurücksetzen** leert sie und lässt die Re
 
 - Nachrichten, Antworten in Threads und die Namen von Dateien, in allen Unterhaltungen, zu denen du gehörst, auch in archivierten Channels.
 - Nicht der Inhalt von Dateien, keine gelöschten Nachrichten und keine öffentlichen Channels, denen du nicht beigetreten bist. Tritt dem Channel bei, um ihn zu durchsuchen.
-- Ganze Wörter und ihre Formen. Vom letzten Wort reicht der Anfang, ab drei Zeichen: „Schwarz“ findet „Schwarzbrett“. In Anführungszeichen und hinter einem Minus gilt das nicht.
+- Ganze Wörter und ihre Formen. Vom letzten Wort reicht der Anfang, ab drei Zeichen: „Schwarz“ findet „Schwarzbrett“. In Anführungszeichen, hinter einem Minus und bei sehr häufigen Wörtern wie „ein“ oder „auf“, die die Suche übergeht, gilt das nicht.
 - Nicht die Mitte oder das Ende eines Wortes und keine Tippfehler: „Brett“ findet nicht „Schwarzbrett“.
 - Erwähnungen sind kein Text. Um Nachrichten einer Person zu finden, nimm **Geschrieben von**.
 

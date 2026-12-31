@@ -168,6 +168,51 @@ func TestTheWholeWordComesBeforeWhatBeginsWithIt(t *testing.T) {
 	}
 }
 
+// What only begins with the last word changes nothing for the hits on the word itself: neither how they rank, which the
+// cursors of the release before go by, nor which of them are among those that are ranked.
+func TestBeginningsMoveNoHitOnTheWholeWord(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	const most = chat.MaxRankedSearchResults
+	wrote(t, d, ada, acme, general.Id, "the plan", 1, 2)
+	wrote(t, d, ada, acme, general.Id, "planets, planets and a plan for planets", 3, 3)
+	wrote(t, d, ada, acme, general.Id, "the plan", 4, 4)
+	// Newer, and with those above one more than are ranked.
+	wrote(t, d, ada, acme, general.Id, "planet", 1001, 1000+most-3)
+
+	search := searching{who: ada, space: acme, words: "plan", sort: openapi.Relevance}
+	got, truncated := search.all(t, d, 100)
+	if len(got) != most || !truncated {
+		t.Fatalf("ada finds %d messages, truncated %t; want %d and the notice", len(got), truncated, most)
+	}
+	want := []string{"the plan", "planets, planets and a plan for planets", "the plan", "the plan", "planet"}
+	if first := textsOf(got[:5]); !slices.Equal(first, want) {
+		t.Errorf("first come %q, want %q", first, want)
+	}
+	// Left out is the oldest of those that only begin with it.
+	oldest := got[4].CreatedAt
+	for _, message := range got[4:] {
+		if message.CreatedAt.Before(oldest) {
+			oldest = message.CreatedAt
+		}
+	}
+	search.sort, search.filter.Until = openapi.Newest, &oldest
+	if rest, _ := search.all(t, d, 100); len(rest) != 5 || rest[0].Body != "planet" {
+		t.Errorf("before the oldest of them ada finds %q, want one planet and the four with the word", textsOf(rest))
+	}
+
+	// As many with the word as are ranked: the list has no room for others.
+	wrote(t, d, ada, acme, general.Id, "a plan", 101, 100+most-4)
+	search.sort, search.filter.Until = openapi.Relevance, nil
+	got, truncated = search.all(t, d, 100)
+	if len(got) != most || !truncated || slices.Contains(textsOf(got), "planet") {
+		t.Errorf("ada finds %d messages, truncated %t, planets among them %t", len(got), truncated, slices.Contains(textsOf(got), "planet"))
+	}
+}
+
 // A beginning opens nothing: neither a conversation somebody is not in nor another space, in either order and with every
 // filter.
 func TestABeginningFindsNothingSomebodyMayNotRead(t *testing.T) {

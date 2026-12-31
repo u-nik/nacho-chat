@@ -149,13 +149,15 @@ limit @max_rows;
 -- not occur, so the same messages have the same relevance, and stand in the same order, whenever somebody asks. Of two
 -- that match equally well, the newer one comes first. least_rank stands in for the rank of a message that matches
 -- without any word of the query, as for one that only excludes words: zero has no logarithm.
--- whole is the query with its last word as a word, and not as the beginning of one as well: what matches only words, and
--- not whole, gets beginning on top, a number so far below zero that it stands behind everything that matches whole.
+-- whole is the query with its last word as a word, and not as the beginning of one as well: what matches it is ranked by
+-- it, and what matches only words gets beginning on top, a number so far below zero that it stands behind all of those.
 -- A copy whose original is gone counts for its own text alone, as in SearchMessages: its place would otherwise tell of
 -- the words the index still has.
 select x.message_id,
-       (case when words.search @@ cast(@whole::text as tsquery) then 0 else @beginning::double precision end
-        + ln(greatest(ts_rank_cd(words.search, cast(@words::text as tsquery), @normalization::integer),
+       (case when hit.whole then 0 else @beginning::double precision end
+        + ln(greatest(ts_rank_cd(words.search,
+                                 case when hit.whole then cast(@whole::text as tsquery) else cast(@words::text as tsquery) end,
+                                 @normalization::integer),
                       @least_rank::real)::double precision) / ln(2::double precision)
         + extract(epoch from m.created_at)::double precision / @half_life_seconds::double precision
        )::double precision as relevance
@@ -175,6 +177,7 @@ cross join lateral (
                          regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
         else x.search end as search
 ) words
+cross join lateral (select words.search @@ cast(@whole::text as tsquery) as whole) hit
 where x.space_id = @space_id
   and x.message_id = any (@ids::uuid[])
 order by relevance desc, x.message_id desc;
