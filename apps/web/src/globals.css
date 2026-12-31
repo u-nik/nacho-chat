@@ -697,6 +697,18 @@
     white-space: nowrap;
   }
 
+  /* The style of a cell (src/lib/formula.ts) aligns what is in it, not the parts of that. Firefox gives each its line. */
+  math mtd {
+    line-height: 1;
+  }
+  math mtd > * {
+    text-align: left;
+  }
+  /* Chromium keeps the box of the small sign for one that grows to the side (`\underbrace`), and may paint only a part. */
+  math :is(mover, munder, munderover) > mo[stretchy="true"] {
+    width: 100%;
+  }
+
   /* The box around it has a little space. Its line is as high as the formula, so that a small one with that space still
      fits into the line of the text. */
   [data-formula="drawn"] {

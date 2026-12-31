@@ -134,8 +134,11 @@ test("the toolbar makes a heading, a table and a formula; the message shows them
   await expect(editor).toHaveAttribute("data-field", "rich");
   await expect(editor.locator("h1")).toHaveText("Quartal");
   await expect(editor.locator("tr")).toHaveCount(3);
-  await editor.getByTestId("composer-formula").click();
-  await expect(source).toHaveValue("E = mc^2");
+  // The field moves while the composer below gets smaller, and a click may miss the formula.
+  await expect(async () => {
+    await editor.getByTestId("composer-formula").click({ timeout: 1000 });
+    await expect(source).toHaveValue("E = mc^2", { timeout: 1000 });
+  }).toPass();
   await source.fill(INTEGRAL);
   await dialog.getByTestId("format-formula-place").selectOption({ label: "In einer eigenen Zeile" });
   await dialog.getByTestId("format-formula-apply").click();
@@ -454,9 +457,82 @@ test("a formula stands on the line of its text, in a box as wide as it is", asyn
   expect(long?.hidden).toBeGreaterThan(100);
   await expect(bodyAt(page, 3).locator('[data-formula="drawn"]')).toHaveCount(1);
   expect((await drawn(3))[0]?.hidden).toBeLessThanOrEqual(1);
+  // One that is drawn while it is hidden gets its width once it shows.
+  const away = await bodyAt(page, 1).evaluate(async (body) => {
+    const boxes = Array.from(body.querySelectorAll<HTMLElement>('[data-formula="drawn"] > span'));
+    const twoFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    body.style.display = "none";
+    for (const box of boxes) {
+      box.style.width = "";
+    }
+    await twoFrames();
+    body.style.display = "";
+    await twoFrames();
+    await twoFrames();
+    return boxes.map((box) => {
+      const drawnWidth = box.querySelector("math")?.getBoundingClientRect().width ?? 0;
+      return Math.abs(box.getBoundingClientRect().width - drawnWidth);
+    });
+  });
+  expect(away).toHaveLength(short.length);
+  expect(Math.max(...away)).toBeLessThanOrEqual(1);
   for (const index of [1, 3]) {
     await expect(bodyAt(page, index).locator("[data-formula][tabindex]")).toHaveCount(0);
   }
+});
+
+test("the columns of a formula stand below each other, and its signs around what they belong to", async ({ page }) => {
+  const main = await ownChannel(page);
+  const right = "\\begin{aligned}a+b&=c\\\\d&=e+f\\end{aligned}";
+  const centered = [
+    "\\begin{pmatrix}a+b+c\\\\d\\end{pmatrix}",
+    "\\begin{array}{c}a+b+c\\\\d\\end{array}",
+    "\\begin{gathered}a+b+c\\\\d\\end{gathered}",
+    "a+b+c \\\\ d",
+  ];
+  const brackets = "\\bigl[x\\bigr]+\\Biggl(x\\Biggr)^2";
+  const brace = "\\underbrace{a+b+c+d+e+f}_{6}";
+  const all = [right, ...centered, brackets, brace];
+  await postMessages(page, main, [all.map((source) => `$$\n${source}\n$$`).join("\n")]);
+  const formulas = bodyAt(page, 1).locator('[data-formula="drawn"]');
+  await expect(formulas).toHaveCount(all.length);
+  // The letters and signs in each cell of the first column.
+  const cells = (index: number) =>
+    formulas.nth(index).evaluate((frame) =>
+      Array.from(frame.querySelectorAll("mtr > mtd:first-child"), (cell) =>
+        Array.from(cell.querySelectorAll("mi, mo"), (part) => part.getBoundingClientRect())
+          .filter(({ width }) => width > 0)
+          .map(({ left, right: end }) => ({ left, right: end })),
+      ),
+    );
+  for (const [index, source] of [right, ...centered].entries()) {
+    const [long = [], short = []] = await cells(index);
+    expect([long.length, short.length], source).toEqual([source === right ? 3 : 5, 1]);
+    for (const [at, part] of long.slice(1).entries()) {
+      expect(part.left, source).toBeGreaterThan((long[at]?.right ?? 0) - 1);
+    }
+    const [first, last, only] = [long[0]?.left ?? 0, long.at(-1)?.right ?? 0, short[0] ?? { left: 0, right: 0 }];
+    const apart = source === right ? last - only.right : (first + last - only.left - only.right) / 2;
+    expect(Math.abs(apart), source).toBeLessThan(1);
+  }
+  // The middle of a bracket is that of the line, a quarter of an em above the bottom of the letters.
+  const away = await formulas.nth(centered.length + 1).evaluate((frame) => {
+    const math = frame.querySelector("math") as Element;
+    const inLine = document.createElementNS("http://www.w3.org/1998/Math/MathML", "mspace");
+    math.firstElementChild?.prepend(inLine);
+    const middle = inLine.getBoundingClientRect().bottom - Number.parseFloat(getComputedStyle(math).fontSize) / 4;
+    const signs = Array.from(math.querySelectorAll("mo[minsize]"), (sign) => sign.getBoundingClientRect());
+    return signs.map(({ top, bottom }) => Math.abs((top + bottom) / 2 - middle));
+  });
+  expect(away).toHaveLength(4);
+  expect(Math.max(...away)).toBeLessThan(2);
+  // Chromium paints a brace whole only in a box as wide as the brace.
+  const [part, below] = await formulas
+    .last()
+    .evaluate((frame) =>
+      Array.from(frame.querySelectorAll("munder munder > *"), (one) => one.getBoundingClientRect().width),
+    );
+  expect(Math.abs((part ?? 0) - (below ?? 0))).toBeLessThan(3);
 });
 
 test("the dialog of a formula says when its preview cannot be drawn", async ({ page, guard }) => {

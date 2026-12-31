@@ -38,6 +38,16 @@ test("a formula becomes elements of MathML, and nothing else", () => {
   const equations = "\\begin{align} a &= b \\tag{1} \\\\ c &= d \\end{align}";
   assert.equal(named(formulaTree(equations, true), "mtr").length, 2);
   assert.equal(formulaTree(equations, false), null);
+  assert.equal(formulaTree("x \\tag{1}", false), null);
+  assert.equal(formulaTree("\\begin{pmatrix}a\\end{pmatrix} \\tag{1}", false), null);
+  // KaTeX leaves the number out of its MathML in these.
+  for (const [source, shown] of [
+    [equations, "a=b(1)c=d"],
+    ["\\begin{align*} a &= b \\\\ c &= d \\tag*{A $x^2$} \\end{align*}", "a=bc=dA x2"],
+    ["\\tag{2} x = y", "x=y(2)"],
+  ]) {
+    assert.equal(text(formulaTree(source, true)), shown);
+  }
   assert.equal(text(formulaTree("E = mc^2", false)), "E=mc2");
   assert.equal(named(formulaTree("\\frac{a}{b}", true), "mfrac").length, 1);
 });
@@ -219,7 +229,68 @@ test("a sign grows only where LaTeX lets it", () => {
   }
   // Browsers have space around a bar, which none has as a bracket.
   const [bar] = named(formulaTree("\\left(\\frac ab\\middle|c\\right)", true), "mo").slice(1);
-  assert.deepEqual(bar.attributes, { fence: "true", stretchy: "true", lspace: "0.05em", rspace: "0.05em" });
+  assert.deepEqual(bar.attributes, {
+    fence: "true",
+    stretchy: "true",
+    symmetric: "true",
+    lspace: "0.05em",
+    rspace: "0.05em",
+  });
+});
+
+test("a bracket of a size of its own stands around the middle of the line", () => {
+  // `\Big` is 1.8 em high. The space beside it is as high, for the browsers that let the bracket grow only upwards.
+  for (const source of ["\\Bigl(x\\Bigr)", "\\Big/", "\\Big\\uparrow", "x^{\\Big]}"]) {
+    const formula = formulaTree(source, true);
+    const [sign] = named(formula, "mo");
+    assert.deepEqual([sign.attributes.minsize, sign.attributes.maxsize], ["1.8em", "1.8em"], source);
+    assert.deepEqual([sign.attributes.stretchy, sign.attributes.symmetric], ["true", "true"], source);
+    const beside = elements(formula).find(({ children }) => children[0] === sign);
+    assert.deepEqual(beside.children[1].attributes, { width: "0em", height: "1.15em", depth: "0.65em" }, source);
+  }
+});
+
+test("slashes and the bars of a pair have no space around them, dots a thin one beside letters", () => {
+  for (const source of ["a/b", "a\\backslash b", "x_{\\ldots}", "(\\ldots)", "\\lvert x\\rvert", "\\lVert x\\rVert"]) {
+    for (const { attributes } of named(formulaTree(source, false), "mo")) {
+      assert.deepEqual([attributes.lspace, attributes.rspace], ["0em", "0em"], source);
+    }
+  }
+  for (const [source, left, right] of [
+    ["a_1\\cdots a_n", "0.167em", "0.167em"],
+    ["a+\\cdots+b", "0em", "0em"],
+    ["a,\\ldots,b", "0em", "0.167em"],
+    // KaTeX puts a space there itself.
+    ["(a\\cdots)", "0.167em", "0em"],
+    ["(n-1)\\cdots(2)", "0.167em", "0.167em"],
+  ]) {
+    const dots = named(formulaTree(source, false), "mo").find((mo) => /[\u2026\u22ef]/u.test(text(mo)));
+    assert.deepEqual([dots.attributes.lspace, dots.attributes.rspace], [left, right], source);
+  }
+  // A relation keeps what a browser gives it.
+  assert.equal(named(formulaTree("x\\mid y", false), "mo")[0].attributes.lspace, undefined);
+});
+
+test("the cells of a column are aligned as LaTeX does it", () => {
+  const [center, right] = ["-webkit-center", "-webkit-right"];
+  for (const [source, ...columns] of [
+    ["\\begin{aligned}a+b&=c\\\\d&=e+f\\end{aligned}", right, "left"],
+    ["\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}", center, center],
+    ["\\begin{array}{lcr}a&b&c\\end{array}", "left", center, right],
+    ["\\begin{gathered}a+b\\\\c\\end{gathered}", center],
+    ["\\begin{cases}a&b\\\\c&d\\end{cases}", "left", "left"],
+    ["a+b \\\\ c", center],
+  ]) {
+    for (const row of named(formulaTree(source, true), "mtr")) {
+      assert.deepEqual(
+        row.children.map(({ style }) => style.textAlign),
+        columns,
+        source,
+      );
+    }
+  }
+  // Within a text, a new line begins at the left.
+  assert.equal(named(formulaTree("a+b \\\\ c", false), "mtd")[0].style.textAlign, "left");
 });
 
 test("the bars beside a part are lines as high as it is", () => {

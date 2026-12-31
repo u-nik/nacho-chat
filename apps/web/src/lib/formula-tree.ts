@@ -60,6 +60,7 @@ const ATTRIBUTES: ReadonlySet<string> = new Set([
   "scriptlevel",
   "separator",
   "stretchy",
+  "symmetric",
   "voffset",
   "width",
 ]);

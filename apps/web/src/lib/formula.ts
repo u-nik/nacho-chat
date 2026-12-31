@@ -111,6 +111,10 @@ const FLAGS: Readonly<Record<string, RegExp>> = {
 };
 const LENGTHS = ["depth", "height", "linethickness", "lspace", "maxsize", "minsize", "rspace", "voffset", "width"];
 
+// The size a bracket has of itself (`\Big(`). The arrow of `\xrightarrow` has a least width there, and no greatest.
+const ownSize = ({ attributes }: MathNode): number | null =>
+  attributes.maxsize === undefined ? null : length(attributes.minsize);
+
 function keptAttributes({ attributes }: MathNode): Record<string, string> {
   const kept: Record<string, string> = {};
   for (const [name, value] of Object.entries(attributes)) {
@@ -159,15 +163,25 @@ function textElement(node: MathNode): FormulaElement {
   return element(node.name, [text], keptAttributes(node), style);
 }
 
+// Dots and slashes, which some browsers give the space of a relation.
+const TIGHT = /^[/\\\u2026\u22ee-\u22f1]$/u;
+
 // An operator beside other parts. Browsers let some signs grow by themselves (`\uparrow`), and others not even as a
-// bracket (`\right|`); in LaTeX exactly the brackets grow, with hardly any space around them.
+// bracket (`\right|`); in LaTeX exactly the brackets grow, with hardly any space around them. The brackets that do not
+// (`\lvert`) are those KaTeX says it of.
 function operatorElement(node: MathNode): FormulaElement {
   const drawn = textElement(node);
-  const usual =
-    drawn.attributes.fence === "true"
-      ? { stretchy: "true", lspace: "0.05em", rspace: "0.05em" }
-      : { stretchy: "false" };
-  return { ...drawn, attributes: { ...usual, ...drawn.attributes } };
+  const { fence, stretchy } = drawn.attributes;
+  const grows = fence === "true" || ownSize(node) !== null;
+  const beside = fence === "true" ? "0.05em" : stretchy === "false" || TIGHT.test(textOf(node)) ? "0em" : null;
+  return {
+    ...drawn,
+    attributes: {
+      ...(grows ? { stretchy: "true", symmetric: "true" } : { stretchy: "false" }),
+      ...(beside === null ? {} : { lspace: beside, rspace: beside }),
+      ...drawn.attributes,
+    },
+  };
 }
 
 // KaTeX puts other parts into an operator or a letter (`\overset{!}{=}`, `\bmod`, `\bm{xy}`), where browsers draw only
@@ -276,9 +290,27 @@ function withoutSpace(node: MathNode, side: "lspace" | "rspace"): MathNode {
 const TYPED = /^[:<=>]$/u;
 const isTyped = (node: MathNode | undefined): boolean => node?.name === "mo" && TYPED.test(String(node.children[0]));
 
+// Dots in a row have a thin space beside a letter, a number and what is in brackets, and before a comma; none beside an
+// operator and at the edge of a bracket.
+const DOTS = /^[\u2026\u22ef\u22f1]$/u;
+const BEFORE_DOTS = /^[)\]}\u27e9]$/u;
+const AFTER_DOTS = /^[([{\u27e8,]$/u;
+function withDots(part: MathNode, index: number, all: readonly MathNode[]): MathNode {
+  if (part.name !== "mo" || !DOTS.test(textOf(part))) {
+    return part;
+  }
+  const beside = (other: MathNode | undefined, signs: RegExp) =>
+    inEm(other !== undefined && (other.name !== "mo" || signs.test(textOf(other))) ? 1 / 6 : 0);
+  const before = all.slice(0, index).findLast((other) => !isBlank(other));
+  const after = all.slice(index + 1).find((other) => !isBlank(other));
+  const spaces = { lspace: beside(before, BEFORE_DOTS), rspace: beside(after, AFTER_DOTS) };
+  return { ...part, attributes: { ...part.attributes, ...spaces } };
+}
+
 // The parts of an element, with the space between two of them where it is not what a browser gives them.
 function partsOf(node: MathNode): MathNode[] {
-  const parts = node.children.filter(isElement);
+  const all = node.children.filter(isElement);
+  const parts = inRow(node) ? all.map(withDots) : all;
   if (hasAccent(node)) {
     // WebKit would draw the accent over the space as well (`\hat{=}`).
     return parts.map((part, index) => (index === 0 ? withoutSpace(withoutSpace(part, "lspace"), "rspace") : part));
@@ -322,13 +354,15 @@ function barOf(part: MathNode | string | undefined): Bar | null {
   return lines === undefined ? null : { character, lines };
 }
 
-// It is the space between the bar and what stands beside it, around the middle of the line, a quarter of an em above it.
+// What is so high around the middle of a line, which is a quarter of an em above it.
+const aroundMiddle = (size: number) => ({ height: inEm(size / 2 + 0.25), depth: inEm(size / 2 - 0.25) });
+
+// It is the space between the bar and what stands beside it.
 function hiddenBar({ character }: Bar, size: number): FormulaElement {
   const attributes = { stretchy: "false", lspace: "0em", rspace: "0em" };
   return element("mpadded", [element("mo", [character], attributes, { color: "transparent", fontSize: "0.1em" })], {
     width: BESIDE_BAR,
-    height: inEm(size / 2 + 0.25),
-    depth: inEm(size / 2 - 0.25),
+    ...aroundMiddle(size),
   });
 }
 
@@ -356,10 +390,19 @@ function withSpace(drawn: FormulaElement, style: FormulaStyle): FormulaElement {
 // A bar of a size of its own (`\Big|`).
 function barElement(part: MathNode): FormulaElement | null {
   const bar = barOf(part);
-  const size = length(part.attributes.minsize);
+  const size = ownSize(part);
   return bar === null || size === null
     ? null
     : withSpace(besideLines([hiddenBar(bar, size)], bar.lines, 0), { marginLeft: BESIDE_BAR });
+}
+
+// Another sign of a size of its own (`\Big(`), beside a space as high as it: next to a small part, WebKit lets it grow
+// only upwards, and with an exponent Chromium puts it lower.
+function sizedElement(part: MathNode): FormulaElement | null {
+  const size = ownSize(part);
+  return size === null
+    ? null
+    : element("mrow", [operatorElement(part), element("mspace", [], { width: "0em", ...aroundMiddle(size) })]);
 }
 
 // The bar at the end of a row, which is as high as the row.
@@ -418,7 +461,9 @@ const listed = (attribute: string | undefined, at: number): string | undefined =
   return values[Math.min(at, values.length - 1)];
 };
 const LINES: Readonly<Record<string, string>> = { solid: RULE, dashed: "0.06em dashed" };
-// Chromium aligns the elements in a cell only by the older names; the other browsers know them too.
+// Chromium aligns the elements in a cell only by the older names; the other browsers know them too. WebKit applies them
+// again within what they align: src/globals.css ends them there.
+const CENTERED = "-webkit-center";
 const ALIGNED: Readonly<Record<string, string>> = { left: "left", right: "-webkit-right" };
 
 // Two lines at the same place, `||`, are one here.
@@ -426,12 +471,11 @@ function tableElement(node: MathNode, size: number): FormulaElement {
   const { columnalign, columnlines, columnspacing, rowlines, rowspacing } = node.attributes;
   const between = (length(rowspacing) ?? 0) / 2 + 0.12;
   const rows = node.children.filter(isElement).map((row, rowIndex, all) => {
-    // The empty cells that push the number of an equation (`\tag`) to the edge.
-    const cells = row.children.filter(isElement).filter((cell) => cell.attributes.class !== "mtr-glue");
+    // KaTeX has empty cells there for the number of an equation (NUMBER).
+    const cells = row.children.filter(isElement).filter((cell) => cell.attributes.class === undefined);
     return element(
       "mtr",
       cells.map((cell, index) => {
-        const isNumber = cell.attributes.class === "mml-eqn-num";
         const line = LINES[listed(columnlines, index) ?? ""];
         const below = LINES[listed(rowlines, rowIndex) ?? ""];
         const gap = (at: number) => (length(listed(columnspacing, at)) ?? 0.8) / 2;
@@ -441,10 +485,10 @@ function tableElement(node: MathNode, size: number): FormulaElement {
           content(cell, size),
           {},
           {
-            textAlign: ALIGNED[listed(columnalign, index) ?? ""] ?? "center",
+            textAlign: ALIGNED[listed(columnalign, index) ?? ""] ?? CENTERED,
             paddingTop: inEm(between),
             paddingBottom: inEm(between),
-            paddingLeft: isNumber ? "2em" : index === 0 ? "0" : inEm(gap(index - 1)),
+            paddingLeft: index === 0 ? "0" : inEm(gap(index - 1)),
             paddingRight: isLast ? "0" : inEm(gap(index)),
             ...(line !== undefined && !isLast ? { borderRight: line } : {}),
             ...(below !== undefined && rowIndex < all.length - 1 ? { borderBottom: below } : {}),
@@ -485,7 +529,7 @@ function linesOf(row: MathNode, size: number, display: boolean): FormulaElement[
     return [rowElement(row, size)];
   }
   const look = { displaystyle: String(display), scriptlevel: "0" };
-  const cell = { textAlign: display ? "center" : "left", padding: "0.12em 0" };
+  const cell = { textAlign: display ? CENTERED : "left", padding: "0.12em 0" };
   const rows = lines
     .filter((line) => line.length > 0)
     .map((line) =>
@@ -695,7 +739,7 @@ function drawnPart(part: MathNode, next: MathNode | undefined, size: number): Fo
       : drawn;
   }
   if (part.children[0] !== APPLIED) {
-    return barElement(part) ?? operatorElement(part);
+    return barElement(part) ?? sizedElement(part) ?? operatorElement(part);
   }
   // A gap follows it as after an operator, none before a bracket. Browsers do not agree on that themselves.
   const gap = next === undefined || (next.name === "mo" && OPENING.test(String(next.children[0]))) ? 0 : 1 / 6;
@@ -764,6 +808,9 @@ function visitsIn(node: FormulaNode, times = 1): number {
   );
 }
 
+// The number of an equation (`\tag{1}`) in an environment (`align`), where KaTeX leaves it out of its MathML.
+const NUMBER = { "\\tag@literal": "\\qquad\\text{#1}" };
+
 // The formula as elements; null if it cannot be read or would be too large. `display`: it stands on its own line.
 export function formulaTree(source: string, display: boolean): FormulaElement | null {
   let markup: string;
@@ -777,6 +824,8 @@ export function formulaTree(source: string, display: boolean): FormulaElement | 
       errorColor: REFUSED,
       maxExpand: FORMULA_EXPANSIONS_MAX,
       maxSize: FORMULA_SIZE_MAX_EM,
+      // An object of its own: `\gdef` leaves its macros in there.
+      macros: display && source.includes("\\begin{") ? { ...NUMBER } : {},
     });
   } catch {
     // Not only what KaTeX refuses: it works recursively and fails on thousands of nested parts itself.
