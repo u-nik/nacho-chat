@@ -44,6 +44,8 @@ func TestASearchIsReadWithItsLastWordAsABeginning(t *testing.T) {
 		{"de", "Star Wars", searchWords{"'star' & 'wars':* | 'star' & 'war'", "'star' & 'war'"}},
 		{"de", "-Star Wars", searchWords{"!'star' & 'wars':* | !'star' & 'war'", "!'star' & 'war'"}},
 		{"de", "Star_Wars", searchWords{"'star' <-> 'wars':* | 'star' <-> 'war'", "'star' <-> 'war'"}},
+		// Of "read-only" the whole is left, and that is how it stands in the index.
+		{"en", "read-onl", searchWords{"'read-onl':* <-> 'read' <-> 'onl':* | 'read-on' <-> 'read'", "'read-onl' <-> 'read' <-> 'onl'"}},
 		// One that PostgreSQL reads several words out of: each that ends where the text does.
 		{"en", "dash-boar", searchWords{"'dash-boar':* <-> 'dash' <-> 'boar':*", ""}},
 		// No beginnings: too short, in a phrase, excluded, a stop word, a number that is over.
