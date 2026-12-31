@@ -884,3 +884,102 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 		}
 	}
 }
+
+// handedOver pages through the hits of a search, the most relevant first: the engine answers the first pages, then
+// PostgreSQL. It returns the hits in order and what each page said of there being more than are listed.
+func handedOver(t *testing.T, d *apptest.Domain, engine *failingEngine, who *apptest.Person, space openapi.Space, query string, size, pages int) (hits []openapi.Message, truncated []bool) {
+	t.Helper()
+	turn := func(mode string) {
+		engine.is(mode)
+		chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
+	}
+	turn(engineAnswers)
+	defer turn(engineAnswers)
+	sort := openapi.Relevance
+	var cursor *string
+	for number := 1; ; number++ {
+		if number == pages+1 {
+			turn(engineRefuses)
+		}
+		list, err := d.Chat.SearchMessages(t.Context(), who.Principal(), space.Id, query, chat.SearchFilter{}, &sort, cursor, &size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list.PartsOfWords != (number <= pages) {
+			t.Fatalf("%s: page %d of %d by the engine comes from it: %t", query, number, pages, list.PartsOfWords)
+		}
+		for _, hit := range list.Items {
+			hits = append(hits, hit.Message)
+		}
+		truncated = append(truncated, list.Truncated)
+		if cursor = list.NextCursor; cursor == nil {
+			return hits, truncated
+		}
+	}
+}
+
+// Behind whichever hit the engine stops, PostgreSQL lists every hit it knows that has not been shown, and none twice.
+func TestAListGoesOnBehindEveryHit(t *testing.T) {
+	t.Parallel()
+	engine := newFailingEngine(t)
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	for _, text := range []string{
+		"winery", "red dashboard", "red dash", "red dashboard, red dashboard, red dashboard", "the dashboard",
+		// Only parts in the middle or at the end, once and more often.
+		"balderdash", "balderdash, balderdash, balderdash, balderdash", "red balderdash", "wineries and wineries",
+		"dashboard", "dashboards and dashboards", "red winery", "blue-dashboard", "dashing", "red wine, dashing",
+	} {
+		d.Say(t, ada, acme, general.Id, text)
+	}
+	d.Index(t)
+	for _, query := range []string{
+		"dash", "red dash", "winer or red dash", "red dash or winer", `"red wine" dash`, "red dash -wine", "blue-dash", "the dash",
+	} {
+		known, _ := handedOver(t, d, engine, ada, acme, query, 50, 0)
+		all, _ := handedOver(t, d, engine, ada, acme, query, 50, 1)
+		if len(known) == 0 || len(all) < len(known) {
+			t.Fatalf("%s: PostgreSQL finds %q, the engine %q", query, textsOf(known), textsOf(all))
+		}
+		for shown := 1; shown < len(all); shown++ {
+			got, _ := handedOver(t, d, engine, ada, acme, query, 1, shown)
+			times := map[uuid.UUID]int{}
+			for _, hit := range got {
+				if times[hit.Id]++; times[hit.Id] == 2 {
+					t.Errorf("%s: with %d by the engine, %q comes twice", query, shown, hit.Body)
+				}
+			}
+			for _, hit := range known {
+				if times[hit.Id] == 0 {
+					t.Errorf("%s: with %d by the engine, %q is missing", query, shown, hit.Body)
+				}
+			}
+		}
+	}
+}
+
+// A list that PostgreSQL goes on with ends after as many hits as every other one, and says on each page that there are
+// more.
+func TestAListEndsWhereverTheEngineStopped(t *testing.T) {
+	t.Parallel()
+	engine := newFailingEngine(t)
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	const most = chat.MaxRankedSearchResults
+	wrote(t, d, ada, acme, general.Id, "red dashboard", 1001, 1000+most+150)
+	d.Index(t)
+	for _, query := range []string{"dash", "red dash"} {
+		for _, pages := range []int{1, 3, 4} {
+			got, truncated := handedOver(t, d, engine, ada, acme, query, 100, pages)
+			slices.SortFunc(got, func(a, b openapi.Message) int { return strings.Compare(a.Id.String(), b.Id.String()) })
+			different := len(slices.CompactFunc(got, func(a, b openapi.Message) bool { return a.Id == b.Id }))
+			if len(got) != most || different != most || slices.Contains(truncated, false) {
+				t.Errorf("%s, %d pages by the engine: %d hits, %d different, more than are listed: %v", query, pages, len(got), different, truncated)
+			}
+		}
+	}
+}

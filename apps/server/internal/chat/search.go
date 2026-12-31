@@ -147,16 +147,20 @@ type searchCursor struct {
 // newest hit that was found, even if it was not ranked any more: the next page ranks what there was up to that one, so
 // that messages written in the meantime do not push others out of the latest ones.
 //
-// A list that the search engine began also carries the worth its last hit has there, and how many hits it has shown;
-// with Relevance, PostgreSQL goes on where the engine cannot. Older has it look only at what is older than that hit: the
-// engine puts some hits in the order of their age alone.
+// A list that the search engine began also carries the worth its last hit has there, how many hits it has shown, and
+// whether there are more than are listed; with Relevance, PostgreSQL goes on where the engine cannot. It then looks only
+// at what is older than Before, if there is one: the engine puts some hits in the order of their age alone. Its own
+// cursors go on counting, so that the list ends where every other one does, but carry no Worth: the engine cannot go on
+// with them.
 type rankedCursor struct {
 	Relevance float64   `json:"r"`
 	MessageID uuid.UUID `json:"m"`
 	Newest    uuid.UUID `json:"n"`
 	Worth     *float64  `json:"w,omitempty"`
 	Listed    int       `json:"l,omitempty"`
-	Older     bool      `json:"o,omitempty"`
+	Truncated bool      `json:"t,omitempty"`
+	// Before is a pointer because an ID is never empty.
+	Before *uuid.UUID `json:"b,omitempty"`
 }
 
 // precedes says whether a hit comes behind the place.
@@ -288,10 +292,11 @@ func searchStart(sort openapi.SearchSort, cursor *string) (before uuid.UUID, beh
 		if place.MessageID == uuid.Nil || place.Newest == uuid.Nil || place.Listed < 0 || place.Listed > MaxRankedSearchResults {
 			return uuid.Nil, nil, page.InvalidCursor()
 		}
-		if place.Older {
-			return place.MessageID, &place, nil
+		before = following(place.Newest)
+		if place.Before != nil && compareIDs(*place.Before, before) < 0 {
+			before = *place.Before
 		}
-		return following(place.Newest), &place, nil
+		return before, &place, nil
 	}
 	var place searchCursor
 	if err := page.Decode(cursor, &place); err != nil {
@@ -350,9 +355,9 @@ func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen
 	search.MaxRows = MaxRankedSearchResults + 1
 	found, err := findMessages(ctx, queries, search)
 	if err != nil || len(found) == 0 {
-		return searchPage{}, err
+		return searchPage{truncated: behind != nil && behind.Truncated}, err
 	}
-	newest := found[0]
+	next := rankedCursor{Newest: found[0]}
 	latest, truncated := page.Next(found, MaxRankedSearchResults)
 	ranked, err := rank(ctx, queries, search.SpaceID, search.SearchLanguage, words, latest, leastRank)
 	if err != nil {
@@ -382,6 +387,13 @@ func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen
 	}
 	if behind != nil {
 		ranked = slices.DeleteFunc(ranked, func(hit dbgen.RankMessagesRow) bool { return !behind.precedes(hit) })
+		if behind.Listed > 0 {
+			// The engine began this list and has shown some of the hits it ends with.
+			room := MaxRankedSearchResults - behind.Listed
+			truncated = truncated || behind.Truncated || len(ranked) > room
+			ranked = ranked[:min(len(ranked), room)]
+			next.Listed, next.Truncated = behind.Listed+min(size, len(ranked)), truncated
+		}
 	}
 	hits, more := page.Next(ranked, size)
 	result := searchPage{ids: make([]uuid.UUID, len(hits)), truncated: truncated}
@@ -390,7 +402,8 @@ func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen
 	}
 	if more {
 		last := hits[len(hits)-1]
-		result.next, err = page.Encode(rankedCursor{Relevance: last.Relevance, MessageID: last.MessageID, Newest: newest})
+		next.Relevance, next.MessageID = last.Relevance, last.MessageID
+		result.next, err = page.Encode(next)
 	}
 	return result, err
 }

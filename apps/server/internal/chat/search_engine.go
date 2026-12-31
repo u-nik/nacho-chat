@@ -24,10 +24,6 @@ const (
 	spareHits = 5
 	// beyondRanks is a relevance below that of every hit of PostgreSQL: a list that goes on behind it has ended.
 	beyondRanks = -1e9
-	// mentionRank is the rank PostgreSQL gives a hit that says a word once (rankNormalization). It stands in for that of a
-	// hit PostgreSQL does not find, because it has a word only in the middle of another: a list that goes on there goes on
-	// among those with the beginning of a word, behind the ones as old as this hit.
-	mentionRank = 0.1 / 1.1
 	// behindWholeWords is a relevance below that of every hit on the whole words and above that of every other
 	// (beginningRelevance).
 	behindWholeWords = beginningRelevance / 2
@@ -89,34 +85,47 @@ func (e engineSearch) page(ctx context.Context, who tenant.Principal, spaceID uu
 			return err
 		}
 		if more {
-			list.NextCursor, err = cursorBehind(ctx, scope, words, search, hits[len(hits)-1], listed+len(hits))
+			list.NextCursor, err = cursorBehind(ctx, scope, words, search, hits[len(hits)-1], list, listed+len(hits))
 		}
 		return err
 	})
 	return list, err
 }
 
-// cursorBehind is the cursor of the page after hit. PostgreSQL goes on with it where the engine cannot, so it carries
-// the relevance the hit has there as well.
-func cursorBehind(ctx context.Context, scope *tenant.Scope, words searchWords, search searchengine.Search, hit searchengine.Place, listed int) (*string, error) {
+// cursorBehind is the cursor of the page after hit, the last one of a page of list, which has shown listed hits by then.
+// PostgreSQL goes on with it where the engine cannot, so it carries the place the hit has there as well. A hit with only
+// a part of a word has none if the part is not the beginning. It gets that of a message that says the word as often, so
+// that the list goes on among the beginnings.
+func cursorBehind(ctx context.Context, scope *tenant.Scope, words searchWords, search searchengine.Search, hit searchengine.Place, list openapi.SearchResultList, listed int) (*string, error) {
 	if !search.Ranked {
 		return page.Encode(searchCursor{ID: hit.ID})
 	}
-	behind := rankedCursor{Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed}
-	if hit.Inside() && search.Query.PartsByAge() {
-		// The list has shown every hit on the whole words, and of the others those that are newer than this one.
-		behind.Relevance, behind.Older = behindWholeWords, true
+	behind := rankedCursor{
+		Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed, Truncated: list.Truncated,
+	}
+	if len(list.Items) == 0 || list.Items[len(list.Items)-1].Message.Id != hit.ID {
+		// The message has just been deleted.
 		return page.Encode(behind)
 	}
 	least := float32(leastRank)
 	if hit.Inside() {
-		least = mentionRank
+		at := list.Items[len(list.Items)-1].Message.CreatedAt
+		if search.Query.PartsByAge() {
+			// The list has shown every hit on the whole words, and of the beginnings those that are newer than this hit, or
+			// than what is worth as much by its age.
+			before := hit.ID
+			if !hit.ByAge(at) {
+				before = lastIDOf(hit.SameAge())
+			}
+			behind.Relevance, behind.Before = behindWholeWords, &before
+			return page.Encode(behind)
+		}
+		least = hit.Rank(at)
 	}
 	ranked, err := rank(ctx, scope.Queries, search.Space, search.Language, words, []uuid.UUID{hit.ID}, least)
 	if err != nil {
 		return nil, err
 	}
-	// Without one, the message has just been deleted.
 	if len(ranked) == 1 {
 		behind.Relevance = ranked[0].Relevance
 	}
