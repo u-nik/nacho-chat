@@ -6,6 +6,8 @@ export type RepliedMessage = Schema<"RepliedMessage">;
 export type MessageLabel = Schema<"MessageLabel">;
 export type MessageActions = Schema<"MessageActions">;
 export type MessageButton = Schema<"MessageButton">;
+// What a message of one's own said, now or before it was edited.
+export type MessageVersion = Schema<"MessageVersion">;
 export type LinkPreview = Schema<"LinkPreview">;
 export type MessageList = Schema<"MessageList">;
 export type MessagePin = Schema<"MessagePin">;

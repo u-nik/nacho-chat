@@ -35,6 +35,7 @@ import { useMessageActions } from "./use-message-actions";
 import { useReadState } from "./use-read-state";
 import { useCoverOnLeaving } from "./use-self-deleting";
 import { useUnreadReplies } from "./use-unread-replies";
+import { VersionsDialog } from "./versions-dialog";
 
 const STATUS_PILL =
   "flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-caption text-muted shadow-raised";
@@ -325,6 +326,20 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
         customEmoji={actions.reactionsEmoji}
         onClose={actions.closeReactions}
       />
+      {actions.versions !== null && (
+        <VersionsDialog
+          key={`versions-${actions.versions.opening}`}
+          space={space}
+          message={
+            history.messages.find((entry) => entry.id === actions.versions?.message.id) ?? actions.versions.message
+          }
+          threadRootId={null}
+          archived={archived}
+          open={actions.versions.open}
+          onClose={actions.closeVersions}
+          list={() => scrollerRef.current}
+        />
+      )}
       {actions.form !== null && (
         <MessageFormDialog
           key={actions.form.opening}

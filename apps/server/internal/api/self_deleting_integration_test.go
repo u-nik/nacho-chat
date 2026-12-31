@@ -333,7 +333,7 @@ func TestNothingOfASelfDeletingMessageLeavesItsTable(t *testing.T) {
 	}
 	for _, path := range []string{
 		conversationPath(acme, general.Id, "/messages"), spacePath(acme, "/conversations"), spacePath(acme, "/activity"),
-		spacePath(acme, "/messages?query=xylophone"), spacePath(acme, "/audit-events"),
+		spacePath(acme, "/messages?query=xylophone"), spacePath(acme, "/audit-events"), versionsPath(acme, general.Id, sent.Id),
 	} {
 		for _, who := range []*person{ada, bob} {
 			got := a.call(t, who, http.MethodGet, path, nil)

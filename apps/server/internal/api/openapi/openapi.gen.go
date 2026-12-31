@@ -3055,6 +3055,10 @@ type AccountExportSpace struct {
 	Links      *[]ExportedOwnLink `json:"links,omitempty"`
 	Membership ExportedMembership `json:"membership"`
 
+	// MessageVersions What the messages of the account said before they were edited, as far as it was kept (`listMessageVersions`).
+	// Missing in a file of a server that did not keep it yet.
+	MessageVersions *[]ExportedMessageVersion `json:"messageVersions,omitempty"`
+
 	// Messages What the account wrote, in every conversation that still exists, including one it no longer
 	// belongs to; by time.
 	Messages []ExportedMessage `json:"messages"`
@@ -5419,6 +5423,21 @@ type ExportedMessage struct {
 	Via *string `json:"via"`
 }
 
+// ExportedMessageVersion defines model for ExportedMessageVersion.
+type ExportedMessageVersion struct {
+	// AppliedAt Since when the message said this.
+	AppliedAt      time.Time          `json:"appliedAt"`
+	Body           string             `json:"body"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	MessageId      openapi_types.UUID `json:"messageId"`
+
+	// Number As `MessageVersion.number`.
+	Number int `json:"number"`
+
+	// Via The connected application the message named while it said this.
+	Via *string `json:"via"`
+}
+
 // ExportedOpening defines model for ExportedOpening.
 type ExportedOpening struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -6971,6 +6990,44 @@ type MessagePin struct {
 type MessageUpdate struct {
 	// Body May be empty if the message carries files or forwards another one; it is the comment then.
 	Body string `json:"body"`
+}
+
+// MessageVersion defines model for MessageVersion.
+type MessageVersion struct {
+	// AppliedAt Since when the message said this.
+	AppliedAt time.Time `json:"appliedAt"`
+
+	// Body As `Message.body`; empty for a message that had files or forwarded another one and no text, and for one that
+	// deletes itself (`Message.selfDeleting`), which cannot be edited.
+	Body string `json:"body"`
+
+	// Current It is what the message says now.
+	Current bool `json:"current"`
+
+	// Number Names the text within its message and counts up with every edit. Numbers beyond the limit are missing.
+	Number int `json:"number"`
+
+	// Via As `Message.via`, while the message said this.
+	Via *string `json:"via"`
+}
+
+// MessageVersionList The texts of one message, with what the tokens in any of them stand for.
+type MessageVersionList struct {
+	// CustomEmoji The emoji of the Space behind the tokens in the texts, as `Message.customEmoji`.
+	CustomEmoji []CustomEmojiRef `json:"customEmoji"`
+
+	// GroupMentions As `Message.groupMentions`, for all of the texts.
+	GroupMentions []GroupRef `json:"groupMentions"`
+
+	// Items The newest first; the first one is what the message says now.
+	Items []MessageVersion `json:"items"`
+
+	// Mentions As `Message.mentions`, for all of the texts.
+	Mentions []MemberRef `json:"mentions"`
+
+	// OriginalKept Whether the last one is the text the message was sent with. `false` for a message that was edited before its
+	// earlier texts were kept.
+	OriginalKept bool `json:"originalKept"`
 }
 
 // MessagesExpiredEvent Retention has removed messages of the conversation for good (`putSpaceRetention`): everything that was sent at or
@@ -11957,6 +12014,9 @@ type ServerInterface interface {
 	// PutThreadSubscription Follow a thread
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription)
 	PutThreadSubscription(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// ListMessageVersions What one's own message said before
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/versions)
+	ListMessageVersions(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
 	// PutNotificationLevel Set what the conversation notifies about
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level)
 	PutNotificationLevel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
@@ -17321,6 +17381,50 @@ func (siw *ServerInterfaceWrapper) PutThreadSubscription(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutThreadSubscription(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMessageVersions operation middleware
+func (siw *ServerInterfaceWrapper) ListMessageVersions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMessageVersions(w, r, spaceId, conversationId, messageId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23603,6 +23707,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}", wrapper.DeleteMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}", wrapper.GetMessage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}", wrapper.UpdateMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/versions", wrapper.ListMessageVersions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies", wrapper.ListReplies)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies", wrapper.CreateReply)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread", wrapper.GetThread)
@@ -29284,6 +29389,47 @@ type PutThreadSubscriptiondefaultJSONResponse struct {
 }
 
 func (response PutThreadSubscriptiondefaultJSONResponse) VisitPutThreadSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMessageVersionsRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+}
+
+type ListMessageVersionsResponseObject interface {
+	VisitListMessageVersionsResponse(w http.ResponseWriter) error
+}
+
+type ListMessageVersions200JSONResponse MessageVersionList
+
+func (response ListMessageVersions200JSONResponse) VisitListMessageVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMessageVersionsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListMessageVersionsdefaultJSONResponse) VisitListMessageVersionsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -36074,6 +36220,9 @@ type StrictServerInterface interface {
 	// PutThreadSubscription Follow a thread
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/thread/subscription)
 	PutThreadSubscription(ctx context.Context, request PutThreadSubscriptionRequestObject) (PutThreadSubscriptionResponseObject, error)
+	// ListMessageVersions What one's own message said before
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/versions)
+	ListMessageVersions(ctx context.Context, request ListMessageVersionsRequestObject) (ListMessageVersionsResponseObject, error)
 	// PutNotificationLevel Set what the conversation notifies about
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level)
 	PutNotificationLevel(ctx context.Context, request PutNotificationLevelRequestObject) (PutNotificationLevelResponseObject, error)
@@ -40213,6 +40362,34 @@ func (sh *strictHandler) PutThreadSubscription(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutThreadSubscriptionResponseObject); ok {
 		if err := validResponse.VisitPutThreadSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMessageVersions operation middleware
+func (sh *strictHandler) ListMessageVersions(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId) {
+	var request ListMessageVersionsRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMessageVersions(ctx, request.(ListMessageVersionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMessageVersions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMessageVersionsResponseObject); ok {
+		if err := validResponse.VisitListMessageVersionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

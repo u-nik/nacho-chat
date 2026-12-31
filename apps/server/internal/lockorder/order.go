@@ -109,6 +109,7 @@ var Order = Rules{
 		{Table: "message_forwards", Under: "messages", By: "message_id"},
 		{Table: "self_deleting_messages", Under: "messages", By: "message_id"},
 		{Table: "message_openings", Under: "messages", By: "message_id"},
+		{Table: "message_versions", Under: "messages", By: "message_id"},
 		{Table: "message_copies"},
 		{Table: "message_actions"},
 		{Table: "link_previews"},

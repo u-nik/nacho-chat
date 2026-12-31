@@ -190,6 +190,8 @@ x-limits:
   directConversationMembers: 8
   messageLength: 10000
   mentionsPerMessage: 50
+  # How many earlier texts of a message are kept for its author (`listMessageVersions`).
+  versionsPerMessage: 50
   reactionsPerMessage: 20
   pinsPerConversation: 100
   # The links below the header of a conversation: how many it has, the length of a title and of an address.
@@ -6424,6 +6426,9 @@ paths:
         only the mention gave them. So does whoever was notified because of a keyword the text no longer says; a
         keyword that the edit adds notifies nobody. A bot also edits only where it may post (`posting_restricted`);
         a person keeps editing what they wrote before.
+
+        What the message said before is kept for its author alone (`listMessageVersions`), also after an edit through a
+        connected application. Bringing an earlier text back is an edit with that text. The edits of a bot keep nothing.
       x-guest: allowed
       x-permission: conditional
       x-error-codes:
@@ -6476,6 +6481,41 @@ paths:
       responses:
         "204":
           description: The message is deleted.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/versions:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: listMessageVersions
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: What one's own message said before
+      description: |
+        Every text a message of one's own had, the newest first: what it says now (`current`) and at most
+        `versionsPerMessage` earlier ones. Beyond that, the oldest one after the first goes. Only for whoever wrote the
+        message, as long as they belong to the conversation: for everybody else who reads the message, owners and
+        moderators included, there is no such address (`not_found`), and so there is none for a deleted message. Whoever
+        may not read the message itself gets the same answer as there (`getMessage`). A message that was never edited has
+        the one text. In an archived channel the list stays readable.
+
+        There is no route for bringing a text back: it is an edit with that text (`updateMessage`). Closed to tokens,
+        and to connected applications.
+      x-guest: filtered
+      x-permission: none
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The texts of the message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageVersionList"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies:
@@ -11613,6 +11653,13 @@ components:
             that did not know drafts yet.
           items:
             $ref: "#/components/schemas/ExportedDraft"
+        messageVersions:
+          type: array
+          description: |
+            What the messages of the account said before they were edited, as far as it was kept (`listMessageVersions`).
+            Missing in a file of a server that did not keep it yet.
+          items:
+            $ref: "#/components/schemas/ExportedMessageVersion"
         savedMessages:
           type: array
           description: |
@@ -11765,6 +11812,29 @@ components:
         addedAt:
           type: string
           format: date-time
+    ExportedMessageVersion:
+      type: object
+      required: [messageId, conversationId, number, body, via, appliedAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          description: As `MessageVersion.number`.
+        body:
+          type: string
+        via:
+          type: string
+          nullable: true
+          description: The connected application the message named while it said this.
+        appliedAt:
+          type: string
+          format: date-time
+          description: Since when the message said this.
     ExportedSavedMessage:
       type: object
       required: [messageId, conversationId, savedAt, remindAt]
@@ -17244,6 +17314,60 @@ components:
           type: string
           maxLength: 10000
           description: May be empty if the message carries files or forwards another one; it is the comment then.
+    MessageVersionList:
+      type: object
+      description: The texts of one message, with what the tokens in any of them stand for.
+      required: [items, originalKept, mentions, groupMentions, customEmoji]
+      properties:
+        items:
+          type: array
+          maxItems: 51
+          description: The newest first; the first one is what the message says now.
+          items:
+            $ref: "#/components/schemas/MessageVersion"
+        originalKept:
+          type: boolean
+          description: |
+            Whether the last one is the text the message was sent with. `false` for a message that was edited before its
+            earlier texts were kept.
+        mentions:
+          type: array
+          description: As `Message.mentions`, for all of the texts.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        groupMentions:
+          type: array
+          description: As `Message.groupMentions`, for all of the texts.
+          items:
+            $ref: "#/components/schemas/GroupRef"
+        customEmoji:
+          type: array
+          description: The emoji of the Space behind the tokens in the texts, as `Message.customEmoji`.
+          items:
+            $ref: "#/components/schemas/CustomEmojiRef"
+    MessageVersion:
+      type: object
+      required: [number, body, via, appliedAt, current]
+      properties:
+        number:
+          type: integer
+          description: Names the text within its message and counts up with every edit. Numbers beyond the limit are missing.
+        body:
+          type: string
+          description: |
+            As `Message.body`; empty for a message that had files or forwarded another one and no text, and for one that
+            deletes itself (`Message.selfDeleting`), which cannot be edited.
+        via:
+          type: string
+          nullable: true
+          description: As `Message.via`, while the message said this.
+        appliedAt:
+          type: string
+          format: date-time
+          description: Since when the message said this.
+        current:
+          type: boolean
+          description: It is what the message says now.
     DraftMention:
       type: object
       description: |

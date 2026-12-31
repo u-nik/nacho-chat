@@ -14,7 +14,7 @@ export interface MenuEntry {
   // Editing and reacting take focus to the editing field or the picker, not back to the menu's button.
   handsOverFocus?: boolean;
   danger?: boolean;
-  // Editing and deleting stand apart from the rest.
+  // Editing, what the message said before, and deleting stand apart from the rest.
   apart?: boolean;
   // Opens the times of "Remind me" instead of doing something.
   remind?: boolean;

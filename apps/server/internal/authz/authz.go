@@ -342,6 +342,12 @@ func (m Member) CanEditMessage(author uuid.UUID) bool {
 	return m.ID == author
 }
 
+// CanReadVersions answers whether m reads what a message said before it was edited: only its author, whatever else m
+// may do with it (docs/specification.md 3.7).
+func (m Member) CanReadVersions(author uuid.UUID) bool {
+	return m.ID == author
+}
+
 // CanDeleteMessage answers whether m may delete a message: its author, and whoever moderates the messages.
 func (m Member) CanDeleteMessage(author uuid.UUID) bool {
 	return m.ID == author || m.Can(ModerateMessages)

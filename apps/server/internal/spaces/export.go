@@ -568,6 +568,38 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterOpening = page[len(page)-1].MessageID
 	}
 	w.End()
+	w.Array("messageVersions")
+	afterEdited, afterNumber := uuid.Nil, int32(0)
+	for len(all) > 0 {
+		var page []dbgen.ListOwnMessageVersionsForExportRow
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnMessageVersionsForExport(ctx, dbgen.ListOwnMessageVersionsForExportParams{
+				SpaceID: space.ID, AuthorID: author, ConversationIds: all, AfterMessage: afterEdited, AfterNumber: afterNumber, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list what own messages said before: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, version := range page {
+			w.Value("", openapi.ExportedMessageVersion{
+				MessageId: version.MessageID, ConversationId: version.ConversationID, Number: int(version.Number),
+				Body: version.Body, Via: version.Via, AppliedAt: version.AppliedAt,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterEdited, afterNumber = page[len(page)-1].MessageID, page[len(page)-1].Number
+	}
+	w.End()
 	w.Array("workflowRuns")
 	afterRun := uuid.Nil
 	for {
