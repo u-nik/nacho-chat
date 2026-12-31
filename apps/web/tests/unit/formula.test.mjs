@@ -167,6 +167,26 @@ test("a formula has only so many signs that grow with what they stand around", (
   const bars = (count) => `\\def\\m{${"\\middle|".repeat(20)}}\\left|${"\\m ".repeat(count)}\\right|`.padEnd(980);
   assert.equal(formulaTree(bars(15), false), null);
   assert.notEqual(formulaTree(bars(10), false), null);
+  // Everything around one counts, also what does not grow itself: here only one level in six does.
+  const above = (sign, count, beside) =>
+    `\\def\\a#1{${sign}}\\def\\b{${"\\a{".repeat(count)}x${"}".repeat(count)}}${"\\b".repeat(beside)}`.padEnd(
+      FORMULA_LENGTH_MAX,
+    );
+  for (const [open, close] of [
+    ["\\mathop{", "}\\limits_a"],
+    ["\\underset{a}{", "}"],
+    ["\\overset{a}{", "}"],
+    ["\\boxed{", "}"],
+    ["{", "}^2"],
+  ]) {
+    const sign = `${open.repeat(5)}\\left(#1\\right)${close.repeat(5)}`;
+    assert.equal(formulaTree(above(sign, 8, 11), false), null, sign);
+    assert.notEqual(formulaTree(above(sign, 2, 3), false), null, sign);
+  }
+  // One with something above or below counts twice.
+  const limits = `${"\\mathop{".repeat(5)}\\left(#1\\right)${"}\\limits_a".repeat(5)}`;
+  assert.equal(formulaTree(above(limits, 3, 10), false), null);
+  assert.notEqual(formulaTree(above(limits, 3, 8), false), null);
   // What somebody types stays below it: brackets around fractions, binomials, roots, a matrix of roots.
   for (const source of [
     "\\left(\\frac ab\\right)+".repeat(41),
@@ -192,16 +212,111 @@ test("a sign grows only where LaTeX lets it", () => {
     "\\left\\uparrow x\\right.",
     "\\binom nk",
     "\\xrightarrow{x}",
-    "\\widehat{x}",
+    "\\widehat{xy}",
   ]) {
     const [mo] = named(formulaTree(source, true), "mo");
     assert.equal(mo.attributes.stretchy, "true", source);
   }
   // Browsers have space around a bar, which none has as a bracket.
-  const [bar] = named(formulaTree("\\left.\\frac ab\\right|", true), "mo");
+  const [bar] = named(formulaTree("\\left(\\frac ab\\middle|c\\right)", true), "mo").slice(1);
   assert.deepEqual(bar.attributes, { fence: "true", stretchy: "true", lspace: "0.05em", rspace: "0.05em" });
-  // An accent is left to the browser, and counts as one that grows.
-  assert.equal(named(formulaTree("\\hat x", true), "mo")[0].attributes.stretchy, undefined);
+});
+
+test("the bars at the ends of a part are drawn as high as it is", () => {
+  const bars = (source) =>
+    elements(formulaTree(source, true)).flatMap(({ attributes }) =>
+      "data-bar-left" in attributes || "data-bar-right" in attributes
+        ? [[attributes["data-bar-left"], attributes["data-bar-right"]]]
+        : [],
+    );
+  for (const [source, sides] of [
+    ["\\left|\\frac12\\right|", ["single", "single"]],
+    ["\\left.\\frac x2\\right|_0^1", [undefined, "single"]],
+    ["\\left|x\\right.", ["single", undefined]],
+    ["\\left\\|x\\right\\|", ["double", "double"]],
+    ["\\left\\lvert x\\right)", ["single", undefined]],
+    ["\\begin{vmatrix}a&b\\end{vmatrix}", ["single", "single"]],
+    ["\\begin{Vmatrix}a&b\\end{Vmatrix}", ["double", "double"]],
+  ]) {
+    assert.deepEqual(bars(source), [sides], source);
+  }
+  // The character stays where it was, for whoever hears or copies the formula.
+  const [, row] = elements(formulaTree("\\left|x\\right|", true));
+  assert.equal(text(row), "∣x∣");
+  for (const bar of [row.children[0], row.children[2]]) {
+    assert.deepEqual([bar.attributes.stretchy, bar.style], ["false", { color: "transparent" }]);
+  }
+  // One of a size of its own, one that is a letter or a relation, and one in the middle are left to the browser.
+  for (const source of [
+    "\\bigl|x\\bigr|",
+    "|x|",
+    "\\lvert x\\rvert",
+    "\\mid x",
+    "\\left(x\\middle|y\\right)",
+    "\\left(x\\right)",
+  ]) {
+    assert.deepEqual(bars(source), [], source);
+  }
+  assert.equal(bars("\\left|\\left|x\\right|-\\left|y\\right|\\right|").length, 3);
+});
+
+test("an accent stands in a box of its own, right above its letter", () => {
+  const above = (source) => {
+    const [accent] = named(formulaTree(source, true), "mover");
+    return accent.children[1];
+  };
+  for (const [source, sign] of [
+    ["\\hat{H}", "ˆ"],
+    ["\\check{C}", "ˇ"],
+    ["\\tilde{X}", "˜"],
+    ["\\bar{x}", "ˉ"],
+    ["\\dot{x}", "˙"],
+    ["\\ddot{x}", "¨"],
+    ["\\breve{x}", "˘"],
+    ["\\acute{x}", "ˊ"],
+    ["\\grave{x}", "ˋ"],
+    ["\\mathring{A}", "˚"],
+    ["\\hat{AB}", "ˆ"],
+    // Above one letter the wide ones are the same.
+    ["\\widehat{x}", "ˆ"],
+    ["\\widetilde{x}", "˜"],
+    ["\\vec{v}", "→"],
+  ]) {
+    const box = above(source);
+    assert.equal(box.name, "mpadded", source);
+    assert.deepEqual(Object.keys(box.attributes).sort(), ["depth", "height", "voffset"], source);
+    assert.equal(text(box), sign, source);
+    // It neither grows nor has space beside it.
+    assert.deepEqual(box.children[0].attributes, { stretchy: "false", lspace: "0em", rspace: "0em" }, source);
+  }
+  // One that grows with its letters is the browser's, with a gap below it.
+  for (const [source, sign] of [
+    ["\\widehat{ab}", "ˆ"],
+    ["\\widetilde{ab}", "~"],
+    ["\\overrightarrow{AB}", "→"],
+    ["\\overbrace{ab}", "⏞"],
+  ]) {
+    const [accent] = named(formulaTree(source, true), "mover");
+    assert.deepEqual([accent.children[0].name, accent.children[0].style], ["mrow", { paddingTop: "0.1em" }], source);
+    assert.deepEqual([accent.children[1].name, text(accent.children[1])], ["mo", sign], source);
+  }
+  assert.deepEqual(named(formulaTree("\\underbrace{ab}", true), "munder")[0].children[0].style, {
+    paddingBottom: "0.1em",
+  });
+  // A line is one, also where KaTeX knows no character for it.
+  for (const [source, side] of [
+    ["\\overline{f}", "borderTop"],
+    ["\\overlinesegment{f}", "borderTop"],
+    ["\\underline{f}", "borderBottom"],
+    ["\\underlinesegment{f}", "borderBottom"],
+  ]) {
+    const formula = formulaTree(source, true);
+    assert.equal(text(formula), "f", source);
+    assert.ok(
+      elements(formula).some(({ style }) => side in style),
+      source,
+    );
+  }
 });
 
 test("a formula has only so many fractions in each other's numerators", () => {
@@ -281,7 +396,7 @@ test("an operator has its space once, and none within a sign made of several", (
   // Below an accent it is a letter, and has none.
   assert.deepEqual(spaces("a\\hat{=}b"), [
     ["=", "0em", "0em"],
-    ["^", undefined, undefined],
+    ["ˆ", "0em", "0em"],
   ]);
   // What stands alone keeps that of the browser, and `:=` is one sign.
   assert.deepEqual(spaces("a=b"), [["=", undefined, undefined]]);

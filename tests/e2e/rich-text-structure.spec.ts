@@ -406,6 +406,56 @@ test("a formula that cannot be read, or would do anything but show, is its sourc
   expect(requests.filter((url) => url.includes("example.com"))).toEqual([]);
 });
 
+test("a formula stands on the line of its text, in a box as wide as it is", async ({ page }) => {
+  const main = await ownChannel(page);
+  const short = ["x", "E=mc^2", "\\frac12", "\\hat{H}", "\\hat{A}=\\hat{B}", "\\hat{\\jmath}", "\\widehat{ab}"];
+  await postMessages(page, main, [
+    short.map((source) => `Text $$${source}$$`).join(" "),
+    `Text $$${Array(12).fill(INTEGRAL).join(" + ")}$$`,
+    "$$\n\\hat{H}\\psi=\\overrightarrow{AB}\n$$",
+    "Text $$\\left|\\frac12\\right|$$",
+  ]);
+  // How far each formula of a message stands from the line of its text, and how much of it its box hides.
+  const drawn = (index: number) =>
+    bodyAt(page, index).evaluate((body) =>
+      Array.from(body.querySelectorAll<HTMLElement>('[data-formula="drawn"]'), (frame) => {
+        const inFormula = document.createElementNS("http://www.w3.org/1998/Math/MathML", "mspace");
+        const inText = document.createElement("span");
+        inText.style.display = "inline-block";
+        // Beside each other, also where the formula has a line of its own.
+        const text = frame.parentElement as HTMLElement;
+        text.style.whiteSpace = "nowrap";
+        frame.querySelector("math > *")?.prepend(inFormula);
+        frame.before(inText);
+        const away = inText.getBoundingClientRect().bottom - inFormula.getBoundingClientRect().bottom;
+        inFormula.remove();
+        inText.remove();
+        text.style.whiteSpace = "";
+        return { away: Math.abs(away), hidden: frame.scrollWidth - frame.clientWidth };
+      }),
+    );
+  await expect(bodyAt(page, 1).locator('[data-formula="drawn"]')).toHaveCount(short.length);
+  for (const [index, { away, hidden }] of (await drawn(1)).entries()) {
+    expect(away, short[index]).toBeLessThan(1);
+    expect(hidden, short[index]).toBeLessThanOrEqual(1);
+  }
+  // Also one that scrolls. Only that one is a stop for the keyboard.
+  await expect(bodyAt(page, 2).getByRole("group", { name: "Formel" })).toHaveCount(1);
+  const [long] = await drawn(2);
+  expect(long?.away).toBeLessThan(1);
+  expect(long?.hidden).toBeGreaterThan(100);
+  await expect(bodyAt(page, 3).locator('[data-formula="drawn"]')).toHaveCount(1);
+  expect((await drawn(3))[0]?.hidden).toBeLessThanOrEqual(1);
+  for (const index of [1, 3]) {
+    await expect(bodyAt(page, index).locator("[data-formula][tabindex]")).toHaveCount(0);
+  }
+  // The page draws the bars beside a fraction.
+  await expect(bodyAt(page, 4).locator("[data-bar-left][data-bar-right]")).toHaveCSS(
+    "background-image",
+    /linear-gradient/,
+  );
+});
+
 test("the dialog of a formula says when its preview cannot be drawn", async ({ page, guard }) => {
   await page.route(/\/assets\/formula-worker[^/]*\.js$/, (route) => route.abort());
   guard.allowConsole(/formula-worker|ERR_FAILED|worker/i);

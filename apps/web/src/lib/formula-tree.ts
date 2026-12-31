@@ -44,6 +44,8 @@ const ELEMENTS: ReadonlySet<unknown> = new Set(FORMULA_ELEMENTS);
 const ATTRIBUTES: ReadonlySet<string> = new Set([
   "accent",
   "accentunder",
+  "data-bar-left",
+  "data-bar-right",
   "data-strike",
   "depth",
   "display",
@@ -73,6 +75,7 @@ const STYLES: ReadonlySet<string> = new Set([
   "borderRight",
   "borderSpacing",
   "borderTop",
+  "color",
   "fontFamily",
   "fontSize",
   "fontStyle",

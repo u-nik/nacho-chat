@@ -66,8 +66,9 @@ export const FORMULA_SIZE_MAX_EM = 5;
 export const FORMULA_PARTS_BASE = 100;
 export const FORMULA_PARTS_PER_CHARACTER = 2;
 export const FORMULA_DEPTH_MAX = 100;
-// A sign that grows with what it stands around counts as this many of these parts (growthIn in src/lib/formula.ts).
-export const FORMULA_GROWING_PARTS = 8;
+// A sign that grows with what it stands around counts as this many of these parts, and as more for each element around it
+// (growthIn in src/lib/formula.ts).
+export const FORMULA_GROWING_PARTS = 5;
 // For each of these parts, WebKit may come by the elements of a formula this often (visitsIn): fractions in each other's
 // numerators double that with every one more, and 25 of them take minutes.
 export const FORMULA_VISITS_PER_PART = 10;

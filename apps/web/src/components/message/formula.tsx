@@ -5,6 +5,7 @@ import { formulaQueries } from "@/lib/queries/formulas";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import { FormulaDrawing } from "./formula-drawing";
+import { useDrawnWidth } from "./use-drawn-width";
 import { useOverflow } from "./use-overflow";
 import { usePassingFormula } from "./use-passing-formula";
 import { useSeen } from "./use-seen";
@@ -33,15 +34,19 @@ interface FormulaFrameProps {
 
 function FormulaFrame({ ref, source, display, inField, formula, pending }: FormulaFrameProps) {
   const messages = useMessages();
+  const drawing = useRef<HTMLSpanElement>(null);
+  useDrawnWidth(drawing, formula);
   const overflows = useOverflow(ref);
   return (
     <span
       ref={ref}
       className={cn(
-        "max-w-full",
-        // What a formula draws stays within its own box: it can move its parts anywhere.
-        display ? "block w-fit self-start" : "inline-block",
-        overflows ? "overflow-x-auto overflow-y-hidden" : "overflow-clip",
+        // A grid stands on the line of the text also when it cuts off or scrolls; an inline block then stands above it.
+        display ? "block w-fit self-start" : formula === null ? "inline-block" : "inline-grid",
+        // What a formula draws stays within its own box, because it can move its parts anywhere. Some letters and signs
+        // stand a little outside theirs (`f`, a short brace): that much more is shown.
+        formula === null ? "max-w-full" : "-m-[0.25em] max-w-[calc(100%+0.5em)] p-[0.25em]",
+        overflows ? "overflow-x-auto overflow-y-hidden" : formula !== null && "overflow-clip",
       )}
       data-testid="formula"
       // For copying it into a field (src/lib/rich-text/formula-node.ts).
@@ -60,7 +65,9 @@ function FormulaFrame({ ref, source, display, inField, formula, pending }: Formu
           {display ? `$$\n${source}\n$$` : `$$${source}$$`}
         </code>
       ) : (
-        <FormulaDrawing formula={formula} />
+        <span ref={drawing} className="block">
+          <FormulaDrawing formula={formula} />
+        </span>
       )}
     </span>
   );

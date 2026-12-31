@@ -301,6 +301,46 @@ function partsOf(node: MathNode): MathNode[] {
   });
 }
 
+// The bars at the ends of a row (`\left|…\right|`, a determinant): WebKit never lets them grow. src/globals.css draws them
+// as high as the row; the characters stay, for whoever hears the formula or copies it.
+const BARS: Readonly<Record<string, string>> = {
+  "\u2223": "single",
+  "|": "single",
+  "\u2225": "double",
+  "\u2016": "double",
+};
+
+function barOf(part: MathNode | string | undefined): string | undefined {
+  return part !== undefined &&
+    isElement(part) &&
+    part.attributes.fence === "true" &&
+    part.attributes.minsize === undefined
+    ? BARS[String(part.children[0])]
+    : undefined;
+}
+
+function rowElement(node: MathNode, size: number): FormulaElement {
+  const drawn = content(node, size);
+  const left = barOf(node.children[0]);
+  const right = node.children.length > 1 ? barOf(node.children.at(-1)) : undefined;
+  if (left === undefined && right === undefined) {
+    return element("mrow", drawn);
+  }
+  return element(
+    "mrow",
+    drawn.map((part, index) =>
+      (index === 0 && left !== undefined) || (index === drawn.length - 1 && right !== undefined)
+        ? { ...part, attributes: { ...part.attributes, stretchy: "false" }, style: { color: "transparent" } }
+        : part,
+    ),
+    {
+      ...(left === undefined ? {} : { "data-bar-left": left }),
+      ...(right === undefined ? {} : { "data-bar-right": right }),
+    },
+    { paddingTop: "0.1em", paddingBottom: "0.1em" },
+  );
+}
+
 // What a frame around a part looks like, by the name MathML has for it.
 const ENCLOSED: Readonly<Record<string, FormulaStyle>> = {
   actuarial: { borderTop: RULE, borderRight: RULE, paddingRight: "0.15em" },
@@ -399,7 +439,7 @@ function brokenAt(children: MathNode["children"]): MathNode["children"][] {
 function linesOf(row: MathNode, size: number, display: boolean): FormulaElement[] {
   const lines = brokenAt(row.children);
   if (lines.length === 1) {
-    return [element("mrow", content(row, size))];
+    return [rowElement(row, size)];
   }
   const look = { displaystyle: String(display), scriptlevel: "0" };
   const cell = { textAlign: display ? "center" : "left", padding: "0.12em 0" };
@@ -416,7 +456,6 @@ const PLAIN = new Set([
   "mover",
   "mphantom",
   "mroot",
-  "mrow",
   "mspace",
   "msqrt",
   "mstyle",
@@ -427,8 +466,72 @@ const PLAIN = new Set([
   "munderover",
 ]);
 
-// The line above or below a part (`\overline`): browsers put the character KaTeX uses for it far away from the part.
-const BAR = "\u203e";
+// The line above or below a part (`\overline`): browsers put the character KaTeX uses for it far away from the part. For
+// `\overlinesegment` KaTeX knows no character and writes this word.
+const LINES_BESIDE: readonly unknown[] = ["\u203e", "undefined"];
+
+// The accents above a letter (`\hat`), and the two for which KaTeX uses the characters of a keyboard. Every browser places
+// one in its own way: into the letter, far above it, or wider than the room it has reserved. In a box as high as the sign
+// itself, all of them put it right above the letter. The measures are those of the font (src/globals.css): its signs
+// stand above the letter x.
+const SIGN = /^[\u00a8\u02c6\u02c7\u02c9-\u02cb\u02d8-\u02da\u02dc]$/u;
+const TYPED_SIGNS: Readonly<Record<string, string>> = { "^": "\u02c6", "~": "\u02dc" };
+const SIGN_BOX = { height: "0.26em", depth: "0em", voffset: "-0.473em" };
+// The arrow of `\vec` is a small one of the usual ones: its own character has no width.
+const VECTOR = "\u20d7";
+const VECTOR_BOX = { height: "0.23em", depth: "0em", voffset: "0em" };
+
+// The accent above a part; null for one that grows with it. A letter alone has the same with `\widehat` as with `\hat`.
+function accentElement(part: MathNode, sign: MathNode): FormulaElement | null {
+  const character = String(sign.children[0]);
+  const isWide = sign.attributes.stretchy === "true" && Array.from(textOf(part)).length > 1;
+  const isVector = character === VECTOR;
+  const drawn = isVector ? "\u2192" : (TYPED_SIGNS[character] ?? character);
+  if (isWide || !(isVector || SIGN.test(drawn))) {
+    return null;
+  }
+  const attributes = { stretchy: "false", lspace: "0em", rspace: "0em" };
+  return element(
+    "mpadded",
+    [element("mo", [drawn], attributes, isVector ? { fontSize: "0.5em" } : {})],
+    isVector ? VECTOR_BOX : SIGN_BOX,
+  );
+}
+
+// A letter or more with a sign above or below that belongs to it; null for everything else (`\underset`).
+function signedElement(node: MathNode, size: number): FormulaElement | null {
+  const [part, sign] = node.children;
+  if (part === undefined || !isElement(part) || sign === undefined || !isElement(sign) || sign.name !== "mo") {
+    return null;
+  }
+  const isAbove = node.name === "mover";
+  const beside = isAbove ? { paddingTop: "0.1em" } : { paddingBottom: "0.1em" };
+  if (LINES_BESIDE.includes(sign.children[0])) {
+    return element(
+      "mrow",
+      [translated(part, size)],
+      {},
+      isAbove ? { borderTop: RULE, ...beside } : { borderBottom: RULE, ...beside },
+    );
+  }
+  const [below, above] = content(node, size);
+  if (below === undefined || above === undefined) {
+    return null;
+  }
+  const accent = isAbove ? accentElement(part, sign) : null;
+  if (accent !== null) {
+    return element(node.name, [below, accent], keptAttributes(node));
+  }
+  // One that grows touches the letters without a gap. The narrow hat has the better form for those browsers that let
+  // none grow.
+  return sign.attributes.stretchy === "true"
+    ? element(
+        node.name,
+        [element("mrow", [below], {}, beside), sign.children[0] === "^" ? { ...above, children: ["\u02c6"] } : above],
+        keptAttributes(node),
+      )
+    : null;
+}
 
 // The accents that KaTeX puts above a letter in words, by the character it uses for each.
 const ACCENTS: Readonly<Record<string, string>> = {
@@ -501,15 +604,10 @@ function translated(node: MathNode, size: number): FormulaElement {
     }
     case "mover":
     case "munder": {
-      const [part, sign] = node.children;
       const letter = accentedLetter(node);
-      if (letter !== null) {
-        return element("mtext", [letter]);
-      }
-      if (part !== undefined && isElement(part) && sign !== undefined && isElement(sign) && sign.children[0] === BAR) {
-        const line =
-          name === "mover" ? { borderTop: RULE, paddingTop: "0.1em" } : { borderBottom: RULE, paddingBottom: "0.1em" };
-        return element("mrow", [translated(part, size)], {}, line);
+      const signed = letter === null ? signedElement(node, size) : element("mtext", [letter]);
+      if (signed !== null) {
+        return signed;
       }
       break;
     }
@@ -533,6 +631,9 @@ function translated(node: MathNode, size: number): FormulaElement {
       }
       break;
   }
+  if (name === "mrow") {
+    return rowElement(node, size);
+  }
   return PLAIN.has(name)
     ? element(name, content(node, size), keptAttributes(node))
     : element("mrow", content(node, size));
@@ -542,13 +643,12 @@ function translated(node: MathNode, size: number): FormulaElement {
 const APPLIED = "\u2061";
 const OPENING = /^[([{|\u27e8]$/u;
 
-function drawnPart(part: MathNode, next: MathNode | undefined, isAccent: boolean, size: number): FormulaElement {
+function drawnPart(part: MathNode, next: MathNode | undefined, size: number): FormulaElement {
   if (part.name !== "mo" || isComposed(part)) {
     return translated(part, size);
   }
   if (part.children[0] !== APPLIED) {
-    // An accent is placed and sized by the browser.
-    return isAccent ? textElement(part) : operatorElement(part);
+    return operatorElement(part);
   }
   // A gap follows it as after an operator, none before a bracket. Browsers do not agree on that themselves.
   const gap = next === undefined || (next.name === "mo" && OPENING.test(String(next.children[0]))) ? 0 : 1 / 6;
@@ -563,7 +663,7 @@ function content(node: MathNode, size: number): FormulaElement[] {
     if (back !== undefined) {
       return back === 0 ? [] : [space(-back)];
     }
-    const drawn = drawnPart(part, parts[index + 1], node.attributes.accent === "true", size);
+    const drawn = drawnPart(part, parts[index + 1], size);
     const operator = inRow(node) ? composedIn(part) : null;
     if (operator === null) {
       return [drawn];
@@ -588,19 +688,23 @@ const charactersIn = (node: FormulaNode): number =>
   typeof node === "string" ? node.length : node.children.reduce((sum, child) => sum + charactersIn(child), 0);
 
 // The signs that are as large as what they stand around (`\left(`, a root, a brace, an arrow with text on it): each counts
-// FORMULA_GROWING_PARTS, and one more for every one around it. Many beside each other cost WebKit time, and many within
-// each other Firefox.
+// FORMULA_GROWING_PARTS, and one more for every element around it, two for one with something above or below
+// (`\underset`, `\sum\limits`). Many beside each other cost WebKit time, and Firefox measures all that is around one for
+// each of them.
 function growthIn(node: FormulaNode, around = 0): number {
   if (typeof node === "string") {
     return 0;
   }
-  const signs = node.name === "msqrt" || node.name === "mroot" ? 1 : node.children.filter(isGrowing).length;
-  const within = signs > 0 ? around + 1 : around;
-  return node.children.reduce((sum, child) => sum + growthIn(child, within), signs * (FORMULA_GROWING_PARTS + around));
+  const isGrowing =
+    node.name === "mo" ? node.attributes.stretchy !== "false" : node.name === "msqrt" || node.name === "mroot";
+  const within = around + (STACKED.has(node.name) ? 2 : 1);
+  return node.children.reduce(
+    (sum, child) => sum + growthIn(child, within),
+    isGrowing ? FORMULA_GROWING_PARTS + around : 0,
+  );
 }
 
-const isGrowing = (node: FormulaNode): boolean =>
-  typeof node !== "string" && node.name === "mo" && node.attributes.stretchy !== "false";
+const STACKED = new Set(["mover", "munder", "munderover"]);
 
 // How often WebKit comes by the elements that hold others: each numerator they stand in doubles it.
 function visitsIn(node: FormulaNode, times = 1): number {
