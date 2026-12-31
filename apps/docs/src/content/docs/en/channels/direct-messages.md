@@ -1,6 +1,6 @@
 ---
 title: Direct messages
-description: How to write to one person or a small group outside of channels, how to go through all your direct messages in one list, and who can see them.
+description: How to write to one person or a small group outside of channels, how to go through all your direct messages in one list, how you see that a message was seen, and who can see them.
 ---
 
 A direct message is a private conversation with one to seven other people in the same space. Nobody else can see it, not even owners and admins. There are two exceptions: whoever manages the bots of the space can read what a bot in the conversation reads, and an [application](../integrations/ai-assistants.md) that one of you has connected can read along; whoever provides it then receives what it reads.
@@ -33,6 +33,24 @@ Choose **Direct messages** at the top of the sidebar, or press <kbd>Mod</kbd>+<k
 - On a phone the list is a page of its own. The back button leads from a conversation back to it.
 
 A reply in a [thread](../messages/threads.md) counts as the last message only if it was also sent to the conversation. If the last message is deleted, the one before it shows.
+
+## See who has seen your message
+
+Your newest message in a direct message carries a small mark at its right edge:
+
+- A check mark: the message is sent, and the others have not seen it yet.
+- An eye: the others have seen it. In a group it appears once everybody has.
+
+![A direct message: an eye at the first message of one's own, which the other person has seen, and a check mark at the newest](../../../../assets/screenshots/en/channels/seen.webp)
+
+If you write again before the others look, the eye stays at the last message they have seen, and the newest one carries the check mark. Only your own messages have a mark, and only you see it.
+
+In a group, open the menu of one of your own messages and choose **Seen by …** to see who has seen it so far.
+
+- A message counts as seen once it was in view in a window that was open and in front. Marking a conversation as read, a notification or the [list of all direct messages](#all-direct-messages-in-one-list) does not count.
+- Seen stays seen, even if the other person marks the message as unread afterwards. Nacho does not show when somebody saw it.
+- A reply in a thread has a mark only if it was also sent to the conversation. Channels, your chat with yourself and conversations with a [bot](../integrations/overview.md) have none.
+- You can [switch this off for yourself](../account/profile.md#keep-to-yourself-what-you-have-seen), and whoever manages the space can [switch it off for everybody](../space/settings.md#messages). Whoever has switched it off sees no marks. Their conversation partners keep the check mark, and the eye never comes, in a group too; there, **Seen by …** says that not everybody shows what they have seen, without a name.
 
 ## Your chat with yourself
 

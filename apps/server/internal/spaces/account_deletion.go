@@ -326,6 +326,10 @@ func (s *Service) leaveForGood(ctx context.Context, scope *tenant.Scope, account
 	if err := s.channels.ForgetMember(ctx, change, memberID); err != nil {
 		return err
 	}
+	// Nobody learns any more what they had seen in direct messages, and a job deletes it (docs/specification.md 3.13).
+	if _, err := s.jobs.InsertTx(ctx, scope.Tx, chat.SeenForgetArgs{SpaceID: spaceID, MemberID: &memberID}, nil); err != nil {
+		return fmt.Errorf("queue deletion of what was seen: %w", err)
+	}
 	noted.tell()
 	if target.AvatarID != nil || target.HasCustomStatus {
 		noted.show(memberID)

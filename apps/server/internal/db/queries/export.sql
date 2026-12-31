@@ -1,6 +1,6 @@
 -- name: GetAccountForExport :one
 select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, color_scheme,
-       time_zone, time_zone_chosen, quiet, show_local_time, created_at
+       time_zone, time_zone_chosen, quiet, show_local_time, show_seen, created_at
 from accounts
 where id = @id
   and deleted_at is null;
@@ -48,7 +48,8 @@ where m.space_id = @space_id
 -- one.
 select c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.created_by, c.created_at,
        c.archived_at, c.posting_restricted, c.replies_restricted, c.retention_own, c.retention_days, c.retention_before_own,
-       c.retention_before_days, c.retention_from, cm.joined_at, cm.last_read_seq, cm.notification_level, cm.may_post, cm.favorite
+       c.retention_before_days, c.retention_from, cm.joined_at, cm.last_read_seq, cm.notification_level, cm.may_post, cm.favorite,
+       cm.seen_seq
 from conversations c
 left join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id
 where c.space_id = @space_id

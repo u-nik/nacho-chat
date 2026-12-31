@@ -1,0 +1,276 @@
+import type { Locator, Page } from "@playwright/test";
+import { expectAccessible } from "./support/accessibility.ts";
+import { addMember, confirmAlert, openProfile, openView, type SpaceSeed, signUp } from "./support/app.ts";
+import {
+  type Conversation,
+  conversationLink,
+  history,
+  messageAt,
+  openDirect,
+  openMessageMenu,
+  ownMemberId,
+  sendMessage,
+  setFocused,
+  spaceWithTwo,
+} from "./support/chat.ts";
+import { expect, test } from "./support/fixtures.ts";
+import { openThread, replyInThread, replyToBoth, thread } from "./support/interaction.ts";
+import { newPerson } from "./support/person.ts";
+
+// What the others have seen of one's own direct messages (docs/specification.md 3.13).
+
+const HISTORY = '[data-testid="message-history"]';
+
+/** The mark at the right edge of a message. */
+function markAt(page: Page, seq: number): Locator {
+  return messageAt(page, seq).getByTestId("message-seen-mark");
+}
+
+/** All marks of the history, as "place: kind", from top to bottom. */
+function marks(page: Page): Promise<string[]> {
+  return history(page)
+    .getByTestId("message")
+    .evaluateAll((rows) =>
+      rows.flatMap((row) => {
+        const mark = row.querySelector('[data-testid="message-seen-mark"]');
+        return mark === null ? [] : [`${row.getAttribute("data-seq")}: ${mark.getAttribute("data-kind")}`];
+      }),
+    );
+}
+
+/** Opens the conversation from the sidebar; `focused` false: with another window in front of it. */
+async function openAt(page: Page, space: SpaceSeed, conversation: Conversation, focused = true): Promise<void> {
+  if (!focused) {
+    await setFocused(page, false);
+  }
+  await page.locator(`[data-testid="conversation-link"][data-conversation-id="${conversation.id}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${space.slug}/c/${conversation.id}`));
+  await expect(history(page)).toHaveAttribute("data-ready", "true");
+}
+
+/** Switches in the profile whether others learn what the person has seen. */
+async function shareSeen(page: Page, space: SpaceSeed, share: boolean): Promise<void> {
+  await openProfile(page);
+  const shown = page.getByTestId("profile-show-seen");
+  await expect(shown).toBeChecked({ checked: !share });
+  await shown.click();
+  await expect(shown).toBeChecked({ checked: share });
+  await page.getByTestId("profile-save").click();
+  await expect(page.getByTestId("toast-profile-saved")).toBeVisible();
+  // The profile has no sidebar: back to the space, and to its channel.
+  await page.goto(`/s/${space.slug}`);
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`the eye comes once the other person has the message in front of them (${colorScheme})`, async ({
+    page,
+    newSession,
+  }) => {
+    const { space, bensPage } = await spaceWithTwo(page, newSession);
+    await page.emulateMedia({ colorScheme });
+    const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+    await openAt(page, space, direct);
+    await openAt(bensPage, space, direct, false);
+
+    // Ben has the conversation open behind another window.
+    const first = await sendMessage(page, "Passt dir 14 Uhr?");
+    await expect(markAt(page, 1)).toHaveAttribute("data-kind", "sent");
+    await expect(markAt(page, 1)).toHaveText("Gesendet");
+    await expect(messageAt(bensPage, 1)).toBeVisible();
+    const before = await first.boundingBox();
+    await expectAccessible(page, HISTORY);
+
+    await setFocused(bensPage, true);
+    await expect(markAt(page, 1)).toHaveAttribute("data-kind", "seen");
+    await expect(markAt(page, 1)).toHaveText("Gesehen");
+    await expect(markAt(page, 1)).toHaveAttribute("title", "Gesehen");
+    expect(await first.boundingBox()).toEqual(before);
+    await expectAccessible(page, HISTORY);
+
+    // A newer one gets the check mark, and the eye stays where it is; also with a message of Ben in between.
+    await sendMessage(bensPage, "Ja");
+    await setFocused(bensPage, false);
+    await sendMessage(page, "Dann bis gleich");
+    await expect.poll(() => marks(page)).toEqual(["1: seen", "3: sent"]);
+    await setFocused(bensPage, true);
+    await expect.poll(() => marks(page)).toEqual(["3: seen"]);
+
+    // Ben learns whether Anna has seen his message, and nothing about hers.
+    await expect.poll(() => marks(bensPage)).toEqual(["2: seen"]);
+  });
+}
+
+test("marking as read says nothing, and marking as unread takes nothing back", async ({ page, newSession }) => {
+  const { anna, space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  await openAt(page, space, direct);
+  await sendMessage(page, "Schaust du mal?");
+
+  // Ben is in the channel and marks his direct messages as read from the menu of their section.
+  const link = conversationLink(bensPage, anna.name);
+  await expect(link).toHaveAttribute("data-unread", "1");
+  await bensPage.getByTestId("direct-list-menu").click();
+  await bensPage.getByTestId("direct-list-mark-read").click();
+  await confirmAlert(bensPage);
+  await expect(link).toHaveAttribute("data-unread", "0");
+  await expect(markAt(page, 1)).toHaveAttribute("data-kind", "sent");
+
+  // Only now he opens it: nothing is unread, and Anna learns that he has seen it.
+  await openAt(bensPage, space, direct);
+  await expect(markAt(page, 1)).toHaveAttribute("data-kind", "seen");
+
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await bensPage.getByTestId("message-mark-unread").click();
+  await expect(link).toHaveAttribute("data-unread", "1");
+  await page.reload();
+  await expect(history(page)).toHaveAttribute("data-ready", "true");
+  await expect(markAt(page, 1)).toHaveAttribute("data-kind", "seen");
+});
+
+test("a reply that is only in its thread has no mark; one that was also sent to the conversation has", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  await openAt(page, space, direct);
+  const root = await sendMessage(page, "Der Entwurf");
+  await openThread(page, root);
+  await replyInThread(page, "Nur im Thread");
+  await expect.poll(() => marks(page)).toEqual(["1: sent"]);
+  await expect(thread(page).getByTestId("message-seen-mark")).toHaveCount(0);
+  await replyToBoth(page, "Auch hier");
+  await expect.poll(() => marks(page)).toEqual(["2: sent"]);
+  await openAt(bensPage, space, direct);
+  await expect.poll(() => marks(page)).toEqual(["2: seen"]);
+});
+
+test("in a group the eye waits for everybody, and the menu names who has seen it so far, by keyboard", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const carla = newPerson();
+  const carlasPage = await newSession();
+  await signUp(carlasPage, carla);
+  await addMember(page, carlasPage, space);
+  const [bensId, carlasId] = [await ownMemberId(bensPage, space), await ownMemberId(carlasPage, space)];
+  const group = await openDirect(page, space, [bensId, carlasId]);
+  await openAt(page, space, group);
+  const message = await sendMessage(page, "Wer bringt Kuchen mit?");
+  const dialog = page.getByTestId("seen-dialog");
+  const names = () => dialog.getByTestId("seen-member-name").allTextContents();
+
+  // The menu opens on the message with the keyboard, and the dialog gives the focus back to it.
+  const menu = message.getByTestId("message-menu");
+  const open = async () => {
+    await menu.focus();
+    await page.keyboard.press("Enter");
+    const entry = page.getByTestId("message-show-seen");
+    await expect(entry).toHaveText("Gesehen von …");
+    await entry.press("Enter");
+    await expect(dialog).toBeVisible();
+  };
+  await open();
+  await expect(dialog.getByTestId("seen-empty")).toBeVisible();
+  await expect(dialog.getByTestId("seen-not-everybody")).toHaveCount(0);
+
+  // Ben sees it while the list is open: he joins it, and the message still has the check mark.
+  await openAt(bensPage, space, group);
+  await expect.poll(names).toEqual([ben.name]);
+  await expectAccessible(page, '[data-testid="seen-dialog"]');
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(menu).toBeFocused();
+  await expect(markAt(page, 1)).toHaveAttribute("data-kind", "sent");
+
+  // Whoever has not written it learns nothing: no mark, and no entry in the menu.
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await expect(bensPage.getByTestId("message-show-seen")).toHaveCount(0);
+  await bensPage.keyboard.press("Escape");
+  await expect.poll(() => marks(bensPage)).toEqual([]);
+
+  await openAt(carlasPage, space, group);
+  await expect(markAt(page, 1)).toHaveAttribute("data-kind", "everybody");
+  await expect(markAt(page, 1)).toHaveText("Von allen gesehen");
+
+  // Carla keeps it to herself from now on: the eye goes, also from what she had seen, and no name says why.
+  await shareSeen(carlasPage, space, false);
+  await expect(markAt(page, 1)).toHaveAttribute("data-kind", "sent");
+  await open();
+  await expect.poll(names).toEqual([ben.name]);
+  await expect(dialog.getByTestId("seen-not-everybody")).toBeVisible();
+  await expect(dialog).not.toContainText(carla.name);
+});
+
+test("whoever keeps it to themselves shows nothing and sees nothing, and a space can do without it", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  await openAt(page, space, direct);
+  await openAt(bensPage, space, direct);
+  await sendMessage(page, "eins");
+  await sendMessage(bensPage, "zwei");
+  await expect.poll(() => marks(page)).toEqual(["1: seen"]);
+  await expect.poll(() => marks(bensPage)).toEqual(["2: seen"]);
+
+  // Anna's page hears of it at once; Ben sees none of his own any more.
+  await shareSeen(bensPage, space, false);
+  await expect.poll(() => marks(page)).toEqual(["1: sent"]);
+  await openAt(bensPage, space, direct);
+  await expect(messageAt(bensPage, 2)).toBeVisible();
+  await expect.poll(() => marks(bensPage)).toEqual([]);
+
+  // Switched on again, he shows it for what he has in front of him from now on.
+  await shareSeen(bensPage, space, true);
+  await openAt(bensPage, space, direct);
+  await expect.poll(() => marks(page)).toEqual(["1: seen"]);
+  await expect.poll(() => marks(bensPage)).toEqual(["2: seen"]);
+
+  // The space switches it off for everybody, and both pages follow.
+  await openView(page, "settings");
+  const shown = page.getByTestId("setting-showSeen");
+  await expect(shown).toBeChecked();
+  await shown.click();
+  await page.getByTestId("settings-save").click();
+  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await expect.poll(() => marks(bensPage)).toEqual([]);
+  await openAt(page, space, direct);
+  await expect(messageAt(page, 1)).toBeVisible();
+  await expect.poll(() => marks(page)).toEqual([]);
+});
+
+test("in a narrow window the mark stands beside the text and the actions", async ({ page, newSession }) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  await openAt(page, space, direct);
+  await openAt(bensPage, space, direct, false);
+  // One word after the other fills the line up to its end, wherever that is.
+  const long = await sendMessage(page, "Wort ".repeat(60).trim());
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await long.hover();
+    const box = async (locator: Locator) => {
+      const found = await locator.boundingBox();
+      expect(found).not.toBeNull();
+      return found ?? { x: 0, y: 0, width: 0, height: 0 };
+    };
+    const [row, mark, text, actions] = [
+      await box(long),
+      await box(markAt(page, 1)),
+      await box(long.getByTestId("message-body")),
+      await box(long.getByTestId("message-actions")),
+    ];
+    expect(mark.x, `beside the text at ${width} px`).toBeGreaterThanOrEqual(text.x + text.width);
+    expect(mark.x, `beside the actions at ${width} px`).toBeGreaterThanOrEqual(actions.x + actions.width);
+    expect(mark.x + mark.width, `inside the row at ${width} px`).toBeLessThanOrEqual(row.x + row.width);
+    // On the last line of the text.
+    expect(mark.y).toBeGreaterThan(text.y + text.height - 24);
+  }
+  const before = await long.boundingBox();
+  await setFocused(bensPage, true);
+  await expect(markAt(page, 1)).toHaveAttribute("data-kind", "seen");
+  expect(await long.boundingBox()).toEqual(before);
+});

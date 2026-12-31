@@ -94,15 +94,13 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
             />
           </Section>
         )}
-        {publicConfig.linkPreviews && (
-          <Section title={texts.messages}>
-            <SettingSwitches
-              keys={MESSAGE_SWITCHES}
-              values={form.draft}
-              onChange={(key, checked) => form.setField(key, checked)}
-            />
-          </Section>
-        )}
+        <Section title={texts.messages}>
+          <SettingSwitches
+            keys={MESSAGE_SWITCHES.filter((key) => key !== "linkPreviews" || publicConfig.linkPreviews)}
+            values={form.draft}
+            onChange={(key, checked) => form.setField(key, checked)}
+          />
+        </Section>
         <Section title={texts.search.title}>
           <FormField label={texts.search.language} hint={texts.search.languageHint}>
             {(control) => (

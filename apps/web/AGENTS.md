@@ -476,6 +476,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `src/components/message/use-history-visible.ts` is the one place that decides it (window visible and in the
   foreground, no layer open, not covered by a thread in the narrow layout through `CoveredContext`). A view that reports
   read state asks it, not `document.visibilityState`.
+- `inView` in a report of the read state says that the person had the messages in front of them, and the author of a
+  direct message learns it (specification 3.13). Only `use-read-state.ts` sends it: marking as read, in a menu or from a
+  notification (`public/sw.js`), never does. Where the marks stand is decided in `src/lib/seen.ts`.
 - The narrow layout (below `md`, `useWideLayout`) changes the arrangement, not the tree: the conversation stays mounted
   under an open thread (`inert`, `data-covered`), and crossing the breakpoint keeps position, draft and edit. Below
   `md`, the Space rail and the sidebar are one drawer (`NavigationDrawer`, overlay `navigation`), opened by

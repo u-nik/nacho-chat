@@ -84,6 +84,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     threadRootId: rootId,
     broadcast: canMentionChannel(space, conversation.kind),
     markUnread: null,
+    namesSeen: false,
     openThread: null,
     // With the message its menu is gone too: focus stays in the thread instead of falling into nothing.
     onDeleted: () => scrollerRef.current?.focus({ preventScroll: true }),
@@ -130,6 +131,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     // The thread itself shows what is new in it; a reply has no thread of its own.
     unreadReplies: 0,
     saved: savedMarks.get(messageId) ?? null,
+    seen: null,
     keywords,
     editText: actions.edit?.messageId === messageId ? actions.edit.text : null,
     editMentions: actions.edit?.messageId === messageId ? actions.edit.mentions : null,
@@ -226,6 +228,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
                       space={space}
                       conversation={conversation}
                       author={ownAuthor}
+                      marked={false}
                       onRetry={outgoing.retry}
                       onDiscard={outgoing.discard}
                     />

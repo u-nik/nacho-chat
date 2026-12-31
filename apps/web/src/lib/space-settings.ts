@@ -9,8 +9,9 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     name: space.name,
     icon: space.icon,
     invitationLinksEnabled: space.settings.invitationLinksEnabled,
-    // A pod of the previous release does not name it; it is on by default.
+    // A pod of the previous release does not name them; both are on by default.
     linkPreviews: space.settings.linkPreviews !== false,
+    showSeen: space.settings.showSeen !== false,
     // A pod of the previous release does not name it; the Space is closed to applications by default.
     membersMayConnectApps: space.settings.membersMayConnectApps === true,
     searchLanguage: space.settings.searchLanguage,

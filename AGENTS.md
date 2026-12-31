@@ -283,10 +283,11 @@ findings:
   (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
   wait, and closes them when their run is cancelled;
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
-  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for three jobs only: it
+  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for four jobs only: it
   queues the one that shows a new name or picture of an account in the copies of shared channels
-  (`chat.SharedMemberShownArgs`, specification 5.14), and the two for what waited for the end of a quiet time that a
-  person ends early, the e-mail and the reminders of saved messages (`chat.DigestArgs`, `chat.SavedReminderArgs`, 3.14).
+  (`chat.SharedMemberShownArgs`, specification 5.14), the two for what waited for the end of a quiet time that a
+  person ends early, the e-mail and the reminders of saved messages (`chat.DigestArgs`, `chat.SavedReminderArgs`, 3.14),
+  and the one that deletes what a person no longer shows of what they have seen (`chat.SeenForgetArgs`, 3.13).
   So does `internal/auth`: the end of a session takes the person out
   of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29). `internal/imports` brings a Slack
   workspace into a Space (specification 3.34, 5.16): `internal/slack` reads the export for it and touches nothing of

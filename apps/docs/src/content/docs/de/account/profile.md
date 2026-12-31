@@ -20,11 +20,21 @@ Klick unten links auf dein Bild und wähle **Profil**.
 | **Sprache** | Deutsch oder Englisch. **Wie im Browser** folgt deinem Browser. |
 | **Benachrichtigungen** | Siehe [Benachrichtigungen](./notifications.md). |
 | **Arbeitszeit**, **Zeitzone** | Wann Nacho dich benachrichtigen darf: [Deine Arbeitszeit festlegen](./notifications.md#deine-arbeitszeit-festlegen). |
-| **Profilkarte** | Ob andere sehen, wie spät es bei dir ist: [Deine Ortszeit verbergen](./profile-card.md#deine-ortszeit-verbergen). |
+| **Was andere sehen** | Ob andere sehen, wie spät es bei dir ist: [Deine Ortszeit verbergen](./profile-card.md#deine-ortszeit-verbergen). Und ob sie sehen, dass du ihre Direktnachrichten gesehen hast: [Für dich behalten, was du gesehen hast](#für-dich-behalten-was-du-gesehen-hast). |
 | **Darstellung** | Hell, dunkel oder wie dein System, und ob sich animierte Emoji bewegen. |
 | **Anmeldung und Sicherheit** | Siehe [Anmeldung und Sicherheit](./security.md). |
 
-Name, Sprache, Benachrichtigungen, Arbeitszeit und die Wahl für die Profilkarte gelten nach **Speichern**. Bilder und die Darstellung gelten sofort.
+Name, Sprache, Benachrichtigungen, Arbeitszeit und was andere sehen gelten nach **Speichern**. Bilder und die Darstellung gelten sofort.
+
+## Für dich behalten, was du gesehen hast
+
+In Direktnachrichten [sehen andere, dass du ihre Nachrichten gesehen hast](../channels/direct-messages.md#sehen-wer-deine-nachricht-gesehen-hat). Willst du das für dich behalten, schalte unter **Was andere sehen** den Schalter **Anderen zeigen, wenn ich ihre Direktnachrichten gesehen habe** aus und wähle **Speichern**.
+
+![Die beiden Schalter unter Was andere sehen: die Ortszeit und die gesehenen Direktnachrichten](../../../../assets/screenshots/de/account/shown.webp)
+
+- Das gilt in allen deinen Spaces, sofort und auch für das, was du vorher gesehen hast. Nacho löscht, was es dazu gespeichert hatte.
+- Es wirkt in beide Richtungen: Auch du siehst dann nicht mehr, ob andere deine Nachrichten gesehen haben.
+- Schaltest du es wieder ein, sehen andere es für eine Unterhaltung erst, wenn du sie wieder vor dir hast.
 
 ## Hell oder dunkel
 

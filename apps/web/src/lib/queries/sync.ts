@@ -29,6 +29,7 @@ import {
   withPinCount,
   withReadState,
   withReadTakenBack,
+  withSeen,
   withSpaceThreads,
   withSpaceUnread,
 } from "@/lib/conversations";
@@ -622,6 +623,26 @@ export function applyReadState(
     return;
   }
   const next = withReadState(list, conversationId, lastReadSeq, mentionCount);
+  if (next !== undefined && next !== list) {
+    adoptList(queryClient, spaceId, next);
+  }
+}
+
+// Up to where another participant has seen the person's own direct messages (`seen.updated`), or the person themselves
+// (`memberId` null), from their own report.
+export function applySeen(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationId: string,
+  memberId: string | null,
+  lastSeenSeq: number,
+): void {
+  const list = shownList(queryClient, spaceId);
+  if (list === undefined) {
+    forgetList(queryClient, spaceId);
+    return;
+  }
+  const next = withSeen(list, conversationId, memberId, lastSeenSeq);
   if (next !== undefined && next !== list) {
     adoptList(queryClient, spaceId, next);
   }

@@ -525,6 +525,11 @@ reply are in the menu, which a long press on the message also opens and which in
 bottom. Nothing depends on hover. On a touch screen, a tap on a message without replies opens its thread; nothing marks
 that, since the menu offers the same.
 
+One's own message in a direct message has at most one mark (specification 3.13), at 16 px in `muted` at the right edge
+of its last line: `Check` for sent, `Eye` for seen. It has a tooltip and a text for screen readers and is never
+announced. Its place is free from the start, beside the pill of the actions and, on a touch screen in the narrow layout,
+between the text and the menu button, so that nothing moves when a mark comes or changes.
+
 Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
 since it asks first. In the account menu, what holds about one's notifications stands above "Pause notifications" as a
 line in `caption` and `muted`, with the way out of it right below; the pauses are a submenu. A submenu opens beside its

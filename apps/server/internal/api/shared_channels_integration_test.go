@@ -463,6 +463,20 @@ func TestPeopleOfASharedChannelWriteToEachOtherDirectly(t *testing.T) {
 	a.copied(t, s.ada, s.acme, copy.Id, "the message in acme's direct message", saying("a word in private"))
 	a.say(t, s.ada, s.acme, copy.Id, "back to you")
 	a.copied(t, s.tim, s.globex, direct.Id, "the answer in globex", saying("back to you"))
+	// What somebody of the other space has seen is not copied, so nobody learns of it on either side (3.13).
+	for _, side := range []struct {
+		who          *person
+		space        openapi.Space
+		conversation uuid.UUID
+	}{{s.ada, s.acme, copy.Id}, {s.tim, s.globex, direct.Id}} {
+		a.seen(t, side.who, side.space, side.conversation, 2)
+		if got := a.conversation(t, side.who, side.space, side.conversation); got.Membership == nil || got.Membership.Seen != nil {
+			t.Errorf("%s learns in a shared direct message: %+v", side.who.name, got.Membership)
+		}
+	}
+	if n := a.count(t, "select count(*) from conversation_members where seen_seq > 0"); n != 0 {
+		t.Errorf("stored in %d places what was seen in a shared direct message", n)
+	}
 
 	// Mia shares the channel as well, but a group with the other space is not a direct message the two can have.
 	miaHere, _ := a.standIn(t, s.tim, s.globex, s.copy.Id, "Mia")

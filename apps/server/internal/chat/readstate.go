@@ -16,7 +16,7 @@ import (
 
 // SetReadState says up to which message the member has read a conversation. A smaller number than before
 // marks what follows as unread again. The state belongs to the member, not to a device: the other tabs
-// hear of it.
+// hear of it. If the messages were in view, those who wrote them in a direct message learn that they were seen.
 func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.ReadStateUpdate) (openapi.ReadState, error) {
 	if body.LastReadSeq < 0 {
 		return openapi.ReadState{}, invalidField("lastReadSeq", apierror.FieldInvalid)
@@ -56,6 +56,9 @@ func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceI
 				Type: openapi.ReadUpdated, SpaceId: spaceID, ConversationId: conversationID,
 				LastReadSeq: readSeq, MentionCount: &result.MentionCount,
 			})
+		}
+		if body.InView != nil && *body.InView {
+			return noteSeen(ctx, scope, conversation, body.LastReadSeq)
 		}
 		return nil
 	})

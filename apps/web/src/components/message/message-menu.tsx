@@ -5,6 +5,7 @@ import {
   CircleDot,
   Copy,
   Ellipsis,
+  Eye,
   Forward,
   Link,
   MessageSquare,
@@ -49,6 +50,8 @@ interface MessageMenuProps {
   // not reply or post where only certain people may.
   canReply: boolean;
   canPin: boolean;
+  // The message is one's own: where the actions name who has seen it (`showSeen`), the menu offers that.
+  own: boolean;
   // The person's entry for the message among what they saved; null if they have not saved it.
   mark: SavedMessageMark | null;
   handlers: MessageActionHandlers;
@@ -74,6 +77,7 @@ export function MessageMenu({
   canDelete,
   canReply,
   canPin,
+  own,
   mark,
   handlers,
   triggerRef,
@@ -85,7 +89,7 @@ export function MessageMenu({
 }: MessageMenuProps) {
   const messages = useMessages();
   const texts = messages.message;
-  const { markUnread, openThread, saved } = handlers;
+  const { markUnread, openThread, saved, showSeen } = handlers;
   const handsOverFocus = useRef(false);
   // The sheet names its button, so that a dialog opened from it returns focus there (focusOrigin).
   const triggerId = useId();
@@ -158,6 +162,9 @@ export function MessageMenu({
             run: () => handlers.showReactions(message),
           },
         ]
+      : []),
+    ...(own && showSeen !== null
+      ? [{ testId: "message-show-seen", icon: Eye, label: texts.seen.show, run: () => showSeen(message) }]
       : []),
     ...(canPin
       ? [

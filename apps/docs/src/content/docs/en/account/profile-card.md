@@ -53,7 +53,7 @@ Both apply only to this space, and nobody can fill them in for you. Nacho does n
 
 ## Hide your local time
 
-Your local time follows from the time zone in your [profile](./profile.md). To keep it to yourself, open your profile, switch off **Show others my local time** under **Profile card** and choose **Save**. This applies to all your spaces, and nobody learns your time zone any more.
+Your local time follows from the time zone in your [profile](./profile.md). To keep it to yourself, open your profile, switch off **Show others my local time** under **What others see** and choose **Save**. This applies to all your spaces, and nobody learns your time zone any more.
 
 ## Who sees what
 

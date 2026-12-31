@@ -33,7 +33,7 @@ func (q *Queries) CountOwnActiveMemberships(ctx context.Context) (int32, error) 
 const createSpace = `-- name: CreateSpace :one
 insert into spaces (id, slug, name, icon, created_by, search_language)
 values ($1, $2, $3, $4, $5, $6)
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, show_seen, seen_resets
 `
 
 type CreateSpaceParams struct {
@@ -88,12 +88,14 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (Space
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.ShowSeen,
+		&i.SeenResets,
 	)
 	return i, err
 }
 
 const getSpace = `-- name: GetSpace :one
-select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, show_seen, seen_resets
 from spaces
 where id = $1
 `
@@ -134,12 +136,14 @@ func (q *Queries) GetSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.ShowSeen,
+		&i.SeenResets,
 	)
 	return i, err
 }
 
 const holdSpace = `-- name: HoldSpace :one
-select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, show_seen, seen_resets
 from spaces
 where id = $1
 for share
@@ -183,12 +187,14 @@ func (q *Queries) HoldSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.ShowSeen,
+		&i.SeenResets,
 	)
 	return i, err
 }
 
 const listSpacesOfAccount = `-- name: ListSpacesOfAccount :many
-select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, m.id as member_id, m.role as member_role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
+select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, s.show_seen, s.seen_resets, m.id as member_id, m.role as member_role, m.role_id, sr.name as role_name, sr.permissions as role_permissions,
        m.away as member_away, m.colors as member_colors,
        lower(s.name collate name_order)::text as sort_name
 from memberships m
@@ -274,6 +280,8 @@ func (q *Queries) ListSpacesOfAccount(ctx context.Context, arg ListSpacesOfAccou
 			&i.Space.DirectRetentionDays,
 			&i.Space.DirectRetentionBeforeDays,
 			&i.Space.DirectRetentionFrom,
+			&i.Space.ShowSeen,
+			&i.Space.SeenResets,
 			&i.MemberID,
 			&i.MemberRole,
 			&i.RoleID,
@@ -294,7 +302,7 @@ func (q *Queries) ListSpacesOfAccount(ctx context.Context, arg ListSpacesOfAccou
 }
 
 const lockSpace = `-- name: LockSpace :one
-select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+select id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, show_seen, seen_resets
 from spaces
 where id = $1
 for no key update
@@ -338,6 +346,8 @@ func (q *Queries) LockSpace(ctx context.Context, id uuid.UUID) (Space, error) {
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.ShowSeen,
+		&i.SeenResets,
 	)
 	return i, err
 }
@@ -350,7 +360,7 @@ set deleted_at = $1,
     updated_at = now()
 where id = $3
   and deleted_at is null
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, show_seen, seen_resets
 `
 
 type MarkSpaceDeletedParams struct {
@@ -395,6 +405,8 @@ func (q *Queries) MarkSpaceDeleted(ctx context.Context, arg MarkSpaceDeletedPara
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.ShowSeen,
+		&i.SeenResets,
 	)
 	return i, err
 }
@@ -521,12 +533,14 @@ set name                        = coalesce($1, name),
     members_may_connect_apps    = coalesce($10, members_may_connect_apps),
     invitation_links_enabled    = coalesce($11, invitation_links_enabled),
     link_previews               = coalesce($12, link_previews),
-    search_language             = coalesce($13, search_language),
+    show_seen                   = coalesce($13, show_seen),
+    seen_resets                 = seen_resets + (show_seen and not coalesce($13, show_seen))::integer,
+    search_language             = coalesce($14, search_language),
     version                     = version + 1,
     updated_at                  = now()
-where id = $14
-  and version = $15
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from
+where id = $15
+  and version = $16
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, show_seen, seen_resets
 `
 
 type UpdateSpaceParams struct {
@@ -542,6 +556,7 @@ type UpdateSpaceParams struct {
 	MembersMayConnectApps    *bool
 	InvitationLinksEnabled   *bool
 	LinkPreviews             *bool
+	ShowSeen                 *bool
 	SearchLanguage           *string
 	ID                       uuid.UUID
 	Version                  int32
@@ -562,6 +577,7 @@ func (q *Queries) UpdateSpace(ctx context.Context, arg UpdateSpaceParams) (Space
 		arg.MembersMayConnectApps,
 		arg.InvitationLinksEnabled,
 		arg.LinkPreviews,
+		arg.ShowSeen,
 		arg.SearchLanguage,
 		arg.ID,
 		arg.Version,
@@ -600,6 +616,8 @@ func (q *Queries) UpdateSpace(ctx context.Context, arg UpdateSpaceParams) (Space
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.ShowSeen,
+		&i.SeenResets,
 	)
 	return i, err
 }

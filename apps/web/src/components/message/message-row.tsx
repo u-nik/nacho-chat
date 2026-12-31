@@ -24,6 +24,7 @@ import { canDeleteMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
 import { canPost, canReply } from "@/lib/posting";
 import { justArrived } from "@/lib/realtime/arrivals";
+import type { SeenMark as SeenMarkKind } from "@/lib/seen";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, SavedMessageMark, Space } from "@/types";
@@ -42,6 +43,7 @@ import { NewerReplies } from "./newer-replies";
 import { PinnedMark } from "./pinned-mark";
 import { RepliedMark } from "./replied-mark";
 import { SavedMark } from "./saved-mark";
+import { SeenMark } from "./seen-mark";
 import { ThreadSummary } from "./thread-summary";
 import type { MessageActionHandlers } from "./use-message-actions";
 import { KEEPS_TAPS, usePress } from "./use-press";
@@ -63,6 +65,9 @@ interface MessageRowProps {
   unreadReplies: number;
   // The person's entry for the message among what they saved for later; null if they have not saved it.
   saved: SavedMessageMark | null;
+  // The mark that says whether the others have seen the person's own message (specification 3.13); null where there are
+  // none at all: in a channel, in a thread, and where nobody learns it.
+  seen: SeenMarkKind | null;
   // The person's keywords; in their own messages they are not highlighted, because those notify nobody of them.
   keywords: KeywordSet;
   // What is in this message's editing field; null while it is not being edited.
@@ -88,6 +93,11 @@ const IN_MENU_ON_PHONE = "max-md:pointer-coarse:hidden";
 const GROUPED_TIME =
   "flex h-6 w-10 shrink-0 items-center justify-end text-caption text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 group-has-[[data-state=open]]:opacity-100 group-has-[[data-closing]]:opacity-100";
 
+// Where one's own messages carry a mark, every row keeps the space for it, beside its text and its actions. In the wide
+// layout that is the margin of the row.
+const MARKED = "max-md:pr-6";
+const MARKED_ON_PHONE = "max-md:pointer-coarse:pr-6";
+
 // "(edited)" ends the text on its last line (DESIGN.md): the text flows, its closing paragraph inline. After a list,
 // a quote or code it gets a line of its own.
 const FLOWING = "inline [&>*+*]:mt-2 [&>:has(+p:last-child)]:mb-2 [&>p:last-child]:inline";
@@ -106,6 +116,7 @@ export const MessageRow = memo(function MessageRow({
   highlighted,
   unreadReplies,
   saved,
+  seen,
   keywords,
   editText,
   editMentions,
@@ -230,7 +241,10 @@ export const MessageRow = memo(function MessageRow({
   return (
     <div
       ref={rowRef}
-      className="group relative flex gap-3 px-4 py-1 transition-colors hover:bg-surface-raised data-[grouped=false]:pt-3 data-[highlighted=true]:animate-flash data-[live=true]:animate-rise md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] max-md:pointer-coarse:min-h-touch max-md:pointer-coarse:pr-12"
+      className={cn(
+        "group relative flex gap-3 px-4 py-1 transition-colors hover:bg-surface-raised data-[grouped=false]:pt-3 data-[highlighted=true]:animate-flash data-[live=true]:animate-rise md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] max-md:pointer-coarse:min-h-touch max-md:pointer-coarse:pr-12",
+        seen !== null && MARKED,
+      )}
       {...press}
       data-testid="message"
       data-message-id={message.id}
@@ -254,7 +268,7 @@ export const MessageRow = memo(function MessageRow({
       ) : (
         <MemberPicture member={message.author} className="self-start" />
       )}
-      <div className="flex min-w-0 max-w-3xl flex-1 flex-col">
+      <div className={cn("flex min-w-0 max-w-3xl flex-1 flex-col", seen !== null && MARKED_ON_PHONE)}>
         {pin !== null && <PinnedMark pin={pin} />}
         {saved !== null && <SavedMark mark={saved} />}
         {place !== null && openThread === null && <AlsoSentMark channel={isChannel(conversation)} />}
@@ -393,6 +407,7 @@ export const MessageRow = memo(function MessageRow({
             canDelete={!archived && canDeleteMessage(space, message.author.id)}
             canReply={mayReply}
             canPin={!archived && canPost(conversation)}
+            own={message.author.id === ownMemberId}
             mark={saved}
             handlers={handlers}
             triggerRef={menuRef}
@@ -404,6 +419,7 @@ export const MessageRow = memo(function MessageRow({
           />
         </MessageActions>
       )}
+      {seen !== null && seen !== "none" && <SeenMark kind={seen} />}
     </div>
   );
 });

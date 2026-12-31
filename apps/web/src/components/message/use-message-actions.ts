@@ -86,6 +86,8 @@ export interface MessageActionHandlers {
   // Sets the person's own reaction with this emoji or takes it back.
   react: (message: Message, emoji: string) => void;
   showReactions: (message: Message) => void;
+  // Opens the list of who has seen one's own message; null where a mark says all there is, or nobody learns it.
+  showSeen: ((message: Message) => void) | null;
   // Opens the form the button of the message stands for.
   openForm: (message: Message) => void;
   // Opens the dialog that forwards the message.
@@ -136,6 +138,9 @@ interface MessageActions {
   // The emoji of the Space that message shows, for the dialog's list.
   reactionsEmoji: readonly CustomEmojiRef[];
   closeReactions: () => void;
+  // The place in the history of the message for which the "Seen by" dialog is open.
+  seenOf: number | null;
+  closeSeen: () => void;
   // The message whose form is open in its dialog, or was last; null before any was opened.
   form: DialogOpening | null;
   closeForm: () => void;
@@ -161,6 +166,8 @@ interface ActionOptions {
   // Whether the person may use `@channel` and `@here` here.
   broadcast: boolean;
   markUnread: ((message: Message) => void) | null;
+  // Whether one's own messages name who has seen them: in a group's history (namesWhoHasSeen).
+  namesSeen: boolean;
   openThread: ((message: Message) => void) | null;
   // The row with the menu has become a placeholder: focus needs a new target.
   onDeleted: () => void;
@@ -175,7 +182,17 @@ interface MessageTarget {
 // The actions on a message. The server decides what is allowed; the response is in the cache at once, and the event for
 // it then changes nothing more.
 export function useMessageActions(options: ActionOptions): MessageActions {
-  const { spaceId, conversationId, ownMemberId, threadRootId, broadcast, markUnread, openThread, onDeleted } = options;
+  const {
+    spaceId,
+    conversationId,
+    ownMemberId,
+    threadRootId,
+    broadcast,
+    markUnread,
+    namesSeen,
+    openThread,
+    onDeleted,
+  } = options;
   const messages = useMessages();
   const queryClient = useQueryClient();
   // The emoji the Space has now: an edit shows theirs as `:name:` and turns the name back on saving.
@@ -183,6 +200,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const [edit, setEdit] = useState<MessageEdit | null>(null);
   const [editTurn, setEditTurn] = useState(0);
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
+  const [seenOf, setSeenOf] = useState<number | null>(null);
   const [form, setForm] = useState<DialogOpening | null>(null);
   const [forward, setForward] = useState<DialogOpening | null>(null);
   const [reminder, setReminder] = useState<ReminderOpening | null>(null);
@@ -501,6 +519,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
       },
       showReactions: (message) => setReactionsOf({ id: message.id, emoji: message.customEmoji ?? [] }),
+      showSeen: namesSeen ? (message) => setSeenOf(message.seq) : null,
       openForm: (message) => setForm((current) => opened(current, message)),
       forward: (message) => setForward((current) => opened(current, message)),
       togglePin: (message) => {
@@ -541,6 +560,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     conversationId,
     ownMemberId,
     markUnread,
+    namesSeen,
     openThread,
     update,
     erase,
@@ -577,6 +597,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     reactionsOf: reactionsOf?.id ?? null,
     reactionsEmoji: reactionsOf?.emoji ?? [],
     closeReactions: () => setReactionsOf(null),
+    seenOf,
+    closeSeen: () => setSeenOf(null),
     form,
     closeForm: () => setForm(closed),
     forward,

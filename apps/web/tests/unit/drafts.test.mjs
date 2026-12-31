@@ -89,6 +89,7 @@ test("the profile sends name and language separately", () => {
     hoursFrom: "",
     hoursTo: "",
     showLocalTime: true,
+    showSeen: true,
   });
   assert.deepEqual(saved({ ...base, locale: "en" }), { locale: "en" });
   assert.deepEqual(saved({ ...base, name: " Ada L. " }), { name: "Ada L." });
@@ -176,6 +177,13 @@ test("others see the local time unless the account says otherwise, and only the 
   assert.deepEqual(profileUpdate(changedFields(profileDraft(hidden), draft), draft, "Europe/Berlin"), {
     showLocalTime: true,
   });
+});
+
+test("others learn what was seen unless the account says otherwise, and only the change goes out", () => {
+  assert.equal(profileDraft(ACCOUNT).showSeen, true);
+  const shown = profileDraft({ ...ACCOUNT, showSeen: true });
+  assert.deepEqual(saved({ ...shown, showSeen: false }), { showSeen: false });
+  assert.equal(profileDraft({ ...ACCOUNT, showSeen: false }).showSeen, false);
 });
 
 test("the profile in a Space sends title and phone number only when they changed", () => {

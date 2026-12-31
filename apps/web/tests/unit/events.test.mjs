@@ -461,6 +461,15 @@ test("read.updated carries the read state, including the one before the first me
   assert.equal(parse({ type: "read.updated", spaceId: "s1", conversationId: "c1" }), null);
 });
 
+test("seen.updated says who has seen the person's own messages up to where", () => {
+  const event = { type: "seen.updated", spaceId: "s1", conversationId: "c1", memberId: "m2", lastSeenSeq: 4 };
+  assert.deepEqual(parse({ ...event, more: true }), event);
+  // It is always about a message.
+  assert.equal(parse({ ...event, lastSeenSeq: 0 }), null);
+  assert.equal(parse({ ...event, memberId: "" }), null);
+  assert.equal(parse({ ...event, conversationId: undefined }), null);
+});
+
 test("typing names who types where; without a thread and without stopped, the conversation's composer applies", () => {
   const event = { type: "typing", spaceId: "s1", conversationId: "c1", member: { id: "m1", name: "Ada" } };
   assert.deepEqual(parse({ ...event, member: { ...event.member, avatar: "x" }, mehr: true }), {

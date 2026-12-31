@@ -22,8 +22,9 @@ export function profileDraft(account: Account): ProfileDraft {
     hoursWeekdays: hours.weekdays,
     hoursFrom: hours.from,
     hoursTo: hours.to,
-    // On by default; a pod of an earlier release does not name it, and then the form does not offer it.
+    // Both on by default; a pod of an earlier release does not name them, and then the form does not offer them.
     showLocalTime: account.showLocalTime ?? true,
+    showSeen: account.showSeen ?? true,
   };
 }
 
@@ -56,6 +57,7 @@ export function profileUpdate(
     ...(zoneless ? { timeZone: browserZone, timeZoneChosen: false } : {}),
     ...(Object.keys(workingHours).length === 0 ? {} : { workingHours }),
     ...(changes.showLocalTime === undefined ? {} : { showLocalTime: changes.showLocalTime }),
+    ...(changes.showSeen === undefined ? {} : { showSeen: changes.showSeen }),
   };
 }
 

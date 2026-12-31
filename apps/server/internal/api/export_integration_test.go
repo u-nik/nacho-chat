@@ -105,7 +105,7 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	inAcme := into[openapi.Member](t, a.setPicture(t, ada, memberPath(acme, acme.Membership.MemberId)+"/avatar", pngOf(t, 48, 48)), http.StatusOK)
 	profile, _ := a.account(t, ada)
-	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "light", "colorScheme": "dark", "showLocalTime": false}, ifMatch(profile.Etag)); got.status != http.StatusOK {
+	if got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"emojiSkinTone": "light", "colorScheme": "dark", "showLocalTime": false, "showSeen": false}, ifMatch(profile.Etag)); got.status != http.StatusOK {
 		t.Fatalf("skin tone: status %d, body %q", got.status, got.body)
 	}
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, acme.Membership.MemberId), object{"colors": plum, "title": "Design", "phone": "555 0100"}); got.status != http.StatusOK {
@@ -198,6 +198,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	if export.Account.ShowLocalTime {
 		t.Error("the export says that others see the local time, which the account has switched off")
+	}
+	if export.Account.ShowSeen {
+		t.Error("the export says that others see what the account has seen, which it has switched off")
 	}
 	if sound := export.Account.Notifications.Sound; sound == nil || *sound {
 		t.Errorf("the switch for the sound is exported as %v, want false", sound)

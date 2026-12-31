@@ -409,6 +409,17 @@ export async function openMessageMenu(page: Page, message: Locator): Promise<voi
   await expect(page.getByTestId("message-menu-content")).toBeVisible();
 }
 
+/**
+ * Takes the focus away from the window or gives it back. Playwright treats every window as the one in front; the test
+ * therefore changes the answer the page queries and tells the page about the change.
+ */
+export async function setFocused(page: Page, focused: boolean): Promise<void> {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "hasFocus", { configurable: true, value: () => value });
+    window.dispatchEvent(new Event(value ? "focus" : "blur"));
+  }, focused);
+}
+
 /** The unread counter on the entry of a space in the space rail. */
 export function railUnread(railItem: Locator): Locator {
   return railItem.getByTestId("space-unread");

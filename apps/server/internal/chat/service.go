@@ -383,6 +383,9 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 	if err := annotateCalls(ctx, scope.Queries, scope.Space.ID, views); err != nil {
 		return openapi.Conversation{}, err
 	}
+	if err := annotateSeen(ctx, scope, views); err != nil {
+		return openapi.Conversation{}, err
+	}
 	return views[0], nil
 }
 
