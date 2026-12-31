@@ -1,15 +1,10 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { matchLanguage } from "../src/language.js";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const messages = Object.fromEntries(
-  readdirSync(new URL("../src/messages/", import.meta.url)).map((file) => [
-    file.replace(/\.json$/, ""),
-    JSON.parse(read(`../src/messages/${file}`)),
-  ]),
-);
+const english = JSON.parse(read("../src/messages/en.json")).start;
 const script = read("../src/start.js");
 const page = read("../src/index.html");
 
@@ -36,7 +31,7 @@ test("the first-run screen takes its texts and the languages of the system from 
 });
 
 test("the first-run screen shows every text of its own and no other", () => {
-  const { errors, ...texts } = messages.en.start;
+  const { errors, ...texts } = english;
   const shown = [...page.matchAll(/data-text="(\w+)"/g), ...script.matchAll(/\bt\.(?!errors\b)(\w+)/g)];
   assert.deepEqual([...new Set(shown.map(([, key]) => key))].sort(), Object.keys(texts).sort());
   const told = [...script.matchAll(/\bt\.errors\.(\w+)/g)].map(([, key]) => key);
@@ -45,7 +40,7 @@ test("the first-run screen shows every text of its own and no other", () => {
 
 test("it names an installation in the texts that have a place for it, and only there", () => {
   const named = new Set([...script.matchAll(/\babout\(([^;]+?)\)/g)].flatMap(([, call]) => call.match(/\bt\.\w+/g)));
-  const { errors, ...texts } = messages.en.start;
+  const { errors, ...texts } = english;
   const places = Object.keys(texts).filter((key) => texts[key].includes("{host}"));
   assert.deepEqual([...named].sort(), places.map((key) => `t.${key}`).sort());
   assert.ok(Object.values(errors).every((text) => !text.includes("{")));
@@ -72,6 +67,6 @@ test("the texts in the page are the English ones", () => {
   const written = [...page.matchAll(/data-text="(\w+)">([^<]*)</g)];
   assert.ok(written.length > 0);
   for (const [, key, text] of written) {
-    assert.equal(text, messages.en.start[key], key);
+    assert.equal(text, english[key], key);
   }
 });
