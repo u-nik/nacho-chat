@@ -9,8 +9,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
 // Who hears that a direct message was seen, and what the routes add to the rules (docs/specification.md 3.13), which
@@ -150,6 +156,73 @@ func TestSwitchingOffWhatWasSeenReachesThePagesOfTheOthers(t *testing.T) {
 	}
 	a.seen(t, bob, acme, known.Id, 1)
 	l.quiet(t, adaTab, bobTab, cyTab)
+}
+
+// The space switches it off and on again, and somebody in it switches it off for themselves before the job of the space has
+// run. That job deletes what theirs would have told the others of.
+func TestTheJobOfTheSpaceTellsWhatAPersonTookBackMeanwhile(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobID, cyID := a.join(t, ada, acme, bob, "member").Id, a.join(t, ada, acme, cy, "member").Id
+	known, unknown := a.direct(t, ada, acme, bobID), a.direct(t, cy, acme, bobID)
+	group := a.direct(t, ada, acme, bobID, cyID)
+	for _, conversation := range []uuid.UUID{known.Id, group.Id} {
+		a.say(t, ada, acme, conversation, "seen")
+	}
+	a.say(t, cy, acme, unknown.Id, "not seen")
+	jobs, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := chat.NewService(tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry())), jobs, a.public, a.store)
+	forget := func(member *uuid.UUID) {
+		t.Helper()
+		job := &river.Job[chat.SeenForgetArgs]{Args: chat.SeenForgetArgs{SpaceID: acme.Id, MemberID: member}}
+		if err := chat.NewSeenForgetWorker(service).Work(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shows := func(shown bool) {
+		t.Helper()
+		now := into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK)
+		into[openapi.Space](t, a.call(t, ada, http.MethodPatch, spacePath(acme), object{"settings": object{"showSeen": shown}}, ifMatch(now.Etag)), http.StatusOK)
+	}
+	l := a.startRealtime(t)
+
+	// While it is off, the job tells nobody: the pages have reloaded with the switch.
+	a.seen(t, bob, acme, known.Id, 1)
+	shows(false)
+	adaTab, cyTab := l.open(t, ada), l.open(t, cy)
+	forget(nil)
+	l.quiet(t, adaTab, cyTab)
+
+	shows(true)
+	a.seen(t, bob, acme, known.Id, 1)
+	a.seen(t, bob, acme, group.Id, 1)
+	adaTab.hears(t, "conversations.changed", "space.changed", "seen.updated", "seen.updated")
+	cyTab.hears(t, "conversations.changed", "space.changed")
+	a.settles(t, bob, object{"showSeen": false})
+	forget(nil)
+	told := []uuid.UUID{}
+	for _, got := range adaTab.hears(t, "conversation.changed", "conversation.changed") {
+		told = append(told, got.ConversationID)
+	}
+	if !slices.Contains(told, known.Id) || !slices.Contains(told, group.Id) {
+		t.Errorf("ada heard of %v, want %s and %s", told, known.Id, group.Id)
+	}
+	// Whoever had learned nothing hears nothing: neither in the group nor alone with bob, which would name him.
+	l.quiet(t, adaTab, cyTab)
+
+	// His own job finds nothing left. That not everybody in the group shares it any more, only this one tells.
+	forget(&bobID)
+	for _, b := range []*tab{adaTab, cyTab} {
+		if got := b.hears(t, "conversation.changed")[0]; got.ConversationID != group.Id {
+			t.Errorf("%s heard of %s, want only the group %s", b.who.name, got.ConversationID, group.Id)
+		}
+	}
+	l.quiet(t, adaTab, cyTab)
 }
 
 func TestTheExportsAndWhatWasSeen(t *testing.T) {

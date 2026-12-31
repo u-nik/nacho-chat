@@ -215,14 +215,14 @@ join memberships m on m.space_id = cm.space_id and m.id = cm.member_id and m.sta
 join accounts a on a.id = m.account_id and a.show_seen and a.deleted_at is null
 where cm.space_id = $1
   and cm.conversation_id = any($2::uuid[])
-  and cm.member_id <> $3
+  and cm.member_id is distinct from $3::uuid
 order by cm.conversation_id, cm.member_id
 `
 
 type ListSeenAudienceParams struct {
 	SpaceID         uuid.UUID
 	ConversationIds []uuid.UUID
-	MemberID        uuid.UUID
+	MemberID        *uuid.UUID
 }
 
 type ListSeenAudienceRow struct {
@@ -231,7 +231,8 @@ type ListSeenAudienceRow struct {
 	InGroup        bool
 }
 
-// Who else in these direct messages sees what others have seen, and whether it is a group.
+// Who in these direct messages sees what others have seen, without the member it is about, if any, and whether it is a
+// group.
 func (q *Queries) ListSeenAudience(ctx context.Context, arg ListSeenAudienceParams) ([]ListSeenAudienceRow, error) {
 	rows, err := q.db.Query(ctx, listSeenAudience, arg.SpaceID, arg.ConversationIds, arg.MemberID)
 	if err != nil {

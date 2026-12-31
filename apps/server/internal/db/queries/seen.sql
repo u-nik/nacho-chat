@@ -102,7 +102,8 @@ where cm.space_id = @space_id
 returning cm.conversation_id, before.seen_of;
 
 -- name: ListSeenAudience :many
--- Who else in these direct messages sees what others have seen, and whether it is a group.
+-- Who in these direct messages sees what others have seen, without the member it is about, if any, and whether it is a
+-- group.
 select cm.conversation_id, cm.member_id, (c.kind = 'group_dm')::boolean as in_group
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id and c.kind in ('dm', 'group_dm')
@@ -110,5 +111,5 @@ join memberships m on m.space_id = cm.space_id and m.id = cm.member_id and m.sta
 join accounts a on a.id = m.account_id and a.show_seen and a.deleted_at is null
 where cm.space_id = @space_id
   and cm.conversation_id = any(@conversation_ids::uuid[])
-  and cm.member_id <> @member_id
+  and cm.member_id is distinct from sqlc.narg('member_id')::uuid
 order by cm.conversation_id, cm.member_id;

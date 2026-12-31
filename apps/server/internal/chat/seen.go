@@ -196,7 +196,7 @@ type SeenForgetArgs struct {
 func (SeenForgetArgs) Kind() string { return "seen_forget" }
 
 // InsertOpts: somebody waits for what a person switches off to go from the pages of the others; for a whole space, their
-// pages have reloaded already.
+// pages reload with the switch itself.
 func (a SeenForgetArgs) InsertOpts() river.InsertOpts {
 	if a.MemberID == nil {
 		return river.InsertOpts{Queue: queue.Maintenance}
@@ -256,9 +256,10 @@ func (w *SeenForgetWorker) Work(ctx context.Context, job *river.Job[SeenForgetAr
 	}
 }
 
-// forgetSeen deletes what no longer counts in these rows, which the caller holds. If it is about one member, it tells
-// whoever sees less or more than before: the authors of what the member had seen, and in groups everybody, because
-// whether all of them share it has changed.
+// forgetSeen deletes what no longer counts in these rows, which the caller holds, and tells the authors of what had been
+// seen. If it is about one member, it tells everybody in their groups, because whether all of them share it has changed.
+// While the space has it switched off, there is nobody to tell: their pages have reloaded. If it is on again by now, some
+// of this can be of people who have switched it off themselves since, and their own job finds nothing left to tell of.
 func forgetSeen(ctx context.Context, scope *tenant.Scope, seats []dbgen.LockDirectSeatsRow, memberID *uuid.UUID) error {
 	rows := dbgen.ForgetSeenParams{SpaceID: scope.Space.ID}
 	for _, seat := range seats {
@@ -269,25 +270,28 @@ func forgetSeen(ctx context.Context, scope *tenant.Scope, seats []dbgen.LockDire
 	if err != nil {
 		return fmt.Errorf("delete what was seen: %w", err)
 	}
-	if memberID == nil || !scope.Space.ShowSeen {
+	if !scope.Space.ShowSeen {
 		return nil
 	}
-	knew := make(map[uuid.UUID]map[uuid.UUID]int64, len(forgotten))
+	type learner struct{ conversation, author uuid.UUID }
+	knew := map[learner]bool{}
 	for _, row := range forgotten {
 		var authors map[uuid.UUID]int64
 		if err := json.Unmarshal(row.SeenOf, &authors); err != nil {
 			return fmt.Errorf("read what was seen: %w", err)
 		}
-		knew[row.ConversationID] = authors
+		for author := range authors {
+			knew[learner{row.ConversationID, author}] = true
+		}
 	}
 	audience, err := scope.Queries.ListSeenAudience(ctx, dbgen.ListSeenAudienceParams{
-		SpaceID: scope.Space.ID, ConversationIds: rows.ConversationIds, MemberID: *memberID,
+		SpaceID: scope.Space.ID, ConversationIds: rows.ConversationIds, MemberID: memberID,
 	})
 	if err != nil {
 		return fmt.Errorf("list who sees what was seen: %w", err)
 	}
 	for _, other := range audience {
-		if _, learned := knew[other.ConversationID][other.MemberID]; learned || other.InGroup {
+		if knew[learner{other.ConversationID, other.MemberID}] || (memberID != nil && other.InGroup) {
 			scope.Emit(events.ToMember(scope.Space.ID, other.MemberID), openapi.ConversationChangedEvent{
 				Type: openapi.ConversationChanged, SpaceId: scope.Space.ID, ConversationId: other.ConversationID,
 			})
