@@ -15,18 +15,23 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Verschiedene Emoji je Nachricht | 20 |
 | [Frühere Texte](../messages/write.md#einen-früheren-text-zurückholen), die je bearbeiteter Nachricht erhalten bleiben | 50 |
 | Angeheftete Nachrichten je Unterhaltung | 100 |
+| Eine [Bestätigung](../messages/priority.md#eine-nachricht-bestätigen) zurücknehmen | innerhalb von 5 Minuten |
 | [Links](../messages/links.md) je Unterhaltung | 25, Titel bis 80 Zeichen, Adresse bis 2.000 |
 | Entwürfe je Person und Space | 200 |
 | Geplante Nachrichten je Person und Space | 100 |
 | Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
 | [Gespeicherte Nachrichten](../messages/saved.md) je Person und Space | 500 |
 | Wie weit im Voraus sich eine Erinnerung setzen lässt | 1 Minute bis 120 Tage |
+| Wie lange eine [selbstlöschende Nachricht](../messages/self-deleting.md) nach dem Öffnen lesbar ist | 1 Minute, 10 Minuten, 1 Stunde oder 1 Tag |
+| Wie lange es eine selbstlöschende Nachricht höchstens gibt | 7 Tage |
 | [Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) je Person und Space | 20 |
 | Länge eines Schlüsselworts | 2 bis 50 Zeichen, höchstens 3 Wörter |
 | Wie weit die [Aktivität](../messages/activity.md) zurückreicht | 30 Tage |
 | [Frist](../space/retention.md), nach der Nachrichten gelöscht werden | 1 bis 3.650 Tage; eine kürzere gilt nach 7 Tagen |
 | Länge eines Suchbegriffs | 200 Zeichen |
-| Nach Relevanz sortierte Suchtreffer | die neuesten 500 |
+| Anfang des letzten Worts einer Suche, der das ganze findet | mindestens 3 Zeichen |
+| Wort, das auch innerhalb anderer Wörter gefunden wird, mit [Wortteilen](../messages/search.md#wortteile) | mindestens 3 Zeichen |
+| Nach Relevanz sortierte Suchtreffer | 500: die neuesten mit dem ganzen Wort, dann die neuesten mit seinem Anfang; mit Wortteilen die besten 500 von allen |
 
 ## Dateien und Bilder
 

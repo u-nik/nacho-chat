@@ -30,6 +30,7 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
+use crate::dialog::{choose, tell};
 use crate::menu;
 use crate::shell;
 use crate::texts::{Texts, texts};
@@ -274,10 +275,10 @@ fn release_page(address: &Url, version: Option<&str>) -> Url {
 
 fn entry(state: &State, busy: bool, t: &Texts) -> Entry {
     match state {
-        State::Current => Entry { text: t.check_for_updates.to_owned(), enabled: !busy },
-        State::Downloading(version) => Entry { text: (t.downloading_update)(version), enabled: false },
-        State::Ready(version) => Entry { text: (t.restart_to_update)(version), enabled: true },
-        State::Available(version) => Entry { text: (t.update_available)(version), enabled: true },
+        State::Current => Entry { text: t.updates.check.to_owned(), enabled: !busy },
+        State::Downloading(version) => Entry { text: t.updates.downloading.with(version), enabled: false },
+        State::Ready(version) => Entry { text: t.updates.restart.with(version), enabled: true },
+        State::Available(version) => Entry { text: t.updates.available.with(version), enabled: true },
     }
 }
 
@@ -397,21 +398,14 @@ pub fn switch_chosen(app: &AppHandle) {
     if !may_ask {
         return;
     }
-    let t = texts();
+    let t = &texts().prereleases;
     let answered = app.clone();
-    choose(
-        app,
-        t.turn_on_prereleases.to_owned(),
-        t.turn_on_prereleases_text.to_owned(),
-        t.turn_on,
-        t.cancel,
-        move |turn_on| {
-            asked(&answered);
-            if turn_on {
-                switch(&answered, true);
-            }
-        },
-    );
+    choose(app, t.question.to_owned(), t.question_text.to_owned(), &t.turn_on, &t.cancel, move |turn_on| {
+        asked(&answered);
+        if turn_on {
+            switch(&answered, true);
+        }
+    });
 }
 
 /// Turns the switch on or off and looks again: what a check found with the other choice counts no more (`switched`).
@@ -474,7 +468,7 @@ async fn look(app: &AppHandle, asked: Option<Asked>) {
     refresh(app);
     let rehearsal = std::env::var_os(REHEARSAL).is_some();
     let found = find_highest(app, address.clone(), prereleases).await;
-    let t = texts();
+    let t = &texts().updates;
     let update = match found {
         Ok(Found::Package(update)) if failed.as_deref() != Some(update.version.as_str()) => *update,
         Ok(found) => {
@@ -484,7 +478,7 @@ async fn look(app: &AppHandle, asked: Option<Asked>) {
                 announce(app, by_hand);
             } else if by_hand {
                 let version = app.package_info().version.to_string();
-                tell(app, t.up_to_date.to_owned(), answer((t.up_to_date_text)(&version), rehearsal, &address));
+                tell(app, t.up_to_date.to_owned(), answer(t.up_to_date_text.with(&version), rehearsal, &address));
             }
             return;
         }
@@ -722,12 +716,12 @@ fn announce(app: &AppHandle, by_hand: bool) {
         _ => None,
     });
     if let Some(version) = ready {
-        let t = texts();
+        let t = &texts().updates;
         let shown = app
             .notification()
             .builder()
-            .title((t.update_ready)(&version))
-            .body(t.update_ready_notification)
+            .title(t.ready.with(&version))
+            .body(&t.ready_notification)
             .extra(NOTIFICATION, version)
             .show();
         if let Err(error) = shown {
@@ -768,30 +762,25 @@ fn ask(app: &AppHandle, because: Because) -> bool {
     }) else {
         return false;
     };
-    let t = texts();
+    let t = &texts().updates;
     let answered = app.clone();
     match question {
-        Question::Restart(version) => choose(
-            app,
-            (t.update_ready)(&version),
-            t.update_ready_text.to_owned(),
-            t.restart_now,
-            t.later,
-            move |restart_now| {
+        Question::Restart(version) => {
+            choose(app, t.ready.with(&version), t.ready_text.to_owned(), &t.restart_now, &t.later, move |restart_now| {
                 asked(&answered);
                 if restart_now {
                     restart(&answered);
                 }
-            },
-        ),
+            })
+        }
         Question::Page(version) => {
             shell::note_told_of_update(app, &version);
             choose(
                 app,
-                (t.update_exists)(&version),
-                t.update_exists_text.to_owned(),
-                t.open_release_page,
-                t.later,
+                t.exists.with(&version),
+                t.exists_text.to_owned(),
+                &t.open_release_page,
+                &t.later,
                 move |open| {
                     asked(&answered);
                     if open {
@@ -803,9 +792,9 @@ fn ask(app: &AppHandle, because: Because) -> bool {
         Question::NotInstalled(version) => choose(
             app,
             t.install_failed.to_owned(),
-            (t.install_failed_text)(&version),
-            t.open_release_page,
-            t.later,
+            t.install_failed_text.with(&version),
+            &t.open_release_page,
+            &t.later,
             move |open| {
                 asked(&answered);
                 if open {
@@ -881,63 +870,6 @@ fn open_release_page(app: &AppHandle, version: &str) {
 fn refresh(app: &AppHandle) {
     if let Some(entry) = updates(app).map(|updates| entry(&updates.state, updates.busy, texts())) {
         menu::show_update(app, &entry);
-    }
-}
-
-/// A notice with one button.
-fn tell(app: &AppHandle, title: String, text: String) {
-    dialog(app, title, text, rfd::MessageButtons::Ok, |_| ());
-}
-
-/// A question with two buttons; `then` gets true for the first.
-fn choose(app: &AppHandle, title: String, text: String, yes: &str, no: &str, then: impl FnOnce(bool) + Send + 'static) {
-    dialog(app, title, text, rfd::MessageButtons::OkCancelCustom(yes.to_owned(), no.to_owned()), then);
-}
-
-/// The system's dialog, over the window of the app that is on the screen. It does not block: it starts on the main thread,
-/// and a thread of its own waits for the answer, as Tauri's dialog plugin does with the same library. If it cannot
-/// start, the answer is no.
-fn dialog(
-    app: &AppHandle,
-    title: String,
-    text: String,
-    buttons: rfd::MessageButtons,
-    then: impl FnOnce(bool) + Send + 'static,
-) {
-    let parent = shell::shown_window(app);
-    let first = match &buttons {
-        rfd::MessageButtons::OkCustom(first) | rfd::MessageButtons::OkCancelCustom(first, _) => Some(first.clone()),
-        _ => None,
-    };
-    let then = Arc::new(Mutex::new(Some(then)));
-    let answer = Arc::clone(&then);
-    let started = app.run_on_main_thread(move || {
-        let mut dialog = rfd::AsyncMessageDialog::new()
-            .set_level(rfd::MessageLevel::Info)
-            .set_title(title)
-            .set_description(text)
-            .set_buttons(buttons);
-        if let Some(parent) = &parent {
-            dialog = dialog.set_parent(parent);
-        }
-        let shown = dialog.show();
-        std::thread::spawn(move || {
-            // GTK answers a button of the app's own wording with "Ok" or "Cancel", the others with its text.
-            let yes = match tauri::async_runtime::block_on(shown) {
-                rfd::MessageDialogResult::Ok | rfd::MessageDialogResult::Yes => true,
-                rfd::MessageDialogResult::Custom(text) => Some(text) == first,
-                _ => false,
-            };
-            if let Some(then) = answer.lock().unwrap_or_else(PoisonError::into_inner).take() {
-                then(yes);
-            }
-        });
-    });
-    if let Err(error) = started {
-        eprintln!("nacho: no dialog about the update: {error}");
-        if let Some(then) = then.lock().unwrap_or_else(PoisonError::into_inner).take() {
-            then(false);
-        }
     }
 }
 

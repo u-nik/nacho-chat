@@ -3,7 +3,7 @@ title: Sichern und wiederherstellen
 description: Datenbank, Dateien und Schlüssel einer Installation mit Docker Compose oder Kubernetes sichern und wiederherstellen.
 ---
 
-Eine Sicherung von Nacho hat drei Teile: die Datenbank, die hochgeladenen Dateien und die Passwörter und Schlüssel. Richte sie ein, bevor sich Leute auf Nacho verlassen, bewahre eine Kopie an einem anderen Ort auf und probiere die Wiederherstellung einmal aus.
+Eine Sicherung von Nacho hat drei Teile: die Datenbank, die hochgeladenen Dateien und die Passwörter und Schlüssel. Richte sie ein, bevor sich Leute auf Nacho verlassen, bewahre eine Kopie an einem anderen Ort auf und probiere die Wiederherstellung einmal aus. [OpenSearch](./production.md#opensearch) braucht keine Sicherung, denn Nacho füllt es aus der Datenbank neu.
 
 ## Docker Compose
 

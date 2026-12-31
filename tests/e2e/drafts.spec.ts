@@ -59,7 +59,8 @@ async function otherDevice(
 /** Writes on at the end of what the field holds. */
 async function writeOn(input: Locator, text: string): Promise<void> {
   await input.click();
-  await input.press("ControlOrMeta+End");
+  // On a Mac, the End key does not move the caret in a text field, and it would stay where the click put it.
+  await input.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
   await input.pressSequentially(text);
 }
 

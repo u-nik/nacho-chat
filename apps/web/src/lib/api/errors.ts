@@ -17,6 +17,10 @@ interface ErrorPolicy {
 
 // A code without an entry makes `typecheck` fail; the titles are under `errors` in the text catalogs.
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
+  // The time to take an acknowledgement back is over: the button says so once the message has reloaded.
+  acknowledgement_final: { tone: "warning", retryable: false },
+  // The message was sent by an older page or asks for nothing: the button is not offered then.
+  acknowledgement_not_requested: { tone: "warning", retryable: false },
   // Somebody chose first, or the buttons expired or closed: the message shows how they ended once it has reloaded.
   action_closed: { tone: "warning", retryable: false },
   // The call ended before the person got in; the conversation offers a new one.
@@ -73,6 +77,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
   origin_rejected: { tone: "error", retryable: false },
+  // The person has read the self-deleting message for as long as they could.
+  opening_ended: { tone: "info", retryable: false },
   // Only certain people may post in the channel, and the person is none of them.
   posting_restricted: { tone: "warning", retryable: false },
   precondition_failed: { tone: "warning", retryable: false },

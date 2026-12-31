@@ -69,6 +69,8 @@ export type {
 export type { Invitation, InvitationKind, InvitationPreview, InvitedRole } from "./invitation";
 export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member";
 export type {
+  AcknowledgementChange,
+  AcknowledgementState,
   ActivityEntry,
   ActivityList,
   Command,
@@ -79,12 +81,14 @@ export type {
   LinkPreview,
   MemberReaction,
   Message,
+  MessageAcknowledgement,
   MessageActions,
   MessageButton,
   MessageLabel,
   MessageList,
   MessagePin,
   MessageVersion,
+  OpenedMessage,
   PinChange,
   PinList,
   Reaction,

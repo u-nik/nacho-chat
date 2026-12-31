@@ -5,7 +5,13 @@ import { SpaceIcon } from "@/components/space/space-icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
-import { APPLICATION_SWITCHES, INVITATION_SWITCHES, MESSAGE_SWITCHES, SEARCH_LANGUAGES } from "@/constants/space";
+import {
+  APPLICATION_SWITCHES,
+  INVITATION_SWITCHES,
+  MESSAGE_SWITCHES,
+  SEARCH_LANGUAGES,
+  SELF_DELETING_SWITCHES,
+} from "@/constants/space";
 import { publicConfig } from "@/lib/public-config";
 import { useMessages } from "@/messages";
 import { SettingSwitches } from "./setting-switches";
@@ -15,7 +21,7 @@ import { useSpaceSettingsForm } from "./use-space-settings-form";
 // A Space's name, icon, switches and search language, saved as one form.
 export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: string }) {
   const messages = useMessages();
-  const { form, submit, busy, nameError, iconError, previewIcon, mayOpenToApplications, error } =
+  const { form, submit, busy, nameError, iconError, previewIcon, mayOpenToApplications, mayAllowSelfDeleting, error } =
     useSpaceSettingsForm(spaceId);
   const texts = messages.settings;
   return (
@@ -99,6 +105,14 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
             keys={MESSAGE_SWITCHES.filter((key) => key !== "linkPreviews" || publicConfig.linkPreviews)}
             values={form.draft}
             onChange={(key, checked) => form.setField(key, checked)}
+          />
+        </Section>
+        <Section title={texts.selfDeleting.title} description={texts.selfDeleting.text}>
+          <SettingSwitches
+            keys={SELF_DELETING_SWITCHES}
+            values={form.draft}
+            onChange={(key, checked) => form.setField(key, checked)}
+            lock={mayAllowSelfDeleting ? null : { text: texts.applications.ownersOnly, code: "owner" }}
           />
         </Section>
         <Section title={texts.search.title}>

@@ -420,6 +420,14 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   const [question] = await postMessages(ben, support, [content.support[0] as string]);
   await postReplies(clara, support, question as Message, [content.support[1] as string]);
 
+  // Ben has taken note, Deniz has not yet.
+  const urgent = await call<Message>(clara, "POST", `/api/v1/spaces/${spaceId}/conversations/${news.id}/messages`, {
+    clientId: randomUUID(),
+    body: content.urgent,
+    priority: "urgent",
+    acknowledgementRequested: true,
+  });
+  await call(ben, "PUT", `${message(news, urgent.id)}/acknowledgement`);
   const [chairs, hours] = await postMessages(clara, news, content.news);
   await react(deniz, news, chairs as Message, "🪑");
   await react(ben, news, hours as Message, "👍");
@@ -452,6 +460,28 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${group.id}/read-state`, {
     lastReadSeq: (answer as Message).seq,
   });
+
+  // A message that deletes itself. The Space allows it only for as long as it takes to send it: the composer in the
+  // pictures is the one of a new Space.
+  const allowSelfDeleting = async (allowed: boolean) =>
+    call(
+      anna,
+      "PATCH",
+      `/api/v1/spaces/${spaceId}`,
+      { settings: { selfDeletingMessages: allowed } },
+      await spaceVersion(anna, spaceId),
+    );
+  await allowSelfDeleting(true);
+  const covered = await call<Message>(ben, "POST", `/api/v1/spaces/${spaceId}/conversations/${leads.id}/messages`, {
+    clientId: randomUUID(),
+    body: content.selfDeleting,
+    selfDeleting: { readableSeconds: 600 },
+  });
+  await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${leads.id}/read-state`, {
+    lastReadSeq: covered.seq,
+  });
+  await allowSelfDeleting(false);
+
   await archiveChannel(anna, archived);
 
   // In places no picture opens: their composers would show them.

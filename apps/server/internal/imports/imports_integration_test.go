@@ -147,7 +147,7 @@ func (w *workspace) purge(t *testing.T) {
 	}
 	rows.Close()
 	for id, args := range queued {
-		if err := chat.NewPurgeWorker(w.Tenants).Work(t.Context(), &river.Job[chat.PurgeArgs]{JobRow: &rivertype.JobRow{}, Args: args}); err != nil {
+		if err := chat.NewPurgeWorker(w.Tenants, w.Jobs).Work(t.Context(), &river.Job[chat.PurgeArgs]{JobRow: &rivertype.JobRow{}, Args: args}); err != nil {
 			t.Fatalf("purge channel: %v", err)
 		}
 		w.SQL(t, "update river.river_job set state = 'completed', finalized_at = now() where id = $1", id)
@@ -417,7 +417,7 @@ func TestAnOwnerImportsAWorkspace(t *testing.T) {
 			t.Errorf("activity of %s = %+v, %v", who.Name, activity.Items, err)
 		}
 	}
-	if n := w.Count(t, "select count(*) from river.river_job where kind not in ('import_step', 'import_report') and kind not like '%cleanup' and kind not like '%sweep' and kind not in ('space_purge', 'account_deletions_redo', 'reaction_keys', 'guest_expiry', 'conversation_purge', 'retention', 'space_domain_check')"); n != 0 {
+	if n := w.Count(t, "select count(*) from river.river_job where kind not in ('import_step', 'import_report') and kind not like '%cleanup' and kind not like '%sweep' and kind not in ('space_purge', 'account_deletions_redo', 'reaction_keys', 'guest_expiry', 'conversation_purge', 'retention', 'space_domain_check', 'search_engine')"); n != 0 {
 		var kinds string
 		_ = w.Owner(t).QueryRow(t.Context(), "select string_agg(distinct kind, ', ') from river.river_job").Scan(&kinds)
 		t.Errorf("the import has set %d jobs in motion, among %s", n, kinds)
@@ -574,6 +574,7 @@ func TestACancelledImportLeavesNothing(t *testing.T) {
 		"select count(*) from messages":                                   0,
 		"select count(*) from reactions":                                  0,
 		"select count(*) from message_search":                             0,
+		"select count(*) from search_entries":                             0,
 		"select count(*) from pinned_messages":                            0,
 		"select count(*) from conversations":                              conversations,
 		"select count(*) from imported_members":                           0,

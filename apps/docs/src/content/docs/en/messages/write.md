@@ -5,7 +5,7 @@ description: How to write, format, send, edit and delete messages, how to get ba
 
 Everybody who belongs to a conversation can write there, except in archived channels and in channels where [only certain people may post](../channels/manage.md#let-only-certain-people-post).
 
-![The composer with a message that ends with an emoji of the space, the toolbar for formatting, the paper clip, the buttons to record audio and video, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
+![The composer with a message that ends with an emoji of the space, the toolbar for formatting, the paper clip, the buttons to record audio and video, the button for the priority, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
 
 ## Send a message
 
@@ -60,7 +60,7 @@ Point at the message and open the menu with the three dots. On a phone, press an
 
 To correct your last message without the mouse, press <kbd>↑</kbd> in the empty field at the bottom. In a thread, it opens your last reply. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels, and you write on in the field at the bottom. If many newer messages follow yours, the key may do nothing; use the menu then.
 
-A space can also delete all messages after a number of days: [Retention](../space/retention.md).
+A space can also delete all messages after a number of days: [Retention](../space/retention.md). A message that is gone soon after somebody has read it is a [self-deleting message](./self-deleting.md).
 
 You can edit only your own messages. In an archived channel, nothing can be changed or deleted. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Delete messages of others** can delete them; that is recorded in the [audit log](../space/audit-log.md), without the text.
 
@@ -110,6 +110,7 @@ Good to know:
 
 - If you write in the same place on two devices, the last change counts. Nacho does not replace a text while you are typing in its field.
 - Attached files stay on the device you added them on. The draft on your other devices tells you that some wait there.
+- A draft does not keep the [priority](./priority.md) you have chosen.
 - Without a connection, a draft stays on the device and is saved once the connection is back. If you sign out before that, Nacho asks you first.
 - A draft in an archived channel, or in one where [only certain people may post](../channels/manage.md#let-only-certain-people-post) and you are none of them, stays in the list, to copy or to delete. If you leave a conversation or the space, or the channel is deleted, your drafts there are deleted.
 - Nacho saves up to 200 drafts per person and space. Further ones stay on the device, marked with **Only on this device**.
@@ -118,4 +119,5 @@ Good to know:
 
 - [Threads](./threads.md) keep a longer discussion out of the way.
 - [Mentions](./mentions.md) make sure somebody sees a message.
+- [Priority and acknowledgement](./priority.md) mark a message as important or urgent and ask everybody to confirm it.
 - [Send later](./schedule.md) schedules a message.

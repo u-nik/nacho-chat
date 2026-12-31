@@ -160,6 +160,11 @@ export function remember(store: Map<string, Reading>, text: string, reading: Rea
   store.set(text, reading);
 }
 
+// Forgets a text that must not be kept once it is no longer shown.
+export function forgetReading(text: string): void {
+  readings.delete(text);
+}
+
 // Remembers what the page has read for a text (readMarkdown).
 export function rememberReading(text: string, reading: Reading): void {
   remember(readings, text, reading);

@@ -119,21 +119,20 @@ func holding(t *testing.T, d *apptest.Domain, word string) []string {
 
 // Everything goes with a message whose period is over, wherever it stood: its text, what hung on it, what others noted
 // about it, and the copies in messages that passed it on. What counts is when it was sent, and nothing protects it.
-func TestNothingIsLeftOfAMessageWhosePeriodIsOver(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func nothingIsLeftOfAMessageWhosePeriodIsOver(t *testing.T, d *apptest.Domain) {
 	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
 	acme := d.Space(t, ada, "acme")
 	bobMember := d.Join(t, ada, acme, bob)
 	general, town := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "town")
 	keeps(t, d, acme, 90, 0)
 
-	said := d.Say(t, ada, acme, general.Id, "the harvest is in "+at(bobMember)+" https://harvest.example/barn")
+	said := marks(t, d, ada, acme, general.Id, "the harvest is in "+at(bobMember)+" https://harvest.example/barn", openapi.Urgent, true)
 	stays := d.Say(t, ada, acme, general.Id, "still here")
 	file, _ := attach(t, d, acme, said, "cellar.txt", "text/plain")
 	d.SQL(t, `update link_previews set state = 'ready', title = 'harvest', image_key = 'previews/harvest-preview.png', image_width = 1, image_height = 1
 		where message_id = $1`, said.Id)
 	reacts(t, d, bob, acme, said, "👍")
+	acknowledges(t, d, bob, acme, said)
 	if _, err := d.Chat.PinMessage(t.Context(), bob.Principal(), acme.Id, general.Id, said.Id); err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +170,9 @@ func TestNothingIsLeftOfAMessageWhosePeriodIsOver(t *testing.T) {
 	}
 	if got := history(t, d, bob, acme, general.Id); !slices.Equal(got, []string{stays.Body}) {
 		t.Errorf("the channel says %q", got)
+	}
+	if n := d.Count(t, "select count(*) from messages where priority is not null or acknowledgement_requested"); n != 0 {
+		t.Error("what is left of the message says how it was marked")
 	}
 	if got := shown(t, d, ada, acme, passedOn); got.Body != "remember" || !got.Forwarded.OriginalDeleted || got.Forwarded.Body != "" {
 		t.Errorf("the message that passed it on is %+v with %+v", got, got.Forwarded)
@@ -676,9 +678,7 @@ func TestMarkingAllAsReadGoesByWhatIsLeft(t *testing.T) {
 // The link of a message that is gone is no longer one of the messages that passed it on (3.12, 3.32): the search does not
 // find them by it, whether the original is gone or stands as the placeholder of a thread. Until the job that clears the
 // copies has come by, the filter finds none of them (5.11), and after it those that have a link themselves.
-func TestTheLinkOfAnExpiredMessageGoesFromItsCopies(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func theLinkOfAnExpiredMessageGoesFromItsCopies(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general, town := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "town")

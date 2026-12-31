@@ -22,6 +22,7 @@ import { canMentionChannel } from "@/lib/permissions";
 import { lastOfOthers, namesWhoHasSeen, type SeenMark, seenByEverybody, seenMarks } from "@/lib/seen";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
+import { AcknowledgementsDialog } from "./acknowledgements-dialog";
 import { DayDivider } from "./day-divider";
 import { HistoryStart } from "./history-start";
 import { MessageRow } from "./message-row";
@@ -35,6 +36,7 @@ import { useHistory } from "./use-history";
 import { useHistoryScroll } from "./use-history-scroll";
 import { useMessageActions } from "./use-message-actions";
 import { useReadState } from "./use-read-state";
+import { useCoverOnLeaving } from "./use-self-deleting";
 import { useUnreadReplies } from "./use-unread-replies";
 import { VersionsDialog } from "./versions-dialog";
 
@@ -75,6 +77,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     onUserScroll: history.readOn,
   });
   const { scrollerRef, virtualizer } = scroll;
+  useCoverOnLeaving(conversation.id);
   const { markUnread } = useReadState(space.id, conversation, {
     positioned: scroll.positioned,
     atBottom: scroll.atBottom,
@@ -341,6 +344,19 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
         customEmoji={actions.reactionsEmoji}
         onClose={actions.closeReactions}
       />
+      {actions.acknowledgements !== null && (
+        <AcknowledgementsDialog
+          key={`acknowledgements-${actions.acknowledgements.opening}`}
+          spaceId={space.id}
+          message={
+            history.messages.find((entry) => entry.id === actions.acknowledgements?.message.id) ??
+            actions.acknowledgements.message
+          }
+          open={actions.acknowledgements.open}
+          onClose={actions.closeAcknowledgements}
+          list={() => scrollerRef.current}
+        />
+      )}
       <SeenDialog
         conversation={conversation}
         ownMemberId={ownMemberId}

@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
-import { joinCall } from "@/lib/call-session";
+import { joinCall, untilClosed } from "@/lib/call-session";
 import { reportMutationError } from "@/lib/queries/client";
 import { reloadConversation } from "@/lib/queries/sync";
 import { useMessages } from "@/messages";
@@ -41,9 +41,12 @@ export function useCallActions(space: Space): CallActions {
     starting: start.isPending,
     // Joins also where the button is gone by then: the dialog that had it closed for the call.
     start: (conversation) => {
+      const open = untilClosed();
       start.mutateAsync({ params: { path: { spaceId: space.id, conversationId: conversation.id } } }).then(
         (call) => {
-          join(conversation, call.id);
+          if (open()) {
+            join(conversation, call.id);
+          }
           reloadConversation(queryClient, space.id, conversation.id).catch(() => {});
         },
         // The query client has reported it (`errorToast`).

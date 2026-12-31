@@ -1,4 +1,6 @@
 import type { components } from "@/lib/api/schema";
+import { READABLE_TIMES } from "../../constants/self-deleting.ts";
+import { shownPriority } from "../priority.ts";
 
 type Schemas = components["schemas"];
 
@@ -27,6 +29,8 @@ export type RealtimeEvent =
   | Schemas["ScheduledChangedEvent"]
   | Schemas["DraftsChangedEvent"]
   | Schemas["SavedChangedEvent"]
+  | Schemas["OpeningsChangedEvent"]
+  | Schemas["MessageOpenedEvent"]
   | Schemas["KeywordsChangedEvent"]
   | Schemas["ChannelGroupsChangedEvent"]
   | Schemas["WorkflowsChangedEvent"]
@@ -371,6 +375,23 @@ function parseCustomEmoji(value: unknown): Schemas["CustomEmojiRef"][] {
   return emoji;
 }
 
+// Whether one has acknowledged oneself is not in an event: it goes to everyone. A server of the previous release knows no
+// acknowledgements.
+function parseAcknowledgement(value: unknown): Schemas["MessageAcknowledgement"] | null {
+  return isRecord(value) && isSeq(value.count, 0) ? { count: value.count } : null;
+}
+
+function parseAcknowledgementChange(value: unknown): Schemas["AcknowledgementChange"] | undefined {
+  if (!isRecord(value) || !isId(value.memberId) || typeof value.added !== "boolean") {
+    return undefined;
+  }
+  return {
+    memberId: value.memberId,
+    added: value.added,
+    ...(typeof value.acknowledgedAt === "string" ? { acknowledgedAt: value.acknowledgedAt } : {}),
+  };
+}
+
 function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefined {
   if (!isRecord(value) || !isId(value.emoji) || !isId(value.memberId) || typeof value.added !== "boolean") {
     return undefined;
@@ -448,10 +469,22 @@ function parseForwarded(value: unknown): Schemas["ForwardedMessage"] | null {
   };
 }
 
+const READABLE_SECONDS: readonly Schemas["ReadableSeconds"][] = READABLE_TIMES;
+
+// Whether the message deletes itself (3.7). A time this client does not know counts as the longest: whoever opens the
+// message learns from the server how long it stays.
+function parseSelfDeleting(value: unknown): Schemas["SelfDeleting"] | null {
+  if (!isRecord(value) || typeof value.endsAt !== "string") {
+    return null;
+  }
+  const readableSeconds = READABLE_SECONDS.find((candidate) => candidate === value.readableSeconds) ?? 86_400;
+  return { readableSeconds, endsAt: value.endsAt };
+}
+
 // What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
 // groups (groupMentions), with webhooks (label), with buttons (actions), with the emoji of a Space (customEmoji), with
-// calls (call) and with forwarding (forwarded) is missing in events from an older server and then gets the value of a
-// message without any of it.
+// calls (call), with forwarding (forwarded), with self-deleting messages (selfDeleting) and with priorities (priority,
+// acknowledgement) is missing in events from an older server and then gets the value of a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -497,9 +530,12 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     label: parseLabel(value.label),
     via: typeof value.via === "string" ? value.via : null,
     pinned: parsePin(value.pinned),
+    priority: shownPriority(value.priority),
+    acknowledgement: parseAcknowledgement(value.acknowledgement),
     actions: parseActions(value.actions),
     call: parseCall(value.call),
     forwarded: parseForwarded(value.forwarded),
+    selfDeleting: parseSelfDeleting(value.selfDeleting),
   };
 }
 
@@ -552,6 +588,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
       }
       const reaction = parseReactionChange(record.reaction);
       const pin = parsePinChange(record.pin);
+      const acknowledgement = parseAcknowledgementChange(record.acknowledgement);
       return {
         type,
         spaceId,
@@ -559,6 +596,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
         message,
         ...(reaction === undefined ? {} : { reaction }),
         ...(pin === undefined ? {} : { pin }),
+        ...(acknowledgement === undefined ? {} : { acknowledgement }),
       };
     }
     case "call.changed":
@@ -617,6 +655,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "domains.changed":
     case "scheduled.changed":
     case "saved.changed":
+    case "openings.changed":
     case "channel-groups.changed":
     case "keywords.changed":
       return isId(spaceId) ? { type, spaceId } : null;
@@ -647,6 +686,12 @@ function parseFields(record: Fields): RealtimeEvent | null {
         member: { id: member.id, name: member.name },
         stopped: record.stopped === true,
       };
+    }
+    case "message.opened": {
+      const { messageId, opened, readers } = record;
+      return isId(spaceId) && isId(conversationId) && isId(messageId) && isSeq(opened, 0) && isSeq(readers, 0)
+        ? { type, spaceId, conversationId, messageId, opened, readers }
+        : null;
     }
     case "presence": {
       const members = parsePresence(record.members);

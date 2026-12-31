@@ -20,6 +20,8 @@ import (
 type Code string
 
 const (
+	CodeAcknowledgementFinal     Code = "acknowledgement_final"
+	CodeAcknowledgementNotAsked  Code = "acknowledgement_not_requested"
 	CodeActionClosed             Code = "action_closed"
 	CodeCallEnded                Code = "call_ended"
 	CodeCallFull                 Code = "call_full"
@@ -60,6 +62,7 @@ const (
 	CodeMessageWouldBeEmpty      Code = "message_would_be_empty"
 	CodeNameRequired             Code = "name_required"
 	CodeNotFound                 Code = "not_found"
+	CodeOpeningEnded             Code = "opening_ended"
 	CodeOriginRejected           Code = "origin_rejected"
 	CodePostingRestricted        Code = "posting_restricted"
 	CodePreconditionFailed       Code = "precondition_failed"
@@ -85,10 +88,10 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeDomainTaken, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
+	CodeAcknowledgementFinal, CodeAcknowledgementNotAsked, CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeDomainTaken, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeImportMovedOn, CodeImportRunning, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
-	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOpeningEnded, CodeOriginRejected,
 	CodePostingRestricted, CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeRoleNameTaken, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNewerVersion, CodeWorkflowNoAccess,
@@ -263,9 +266,26 @@ func MemberOfOtherSpace() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeMemberOfOtherSpace, Message: "the person takes part through the other space"}
 }
 
+// AcknowledgementNotRequested answers whoever acknowledges a message that does not ask for it (docs/specification.md
+// 3.7).
+func AcknowledgementNotRequested() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeAcknowledgementNotAsked, Message: "the message does not ask to be acknowledged"}
+}
+
+// AcknowledgementFinal answers whoever takes back that they acknowledged a message when the time for that is over.
+func AcknowledgementFinal() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeAcknowledgementFinal, Message: "the acknowledgement can no longer be taken back"}
+}
+
 // ActionClosed answers a choice of buttons that take none any more: decided, expired or closed.
 func ActionClosed() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeActionClosed, Message: "the buttons take no choice any more"}
+}
+
+// OpeningEnded answers whoever opens a self-deleting message after their time with it, or after its own end
+// (docs/specification.md 3.7).
+func OpeningEnded() *Error {
+	return &Error{Status: http.StatusGone, Code: CodeOpeningEnded, Message: "the time to read the message is over"}
 }
 
 // ConversationArchived answers a change to an archived channel or to what is said in it.

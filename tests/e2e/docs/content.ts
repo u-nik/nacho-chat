@@ -47,6 +47,8 @@ export interface Content {
   /** Announcements in a channel in which only certain people may post, and what somebody asks about the last one. */
   news: [string, string];
   newsReply: string;
+  /** What Clara marks as urgent and asks everybody to acknowledge. */
+  urgent: string;
   direct: string[];
   /** What Ben and Deniz write to each other and Anna. */
   group: [string, string];
@@ -56,6 +58,8 @@ export interface Content {
   /** What Anna wants to be notified about; the first is in `support`. */
   keywords: string[];
   scheduled: [string, string];
+  /** What Ben sends to the leads as a message that deletes itself. */
+  selfDeleting: string;
   /** What Anna has begun to write: to Ben, and in a thread among the designers. */
   drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
@@ -169,6 +173,7 @@ const en: Content = {
     "From April on, the studio opens at 8:00. The alarm switches itself off from then on.",
   ],
   newsReply: "Does that go for the workshop as well?",
+  urgent: "The electricity is off on Friday from 6 p.m. Please shut down your computer before you leave.",
   direct: [
     "Do you have a moment for the offer to Harbor Print?",
     "Sure, right after the meeting. I'll call you.",
@@ -185,6 +190,7 @@ const en: Content = {
     "Reminder: the texts for the website are due today.",
     "Good morning! The new website goes live at 9:00. Please test the forms once.",
   ],
+  selfDeleting: "The code for the front door is 2580 until Friday.",
   drafts: {
     direct: "Could you join the call with Harbor Print on Thursday? They want to know how the",
     thread: "The second one. The yellow is easier to read on a phone, and",
@@ -310,6 +316,7 @@ const de: Content = {
     "Ab April öffnet das Studio um 8:00 Uhr. Die Alarmanlage schaltet sich dann von selbst aus.",
   ],
   newsReply: "Gilt das auch für die Werkstatt?",
+  urgent: "Am Freitag ist ab 18 Uhr der Strom abgestellt. Fahrt bitte euren Rechner herunter, bevor ihr geht.",
   direct: [
     "Hast du einen Moment für das Angebot an Hafendruck?",
     "Klar, gleich nach der Besprechung. Ich rufe dich an.",
@@ -323,6 +330,7 @@ const de: Content = {
     "Zur Erinnerung: Heute sind die Texte für die Website fällig.",
     "Guten Morgen! Um 9:00 Uhr geht die neue Website online. Bitte testet einmal die Formulare.",
   ],
+  selfDeleting: "Der Code für die Haustür ist bis Freitag 2580.",
   drafts: {
     direct: "Kannst du am Donnerstag beim Gespräch mit Hafendruck dabei sein? Sie möchten wissen, wie die",
     thread: "Die zweite. Das Gelb liest sich auf dem Telefon besser, und",

@@ -29,7 +29,7 @@ Your space gets a new private channel. It begins empty: earlier messages are not
 ## How it works
 
 - Copied are messages, replies, edits, deletions, files and reactions, in both directions.
-- Not copied are pins, the [links](../messages/links.md) below the header, link previews, who follows a thread, scheduled messages, the [status](../account/status.md) and the title, phone number and local time of a person, reactions with an emoji of the space, the buttons of workflows and whether somebody has [seen a direct message](./direct-messages.md#see-who-has-seen-your-message).
+- Not copied are the request to [acknowledge](../messages/priority.md) a message, pins, the [links](../messages/links.md) below the header, link previews, who follows a thread, scheduled messages, the [status](../account/status.md) and the title, phone number and local time of a person, reactions with an emoji of the space, the buttons of workflows and whether somebody has [seen a direct message](./direct-messages.md#see-who-has-seen-your-message).
 - A [forwarded message](../messages/forward.md) arrives with what it forwards. Instead of the place it comes from, it says **from another space** there.
 - If somebody who may do so deletes a message of the other space, it is gone only on their own side.
 - Each space deletes old messages after [its own period](../space/retention.md). What one deletes that way stays in the other.
@@ -37,7 +37,7 @@ Your space gets a new private channel. It begins empty: earlier messages are not
 - `@channel` and `@here` reach the people in both spaces. Groups reach only their own space.
 - Search, notifications and counters work in your own space as usual.
 - An emoji of one space appears in the other as its name, such as `:nacho:`.
-- [Calls](../messages/calls.md) are not possible in shared channels.
+- [Calls](../messages/calls.md) and new [self-deleting messages](../messages/self-deleting.md) are not possible in shared channels.
 - In the space that accepted, only people who may share channels add more people.
 - As long as it is shared, a channel cannot be archived or become a default or main channel, and everybody in it may post.
 - What you write is also stored in the other space. Bots, exports and [connected applications](../integrations/ai-assistants.md) of its members can read it there, even if your own space is closed to applications.

@@ -1,6 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
+import { reloadAcknowledgements } from "@/lib/queries/acknowledgements";
 import { mentionsMayBeGone, reloadActivitySoon } from "@/lib/queries/activity";
 import { botKeys } from "@/lib/queries/bots";
 import {
@@ -29,6 +30,7 @@ import { invitationQueries } from "@/lib/queries/invitations";
 import { keywordKeys } from "@/lib/queries/keywords";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
+import { applyOpened, reloadOpenings } from "@/lib/queries/openings";
 import { applyExpiry } from "@/lib/queries/retention";
 import { roleQueries } from "@/lib/queries/roles";
 import { reloadSaved } from "@/lib/queries/saved";
@@ -471,7 +473,17 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "message.created":
     case "message.updated":
-      applyMessage(queryClient, event.spaceId, event.message, event.type === "message.created", event.reaction);
+      applyMessage(
+        queryClient,
+        event.spaceId,
+        event.message,
+        event.type === "message.created",
+        event.reaction,
+        event.acknowledgement,
+      );
+      if (event.acknowledgement !== undefined) {
+        reloadAcknowledgements(queryClient, event.spaceId, event.conversationId, event.message.id);
+      }
       if (event.pin !== undefined) {
         applyPinCount(queryClient, event.spaceId, event.conversationId, event.pin.pinCount);
       }
@@ -556,6 +568,14 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       if (isMemberOf(queryClient, event.spaceId)) {
         reloadSaved(queryClient, event.spaceId);
       }
+      return;
+    case "openings.changed":
+      if (isMemberOf(queryClient, event.spaceId)) {
+        reloadOpenings(queryClient, event.spaceId);
+      }
+      return;
+    case "message.opened":
+      applyOpened(queryClient, event, { opened: event.opened, readers: event.readers });
       return;
     case "channel-groups.changed":
       if (isMemberOf(queryClient, event.spaceId)) {

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type SavedActions, useSavedActions } from "@/components/saved/use-saved-actions";
 import { LIMITS } from "@/constants/limits";
+import { answeredAcknowledgement } from "@/lib/acknowledgements";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
@@ -32,10 +33,11 @@ import { memberQueries } from "@/lib/queries/members";
 import { applyMessage, cachedMessage, pinsChanged, reloadConversation, reloadMessage } from "@/lib/queries/sync";
 import { reactionWith, withoutOwnReaction } from "@/lib/reactions";
 import { type Messages, useMessages } from "@/messages";
-import type { CustomEmojiRef, FileAttachment, LinkPreview, Member, Message } from "@/types";
+import type { CustomEmojiRef, FileAttachment, LinkPreview, Member, Message, MessageAcknowledgement } from "@/types";
 
 const MESSAGE_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}";
 const REACTION_PATH = `${MESSAGE_PATH}/reactions/{emoji}` as const;
+const ACKNOWLEDGEMENT_PATH = `${MESSAGE_PATH}/acknowledgement` as const;
 const FILE_PATH = "/api/v1/spaces/{spaceId}/files/{fileId}";
 
 // A file that is all its message holds stays on it (`message_would_be_empty`): the person is offered to delete the
@@ -86,6 +88,10 @@ export interface MessageActionHandlers {
   // Sets the person's own reaction with this emoji or takes it back.
   react: (message: Message, emoji: string) => void;
   showReactions: (message: Message) => void;
+  // Acknowledges a message that asks for it, or takes that back.
+  acknowledge: (message: Message) => void;
+  // Opens the list of who has acknowledged the message and who has not.
+  showAcknowledgements: (message: Message) => void;
   // Opens the list of who has seen one's own message; null where a mark says all there is, or nobody learns it.
   showSeen: ((message: Message) => void) | null;
   // Opens what the person's own message said before they edited it.
@@ -104,8 +110,8 @@ export interface MessageActionHandlers {
   openThread: ((message: Message) => void) | null;
 }
 
-// A message in a dialog of its own: its form, what it said before, or the one that forwards it. It stays while the
-// dialog closes; every opening starts anew.
+// A message in a dialog of its own: its form, what it said before, the one that forwards it, or who has acknowledged it.
+// It stays while the dialog closes; every opening starts anew.
 interface DialogOpening {
   message: Message;
   open: boolean;
@@ -140,6 +146,9 @@ interface MessageActions {
   // The emoji of the Space that message shows, for the dialog's list.
   reactionsEmoji: readonly CustomEmojiRef[];
   closeReactions: () => void;
+  // The message whose acknowledgements are listed in their dialog, or were last; null before any were.
+  acknowledgements: DialogOpening | null;
+  closeAcknowledgements: () => void;
   // The place in the history of the message for which the "Seen by" dialog is open.
   seenOf: number | null;
   closeSeen: () => void;
@@ -205,6 +214,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const [edit, setEdit] = useState<MessageEdit | null>(null);
   const [editTurn, setEditTurn] = useState(0);
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
+  const [acknowledgements, setAcknowledgements] = useState<DialogOpening | null>(null);
   const [seenOf, setSeenOf] = useState<number | null>(null);
   // Where nobody learns it any more, the dialog closes for good: it does not open by itself when somebody does again.
   if (seenOf !== null && !namesSeen) {
@@ -271,7 +281,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       // The response carries nothing: the placeholder is created here and replaced by the event with the server's
       // state.
       if (message !== null && message.deletedAt === null) {
-        applyMessage(queryClient, path.spaceId, { ...message, body: "", deletedAt: new Date().toISOString() }, false);
+        const placeholder = { ...message, body: "", priority: null, acknowledgement: null };
+        applyMessage(queryClient, path.spaceId, { ...placeholder, deletedAt: new Date().toISOString() }, false);
       }
       onDeleted();
     },
@@ -377,6 +388,44 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         applyMessage(queryClient, path.spaceId, without, false);
       }
     },
+    onError: (_error, variables) => reload(variables.params.path),
+  });
+
+  // What the person did shows even if a later version of the message came first, which does not say it.
+  const acknowledged = (path: MessageTarget, answered: Omit<MessageAcknowledgement, "count">) => {
+    const message = cachedMessage(queryClient, path.spaceId, path.conversationId, path.messageId, threadRootId);
+    const after = message === null ? null : answeredAcknowledgement(message, answered);
+    if (after !== null && after !== message) {
+      applyMessage(queryClient, path.spaceId, after, false);
+    }
+  };
+
+  // Acknowledging and taking it back go out one after the other: an answer that comes late never undoes what the person
+  // did after it.
+  const inTurn = { id: `acknowledgements:${conversationId}` };
+
+  const { mutate: giveAcknowledgement } = $api.useMutation("put", ACKNOWLEDGEMENT_PATH, {
+    scope: inTurn,
+    meta: { errorToast: messages.acknowledgements.failed },
+    onSuccess: (message, variables) => {
+      const { path } = variables.params;
+      applyMessage(queryClient, path.spaceId, message, false);
+      if (message.acknowledgement != null) {
+        acknowledged(path, message.acknowledgement);
+      }
+    },
+    onError: (_error, variables) => reload(variables.params.path),
+  });
+
+  const { mutate: takeBackAcknowledgement } = $api.useMutation("delete", ACKNOWLEDGEMENT_PATH, {
+    scope: inTurn,
+    meta: {
+      errorToast: messages.acknowledgements.undoFailed,
+      errorTexts: {
+        acknowledgement_final: messages.acknowledgements.undoOver({ minutes: LIMITS.acknowledgementUndoMinutes }),
+      },
+    },
+    onSuccess: (_nothing, variables) => acknowledged(variables.params.path, { acknowledged: false }),
     onError: (_error, variables) => reload(variables.params.path),
   });
 
@@ -529,6 +578,14 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
       },
       showReactions: (message) => setReactionsOf({ id: message.id, emoji: message.customEmoji ?? [] }),
+      acknowledge: (message) => {
+        if (message.acknowledgement?.acknowledged === true) {
+          takeBackAcknowledgement(target(message));
+        } else {
+          giveAcknowledgement(target(message));
+        }
+      },
+      showAcknowledgements: (message) => setAcknowledgements((current) => opened(current, message)),
       showSeen: namesSeen ? (message) => setSeenOf(message.seq) : null,
       showVersions: (message) => setVersions((current) => opened(current, message)),
       openForm: (message) => setForm((current) => opened(current, message)),
@@ -578,6 +635,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     takeOff,
     addReaction,
     removeReaction,
+    giveAcknowledgement,
+    takeBackAcknowledgement,
     pin,
     unpin,
     dropPreview,
@@ -608,6 +667,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     reactionsOf: reactionsOf?.id ?? null,
     reactionsEmoji: reactionsOf?.emoji ?? [],
     closeReactions: () => setReactionsOf(null),
+    acknowledgements,
+    closeAcknowledgements: () => setAcknowledgements(closed),
     seenOf,
     closeSeen: () => setSeenOf(null),
     versions,

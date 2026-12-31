@@ -26,12 +26,14 @@ tauri-plugin-opener = "=2.7.3"
 # compares the versions before it looks for a package of this kind of installation (`find`), and on Windows it runs a
 # hook before it starts the installer (`restart`).
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls"] }
-# The system's dialog for the question before a restart. Not Tauri's dialog plugin, which wraps this library: its script
-# replaces `alert` and `confirm` of every page, the installation's too.
+# The system's dialog for the app's questions: before a restart, and for microphone and camera. Not Tauri's dialog plugin,
+# which wraps this library: its script replaces `alert` and `confirm` of every page, the installation's too.
 rfd = { version = "=0.18.0", default-features = false, features = ["common-controls-v6", "gtk3"] }
 # Already in Tauri's tree; the app only adds TLS from the operating system for the check of an address.
 reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls"] }
 sys-locale = "=0.3.2"
+# In which script a language is written where its name leaves that open (src/texts.rs): the data of the browsers.
+icu_locale = "=2.4.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"

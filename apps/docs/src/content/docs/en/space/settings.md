@@ -38,6 +38,10 @@ The section is missing if the installation has switched off connected applicatio
 
 **Show who has seen a direct message** decides whether people in this space see [that the others have seen their direct messages](../channels/direct-messages.md#see-who-has-seen-your-message). Switched off, nobody sees it any more, also not for earlier messages, and Nacho deletes what it had stored about it in this space. As long as it is on, everybody can still [switch it off for themselves](../account/profile.md#keep-to-yourself-what-you-have-seen).
 
+## Self-deleting messages
+
+**Allow self-deleting messages** is off at first, and only owners change it. When it is on, everybody can send a message in channels and direct messages that is covered until its readers open it, and gone a short time later: [Self-deleting messages](../messages/self-deleting.md). After you switch it off, nobody can send new ones; those already sent stay until their time is over. The [audit log](./audit-log.md) records the change.
+
 ## Search
 
 **Search language** is German or English and decides which forms of a word the search recognizes. After a change it takes a moment until older messages are found that way.

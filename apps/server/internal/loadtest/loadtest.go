@@ -329,7 +329,8 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 
 // readCalls are the reading calls of the web client that a member sends most: the history of the
 // conversation in front, the list of conversations, a page of members and a search. The search takes its turns in either
-// order (docs/specification.md 3.12): twice as many searches would run into its limit.
+// order, for a word and for the beginning of one (docs/specification.md 3.12): more searches would run into its limit.
+// Every message of the load has the word, so each of them asks for the search with the most hits there is.
 var readCalls = []struct {
 	name string
 	path func(space, conversation uuid.UUID) string
@@ -337,13 +338,25 @@ var readCalls = []struct {
 	{"messages", historyPath},
 	{"conversations", conversationsPath},
 	{"members", membersPath},
-	{"search", func(s, _ uuid.UUID) string { return "/api/v1/spaces/" + s.String() + "/messages?query=Last" }},
+	{"search", searchPath("Last")},
 	{"messages", historyPath},
 	{"conversations", conversationsPath},
 	{"members", membersPath},
-	{"ranked search", func(s, _ uuid.UUID) string {
-		return "/api/v1/spaces/" + s.String() + "/messages?query=Last&sort=relevance"
-	}},
+	{"ranked search", searchPath("Last&sort=relevance")},
+	{"messages", historyPath},
+	{"conversations", conversationsPath},
+	{"members", membersPath},
+	{"beginning", searchPath("Las")},
+	{"messages", historyPath},
+	{"conversations", conversationsPath},
+	{"members", membersPath},
+	{"ranked beginning", searchPath("Las&sort=relevance")},
+}
+
+func searchPath(query string) func(space, conversation uuid.UUID) string {
+	return func(space, _ uuid.UUID) string {
+		return "/api/v1/spaces/" + space.String() + "/messages?query=" + query
+	}
 }
 
 func historyPath(space, conversation uuid.UUID) string {

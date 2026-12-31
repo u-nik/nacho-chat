@@ -57,7 +57,7 @@ Claude und ChatGPT rufen deine Installation von den Servern ihres Anbieters aus 
 | Nachrichten durchsuchen | Reaktionen hinzufügen und entfernen |
 | Mitglieder nach Namen finden, ohne ihre E-Mail-Adresse | Direktnachrichten öffnen |
 
-Von einer Datei sieht sie Name und Art, nicht den Inhalt. Sie kann keine Nachrichten löschen, keine Dateien hochladen, keine Channels anlegen, nicht ändern, wer dazugehört, an keinen Anrufen teilnehmen und weder Einstellungen noch deinen Account ändern. `@channel` und `@here` schreibt sie nie, auch wenn du es darfst.
+Von einer Datei sieht sie Name und Art, nicht den Inhalt, und von einer [selbstlöschenden Nachricht](../messages/self-deleting.md) nur, dass es sie gibt. Sie kann keine Nachrichten löschen, keine Dateien hochladen, keine Channels anlegen, nicht ändern, wer dazugehört, an keinen Anrufen teilnehmen und weder Einstellungen noch deinen Account ändern. `@channel` und `@here` schreibt sie nie, auch wenn du es darfst.
 
 Was du fragst, liegt bei dir, zum Beispiel:
 

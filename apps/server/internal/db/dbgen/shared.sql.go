@@ -267,11 +267,11 @@ func (q *Queries) CreateChannelInvitation(ctx context.Context, arg CreateChannel
 
 const createCopiedMessage = `-- name: CreateCopiedMessage :one
 insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
-                      label_name, label_emoji, via, created_at, peer_revision, peer_message_id, conversation_seq)
+                      label_name, label_emoji, via, created_at, peer_revision, peer_message_id, conversation_seq, priority)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true,
         $10, $11, $12, $13, $14::integer,
-        $15::uuid, $16)
-returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+        $15::uuid, $16, $17)
+returning space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 `
 
 type CreateCopiedMessageParams struct {
@@ -291,10 +291,12 @@ type CreateCopiedMessageParams struct {
 	PeerRevision    int32
 	PeerMessageID   uuid.UUID
 	ConversationSeq *int64
+	Priority        *string
 }
 
-// The copy of a message of the other Space: its ID, client ID, time, label and application, a sequence number of this
-// conversation, and the external member as its author. Like CreateMessage, in the search index at once.
+// The copy of a message of the other Space: its ID, client ID, time, label, application and priority, a sequence number of
+// this conversation, and the external member as its author. Whether it asks to be acknowledged stays there. Like
+// CreateMessage, in the search index at once.
 func (q *Queries) CreateCopiedMessage(ctx context.Context, arg CreateCopiedMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, createCopiedMessage,
 		arg.SpaceID,
@@ -313,6 +315,7 @@ func (q *Queries) CreateCopiedMessage(ctx context.Context, arg CreateCopiedMessa
 		arg.PeerRevision,
 		arg.PeerMessageID,
 		arg.ConversationSeq,
+		arg.Priority,
 	)
 	var i Message
 	err := row.Scan(
@@ -342,6 +345,8 @@ func (q *Queries) CreateCopiedMessage(ctx context.Context, arg CreateCopiedMessa
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }
@@ -717,7 +722,7 @@ func (q *Queries) GetExternalMember(ctx context.Context, arg GetExternalMemberPa
 }
 
 const getMessageAnywhere = `-- name: GetMessageAnywhere :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and id = $2
@@ -759,6 +764,8 @@ func (q *Queries) GetMessageAnywhere(ctx context.Context, arg GetMessageAnywhere
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }
@@ -1701,7 +1708,7 @@ func (q *Queries) ListStandInsOfAccount(ctx context.Context, arg ListStandInsOfA
 }
 
 const lockMessageAnywhere = `-- name: LockMessageAnywhere :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq, priority, acknowledgement_requested
 from messages
 where space_id = $1
   and id = $2
@@ -1743,6 +1750,8 @@ func (q *Queries) LockMessageAnywhere(ctx context.Context, arg LockMessageAnywhe
 		&i.ConversationSeq,
 		&i.ExpiredAt,
 		&i.ExpiredReplySeq,
+		&i.Priority,
+		&i.AcknowledgementRequested,
 	)
 	return i, err
 }

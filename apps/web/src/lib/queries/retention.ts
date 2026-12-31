@@ -4,6 +4,7 @@ import { spaceMentions, spaceThreads, spaceUnread } from "@/lib/conversations";
 import type { History } from "@/lib/messages";
 import { afterExpiry, isSaidUntil, showsExpired, withoutExpired } from "@/lib/retention";
 import type { ConversationFileList, Schema, Thread } from "@/types";
+import { acknowledgementKeys } from "./acknowledgements";
 import { mentionsMayBeGone, reloadActivitySoon } from "./activity";
 import { isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationFileKeys } from "./conversation-files";
@@ -122,7 +123,8 @@ function listsWith(queryClient: QueryClient, { spaceId, conversationId, saidUnti
         ?.pages.some((page) => page.items.some((entry) => isSaidUntil(entry.sentAt, saidUntil))),
     );
   // They do not say when the message was written: the server knows whether it is still there.
-  const versions = cache.findAll({ queryKey: messageVersionKeys.in(spaceId, conversationId) });
+  const ofMessages = [messageVersionKeys.in(spaceId, conversationId), acknowledgementKeys.in(spaceId, conversationId)];
+  const attached = ofMessages.flatMap((queryKey) => cache.findAll({ queryKey }));
   const own = new Set(
     [
       messageQueries.history(spaceId, conversationId).queryKey,
@@ -136,7 +138,7 @@ function listsWith(queryClient: QueryClient, { spaceId, conversationId, saidUnti
       !own.has(JSON.stringify(query.queryKey)) &&
       showsExpired(query.state.data, conversationId, saidUntil),
   });
-  return [...files, ...versions, ...others].map((query) => query.queryKey);
+  return [...files, ...attached, ...others].map((query) => query.queryKey);
 }
 
 function reloadDue(queryClient: QueryClient, key: string): void {

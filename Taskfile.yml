@@ -317,6 +317,7 @@ tasks:
     deps: [desktop:install]
     cmds:
       - npm run lint
+      - npm test
       - cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- --deny warnings
       - cargo test --manifest-path src-tauri/Cargo.toml --locked
@@ -590,6 +591,8 @@ tasks:
       - dev/scripts/chart-secrets.sh "{{.HELM}}"
       # How the roles sign in to NATS, bundled and external, and that no address with credentials gets through (5.8).
       - dev/scripts/chart-nats.sh "{{.HELM}}"
+      # The search engine: none, the chart's or an existing one, never both, and who reaches it (5.11).
+      - dev/scripts/chart-opensearch.sh "{{.HELM}}"
       # The chart and the Compose installation carry the version in release-please's manifest, each time at the marker by
       # which release-please raises it in its release pull request (.github/release-please-config.json, specification 7.5).
       - |
@@ -691,7 +694,7 @@ tasks:
         {{.HELM}} dependency build .infra
 
   test:integration:
-    desc: "Integration tests of the server against real PostgreSQL, NATS, RustFS and clamd (Docker); selection: -- -run Name ./internal/auth/"
+    desc: "Integration tests of the server against real PostgreSQL, NATS, RustFS, clamd and OpenSearch (Docker); selection: -- -run Name ./internal/auth/"
     cmds:
       - dev/scripts/integration.sh {{.CLI_ARGS}}
 

@@ -69,8 +69,10 @@ type event struct {
 	// MessageID names the root of a thread in threads.changed.
 	MessageID uuid.UUID               `json:"messageId"`
 	Reaction  *openapi.ReactionChange `json:"reaction"`
-	Pin       *openapi.PinChange      `json:"pin"`
-	Marker    int                     `json:"marker"`
+	// Acknowledgement belongs to message.updated like the reaction before it.
+	Acknowledgement *openapi.AcknowledgementChange `json:"acknowledgement"`
+	Pin             *openapi.PinChange             `json:"pin"`
+	Marker          int                            `json:"marker"`
 	// Member, ThreadRootID and Stopped belong to typing, Members to presence.
 	Member       *openapi.TypingMember    `json:"member"`
 	ThreadRootID *uuid.UUID               `json:"threadRootId"`
@@ -88,6 +90,9 @@ type event struct {
 	// Version belongs to drafts.changed; Text catches a text it must not carry.
 	Version *uuid.UUID `json:"version"`
 	Text    *string    `json:"text"`
+	// Opened and Readers belong to message.opened, which its author alone hears; MessageID names the message.
+	Opened  *int `json:"opened"`
+	Readers *int `json:"readers"`
 }
 
 // tab is one browser tab of a person with its connection.

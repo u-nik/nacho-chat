@@ -5,7 +5,7 @@ description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und l�
 
 Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels und dort, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen).
 
-![Das Eingabefeld mit einer Nachricht, die mit einem Emoji des Space endet, der Leiste zum Formatieren, der Büroklammer, den Knöpfen zum Aufnehmen von Audio und Video, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
+![Das Eingabefeld mit einer Nachricht, die mit einem Emoji des Space endet, der Leiste zum Formatieren, der Büroklammer, den Knöpfen zum Aufnehmen von Audio und Video, dem Knopf für die Priorität, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
 
 ## Eine Nachricht senden
 
@@ -60,7 +60,7 @@ Zeig auf die Nachricht und öffne das Menü mit den drei Punkten. Auf dem Telefo
 
 Deine letzte Nachricht korrigierst du ohne Maus: Drück <kbd>↑</kbd> im leeren Feld am unteren Rand. In einem Thread öffnet die Taste deine letzte Antwort. <kbd>Enter</kbd> speichert, <kbd>Esc</kbd> bricht ab, und du schreibst im Feld am unteren Rand weiter. Stehen schon viele neuere Nachrichten darunter, bewirkt die Taste vielleicht nichts; nimm dann das Menü.
 
-Ein Space kann außerdem alle Nachrichten nach einer Zahl von Tagen löschen: [Aufbewahrung](../space/retention.md).
+Ein Space kann außerdem alle Nachrichten nach einer Zahl von Tagen löschen: [Aufbewahrung](../space/retention.md). Eine Nachricht, die kurz nach dem Lesen weg ist, ist eine [selbstlöschende Nachricht](./self-deleting.md).
 
 Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channel lässt sich nichts ändern oder löschen. Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Nachrichten anderer löschen** erlaubt, können das; es steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
 
@@ -110,6 +110,7 @@ Gut zu wissen:
 
 - Schreibst du an derselben Stelle auf zwei Geräten, gilt die letzte Änderung. Während du in einem Feld tippst, ersetzt Nacho den Text darin nicht.
 - Angehängte Dateien bleiben auf dem Gerät, auf dem du sie angehängt hast. Auf deinen anderen Geräten steht am Entwurf, dass dort welche warten.
+- Die [Priorität](./priority.md), die du gewählt hast, merkt sich ein Entwurf nicht.
 - Ohne Verbindung bleibt ein Entwurf auf dem Gerät und wird gespeichert, sobald sie wieder da ist. Meldest du dich vorher ab, fragt Nacho erst nach.
 - Ein Entwurf in einem archivierten Channel bleibt in der Liste, zum Kopieren oder Löschen. Das gilt auch, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) und du nicht dazugehörst. Verlässt du eine Unterhaltung oder den Space oder wird der Channel gelöscht, werden deine Entwürfe dort gelöscht.
 - Nacho speichert bis zu 200 Entwürfe je Person und Space. Weitere bleiben auf dem Gerät und sind mit **Nur auf diesem Gerät** gekennzeichnet.
@@ -118,4 +119,5 @@ Gut zu wissen:
 
 - [Threads](./threads.md) halten eine längere Diskussion aus dem Weg.
 - [Erwähnungen](./mentions.md) sorgen dafür, dass jemand eine Nachricht sieht.
+- [Priorität und Bestätigung](./priority.md) kennzeichnen eine Nachricht als wichtig oder dringend und bitten alle, sie zu bestätigen.
 - [Später senden](./schedule.md) plant eine Nachricht.

@@ -1,0 +1,14 @@
+_meta:
+  type: config
+  config_version: 2
+# Name and password over HTTP Basic, nobody without.
+config:
+  dynamic:
+    http:
+      anonymous_auth_enabled: false
+    authc:
+      password:
+        http_enabled: true
+        order: 0
+        http_authenticator: { type: basic, challenge: false }
+        authentication_backend: { type: intern }

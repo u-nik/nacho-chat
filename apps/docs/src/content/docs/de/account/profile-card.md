@@ -13,7 +13,8 @@ Klick auf den Namen oder das Bild
 - in einer [Erwähnung](../messages/mentions.md) im Text,
 - in der Mitgliederliste und bei den Mitgliedern eines Channels oder einer Gruppe,
 - unter [**Wer schreiben darf**](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) in den Details eines Channels,
-- in der Liste, wer auf eine Nachricht reagiert hat, oder
+- in der Liste, wer auf eine Nachricht reagiert hat,
+- in der Liste, wer eine Nachricht [bestätigt](../messages/priority.md#sehen-wer-bestätigt-hat) hat und wer nicht, oder
 - ganz oben in einer Direktnachricht.
 
 Mit der Tastatur gehst du mit <kbd>Tab</kbd> zum Namen und drückst <kbd>Enter</kbd>. <kbd>Esc</kbd> schließt die Karte. In einem schmalen Fenster kommt sie von unten.

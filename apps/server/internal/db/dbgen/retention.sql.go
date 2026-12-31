@@ -42,7 +42,9 @@ named as (
 reacted as (
     delete from reactions x where x.space_id = $1 and x.message_id = any ($2::uuid[])),
 pinned as (
-    delete from pinned_messages x where x.space_id = $1 and x.message_id = any ($2::uuid[]))
+    delete from pinned_messages x where x.space_id = $1 and x.message_id = any ($2::uuid[])),
+covered as (
+    delete from self_deleting_messages x where x.space_id = $1 and x.message_id = any ($2::uuid[]))
 delete from message_search x where x.space_id = $1 and x.message_id = any ($2::uuid[])
 `
 
@@ -297,13 +299,15 @@ func (q *Queries) DeleteSubscriptionsOfThreads(ctx context.Context, arg DeleteSu
 
 const expireMessages = `-- name: ExpireMessages :exec
 update messages
-set body        = '',
-    via         = null,
-    label_name  = null,
-    label_emoji = null,
-    deleted_at  = coalesce(deleted_at, now()),
-    expired_at  = now(),
-    revision    = revision + 1
+set body                      = '',
+    via                       = null,
+    label_name                = null,
+    label_emoji               = null,
+    priority                  = null,
+    acknowledgement_requested = false,
+    deleted_at                = coalesce(deleted_at, now()),
+    expired_at                = now(),
+    revision                  = revision + 1
 where space_id = $1
   and id = any ($2::uuid[])
 `
@@ -719,7 +723,7 @@ set channel_retention_days        = $1,
     updated_at                    = now()
 where id = $7
   and version = $8
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, show_seen, seen_resets
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, self_deleting_messages, show_seen, seen_resets
 `
 
 type SetSpaceRetentionParams struct {
@@ -779,6 +783,7 @@ func (q *Queries) SetSpaceRetention(ctx context.Context, arg SetSpaceRetentionPa
 		&i.DirectRetentionDays,
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
+		&i.SelfDeletingMessages,
 		&i.ShowSeen,
 		&i.SeenResets,
 	)

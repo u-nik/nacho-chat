@@ -229,6 +229,33 @@ picture("messages/reactions", async (stage) => {
   return { parts: [message, page.getByTestId("emoji-picker")] };
 });
 
+picture("messages/priority", async (stage) => {
+  const page = await stage.as("deniz");
+  await openChannel(page, stage, stage.demo.channels.news);
+  const message = messageOf(page, stage.content.urgent);
+  await expect(message.getByTestId("acknowledge")).toBeVisible();
+  await expect(message.getByTestId("acknowledgement-count")).toBeVisible();
+  return { page, parts: [message], padding: 0 };
+});
+
+picture("messages/priority-menu", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.channels.social);
+  await type(page, content.urgent);
+  await page.getByTestId("composer-priority").click();
+  await page.locator('[data-testid="composer-priority-level"][data-level="urgent"]').click();
+  await expect(page.getByTestId("composer-marks")).toBeVisible();
+  return { parts: [page.getByTestId("composer-box"), page.getByTestId("composer-priority-content")] };
+});
+
+picture("messages/acknowledgements", async (stage) => {
+  const page = await stage.as("clara");
+  await openChannel(page, stage, stage.demo.channels.news);
+  await messageOf(page, stage.content.urgent).getByTestId("acknowledgement-count").click();
+  await expect(page.getByTestId("acknowledgement-member")).toHaveCount(1);
+  return { page, parts: [page.getByTestId("acknowledgements-dialog")] };
+});
+
 picture("messages/activity", async (stage) => {
   const page = await stage.as("clara");
   await openView(page, stage, "activity", "activity");
@@ -377,6 +404,36 @@ picture("messages/scheduled", async (stage) => {
   await openView(page, stage, "drafts?tab=scheduled", "scheduled");
   await expect(page.getByTestId("scheduled-list")).toBeVisible();
   return undefined;
+});
+
+picture("messages/self-deleting", async (stage) => {
+  const { page, demo } = stage;
+  // The Space of the pictures does not allow it, so that the button is not in the composer of every other one.
+  await page.route(/\/api\/v1\/bootstrap(\?.*)?$/, async (route) => {
+    const response = await route.fetch();
+    const start = (await response.json()) as {
+      spaces: { items: { settings: { selfDeletingMessages: boolean } }[] };
+    };
+    for (const { settings } of start.spaces.items) {
+      settings.selfDeletingMessages = true;
+    }
+    await route.fulfill({ response, json: start });
+  });
+  await openChannel(page, stage, demo.channels.social);
+  await page.getByTestId("composer-self-deleting").click();
+  const menu = page.getByTestId("composer-self-deleting-content");
+  await expect(menu).toBeVisible();
+  return { parts: [page.getByTestId("composer-box"), menu] };
+});
+
+picture("messages/self-deleting-covered", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.leads);
+  const message = history(page)
+    .getByTestId("message")
+    .filter({ has: page.getByTestId("self-deleting") });
+  await expect(message.getByTestId("self-deleting")).toHaveAttribute("data-state", "covered");
+  return { parts: [message], padding: 4 };
 });
 
 picture("messages/slash-commands", async (stage) => {

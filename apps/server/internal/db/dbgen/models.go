@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
@@ -649,32 +650,41 @@ type Mention struct {
 }
 
 type Message struct {
-	SpaceID         uuid.UUID
-	ID              uuid.UUID
-	ConversationID  uuid.UUID
-	Seq             int64
-	AuthorID        uuid.UUID
-	ClientID        uuid.UUID
-	Body            string
-	EditedAt        *time.Time
-	DeletedAt       *time.Time
-	CreatedAt       time.Time
-	ThreadRootID    *uuid.UUID
-	Kind            string
-	Revision        int32
-	ReplyCount      int32
-	LastReplySeq    int64
-	LastReplyAt     *time.Time
-	ReplyAuthors    []uuid.UUID
-	SearchIndexed   bool
-	LabelName       *string
-	LabelEmoji      *string
-	PeerRevision    *int32
-	PeerMessageID   *uuid.UUID
-	Via             *string
-	ConversationSeq *int64
-	ExpiredAt       *time.Time
-	ExpiredReplySeq int64
+	SpaceID                  uuid.UUID
+	ID                       uuid.UUID
+	ConversationID           uuid.UUID
+	Seq                      int64
+	AuthorID                 uuid.UUID
+	ClientID                 uuid.UUID
+	Body                     string
+	EditedAt                 *time.Time
+	DeletedAt                *time.Time
+	CreatedAt                time.Time
+	ThreadRootID             *uuid.UUID
+	Kind                     string
+	Revision                 int32
+	ReplyCount               int32
+	LastReplySeq             int64
+	LastReplyAt              *time.Time
+	ReplyAuthors             []uuid.UUID
+	SearchIndexed            bool
+	LabelName                *string
+	LabelEmoji               *string
+	PeerRevision             *int32
+	PeerMessageID            *uuid.UUID
+	Via                      *string
+	ConversationSeq          *int64
+	ExpiredAt                *time.Time
+	ExpiredReplySeq          int64
+	Priority                 *string
+	AcknowledgementRequested bool
+}
+
+type MessageAcknowledgement struct {
+	SpaceID        uuid.UUID
+	MessageID      uuid.UUID
+	MemberID       uuid.UUID
+	AcknowledgedAt time.Time
 }
 
 type MessageAction struct {
@@ -720,10 +730,17 @@ type MessageForward struct {
 	Expired                bool
 }
 
+type MessageOpening struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	MemberID  uuid.UUID
+	OpenedAt  time.Time
+}
+
 type MessageSearch struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
-	Search    interface{}
+	Search    pgtype.TSVector
 	HasLink   *bool
 }
 
@@ -823,21 +840,69 @@ type SavedMessage struct {
 }
 
 type ScheduledMessage struct {
-	SpaceID            uuid.UUID
-	ID                 uuid.UUID
-	ConversationID     uuid.UUID
-	ThreadRootID       *uuid.UUID
-	AuthorID           uuid.UUID
-	ClientID           uuid.UUID
-	Body               string
-	SendAt             time.Time
-	State              string
-	Failure            *string
-	JobID              *int64
-	Version            int32
-	CreatedAt          time.Time
-	Via                *string
-	AlsoInConversation bool
+	SpaceID                  uuid.UUID
+	ID                       uuid.UUID
+	ConversationID           uuid.UUID
+	ThreadRootID             *uuid.UUID
+	AuthorID                 uuid.UUID
+	ClientID                 uuid.UUID
+	Body                     string
+	SendAt                   time.Time
+	State                    string
+	Failure                  *string
+	JobID                    *int64
+	Version                  int32
+	CreatedAt                time.Time
+	Via                      *string
+	AlsoInConversation       bool
+	Priority                 *string
+	AcknowledgementRequested bool
+}
+
+type SearchEngine struct {
+	OnlyRow      bool
+	IndexName    *string
+	Layout       int32
+	Complete     bool
+	AfterSpace   uuid.UUID
+	AfterMessage uuid.UUID
+	Looks        int64
+	LookedAt     time.Time
+	ProgressedAt time.Time
+	Earliest     time.Time
+}
+
+type SearchEntry struct {
+	SpaceID        uuid.UUID
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	AuthorID       uuid.UUID
+	CreatedAt      time.Time
+	IsReply        bool
+	HasFile        bool
+	HasLink        *bool
+	Search         pgtype.TSVector
+}
+
+type SearchUnfilled struct {
+	SpaceID    uuid.UUID
+	FilledUpto uuid.UUID
+}
+
+type SelfDeletingMessage struct {
+	SpaceID         uuid.UUID
+	MessageID       uuid.UUID
+	Body            string
+	ReadableSeconds int32
+	EndsAt          time.Time
+}
+
+type SelfDeletingReader struct {
+	SpaceID       uuid.UUID
+	MessageID     uuid.UUID
+	MemberID      uuid.UUID
+	OpenedAt      *time.Time
+	ReadableUntil time.Time
 }
 
 type Session struct {
@@ -906,6 +971,7 @@ type Space struct {
 	DirectRetentionDays        *int32
 	DirectRetentionBeforeDays  *int32
 	DirectRetentionFrom        *time.Time
+	SelfDeletingMessages       bool
 	ShowSeen                   bool
 	SeenResets                 int32
 }

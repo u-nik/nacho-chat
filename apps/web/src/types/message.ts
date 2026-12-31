@@ -15,6 +15,9 @@ export type PinChange = Schema<"PinChange">;
 export type PinList = Schema<"PinList">;
 export type Reaction = Schema<"Reaction">;
 export type ReactionChange = Schema<"ReactionChange">;
+export type MessageAcknowledgement = Schema<"MessageAcknowledgement">;
+export type AcknowledgementChange = Schema<"AcknowledgementChange">;
+export type AcknowledgementState = Schema<"AcknowledgementState">;
 export type MemberReaction = Schema<"MemberReaction">;
 export type Thread = Schema<"Thread">;
 export type ThreadList = Schema<"ThreadList">;
@@ -29,6 +32,8 @@ export type ScheduledMessageList = Schema<"ScheduledMessageList">;
 export type ScheduledFailure = Schema<"ScheduledMessageFailure">;
 export type SavedDraft = Schema<"Draft">;
 export type SavedDraftList = Schema<"DraftList">;
+// What a self-deleting message says, for whoever opens it.
+export type OpenedMessage = Schema<"OpenedMessage">;
 // A message the person saved for themselves, and the same without the message.
 export type SavedMessage = Schema<"SavedMessage">;
 export type SavedMessageList = Schema<"SavedMessageList">;

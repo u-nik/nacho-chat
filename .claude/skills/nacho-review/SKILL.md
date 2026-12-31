@@ -40,8 +40,11 @@ For each changed unit (route, service method, query, job, event, hook, component
 - **Existing code.** Do the new function, constant, or parser already exist? Search for the concept.
 - **Consumers.** Who else uses the changed symbol or format: tests, docs, web client, pods of the previous
   release, open tabs with an old client?
-- **Specification.** Read `docs/specification.md` and the `AGENTS.md`; do not infer from the name. Does
-  the change deviate without changing the specification in the same commit?
+- **Specification.** Read the sections of `docs/specification.md` and the `ARCHITECTURE.md` that the change
+  touches, and the `AGENTS.md`; do not infer from the name. Does the change deviate without changing them in the
+  same pull request? Does it write into an `AGENTS.md` what is no rule for every change (it belongs in the
+  `ARCHITECTURE.md`), or does an `ARCHITECTURE.md` name an exception to a rule that
+  does not point to it for that?
 
 Then check the diff against `patterns.md`.
 

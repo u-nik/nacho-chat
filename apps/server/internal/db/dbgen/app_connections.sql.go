@@ -506,7 +506,7 @@ func (q *Queries) ListConnectedSpaces(ctx context.Context, arg ListConnectedSpac
 }
 
 const listSpacesForConnection = `-- name: ListSpacesForConnection :many
-select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, s.show_seen, s.seen_resets, m.role as member_role
+select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, s.self_deleting_messages, s.show_seen, s.seen_resets, m.role as member_role
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = $1
@@ -564,6 +564,7 @@ func (q *Queries) ListSpacesForConnection(ctx context.Context, accountID *uuid.U
 			&i.Space.DirectRetentionDays,
 			&i.Space.DirectRetentionBeforeDays,
 			&i.Space.DirectRetentionFrom,
+			&i.Space.SelfDeletingMessages,
 			&i.Space.ShowSeen,
 			&i.Space.SeenResets,
 			&i.MemberRole,
@@ -579,7 +580,7 @@ func (q *Queries) ListSpacesForConnection(ctx context.Context, accountID *uuid.U
 }
 
 const listSpacesOfAppConnections = `-- name: ListSpacesOfAppConnections :many
-select r.connection_id, s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, s.show_seen, s.seen_resets, m.role as member_role
+select r.connection_id, s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, s.channel_retention_days, s.channel_retention_before_days, s.channel_retention_from, s.direct_retention_days, s.direct_retention_before_days, s.direct_retention_from, s.self_deleting_messages, s.show_seen, s.seen_resets, m.role as member_role
 from app_connection_spaces r
 join memberships m on m.space_id = r.space_id and m.account_id = r.account_id
 join spaces s on s.id = r.space_id
@@ -646,6 +647,7 @@ func (q *Queries) ListSpacesOfAppConnections(ctx context.Context, arg ListSpaces
 			&i.Space.DirectRetentionDays,
 			&i.Space.DirectRetentionBeforeDays,
 			&i.Space.DirectRetentionFrom,
+			&i.Space.SelfDeletingMessages,
 			&i.Space.ShowSeen,
 			&i.Space.SeenResets,
 			&i.MemberRole,

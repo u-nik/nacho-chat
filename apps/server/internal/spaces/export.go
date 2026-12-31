@@ -394,6 +394,38 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterMessage, afterKey = page[len(page)-1].MessageID, page[len(page)-1].EmojiKey
 	}
 	w.End()
+	w.Array("acknowledgements")
+	afterGiven, afterGivenAt := uuid.Nil, time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
+	for len(all) > 0 {
+		var page []dbgen.ListOwnAcknowledgementsForExportRow
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnAcknowledgementsForExport(ctx, dbgen.ListOwnAcknowledgementsForExportParams{
+				SpaceID: space.ID, MemberID: author, ConversationIds: all,
+				AfterAt: afterGivenAt, AfterMessage: afterGiven, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own acknowledgements: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, given := range page {
+			w.Value("", openapi.ExportedOwnAcknowledgement{
+				MessageId: given.MessageID, ConversationId: given.ConversationID, AcknowledgedAt: given.AcknowledgedAt,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterGiven, afterGivenAt = page[len(page)-1].MessageID, page[len(page)-1].AcknowledgedAt
+	}
+	w.End()
 	w.Array("pins")
 	afterPin := uuid.Nil
 	for len(all) > 0 {
@@ -541,6 +573,35 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 			break
 		}
 		afterSaved = page[len(page)-1].MessageID
+	}
+	w.End()
+	w.Array("openings")
+	afterOpening := uuid.Nil
+	for len(all) > 0 {
+		var page []dbgen.ListOwnOpeningsForExportRow
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnOpeningsForExport(ctx, dbgen.ListOwnOpeningsForExportParams{
+				SpaceID: space.ID, MemberID: author, ConversationIds: all, AfterMessage: afterOpening, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own openings: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, opening := range page {
+			w.Value("", openapi.ExportedOpening{MessageId: opening.MessageID, ConversationId: opening.ConversationID, OpenedAt: opening.OpenedAt})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterOpening = page[len(page)-1].MessageID
 	}
 	w.End()
 	w.Array("messageVersions")
@@ -792,6 +853,7 @@ func exportScheduled(ctx context.Context, scope *tenant.Scope, author uuid.UUID,
 			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Body: row.Body,
 			SendAt: row.SendAt, State: openapi.ScheduledMessageState(row.State), CreatedAt: row.CreatedAt,
 			Files: files[row.ID], Via: row.Via, AlsoInConversation: &row.AlsoInConversation,
+			Priority: (*openapi.MessagePriority)(row.Priority), AcknowledgementRequested: &row.AcknowledgementRequested,
 		}
 		if row.Failure != nil {
 			failure := openapi.ScheduledMessageFailure(*row.Failure)
@@ -819,7 +881,7 @@ func exportedFile(space dbgen.Space, row dbgen.File) openapi.ExportedFile {
 }
 
 // exportMessages reads a page of the messages and replies in conversations of the scope's space, with
-// their reactions and files; with author only those of this member.
+// their reactions, acknowledgements and files; with author only those of this member.
 func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uuid.UUID, author *uuid.UUID, after uuid.UUID, now time.Time) ([]openapi.ExportedMessage, error) {
 	queries, spaceID := scope.Queries, scope.Space.ID
 	rows, err := queries.ListMessagesForExport(ctx, dbgen.ListMessagesForExportParams{
@@ -855,6 +917,14 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 		}
 		reactions[row.MessageID] = groups
 	}
+	givenRows, err := queries.ListAcknowledgementsForExport(ctx, dbgen.ListAcknowledgementsForExportParams{SpaceID: spaceID, MessageIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("list acknowledgements: %w", err)
+	}
+	given := map[uuid.UUID][]openapi.ExportedAcknowledgement{}
+	for _, row := range givenRows {
+		given[row.MessageID] = append(given[row.MessageID], openapi.ExportedAcknowledgement{MemberId: row.MemberID, AcknowledgedAt: row.AcknowledgedAt})
+	}
 	fileRows, err := queries.ListAttachments(ctx, dbgen.ListAttachmentsParams{SpaceID: spaceID, MessageIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list files: %w", err)
@@ -874,6 +944,10 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 	if err != nil {
 		return nil, err
 	}
+	selfDeleting, texts, err := exportSelfDeleting(ctx, scope, ids, author)
+	if err != nil {
+		return nil, err
+	}
 	page := make([]openapi.ExportedMessage, len(rows))
 	for i, row := range rows {
 		page[i] = openapi.ExportedMessage{
@@ -881,7 +955,17 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 			Kind: openapi.MessageKind(row.Kind), AuthorId: row.AuthorID, Body: row.Body,
 			CreatedAt: row.CreatedAt, EditedAt: row.EditedAt,
 			Reactions: reactions[row.ID], Files: files[row.ID], Actions: actions[row.ID], Via: row.Via,
-			Forwarded: forwards[row.ID],
+			Forwarded: forwards[row.ID], Priority: (*openapi.MessagePriority)(row.Priority),
+		}
+		if row.AcknowledgementRequested {
+			acknowledgements := given[row.ID]
+			if acknowledgements == nil {
+				acknowledgements = []openapi.ExportedAcknowledgement{}
+			}
+			page[i].Acknowledgements = &acknowledgements
+		}
+		if ending, ok := selfDeleting[row.ID]; ok {
+			page[i].SelfDeleting, page[i].Body = &ending, texts[row.ID]
 		}
 		if page[i].Reactions == nil {
 			page[i].Reactions = []openapi.ExportedReaction{}
@@ -892,6 +976,33 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 		}
 	}
 	return page, nil
+}
+
+// exportSelfDeleting reads which of the messages delete themselves (docs/specification.md 3.7), and what they say: only in
+// the export of their author, who reads it anywhere else as well. The export of a space names no text.
+func exportSelfDeleting(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID, author *uuid.UUID) (map[uuid.UUID]openapi.SelfDeleting, map[uuid.UUID]string, error) {
+	rows, err := scope.Queries.ListSelfDeletingAmong(ctx, dbgen.ListSelfDeletingAmongParams{SpaceID: scope.Space.ID, MessageIds: ids})
+	if err != nil {
+		return nil, nil, fmt.Errorf("list self-deleting messages: %w", err)
+	}
+	found := make(map[uuid.UUID]openapi.SelfDeleting, len(rows))
+	for _, row := range rows {
+		found[row.MessageID] = openapi.SelfDeleting{ReadableSeconds: openapi.ReadableSeconds(row.ReadableSeconds), EndsAt: row.EndsAt}
+	}
+	if author == nil || len(found) == 0 {
+		return found, nil, nil
+	}
+	said, err := scope.Queries.ListOwnSelfDeletingTexts(ctx, dbgen.ListOwnSelfDeletingTextsParams{
+		SpaceID: scope.Space.ID, MessageIds: ids, MemberID: *author,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("list texts of self-deleting messages: %w", err)
+	}
+	texts := make(map[uuid.UUID]string, len(said))
+	for _, row := range said {
+		texts[row.MessageID] = row.Body
+	}
+	return found, texts, nil
 }
 
 // exportForwards reads what messages forward (docs/specification.md 3.32), by message. Where the original stands is in the

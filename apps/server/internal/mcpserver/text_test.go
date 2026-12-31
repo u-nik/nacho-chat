@@ -61,6 +61,9 @@ func TestAMessageAsAnApplicationReadsIt(t *testing.T) {
 	if len(got.Files) != 1 || got.Files[0] != (file{Name: "plan.pdf", Type: "application/pdf"}) || got.Reactions[0] != (reaction{Emoji: "👍", Count: 2, Own: true}) {
 		t.Errorf("files %+v, reactions %+v", got.Files, got.Reactions)
 	}
+	if urgent := openapi.Urgent; got.Priority != "" || messageOf(openapi.Message{Kind: openapi.Text, Priority: &urgent}, nil).Priority != "urgent" {
+		t.Errorf("priority %q of a message without one, or none of an urgent one", got.Priority)
+	}
 	deleted := messageOf(openapi.Message{Kind: openapi.Text, DeletedAt: &sent, EditedAt: &sent}, nil)
 	if !deleted.Deleted || deleted.EditedAt != nil || deleted.Kind != "" || deleted.Author.Name != deletedAccount {
 		t.Errorf("a deleted message: %+v", deleted)

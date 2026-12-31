@@ -29,9 +29,12 @@ function message(overrides = {}) {
     label: null,
     via: null,
     pinned: null,
+    priority: null,
+    acknowledgement: null,
     actions: null,
     call: null,
     forwarded: null,
+    selfDeleting: null,
     ...overrides,
   };
 }
@@ -93,7 +96,7 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions, groups, files, pins, link previews, labels, buttons, emoji of the space, calls and forwarding may be missing: an older server does not send it", () => {
+test("what came with threads, reactions, mentions, groups, files, pins, link previews, labels, buttons, emoji of the space, calls, forwarding and priorities may be missing: an older server does not send it", () => {
   const {
     kind,
     mentions,
@@ -310,6 +313,34 @@ test("what is wrong with the new fields of a message is dropped, not the message
       reactions: [{ emoji: "👍", count: 2 }],
     }),
   );
+});
+
+test("a message carries its priority and how many have acknowledged it, never whether one has oneself", () => {
+  const base = { type: "message.updated", spaceId: "s1", conversationId: "c1" };
+  const read = (overrides) => parse({ ...base, message: message(overrides) })?.message;
+  const urgent = read({
+    priority: "urgent",
+    acknowledgement: { count: 2, acknowledged: true, acknowledgedAt: "2030-03-05T12:00:00Z" },
+  });
+  assert.equal(urgent?.priority, "urgent");
+  assert.deepEqual(urgent?.acknowledgement, { count: 2 });
+  assert.deepEqual(read({ acknowledgement: { count: 0 } })?.acknowledgement, { count: 0 });
+  // A level of a later release shows as standard; a number that is none asks for nothing.
+  assert.equal(read({ priority: "critical" })?.priority, null);
+  for (const broken of [{ count: -1 }, { count: "2" }, {}, [], 2]) {
+    assert.equal(read({ acknowledgement: broken })?.acknowledgement, null);
+  }
+});
+
+test("message.updated names the acknowledgement that triggered it", () => {
+  const base = { type: "message.updated", spaceId: "s1", conversationId: "c1", message: message() };
+  const given = { memberId: "m2", added: true, acknowledgedAt: "2030-03-05T12:00:00Z" };
+  assert.deepEqual(parse({ ...base, acknowledgement: { ...given, more: 1 } }), { ...base, acknowledgement: given });
+  const back = { memberId: "m2", added: false };
+  assert.deepEqual(parse({ ...base, acknowledgement: back }), { ...base, acknowledgement: back });
+  for (const broken of [null, { memberId: "m2" }, { added: true }, { memberId: "", added: true }, "m2"]) {
+    assert.deepEqual(parse({ ...base, acknowledgement: broken }), base);
+  }
 });
 
 test("message.updated names the reaction that triggered it", () => {
@@ -958,4 +989,37 @@ test("messages.expired names the place and the moment up to which everything is 
   }
   assert.equal(parse({ ...event, saidUntil: "yesterday" }), null);
   assert.equal(parse({ ...event, seq: -1 }), null);
+});
+
+test("a message says that it deletes itself; a time this client does not know counts as the longest", () => {
+  const shown = (selfDeleting) =>
+    parse({
+      type: "message.created",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ body: "", selfDeleting }),
+    })?.message.selfDeleting;
+  const endsAt = "2030-03-12T12:00:00Z";
+  assert.deepEqual(shown({ readableSeconds: 600, endsAt, body: "secret" }), { readableSeconds: 600, endsAt });
+  assert.deepEqual(shown({ readableSeconds: 30, endsAt }), { readableSeconds: 86_400, endsAt });
+  assert.equal(shown({ readableSeconds: 600 }), null);
+  assert.equal(shown(undefined), null);
+});
+
+test("openings: which list has changed, and how many have opened a message, never who", () => {
+  assert.deepEqual(parse({ type: "openings.changed", spaceId: "s1", messageId: "n1" }), {
+    type: "openings.changed",
+    spaceId: "s1",
+  });
+  const opened = {
+    type: "message.opened",
+    spaceId: "s1",
+    conversationId: "c1",
+    messageId: "n1",
+    opened: 0,
+    readers: 3,
+  };
+  assert.deepEqual(parse({ ...opened, memberId: "m1" }), opened);
+  assert.equal(parse({ ...opened, readers: undefined }), null);
+  assert.equal(parse({ ...opened, messageId: undefined }), null);
 });

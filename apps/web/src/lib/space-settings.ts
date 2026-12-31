@@ -14,6 +14,8 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     showSeen: space.settings.showSeen !== false,
     // A pod of the previous release does not name it; the Space is closed to applications by default.
     membersMayConnectApps: space.settings.membersMayConnectApps === true,
+    // Likewise: nobody sends a message that deletes itself by default.
+    selfDeletingMessages: space.settings.selfDeletingMessages === true,
     searchLanguage: space.settings.searchLanguage,
   };
 }

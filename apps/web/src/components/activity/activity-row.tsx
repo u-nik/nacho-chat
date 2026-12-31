@@ -4,6 +4,7 @@ import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { EmojiText } from "@/components/emoji/emoji-text";
 import { MessageLabel } from "@/components/message/message-label";
+import { PriorityMark } from "@/components/message/priority-mark";
 import { ReactionEmoji } from "@/components/message/reaction-emoji";
 import { ViaMark } from "@/components/message/via-mark";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +13,7 @@ import { formatDateTime, formatRecent } from "@/lib/format";
 import { said, withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { decodeMentions } from "@/lib/mentions";
+import { shownPriority } from "@/lib/priority";
 import { textAround } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import type { ActivityEntry, Conversation, Space } from "@/types";
@@ -103,6 +105,11 @@ export function ActivityRow({
           </span>
           {text !== null && (
             <span className="text-muted wrap-anywhere" data-testid="activity-text">
+              {shownPriority(message.priority) !== null && (
+                <>
+                  <PriorityMark priority={message.priority} />{" "}
+                </>
+              )}
               <EmojiText text={text} customEmoji={said(message).customEmoji} limit={THREAD_SUMMARY_LENGTH} />
             </span>
           )}
@@ -139,7 +146,7 @@ function textOf(
   if (message.kind === "call") {
     return reactions === null ? null : messages.call.entry;
   }
-  return withoutText(shown.attachments.length, messages);
+  return withoutText(shown, messages);
 }
 
 // The server names three of those who reacted; if there are more, two and how many others.

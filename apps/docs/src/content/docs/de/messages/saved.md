@@ -7,7 +7,7 @@ Du liest eine Nachricht und kannst dich gerade nicht darum kümmern: Speichere s
 
 ## Eine Nachricht speichern
 
-Öffne das Menü der Nachricht und wähle **Für später speichern**. Das geht mit jeder Nachricht und jeder Antwort, die du lesen kannst, auch in einem archivierten Channel. Eine kleine Markierung über dem Text zeigt dir, dass die Nachricht gespeichert ist.
+Öffne das Menü der Nachricht und wähle **Für später speichern**. Das geht mit jeder Nachricht und jeder Antwort, die du lesen kannst, auch in einem archivierten Channel, außer mit [selbstlöschenden Nachrichten](./self-deleting.md). Eine kleine Markierung über dem Text zeigt dir, dass die Nachricht gespeichert ist.
 
 **Aus Gespeichert entfernen** im selben Menü nimmt sie wieder heraus.
 

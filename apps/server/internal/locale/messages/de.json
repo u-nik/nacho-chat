@@ -174,7 +174,9 @@
       "thread": "{author} im Thread ({space})",
       "channelThread": "{author} im Thread in {place} ({space})",
       "reminder": "Erinnerung: {title}",
-      "keyword": "{title}: {keyword}"
+      "keyword": "{title}: {keyword}",
+      "important": "Wichtig: {title}",
+      "urgent": "Dringend: {title}"
     },
     "files": "{count, plural, one {Datei: {names}} other {Dateien: {names}}}",
     "forwarded": {
@@ -183,6 +185,7 @@
       "author": "Weitergeleitet von {author}",
       "authorText": "Weitergeleitet von {author}: {text}"
     },
+    "selfDeleting": "Selbstlöschende Nachricht",
     "call": {
       "rings": "Ruft an …",
       "ended": "Anruf beendet"

@@ -1,4 +1,4 @@
-import { LoaderCircle, RotateCcw, TriangleAlert } from "lucide-react";
+import { LoaderCircle, RotateCcw, Timer, TriangleAlert } from "lucide-react";
 import { OutgoingAttachments } from "@/components/files/outgoing-attachments";
 import { MemberName } from "@/components/members/member-name";
 import { MemberPicture } from "@/components/members/member-picture";
@@ -7,11 +7,14 @@ import { describeError } from "@/lib/api/errors";
 import { isChannel } from "@/lib/conversations";
 import type { OutgoingRow } from "@/lib/messages";
 import type { OutgoingMessage as OutgoingEntry } from "@/lib/outbox";
+import { isMarked } from "@/lib/priority";
 import { cn } from "@/lib/utils";
-import { useMessages } from "@/messages";
+import { type Messages, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import { AcknowledgementRequest } from "./acknowledgement-request";
 import { AlsoSentMark } from "./also-sent-mark";
 import { MessageBody } from "./message-body";
+import { PriorityMark } from "./priority-mark";
 
 interface OutgoingMessageProps {
   row: OutgoingRow;
@@ -24,6 +27,22 @@ interface OutgoingMessageProps {
   marked: boolean;
   onRetry: (entry: OutgoingEntry) => void;
   onDiscard: (entry: OutgoingEntry) => void;
+}
+
+// Why a self-deleting message was refused, where the Space or the conversation has changed since the person chose it; the
+// error itself speaks of other things.
+function selfDeletingRefusal(
+  code: string,
+  space: Space,
+  conversation: Conversation,
+  texts: Messages["selfDeleting"]["refused"],
+): string | null {
+  if (code === "channel_shared") {
+    return texts.shared;
+  }
+  return code === "forbidden" && space.settings.selfDeletingMessages !== true && conversation.shared == null
+    ? texts.notAllowed
+    : null;
 }
 
 // A message that the server has not confirmed yet: "sending …" stands where its time will be. If sending fails, it
@@ -41,6 +60,11 @@ export function OutgoingMessage({
   const texts = messages.message;
   const { entry, grouped } = row;
   const failure = entry.status === "failed" ? describeError(entry.error, messages.errors) : null;
+  const selfDeleting = entry.selfDeleting !== null;
+  const refusal =
+    selfDeleting && failure !== null
+      ? selfDeletingRefusal(failure.code, space, conversation, messages.selfDeleting.refused)
+      : null;
   const member = { id: space.membership.memberId, name: author.name, avatarUrl: author.avatarUrl };
   return (
     <div
@@ -66,6 +90,18 @@ export function OutgoingMessage({
             )}
           </p>
         )}
+        {isMarked(entry.marks) && (
+          <p className="flex min-w-0 flex-wrap items-center gap-2">
+            <PriorityMark priority={entry.marks.priority} />
+            {entry.marks.acknowledgementRequested && <AcknowledgementRequest />}
+          </p>
+        )}
+        {selfDeleting && (
+          <p className="flex items-center gap-2 text-caption text-muted" data-testid="outgoing-self-deleting">
+            <Timer aria-hidden="true" className="size-4 shrink-0" />
+            {messages.selfDeleting.message}
+          </p>
+        )}
         <div className={failure === null ? "opacity-50" : undefined}>
           {entry.body !== "" && (
             <MessageBody
@@ -75,6 +111,7 @@ export function OutgoingMessage({
               mentionsAll={entry.mentionsAll}
               groupMentions={entry.groupMentions}
               customEmoji={entry.customEmoji}
+              passing={selfDeleting}
             />
           )}
           <OutgoingAttachments attachments={entry.attachments} />
@@ -87,7 +124,7 @@ export function OutgoingMessage({
                 <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
                 {texts.notSent}
               </span>
-              <span className="text-muted">{failure.title}</span>
+              <span className="text-muted">{refusal ?? failure.title}</span>
             </p>
             {failure.requestId !== "" && (
               <p className="text-caption text-muted">

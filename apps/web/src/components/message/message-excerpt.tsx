@@ -13,6 +13,7 @@ import type { Conversation, Message, Space } from "@/types";
 import { ForwardedBlock } from "./forwarded-block";
 import { MessageBody } from "./message-body";
 import { MessageLabel } from "./message-label";
+import { PriorityMark } from "./priority-mark";
 import { ViaMark } from "./via-mark";
 
 interface MessageExcerptProps {
@@ -73,6 +74,7 @@ export function MessageExcerpt({
         <ImportedMark kind={message.author.kind} />
         <MessageLabel label={message.label} />
         <ViaMark via={message.via} />
+        <PriorityMark priority={message.priority} />
         <time dateTime={message.createdAt} title={formatDateTime(locale, message.createdAt)}>
           {formatRecent(locale, message.createdAt, now)}
         </time>

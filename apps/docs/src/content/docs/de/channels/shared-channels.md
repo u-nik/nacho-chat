@@ -29,7 +29,7 @@ Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachr
 ## So funktioniert es
 
 - Kopiert werden Nachrichten, Antworten, Änderungen, Löschungen, Dateien und Reaktionen, in beide Richtungen.
-- Nicht kopiert werden angeheftete Nachrichten, die [Links](../messages/links.md) unter der Kopfzeile, Vorschauen von Links, wer einem Thread folgt, geplante Nachrichten, der [Status](../account/status.md) sowie Titel, Telefonnummer und Ortszeit einer Person, Reaktionen mit einem Emoji des Space, die Buttons von Workflows und ob jemand eine [Direktnachricht gesehen](./direct-messages.md#sehen-wer-deine-nachricht-gesehen-hat) hat.
+- Nicht kopiert werden die Bitte um [Bestätigung](../messages/priority.md) einer Nachricht, angeheftete Nachrichten, die [Links](../messages/links.md) unter der Kopfzeile, Vorschauen von Links, wer einem Thread folgt, geplante Nachrichten, der [Status](../account/status.md) sowie Titel, Telefonnummer und Ortszeit einer Person, Reaktionen mit einem Emoji des Space, die Buttons von Workflows und ob jemand eine [Direktnachricht gesehen](./direct-messages.md#sehen-wer-deine-nachricht-gesehen-hat) hat.
 - Eine [weitergeleitete Nachricht](../messages/forward.md) kommt mit dem an, was sie weiterleitet. Statt ihrer Herkunft steht dort **aus einem anderen Space**.
 - Löscht jemand, der es darf, eine Nachricht des anderen Space, ist sie nur auf der eigenen Seite weg.
 - Jeder Space löscht alte Nachrichten nach [seiner eigenen Frist](../space/retention.md). Was einer so löscht, bleibt im anderen.
@@ -37,7 +37,7 @@ Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachr
 - `@channel` und `@here` erreichen die Personen in beiden Spaces. Gruppen erreichen nur den eigenen.
 - Suche, Benachrichtigungen und Zähler arbeiten wie sonst in deinem eigenen Space.
 - Ein Emoji eines Space erscheint im anderen als sein Name, etwa `:nacho:`.
-- [Anrufe](../messages/calls.md) sind in geteilten Channels nicht möglich.
+- [Anrufe](../messages/calls.md) und neue [selbstlöschende Nachrichten](../messages/self-deleting.md) sind in geteilten Channels nicht möglich.
 - Im Space, der angenommen hat, fügt nur weitere Personen hinzu, wer Channels teilen darf.
 - Solange ein Channel geteilt ist, lässt er sich nicht archivieren und wird weder Standard- noch Haupt-Channel, und alle in ihm dürfen schreiben.
 - Was du schreibst, liegt auch im anderen Space. Bots, Exporte und [verbundene Anwendungen](../integrations/ai-assistants.md) seiner Mitglieder können es dort lesen, auch wenn dein eigener Space für Anwendungen geschlossen ist.

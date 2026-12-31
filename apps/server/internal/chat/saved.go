@@ -244,6 +244,9 @@ func (s *Service) PutSavedMessage(ctx context.Context, accountID, spaceID, messa
 			if err := s.remindable(remindAt); err != nil {
 				return err
 			}
+			if err := notSelfDeleting(ctx, scope, message); err != nil {
+				return err
+			}
 			if row, err = s.saveMessage(ctx, scope, message, remindAt); err != nil {
 				return err
 			}

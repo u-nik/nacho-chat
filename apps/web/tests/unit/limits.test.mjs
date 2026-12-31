@@ -15,6 +15,7 @@ import {
   SLUG_MAX_LENGTH,
   SLUG_MIN_LENGTH,
 } from "../../src/constants/limits.ts";
+import { READABLE_TIMES } from "../../src/constants/self-deleting.ts";
 
 const spec = parse(readFileSync(new URL("../../../server/openapi/openapi.yaml", import.meta.url), "utf8"));
 const schemas = spec.components.schemas;
@@ -133,4 +134,8 @@ test("a period of retention has the same limits for a Space and for a channel", 
   for (const days of [channels, directMessages, schemas.ConversationRetentionUpdate.properties.days]) {
     assert.deepEqual([days.minimum, days.maximum], [1, LIMITS.retentionMaxDays]);
   }
+});
+
+test("a self-deleting message is offered with the times of the contract", () => {
+  assert.deepEqual(schemas.ReadableSeconds.enum, [...READABLE_TIMES]);
 });

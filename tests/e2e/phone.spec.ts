@@ -27,6 +27,7 @@ import {
   postMessages,
   postReply,
   readState,
+  untilFound,
 } from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { addLink, expectFiles, expectLinks, fileRow, linkEntry } from "./support/conversation.ts";
@@ -494,6 +495,42 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expectNoSidewaysScroll(page);
 });
 
+test("on a phone, a self-deleting message is sent with a finger, and its text copied while it shows", async ({
+  page,
+  context,
+  baseURL,
+  browserName,
+}) => {
+  await signUpOnPhone(page, newPerson());
+  const { space } = await createSpaceOnPhone(page);
+  const { spaceId } = await mainChannel(page, space);
+  const { etag } = await call<{ etag: string }>(page, "GET", `/api/v1/spaces/${spaceId}`);
+  await call(page, "PATCH", `/api/v1/spaces/${spaceId}`, { settings: { selfDeletingMessages: true } }, etag);
+  // The buttons are there once the field has the focus.
+  await mainInput(page).tap();
+  await mainComposer(page).getByTestId("composer-self-deleting").tap();
+  await page.locator('[data-testid="self-deleting-time"][data-seconds="600"]').tap();
+  await expect(page.getByTestId("composer-self-deleting-notice")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  const message = await sendByButton(page, "Der Code ist 1234");
+  await expect(message.getByTestId("self-deleting")).toHaveAttribute("data-state", "covered");
+  await message.getByTestId("self-deleting-open").tap();
+  await expect(message.getByTestId("message-body")).toHaveText("Der Code ist 1234");
+
+  // The menu of the message knows no text to copy: the button is with the text.
+  if (browserName === "chromium") {
+    await context.grantPermissions(
+      ["clipboard-read", "clipboard-write"],
+      baseURL === undefined ? {} : { origin: baseURL },
+    );
+  }
+  await message.getByTestId("self-deleting-copy").tap();
+  await expect(page.getByTestId("toast-text-copied")).toBeVisible();
+  if (browserName === "chromium") {
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Der Code ist 1234");
+  }
+});
+
 test("on a phone, a reply goes to the channel as well by touch, and its mark there opens the thread", async ({
   page,
 }) => {
@@ -621,6 +658,7 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   await expectConversation(page, first.mainName);
 
   // The search, reached through the drawer, leads to the message.
+  await untilFound(page, (await mainChannel(page, first.space)).spaceId, "bericht", 1);
   await (await openDrawer(page)).getByTestId("nav-search").tap();
   await expect(page.getByTestId("search")).toBeVisible();
   await expect(page.getByTestId("navigation-drawer")).toBeHidden();
@@ -651,7 +689,9 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   await expect(notFound).toHaveAttribute("data-probe", "stayed");
 });
 
-test("on a phone, a conversation's menu holds the star, and its favorites head the drawer, by touch", async ({ page }) => {
+test("on a phone, a conversation's menu holds the star, and its favorites head the drawer, by touch", async ({
+  page,
+}) => {
   await signUpOnPhone(page, newPerson());
   const { space, mainName } = await createSpaceOnPhone(page);
   await createChannel(page, space, "ein-channel-mit-einem-besonders-langen-namen-ohne-luecke");
@@ -1630,15 +1670,16 @@ test("on a phone, the composer is one line high until someone writes in it, and 
   const rest = (await box.boundingBox())?.height ?? 0;
   expect(rest).toBeLessThanOrEqual(56);
 
-  // Writing: the field has the whole width, the buttons a row below it.
+  // Writing: the field has the whole width with the flag at its end, the other buttons a row below it.
   await input.tap();
   await expect(composer).toHaveAttribute("data-active", "true");
   await expect(composer.getByTestId("composer-emoji")).toBeVisible();
   const field = await input.boundingBox();
+  const flag = await composer.getByTestId("composer-priority").boundingBox();
   const row = await composer.getByTestId("composer-attach").boundingBox();
   const outer = await box.boundingBox();
   expect(field?.height).toBeLessThanOrEqual(48);
-  expect(field?.width).toBeGreaterThan((outer?.width ?? 0) - 16);
+  expect((field?.width ?? 0) + (flag?.width ?? 0)).toBeGreaterThan((outer?.width ?? 0) - 16);
   expect(row?.y).toBeGreaterThanOrEqual((field?.y ?? 0) + (field?.height ?? 0));
   await expectTouchTargets(box);
   await expectNoSidewaysScroll(page);

@@ -35,6 +35,7 @@ type searching struct {
 // page returns a page of the search.
 func (s searching) page(t *testing.T, d *apptest.Domain, cursor *string, size int) openapi.SearchResultList {
 	t.Helper()
+	d.Index(t)
 	list, err := d.Chat.SearchMessages(t.Context(), s.who.Principal(), s.space.Id, s.words, s.filter, &s.sort, cursor, &size)
 	if err != nil {
 		t.Fatalf("%s searches %q: %v", s.who.Name, s.words, err)
@@ -119,9 +120,7 @@ func reply(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.S
 	return message
 }
 
-func TestTheMostRelevantHitsComeFirst(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func theMostRelevantHitsComeFirst(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
@@ -189,9 +188,7 @@ func TestTheMostRelevantHitsComeFirst(t *testing.T) {
 
 // What somebody may not read moves nothing in what they find and is not counted: neither in the order nor in the notice
 // that there are more hits than were ranked.
-func TestWhatSomebodyMayNotReadDoesNotShowInTheRankedList(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func whatSomebodyMayNotReadDoesNotShowInTheRankedList(t *testing.T, d *apptest.Domain) {
 	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
 	acme := d.Space(t, ada, "acme")
 	d.Join(t, ada, acme, bob)
@@ -224,11 +221,19 @@ func TestWhatSomebodyMayNotReadDoesNotShowInTheRankedList(t *testing.T) {
 		t.Errorf("ada finds %d messages, truncated %t, the second in %s", len(got), truncated, got[1].ConversationId)
 	}
 
-	// One more he may read, older than all: there are more than were ranked, and the oldest is the one left out.
+	// One more he may read, older than all: there are more than were ranked, and the oldest is the one left out. The search
+	// engine ranks all of them: there it is the first.
 	wrote(t, d, ada, acme, general.Id, "budget budget budget budget budget", 900, 900)
 	got, truncated := bobs.all(t, d, 100)
-	if !truncated || !slices.Equal(idsOf(got), idsOf(before)) {
-		t.Errorf("with one more bob finds %d messages, truncated %t; want the latest %d and the notice", len(got), truncated, most)
+	want := idsOf(before)
+	if d.Deps.SearchEngine != nil {
+		if len(got) == 0 || got[0].Body != "budget budget budget budget budget" {
+			t.Fatalf("with one more bob finds %d messages with the search engine, not the oldest first", len(got))
+		}
+		want = append([]uuid.UUID{got[0].Id}, want[:most-1]...)
+	}
+	if !truncated || !slices.Equal(idsOf(got), want) {
+		t.Errorf("with one more bob finds %d messages, truncated %t; want the best %d and the notice", len(got), truncated, most)
 	}
 	// A filter comes before the choice of the latest ones: it finds what they left out, and all there is.
 	bobs.filter.Until = &before[len(before)-1].CreatedAt
@@ -258,7 +263,7 @@ func TestTheHitsOfAPageAreReadOnlyByWhoStillBelongsThere(t *testing.T) {
 		var got []uuid.UUID
 		err := d.Tenants.InSpace(t.Context(), bob.Principal(), acme.Id, tenant.Live, func(scope *tenant.Scope) error {
 			rows, err := scope.Queries.ListSearchHits(t.Context(), dbgen.ListSearchHitsParams{
-				SearchLanguage: scope.Space.SearchLanguage, Query: "budget", MarkStart: "<", MarkEnd: ">",
+				SearchLanguage: scope.Space.SearchLanguage, Words: "budget", MarkStart: "<", MarkEnd: ">",
 				MemberID: scope.Member.ID, SpaceID: acme.Id, Ids: []uuid.UUID{lost.Id, kept.Id},
 			})
 			for _, row := range rows {
@@ -280,9 +285,7 @@ func TestTheHitsOfAPageAreReadOnlyByWhoStillBelongsThere(t *testing.T) {
 
 // The pages of the ranked list belong to the search somebody began: what is written in between, however well it matches,
 // neither repeats a hit nor hides one.
-func TestARankedListStaysAsItWasWhileSomebodyPages(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func aRankedListStaysAsItWasWhileSomebodyPages(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
@@ -344,9 +347,7 @@ func TestARankedListStaysAsItWasWhileSomebodyPages(t *testing.T) {
 
 // A hit that is deleted or edited while somebody pages through the ranked list hides no other and repeats none: the place
 // after a page is that of its last hit, not a number of hits.
-func TestADeletionOrAnEditMovesNoOtherHitOfARankedList(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func aDeletionOrAnEditMovesNoOtherHitOfARankedList(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
@@ -404,9 +405,7 @@ func TestADeletionOrAnEditMovesNoOtherHitOfARankedList(t *testing.T) {
 }
 
 // The filters for links and replies combine with each other, with the others and with both orders.
-func TestTheSearchIsNarrowedToLinksAndReplies(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func theSearchIsNarrowedToLinksAndReplies(t *testing.T, d *apptest.Domain) {
 	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
 	acme := d.Space(t, ada, "acme")
 	bobMember := d.Join(t, ada, acme, bob)
@@ -448,9 +447,7 @@ func TestTheSearchIsNarrowedToLinksAndReplies(t *testing.T) {
 
 // A message has a link when a preview could be fetched for one (docs/specification.md 3.20), whether or not anybody
 // fetches it, and what counts is its text as it is now.
-func TestAMessageHasALinkWhenItsTextHasOneForAPreview(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func aMessageHasALinkWhenItsTextHasOneForAPreview(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
@@ -507,9 +504,7 @@ func TestAMessageHasALinkWhenItsTextHasOneForAPreview(t *testing.T) {
 // The link of what a message forwards is one of the message (docs/specification.md 3.12, 3.32), like the words of it. It is
 // gone from the search with the original, before the job that clears the copy has come by, and the job leaves the message
 // the links it has itself.
-func TestTheLinkOfAForwardedMessageGoesWithIt(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func theLinkOfAForwardedMessageGoesWithIt(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general, doomed := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "doomed")
@@ -556,9 +551,7 @@ func TestTheLinkOfAForwardedMessageGoesWithIt(t *testing.T) {
 
 // The place of a copy in the ranked list says nothing about the words of an original that is gone: it is that of a
 // message which only says the comment.
-func TestADeletedOriginalDoesNotRankItsCopies(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func aDeletedOriginalDoesNotRankItsCopies(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general, doomed := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "doomed")
@@ -566,20 +559,33 @@ func TestADeletedOriginalDoesNotRankItsCopies(t *testing.T) {
 	said := d.Say(t, ada, acme, general.Id, "about the budget")
 	quiet := forward(t, d, ada, acme, general.Id, d.Say(t, ada, acme, doomed.Id, "the harvest").Id, "about the budget")
 
-	ranks := func(when string, want ...uuid.UUID) {
+	ranks := func(when string, size int, want ...uuid.UUID) {
 		t.Helper()
-		// In pages of one, so that the cursor carries the place of the copy as well.
 		search := searching{who: ada, space: acme, words: "budget", filter: chat.SearchFilter{ConversationID: &general.Id}, sort: openapi.Relevance}
-		if got, _ := search.all(t, d, 1); !slices.Equal(idsOf(got), want) {
-			t.Errorf("%s the search finds %v, want %v", when, idsOf(got), want)
+		if got, _ := search.all(t, d, size); !slices.Equal(idsOf(got), want) {
+			t.Errorf("%s the search finds %v in pages of %d, want %v", when, idsOf(got), size, want)
 		}
 	}
-	ranks("at first", loud.Id, quiet.Id, said.Id)
+	// In pages of one the cursor carries the place of the copy as well.
+	ranks("at first", 1, loud.Id, quiet.Id, said.Id)
 	if err := d.Chat.DeleteConversation(t.Context(), ada.Principal(), acme.Id, doomed.Id); err != nil {
 		t.Fatal(err)
 	}
 	if n := d.Count(t, "select count(*) from message_forwards where cleared_at is null"); n != 2 {
 		t.Fatalf("%d copies wait for the job, want 2: the test shows nothing otherwise", n)
 	}
-	ranks("without the original", quiet.Id, said.Id, loud.Id)
+	ranks("without the original", 50, quiet.Id, said.Id, loud.Id)
+	if d.Deps.SearchEngine == nil {
+		ranks("without the original", 1, quiet.Id, said.Id, loud.Id)
+		return
+	}
+	// The index still has the copy at its old place, before the first page: it is left out rather than shown there. Once
+	// the job has cleared it, it is back.
+	ranks("without the original", 1, quiet.Id, said.Id)
+	if err := chat.NewForwardsClearWorker(d.Chat).Work(t.Context(), &river.Job[chat.ForwardsClearArgs]{
+		JobRow: &rivertype.JobRow{}, Args: chat.ForwardsClearArgs{SpaceID: acme.Id, ConversationID: &doomed.Id},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ranks("after the job", 1, quiet.Id, said.Id, loud.Id)
 }

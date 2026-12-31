@@ -723,7 +723,7 @@ export interface paths {
          *     the web client keeps with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-         *     their own reactions and pins, the links they added to conversations, their scheduled messages that have not been sent yet, their drafts and the
+         *     their own reactions, acknowledgements and pins, the links they added to conversations, their scheduled messages that have not been sent yet, their drafts and the
          *     messages they saved for later. Deleted messages and conversations are missing. What others wrote is in the
          *     export of the Space (`getSpaceExport`); of a message the person forwarded, only that they did, when the
          *     original was written, its place if they can read it there (`ExportedForward`), and the details of the copied
@@ -1098,7 +1098,8 @@ export interface paths {
         /**
          * Change name, icon and settings
          * @description Needs `space.manage`. The slug is fixed after creation. Only an owner opens the Space to connected
-         *     applications or closes it (`settings.membersMayConnectApps`).
+         *     applications or closes it (`settings.membersMayConnectApps`), and only an owner allows self-deleting messages
+         *     or rules them out (`settings.selfDeletingMessages`).
          */
         patch: operations["updateSpace"];
         trace?: never;
@@ -1205,7 +1206,7 @@ export interface paths {
          * @description Owners only, also while the Space is deleted, until its final removal begins (`space_purge_started`): from
          *     then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
-         *     members, pins, links, messages, replies, reactions and the details of the files, plus the audit log. Deleted
+         *     members, pins, links, messages, replies, reactions, acknowledgements and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
          *     `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
          *     export is recorded in the audit log (`space.exported`).
@@ -3713,6 +3714,20 @@ export interface paths {
          *     copied and count toward the quota of the Space (`limit_reached`) and toward what it may occupy
          *     (`storage_occupied`). Only a person who is signed in forwards; a bot and a connected application get
          *     `forbidden`.
+         *
+         *     `priority` marks the message as important or urgent, and `acknowledgementRequested` asks everybody in the
+         *     conversation to confirm it (`putAcknowledgement`), whatever its priority. Whoever may post may set both, a bot
+         *     included; a connected application gets `forbidden`. Neither changes whom the message notifies, and neither
+         *     changes afterwards.
+         *
+         *     With `selfDeleting`, the message deletes itself (`Message.selfDeleting`): its text is in no answer and in no
+         *     event, also not in the answer to this request, and a member gets it from `openMessage` alone. It needs the
+         *     setting of the Space (`settings.selfDeletingMessages`, `forbidden` otherwise, for whoever it is) and a person
+         *     who is signed in: a bot and a connected application get `forbidden`. It is text only (`invalid_request` on
+         *     `attachments` and `forward`), takes a `priority` but asks nobody to confirm it (`invalid_request` on
+         *     `acknowledgementRequested`), and goes neither into the conversation with oneself or a direct message in which
+         *     no other active person is (`invalid_request` on `selfDeleting`) nor into a channel shared with another Space
+         *     (`channel_shared`).
          */
         post: operations["createMessage"];
         delete?: never;
@@ -3834,6 +3849,8 @@ export interface paths {
          *
          *     Where only certain people may post, everybody else may reply only while `Conversation.repliesRestricted` is off,
          *     and not with `alsoInConversation` (`posting_restricted`, `ConversationMembership.canReply`).
+         *
+         *     A reply has no priority and asks nobody to acknowledge it, also one with `alsoInConversation`.
          */
         post: operations["createReply"];
         delete?: never;
@@ -3986,6 +4003,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/acknowledgement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Acknowledge a message
+         * @description Confirms a message that asks for it (`Message.acknowledgement`). It is a click and no read receipt: it moves
+         *     no read state, and reading acknowledges nothing. Everybody in the conversation sees who has acknowledged and
+         *     when (`listAcknowledgements`). Whoever has already acknowledged gets the message back unchanged, with the
+         *     first time. The author does not acknowledge their own message (`forbidden`), nobody a message that does not
+         *     ask for it (`acknowledgement_not_requested`) or a deleted one (`not_found`); in an archived channel
+         *     everything stays as it is (`conversation_archived`). Nobody is notified; the conversation hears
+         *     `message.updated` with the new number.
+         */
+        put: operations["putAcknowledgement"];
+        post?: never;
+        /**
+         * Take back one's own acknowledgement
+         * @description For a click by mistake: possible for `acknowledgementUndoMinutes` after acknowledging, then no more
+         *     (`acknowledgement_final`). Whoever has not acknowledged changes nothing. Otherwise as `putAcknowledgement`.
+         */
+        delete: operations["deleteAcknowledgement"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/acknowledgements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Who has acknowledged a message, and who has not
+         * @description With `state=given`, who has acknowledged the message, in the order they did, also those who have left the
+         *     conversation since. With `state=missing`, who has not: the active people who belong to the conversation now,
+         *     guests included, by name, without the author, bots and external members. Both are empty for a message that
+         *     asks for nothing. A guest gets no picture of a member they do not see.
+         */
+        get: operations["listAcknowledgements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices": {
         parameters: {
             query?: never;
@@ -4011,6 +4090,90 @@ export interface paths {
          *     `Location` names the message.
          */
         post: operations["createMessageChoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a self-deleting message
+         * @description Answers with the text of a message that deletes itself (`Message.selfDeleting`): the only way to it. The first
+         *     call starts the member's time, `readableSeconds` from then on; every further one, on any device, answers with
+         *     what is left and starts nothing anew. Once it is over, the answer is `opening_ended`, whether or not the message
+         *     is deleted yet, and so it is for everybody after `endsAt`.
+         *
+         *     Active people open it who belonged to the conversation when the message was sent, guests included; whoever came
+         *     later gets `forbidden`. Its author gets the text until the message ends, and does not count as somebody who has
+         *     opened it. A message that does not delete itself, or is deleted, is `not_found`. An archived channel does not
+         *     matter. Closed to tokens, so to bots and to connected applications.
+         *
+         *     The author hears `message.opened`, the member themselves `openings.changed`; nobody else learns of it, and it
+         *     says nothing about what the member has read. No cache may keep the answer (`Cache-Control: no-store`).
+         */
+        post: operations["openMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/openings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * How many have opened a self-deleting message
+         * @description For the author of the message alone; everybody else gets `forbidden`, whatever they may do in the Space. A message
+         *     that does not delete itself, or is deleted, is `not_found`. The author hears a change as `message.opened`.
+         */
+        get: operations["countMessageOpenings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/message-openings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Which self-deleting messages one has opened
+         * @description The self-deleting messages the member has opened in the conversations they belong to, the latest first, as long as
+         *     the messages exist. `Message` does not say it, because it is the same for everybody. The member hears a change as
+         *     `openings.changed`.
+         */
+        get: operations["listMessageOpenings"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4115,8 +4278,8 @@ export interface paths {
          * @description Every member of the conversation pins a message or a reply there; where only certain people may post, only they
          *     do (`posting_restricted`). A message that is already pinned
          *     comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
-         *     Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
-         *     (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
+         *     Nobody pins a deleted message (`not_found`) or one that deletes itself (`forbidden`); in an archived channel
+         *     everything stays as it is (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
          *     `message.updated`.
          */
         put: operations["putPin"];
@@ -4933,13 +5096,26 @@ export interface paths {
          *     word excludes it. A query of which nothing remains after removing the stop words of the language finds
          *     nothing.
          *
+         *     The last word also finds the words that begin with it: "docu" finds "documentation". It does so with at
+         *     least `searchBeginningLength` characters (`x-limits`), and neither in a phrase, nor behind a `-`, nor as a
+         *     stop word.
+         *
+         *     An installation with a search engine also finds a word of at least three characters inside other words, wherever
+         *     it stands in the query: "board" finds "dashboard". A phrase stays one of whole words, and a `-` excludes only the
+         *     whole word. `partsOfWords` says whether the answer looked for them: while the engine cannot answer, only whole
+         *     words and the beginning of the last one are searched for. What was just sent or changed is found this way a few
+         *     seconds later.
+         *
          *     The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
          *     member as author, to a time span, to messages with a file or a link and to replies in threads. All of them
          *     combine, with either order.
          *
          *     With `sort=relevance` the best matches come first: a message counts for more the more often and the closer
-         *     together the words occur in it, and for less the older it is. What is ranked are the latest
-         *     `rankedSearchResults` hits (`x-limits`) after the filters; `truncated` says that there are more. The pages end
+         *     together the words occur in it, and for less the older it is. Messages with the last word as a whole come
+         *     before those with words that only begin with it. What is ranked are the latest `rankedSearchResults` hits
+         *     (`x-limits`) after the filters; if there are more, older ones with the whole word take the place of the oldest
+         *     that only have its beginning. With `partsOfWords`, all hits are ranked, those with whole words before those with
+         *     a part of one, and the best `rankedSearchResults` are listed. `truncated` says that there are more. The pages end
          *     with them. Later pages go on behind the last hit of the one before and rank nothing that was written since the
          *     first: a message written or deleted in between moves no other. One edited in between takes its new place alone,
          *     so it can be missing or come a second time. A cursor belongs to the order it came with; with the other one it is
@@ -4974,7 +5150,8 @@ export interface paths {
          *     checked now as well and again at sending: text and files as for `createMessage`, belonging to the
          *     conversation (`forbidden` in a public channel one has not joined), an archived channel
          *     (`conversation_archived`), one in which the member may not post (`posting_restricted`), the permission for `@channel` and `@here` (`forbidden`) and the message
-         *     replied to (`not_found`). The files belong to the scheduled message from now on: nobody withdraws them
+         *     replied to (`not_found`). `priority` and `acknowledgementRequested` go out with the message; a reply takes
+         *     neither (`invalid_request` on that field). The files belong to the scheduled message from now on: nobody withdraws them
          *     after 24 hours, and they cannot be attached to another message. A member has at most
          *     `scheduledMessagesPerMember` scheduled messages per Space, pending and failed ones together; the next
          *     one is `limit_reached`. As with sending, `clientId` identifies the message: if the same one arrives a
@@ -5219,7 +5396,7 @@ export interface paths {
          * Save a message for later, or change its reminder
          * @description Saves a message or a reply for the member alone: nobody else learns of it. Any message of a conversation the
          *     member belongs to, also of an archived channel; a deleted one, one that does not exist and one of a conversation
-         *     the member does not belong to are `not_found` alike.
+         *     the member does not belong to are `not_found` alike. One that deletes itself is `forbidden`.
          *
          *     `remindAt` is when the member wants to be reminded: an instant at least `scheduleMinSeconds` and at most
          *     `scheduleMaxDays` ahead (`invalid_request` on the field `remindAt`). At that time they are notified through the
@@ -6343,6 +6520,12 @@ export interface components {
              *     then takes it as on.
              */
             showSeen: boolean;
+            /**
+             * @description People may send messages that delete themselves (`MessageCreate.selfDeleting`). Off by default; only owners
+             *     change it. Switched off, nobody sends another one, and those that exist run out. Missing in the answers of a
+             *     pod of an earlier release; a client then takes it as off.
+             */
+            selfDeletingMessages: boolean;
         };
         /**
          * @description Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
@@ -6357,6 +6540,8 @@ export interface components {
             membersMayAddEmoji?: boolean;
             /** @description Only an owner changes it; anybody else gets `forbidden`. */
             membersMayConnectApps?: boolean;
+            /** @description Only an owner changes it; anybody else gets `forbidden`. */
+            selfDeletingMessages?: boolean;
             guestsMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             linkPreviews?: boolean;
@@ -6632,6 +6817,11 @@ export interface components {
             messages: components["schemas"]["ExportedMessage"][];
             /** @description The reactions of the account, including those on messages of others. */
             reactions: components["schemas"]["ExportedOwnReaction"][];
+            /**
+             * @description The messages of others the account has acknowledged, by time. Missing in a file of a server that did not
+             *     know acknowledgements yet.
+             */
+            acknowledgements?: components["schemas"]["ExportedOwnAcknowledgement"][];
             /** @description The messages the account pinned, including those of others. */
             pins: components["schemas"]["ExportedOwnPin"][];
             /** @description What the account has scheduled and the server has not sent yet, pending or failed; by time. */
@@ -6651,6 +6841,11 @@ export interface components {
              *     did not know saved messages yet.
              */
             savedMessages?: components["schemas"]["ExportedSavedMessage"][];
+            /**
+             * @description The self-deleting messages the account has opened, as long as they exist, without what they say. Missing in a
+             *     file of a server that did not know them yet.
+             */
+            openings?: components["schemas"]["ExportedOpening"][];
             /**
              * @description The links the account added below the headers of conversations that still exist. Missing in a file of a
              *     server that did not know them yet.
@@ -6763,6 +6958,14 @@ export interface components {
              */
             remindAt: string | null;
         };
+        ExportedOpening: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            openedAt: string;
+        };
         ExportedScheduledMessage: {
             /** Format: uuid */
             id: string;
@@ -6782,6 +6985,10 @@ export interface components {
             via?: string | null;
             /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
             alsoInConversation?: boolean;
+            /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
+            priority?: components["schemas"]["MessagePriority"] | null;
+            /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
+            acknowledgementRequested?: boolean;
         };
         ExportedMembership: {
             /**
@@ -6861,6 +7068,20 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        ExportedOwnAcknowledgement: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            acknowledgedAt: string;
+        };
+        ExportedAcknowledgement: {
+            /** Format: uuid */
+            memberId: string;
+            /** Format: date-time */
+            acknowledgedAt: string;
+        };
         /**
          * @description A message or reply as it currently stands. Mentions appear as IDs in the text, as in the API
          *     (`Message`). `threadRootId` can name a deleted message that is missing from the file.
@@ -6914,6 +7135,19 @@ export interface components {
              *     the files of the copy. `null` for every other message. Missing in a file of a pod of an earlier release.
              */
             forwarded?: components["schemas"]["ExportedForward"] | null;
+            /** @description As `Message.priority`. Missing in a file of a pod of an earlier release. */
+            priority?: components["schemas"]["MessagePriority"] | null;
+            /**
+             * @description Who has acknowledged the message, in the order they did; `null` for a message that does not ask for it.
+             *     Missing in a file of a pod of an earlier release.
+             */
+            acknowledgements?: components["schemas"]["ExportedAcknowledgement"][] | null;
+            /**
+             * @description For a message that deletes itself, for how long it is readable and when it ends; `null` for every other one.
+             *     `body` is its text in the export of its author, and empty in that of a Space. Missing in a file of a pod of
+             *     an earlier release.
+             */
+            selfDeleting?: components["schemas"]["SelfDeleting"] | null;
         };
         ExportedForward: {
             /**
@@ -9889,6 +10123,34 @@ export interface components {
              */
             reacted?: boolean;
         };
+        /**
+         * @description How a message stands out among the others, as its author chose when sending it. It does not say whom the
+         *     message notifies. A client that does not know a value shows the message like one without a priority.
+         * @enum {string}
+         */
+        MessagePriority: "important" | "urgent";
+        /**
+         * @description What became of the request to acknowledge a message (`putAcknowledgement`). `listAcknowledgements` names who
+         *     has and who has not.
+         */
+        MessageAcknowledgement: {
+            /**
+             * Format: int64
+             * @description How many members have acknowledged, also those who have left the conversation since.
+             */
+            count: number;
+            /**
+             * @description Whether the requesting member is among them. Missing in events: they go to everyone, and every client keeps
+             *     what it knows about itself and reads its own acknowledgement from `MessageEvent.acknowledgement`.
+             */
+            acknowledged?: boolean;
+            /**
+             * Format: date-time
+             * @description When the requesting member acknowledged: they can take it back for `acknowledgementUndoMinutes` from then
+             *     on. Missing if they have not, and in events.
+             */
+            acknowledgedAt?: string;
+        };
         /** @description What the history shows next to a message with replies. */
         ThreadSummary: {
             /** @description Number of replies; deleted ones still count until retention removes them. */
@@ -9976,8 +10238,8 @@ export interface components {
             /** @description Set on a message with replies. */
             thread: components["schemas"]["ThreadSummary"] | null;
             /**
-             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files, pin, the
-             *     state of its buttons.
+             * @description Counts every change to the message: text, deletion, reactions, acknowledgements, replies, state of its
+             *     files, pin, the state of its buttons.
              *     Of two versions of the same message, the one with the higher value applies.
              */
             revision: number;
@@ -10024,6 +10286,70 @@ export interface components {
              *     and events of a pod of an earlier release.
              */
             forwarded?: components["schemas"]["ForwardedMessage"] | null;
+            /**
+             * @description How the author marked the message when sending it; `null` for a message without a mark, for a reply and for
+             *     a deleted message. Missing in the answers and events of a pod of an earlier release.
+             */
+            priority?: components["schemas"]["MessagePriority"] | null;
+            /**
+             * @description For a message that asks everybody in the conversation to confirm it, how many have; `null` for one that
+             *     does not, for a reply and for a deleted message. Missing in the answers and events of a pod of an earlier
+             *     release.
+             */
+            acknowledgement?: components["schemas"]["MessageAcknowledgement"] | null;
+            /**
+             * @description Says that the message deletes itself (specification 3.7); `null` for every other message and for a deleted
+             *     one. `body` is empty then, and `mentions`, `mentionsAll` and `groupMentions` say nothing about the text:
+             *     whoever may open the message gets it from `openMessage`. The same for every reader: which of them a member
+             *     has opened, only they learn (`listMessageOpenings`). Such a message can be neither edited nor answered,
+             *     forwarded, pinned or saved (`forbidden`; `invalid_request` on `forward`). Missing in the answers and events
+             *     of a pod of an earlier release; a client that does not know the field shows a message without text.
+             */
+            selfDeleting?: components["schemas"]["SelfDeleting"] | null;
+        };
+        SelfDeleting: {
+            readableSeconds: components["schemas"]["ReadableSeconds"];
+            /**
+             * Format: date-time
+             * @description When the message is deleted for everybody at the latest: `selfDeletingDays` after it was sent, or earlier with
+             *     the period of the Space or the channel. It goes before that once everybody who may open it has done so and
+             *     their time is over.
+             */
+            endsAt: string;
+        };
+        /** @description What a self-deleting message says, with the names behind the identifiers in its text, as in `Message`. */
+        OpenedMessage: {
+            /** @description The text, Markdown, as in `Message.body`. */
+            body: string;
+            mentions: components["schemas"]["MemberRef"][];
+            groupMentions: components["schemas"]["GroupRef"][];
+            customEmoji: components["schemas"]["CustomEmojiRef"][];
+            /**
+             * @description For how many more seconds the member may read the text, rounded up. A client counts them itself from the moment
+             *     it asked, whatever the clock of the device says, and takes the text away at the end.
+             */
+            secondsLeft: number;
+        };
+        /** @description A self-deleting message the member has opened. */
+        MessageOpening: {
+            /** Format: uuid */
+            messageId: string;
+            /** @description For how many more seconds the member may read it, rounded up; 0 once their time is over. */
+            secondsLeft: number;
+        };
+        MessageOpeningList: {
+            items: components["schemas"]["MessageOpening"][];
+            nextCursor: string | null;
+        };
+        /** @description How many have opened a self-deleting message, never who. */
+        MessageOpeningCount: {
+            /** @description How many have opened it. */
+            opened: number;
+            /**
+             * @description How many may open it, with those who have: the active people who belonged to the conversation when it was sent,
+             *     without its author.
+             */
+            readers: number;
         };
         /**
          * @description The copy of a message as it was when it was forwarded: later edits of the original do not reach it. If the
@@ -10310,9 +10636,28 @@ export interface components {
              *     draft.
              */
             keepDraft?: boolean;
+            selfDeleting?: components["schemas"]["SelfDeletingCreate"];
         };
+        /**
+         * @description Makes the message one that deletes itself (`createMessage`). A reply never does (`invalid_request` on
+         *     `selfDeleting`): the field is part of it so that nobody who sends one there finds the text in the open.
+         */
+        SelfDeletingCreate: {
+            readableSeconds: components["schemas"]["ReadableSeconds"];
+        };
+        /**
+         * @description For how long somebody reads a self-deleting message once they have opened it.
+         * @enum {integer}
+         */
+        ReadableSeconds: 60 | 600 | 3600 | 86400;
         ConversationMessageCreate: components["schemas"]["MessageCreate"] & {
             forward?: components["schemas"]["ForwardCreate"];
+            priority?: components["schemas"]["MessagePriority"];
+            /**
+             * @description Asks everybody in the conversation to acknowledge the message (`Message.acknowledgement`); `false`
+             *     without it.
+             */
+            acknowledgementRequested?: boolean;
         };
         /**
          * @description The message to forward. The text next to it is the comment and may be empty; the message carries no files of its
@@ -10353,7 +10698,10 @@ export interface components {
         MessageVersion: {
             /** @description Names the text within its message and counts up with every edit. Numbers beyond the limit are missing. */
             number: number;
-            /** @description As `Message.body`; empty for a message that had files or forwarded another one and no text. */
+            /**
+             * @description As `Message.body`; empty for a message that had files or forwarded another one and no text, and for one that
+             *     deletes itself (`Message.selfDeleting`), which cannot be edited.
+             */
             body: string;
             /** @description As `Message.via`, while the message said this. */
             via: string | null;
@@ -10488,6 +10836,16 @@ export interface components {
              *     in the answers of a pod of an earlier release.
              */
             via?: string | null;
+            /**
+             * @description The priority the message is sent with, `null` without one. Missing in the answers of a pod of an earlier
+             *     release.
+             */
+            priority?: components["schemas"]["MessagePriority"] | null;
+            /**
+             * @description Whether the message asks to be acknowledged once it is sent. Missing in the answers of a pod of an earlier
+             *     release.
+             */
+            acknowledgementRequested?: boolean;
         };
         ScheduledMessageList: {
             items: components["schemas"]["ScheduledMessage"][];
@@ -10515,6 +10873,10 @@ export interface components {
             alsoInConversation?: boolean;
             /** @description As in `MessageCreate`. */
             attachments?: string[];
+            /** @description As in `ConversationMessageCreate`; with `threadRootId` it is `invalid_request` on this field. */
+            priority?: components["schemas"]["MessagePriority"];
+            /** @description As in `ConversationMessageCreate`; with `threadRootId`, `true` is `invalid_request` on this field. */
+            acknowledgementRequested?: boolean;
         };
         ScheduledMessageUpdate: {
             /** @description May be empty if the message carries files. */
@@ -11328,10 +11690,17 @@ export interface components {
             items: components["schemas"]["SearchResult"][];
             nextCursor: string | null;
             /**
-             * @description With `sort=relevance`: more messages match than the latest `rankedSearchResults` (`x-limits`), and only those
-             *     are ranked and listed. Always `false` with `sort=newest`, whose pages lead to every hit.
+             * @description With `sort=relevance`: more messages match than `rankedSearchResults` (`x-limits`), and only that many are
+             *     listed: with `partsOfWords` the best of all, without it those that were ranked. Always `false` with
+             *     `sort=newest`, whose pages lead to every hit.
              */
             truncated: boolean;
+            /**
+             * @description Whether words were also looked for inside other words. Always `false` in an installation without a search
+             *     engine (the public configuration says so as well, `partsOfWords`), and in one with an engine while it cannot
+             *     answer.
+             */
+            partsOfWords: boolean;
         };
         ThreadList: {
             items: components["schemas"]["Thread"][];
@@ -11345,6 +11714,21 @@ export interface components {
         };
         ReactionList: {
             items: components["schemas"]["MemberReaction"][];
+            nextCursor: string | null;
+        };
+        /** @enum {string} */
+        AcknowledgementState: "given" | "missing";
+        MemberAcknowledgement: {
+            member: components["schemas"]["MemberRef"];
+            /**
+             * Format: date-time
+             * @description When the member acknowledged the message; `null` for one who has not. A time before `Message.editedAt` means
+             *     that the text has changed since.
+             */
+            acknowledgedAt: string | null;
+        };
+        AcknowledgementList: {
+            items: components["schemas"]["MemberAcknowledgement"][];
             nextCursor: string | null;
         };
         UnreadCount: {
@@ -11400,11 +11784,12 @@ export interface components {
         };
         /**
          * @description A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-         *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
+         *     carries `deletedAt` and no text), with one reaction or acknowledgement more or less, one file less, pinned or unpinned, with
          *     its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
          *     thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history; one
          *     that was also sent to the conversation (`conversationPlace`) belongs in both and comes once. Goes to all
-         *     members of the conversation; `reactions[].reacted` is therefore missing.
+         *     members of the conversation; `reactions[].reacted` and what `acknowledgement` says about the reader are
+         *     therefore missing.
          *     The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
          *     `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
          *     whoever loads the message gets every name they may see.
@@ -11418,6 +11803,7 @@ export interface components {
             conversationId: string;
             message: components["schemas"]["Message"];
             reaction?: components["schemas"]["ReactionChange"];
+            acknowledgement?: components["schemas"]["AcknowledgementChange"];
             pin?: components["schemas"]["PinChange"];
         };
         /**
@@ -11450,6 +11836,21 @@ export interface components {
             memberId: string;
             /** @description `false`: taken back. */
             added: boolean;
+        };
+        /**
+         * @description The acknowledgement that triggered a `message.updated`. The number is in the message; from this, a client only
+         *     reads whether it was its own (from another device).
+         */
+        AcknowledgementChange: {
+            /** Format: uuid */
+            memberId: string;
+            /** @description `false`: taken back. */
+            added: boolean;
+            /**
+             * Format: date-time
+             * @description When the member acknowledged; missing when they took it back.
+             */
+            acknowledgedAt?: string;
         };
         /**
          * @description Retention has removed messages of the conversation for good (`putSpaceRetention`): everything that was sent at or
@@ -11655,6 +12056,33 @@ export interface components {
             type: "saved.changed";
             /** Format: uuid */
             spaceId: string;
+        };
+        /**
+         * @description The member has opened a self-deleting message (`openMessage`); the client reloads what they have opened
+         *     (`listMessageOpenings`). Carries no data. Goes only to this member, on all devices.
+         */
+        OpeningsChangedEvent: {
+            /** @enum {string} */
+            type: "openings.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
+         * @description Somebody has opened a self-deleting message for the first time. Goes only to its author, on all devices, and says
+         *     how many have by now, of how many who may (`countMessageOpenings`), never who. Of two events about a message,
+         *     the one with the higher `opened` applies.
+         */
+        MessageOpenedEvent: {
+            /** @enum {string} */
+            type: "message.opened";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
+            opened: number;
+            readers: number;
         };
         /**
          * @description The words the member wants to hear of in the Space have changed (`putKeywords`); the client reloads them
@@ -17370,6 +17798,86 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    putAcknowledgement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message with the acknowledgement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAcknowledgement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member has not acknowledged the message. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAcknowledgements: {
+        parameters: {
+            query?: {
+                /** @description Whom the list names; `given` without it. */
+                state?: components["schemas"]["AcknowledgementState"];
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the members */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcknowledgementList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     createMessageChoice: {
         parameters: {
             query?: never;
@@ -17395,6 +17903,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    openMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The text, and for how long the member may read it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    countMessageOpenings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageOpeningCount"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listMessageOpenings: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the openings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageOpeningList"];
                 };
             };
             default: components["responses"]["Error"];

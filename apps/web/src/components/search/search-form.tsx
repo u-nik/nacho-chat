@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { LIMITS } from "@/constants/limits";
 import { isChannel } from "@/lib/conversations";
+import { publicConfig } from "@/lib/public-config";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { filterCount } from "@/lib/search";
 import { useMessages } from "@/messages";
@@ -61,8 +62,8 @@ export function SearchForm({ space }: { space: Space }) {
           </Button>
         </div>
         {problem === null ? (
-          <p id={`${id}-hint`} className="text-caption text-muted">
-            {texts.hint}
+          <p id={`${id}-hint`} className="text-caption text-muted" data-testid="search-hint">
+            {publicConfig.partsOfWords ? texts.hintWithParts : texts.hint({ min: LIMITS.searchBeginningLength })}
           </p>
         ) : (
           <p id={`${id}-hint`} role="alert" className="text-caption text-danger" data-testid="search-input-error">

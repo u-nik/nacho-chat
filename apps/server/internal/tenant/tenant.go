@@ -21,7 +21,7 @@ import (
 )
 
 // Outbox collects the events of a transaction. They go out once the transaction is committed and not at
-// all when it is not: nobody hears of a change that did not happen (AGENTS.md, Mandantentrennung). Next to them
+// all when it is not: nobody hears of a change that did not happen (AGENTS.md, Server). Next to them
 // it collects what happened in conversations (Occur), for the bots that subscribed to them and for the workflows
 // that start on it: what follows from it is queued in the same transaction, just before it commits (Subscribers).
 type Outbox struct {

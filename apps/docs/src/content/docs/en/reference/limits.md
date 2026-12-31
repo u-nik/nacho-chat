@@ -15,18 +15,23 @@ These limits are the same for every space. Only the number of people in a call c
 | Different emoji per message | 20 |
 | [Earlier texts](../messages/write.md#get-an-earlier-text-back) kept per edited message | 50 |
 | Pinned messages per conversation | 100 |
+| Take back an [acknowledgement](../messages/priority.md#acknowledge-a-message) | within 5 minutes |
 | [Links](../messages/links.md) per conversation | 25, title up to 80 characters, address up to 2,000 |
 | Drafts per person and space | 200 |
 | Scheduled messages per person and space | 100 |
 | How far ahead a message can be scheduled | 1 minute to 120 days |
 | [Saved messages](../messages/saved.md) per person and space | 500 |
 | How far ahead a reminder can be set | 1 minute to 120 days |
+| How long a [self-deleting message](../messages/self-deleting.md) is readable once opened | 1 minute, 10 minutes, 1 hour or 1 day |
+| How long a self-deleting message exists at most | 7 days |
 | [Keywords](../account/notifications.md#be-notified-about-words-of-your-own) per person and space | 20 |
 | Length of a keyword | 2 to 50 characters, up to 3 words |
 | How far back the [activity](../messages/activity.md) goes | 30 days |
 | [Period](../space/retention.md) after which messages are deleted | 1 to 3,650 days; a shorter one applies after 7 days |
 | Length of a search term | 200 characters |
-| Search results sorted by relevance | the latest 500 |
+| Beginning of the last word of a search that finds the whole one | at least 3 characters |
+| Word that is also found inside other words, with [parts of words](../messages/search.md#parts-of-words) | at least 3 characters |
+| Search results sorted by relevance | 500: the latest with the whole word, then the latest with its beginning; with parts of words the best 500 of all |
 
 ## Files and pictures
 

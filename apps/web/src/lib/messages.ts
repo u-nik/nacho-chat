@@ -1,4 +1,5 @@
 import { HISTORY_PAGE_SIZE, HISTORY_PAGES_MAX, MESSAGE_GROUP_MS } from "../constants/chat.ts";
+import { keepMarks } from "./acknowledgements.ts";
 import type { components } from "./api/schema";
 import { said } from "./forwarding.ts";
 import { sameCustomStatus } from "./members.ts";
@@ -185,7 +186,12 @@ export function lastAuthor(messages: readonly Message[], memberId: string): Mess
 // Whether the person can edit the message as long as its channel is not archived: not a deleted one, and not the entry of
 // a call, which the server writes (3.29).
 export function isEditable(space: Standing, message: Message): boolean {
-  return message.deletedAt === null && message.kind !== "call" && canEditMessage(space, message.author.id);
+  return (
+    message.deletedAt === null &&
+    message.kind !== "call" &&
+    message.selfDeleting == null &&
+    canEditMessage(space, message.author.id)
+  );
 }
 
 // The message as the conversation's history holds it: a reply that was also sent there (`conversationPlace`) has a place of
@@ -290,7 +296,10 @@ export function newerMessage(current: Message, next: Message): Message {
       return current;
     }
   }
-  return keepStatus(current, keepPlace(current, keepOrigin(current, keepOwnReactions(current, next))));
+  return keepStatus(
+    current,
+    keepPlace(current, keepOrigin(current, keepMarks(current, keepOwnReactions(current, next)))),
+  );
 }
 
 // The message without one of its files, as the server shows it after the removal. The same object if the file is no

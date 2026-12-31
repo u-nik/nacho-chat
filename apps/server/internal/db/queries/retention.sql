@@ -226,13 +226,15 @@ where d.space_id = @space_id
 -- name: ExpireMessages :exec
 -- The text goes as with MarkMessageDeleted, and so does what a message of a webhook or a workflow called itself.
 update messages
-set body        = '',
-    via         = null,
-    label_name  = null,
-    label_emoji = null,
-    deleted_at  = coalesce(deleted_at, now()),
-    expired_at  = now(),
-    revision    = revision + 1
+set body                      = '',
+    via                       = null,
+    label_name                = null,
+    label_emoji               = null,
+    priority                  = null,
+    acknowledgement_requested = false,
+    deleted_at                = coalesce(deleted_at, now()),
+    expired_at                = now(),
+    revision                  = revision + 1
 where space_id = @space_id
   and id = any (@ids::uuid[]);
 
@@ -245,7 +247,9 @@ named as (
 reacted as (
     delete from reactions x where x.space_id = @space_id and x.message_id = any (@ids::uuid[])),
 pinned as (
-    delete from pinned_messages x where x.space_id = @space_id and x.message_id = any (@ids::uuid[]))
+    delete from pinned_messages x where x.space_id = @space_id and x.message_id = any (@ids::uuid[])),
+covered as (
+    delete from self_deleting_messages x where x.space_id = @space_id and x.message_id = any (@ids::uuid[]))
 delete from message_search x where x.space_id = @space_id and x.message_id = any (@ids::uuid[]);
 
 -- name: DeleteNotificationsOfMessages :exec

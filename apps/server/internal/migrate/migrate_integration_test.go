@@ -534,21 +534,26 @@ func (r statementRecorder) WithAttrs([]slog.Attr) slog.Handler { return r }
 func (r statementRecorder) WithGroup(string) slog.Handler { return r }
 
 // A request of the previous release that reads the tables a migration changes in the other order does not deadlock with
-// it: the migration holds neither while it waits for the other.
+// it: the migration holds neither while it waits for the other. Neither does one that writes them.
 func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
 		version        int64
 		held, awaiting string
+		// Reading conflicts with little that a migration does; a foreign key and a trigger wait only for who writes.
+		mode string
 	}{
 		// A page of the history.
-		{18, "accounts", "reactions"},
+		{18, "accounts", "reactions", "access share"},
 		// The invitations offered to an account.
-		{58, "invitations", "memberships"},
+		{58, "invitations", "memberships", "access share"},
 		// A new name of an account, which the Spaces of the account hear of.
-		{100, "accounts", "memberships"},
+		{100, "accounts", "memberships", "access share"},
+		// Somebody who sends a message, and the jobs that write entries of the search index.
+		{109, "messages", "message_search", "row exclusive"},
+		{109, "message_search", "messages", "row exclusive"},
 	} {
-		t.Run(fmt.Sprintf("%05d", test.version), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%05d after %s", test.version, test.held), func(t *testing.T) {
 			database := testenv.Database(t)
 			ctx := context.Background()
 			conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -568,7 +573,7 @@ func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = request.Rollback() })
-			if _, err := request.ExecContext(ctx, "select count(*) from "+test.held); err != nil {
+			if _, err := request.ExecContext(ctx, fmt.Sprintf("lock table %s in %s mode", test.held, test.mode)); err != nil {
 				t.Fatal(err)
 			}
 			migrated := make(chan error, 1)
@@ -593,7 +598,7 @@ func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
 				time.Sleep(20 * time.Millisecond)
 			}
 			// The request goes on to the other table, which the migration has already let go of.
-			if _, err := request.ExecContext(ctx, "select count(*) from "+test.awaiting); err != nil {
+			if _, err := request.ExecContext(ctx, fmt.Sprintf("lock table %s in %s mode", test.awaiting, test.mode)); err != nil {
 				t.Fatalf("the request after the migration took %s: %v", test.awaiting, err)
 			}
 			if err := request.Commit(); err != nil {
@@ -667,6 +672,108 @@ func TestTheMigrationOfEndsRunsAgainAfterAnInterruption(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 58); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
+}
+
+// What the search index held before 00109 is not in its partitions, so every Space there is waits for the job that copies
+// it, and is searched as before until then (docs/specification.md 5.11). A pod of the release before that writes an entry
+// from then on has it copied at once, and a Space that is created later never waits. The migration commits statement by
+// statement: it runs again from the top after a pod died halfway.
+func TestTheMigrationOfTheSearchIndexNamesTheSpacesToCopy(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 108); err != nil {
+		t.Fatalf("down to 108: %v", err)
+	}
+	// A Space with one message in the search index, as the release before writes it.
+	space := func(slug string) (id, member, message uuid.UUID) {
+		t.Helper()
+		id, member, message = uuid.New(), uuid.New(), uuid.New()
+		channel := uuid.New()
+		for _, statement := range []struct {
+			query string
+			args  []any
+		}{
+			{"insert into spaces (id, slug, name) values ($1, $2, $2)", []any{id, slug}},
+			{"insert into memberships (space_id, id, role, status, kind, display_name) values ($1, $2, 'owner', 'active', 'person', 'Ada')", []any{id, member}},
+			{"insert into conversations (space_id, id, kind, name, created_by) values ($1, $2, 'public', 'general', $3)", []any{id, channel, member}},
+			{"insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", []any{id, channel, member}},
+			{"insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, search_indexed) values ($1, $2, $3, 1, $4, gen_random_uuid(), 'the plan', true)", []any{id, message, channel, member}},
+			{"insert into message_search (space_id, message_id, search, has_link) values ($1, $2, to_tsvector('english', 'the plan'), false)", []any{id, message}},
+		} {
+			if _, err := conn.ExecContext(ctx, statement.query, statement.args...); err != nil {
+				t.Fatalf("%s: %v", statement.query, err)
+			}
+		}
+		return id, member, message
+	}
+	// Whether the Space waits for the job, how many of its entries are in the partitions, and what its member finds.
+	check := func(what string, id, member, message uuid.UUID, waits bool, copied int) {
+		t.Helper()
+		var gotWaits bool
+		var gotCopied int
+		if err := conn.QueryRowContext(ctx, "select exists (select from search_unfilled where space_id = $1), (select count(*) from search_entries where space_id = $1)", id).Scan(&gotWaits, &gotCopied); err != nil {
+			t.Fatal(err)
+		}
+		if gotWaits != waits || gotCopied != copied {
+			t.Errorf("%s: waits for the job %t with %d entries copied, want %t with %d", what, gotWaits, gotCopied, waits, copied)
+		}
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, "select set_config('nacho.space_id', $1, true)", id.String()); err != nil {
+			t.Fatal(err)
+		}
+		var found uuid.UUID
+		if err := tx.QueryRowContext(ctx, `select coalesce((select f from nacho_find_messages('plan', $1, null, null, null, null, false, false, false,
+			'ffffffff-ffff-ffff-ffff-ffffffffffff', 10) f), '00000000-0000-0000-0000-000000000000')`, member).Scan(&found); err != nil {
+			t.Fatal(err)
+		}
+		if found != message {
+			t.Errorf("%s: its member finds %s, want %s", what, found, message)
+		}
+	}
+
+	before, ada, old := space("before")
+	if _, err := provider.UpTo(ctx, 109); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	check("a Space from before", before, ada, old, true, 0)
+	after, eve, fresh := space("after")
+	check("a Space created since", after, eve, fresh, false, 1)
+	if _, err := conn.ExecContext(ctx, "update message_search set has_link = true where message_id = $1", old); err != nil {
+		t.Fatal(err)
+	}
+	check("a Space from before with a changed entry", before, ada, old, true, 1)
+
+	// Once more from the top, as if only the version were missing.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 109"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 109); err != nil {
+		t.Fatalf("up after the version went missing: %v", err)
+	}
+	check("a Space from before, after a second run", before, ada, old, true, 1)
+	check("a Space created since, after a second run", after, eve, fresh, true, 1)
+	// Down and up again work as well.
+	if _, err := provider.DownTo(ctx, 108); err != nil {
+		t.Fatalf("down to 108 again: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 109); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	check("a Space from before, after down and up", before, ada, old, true, 0)
 }
 
 // 00068 commits statement by statement, and the index of 00069 is built concurrently: a pod that dies halfway leaves a
@@ -1793,5 +1900,75 @@ func TestTheMigrationOfTheFavoritesRunsAgainAfterAnInterruption(t *testing.T) {
 	var left int
 	if err := conn.QueryRowContext(ctx, "select count(*) from sidebar_sections where section = 'favorites'").Scan(&left); err != nil || left != 0 {
 		t.Errorf("the way down leaves %d rows of the favorites (%v), want none", left, err)
+	}
+}
+
+// Migration 00108 commits statement by statement as well: what a message was marked with meanwhile, and who confirmed it,
+// stays, and a row that nobody may write is refused, however often the migration ran.
+func TestTheMigrationOfThePriorityRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 107); err != nil {
+		t.Fatalf("down to 107: %v", err)
+	}
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	space, member, conversation, message := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind) values ($1, $2, 'member', 'removed', 'person')", space, member)
+	exec("insert into conversations (space_id, id, kind, name) values ($1, $2, 'public', 'general')", space, conversation)
+	say := func(id uuid.UUID, seq int) {
+		t.Helper()
+		exec("insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body) values ($1, $2, $3, $4, $5, $6, 'hello')",
+			space, id, conversation, seq, member, uuid.New())
+	}
+	say(message, 1)
+	// As far as the pod got before it died.
+	exec("alter table messages add column priority text, add column acknowledgement_requested boolean not null default false")
+	exec("update messages set priority = 'urgent', acknowledgement_requested = true")
+	if _, err := provider.UpTo(ctx, 108); err != nil {
+		t.Fatalf("up after an interruption: %v", err)
+	}
+	exec("insert into message_acknowledgements (space_id, message_id, member_id) values ($1, $2, $3)", space, message, member)
+	// Once more from the top, as if only the version were missing.
+	exec("delete from goose_db_version where version_id = 108")
+	if _, err := provider.ApplyVersion(ctx, 108, true); err != nil {
+		t.Fatalf("up to 108 a second time: %v", err)
+	}
+	var left int
+	if err := conn.QueryRowContext(ctx, `select count(*) from messages m join message_acknowledgements k on k.space_id = m.space_id and k.message_id = m.id
+		where m.priority = 'urgent' and m.acknowledgement_requested`).Scan(&left); err != nil || left != 1 {
+		t.Errorf("after it %d messages are urgent and confirmed (%v), want 1", left, err)
+	}
+	reply := uuid.New()
+	exec(`insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, thread_root_id) values ($1, $2, $3, 1, $4, $5, 'fine', $6)`,
+		space, reply, conversation, member, uuid.New(), message)
+	for what, statement := range map[string]string{
+		"a level nobody knows":    "update messages set priority = 'extreme' where thread_root_id is null",
+		"a reply with a priority": "update messages set priority = 'urgent' where thread_root_id is not null",
+		"a reply that asks":       "update messages set acknowledgement_requested = true where thread_root_id is not null",
+	} {
+		if _, err := conn.ExecContext(ctx, statement); err == nil {
+			t.Errorf("%s is kept", what)
+		}
+	}
+	// What the previous release writes knows neither.
+	say(uuid.New(), 2)
+	if _, err := provider.DownTo(ctx, 107); err != nil {
+		t.Fatalf("down to 107 with marked messages: %v", err)
 	}
 }

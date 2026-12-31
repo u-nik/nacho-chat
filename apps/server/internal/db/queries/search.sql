@@ -11,6 +11,7 @@
 -- for editing and deleting. A lock taken in here would not do. After waiting for it, PostgreSQL reads the message
 -- again, but of the forwarded text and the files it keeps what it saw before the wait, and would write back what was
 -- deleted meanwhile.
+-- A self-deleting message gets no entry: with an empty one, a search that only excludes words would find it.
 insert into message_search (space_id, message_id, search, has_link)
 select m.space_id, m.id,
        to_tsvector(nacho_search_config(s.search_language),
@@ -31,6 +32,10 @@ cross join lateral (
 where m.space_id = @space_id
   and m.id = any (@ids::uuid[])
   and m.deleted_at is null
+  and not exists (select 1
+                  from self_deleting_messages d
+                  where d.space_id = m.space_id
+                    and d.message_id = m.id)
 order by m.id
 on conflict (space_id, message_id) do update set search = excluded.search, has_link = excluded.has_link;
 
@@ -39,13 +44,25 @@ delete from message_search
 where space_id = @space_id
   and message_id = @message_id;
 
+-- name: ReadSearch :one
+-- How PostgreSQL reads each of the texts as a search in the given language, in their order. It accepts any text and
+-- never reports a syntax error; a text without a word to search for is empty. The queries below take what
+-- internal/chat/search_words.go makes of the answers, as words.
+select array(
+    select websearch_to_tsquery(nacho_search_config(@search_language), t.body)::text
+    from unnest(@texts::text[]) with ordinality as t (body, place)
+    order by t.place
+)::text[] as readings;
+
 -- name: SearchCandidates :many
--- The next messages of the Space of the transaction that match the query, the newest first, from the index of the
--- words (nacho_search_candidates). They come from every conversation, also from those the member does not belong to:
--- only SearchAmongCandidates says which of them the member finds.
+-- The next messages of the Space of the transaction that match the query, in the conversations of the member and as the
+-- filters want them, the newest first (nacho_find_messages). In a Space whose search index is not complete yet they come
+-- from every conversation and without the filters. Either way, only SearchAmongCandidates says which of them the member
+-- finds.
 select c.message_id::uuid
-from nacho_search_candidates(websearch_to_tsquery(nacho_search_config(@search_language), @query), @before_id, @max_rows)
-    as c (message_id)
+from nacho_find_messages(cast(@words::text as tsquery), @member_id, sqlc.narg('conversation_id')::uuid, sqlc.narg('author_id')::uuid,
+                         sqlc.narg('since')::timestamptz, sqlc.narg('until')::timestamptz, @has_file::boolean, @has_link::boolean,
+                         @in_threads::boolean, @before_id, @max_rows) as c (message_id)
 order by c.message_id desc;
 
 -- name: SearchAmongCandidates :many
@@ -58,7 +75,7 @@ join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and
 join conversation_members cm
   on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = @member_id
 where x.space_id = @space_id
-  and x.search @@ websearch_to_tsquery(nacho_search_config(@search_language), @query)
+  and x.search @@ cast(@words::text as tsquery)
   and x.message_id = any (@candidates::uuid[])
   and h.deleted_at is null
   and (sqlc.narg('conversation_id')::uuid is null or h.conversation_id = sqlc.narg('conversation_id'))
@@ -83,7 +100,7 @@ where x.space_id = @space_id
         and (@has_file or @has_link or not
              to_tsvector(nacho_search_config(@search_language),
                          regexp_replace(h.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
-                 @@ websearch_to_tsquery(nacho_search_config(@search_language), @query)))
+                 @@ cast(@words::text as tsquery)))
 order by x.message_id desc
 limit @max_rows;
 
@@ -102,7 +119,7 @@ join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and
 join conversation_members cm
   on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = @member_id
 where x.space_id = @space_id
-  and x.search @@ websearch_to_tsquery(nacho_search_config(@search_language), @query)
+  and x.search @@ cast(@words::text as tsquery)
   and x.message_id < @before_id
   and h.deleted_at is null
   and (sqlc.narg('conversation_id')::uuid is null or h.conversation_id = sqlc.narg('conversation_id'))
@@ -127,7 +144,7 @@ where x.space_id = @space_id
         and (@has_file or @has_link or not
              to_tsvector(nacho_search_config(@search_language),
                          regexp_replace(h.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
-                 @@ websearch_to_tsquery(nacho_search_config(@search_language), @query)))
+                 @@ cast(@words::text as tsquery)))
 order by x.message_id desc
 limit @max_rows;
 
@@ -137,14 +154,19 @@ limit @max_rows;
 -- not occur, so the same messages have the same relevance, and stand in the same order, whenever somebody asks. Of two
 -- that match equally well, the newer one comes first. least_rank stands in for the rank of a message that matches
 -- without any word of the query, as for one that only excludes words: zero has no logarithm.
+-- whole is the query with its last word as a word, and not as the beginning of one as well: what matches it is ranked by
+-- it, and what matches only words gets beginning on top, a number so far below zero that it stands behind all of those.
 -- A copy whose original is gone counts for its own text alone, as in SearchMessages: its place would otherwise tell of
 -- the words the index still has.
 select x.message_id,
-       (ln(greatest(ts_rank_cd(words.search, websearch_to_tsquery(nacho_search_config(@search_language), @query),
-                               @normalization::integer),
-                    @least_rank::real)::double precision) / ln(2::double precision)
+       (case when hit.whole then 0 else @beginning::double precision end
+        + ln(greatest(ts_rank_cd(words.search,
+                                 case when hit.whole then cast(@whole::text as tsquery) else cast(@words::text as tsquery) end,
+                                 @normalization::integer),
+                      @least_rank::real)::double precision) / ln(2::double precision)
         + extract(epoch from m.created_at)::double precision / @half_life_seconds::double precision
-       )::double precision as relevance
+       )::double precision as relevance,
+       hit.whole::boolean as whole
 from message_search x
 join messages m on m.space_id = x.space_id and m.id = x.message_id
 cross join lateral (
@@ -160,7 +182,10 @@ cross join lateral (
         then to_tsvector(nacho_search_config(@search_language),
                          regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
         else x.search end as search
+    -- Keeps PostgreSQL from asking once for every place that names the words.
+    offset 0
 ) words
+cross join lateral (select words.search @@ cast(@whole::text as tsquery) as whole) hit
 where x.space_id = @space_id
   and x.message_id = any (@ids::uuid[])
 order by relevance desc, x.message_id desc;
@@ -173,7 +198,7 @@ order by relevance desc, x.message_id desc;
 select sqlc.embed(m),
        ts_headline(nacho_search_config(@search_language),
                    regexp_replace(m.body || coalesce(E'\n' || w.body, ''), '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
-                   websearch_to_tsquery(nacho_search_config(@search_language), @query),
+                   cast(@words::text as tsquery),
                    'HighlightAll=true, StartSel=' || @mark_start::text || ', StopSel=' || @mark_end::text)::text as marked
 from messages m
 join conversations c on c.space_id = m.space_id and c.id = m.conversation_id and c.deleted_at is null
@@ -242,3 +267,40 @@ where space_id = @space_id
 
 -- name: SpacesToIndex :many
 select nacho_spaces_to_index(@max_rows);
+
+-- name: SpacesToFill :many
+select nacho_spaces_to_fill(@after, @max_rows);
+
+-- name: TakeSearchToFill :one
+-- Up to which message the entries of a Space from before 00109 are in the partitions. The row stays held until the batch
+-- is in; there is none if the Space is complete, or somebody else fills it right now. The Space is held first: whoever
+-- deletes it for good waits for the batch, and not in the middle of deleting what the batch is about to need.
+select u.filled_upto
+from spaces s
+join search_unfilled u on u.space_id = s.id
+where s.id = @space_id
+for key share of s
+for update of u skip locked;
+
+-- name: ListSearchEntriesToFill :many
+select message_id
+from message_search
+where space_id = @space_id
+  and message_id > @after
+order by message_id
+limit @max_rows;
+
+-- name: FillSearchEntries :exec
+-- Copies the entries of the given messages into the partitions. The caller holds the messages, since a statement before
+-- this one: nobody changes or deletes an entry between reading it here and the end of the transaction. What the triggers
+-- have brought over in the meantime is what this writes again.
+select nacho_copy_search(@space_id, @ids::uuid[]);
+
+-- name: NoteSearchFilled :exec
+update search_unfilled
+set filled_upto = @filled_upto
+where space_id = @space_id;
+
+-- name: CompleteSearchToFill :exec
+delete from search_unfilled
+where space_id = @space_id;

@@ -79,6 +79,7 @@ type message struct {
 	SentAt   time.Time  `json:"sentAt"`
 	EditedAt *time.Time `json:"editedAt,omitempty"`
 	Kind     string     `json:"kind,omitempty" jsonschema:"action for a message in the form of /me, call for the entry of a call; left out otherwise"`
+	Priority string     `json:"priority,omitempty" jsonschema:"important or urgent, as the author marked the message; left out for a message without a mark"`
 	Text     string     `json:"text" jsonschema:"Markdown with names in place of mentions; empty for a deleted message"`
 	// Truncated says that Text is a part.
 	Truncated bool       `json:"truncated,omitempty" jsonschema:"the text is only a part; read the message for all of it"`
@@ -89,6 +90,8 @@ type message struct {
 	Replies   int        `json:"replies,omitempty" jsonschema:"number of replies in its thread"`
 	ReplyTo   string     `json:"replyTo,omitempty" jsonschema:"for a reply, the ID of the message it replies to"`
 	Deleted   bool       `json:"deleted,omitempty"`
+	// SelfDeleting tells a message without text apart from an empty one.
+	SelfDeleting bool `json:"selfDeleting,omitempty" jsonschema:"the message deletes itself: only the people it was sent to can read it, in Nacho, and no application gets its text; it cannot be replied to"`
 }
 
 func at(t time.Time) time.Time {
@@ -103,6 +106,9 @@ func messageOf(from openapi.Message, channels map[uuid.UUID]string) message {
 	}
 	if from.Kind != openapi.Text {
 		shown.Kind = string(from.Kind)
+	}
+	if from.Priority != nil {
+		shown.Priority = string(*from.Priority)
 	}
 	if from.Label != nil && from.Label.Name != nil {
 		shown.ShownAs = *from.Label.Name
@@ -129,6 +135,7 @@ func messageOf(from openapi.Message, channels map[uuid.UUID]string) message {
 	if from.Thread != nil {
 		shown.Replies = from.Thread.ReplyCount
 	}
+	shown.SelfDeleting = from.SelfDeleting != nil
 	if from.ThreadRootId != nil {
 		shown.ReplyTo = from.ThreadRootId.String()
 	}

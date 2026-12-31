@@ -21,13 +21,17 @@ helm=(helm --kubeconfig "$kubeconfig" --kube-context "$context" --namespace "$na
 kubectl=(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$namespace")
 restore=(dev/scripts/restore.sh "$kubeconfig" "$context" "$namespace")
 
-# What must outlive the release, one per line with its UID: whatever is created anew gets another one.
+# What must outlive the release, one per line with its UID: whatever is created anew gets another one. The volume of the
+# search engine is none of it: it goes with the release, and worker makes its index again.
+index=data-nacho-opensearch-0
 held() {
   {
     "${kubectl[@]}" get clusters.postgresql.cnpg.io,objectstores.barmancloud.cnpg.io,persistentvolumeclaims -o json
     "${kubectl[@]}" get secrets --selector app.kubernetes.io/component=generated-secret -o json
     "${kubectl[@]}" get secret nacho-backup-region -o json
-  } | jq -r 'if .kind == "List" then .items[] else . end | "\(.kind)/\(.metadata.name) \(.metadata.uid)"' | sort
+  } | jq -r 'if .kind == "List" then .items[] else . end
+    | select(.kind != "PersistentVolumeClaim" or .metadata.name != "'"$index"'")
+    | "\(.kind)/\(.metadata.name) \(.metadata.uid)"' | sort
 }
 
 # same <moment>: everything recorded before the release went is still what it was.
@@ -77,6 +81,7 @@ case "$step" in
       Secret/nacho-backup-store Secret/nacho-backup-region; do
       grep -q "^$name " "$kept/held" || { echo "reinstall.sh: the installation has no $name" >&2; exit 1; }
     done
+    "${kubectl[@]}" get persistentvolumeclaim "$index" -o name
 
     echo "== helm upgrade over a StatefulSet from before"
     upgraded
@@ -93,6 +98,8 @@ case "$step" in
       exit 1
     fi
     same "after helm uninstall"
+    # Kubernetes takes it away once the pod is gone. What people wrote would stay behind in it otherwise.
+    "${kubectl[@]}" wait --for=delete "persistentvolumeclaim/$index" --timeout 2m
 
     refused "$other" "a new installation under another name" install nacho --set fullnameOverride=acme
     refused "invalid ownership metadata" "another release over the data of this one" \

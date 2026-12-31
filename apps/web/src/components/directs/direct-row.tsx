@@ -4,6 +4,7 @@ import { useWaitingDrafts } from "@/components/drafts/use-draft-sync";
 import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
 import { CustomStatusDetails } from "@/components/members/custom-status-details";
 import { useCustomStatus } from "@/components/members/use-custom-status";
+import { PriorityMark } from "@/components/message/priority-mark";
 import { useNamedMessage } from "@/components/message/use-named-message";
 import { ConversationAvatar } from "@/components/sidebar/conversation-avatar";
 import { ConversationMarks } from "@/components/sidebar/conversation-marks";
@@ -111,6 +112,7 @@ export const DirectRow = memo(function DirectRow({
               )}
             </span>
             <span className="flex min-h-5 min-w-0 items-center gap-2 text-caption">
+              <PriorityMark priority={last?.priority} />
               <DirectText space={space} conversation={conversation} last={last} channels={channels} />
               <SidebarCounters
                 counts={{ unread, mentions }}
@@ -187,6 +189,7 @@ function LastLine({ space, conversation, message, text, channels }: LastLineProp
       {
         ...texts.line,
         forwardedMessage: messages.forward.message,
+        selfDeleting: messages.selfDeleting.message,
         call: messages.call.entry,
         deleted: messages.message.deleted,
         deletedAccount,
