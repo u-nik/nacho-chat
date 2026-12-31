@@ -335,6 +335,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
           }
           open={actions.acknowledgements.open}
           onClose={actions.closeAcknowledgements}
+          list={() => scrollerRef.current}
         />
       )}
       {actions.versions !== null && (

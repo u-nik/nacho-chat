@@ -1,4 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useEffect, useEffectEvent } from "react";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { ExternalMark } from "@/components/members/external-mark";
@@ -7,6 +8,7 @@ import { MemberName } from "@/components/members/member-name";
 import { MemberPicture } from "@/components/members/member-picture";
 import { Button } from "@/components/ui/button";
 import { isBeforeEdit } from "@/lib/acknowledgements";
+import { hasErrorCode } from "@/lib/api/errors";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { acknowledgementQueries } from "@/lib/queries/acknowledgements";
@@ -18,11 +20,13 @@ interface AcknowledgementMembersProps {
   message: Message;
   // Who has acknowledged the message, or who has not.
   state: AcknowledgementState;
+  // Closes the dialog the list stands in.
+  onClose: () => void;
 }
 
 // Who has acknowledged a message and when, or who has not, across the pages of the API. The list loads every time it
 // opens, and again while it is open when somebody acknowledges (reloadAcknowledgements).
-export function AcknowledgementMembers({ spaceId, message, state }: AcknowledgementMembersProps) {
+export function AcknowledgementMembers({ spaceId, message, state, onClose }: AcknowledgementMembersProps) {
   const messages = useMessages();
   const texts = messages.acknowledgements;
   const locale = useLocale();
@@ -31,6 +35,16 @@ export function AcknowledgementMembers({ spaceId, message, state }: Acknowledgem
     staleTime: 0,
     gcTime: 0,
   });
+
+  // Retention removes a message without a trace (specification 3.35): nobody has acknowledged it any longer either.
+  const gone = query.data !== undefined && hasErrorCode(query.error, "not_found");
+  const leave = useEffectEvent(onClose);
+  useEffect(() => {
+    if (gone) {
+      leave();
+    }
+  }, [gone]);
+
   if (query.isPending) {
     return (
       <p role="status" className="text-muted" data-testid="acknowledgement-members-pending">

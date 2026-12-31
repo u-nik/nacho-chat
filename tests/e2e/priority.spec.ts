@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { accessibilityProblems, expectAccessible } from "./support/accessibility.ts";
-import { openView, spacePath } from "./support/app.ts";
+import { apiError, openView, spacePath } from "./support/app.ts";
 import {
   type Conversation,
   call,
@@ -23,6 +23,9 @@ import { unique } from "./support/unique.ts";
 // Important and urgent messages and the request to acknowledge one (docs/specification.md 3.7).
 
 type Level = "standard" | "important" | "urgent";
+
+/** The list of who has acknowledged a message, or who has not. */
+const ACKNOWLEDGEMENTS_PATH = /\/messages\/[^/]+\/acknowledgements(\?|$)/;
 
 /** The button "Priority" in the composer of the conversation. */
 function priorityButton(page: Page): Locator {
@@ -343,4 +346,49 @@ test("in the chat with oneself a message has a priority, and there is nobody to 
   const sent = await sendMessage(page, "Steuer abgeben");
   await expect(priorityIn(sent)).toHaveText("Dringend");
   await expect(sent.getByTestId("acknowledgement")).toHaveCount(0);
+});
+
+test("once the message is gone, by hand or by retention, the list of who acknowledged it closes", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { space, main } = await spaceWithTwo(page, newSession);
+  const byHand = await postMarked(page, main, "Bitte lesen", { acknowledgementRequested: true });
+  const byRetention = await postMarked(page, main, "Bitte auch lesen", { acknowledgementRequested: true });
+  // The server deletes by the clock, days after a message was sent: the test says the event, and that nothing is left.
+  let expire = () => {};
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    socket.connectToServer().onMessage((data) => socket.send(data));
+    expire = () =>
+      socket.send(
+        JSON.stringify({
+          type: "messages.expired",
+          spaceId: main.spaceId,
+          conversationId: main.id,
+          seq: byRetention.seq,
+          saidUntil: new Date().toISOString(),
+          pinCount: 0,
+        }),
+      );
+  });
+  await page.goto(`/s/${space.slug}/c/${main.id}`);
+  await expectConversation(page, main.name);
+  const messagePath = (message: Message) =>
+    `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages/${message.id}`;
+
+  // Deleted in another window: the button that opened the list is gone, and the focus stays in the conversation.
+  const dialog = await openAcknowledgements(page, messageAt(page, byHand.seq));
+  await expect(dialog.getByTestId("acknowledgement-members-empty")).toBeVisible();
+  await call(page, "DELETE", messagePath(byHand));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("history-scroller")).toBeFocused();
+
+  await openAcknowledgements(page, messageAt(page, byRetention.seq));
+  await expect(dialog.getByTestId("acknowledgement-members-empty")).toBeVisible();
+  guard.allowStatus(404, ACKNOWLEDGEMENTS_PATH);
+  await page.route(ACKNOWLEDGEMENTS_PATH, (route) => route.fulfill(apiError(404, "not_found")));
+  expire();
+  // What may show such a message reloads up to five seconds after the event.
+  await expect(dialog).toHaveCount(0, { timeout: 10_000 });
 });

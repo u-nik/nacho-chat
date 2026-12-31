@@ -28,6 +28,9 @@ export const acknowledgementQueries = {
 export const acknowledgementKeys = {
   // Who has acknowledged and who has not, for every message.
   all: () => ["get", ACKNOWLEDGEMENTS_PATH] as const,
+  // The same for the messages of a conversation.
+  in: (spaceId: string, conversationId: string) =>
+    [...acknowledgementKeys.all(), { params: { path: { spaceId, conversationId } } }] as const,
 };
 
 // Somebody has acknowledged the message or taken that back: whoever has its lists open sees them change.

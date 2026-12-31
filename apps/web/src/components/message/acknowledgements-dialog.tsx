@@ -1,3 +1,4 @@
+import { useEffect, useEffectEvent } from "react";
 import { Area } from "@/components/layout/area";
 import {
   Dialog,
@@ -16,15 +17,27 @@ const STATES: readonly AcknowledgementState[] = ["given", "missing"];
 
 interface AcknowledgementsDialogProps {
   spaceId: string;
+  // The message as the list has it now.
   message: Message;
   open: boolean;
   onClose: () => void;
+  // The list the message stands in: focus goes there if the button that opened the dialog is gone, as after the message
+  // was deleted.
+  list: () => HTMLElement | null;
 }
 
 // Who has acknowledged a message and who has not, in two tabs. Everybody in the conversation sees it (specification 3.7).
-export function AcknowledgementsDialog({ spaceId, message, open, onClose }: AcknowledgementsDialogProps) {
+// With a message that is deleted meanwhile, its acknowledgements go too.
+export function AcknowledgementsDialog({ spaceId, message, open, onClose, list }: AcknowledgementsDialogProps) {
   const messages = useMessages();
   const texts = messages.acknowledgements;
+  const deleted = open && message.deletedAt !== null;
+  const leave = useEffectEvent(onClose);
+  useEffect(() => {
+    if (deleted) {
+      leave();
+    }
+  }, [deleted]);
   return (
     <Dialog
       open={open}
@@ -34,7 +47,15 @@ export function AcknowledgementsDialog({ spaceId, message, open, onClose }: Ackn
         }
       }}
     >
-      <DialogContent closeLabel={messages.common.close} size="xl" data-testid="acknowledgements-dialog">
+      <DialogContent
+        closeLabel={messages.common.close}
+        size="xl"
+        fallbackFocus={() => {
+          list()?.focus({ preventScroll: true });
+          return null;
+        }}
+        data-testid="acknowledgements-dialog"
+      >
         <DialogHeader>
           <DialogTitle>{texts.title}</DialogTitle>
         </DialogHeader>
@@ -51,7 +72,7 @@ export function AcknowledgementsDialog({ spaceId, message, open, onClose }: Ackn
               </TabsList>
               {STATES.map((state) => (
                 <TabsContent key={state} value={state}>
-                  <AcknowledgementMembers spaceId={spaceId} message={message} state={state} />
+                  <AcknowledgementMembers spaceId={spaceId} message={message} state={state} onClose={onClose} />
                 </TabsContent>
               ))}
             </Tabs>

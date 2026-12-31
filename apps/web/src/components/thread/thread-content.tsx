@@ -305,6 +305,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
           }
           open={actions.acknowledgements.open}
           onClose={actions.closeAcknowledgements}
+          list={() => scrollerRef.current}
         />
       )}
       {actions.versions !== null && (
