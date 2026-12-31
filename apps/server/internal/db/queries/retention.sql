@@ -246,8 +246,6 @@ named as (
     delete from mentions x where x.space_id = @space_id and x.message_id = any (@ids::uuid[])),
 reacted as (
     delete from reactions x where x.space_id = @space_id and x.message_id = any (@ids::uuid[])),
-acknowledged as (
-    delete from message_acknowledgements x where x.space_id = @space_id and x.message_id = any (@ids::uuid[])),
 pinned as (
     delete from pinned_messages x where x.space_id = @space_id and x.message_id = any (@ids::uuid[]))
 delete from message_search x where x.space_id = @space_id and x.message_id = any (@ids::uuid[]);

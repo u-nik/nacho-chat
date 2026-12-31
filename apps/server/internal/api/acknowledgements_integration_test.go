@@ -207,8 +207,6 @@ func TestAnExportSaysHowAMessageWasMarkedAndWhoAcknowledgedIt(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, gone.Id), nil); got.status != http.StatusNoContent {
 		t.Fatalf("delete: status %d, body %q", got.status, got.body)
 	}
-	// What a pod of the previous release leaves behind on a message it deletes.
-	a.sql(t, "insert into message_acknowledgements (space_id, message_id, member_id) values ($1, $2, $3)", acme.Id, gone.Id, bobMember.Id)
 	a.schedule(t, ada, acme, general.Id, object{"body": "later", "priority": "important", "acknowledgementRequested": true})
 
 	export := exported[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme")

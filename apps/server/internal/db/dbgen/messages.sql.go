@@ -304,22 +304,6 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 	return i, err
 }
 
-const deleteAcknowledgementsOfMessage = `-- name: DeleteAcknowledgementsOfMessage :exec
-delete from message_acknowledgements
-where space_id = $1
-  and message_id = $2
-`
-
-type DeleteAcknowledgementsOfMessageParams struct {
-	SpaceID   uuid.UUID
-	MessageID uuid.UUID
-}
-
-func (q *Queries) DeleteAcknowledgementsOfMessage(ctx context.Context, arg DeleteAcknowledgementsOfMessageParams) error {
-	_, err := q.db.Exec(ctx, deleteAcknowledgementsOfMessage, arg.SpaceID, arg.MessageID)
-	return err
-}
-
 const deleteMentionsOfMessage = `-- name: DeleteMentionsOfMessage :exec
 delete from mentions
 where space_id = $1

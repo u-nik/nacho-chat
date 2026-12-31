@@ -136,15 +136,14 @@ where space_id = @space_id
 order by message_id, acknowledged_at, member_id;
 
 -- name: ListOwnAcknowledgementsForExport :many
--- One page of what @member_id has acknowledged in the conversations @conversation_ids, by time, on messages that are not
--- deleted; after_at and after_message are the last entry of the previous page.
+-- One page of what @member_id has acknowledged in the conversations @conversation_ids, by time; after_at and after_message
+-- are the last entry of the previous page.
 select k.message_id, m.conversation_id, k.acknowledged_at
 from message_acknowledgements k
 join messages m on m.space_id = k.space_id and m.id = k.message_id
 where k.space_id = @space_id
   and k.member_id = @member_id
   and m.conversation_id = any (@conversation_ids::uuid[])
-  and m.deleted_at is null
   and (k.acknowledged_at, k.message_id) > (@after_at::timestamptz, @after_message::uuid)
 order by k.acknowledged_at, k.message_id
 limit @max_rows;

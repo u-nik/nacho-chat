@@ -33,7 +33,7 @@ alter table scheduled_messages
 
 -- Who has confirmed a message that asks for it, and when: at most one row per member and message. It says that the
 -- member clicked, not what they have read. The row goes with its message, also when only the placeholder of the message
--- stays; it outlives the member's leaving the conversation or the Space.
+-- stays (below); it outlives the member's leaving the conversation or the Space.
 --
 -- The references are in the order in which transactions lock those tables, as in 00071.
 -- +goose StatementBegin
@@ -66,7 +66,28 @@ create policy message_acknowledgements_delete on message_acknowledgements for de
 grant select, insert, delete on message_acknowledgements to nacho_app;
 -- +goose StatementEnd
 
+-- As in 00104: who confirmed a message goes in the statement that makes it a placeholder, whoever deletes it, a pod of
+-- the previous release included.
+-- +goose StatementBegin
+create or replace function nacho_forget_message_acknowledgements() returns trigger
+    language plpgsql
+    set search_path = public, pg_temp
+    as $$
+begin
+    delete from message_acknowledgements k where k.space_id = new.space_id and k.message_id = new.id;
+    return null;
+end $$;
+-- +goose StatementEnd
+
+create or replace trigger messages_forget_acknowledgements
+    after update of deleted_at on messages
+    for each row
+    when (old.deleted_at is null and new.deleted_at is not null)
+    execute function nacho_forget_message_acknowledgements();
+
 -- +goose Down
+drop trigger if exists messages_forget_acknowledgements on messages;
+drop function if exists nacho_forget_message_acknowledgements();
 drop table if exists message_acknowledgements;
 alter table scheduled_messages
     drop column if exists acknowledgement_requested,

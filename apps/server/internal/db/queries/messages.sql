@@ -284,11 +284,6 @@ where space_id = @space_id
   and message_id = @message_id
   and member_id = @member_id;
 
--- name: DeleteAcknowledgementsOfMessage :exec
-delete from message_acknowledgements
-where space_id = @space_id
-  and message_id = @message_id;
-
 -- name: SummarizeAcknowledgements :many
 -- Per message: how many members have acknowledged it, and when @member_id did. A message nobody has acknowledged is not in
 -- the result.

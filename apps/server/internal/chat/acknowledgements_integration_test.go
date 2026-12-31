@@ -280,16 +280,13 @@ func TestOnlyWhoIsAskedAcknowledges(t *testing.T) {
 	refuses("a message that asks for nothing", bob, urgent, apierror.CodeAcknowledgementNotAsked)
 	refuses("a public channel one has not joined", cy, said, apierror.CodeForbidden)
 
-	// With the message go its acknowledgements, and nobody gives or lists one any more.
+	// Nobody acknowledges a message that is deleted, or lists who has.
 	if err := d.Chat.DeleteMessage(t.Context(), ada.Principal(), acme.Id, town.Id, gone.Id); err != nil {
 		t.Fatal(err)
 	}
 	refuses("a deleted message", bob, gone, apierror.CodeNotFound)
 	if _, err := d.Chat.ListAcknowledgements(t.Context(), ada.Principal(), acme.Id, town.Id, gone.Id, openapi.Given, nil, nil); !apptest.Refused(err, apierror.CodeNotFound) {
 		t.Errorf("the list of a deleted message: %v", err)
-	}
-	if n := d.Count(t, "select count(*) from message_acknowledgements where message_id = $1", gone.Id); n != 0 {
-		t.Errorf("a deleted message keeps %d acknowledgements", n)
 	}
 	messages, err := d.Chat.ListMessages(t.Context(), bob.Principal(), acme.Id, town.Id, nil, nil, nil)
 	if err != nil {
@@ -306,6 +303,47 @@ func TestOnlyWhoIsAskedAcknowledges(t *testing.T) {
 	if got := acknowledgedBy(acknowledgements(t, d, bob, acme, kept, openapi.Given, 50)); got != "Bob" {
 		t.Errorf("in an archived channel %q acknowledged", got)
 	}
+}
+
+// Once a message is deleted, by whatever way, nothing says who confirmed it: by hand, by retention with a placeholder and
+// without, and by a pod of the previous release, which does not know the table.
+func TestNoAcknowledgementOutlivesItsMessage(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	d.Join(t, ada, acme, bob)
+	general := d.MainChannel(t, ada, acme)
+	keeps(t, d, acme, 30, 0)
+	confirmed := func(text string) openapi.Message {
+		t.Helper()
+		message := marks(t, d, ada, acme, general.Id, text, openapi.Urgent, true)
+		acknowledges(t, d, bob, acme, message)
+		return message
+	}
+	left := func(when string, want ...openapi.Message) {
+		t.Helper()
+		if n := d.Count(t, "select count(*) from message_acknowledgements"); n != len(want) {
+			t.Errorf("%s: %d acknowledgements are left, want %d", when, n, len(want))
+		}
+		for _, message := range want {
+			if got := acknowledgedBy(acknowledgements(t, d, ada, acme, message, openapi.Given, 50)); got != "Bob" {
+				t.Errorf("%s: %q acknowledged %q, want Bob", when, got, message.Body)
+			}
+		}
+	}
+	byHand, before, over, answered, stays := confirmed("by hand"), confirmed("before"), confirmed("over"), confirmed("answered"), confirmed("stays")
+	answers(t, d, bob, acme, answered, "still talking")
+
+	if err := d.Chat.DeleteMessage(t.Context(), ada.Principal(), acme.Id, general.Id, byHand.Id); err != nil {
+		t.Fatal(err)
+	}
+	left("deleted by hand", before, over, answered, stays)
+	d.SQL(t, "update messages set body = '', deleted_at = now(), edited_at = null where id = $1", before.Id)
+	left("deleted by the previous release", over, answered, stays)
+	saidBefore(t, d, 40*day, over, answered)
+	expires(t, d, acme)
+	left("retention", stays)
 }
 
 func TestAReplyHasNoPriorityAndAsksNobody(t *testing.T) {

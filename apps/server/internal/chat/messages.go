@@ -1344,9 +1344,6 @@ func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid
 	if err := scope.Queries.DeleteReactionsOfMessage(ctx, dbgen.DeleteReactionsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 		return deleted, nil, fmt.Errorf("clear reactions: %w", err)
 	}
-	if err := scope.Queries.DeleteAcknowledgementsOfMessage(ctx, dbgen.DeleteAcknowledgementsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
-		return deleted, nil, fmt.Errorf("clear acknowledgements: %w", err)
-	}
 	// And its buttons: whatever waited for a choice hears that none will come.
 	if err := s.eraseActions(ctx, scope, messageID); err != nil {
 		return deleted, nil, err

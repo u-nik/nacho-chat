@@ -516,7 +516,6 @@ join messages m on m.space_id = k.space_id and m.id = k.message_id
 where k.space_id = $1
   and k.member_id = $2
   and m.conversation_id = any ($3::uuid[])
-  and m.deleted_at is null
   and (k.acknowledged_at, k.message_id) > ($4::timestamptz, $5::uuid)
 order by k.acknowledged_at, k.message_id
 limit $6
@@ -537,8 +536,8 @@ type ListOwnAcknowledgementsForExportRow struct {
 	AcknowledgedAt time.Time
 }
 
-// One page of what @member_id has acknowledged in the conversations @conversation_ids, by time, on messages that are not
-// deleted; after_at and after_message are the last entry of the previous page.
+// One page of what @member_id has acknowledged in the conversations @conversation_ids, by time; after_at and after_message
+// are the last entry of the previous page.
 func (q *Queries) ListOwnAcknowledgementsForExport(ctx context.Context, arg ListOwnAcknowledgementsForExportParams) ([]ListOwnAcknowledgementsForExportRow, error) {
 	rows, err := q.db.Query(ctx, listOwnAcknowledgementsForExport,
 		arg.SpaceID,
