@@ -33,6 +33,7 @@ import {
 } from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { addLink, expectFiles, expectLinks, fileRow, linkEntry } from "./support/conversation.ts";
+import { usedDevices, watchDevices } from "./support/devices.ts";
 import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { addToGroup, createGroup } from "./support/groups.ts";
@@ -1738,7 +1739,11 @@ test("on a phone, links scroll in their row and the files open from the conversa
   await expect(messageAt(page, 1)).toHaveAttribute("data-anchor", "true");
 });
 
-test("on a phone, one of two shared screens is large, and a tap swaps them", async ({ page, newSession, browserName }) => {
+test("on a phone, one of two shared screens is large, and a tap swaps them", async ({
+  page,
+  newSession,
+  browserName,
+}) => {
   test.skip(browserName === "webkit", "livekit-client sends nothing in Playwright's WebKit, not even a microphone");
   test.slow();
   const atComputer = async () => {
@@ -1781,4 +1786,43 @@ test("on a phone, one of two shared screens is large, and a tap swaps them", asy
   expect(Math.min(button?.width ?? 0, button?.height ?? 0)).toBeGreaterThanOrEqual(44);
   // The phone shows no screen of its own, and the call fits the window.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("on a phone, a shared screen is watched with a tap, and there is no button to share one", async ({
+  page,
+  newSession,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "livekit-client sends nothing in Playwright's WebKit, not even a microphone");
+  test.slow();
+  const atComputer = async () => {
+    const own = await newSession();
+    await own.setViewportSize({ width: 1280, height: 900 });
+    return own;
+  };
+  const annasPage = await atComputer();
+  const [{ space, main }] = await Promise.all([spaceWithTwo(annasPage, atComputer), signUpOnPhone(page, newPerson())]);
+  await openView(annasPage, "invitations");
+  await page.goto(await createInvitationLink(annasPage));
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  await fakePicker(annasPage, "Anna");
+  await watchDevices(page);
+  // No browser of a phone can share its screen; the emulated one here could.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", { value: undefined });
+  });
+  await Promise.all([annasPage.goto(`/s/${space.slug}/c/${main.id}`), page.reload()]);
+  await annasPage.getByTestId("call-share").click();
+  await expectLive(annasPage);
+
+  const watch = page.getByTestId("call-join");
+  await expect(watch).toHaveText("Ansehen");
+  await expect(page.getByTestId("call-start")).toBeVisible();
+  await expect(page.getByTestId("call-share")).toHaveCount(0);
+  await watch.tap();
+  await expectLive(page);
+  await expect(screenOf(page, await ownMemberId(annasPage, space))).toBeVisible(MEDIA);
+  await expect(page.getByTestId("call-screen")).toHaveCount(0);
+  expect(await usedDevices(page)).toEqual([]);
 });

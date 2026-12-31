@@ -1,6 +1,3 @@
-import { useCallback } from "react";
-import { toast } from "sonner";
-import { ERROR_TOAST_MS } from "@/constants/app";
 import {
   type CallDevice,
   CallProblem,
@@ -10,9 +7,7 @@ import {
   toggleMicrophone,
   toggleScreen,
 } from "@/lib/call-session";
-import { inDesktopApp } from "@/lib/desktop";
-import { formatList } from "@/lib/format";
-import { useLocale, useMessages } from "@/messages";
+import { useCallProblem } from "./use-call-problem";
 
 export interface CallControls {
   microphone: () => void;
@@ -24,24 +19,12 @@ export interface CallControls {
 
 // What the buttons of a call do; what the browser or the system refuses is said in a toast.
 export function useCallControls(): CallControls {
-  const texts = useMessages().call;
-  const locale = useLocale();
-  const report = useCallback(
-    (error: unknown) => {
-      if (!(error instanceof CallProblem)) {
-        return;
-      }
-      const { reason } = error;
-      const text =
-        reason === "screen_taken"
-          ? texts.screenTaken({ names: formatList(locale, error.by) })
-          : inDesktopApp() && (reason === "microphone" || reason === "camera")
-            ? texts.problemInApp[reason]
-            : texts.problem[reason];
-      toast.warning(text, { duration: ERROR_TOAST_MS, testId: `toast-call-${reason}` });
-    },
-    [texts, locale],
-  );
+  const say = useCallProblem();
+  const report = (error: unknown) => {
+    if (error instanceof CallProblem) {
+      say(error);
+    }
+  };
   return {
     microphone: () => void toggleMicrophone().catch(report),
     camera: () => void toggleCamera().catch(report),

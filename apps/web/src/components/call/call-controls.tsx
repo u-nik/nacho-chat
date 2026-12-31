@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CALL_DEVICES, useCallStore } from "@/lib/call-session";
-import { inDesktopApp } from "@/lib/desktop";
+import { sharesScreenHere } from "@/lib/calls-here";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import { useCallControls } from "./use-call-controls";
@@ -66,8 +66,7 @@ export function CallControls({ compact = false }: CallControlsProps) {
       >
         {camera ? <Video aria-hidden="true" /> : <VideoOff aria-hidden="true" />}
       </Button>
-      {/* A phone's browser cannot share its screen, and the desktop app does not offer it (specification 9). */}
-      {!inDesktopApp() && typeof navigator.mediaDevices?.getDisplayMedia === "function" && (
+      {sharesScreenHere && (
         <Button
           variant={screen ? "primary" : "secondary"}
           size={size}

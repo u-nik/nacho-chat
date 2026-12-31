@@ -528,6 +528,10 @@ the other along the right edge of a small one, so that its middle stays free. Th
 `caption` on `surface`: on `surface-glass`, as on the picture of a person, a light screen would show through in the dark
 scheme.
 
+A call that began with a screen has a monitor where an ordinary one has the phone, in the bar above the history and in
+its entry, in the same colors, and "Watch" instead of "Join". In the header, the monitor that shares one's own stands
+beside the phone, both in `muted`.
+
 "New messages" and "Jump to latest" are one 40 px pill at the bottom center of the history, on `surface` with a border
 and `shadow-raised`: an arrow and the text, and while it counts something new the number as a badge on
 `gradient-primary` (the look of `mention`, without the `@`). In front of "Anna is typing …" three dots stand for it,

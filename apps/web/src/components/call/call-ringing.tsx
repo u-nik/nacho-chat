@@ -10,7 +10,7 @@ import { ringsFor, runningCall } from "@/lib/calls";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { mayDisturb } from "@/lib/quiet";
 import { useMessages } from "@/messages";
-import type { Conversation, Space } from "@/types";
+import type { Call, Conversation, Space } from "@/types";
 import { useCallActions } from "./use-call-actions";
 
 // Which calls have rung in this tab: each one rings once, also after it was dismissed. Only the newest are kept.
@@ -43,9 +43,9 @@ export function CallRinging({ space }: { space: Space }) {
     select: (list) => list.items.filter((conversation) => ringsFor(conversation, memberId, inCall)),
   }).data;
   const shown = useRef(new Map<string, Conversation>());
-  const answer = (conversation: Conversation, callId: string) => {
+  const answer = (conversation: Conversation, call: Call) => {
     void navigate({ to: "/s/$slug/c/$conversationId", params: { slug: space.slug, conversationId: conversation.id } });
-    actions.join(conversation, callId);
+    actions.join(conversation, call);
   };
   const latest = useRef({ texts, answer, nameOf });
   latest.current = { texts, answer, nameOf };
@@ -72,7 +72,7 @@ export function CallRinging({ space }: { space: Space }) {
         id: `call-${call.id}`,
         description: words.ringingText,
         duration: CALL_RING_MS,
-        action: { label: words.join, onClick: () => latest.current.answer(conversation, call.id) },
+        action: { label: words.join, onClick: () => latest.current.answer(conversation, call) },
         cancel: { label: words.dismiss, onClick: () => {} },
         testId: "toast-call-ringing",
       });

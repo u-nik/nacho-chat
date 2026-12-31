@@ -290,6 +290,7 @@ test("a desktop app without access to devices offers no calls: its notification 
   await expect(bensPage.getByTestId("call-entry-join")).toHaveCount(0);
   await expect(bensPage.getByTestId("call-bar")).toHaveCount(0);
   await expect(bensPage.getByTestId("call-start")).toHaveCount(0);
+  await expect(bensPage.getByTestId("call-share")).toHaveCount(0);
   await expect(bensPage.getByTestId("toast-call-ringing")).toHaveCount(0);
   await page.getByTestId("call-leave").click();
 });

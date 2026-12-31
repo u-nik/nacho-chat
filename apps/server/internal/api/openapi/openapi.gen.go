@@ -463,6 +463,24 @@ func (e CallChangedEventType) Valid() bool {
 	}
 }
 
+// Defines values for CallStart.
+const (
+	Screen CallStart = "screen"
+	Voice  CallStart = "voice"
+)
+
+// Valid indicates whether the value is a known member of the CallStart enum.
+func (e CallStart) Valid() bool {
+	switch e {
+	case Screen:
+		return true
+	case Voice:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CaptchaChallengeParametersAlgorithm.
 const (
 	CaptchaPBKDF2SHA256 CaptchaChallengeParametersAlgorithm = "PBKDF2/SHA-256"
@@ -3526,6 +3544,9 @@ type Call struct {
 	// Present Who is in the call now, in the order they joined; empty once it ended.
 	Present   []MemberRef `json:"present"`
 	StartedAt time.Time   `json:"startedAt"`
+
+	// StartedWith Missing in the answers of a pod of an earlier release, whose calls all are `voice`.
+	StartedWith *CallStart `json:"startedWith,omitempty"`
 }
 
 // CallChangedEvent Somebody joined or left the call of a conversation, or it started or ended; the client reloads the
@@ -3540,6 +3561,10 @@ type CallChangedEvent struct {
 
 // CallChangedEventType defines model for CallChangedEvent.Type.
 type CallChangedEventType string
+
+// CallStart With what a call began: `voice`, to talk, or `screen`, with somebody's screen, which rings for nobody. Whatever
+// people do in it later, it stays what it began with.
+type CallStart string
 
 // CallToken What a browser joins a call with at the media server.
 type CallToken struct {
@@ -7052,6 +7077,11 @@ type MessagesExpiredEvent struct {
 // MessagesExpiredEventType defines model for MessagesExpiredEvent.Type.
 type MessagesExpiredEventType string
 
+// NewCall defines model for NewCall.
+type NewCall struct {
+	StartedWith *CallStart `json:"startedWith,omitempty"`
+}
+
 // Notification defines model for Notification.
 type Notification struct {
 	// AvatarUrl The picture of whoever wrote the message, like `MemberRef.avatarUrl`; empty without a picture. The
@@ -7064,9 +7094,13 @@ type Notification struct {
 
 	// CallId For the entry of a call that still runs, the call: the notification offers to join it. `null` otherwise.
 	// Missing in the answers of a pod of an earlier release.
-	CallId         *openapi_types.UUID `json:"callId"`
-	ConversationId openapi_types.UUID  `json:"conversationId"`
-	CreatedAt      time.Time           `json:"createdAt"`
+	CallId *openapi_types.UUID `json:"callId"`
+
+	// CallStartedWith Beside `callId`, with what the call began: the notification of a `screen` offers to watch it. Missing
+	// without `callId`, and in the answers of a pod of an earlier release.
+	CallStartedWith *CallStart         `json:"callStartedWith,omitempty"`
+	ConversationId  openapi_types.UUID `json:"conversationId"`
+	CreatedAt       time.Time          `json:"createdAt"`
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
@@ -7670,6 +7704,10 @@ type RepliedMessage struct {
 
 	// Body As `Message.body`; empty for a deleted message.
 	Body string `json:"body"`
+
+	// CallStartedWith With what the call began whose entry the message is. Missing for every other message, and in the answers of a
+	// pod of an earlier release.
+	CallStartedWith *CallStart `json:"callStartedWith,omitempty"`
 
 	// CustomEmoji The emoji of the Space behind the tokens in the text, as `Message.customEmoji`.
 	CustomEmoji []CustomEmojiRef `json:"customEmoji"`
@@ -10870,6 +10908,9 @@ type CreateChannelJSONRequestBody = ChannelCreate
 
 // UpdateConversationJSONRequestBody defines body for UpdateConversation for application/json ContentType.
 type UpdateConversationJSONRequestBody = ConversationUpdate
+
+// StartCallJSONRequestBody defines body for StartCall for application/json ContentType.
+type StartCallJSONRequestBody = NewCall
 
 // RunCommandJSONRequestBody defines body for RunCommand for application/json ContentType.
 type RunCommandJSONRequestBody = CommandRun
@@ -27340,6 +27381,7 @@ func (response UpdateConversationdefaultJSONResponse) VisitUpdateConversationRes
 type StartCallRequestObject struct {
 	SpaceId        SpaceId        `json:"spaceId"`
 	ConversationId ConversationId `json:"conversationId"`
+	Body           *StartCallJSONRequestBody
 }
 
 type StartCallResponseObject interface {
@@ -38998,6 +39040,16 @@ func (sh *strictHandler) StartCall(w http.ResponseWriter, r *http.Request, space
 
 	request.SpaceId = spaceId
 	request.ConversationId = conversationId
+
+	var body StartCallJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.StartCall(ctx, request.(StartCallRequestObject))

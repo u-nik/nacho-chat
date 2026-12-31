@@ -59,6 +59,9 @@ func TestAnAnswerAlsoStandsInTheConversation(t *testing.T) {
 	if got := both.ConversationPlace.Root; got.Kind != openapi.Text || got.Body != "who is in?" || got.DeletedAt != nil || got.AttachmentCount != 0 {
 		t.Errorf("the answer names its root as %+v", got)
 	}
+	if got := both.ConversationPlace.Root; got.CallStartedWith != nil {
+		t.Errorf("the root is no entry of a call, but began with %q", *got.CallStartedWith)
+	}
 	// The same answer again is the one there is, and takes no second place.
 	if again := into[openapi.Message](t, a.call(t, bob, http.MethodPost, path, request), http.StatusOK); again.Id != both.Id {
 		t.Errorf("the answer sent twice is stored as %s and %s", both.Id, again.Id)

@@ -189,6 +189,7 @@ function LastLine({ space, conversation, message, text, channels }: LastLineProp
         forwardedMessage: messages.forward.message,
         selfDeleting: messages.selfDeleting.message,
         call: messages.call.entry,
+        sharedScreen: messages.call.shared.running,
         deleted: messages.message.deleted,
         deletedAccount,
       },

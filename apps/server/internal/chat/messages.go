@@ -309,10 +309,14 @@ func (s *Service) repliedTo(ctx context.Context, scope *tenant.Scope, messages [
 				emoji = append(emoji, ref)
 			}
 		}
+		var callStartedWith *openapi.CallStart
+		if view.Call != nil {
+			callStartedWith = view.Call.StartedWith
+		}
 		replied[view.Id] = openapi.RepliedMessage{
 			Id: view.Id, Kind: view.Kind, Body: view.Body, Mentions: view.Mentions, GroupMentions: view.GroupMentions,
-			CustomEmoji: emoji, AttachmentCount: len(view.Attachments), DeletedAt: view.DeletedAt, Revision: view.Revision,
-			LastReplySeq: roots[i].LastReplySeq,
+			CustomEmoji: emoji, AttachmentCount: len(view.Attachments), CallStartedWith: callStartedWith, DeletedAt: view.DeletedAt,
+			Revision: view.Revision, LastReplySeq: roots[i].LastReplySeq,
 		}
 	}
 	return replied, nil

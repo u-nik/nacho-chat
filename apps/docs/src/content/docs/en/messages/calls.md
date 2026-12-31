@@ -14,6 +14,21 @@ Every conversation can hold a call: with sound, camera and shared screen, direct
 
 You join with the microphone on and the camera off. In a direct message, the others see that you are calling, with a button to join, or get a notification; in a channel, only those who want to be notified about every message there. Nothing rings for somebody who has [paused their notifications](../account/notifications.md#pause-notifications) or is outside their working hours; a pause sign next to their status says so before you call. The history shows an entry with the people in the call, from which everybody can join.
 
+## Share your screen without a call
+
+To show something without calling anybody:
+
+1. Open the conversation and click **Share the screen**, beside the phone in its header.
+2. Choose a window, a tab or the whole screen in the browser. If you cancel, nothing has started.
+
+Nothing rings for the others. They see “Screen sharing” above the history and an entry in it, and one click on **Watch** shows them your screen. They come without microphone and camera.
+
+![Screen sharing in a channel: the bar above the history and the entry in it, both with a button to watch](../../../../assets/screenshots/en/messages/shared-screen.webp)
+
+- Everybody can turn on their microphone or camera to talk about it, you as well.
+- If a call is already running, the same button brings you into it with your screen, without your microphone.
+- Once nobody shares a screen or has a microphone or camera on for 30 seconds, it ends by itself.
+
 ## During the call
 
 | Button | What it does |
@@ -55,4 +70,4 @@ The call ends for everybody when the last person has left. The history then says
 - One call per conversation at a time.
 - Up to 50 people in a call; an installation can set a different number.
 - Two shared screens in a call at a time.
-- The desktop app offers calls on macOS, without sharing your screen. On Windows and Linux, use the browser.
+- The desktop app offers calls on macOS, where you can watch shared screens but not share your own. On Windows and Linux, use the browser.

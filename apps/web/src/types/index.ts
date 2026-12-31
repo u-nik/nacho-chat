@@ -71,6 +71,7 @@ export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member"
 export type {
   ActivityEntry,
   ActivityList,
+  Call,
   Command,
   CommandReply,
   CommandResult,

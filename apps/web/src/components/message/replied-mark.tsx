@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { EmojiText } from "@/components/emoji/emoji-text";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
+import { beganWithScreen } from "@/lib/calls";
 import { withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { decodeMentions } from "@/lib/mentions";
@@ -28,7 +29,9 @@ export function RepliedMark({ spaceId, root, onOpen }: RepliedMarkProps) {
     root.deletedAt !== null
       ? messages.message.deleted
       : root.kind === "call"
-        ? messages.call.entry
+        ? beganWithScreen({ startedWith: root.callStartedWith })
+          ? messages.call.shared.running
+          : messages.call.entry
         : root.body === ""
           ? withoutText({ attachments: { length: root.attachmentCount } }, messages)
           : decodeMentions(root.body, named.mentions, channelName, knownCodeRanges, named.groupMentions).text;

@@ -73,7 +73,7 @@ Owners, admins and everybody with **Manage channels** have these rights in publi
 | Be notified about [keywords of your own](../account/notifications.md#be-notified-about-words-of-your-own) | yes | yes | yes | yes | yes |
 | Use `@channel` and `@here` | yes | yes | setting | setting | **Use @channel and @here** |
 | Open a direct message | with anyone | with anyone | with anyone | with people in their channels | with anyone |
-| Start and join calls | yes | yes | yes | yes | yes |
+| Start and join calls, share the screen | yes | yes | yes | yes | yes |
 | Use the built-in commands | yes | yes | yes | yes | yes |
 
 In a channel where [only certain people may post](../channels/manage.md#let-only-certain-people-post), everybody except owners, admins and people with **Manage channels** needs their name on its list to write, forward or schedule messages there, start a call or a workflow, pin or change links. Reading, reacting, joining a call and changing their own messages stay open to them, and replying in threads unless the channel restricts that too.

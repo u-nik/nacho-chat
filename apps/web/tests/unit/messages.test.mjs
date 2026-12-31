@@ -746,6 +746,12 @@ test("what a reply answers follows its changes, whichever copy arrives last", ()
   assert.equal(named?.body, "geändert");
   assert.equal(named?.attachmentCount, 1);
   assert.equal(named?.lastReplySeq, 3);
+  assert.equal("callStartedWith" in named, false);
+  const shared = { ...root, kind: "call", call: { startedWith: "screen" } };
+  assert.equal(
+    findMessage(withRepliedMessage(loaded, shared), "reply")?.conversationPlace?.root.callStartedWith,
+    "screen",
+  );
   // An older copy that comes with a change of the reply does not take that back.
   const placed = placeMessage(changed, replyToo({ seq: 5, body: "neu", revision: 2 }), 5);
   assert.equal(findMessage(placed.history, "reply")?.body, "neu");

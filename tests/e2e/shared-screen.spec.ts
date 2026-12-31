@@ -1,0 +1,215 @@
+import type { Page } from "@playwright/test";
+import { expectAccessible } from "./support/accessibility.ts";
+import { signOut } from "./support/app.ts";
+import {
+  allowAbruptLeave,
+  callOf,
+  expectLive,
+  FAKE_DEVICES,
+  fakePicker,
+  loudness,
+  MEDIA,
+  screenOf,
+  screensOn,
+  spaceWithThree,
+  tileOf,
+} from "./support/calls.ts";
+import {
+  conversationLink,
+  expectConversation,
+  openDirect,
+  ownMemberId,
+  postMessages,
+  spaceWithTwo,
+} from "./support/chat.ts";
+import { usedDevices, watchDevices } from "./support/devices.ts";
+import { expect, test } from "./support/fixtures.ts";
+
+// Sharing the screen without a call (docs/specification.md 3.29); what Chromium hands out as one is drawn.
+test.use({ launchOptions: FAKE_DEVICES });
+
+const CALLS_PATH = /\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/calls(\/|$)/;
+
+// After this long without a screen, microphone or camera everybody leaves (CALL_QUIET_MS, apps/web/src/constants/chat.ts).
+const QUIET = { timeout: 60_000 };
+
+/** The calls the page asks the server for from now on, and the tokens for them. */
+function askedForCalls(page: Page): string[] {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (request.method() === "POST" && CALLS_PATH.test(pathname)) {
+      asked.push(pathname);
+    }
+  });
+  return asked;
+}
+
+test("a screen is shared in a direct message without a call: it rings for nobody, and is watched without a microphone", async ({
+  page,
+  newSession,
+}) => {
+  test.slow();
+  const { space, anna, bensPage } = await spaceWithTwo(page, newSession);
+  const [annasId, bensId] = [await ownMemberId(page, space), await ownMemberId(bensPage, space)];
+  const direct = await openDirect(page, space, [bensId]);
+  await fakePicker(page, "Anna");
+  await watchDevices(page);
+  await watchDevices(bensPage);
+  await bensPage.reload();
+  await page.goto(`/s/${space.slug}/c/${direct.id}`);
+  await expectConversation(bensPage, "allgemein");
+
+  await page.getByTestId("call-share").click();
+  await expectLive(page);
+  await expect(screenOf(page, annasId)).toBeVisible(MEDIA);
+  await expect(page.getByTestId("call-microphone")).toHaveAttribute("data-on", "false");
+  expect(await usedDevices(page)).toEqual(["video"]);
+  // Whoever shares has the buttons of the call instead of those in the header.
+  await expect(page.getByTestId("call-share")).toHaveCount(0);
+
+  // Ben reads elsewhere. What Anna writes afterwards reaches him after the call did; it has not rung.
+  await postMessages(page, direct, ["Schau mal"]);
+  await expect(conversationLink(bensPage, anna.name)).not.toHaveAttribute("data-unread", "0");
+  await expect(bensPage.getByTestId("toast-call-ringing")).toHaveCount(0);
+
+  await conversationLink(bensPage, anna.name).click();
+  const bar = bensPage.getByTestId("call-bar");
+  await expect(bar).toContainText("Geteilter Bildschirm · 1 Person");
+  await expect(bensPage.getByTestId("call-entry")).toContainText("teilt den Bildschirm");
+  await expect(bensPage.getByTestId("call-entry-join")).toHaveText("Ansehen");
+  await expect(bensPage.getByTestId("call-start")).toHaveAttribute("aria-label", "Geteilten Bildschirm ansehen");
+  await expect(bensPage.getByTestId("toast-call-ringing")).toHaveCount(0);
+  await expectAccessible(bensPage, '[data-testid="call-bar"]');
+  await expect(bensPage.getByTestId("call-join")).toHaveText("Ansehen");
+  await bensPage.getByTestId("call-join").click();
+  await expectLive(bensPage);
+  await expect(screenOf(bensPage, annasId)).toHaveAttribute("data-size", "large", MEDIA);
+  await expect(bensPage.getByTestId("call-microphone")).toHaveAttribute("data-on", "false");
+  expect(await usedDevices(bensPage)).toEqual([]);
+
+  // Ben has something to say, and Anna hears him.
+  await bensPage.getByTestId("call-microphone").click();
+  await expect(tileOf(page, bensId)).toHaveAttribute("data-microphone", "true", MEDIA);
+  await expect.poll(() => loudness(page), MEDIA).toBeGreaterThan(0.1);
+});
+
+test("a cancelled choice leaves no call, and a call that cannot be started leaves no screen on", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowConsole(/^Failed to load resource: net::ERR_FAILED$/);
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const picker = await fakePicker(page, "Anna");
+  await watchDevices(page);
+  await page.reload();
+  await expect(page.getByTestId("call-share")).toBeVisible();
+  const asked = askedForCalls(page);
+  await picker.hold();
+  await page.getByTestId("call-share").click();
+  await expect.poll(picker.asked).toBe(1);
+  // While the browser asks, a second click asks nothing more.
+  await page.getByTestId("call-share").click();
+  expect(await picker.asked()).toBe(1);
+  await picker.answer("cancel");
+
+  // The button works again: the choice is made this time, but the call cannot be started.
+  await page.route(CALLS_PATH, (route) => route.abort());
+  await expect
+    .poll(async () => {
+      await page.getByTestId("call-share").click();
+      return picker.asked();
+    })
+    .toBe(2);
+  expect(asked).toEqual([]);
+  await expect(page.getByTestId("toast-call-screen")).toHaveCount(0);
+  await picker.answer("screen");
+  await expect(page.getByText("Der Bildschirm wurde nicht geteilt")).toBeVisible();
+  expect(asked).toHaveLength(1);
+  await expect.poll(() => usedDevices(page)).toEqual([]);
+  await expect(page.getByTestId("call-stage")).toHaveCount(0);
+  for (const own of [page, bensPage]) {
+    await expect(own.getByTestId("call-entry")).toHaveCount(0);
+    await expect(own.getByTestId("call-bar")).toHaveCount(0);
+  }
+});
+
+test("a screen chosen after signing out is sent to nobody", async ({ page, newSession, guard }) => {
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const picker = await fakePicker(page, "Anna");
+  await watchDevices(page);
+  await page.reload();
+  await expect(page.getByTestId("call-share")).toBeVisible();
+  const asked = askedForCalls(page);
+  await picker.hold();
+  await page.getByTestId("call-share").click();
+  await expect.poll(picker.asked).toBe(1);
+  guard.allowSignedOut();
+  await signOut(page);
+  await picker.answer("screen");
+  await expect.poll(() => usedDevices(page)).toEqual([]);
+  expect(asked).toEqual([]);
+  await expect(bensPage.getByTestId("call-share")).toBeVisible();
+  await expect(bensPage.getByTestId("call-entry")).toHaveCount(0);
+});
+
+test("whoever shares while a call runs comes into it without a microphone, and as a third one watches", async ({
+  page,
+  newSession,
+}) => {
+  test.slow();
+  const { anna, ben, bensPage, cleosPage, annasId, bensId, cleosId } = await spaceWithThree(page, newSession);
+  await fakePicker(bensPage, "Ben");
+  await fakePicker(cleosPage, "Cleo");
+  await watchDevices(cleosPage);
+  await Promise.all([bensPage.reload(), cleosPage.reload()]);
+  await callOf(page);
+  await page.getByTestId("call-screen").click();
+  await expect(screenOf(page, annasId)).toBeVisible(MEDIA);
+
+  // It stays the call Anna began.
+  await expect(bensPage.getByTestId("call-bar")).toContainText("Anruf läuft");
+  await bensPage.getByTestId("call-share").click();
+  await expect(screenOf(page, bensId)).toBeVisible(MEDIA);
+  await expect(tileOf(page, bensId)).toHaveAttribute("data-microphone", "false");
+  await expect(screenOf(bensPage, annasId)).toHaveAttribute("data-size", "large", MEDIA);
+
+  await cleosPage.getByTestId("call-share").click();
+  const refusal = cleosPage.getByTestId("toast-call-screen_taken");
+  await expect(refusal).toContainText(anna.name, MEDIA);
+  await expect(refusal).toContainText(ben.name);
+  await expect(screensOn(cleosPage, "large")).toHaveCount(2, MEDIA);
+  await expect(cleosPage.getByTestId("call-screen")).toHaveAttribute("data-on", "false");
+  await expect.poll(() => usedDevices(cleosPage)).toEqual([]);
+  await expect(tileOf(page, cleosId)).toBeVisible(MEDIA);
+  await expect(page.getByTestId("call-entry")).toHaveCount(1);
+});
+
+test("a call that began with a screen ends by itself once nobody shares or speaks", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  await fakePicker(page, "Anna");
+  await page.reload();
+  await page.getByTestId("call-share").click();
+  await expectLive(page);
+  await bensPage.getByTestId("call-join").click();
+  await expect(screensOn(bensPage)).toHaveCount(1, MEDIA);
+
+  allowAbruptLeave(guard);
+  await page.getByTestId("call-screen").click();
+  await expect(screensOn(bensPage)).toHaveCount(0, MEDIA);
+  for (const own of [page, bensPage]) {
+    await expect(own.getByTestId("toast-call-end-quiet")).toBeVisible(QUIET);
+    await expect(own.getByTestId("call-stage")).toHaveCount(0);
+  }
+  // The media server reports the end of the room 20 seconds after the last departure (3.29).
+  const entry = bensPage.getByTestId("call-entry");
+  await expect(entry).toHaveAttribute("data-running", "false", QUIET);
+  await expect(entry).toContainText("Bildschirm geteilt, ");
+  await expect(entry).toContainText("2 Personen");
+});

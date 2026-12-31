@@ -1,5 +1,6 @@
 import { isLater } from "./activity.ts";
 import type { components } from "./api/schema";
+import { beganWithScreen } from "./calls.ts";
 import { isChannel, otherParticipants, reportedCount } from "./conversations.ts";
 import { type EmojiTextPart, summaryOf } from "./custom-emoji.ts";
 import { type Said, said } from "./forwarding.ts";
@@ -140,6 +141,8 @@ export interface LineTexts {
   forwardedMessage: string;
   selfDeleting: string;
   call: string;
+  // The entry of a call that began with somebody's screen.
+  sharedScreen: string;
   deleted: string;
   deletedAccount: string;
 }
@@ -186,7 +189,10 @@ function withoutAnything(message: Message, texts: LineTexts): string {
   if (message.selfDeleting != null) {
     return texts.selfDeleting;
   }
-  return message.kind === "call" ? texts.call : texts.forwardedMessage;
+  if (message.kind === "call") {
+    return beganWithScreen(message.call) ? texts.sharedScreen : texts.call;
+  }
+  return texts.forwardedMessage;
 }
 
 // What a message without a word says: the names of its files, or nothing but signs of the formatting, such as a single

@@ -14,9 +14,9 @@ import (
 
 const createCall = `-- name: CreateCall :one
 
-insert into calls (space_id, id, conversation_id, message_id, started_by)
-values ($1, $2, $3, $4, $5)
-returning space_id, id, conversation_id, message_id, started_by, started_at, ended_at
+insert into calls (space_id, id, conversation_id, message_id, started_by, started_with)
+values ($1, $2, $3, $4, $5, $6)
+returning space_id, id, conversation_id, message_id, started_by, started_at, ended_at, started_with
 `
 
 type CreateCallParams struct {
@@ -25,6 +25,7 @@ type CreateCallParams struct {
 	ConversationID uuid.UUID
 	MessageID      uuid.UUID
 	StartedBy      uuid.UUID
+	StartedWith    string
 }
 
 // Audio and video calls (specification 3.29). Whoever starts a call holds the lock of its conversation; whoever changes
@@ -36,6 +37,7 @@ func (q *Queries) CreateCall(ctx context.Context, arg CreateCallParams) (Call, e
 		arg.ConversationID,
 		arg.MessageID,
 		arg.StartedBy,
+		arg.StartedWith,
 	)
 	var i Call
 	err := row.Scan(
@@ -46,6 +48,7 @@ func (q *Queries) CreateCall(ctx context.Context, arg CreateCallParams) (Call, e
 		&i.StartedBy,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.StartedWith,
 	)
 	return i, err
 }
@@ -61,7 +64,7 @@ set ended_at = greatest(c.started_at, case
 where c.space_id = $2
   and c.id = $3
   and c.ended_at is null
-returning space_id, id, conversation_id, message_id, started_by, started_at, ended_at
+returning space_id, id, conversation_id, message_id, started_by, started_at, ended_at, started_with
 `
 
 type EndCallParams struct {
@@ -83,6 +86,7 @@ func (q *Queries) EndCall(ctx context.Context, arg EndCallParams) (Call, error) 
 		&i.StartedBy,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.StartedWith,
 	)
 	return i, err
 }
@@ -158,7 +162,7 @@ func (q *Queries) ForgetCallJoins(ctx context.Context, arg ForgetCallJoinsParams
 }
 
 const getCall = `-- name: GetCall :one
-select space_id, id, conversation_id, message_id, started_by, started_at, ended_at
+select space_id, id, conversation_id, message_id, started_by, started_at, ended_at, started_with
 from calls
 where space_id = $1
   and id = $2
@@ -180,12 +184,13 @@ func (q *Queries) GetCall(ctx context.Context, arg GetCallParams) (Call, error) 
 		&i.StartedBy,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.StartedWith,
 	)
 	return i, err
 }
 
 const getRunningCall = `-- name: GetRunningCall :one
-select space_id, id, conversation_id, message_id, started_by, started_at, ended_at
+select space_id, id, conversation_id, message_id, started_by, started_at, ended_at, started_with
 from calls
 where space_id = $1
   and conversation_id = $2
@@ -209,12 +214,13 @@ func (q *Queries) GetRunningCall(ctx context.Context, arg GetRunningCallParams) 
 		&i.StartedBy,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.StartedWith,
 	)
 	return i, err
 }
 
 const holdCall = `-- name: HoldCall :one
-select space_id, id, conversation_id, message_id, started_by, started_at, ended_at
+select space_id, id, conversation_id, message_id, started_by, started_at, ended_at, started_with
 from calls
 where space_id = $1
   and id = $2
@@ -238,6 +244,7 @@ func (q *Queries) HoldCall(ctx context.Context, arg HoldCallParams) (Call, error
 		&i.StartedBy,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.StartedWith,
 	)
 	return i, err
 }
@@ -407,7 +414,7 @@ func (q *Queries) ListCallParticipants(ctx context.Context, arg ListCallParticip
 }
 
 const listCallsOfMessages = `-- name: ListCallsOfMessages :many
-select c.id, c.conversation_id, c.message_id, c.started_at, c.ended_at,
+select c.id, c.conversation_id, c.message_id, c.started_at, c.ended_at, c.started_with,
        coalesce(array_agg(p.member_id order by p.joined_at, p.member_id) filter (where p.present), '{}')::uuid[] as present,
        count(p.member_id)::integer as people
 from calls c
@@ -428,6 +435,7 @@ type ListCallsOfMessagesRow struct {
 	MessageID      uuid.UUID
 	StartedAt      time.Time
 	EndedAt        *time.Time
+	StartedWith    string
 	Present        []uuid.UUID
 	People         int32
 }
@@ -448,6 +456,7 @@ func (q *Queries) ListCallsOfMessages(ctx context.Context, arg ListCallsOfMessag
 			&i.MessageID,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.StartedWith,
 			&i.Present,
 			&i.People,
 		); err != nil {
@@ -498,7 +507,7 @@ func (q *Queries) ListLiveCallJoins(ctx context.Context, arg ListLiveCallJoinsPa
 }
 
 const listRunningCalls = `-- name: ListRunningCalls :many
-select space_id, id, conversation_id, message_id, started_by, started_at, ended_at
+select space_id, id, conversation_id, message_id, started_by, started_at, ended_at, started_with
 from calls
 where space_id = $1
   and ended_at is null
@@ -529,6 +538,7 @@ func (q *Queries) ListRunningCalls(ctx context.Context, arg ListRunningCallsPara
 			&i.StartedBy,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.StartedWith,
 		); err != nil {
 			return nil, err
 		}
@@ -541,7 +551,7 @@ func (q *Queries) ListRunningCalls(ctx context.Context, arg ListRunningCallsPara
 }
 
 const listRunningCallsOfConversations = `-- name: ListRunningCallsOfConversations :many
-select c.id, c.conversation_id, c.message_id, c.started_at, c.ended_at,
+select c.id, c.conversation_id, c.message_id, c.started_at, c.ended_at, c.started_with,
        coalesce(array_agg(p.member_id order by p.joined_at, p.member_id) filter (where p.present), '{}')::uuid[] as present,
        count(p.member_id)::integer as people
 from calls c
@@ -563,6 +573,7 @@ type ListRunningCallsOfConversationsRow struct {
 	MessageID      uuid.UUID
 	StartedAt      time.Time
 	EndedAt        *time.Time
+	StartedWith    string
 	Present        []uuid.UUID
 	People         int32
 }
@@ -583,6 +594,7 @@ func (q *Queries) ListRunningCallsOfConversations(ctx context.Context, arg ListR
 			&i.MessageID,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.StartedWith,
 			&i.Present,
 			&i.People,
 		); err != nil {
@@ -597,7 +609,7 @@ func (q *Queries) ListRunningCallsOfConversations(ctx context.Context, arg ListR
 }
 
 const lockCall = `-- name: LockCall :one
-select space_id, id, conversation_id, message_id, started_by, started_at, ended_at
+select space_id, id, conversation_id, message_id, started_by, started_at, ended_at, started_with
 from calls
 where space_id = $1
   and id = $2
@@ -621,6 +633,7 @@ func (q *Queries) LockCall(ctx context.Context, arg LockCallParams) (Call, error
 		&i.StartedBy,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.StartedWith,
 	)
 	return i, err
 }

@@ -149,6 +149,11 @@ function parseThread(value: unknown): Schemas["ThreadSummary"] | null {
   };
 }
 
+// A pod of an earlier release does not say with what a call began, and starts only ordinary ones.
+function parseCallStart(value: unknown): Schemas["CallStart"] {
+  return value === "screen" ? "screen" : "voice";
+}
+
 // The call a message of the kind `call` stands for (3.29). Missing in events from an older server, which knows no
 // calls; one that cannot be read shows the entry without it.
 function parseCall(value: unknown): Schemas["Call"] | null {
@@ -167,6 +172,7 @@ function parseCall(value: unknown): Schemas["Call"] | null {
     id: value.id,
     conversationId: value.conversationId,
     messageId: value.messageId,
+    startedWith: parseCallStart(value.startedWith),
     startedAt: value.startedAt,
     endedAt: value.endedAt,
     people: value.people,
@@ -406,6 +412,7 @@ function parseConversationPlace(value: unknown): Schemas["ConversationPlace"] | 
       groupMentions: parseGroups(root.groupMentions),
       customEmoji: parseCustomEmoji(root.customEmoji),
       attachmentCount: isSeq(root.attachmentCount, 0) ? root.attachmentCount : 0,
+      ...(root.callStartedWith === undefined ? {} : { callStartedWith: parseCallStart(root.callStartedWith) }),
       deletedAt: root.deletedAt,
       revision: isSeq(root.revision, 1) ? root.revision : 1,
       lastReplySeq: isSeq(root.lastReplySeq, 0) ? root.lastReplySeq : 0,

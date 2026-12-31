@@ -1388,6 +1388,17 @@ test("the notification of a call that runs offers to join it; the window that op
   const english = world({ maxActions: 1, routes: { [ACCOUNT]: { ...account(), locale: "en" }, [detail(1)]: ringing } });
   await english.hand(1).done;
   assert.deepEqual(english.made.shown[0].actions, [{ action: "join", title: "Join" }]);
+  // A call that began with somebody's screen is watched.
+  for (const [locale, title] of [
+    ["de", "Ansehen"],
+    ["en", "Watch"],
+  ]) {
+    const shared = { ...ringing, callStartedWith: "screen" };
+    const watching = world({ maxActions: 1, routes: { [ACCOUNT]: { ...account(), locale }, [detail(1)]: shared } });
+    await watching.hand(1).done;
+    assert.deepEqual(watching.made.shown[0].actions, [{ action: "join", title }]);
+    assert.equal(watching.made.shown[0].data.callId, n(8));
+  }
   // A browser without actions keeps the call in the notification's data: a click opens its entry, with the button.
   const plain = world({ routes: { [ACCOUNT]: account(), [detail(1)]: ringing } });
   await plain.hand(1).done;

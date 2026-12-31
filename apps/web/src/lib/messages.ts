@@ -344,6 +344,7 @@ export function withRepliedMessage(history: History | undefined, root: Message):
         groupMentions: shown.groupMentions,
         customEmoji: shown.customEmoji ?? [],
         attachmentCount: shown.attachments.length,
+        ...(root.call?.startedWith === undefined ? {} : { callStartedWith: root.call.startedWith }),
         deletedAt: root.deletedAt,
         revision: root.revision,
         lastReplySeq: root.thread?.lastReplySeq ?? 0,

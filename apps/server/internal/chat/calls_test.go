@@ -49,6 +49,11 @@ func TestANotificationAboutACallSaysWhatItIs(t *testing.T) {
 	running := openapi.Message{Kind: openapi.CallEntry, Author: openapi.MemberRef{Name: "Ada"}, Call: &openapi.Call{}}
 	over := running
 	over.Call = &openapi.Call{EndedAt: &ended}
+	voice, screen := openapi.Voice, openapi.Screen
+	talk, share, shared := running, running, running
+	talk.Call = &openapi.Call{StartedWith: &voice}
+	share.Call = &openapi.Call{StartedWith: &screen}
+	shared.Call = &openapi.Call{StartedWith: &screen, EndedAt: &ended}
 	for _, tc := range []struct {
 		language string
 		message  openapi.Message
@@ -58,9 +63,14 @@ func TestANotificationAboutACallSaysWhatItIs(t *testing.T) {
 		{"en", running, "Calling …"},
 		{"de", over, "Anruf beendet"},
 		{"en", over, "Call ended"},
+		{"en", talk, "Calling …"},
+		{"de", share, "Teilt den Bildschirm"},
+		{"en", share, "Is sharing their screen"},
+		{"de", shared, "Bildschirm nicht mehr geteilt"},
+		{"en", shared, "Screen sharing ended"},
 	} {
 		if got := notificationBody(tc.language, tc.message, nil); got != tc.want {
-			t.Errorf("notificationBody(%s, ended %v) = %q, want %q", tc.language, tc.message.Call.EndedAt != nil, got, tc.want)
+			t.Errorf("notificationBody(%s, %+v) = %q, want %q", tc.language, tc.message.Call, got, tc.want)
 		}
 	}
 }
@@ -69,7 +79,7 @@ func TestANotificationAboutACallSaysWhatItIs(t *testing.T) {
 func TestWithoutAMediaServerThereAreNoCalls(t *testing.T) {
 	s := &Service{}
 	var who tenant.Principal
-	_, _, err := s.StartCall(context.Background(), who, uuid.New(), uuid.New())
+	_, _, err := s.StartCall(context.Background(), who, uuid.New(), uuid.New(), openapi.NewCall{})
 	var refused *apierror.Error
 	if !errors.As(err, &refused) || refused.Code != apierror.CodeCallsOff {
 		t.Errorf("start: %v", err)

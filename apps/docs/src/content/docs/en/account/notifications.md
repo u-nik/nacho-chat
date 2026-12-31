@@ -13,7 +13,7 @@ Without any change, Nacho notifies you about
 - mentions of you, of one of your groups, `@channel` and `@here` in channels,
 - replies in [threads](../messages/threads.md) you follow,
 - messages with one of [your keywords](#be-notified-about-words-of-your-own),
-- calls in direct messages, and
+- calls and shared screens in direct messages, and
 - [saved messages](../messages/saved.md) whose reminder is due.
 
 Other messages in channels only make the channel bold in the sidebar.

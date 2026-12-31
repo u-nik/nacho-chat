@@ -130,6 +130,10 @@ picture("start/quick-switcher", async (stage) => {
 
 picture("start/phone", async (stage) => {
   const page = await stage.as("anna", { width: 390, height: 780 });
+  // No browser of a phone can share its screen, so the header has no button for it there.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", { value: undefined });
+  });
   await page.goto(`/s/${stage.demo.space.slug}/c/${stage.demo.channels.website.id}`);
   await expect(history(page)).toHaveAttribute("data-ready", "true", { timeout: 15_000 });
   return { page };
@@ -439,7 +443,7 @@ picture("messages/call", async (stage) => {
 });
 
 /** Shows a picture as the screen of the person of the page. */
-async function shareDrawn(page: Page, drawn: Buffer): Promise<void> {
+async function shareDrawn(page: Page, drawn: Buffer, button = "call-screen"): Promise<void> {
   await page.evaluate(async (source) => {
     const image = new Image();
     image.src = `data:image/png;base64,${source}`;
@@ -451,7 +455,7 @@ async function shareDrawn(page: Page, drawn: Buffer): Promise<void> {
     setInterval(paint, 100);
     navigator.mediaDevices.getDisplayMedia = async () => canvas.captureStream(10);
   }, drawn.toString("base64"));
-  await page.getByTestId("call-screen").click();
+  await page.getByTestId(button).click();
 }
 
 picture("messages/call-screens", async (stage) => {
@@ -480,6 +484,27 @@ picture("messages/call-screens", async (stage) => {
   // The first picture of a screen arrives small, and sharp a moment later.
   await page.waitForTimeout(6000);
   return { page, parts: [page.getByTestId("call-stage")], padding: 0 };
+});
+
+picture("messages/shared-screen", async (stage) => {
+  const [page, clara] = await Promise.all([stage.as("deniz", { width: 1200, height: 424 }), stage.as("clara")]);
+  const browser = page.context().browser();
+  if (browser === null) {
+    throw new Error("the pages belong to no browser");
+  }
+  const drawn = await websitePicture(browser, stage.content);
+  await openView(clara, stage, "channels", "channels");
+  const { space, members } = stage.demo;
+  const channel = await createChannel(clara, space, `screen-${Date.now()}`, { private: true });
+  await addToChannel(clara, channel, members.deniz);
+  await postMessages(clara, channel, [stage.content.sharedScreen]);
+  await openChannel(clara, stage, channel);
+  await shareDrawn(clara, drawn, "call-share");
+  await openChannel(page, stage, channel);
+  const bar = page.getByTestId("call-bar");
+  await expect(bar.getByTestId("call-people").locator("li")).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.getByTestId("call-entry-join")).toBeVisible();
+  return { page, parts: [bar, history(page)], padding: 0 };
 });
 
 // Channels and direct messages

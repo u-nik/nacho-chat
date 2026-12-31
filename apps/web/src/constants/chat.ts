@@ -213,6 +213,9 @@ export const CALL_SCREENS_MAX = 2;
 // the own one goes back. A screen that has run longer stays.
 export const CALL_SCREEN_SETTLE_MS = 5000;
 
+// After how long without a screen, microphone or camera a call that began with a screen is over: every client leaves it.
+export const CALL_QUIET_MS = 30_000;
+
 // How wide the call must be for two screens next to each other; in a narrower one, only one is large.
 export const CALL_SCREENS_SIDE_BY_SIDE_PX = 720;
 

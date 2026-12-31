@@ -28,6 +28,7 @@ const TEXTS = {
   forwardedMessage: "Forwarded message",
   selfDeleting: "Self-deleting message",
   call: "Call",
+  sharedScreen: "Screen sharing",
   deleted: "Message deleted",
   deletedAccount: "Deleted user",
 };
@@ -220,6 +221,8 @@ test("a message of nothing but signs of the formatting shows what was typed", ()
 
 test("a call, an action and a message deleted meanwhile", () => {
   assert.equal(line(message("1", "a", { kind: "call", body: "" })), "Call");
+  const shared = { kind: "call", body: "", call: { startedWith: "screen" } };
+  assert.equal(line(message("1", "a", shared)), "Screen sharing");
   assert.equal(line(message("1", "a", { kind: "action", body: "waves" })), "Mia Müller waves");
   assert.equal(line(message("1", "a", { kind: "action", body: "-" })), "Mia Müller -");
   assert.equal(line(message("1", "a", { body: "", deletedAt: "2026-12-20T11:00:00Z" })), "Message deleted");

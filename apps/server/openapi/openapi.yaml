@@ -7369,9 +7369,10 @@ paths:
       summary: Start a call
       description: |
         Every member of the conversation starts an audio and video call there (specification 3.29); whoever is in it
-        joins with `createCallToken`. A conversation runs one call at a time: while one runs, the answer is that call,
-        with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
-        name of who started it) tells the members as a message does, in a direct message as a call that rings. Not in an
+        joins with `createCallToken`. `startedWith` says how it begins; without a body it is a call to talk. A
+        conversation runs one call at a time: while one runs, the answer is that call as it began, with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
+        name of who started it) tells the members as a message does, in a direct message as a call that rings, unless it
+        began with a screen. Not in an
         archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); where only
         certain people may post, only they start one (`posting_restricted`), and every member joins it; not
         at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
@@ -7379,6 +7380,7 @@ paths:
       x-guest: allowed
       x-permission: conditional
       x-error-codes:
+        - invalid_request
         - unauthenticated
         - origin_rejected
         - not_found
@@ -7389,6 +7391,11 @@ paths:
         - calls_off
         - rate_limited
         - internal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewCall"
       responses:
         "200":
           description: The call that runs already
@@ -10971,6 +10978,12 @@ components:
           description: |
             For the entry of a call that still runs, the call: the notification offers to join it. `null` otherwise.
             Missing in the answers of a pod of an earlier release.
+        callStartedWith:
+          allOf:
+            - $ref: "#/components/schemas/CallStart"
+          description: |
+            Beside `callId`, with what the call began: the notification of a `screen` offers to watch it. Missing
+            without `callId`, and in the answers of a pod of an earlier release.
         createdAt:
           type: string
           format: date-time
@@ -15913,6 +15926,19 @@ components:
           description: |
             When the conversation was created; for the copy of a shared channel, when this Space accepted the
             invitation. Clients show it with `createdBy` at the start of a channel.
+    CallStart:
+      type: string
+      description: |
+        With what a call began: `voice`, to talk, or `screen`, with somebody's screen, which rings for nobody. Whatever
+        people do in it later, it stays what it began with.
+      enum: [voice, screen]
+    NewCall:
+      type: object
+      properties:
+        startedWith:
+          allOf:
+            - $ref: "#/components/schemas/CallStart"
+          default: voice
     Call:
       type: object
       description: |
@@ -15933,6 +15959,10 @@ components:
         startedAt:
           type: string
           format: date-time
+        startedWith:
+          allOf:
+            - $ref: "#/components/schemas/CallStart"
+          description: Missing in the answers of a pod of an earlier release, whose calls all are `voice`.
         endedAt:
           type: string
           format: date-time
@@ -16990,6 +17020,12 @@ components:
         attachmentCount:
           type: integer
           description: How many files the message carries.
+        callStartedWith:
+          allOf:
+            - $ref: "#/components/schemas/CallStart"
+          description: |
+            With what the call began whose entry the message is. Missing for every other message, and in the answers of a
+            pod of an earlier release.
         deletedAt:
           type: string
           format: date-time

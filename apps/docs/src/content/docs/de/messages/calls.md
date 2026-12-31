@@ -14,6 +14,21 @@ In jeder Unterhaltung ist ein Anruf möglich: mit Ton, Kamera und geteiltem Bild
 
 Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer Direktnachricht sehen die anderen, dass du anrufst, mit einem Knopf zum Beitreten, oder bekommen eine Benachrichtigung; in einem Channel nur die, die dort über jede Nachricht benachrichtigt werden wollen. Bei jemandem, dessen [Benachrichtigungen pausiert](../account/notifications.md#benachrichtigungen-pausieren) sind oder der außerhalb seiner Arbeitszeit ist, klingelt nichts; ein Pausezeichen neben dem Status sagt dir das vor dem Anruf. Im Verlauf steht ein Eintrag mit den Personen im Anruf, über den alle beitreten können.
 
+## Den Bildschirm ohne Anruf teilen
+
+So zeigst du etwas, ohne jemanden anzurufen:
+
+1. Öffne die Unterhaltung und klick auf **Bildschirm teilen**, neben dem Hörer in der Kopfzeile.
+2. Wähle im Browser ein Fenster, einen Tab oder den ganzen Bildschirm. Brichst du ab, hat nichts angefangen.
+
+Bei den anderen klingelt nichts. Sie sehen „Geteilter Bildschirm“ über dem Verlauf und einen Eintrag darin, und ein Klick auf **Ansehen** zeigt ihnen deinen Bildschirm. Sie kommen ohne Mikrofon und Kamera dazu.
+
+![Ein geteilter Bildschirm in einem Channel: die Leiste über dem Verlauf und der Eintrag darin, beide mit einem Knopf zum Ansehen](../../../../assets/screenshots/de/messages/shared-screen.webp)
+
+- Alle können Mikrofon oder Kamera einschalten, um darüber zu sprechen, auch du.
+- Läuft schon ein Anruf, bringt dich derselbe Knopf mit deinem Bildschirm hinein, ohne dein Mikrofon.
+- Teilt 30 Sekunden lang niemand einen Bildschirm und sind alle Mikrofone und Kameras aus, endet es von selbst.
+
 ## Während des Anrufs
 
 | Knopf | Was er tut |
@@ -55,4 +70,4 @@ Für alle endet der Anruf, wenn die letzte Person gegangen ist. Im Verlauf steht
 - Ein Anruf je Unterhaltung zur selben Zeit.
 - Bis zu 50 Personen in einem Anruf; eine Installation kann einen anderen Wert festlegen.
 - Zwei geteilte Bildschirme gleichzeitig in einem Anruf.
-- Die Desktop-App bietet Anrufe unter macOS, ohne dass du deinen Bildschirm teilen kannst. Unter Windows und Linux nimmst du den Browser.
+- Die Desktop-App bietet Anrufe unter macOS; du siehst dort geteilte Bildschirme, teilst aber keinen eigenen. Unter Windows und Linux nimmst du den Browser.
