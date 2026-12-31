@@ -369,6 +369,18 @@ func (s *Server) GetMessage(ctx context.Context, request openapi.GetMessageReque
 	return openapi.GetMessage200JSONResponse(message), nil
 }
 
+func (s *Server) ListMessageVersions(ctx context.Context, request openapi.ListMessageVersionsRequestObject) (openapi.ListMessageVersionsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListMessageVersions(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListMessageVersions200JSONResponse(list), nil
+}
+
 func (s *Server) UpdateMessage(ctx context.Context, request openapi.UpdateMessageRequestObject) (openapi.UpdateMessageResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

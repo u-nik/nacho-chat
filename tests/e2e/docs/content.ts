@@ -62,6 +62,8 @@ export interface Content {
   /** A text with a heading, a table (its cells row by row, the first three in the header) and a formula. */
   structure: { heading: string; cells: string[]; formula: string };
   clip: string;
+  /** What a message of Deniz said, the first text first. */
+  edited: [string, string, string];
   offerName: string;
   emojiName: string;
   buildBot: string;
@@ -196,6 +198,11 @@ const en: Content = {
     formula: "\\sum_{i=1}^{2} n_i \\cdot p_i = 780",
   },
   clip: "What we agreed with Harbor Print, in a few words:",
+  edited: [
+    "Workshop with Harbor Print: **Tuesday** at 10:00, big meeting room. Please bring your drafts.",
+    "Workshop with Harbor Print: **Wednesday** at 10:00, big meeting room. Please bring your drafts.",
+    "Workshop with Harbor Print: **Wednesday** at 10:00, online.",
+  ],
   offerName: "offer.pdf",
   emojiName: "nacho",
   buildBot: "Build server",
@@ -334,6 +341,11 @@ const de: Content = {
     formula: "\\sum_{i=1}^{2} n_i \\cdot p_i = 780",
   },
   clip: "Was wir mit Hafendruck vereinbart haben, in wenigen Worten:",
+  edited: [
+    "Workshop mit Hafendruck: **Dienstag** um 10 Uhr im großen Besprechungsraum. Bringt bitte eure Entwürfe mit.",
+    "Workshop mit Hafendruck: **Mittwoch** um 10 Uhr im großen Besprechungsraum. Bringt bitte eure Entwürfe mit.",
+    "Workshop mit Hafendruck: **Mittwoch** um 10 Uhr, online.",
+  ],
   offerName: "angebot.pdf",
   emojiName: "nacho",
   buildBot: "Build-Server",

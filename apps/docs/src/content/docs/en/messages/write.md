@@ -1,6 +1,6 @@
 ---
 title: Write messages
-description: How to write, format, send, edit and delete messages, where drafts are kept and how to copy a link to a message.
+description: How to write, format, send, edit and delete messages, how to get back what one said before you edited it, where drafts are kept and how to copy a link to a message.
 ---
 
 Everybody who belongs to a conversation can write there, except in archived channels and in channels where [only certain people may post](../channels/manage.md#let-only-certain-people-post).
@@ -91,7 +91,7 @@ You choose your skin tone for all emoji at the top of the emoji picker. Press an
 
 Point at the message and open the menu with the three dots. On a phone, press and hold the message.
 
-- **Edit** opens your message for changes. There is no time limit. Others see **(edited)** next to it; earlier versions are not kept.
+- **Edit** opens your message for changes. There is no time limit. Others see **(edited)** next to it, but not what it said before; [you can look at that](#get-an-earlier-text-back).
 - **Delete …** removes the text and the files for everybody. The line **Message deleted** stays in its place, so replies keep their context.
 
 To correct your last message without the mouse, press <kbd>↑</kbd> in the empty field at the bottom. In a thread, it opens your last reply. <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels, and you write on in the field at the bottom. If many newer messages follow yours, the key may do nothing; use the menu then.
@@ -99,6 +99,23 @@ To correct your last message without the mouse, press <kbd>↑</kbd> in the empt
 A space can also delete all messages after a number of days: [Retention](../space/retention.md).
 
 You can edit only your own messages. In an archived channel, nothing can be changed or deleted. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Delete messages of others** can delete them; that is recorded in the [audit log](../space/audit-log.md), without the text.
+
+## Get an earlier text back
+
+Nacho keeps what your message said before you edited it. Only you can see that. For everybody else, the owners of the space included, **(edited)** is just a word: it does not say what has changed or how often.
+
+![The edit history of a message with three texts, the newest one marked as current, the others with the button that restores them](../../../../assets/screenshots/en/messages/edit-history.webp)
+
+1. Choose **(edited)** at the end of your message, or **Edit history** in its menu.
+2. Find the text you want. The newest is at the top, marked **Current**. Each shows when the message began to say it, and the [connected application](../integrations/ai-assistants.md) if one wrote it for you.
+3. Choose **Restore**.
+
+The message then says that again for everybody, just as if you had edited it. The text it replaces goes into the history, so you can change your mind.
+
+- Nacho keeps up to 50 earlier texts per message. The first one always stays; beyond that, the oldest of the others go.
+- The history holds only texts. It does not bring back a file you removed.
+- In an archived channel you can read the history, but restore nothing.
+- If the message is deleted, by you, by somebody else or by [retention](../space/retention.md), its history is deleted with it.
 
 ## Refer to a message
 

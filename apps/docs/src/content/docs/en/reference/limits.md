@@ -16,6 +16,7 @@ These limits are the same for every space. Only the number of people in a call c
 | [Table](../messages/write.md#tables) in a message | 20 columns and 100 rows below the header; all tables of a message together 2,020 cells |
 | Length of a [formula](../messages/write.md#formulas) | 1,000 characters |
 | Formulas drawn per message | 50, together 3,000 characters; further ones show their source |
+| [Earlier texts](../messages/write.md#get-an-earlier-text-back) kept per edited message | 50 |
 | Pinned messages per conversation | 100 |
 | [Links](../messages/links.md) per conversation | 25, title up to 80 characters, address up to 2,000 |
 | Drafts per person and space | 200 |

@@ -16,6 +16,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | [Tabelle](../messages/write.md#tabellen) in einer Nachricht | 20 Spalten und 100 Zeilen unter der Kopfzeile; alle Tabellen einer Nachricht zusammen 2.020 Zellen |
 | Länge einer [Formel](../messages/write.md#formeln) | 1.000 Zeichen |
 | Gezeichnete Formeln je Nachricht | 50, zusammen 3.000 Zeichen; weitere zeigen ihren Quelltext |
+| [Frühere Texte](../messages/write.md#einen-früheren-text-zurückholen), die je bearbeiteter Nachricht erhalten bleiben | 50 |
 | Angeheftete Nachrichten je Unterhaltung | 100 |
 | [Links](../messages/links.md) je Unterhaltung | 25, Titel bis 80 Zeichen, Adresse bis 2.000 |
 | Entwürfe je Person und Space | 200 |
