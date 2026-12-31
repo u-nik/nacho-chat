@@ -1,8 +1,9 @@
 # Architecture of the web client
 
-How the client is built, and which hook, component or function does what. The rules are in [`AGENTS.md`](AGENTS.md), and
-nothing here loosens them; tokens and roles of the design are in [`DESIGN.md`](DESIGN.md); the reasons for this stack
-are in `docs/specification.md`, section 5.12. Paths are relative to `apps/web/` unless stated otherwise.
+How the client is built, and which hook, component or function does what. The rules are in [`AGENTS.md`](AGENTS.md); an
+exception to one may be named here, but none to those under "Security"; tokens and roles of the design are in
+[`DESIGN.md`](DESIGN.md); the reasons for this stack are in `docs/specification.md`, section 5.12. Paths are relative to
+`apps/web/` unless stated otherwise.
 
 Read the sections your change touches before you write code. Whoever changes what a section describes, or adds what the
 next change has to know, updates it in the same pull request. It describes the current state only, in as few words as it
@@ -368,10 +369,7 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   client setting of the account (`hotkeys-mac`, `hotkeys-other`; `clientSettingQueries`), with a copy on the device. The
   switch belongs to the device: every tab follows a change of it or of the copy from another tab (`storage` event) and,
   with the switch on, loads the account's bindings anew. Whatever `useAccountHotkeys` awaits for the account checks
-  afterwards that its session still holds. A client setting is for what follows the person to every device without
-  meaning anything to the server; a setting the server or other people read belongs on the account or the membership.
-  One that is a single choice goes through `useClientSetting`. A key is never deleted and counts against the account's
-  20 for good: a changed format keeps its key and reads what is stored there leniently, as `sanitizeHotkeys` does.
+  afterwards that its session still holds.
 - Whoever switches to a conversation by keyboard calls `requestComposerFocus` from `src/lib/composer-focus.ts` first:
   its composer takes focus as soon as it is in place. A dialog that was open at the time passes focus on with
   `grantComposerFocus` when closing, instead of taking it back. Likewise, the search field of the open search registers
@@ -489,17 +487,22 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   one, when the tab starts or comes to the front and never in answer to a change (two devices in two zones would take it
   from each other in turn).
 
-## Storage on the device
+## Settings and storage
 
+- A client setting is for what follows the person to every device without meaning anything to the server; a setting the
+  server or other people read belongs on the account or the membership. One that is a single choice goes through
+  `useClientSetting`. A key is never deleted and counts against the account's 20 for good: a changed format keeps its
+  key and reads what is stored there leniently, as `sanitizeHotkeys` does.
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)
   holds only what is tied to the device: what it knows of the drafts, which the server has as well
-  (`draft:<conversationId>`, in a thread `draft:<conversationId>:<threadRootId>`), the last opened Space (`last-space`)
-  and the last opened conversation (`last-conversation:<spaceId>`) and direct message (`last-direct:<spaceId>`), the ID
-  for a Space's slug (`space-id:<slug>`: with it, startup knows before the first response which Space the address
-  shows), column widths (`panels:<group>`, the sidebar's in pixels under `sidebar-width`), custom keyboard shortcuts
-  (`hotkeys`, also as the copy of the account's) and whether the device keeps them with the account (`hotkeys-sync`),
-  whether the bar about notifications has been dismissed (`notification-prompt`), the colors applied last (`theme`),
-  which the script in `index.html` applies before the first paint, and the statuses of one's own set last in a Space
+  (`draft:<conversationId>`, in a thread `draft:<conversationId>:<threadRootId>`), for how long the next message of a
+  composer is readable if it deletes itself (`self-deleting:<composer>`), the last opened Space (`last-space`) and the
+  last opened conversation (`last-conversation:<spaceId>`) and direct message (`last-direct:<spaceId>`), the ID for a
+  Space's slug (`space-id:<slug>`: with it, startup knows before the first response which Space the address shows),
+  column widths (`panels:<group>`, the sidebar's in pixels under `sidebar-width`), custom keyboard shortcuts (`hotkeys`,
+  also as the copy of the account's) and whether the device keeps them with the account (`hotkeys-sync`), whether the
+  bar about notifications has been dismissed (`notification-prompt`), the colors applied last (`theme`), which the
+  script in `index.html` applies before the first paint, and the statuses of one's own set last in a Space
   (`recent-statuses:<spaceId>`). These keys are separated per account (`nacho-<accountId>-…`). Next to them is
   `nacho-account`, once per device: the account last signed in, through which startup finds the others. Signing out
   deletes everything belonging to the account and this pointer (`clearAccountStorage`); every new key belongs in

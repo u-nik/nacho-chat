@@ -5,7 +5,8 @@ folder.
 
 This file holds only what every change has to keep to, as short as possible. How something is built goes into
 `ARCHITECTURE.md`, what it does into the specification. A feature or a fix therefore changes no `AGENTS.md`: only a new
-or changed rule does, and a person merges that.
+or changed rule does, and a person merges that. An `ARCHITECTURE.md` may name an exception to a rule here, but none to
+those under "Security" and "Rollouts": they stand here.
 
 ## Where to read
 
@@ -94,8 +95,8 @@ is fixed in the same pull request.
   along.
 - The answer to a known vulnerability is an update; an exception in `.github/vulnerability-exceptions.txt` needs a
   reason and an end.
-- Integration tests begin with `t.Parallel()` and share nothing. A rule of a domain package is tested in that package,
-  without HTTP.
+- Integration tests begin with `t.Parallel()` and share nothing (exceptions in `ARCHITECTURE.md`, "Tests"). A rule of a
+  domain package is tested in that package, without HTTP.
 
 ## Security
 
@@ -106,13 +107,19 @@ is fixed in the same pull request.
   input and token contents never appear in SQL strings.
 - Tenant data is read and written only in a transaction of `internal/tenant` that sets the Space and the account:
   `InSpace` for what a member does, `AsAccount` for what an account sees across Spaces. Every door that checks less is
-  on a list that a test keeps; a new caller needs a line there and a justification in the review. The application's
-  database user never bypasses Row-Level Security. Every tenant-scoped table carries `space_id` in its keys and foreign
-  keys.
+  on a list that a test keeps; a new caller needs a line there and a justification in the review. A query that reads a
+  private channel for somebody who does not belong to it never returns what was said or by whom, and its caller checks
+  the right. The application's database user never bypasses Row-Level Security. Every tenant-scoped table carries
+  `space_id` in its keys and foreign keys.
+- A connected application works only through the tools of `internal/mcpserver`, and a tool only through operations of
+  the API; what answers across Spaces leaves out what the connection does not reach (`Account.Reaches`).
+- An event that carries data goes only to subjects whose listeners may read it anyway. One about a message is built for
+  everybody in the conversation, never from what a guest gets back.
 - An address that a member or an application names is called through `internal/outbound` and nothing else.
-- Objects in object storage are never overwritten and never permanently deleted right away; the one exception is in
-  `ARCHITECTURE.md`. Only `api` issues download URLs, only for cleared files, after a permission check. An uploaded
-  picture is rewritten before it is stored (`internal/imaging`).
+- Objects in object storage are never overwritten and never permanently deleted right away, except the exports of Slack
+  workspaces under `imports/` once their import has ended. Only `api` issues download URLs, only for cleared files,
+  after a permission check. The prefix `web/` belongs to `internal/web` alone: `api` serves what lies there as scripts.
+  The picture of a person, a Space or an emoji is rewritten before it is stored (`internal/imaging`).
 
 ## Server
 
@@ -120,9 +127,9 @@ is fixed in the same pull request.
 - The domain packages check permissions and input; the handlers in `internal/api` only translate. A slash command calls
   the same entry point as the route and checks nothing else.
 - Every transaction locks its rows in the order of `internal/lockorder`, several of one kind by primary key, and no more
-  than it takes. What changes members, roles, invitations, groups, who belongs to a conversation, or what counts toward
-  a limit of the Space calls `Scope.Lock` first and checks permissions after that. A change that locks rows brings a
-  test for each path that does.
+  than it takes. What changes members, roles, invitations, groups, workflows, bots or emoji, who belongs to a
+  conversation or what kind of channel it is, or deletes a Space calls `Scope.Lock` first and checks permissions after
+  that. A change that locks rows brings a test for each path that does.
 - The function given to a transaction may run twice: it does nothing that a rollback does not take back. No transaction
   stays open while an address is called.
 - Events are published only after the commit (`Scope.Emit`) and carry no data, only what the client reloads
@@ -131,8 +138,9 @@ is fixed in the same pull request.
 - Exactly one function each determines a request's Space, builds URLs for emails and notifications, and returns the
   allowed origins. No code assembles hostnames or `/s/<slug>` by hand; the session cookie applies to one hostname, never
   to a domain.
-- Before you add another way to end a session, set a password, delete or unshare a channel, store something of a
-  message, or notify somebody, read "What goes with a change" in `ARCHITECTURE.md`: each has steps that go along.
+- Before you add another way to end a session, set a password, delete or unshare a channel, change, store, count or
+  compare messages or reactions, show a status, or notify somebody, read "What goes with a change" and "Events" in
+  `ARCHITECTURE.md`: each has steps that go along.
 - Texts the server writes to people are ICU messages in `apps/server/internal/locale/messages/<language>.json`, by the
   rules of the web client's (`apps/web/AGENTS.md`, "Texts"). Code names a text by its key as a literal and never
   compares a language to choose one; only the templates of workflows are documents per language.
@@ -146,8 +154,11 @@ Old and new pods run side by side, tabs stay open for days, and installed deskto
   without a default, no rename), and the contract step waits for the next release.
 - The web client uses new or repurposed routes and events only in the next release.
 - A stored workflow stays readable for good: the examples in `apps/server/internal/workflows/testdata/stored/` are added
-  to, never changed. What installed desktop apps rely on (`ARCHITECTURE.md`, "Desktop client") stays as it is, and
-  something new comes next to it.
+  to, never changed. What changes what a trigger or a step does gets a kind or a value of its own, never only a new
+  field, which the release before drops when it saves.
+- A new NATS subject is allowed in the chart one release before the first pod uses it.
+- What installed desktop apps rely on (`ARCHITECTURE.md`, "Desktop client") stays as it is, for apps of any earlier
+  release; something new comes next to it.
 - Migrations stay short: while one is running, no pod starts. What can take minutes is a job.
 
 ## Chart and configuration

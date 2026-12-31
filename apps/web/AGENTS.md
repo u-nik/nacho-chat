@@ -4,7 +4,8 @@ Rules for `apps/web/`, in addition to `../../AGENTS.md`. Paths are relative to `
 
 `ARCHITECTURE.md` next to this file says how the client is built and which hook, component or function does what: read
 the sections your change touches before you write code, and update them with it. `DESIGN.md` holds the design system.
-Only a new or changed rule goes into this file, and a person merges that.
+Only a new or changed rule goes into this file, and a person merges that. `ARCHITECTURE.md` may name an exception to a
+rule here, but none to those under "Security".
 
 ## Code
 
@@ -13,7 +14,7 @@ Only a new or changed rule goes into this file, and a person merges that.
 - `src/routes/**` compose their content directly, without `XyzPage` or `XyzView` components. Routes, URL segments and
   search params are English.
 - `src/components/<area>/` holds one exported component per file, in kebab-case after its name, with state and flows in
-  `use-<name>.ts` next to it. Logic without React goes into `src/lib/` and gets unit tests there.
+  `use-<name>.ts` next to it. Logic without React goes into `src/lib/`, its unit tests into `tests/unit/`.
 - The primitives in `src/components/ui/` know nothing of the domain (roles, status, API types, texts). A missing variant
   is added there, not at the call site; the pull request shows a changed primitive before and after.
 - Never edit what is generated: `src/lib/api/schema.ts` and `error-codes.ts`, `src/messages/generated/`, the manifest
@@ -40,9 +41,10 @@ Only a new or changed rule goes into this file, and a person merges that.
 - Link only through the router; read and set search params only through it, never through `window.location`. No code
   assembles `/s/<slug>/…` or a hostname: one hook gives the current Space, the API the permalinks.
 - User settings go through the API. The browser's storage holds only what belongs to the device or the tab, through
-  `src/lib/storage.ts`; a new key belongs in `AccountKey`, in the list in `ARCHITECTURE.md`, and goes at sign-out.
-- An open tab, the service worker and the desktop app may be of another build than what they talk to: each understands
-  the one before.
+  `src/lib/storage.ts`; a new key goes into its types, goes at sign-out, and stands in `ARCHITECTURE.md`, "Settings and
+  storage". Read that section before you add a setting: a key of a client setting can never be taken back.
+- An open tab and the service worker may be of another build than the server and than each other: each understands the
+  one before. The desktop app may be of any earlier release (`../../AGENTS.md`, "Rollouts").
 
 ## Security
 
