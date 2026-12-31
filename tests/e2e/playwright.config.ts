@@ -3,6 +3,12 @@ import { defineConfig, devices } from "@playwright/test";
 // The tests run against the local cluster from `task up`; `task test:e2e` sets the address.
 const origin = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443";
 
+// Playwright's WebKit calls itself a Mac on Linux too. The application would then wait for ⌘ where the tests press Ctrl.
+function safariUserAgent(): string {
+  const { userAgent } = devices["Desktop Safari"];
+  return process.platform === "linux" ? userAgent.replace(/\(Macintosh[^)]*\)/, "(X11; Linux x86_64)") : userAgent;
+}
+
 export default defineConfig({
   testDir: ".",
   outputDir: "test-results",
@@ -57,7 +63,7 @@ export default defineConfig({
     // certificate it knows. Firefox runs in CI alone: Playwright's does not start on every Mac.
     {
       name: "structure-webkit",
-      use: { ...devices["Desktop Safari"], screenshot: "off", serviceWorkers: "block" },
+      use: { ...devices["Desktop Safari"], userAgent: safariUserAgent(), screenshot: "off", serviceWorkers: "block" },
       testMatch: "rich-text-structure.spec.ts",
     },
     ...(process.env.CI

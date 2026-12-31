@@ -70,6 +70,8 @@ async function storedBodies(page: Page, channel: Conversation): Promise<string[]
 test.beforeEach(({ guard }) => {
   // Playwright's own part in Firefox, when the application ends a worker that took too long.
   guard.allowConsole(/chrome:\/\/juggler\//);
+  // WebKit does not know this key of the viewport.
+  guard.allowConsole(/^Viewport argument key "interactive-widget" not recognized and ignored\.$/);
 });
 
 test("the toolbar makes a heading, a table and a formula; the message shows them, and editing keeps and changes them", async ({
