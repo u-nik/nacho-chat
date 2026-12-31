@@ -280,6 +280,13 @@ test("in a group the eye waits for everybody, and the menu names who has seen it
   await showInSpace(page, space, true);
   await expect.poll(() => marks(page)).toEqual(["1: sent"]);
   await expect(dialog).toBeHidden();
+
+  // Deleted in another window: the button that opened the list is gone, and the focus stays in the conversation.
+  await open();
+  const id = await message.getAttribute("data-message-id");
+  await call(page, "DELETE", `/api/v1/spaces/${group.spaceId}/conversations/${group.id}/messages/${id}`);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("history-scroller")).toBeFocused();
 });
 
 test("a message on its way has no mark, and the marks move on once the server has it", async ({ page, newSession }) => {
@@ -349,19 +356,21 @@ test("whoever keeps it to themselves shows nothing and sees nothing, and a space
   await expect.poll(() => marks(page)).toEqual([]);
 });
 
-test("news of what was seen that arrives after it was switched off brings no eye back", async ({
+test("news of what was seen from before somebody switched it off or on: the page asks the server", async ({
   page,
   newSession,
 }) => {
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
-  // From its next load on, Anna's page gets this news only when the test passes it on.
+  // From its next load on, Anna's page gets this news only when the test passes it on, and misses another kind at will.
   const held: (() => void)[] = [];
+  let missed = "";
   await page.routeWebSocket(/\/ws$/, (socket) => {
     socket.connectToServer().onMessage((message) => {
-      if (typeof message === "string" && (JSON.parse(message) as { type?: string }).type === "seen.updated") {
+      const type = typeof message === "string" ? (JSON.parse(message) as { type?: string }).type : undefined;
+      if (type === "seen.updated") {
         held.push(() => socket.send(message));
-      } else {
+      } else if (type !== missed) {
         socket.send(message);
       }
     });
@@ -371,15 +380,17 @@ test("news of what was seen that arrives after it was switched off brings no eye
   await sendMessage(page, "eins");
   await openAt(bensPage, space, direct);
   await expect.poll(() => held.length).toBe(1);
-  await shareSeen(bensPage, space, false);
-
-  // Ben is not among those the page knows of: it asks the server instead of believing the news.
+  const asked = () =>
+    page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/conversations/${direct.id}`));
   const letIn = async () => {
-    const path = `/conversations/${direct.id}`;
-    const asked = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(path));
+    const answer = asked();
     held.shift()?.();
-    await asked;
+    await answer;
   };
+  // The page hears of the switch and loads the conversation again. Only then comes the news from before it.
+  const reloaded = asked();
+  await shareSeen(bensPage, space, false);
+  await reloaded;
   await letIn();
   await page.waitForTimeout(500);
   expect(await marks(page)).toEqual(["1: sent"]);
@@ -389,6 +400,21 @@ test("news of what was seen that arrives after it was switched off brings no eye
   await expect.poll(() => held.length).toBe(1);
   await letIn();
   await expect.poll(() => marks(page)).toEqual(["1: seen"]);
+
+  // Anna switches it off and on again elsewhere, and her page has not heard of the second yet.
+  const switchOwn = async (showSeen: boolean) => {
+    const { etag } = await call<{ etag: string }>(page, "GET", "/api/v1/account");
+    await call(page, "PATCH", "/api/v1/account", { showSeen }, etag);
+  };
+  await switchOwn(false);
+  await expect.poll(() => marks(page)).toEqual([]);
+  missed = "conversations.changed";
+  await switchOwn(true);
+  await sendMessage(page, "zwei");
+  await expect.poll(() => held.length).toBe(1);
+  expect(await marks(page)).toEqual([]);
+  await letIn();
+  await expect.poll(() => marks(page)).toEqual(["2: seen"]);
 });
 
 test("in a narrow window the mark stands beside the text and the actions", async ({ page, newSession }) => {

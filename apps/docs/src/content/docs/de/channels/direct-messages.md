@@ -39,7 +39,7 @@ Eine Antwort in einem [Thread](../messages/threads.md) gilt nur dann als letzte 
 Deine neueste Nachricht in einer Direktnachricht trägt am rechten Rand ein kleines Zeichen:
 
 - Ein Häkchen: Die Nachricht ist gesendet, und die anderen haben sie noch nicht gesehen.
-- Ein Auge: Die anderen haben sie gesehen. In einer Gruppe erscheint es, sobald alle sie gesehen haben; auf Personen, die den Space verlassen haben, wartet es nicht.
+- Ein Auge: Die anderen haben sie gesehen. In einer Gruppe erscheint es, sobald alle sie gesehen haben; auf Personen, die den Space verlassen haben oder deaktiviert sind, wartet es nicht.
 
 ![Eine Direktnachricht: ein Auge an der ersten eigenen Nachricht, die die andere Person gesehen hat, und ein Häkchen an der neuesten](../../../../assets/screenshots/de/channels/seen.webp)
 
@@ -50,7 +50,7 @@ In einer Gruppe öffnest du das Menü einer eigenen Nachricht und wählst **Gese
 - Eine Nachricht gilt als gesehen, sobald das Ende der Unterhaltung in einem offenen Fenster im Vordergrund zu sehen war. Das gilt auch für alles darüber, selbst für das, was die andere Person übersprungen hat. Eine Unterhaltung als gelesen zu markieren, eine Benachrichtigung oder die [Liste aller Direktnachrichten](#alle-direktnachrichten-in-einer-liste) zählen nicht.
 - Gesehen bleibt gesehen, auch wenn die andere Person die Nachricht danach als ungelesen markiert. Nacho zeigt nicht, wann jemand sie gesehen hat.
 - Eine Antwort in einem Thread hat nur dann ein Zeichen, wenn sie auch in die Unterhaltung gesendet wurde. Channels, dein Chat mit dir selbst, eine Direktnachricht nur mit einem [Bot](../integrations/overview.md) und eine mit jemandem [aus einem anderen Space](./shared-channels.md) haben keine.
-- Du kannst das [für dich ausschalten](../account/profile.md#für-dich-behalten-was-du-gesehen-hast), und wer den Space verwaltet, kann es [für alle ausschalten](../space/settings.md#nachrichten). Wer es ausgeschaltet hat, sieht keine Zeichen. Bei den anderen bleibt es beim Häkchen, und das Auge kommt nie, auch nicht in einer Gruppe; dort sagt **Gesehen von …** ohne Namen, dass nicht alle zeigen, was sie gesehen haben. Ist außer dir nur noch eine Person in der Gruppe, steht das nicht da, weil nur sie es sein könnte.
+- Du kannst das [für dich ausschalten](../account/profile.md#für-dich-behalten-was-du-gesehen-hast), und wer den Space verwaltet, kann es [für alle ausschalten](../space/settings.md#nachrichten). Wer es ausgeschaltet hat, sieht keine Zeichen. Bei den anderen bleibt es beim Häkchen, und das Auge kommt nie, auch nicht in einer Gruppe; dort sagt **Gesehen von …** ohne Namen, dass nicht alle zeigen, was sie gesehen haben. Ist außer dir nur noch eine aktive Person in der Gruppe, steht das nicht da, weil nur sie es sein könnte.
 
 ## Dein Chat mit dir selbst
 

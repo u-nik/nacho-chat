@@ -361,6 +361,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
         conversation={conversation}
         ownMemberId={ownMemberId}
         seq={actions.seenOf}
+        deleted={history.messages.some((entry) => entry.seq === actions.seenOf && entry.deletedAt !== null)}
         onClose={actions.closeSeen}
         list={() => scrollerRef.current}
       />

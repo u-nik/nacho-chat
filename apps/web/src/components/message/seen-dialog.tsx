@@ -1,3 +1,4 @@
+import { useEffect, useEffectEvent } from "react";
 import { Area } from "@/components/layout/area";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MemberName } from "@/components/members/member-name";
@@ -19,16 +20,24 @@ interface SeenDialogProps {
   ownMemberId: string;
   // The place in the history of the message the dialog is about; null: closed.
   seq: number | null;
+  // Whether the message has been deleted, as in another window: the dialog closes then.
+  deleted: boolean;
   onClose: () => void;
-  // The history: focus goes there if the menu button that opened the dialog is gone, as after the message was deleted.
+  // The history: focus goes there if the button that opened the dialog is gone, as after the message was deleted.
   list: () => HTMLElement | null;
 }
 
 // Who in a group has seen one's own message so far (docs/specification.md 3.13); whoever sees it meanwhile joins them.
-export function SeenDialog({ conversation, ownMemberId, seq, onClose, list }: SeenDialogProps) {
+export function SeenDialog({ conversation, ownMemberId, seq, deleted, onClose, list }: SeenDialogProps) {
   const messages = useMessages();
   const texts = messages.message.seen;
   const seen = conversation.membership?.seen;
+  const leave = useEffectEvent(onClose);
+  useEffect(() => {
+    if (deleted) {
+      leave();
+    }
+  }, [deleted]);
   return (
     <Dialog
       open={seq !== null}
