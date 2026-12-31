@@ -24,7 +24,8 @@
       "entitlements": "macos/Entitlements.plist",
       "files": {
         "Resources/en.lproj/InfoPlist.strings": "macos/en.lproj/InfoPlist.strings",
-        "Resources/de.lproj/InfoPlist.strings": "macos/de.lproj/InfoPlist.strings"
+        "Resources/de.lproj/InfoPlist.strings": "macos/de.lproj/InfoPlist.strings",
+        "Resources/fr.lproj/InfoPlist.strings": "macos/fr.lproj/InfoPlist.strings"
       }
     }
   },

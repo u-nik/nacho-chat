@@ -13,6 +13,7 @@ import (
 const (
 	German  = "de"
 	English = "en"
+	French  = "fr"
 	// Fallback is used where nothing says which language somebody reads, and for a text that a language lacks.
 	Fallback = English
 
@@ -23,7 +24,7 @@ const (
 // Languages are the languages an account can choose and a browser is matched with (docs/specification.md 3.16). A further
 // one is an entry here, in the API description (Locale) and in the web client (src/lib/locale.ts), which tests hold
 // together, and its file in messages/.
-var Languages = []string{English, German}
+var Languages = []string{English, German, French}
 
 // offer is a language to choose from, with what a request is compared with.
 type offer struct {

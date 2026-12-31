@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { APP_BADGE_PAGE } from "../../src/constants/chat.ts";
+import { LOCALES } from "../../src/lib/locale.ts";
 import { BADGE_KINDS, badgeCount } from "../../src/lib/notifications.ts";
 
 // The service worker is not a module and does not live in src/lib: it runs here in its own context, with stand-ins
@@ -1184,12 +1185,20 @@ test("the notification shows the writer's picture and the badge, and offers to m
   // With `auto`, in the browser's first language that the worker has texts for, as the page chooses its own.
   const browsers = world({
     maxActions: 2,
-    language: "fr-FR",
-    languages: ["fr-FR", "de-DE", "en-US"],
+    language: "tlh",
+    languages: ["tlh", "de-DE", "en-US"],
     routes: { [ACCOUNT]: { ...account(), locale: "auto" }, [detail(1)]: pictured },
   });
   await browsers.hand(1).done;
   assert.deepEqual(browsers.made.shown[0].actions, [{ action: "read", title: "Als gelesen markieren" }]);
+  // Every language somebody can choose has texts of the worker.
+  const titles = new Set();
+  for (const locale of LOCALES) {
+    const own = world({ maxActions: 2, routes: { [ACCOUNT]: { ...account(), locale }, [detail(1)]: pictured } });
+    await own.hand(1).done;
+    titles.add(own.made.shown[0].actions[0].title);
+  }
+  assert.equal(titles.size, LOCALES.length);
 });
 
 const CONVERSATION_PATH = `/api/v1/spaces/${SPACE}/conversations/${CONVERSATION}`;

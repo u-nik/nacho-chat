@@ -16,7 +16,7 @@ export function DangerZone({ space }: { space: Space }) {
   return (
     <Section title={texts.title} testId="danger-zone">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-surface border border-danger p-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
           <p className="text-label">{texts.deleteTitle}</p>
           <p className="text-caption text-muted">{texts.deleteText({ count: SPACE_RESTORE_DAYS })}</p>
         </div>

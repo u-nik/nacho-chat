@@ -105,7 +105,7 @@ mod tests {
     /// macOS ends an app that opens a device without a reason of its own. The bundler and a build from the sources take
     /// Info.plist by its name.
     #[test]
-    fn macos_gets_a_reason_for_both_devices_in_both_languages() {
+    fn macos_gets_a_reason_for_both_devices_in_every_language() {
         const REASONS: [&str; 2] = ["NSMicrophoneUsageDescription", "NSCameraUsageDescription"];
         let plist = values(include_str!("../Info.plist"));
         let keys: Vec<&str> = plist.iter().map(|(key, _)| key.as_str()).collect();
@@ -122,15 +122,20 @@ mod tests {
                 .collect()
         };
         let english = strings(include_str!("../macos/en.lproj/InfoPlist.strings"));
-        let german = strings(include_str!("../macos/de.lproj/InfoPlist.strings"));
         assert_eq!(english, plist);
-        assert_eq!(german.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(), REASONS);
-        assert!(plist.iter().chain(&german).all(|(_, reason)| reason.starts_with("Nacho ")));
+        for translated in
+            [include_str!("../macos/de.lproj/InfoPlist.strings"), include_str!("../macos/fr.lproj/InfoPlist.strings")]
+        {
+            let translated = strings(translated);
+            assert_eq!(translated.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(), REASONS);
+            assert!(plist.iter().chain(&translated).all(|(_, reason)| reason.starts_with("Nacho ")));
+        }
         assert_eq!(
             config()["bundle"]["macOS"]["files"],
             serde_json::json!({
                 "Resources/en.lproj/InfoPlist.strings": "macos/en.lproj/InfoPlist.strings",
                 "Resources/de.lproj/InfoPlist.strings": "macos/de.lproj/InfoPlist.strings",
+                "Resources/fr.lproj/InfoPlist.strings": "macos/fr.lproj/InfoPlist.strings",
             })
         );
     }

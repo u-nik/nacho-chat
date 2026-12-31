@@ -6047,7 +6047,7 @@ export interface components {
          * @description Language of the interface and the emails; `auto` follows the browser.
          * @enum {string}
          */
-        Locale: "auto" | "de" | "en";
+        Locale: "auto" | "de" | "en" | "fr";
         /**
          * @description The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
          *     own, the others are the five tones of Unicode from the lightest to the darkest.

@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { HOTKEYS } from "@/constants/hotkeys";
-import { formatTime, formatWeekday } from "@/lib/format";
+import { atLineStart, formatTime, formatWeekday } from "@/lib/format";
 import { type SuggestedTime, suggestedTimes } from "@/lib/scheduling";
 import { useHold } from "@/lib/use-hold";
 import { useLocale, useMessages } from "@/messages";
@@ -101,7 +101,7 @@ export function SendButton({
       case "tomorrow":
         return later.tomorrowAt({ time: clock });
       case "monday":
-        return later.weekdayAt({ weekday: formatWeekday(locale, time.at), time: clock });
+        return atLineStart(locale, later.weekdayAt({ weekday: formatWeekday(locale, time.at), time: clock }));
     }
   };
 

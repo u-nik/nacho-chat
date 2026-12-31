@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"html/template"
 	"strings"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 )
 
 // Letter is what an e-mail of the application says, apart from how it looks. The plain text and the HTML
@@ -64,7 +66,7 @@ func (l Letter) text() string {
 		blocks = append(blocks, strings.Join(lines, "\n"))
 	}
 	if l.Action != nil {
-		blocks = append(blocks, l.Action.Label+":\n"+l.Action.URL)
+		blocks = append(blocks, locale.In(l.Language).Say("letters.link", "label", l.Action.Label)+"\n"+l.Action.URL)
 	}
 	blocks = append(blocks, l.Notes...)
 	return strings.Join(blocks, "\n\n") + "\n"

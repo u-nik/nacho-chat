@@ -22,7 +22,7 @@ export function SecurityRow({ title, children, actions, details, testId, ref }: 
       className="flex flex-wrap items-center justify-between gap-4 p-4"
       data-testid={testId}
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
         <h3 className="text-label">{title}</h3>
         <div className="text-caption text-muted">{children}</div>
       </div>

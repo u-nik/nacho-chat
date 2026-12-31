@@ -162,16 +162,21 @@ func TestEveryDayIsToldApart(t *testing.T) {
 	}
 }
 
-func TestADayInGermanAndEnglish(t *testing.T) {
+func TestADayAsEachLanguageWritesIt(t *testing.T) {
 	at := time.Date(2027, time.March, 5, 23, 30, 0, 0, time.FixedZone("far", 14*3600))
 	for name, want := range map[string][2]string{
 		German:  {"05.03.2027", "Fr, 05.03., 23:30"},
 		English: {"5 March 2027", "Fri, 5 Mar, 23:30"},
+		French:  {"5 mars 2027", "ven. 5 mars à 23:30"},
 		"xx":    {"5 March 2027", "Fri, 5 Mar, 23:30"},
 	} {
 		if got := [2]string{In(name).Day(at), In(name).Moment(at)}; got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
 		}
+	}
+	// French has a word of its own for the first of a month.
+	if got := In(French).Day(at.AddDate(0, 0, -4)); got != "1er mars 2027" {
+		t.Errorf("the first is %q", got)
 	}
 }
 

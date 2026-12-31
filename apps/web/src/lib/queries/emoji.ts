@@ -4,10 +4,14 @@ import type { Locale } from "@/lib/locale";
 
 // Names and keywords of the emoji in the UI language. Each language is a separate file of the build and is fetched only
 // when someone searches for an emoji.
+const DATA = {
+  de: () => import("emojibase-data/de/data.json"),
+  en: () => import("emojibase-data/en/data.json"),
+  fr: () => import("emojibase-data/fr/data.json"),
+} satisfies Record<Locale, unknown>;
+
 async function loadEmoji(locale: Locale): Promise<EmojiEntry[]> {
-  const records =
-    locale === "de" ? await import("emojibase-data/de/data.json") : await import("emojibase-data/en/data.json");
-  return pickableEmoji(records.default);
+  return pickableEmoji((await DATA[locale]()).default);
 }
 
 export const emojiKeys = {

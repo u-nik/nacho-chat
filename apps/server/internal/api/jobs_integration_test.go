@@ -114,6 +114,11 @@ func TestEmailsAreWrittenInTheLanguageOfWhoCausedThem(t *testing.T) {
 	if got := invite(bob.email); got != "Invitation to the space “Acme”" {
 		t.Errorf("recipient who chose English: subject %q", got)
 	}
+	cleo := a.person(t, "cleo")
+	choose(cleo, "fr")
+	if got := invite(cleo.email); got != "Invitation dans le space «\u00a0Acme\u00a0»" {
+		t.Errorf("recipient who chose French: subject %q", got)
+	}
 }
 
 // A space that was restored before the notice about its deletion went out has no deadline to name any

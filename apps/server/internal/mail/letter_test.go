@@ -45,6 +45,16 @@ Warum du das bekommst.
 	}
 }
 
+// French puts a space before a colon, one that keeps the two on a line.
+func TestTheLinkOfALetterIsAnnouncedAsTheLanguageWritesIt(t *testing.T) {
+	letter := sampleLetter()
+	letter.Language = "fr"
+	letter.Action.Label = "Aller dans le space"
+	if body := letter.Message("ada@example.com").Body; !strings.Contains(body, "\n\nAller dans le space\u00a0:\nhttps://") {
+		t.Errorf("body = %q", body)
+	}
+}
+
 // What people have typed (names of spaces, channels and members) stands in the HTML as text, never as markup.
 func TestTheHTMLOfALetterSaysTheSameAndTakesNothingAsMarkup(t *testing.T) {
 	page := sampleLetter().Message("ada@example.com").HTML

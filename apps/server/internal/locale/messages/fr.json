@@ -1,0 +1,332 @@
+{
+  "letters": {
+    "greeting": "Bonjour,",
+    "toSpace": "Aller dans le space",
+    "link": "{label} :"
+  },
+  "dates": {
+    "day": "{day, plural, one {#er} other {#}} {month, select, january {janvier} february {février} march {mars} april {avril} may {mai} june {juin} july {juillet} august {août} september {septembre} october {octobre} november {novembre} december {décembre} other {}} {year}",
+    "moment": "{weekday, select, monday {lun.} tuesday {mar.} wednesday {mer.} thursday {jeu.} friday {ven.} saturday {sam.} sunday {dim.} other {}} {day, plural, one {#er} other {#}} {month, select, january {janv.} february {févr.} march {mars} april {avr.} may {mai} june {juin} july {juil.} august {août} september {sept.} october {oct.} november {nov.} december {déc.} other {}} à {time}"
+  },
+  "roles": {
+    "owner": "Owner",
+    "admin": "Admin",
+    "member": "Membre",
+    "guest": "Invité"
+  },
+  "signIn": {
+    "valid": "Ce lien est valable {minutes, plural, one {# minute} other {# minutes}} et une seule fois.",
+    "ignoreNewAccount": "Si tu ne voulais pas créer de compte, tu peux ignorer cet e-mail.",
+    "setPassword": "Définir ton mot de passe",
+    "setNewPassword": "Définir un nouveau mot de passe",
+    "confirmAddress": "Confirmer l’adresse",
+    "signIn": "Se connecter",
+    "setPasswordNow": "Si ce n’était pas toi, définis tout de suite un nouveau mot de passe : sur la page de connexion, sous « Mot de passe oublié ? ».",
+    "register": {
+      "subject": "Confirme ton adresse e-mail",
+      "text": "Quelqu’un veut créer un compte sur Nacho avec cette adresse e-mail. Si c’était toi, confirme l’adresse et définis ton mot de passe."
+    },
+    "created": {
+      "subject": "Ton compte sur Nacho",
+      "text": "Un compte sur Nacho a été créé pour toi. Définis ton mot de passe pour te connecter."
+    },
+    "changeEmail": {
+      "subject": "Confirme ta nouvelle adresse e-mail",
+      "text": "Cette adresse doit devenir la nouvelle adresse e-mail d’un compte sur Nacho. Si c’était toi, confirme-la.",
+      "valid": "Ce lien est valable {minutes, plural, one {# minute} other {# minutes}} et une seule fois. L’adresse précédente reste en place jusque-là.",
+      "ignore": "Si ce n’était pas toi, tu peux ignorer cet e-mail."
+    },
+    "reset": {
+      "subject": "Un nouveau mot de passe pour Nacho",
+      "text": "Quelqu’un a demandé un nouveau mot de passe pour ton compte sur Nacho. Si c’était toi, définis-le ici.",
+      "valid": "Ce lien est valable {minutes, plural, one {# minute} other {# minutes}} et une seule fois. Le nouveau mot de passe met fin à toutes les sessions de ton compte.",
+      "ignore": "Si tu n’as pas demandé de nouveau mot de passe, tu peux ignorer cet e-mail : ton mot de passe reste le même."
+    },
+    "link": {
+      "subject": "Associe {provider} à ton compte sur Nacho",
+      "text": "Quelqu’un s’est connecté avec {provider} et a indiqué cette adresse e-mail, qui a déjà un compte sur Nacho. Si c’était toi, associe les deux ; tu pourras ensuite te connecter aussi avec {provider}.",
+      "action": "Associer {provider}",
+      "valid": "Ce lien est valable {minutes, plural, one {# minute} other {# minutes}} et une seule fois. Ouvre-le dans le navigateur utilisé pour cette connexion ; dans un autre, il faut d’abord te connecter à ton compte.",
+      "ignore": "Si ce n’était pas toi, ne confirme rien : rien ne changera alors pour ton compte. Sur la page du lien, tu peux l’invalider."
+    },
+    "registerWith": {
+      "text": "Quelqu’un veut se connecter à Nacho avec {provider} et cette adresse e-mail. Si c’était toi, confirme l’adresse ; ton compte sera alors prêt.",
+      "valid": "Ce lien est valable {minutes, plural, one {# minute} other {# minutes}} et une seule fois, et uniquement dans le navigateur utilisé pour cette connexion."
+    },
+    "registered": {
+      "subject": "Tu as déjà un compte sur Nacho",
+      "text": "Quelqu’un a voulu créer un compte sur Nacho avec cette adresse e-mail. Il en existe déjà un. Connecte-toi, ou définis un nouveau mot de passe si tu as oublié le tien.",
+      "ignore": "Si ce n’était pas toi, tu peux ignorer cet e-mail : rien ne change pour ton compte."
+    },
+    "linked": {
+      "subject": "Une nouvelle connexion à ton compte sur Nacho",
+      "text": "La connexion par un fournisseur vient d’être associée à ton compte sur Nacho. Quiconque se connecte chez ce fournisseur se connecte désormais aussi à ton compte.",
+      "notYou": "Si ce n’était pas toi, dissocie-la dans les paramètres de ton compte et définis un nouveau mot de passe."
+    },
+    "unlinked": {
+      "subject": "Une connexion à ton compte sur Nacho a été retirée",
+      "text": "La connexion par un fournisseur vient d’être dissociée de ton compte sur Nacho.",
+      "notYou": "Si ce n’était pas toi, connecte-toi et vérifie les paramètres de ton compte."
+    },
+    "secondFactor": {
+      "subject": "La connexion en deux étapes de ton compte a changé",
+      "text": "Des codes à usage unique ou une clé d’accès viennent d’être configurés ou retirés pour ton compte sur Nacho, ou de nouveaux codes de récupération ont été créés."
+    },
+    "passwordChanged": {
+      "subject": "Ton mot de passe sur Nacho a été modifié",
+      "text": "Le mot de passe de ton compte sur Nacho vient d’être modifié."
+    },
+    "emailChanged": {
+      "subject": "L’adresse e-mail de ton compte sur Nacho a été modifiée",
+      "text": "L’adresse e-mail de ton compte sur Nacho a été remplacée par {email}. Cette adresse-ci ne permet plus de se connecter.",
+      "notYou": "Si ce n’était pas toi, connecte-toi avec la nouvelle adresse si tu le peux et change ton mot de passe ; sinon, demande de l’aide aux responsables de cette installation."
+    }
+  },
+  "spaces": {
+    "mainChannel": "général",
+    "invitation": {
+      "subject": "Invitation dans le space « {space} »",
+      "text": "{hasInviter, select, yes {{inviter}} other {Un membre}} t’invite dans le space « {space} » sur Nacho.",
+      "action": "Accepter l’invitation",
+      "valid": "Ce lien est valable jusqu’au {date} et uniquement pour cette adresse e-mail.",
+      "validToRegister": "Ce lien est valable jusqu’au {date} et uniquement pour cette adresse e-mail. Si tu n’as pas encore de compte, tu le crées dans la foulée.",
+      "ignore": "Si tu n’attendais pas cette invitation, tu peux ignorer cet e-mail."
+    },
+    "notices": {
+      "why": "Tu reçois ce message parce que tu es owner de ce space ou que tu l’étais encore il y a un instant. Les changements concernant les owners, les durées de conservation des messages plus courtes et la suppression d’un space sont toujours annoncés à tous les owners.",
+      "appointed": {
+        "subject": "Nouvel owner dans le space « {space} »",
+        "text": "{hasActor, select, yes {{actor}} other {Un owner}} a donné le rôle d’owner du space « {space} » à {hasSubject, select, yes {{subject}} other {un membre}}."
+      },
+      "revoked": {
+        "subject": "Un owner de moins dans le space « {space} »",
+        "text": "{hasActor, select, yes {{actor}} other {Un owner}} a retiré le rôle d’owner du space « {space} » à {hasSubject, select, yes {{subject}} other {un membre}}.",
+        "self": "{hasActor, select, yes {{actor}} other {Un owner}} a renoncé au rôle d’owner du space « {space} »."
+      },
+      "deactivated": {
+        "subject": "Un owner du space « {space} » a été désactivé",
+        "text": "{hasActor, select, yes {{actor}} other {Un owner}} a désactivé {hasSubject, select, yes {{subject}} other {un owner}} dans le space « {space} ». Le rôle d’owner reste attribué et s’applique à nouveau dès que quelqu’un lève la désactivation."
+      },
+      "reactivated": {
+        "subject": "Un owner du space « {space} » est de nouveau actif",
+        "text": "{hasActor, select, yes {{actor}} other {Un owner}} a réactivé {hasSubject, select, yes {{subject}} other {un owner}} dans le space « {space} ». Le rôle d’owner s’applique à nouveau."
+      },
+      "deleted": {
+        "subject": "Le space « {space} » a été supprimé",
+        "text": "{hasActor, select, yes {{actor}} other {Un owner}} a supprimé le space « {space} ».",
+        "deadline": "Jusqu’au {date}, chaque owner peut annuler la suppression. Le space et tout ce qu’il contient sont ensuite supprimés définitivement."
+      },
+      "restored": {
+        "subject": "Le space « {space} » a été restauré",
+        "text": "{hasActor, select, yes {{actor}} other {Un owner}} a annulé la suppression du space « {space} ». Tous ses membres y ont de nouveau accès."
+      },
+      "retention": {
+        "subject": "Des messages du space « {space} » vont être supprimés",
+        "channels": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que les messages des channels du space « {space} » sont supprimés après {days, plural, one {# jour} other {# jours}}.",
+        "directMessages": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que les messages directs du space « {space} » sont supprimés après {days, plural, one {# jour} other {# jours}}.",
+        "channel": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que les messages du channel « #{channel} » du space « {space} » sont supprimés après {days, plural, one {# jour} other {# jours}}.",
+        "channelAsSpace": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que la durée de conservation du space s’applique à nouveau aux messages du channel « #{channel} » du space « {space} ».",
+        "from": "Cela s’applique à partir du {date}. Jusque-là, chaque owner peut revenir sur cette décision dans les paramètres du space. Les messages plus anciens sont ensuite supprimés définitivement avec leurs fichiers, et personne ne peut les récupérer.",
+        "channelFrom": "Cela s’applique à partir du {date}. Jusque-là, chaque owner peut revenir sur cette décision. Les messages plus anciens sont ensuite supprimés définitivement avec leurs fichiers, et personne ne peut les récupérer."
+      },
+      "domain": {
+        "subject": "{domain} n’ouvre plus le space « {space} »",
+        "text": "Depuis {days, plural, one {# jour} other {# jours}}, l’enregistrement DNS qui prouve le domaine {domain} pour le space « {space} » est introuvable. Les personnes qui ont une adresse de ce domaine ne peuvent donc plus rejoindre le space sans invitation. Celles qui en sont déjà membres le restent.",
+        "again": "Dès que l’enregistrement DNS est de retour, un owner vérifie à nouveau le domaine dans les paramètres du space.",
+        "action": "Aller aux paramètres",
+        "why": "Tu reçois ce message parce que tu es owner de ce space."
+      }
+    },
+    "subscription": {
+      "disabled": "L’abonnement aux événements de ce bot vers **{host}** est désactivé : aucun de ses appels n’est arrivé depuis 24 heures. Les personnes qui peuvent gérer les bots le réactivent sous Intégrations : {link}",
+      "note": "C’est l’application qui écrit ce message. Une réponse envoyée ici arrive au bot comme n’importe quel message."
+    }
+  },
+  "imports": {
+    "why": "Tu reçois ce message parce que tu as lancé l’import.",
+    "done": {
+      "subject": "L’import dans le space « {space} » est terminé",
+      "text": "Les channels de Slack se trouvent maintenant dans le space « {space} » : tous les membres peuvent les trouver, et tu en es le premier membre. Personne n’a reçu de notification.",
+      "keptForever": "Le space a une durée de conservation au terme de laquelle il supprime les messages des channels. Elle ne s’applique pas aux channels importés : chacun conserve ses messages sans limite, jusqu’à ce qu’un owner choisisse une autre durée dans les paramètres du channel, sous « Conservation ».",
+      "action": "Ouvrir le rapport"
+    },
+    "lines": {
+      "channels": "{count, plural, one {Importé : # channel} other {Importés : # channels}}",
+      "messages": "{count, plural, one {Importé : # message} other {Importés : # messages}}",
+      "members": "{count, plural, one {De # personne qui est membre ici} other {De # personnes qui sont membres ici}}",
+      "standIns": "{count, plural, one {De # personne ou application qui n’est pas membre ici} other {De # personnes et applications qui ne sont pas membres ici}}",
+      "files": "{count, plural, one {Non importé : # fichier ; son message le mentionne} other {Non importés : # fichiers ; leurs messages les mentionnent}}",
+      "emoji": "{count, plural, one {Non importée : # réaction avec un emoji propre à l’espace de travail} other {Non importées : # réactions avec des emojis propres à l’espace de travail}}",
+      "leftOut": "{count, plural, one {Laissé de côté : # avis de Slack lui-même} other {Laissés de côté : # avis de Slack lui-même}}",
+      "unreadable": "{count, plural, one {Illisible : # entrée} other {Illisibles : # entrées}}",
+      "privateConversations": "{count, plural, one {Non importé : # channel privé ou message direct} other {Non importés : # channels privés et messages directs}}"
+    },
+    "failed": {
+      "subject": "L’import dans le space « {space} » a échoué",
+      "text": "L’import depuis Slack dans le space « {space} » n’a pas pu être mené à terme. Rien n’a changé dans le space.",
+      "reason": "La page de l’import en indique la raison. Tu peux aussi y commencer un nouvel import.",
+      "action": "Ouvrir l’import"
+    }
+  },
+  "notifications": {
+    "title": {
+      "message": "{author} ({space})",
+      "channel": "{author} dans {place} ({space})",
+      "thread": "{author} dans un thread ({space})",
+      "channelThread": "{author} dans un thread de {place} ({space})",
+      "reminder": "Rappel : {title}",
+      "keyword": "{title} : {keyword}"
+    },
+    "files": "{count, plural, one {Fichier : {names}} other {Fichiers : {names}}}",
+    "forwarded": {
+      "plain": "Transféré",
+      "text": "Transféré : {text}",
+      "author": "Transféré, écrit par {author}",
+      "authorText": "Transféré, écrit par {author} : {text}"
+    },
+    "selfDeleting": "Message éphémère",
+    "call": {
+      "rings": "Appel entrant…",
+      "ended": "Appel terminé"
+    }
+  },
+  "digest": {
+    "subject": "Non lu dans le space « {space} »",
+    "reminderSubject": "Rappel dans le space « {space} »",
+    "text": "Quelque chose t’attend depuis un moment dans le space « {space} » :",
+    "lines": {
+      "message": "{place} : {count, plural, one {# message} other {# messages}}",
+      "mention": "{place} : {count, plural, one {# mention} other {# mentions}}",
+      "thread": "{place} : {count, plural, one {# réponse dans un thread} other {# réponses dans des threads}}",
+      "keyword": "{place} : {count, plural, one {# message avec un mot-clé} other {# messages avec des mots-clés}}",
+      "reminder": "{place} : {count, plural, one {# rappel} other {# rappels}}",
+      "more": "et d’autres"
+    },
+    "place": {
+      "own": "{name} (toi)",
+      "nobody": "Message direct",
+      "more": "{names} et {count, plural, one {# autre} other {# autres}}"
+    },
+    "notHere": "Ce qui a été écrit ne figure pas dans cet e-mail : connecte-toi pour le lire.",
+    "why": {
+      "unread": "Tu reçois cet e-mail parce que tu n’as pas lu quelque chose pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute.",
+      "unreadAndReminders": "Tu reçois cet e-mail parce que tu n’as pas lu quelque chose pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute. Tu programmes toi-même les rappels : tu les modifies sous « Enregistrés ».",
+      "unreadAndKeywords": "Tu reçois cet e-mail parce que tu n’as pas lu quelque chose pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute. Tu modifies tes mots-clés sous « Notifications » dans le menu du space.",
+      "unreadRemindersAndKeywords": "Tu reçois cet e-mail parce que tu n’as pas lu quelque chose pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute. Tu programmes toi-même les rappels : tu les modifies sous « Enregistrés ». Tu modifies tes mots-clés sous « Notifications » dans le menu du space.",
+      "reminders": "Tu reçois cet e-mail parce que tu voulais qu’un message enregistré te soit rappelé et que tu n’étais pas sur Nacho pendant 15 minutes après ce moment. Dans ton profil, tu choisis si tu reçois de tels e-mails. Tu modifies tes rappels sous « Enregistrés »."
+    }
+  },
+  "commands": {
+    "me": {
+      "usage": "/me texte",
+      "description": "Dire ce que tu es en train de faire"
+    },
+    "shrug": {
+      "usage": "/shrug [texte]",
+      "description": "Envoyer un message qui se termine par ¯\\_(ツ)_/¯"
+    },
+    "dm": {
+      "usage": "/dm @membre [texte]",
+      "description": "Ouvrir un message direct et y écrire tout de suite"
+    },
+    "join": {
+      "usage": "/join #channel",
+      "description": "Rejoindre un channel public"
+    },
+    "leave": {
+      "usage": "/leave",
+      "description": "Quitter ce channel"
+    },
+    "invite": {
+      "usage": "/invite @membre",
+      "description": "Ajouter un membre à ce channel"
+    },
+    "remove": {
+      "usage": "/remove @membre",
+      "description": "Retirer un membre de ce channel"
+    },
+    "topic": {
+      "usage": "/topic [texte]",
+      "description": "Définir ou effacer le sujet du channel"
+    },
+    "rename": {
+      "usage": "/rename nom",
+      "description": "Renommer le channel"
+    },
+    "archive": {
+      "usage": "/archive",
+      "description": "Archiver le channel"
+    },
+    "mute": {
+      "usage": "/mute",
+      "description": "Mettre cette conversation en sourdine"
+    },
+    "unmute": {
+      "usage": "/unmute",
+      "description": "Réactiver les notifications de cette conversation"
+    },
+    "search": {
+      "usage": "/search terme",
+      "description": "Rechercher dans les messages et les fichiers"
+    },
+    "who": {
+      "usage": "/who",
+      "description": "Afficher qui fait partie de cette conversation"
+    },
+    "away": {
+      "usage": "/away",
+      "description": "Te déclarer absent"
+    },
+    "active": {
+      "usage": "/active",
+      "description": "De retour : ne plus être absent"
+    },
+    "status": {
+      "usage": "/status [:emoji:] texte | clear",
+      "description": "Définir ou effacer ton propre statut"
+    },
+    "pause": {
+      "usage": "/pause 30m | 1h | 2h | demain | lundi | 18:00",
+      "description": "Mettre tes notifications en pause"
+    },
+    "resume": {
+      "usage": "/resume",
+      "description": "Recevoir à nouveau les notifications"
+    },
+    "help": {
+      "usage": "/help",
+      "description": "Afficher toutes les commandes"
+    },
+    "choices": {
+      "halfHour": {
+        "value": "30m",
+        "label": "30 minutes"
+      },
+      "hour": {
+        "value": "1h",
+        "label": "1 heure"
+      },
+      "twoHours": {
+        "value": "2h",
+        "label": "2 heures"
+      },
+      "tomorrow": {
+        "value": "demain",
+        "label": "Jusqu’à demain, 9:00"
+      },
+      "monday": {
+        "value": "lundi",
+        "label": "Jusqu’à lundi, 9:00"
+      },
+      "clearStatus": "Effacer ton statut"
+    },
+    "answers": {
+      "who": "Dans cette conversation : {names}",
+      "whoAndMore": "Dans cette conversation : {names} et {count, plural, one {# autre} other {# autres}}",
+      "slash": "Un texte qui doit commencer par une barre oblique en prend deux : `//comme ceci`.",
+      "paused": "Les notifications sont en pause jusqu’au {until} ({zone}).",
+      "resumed": "Tu reçois à nouveau les notifications.",
+      "resumedAnyway": "Tu reçois à nouveau les notifications, même en dehors de tes horaires de travail, jusqu’à ce qu’ils commencent la prochaine fois."
+    }
+  }
+}

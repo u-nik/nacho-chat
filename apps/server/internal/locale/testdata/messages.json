@@ -83,14 +83,18 @@
       "name": "a language may be incomplete and then shows English, with its plural forms and numbers",
       "files": {
         "en": { "a": "Saved", "b": "{n, plural, one {# day} other {# days}}", "c": { "d": "Done" } },
-        "pl": { "b": "", "c": { "d": "Gotowe", "old": "Stare" } }
+        "pl": { "b": "", "c": { "d": "Gotowe", "old": "Stare" } },
+        "fr": { "a": "Enregistré" }
       },
       "says": [
         ["pl", "a", {}, "Saved"],
         ["pl", "b", { "n": 1 }, "1 day"],
         ["pl", "b", { "n": 22 }, "22 days"],
         ["pl", "b", { "n": 1204 }, "1,204 days"],
-        ["pl", "c.d", {}, "Gotowe"]
+        ["pl", "c.d", {}, "Gotowe"],
+        ["fr", "a", {}, "Enregistré"],
+        ["fr", "b", { "n": 0 }, "0 days"],
+        ["fr", "c.d", {}, "Done"]
       ]
     },
     {

@@ -3098,7 +3098,8 @@
     "locales": {
       "auto": "Wie im Browser",
       "de": "Deutsch",
-      "en": "English"
+      "en": "English",
+      "fr": "Français"
     },
     "saved": "Profil gespeichert",
     "card": {
@@ -5152,6 +5153,7 @@
         "plain": "Schritt {position, number}",
         "within": "Schritt {position, number} {within}"
       },
+      "stepSummary": "{step}: {summary}",
       "within": {
         "branch": "in „{name}“",
         "numbered": "in Zweig {position, number}",

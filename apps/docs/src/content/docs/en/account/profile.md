@@ -17,7 +17,7 @@ Click your picture at the bottom left and choose **Profile**.
 | --- | --- |
 | **Picture** | Appears next to your name. Nacho crops it to a square. Without one, your initials are shown. |
 | **Name** | How others see you. |
-| **Language** | English or German. **Same as browser** follows your browser. |
+| **Language** | English, German or French. **Same as browser** follows your browser. |
 | **Notifications** | See [Notifications](./notifications.md). |
 | **Working hours**, **Time zone** | When Nacho may notify you: [Set your working hours](./notifications.md#set-your-working-hours). |
 | **Profile card** | Whether others see what time it is for you: [Hide your local time](./profile-card.md#hide-your-local-time). |

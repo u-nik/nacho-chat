@@ -10,7 +10,7 @@ export function RemoveWorkflow({ editor }: { editor: WorkflowEditor }) {
   return (
     <Section title={texts.title} testId="workflow-remove-section">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-surface border border-danger p-4">
-        <p className="min-w-0 flex-1 text-caption text-muted">{texts.text}</p>
+        <p className="min-w-0 flex-1 basis-48 text-caption text-muted">{texts.text}</p>
         <Button
           variant="danger"
           disabled={editor.removing || editor.saving || editor.publishing}

@@ -22,6 +22,7 @@ test("the languages are those of the API description, which the server is held t
 test("takes the first browser language that has a catalog", () => {
   assert.equal(pickLocale(["tlh", "de-AT", "en"]), "de");
   assert.equal(pickLocale(["en-US", "de"]), "en");
+  assert.equal(pickLocale(["fr-CA", "en-CA"]), "fr");
 });
 
 test("region and case do not matter", () => {

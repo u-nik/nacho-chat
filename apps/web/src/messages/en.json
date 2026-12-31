@@ -3098,7 +3098,8 @@
     "locales": {
       "auto": "Same as browser",
       "de": "Deutsch",
-      "en": "English"
+      "en": "English",
+      "fr": "Français"
     },
     "saved": "Profile saved",
     "card": {
@@ -5152,6 +5153,7 @@
         "plain": "Step {position, number}",
         "within": "Step {position, number} {within}"
       },
+      "stepSummary": "{step}: {summary}",
       "within": {
         "branch": "in “{name}”",
         "numbered": "in branch {position, number}",

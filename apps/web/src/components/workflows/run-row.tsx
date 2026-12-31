@@ -240,7 +240,10 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                 <span>
                   {location === null
                     ? texts.stepRemoved
-                    : `${positionText(texts.stepTitle, texts.within, location, ways)}: ${stepSummary(location.step, summaryTexts, names, workflow.trigger, workflow.steps)}`}
+                    : texts.stepSummary({
+                        step: positionText(texts.stepTitle, texts.within, location, ways),
+                        summary: stepSummary(location.step, summaryTexts, names, workflow.trigger, workflow.steps),
+                      })}
                 </span>
                 <Badge
                   variant={
