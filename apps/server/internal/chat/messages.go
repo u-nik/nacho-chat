@@ -1133,7 +1133,7 @@ func lockMessage(ctx context.Context, scope *tenant.Scope, conversationID, messa
 	return message, nil
 }
 
-// UpdateMessage changes the text of a message of one's own.
+// UpdateMessage changes the text of a message of one's own and keeps what it said before for its author.
 func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, body openapi.MessageUpdate) (openapi.Message, error) {
 	// Whether the text may be empty depends on the message: one with files needs none.
 	fields := &validate.Fields{}
@@ -1145,6 +1145,12 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 	var result openapi.Message
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		result = openapi.Message{}
+		// What a bot wrote has no history: nobody could read it.
+		if !who.IsBot() {
+			if err := holdAuthor(ctx, scope); err != nil {
+				return err
+			}
+		}
 		conversation, err := writable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -1189,6 +1195,11 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if changed {
 			if allowed, err = mayMention(ctx, scope, conversation, named, nil); err != nil {
 				return err
+			}
+			if !who.IsBot() {
+				if err := keepVersion(ctx, scope, message); err != nil {
+					return err
+				}
 			}
 			if message, err = s.rewrite(ctx, scope, messageID, text, scope.Via, allowed, before); err != nil {
 				return err
