@@ -30,7 +30,7 @@ These limits are the same for every space. Only the number of people in a call c
 | Length of a search term | 200 characters |
 | Beginning of the last word of a search that finds the whole one | at least 3 characters |
 | Word that is also found inside other words, with [parts of words](../messages/search.md#parts-of-words) | at least 3 characters |
-| Search results sorted by relevance | the latest 500, those with the whole word first; with parts of words the best 500 of all |
+| Search results sorted by relevance | 500: the latest with the whole word, then the latest with its beginning; with parts of words the best 500 of all |
 
 ## Files and pictures
 

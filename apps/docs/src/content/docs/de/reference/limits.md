@@ -30,7 +30,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Länge eines Suchbegriffs | 200 Zeichen |
 | Anfang des letzten Worts einer Suche, der das ganze findet | mindestens 3 Zeichen |
 | Wort, das auch innerhalb anderer Wörter gefunden wird, mit [Wortteilen](../messages/search.md#wortteile) | mindestens 3 Zeichen |
-| Nach Relevanz sortierte Suchtreffer | die neuesten 500, zuerst die mit dem ganzen Wort; mit Wortteilen die besten 500 von allen |
+| Nach Relevanz sortierte Suchtreffer | 500: die neuesten mit dem ganzen Wort, dann die neuesten mit seinem Anfang; mit Wortteilen die besten 500 von allen |
 
 ## Dateien und Bilder
 

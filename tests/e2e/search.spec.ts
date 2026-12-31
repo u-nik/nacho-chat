@@ -86,6 +86,9 @@ test("the search finds words in every form of their stem, highlights them and le
   await page.getByTestId("search-input").fill("Beri");
   await page.getByTestId("search-input").press("Enter");
   await expect(page).toHaveURL(/\/search\?q=Beri$/);
+  // The matches of the search before stay until these are there, and look the same.
+  await expect(page.getByTestId("search-results")).toHaveAttribute("data-query", "Beri");
+  await expect(page.getByTestId("search-results")).toHaveAttribute("data-stale", "false");
   await expect(hits).toHaveCount(3);
   await expect(hits.nth(0).getByTestId("search-match")).toHaveText("Bericht");
 
