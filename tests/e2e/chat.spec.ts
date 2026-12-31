@@ -1785,8 +1785,9 @@ test("scrolling back through thousands of messages and forward again, the page k
   newSession,
 }) => {
   // With the higher rows of the new layout, the way back to the first of 3000 messages and forward again takes some
-  // 1400 turns of the wheel.
-  test.setTimeout(480_000);
+  // 1500 turns of the wheel. With the messages it writes first, that is five minutes on a fast machine of the pipeline
+  // and more than eight on a slow one.
+  test.setTimeout(720_000);
   const total = 3000;
   const { bensPage, main } = await spaceWithTwo(page, newSession);
   // Nobody shows the conversation while it fills.
