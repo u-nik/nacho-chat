@@ -76,6 +76,7 @@ test.beforeEach(({ guard }) => {
 
 test("the toolbar makes a heading, a table and a formula; the message shows them, and editing keeps and changes them", async ({
   page,
+  guard,
 }) => {
   const main = await ownChannel(page);
   const input = field(page);
@@ -144,6 +145,8 @@ test("the toolbar makes a heading, a table and a formula; the message shows them
   await dialog.getByTestId("format-formula-apply").click();
   await expect(dialog).toBeHidden();
   await expect(editor.getByTestId("formula")).toHaveAttribute("data-display", "block");
+  // WebKit's note that the row, which changes while the edit is saved, has to wait for the next frame (phone.spec.ts).
+  guard.allowConsole(/^ResizeObserver loop completed with undelivered notifications\.$/);
   await editor.press("Enter");
   await expect(messageAt(page, 1)).toHaveAttribute("data-edited", "true");
   expect(await storedBodies(page, main)).toEqual([`# Quartal\n\n${cells}\n\nEs gilt\n$$\n${INTEGRAL}\n$$\nimmer`]);
