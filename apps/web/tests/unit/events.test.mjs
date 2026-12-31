@@ -34,6 +34,7 @@ function message(overrides = {}) {
     actions: null,
     call: null,
     forwarded: null,
+    selfDeleting: null,
     ...overrides,
   };
 }
@@ -979,4 +980,37 @@ test("messages.expired names the place and the moment up to which everything is 
   }
   assert.equal(parse({ ...event, saidUntil: "yesterday" }), null);
   assert.equal(parse({ ...event, seq: -1 }), null);
+});
+
+test("a message says that it deletes itself; a time this client does not know counts as the longest", () => {
+  const shown = (selfDeleting) =>
+    parse({
+      type: "message.created",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ body: "", selfDeleting }),
+    })?.message.selfDeleting;
+  const endsAt = "2030-03-12T12:00:00Z";
+  assert.deepEqual(shown({ readableSeconds: 600, endsAt, body: "secret" }), { readableSeconds: 600, endsAt });
+  assert.deepEqual(shown({ readableSeconds: 30, endsAt }), { readableSeconds: 86_400, endsAt });
+  assert.equal(shown({ readableSeconds: 600 }), null);
+  assert.equal(shown(undefined), null);
+});
+
+test("openings: which list has changed, and how many have opened a message, never who", () => {
+  assert.deepEqual(parse({ type: "openings.changed", spaceId: "s1", messageId: "n1" }), {
+    type: "openings.changed",
+    spaceId: "s1",
+  });
+  const opened = {
+    type: "message.opened",
+    spaceId: "s1",
+    conversationId: "c1",
+    messageId: "n1",
+    opened: 0,
+    readers: 3,
+  };
+  assert.deepEqual(parse({ ...opened, memberId: "m1" }), opened);
+  assert.equal(parse({ ...opened, readers: undefined }), null);
+  assert.equal(parse({ ...opened, messageId: undefined }), null);
 });

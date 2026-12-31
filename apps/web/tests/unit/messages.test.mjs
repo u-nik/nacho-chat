@@ -197,13 +197,17 @@ function editRows(messages, outgoing = []) {
   return historyRows(messages, outgoing, { unreadAfterSeq: null, ownMemberId: ADA.id });
 }
 
-test("one's own message can be edited, except a deleted one and the entry of a call", () => {
+test("one's own message can be edited, except a deleted one, one that deletes itself and the entry of a call", () => {
   assert.equal(isEditable(AS_ADA, message(1)), true);
   assert.equal(isEditable(AS_ADA, message(1, { kind: "action" })), true);
   assert.equal(isEditable(AS_ADA, message(1, { author: BEN })), false);
   assert.equal(isEditable(standing("owner", {}, ADA.id), message(1, { author: BEN })), false);
   assert.equal(isEditable(AS_ADA, message(1, { deletedAt: at(1) })), false);
   assert.equal(isEditable(AS_ADA, message(1, { kind: "call" })), false);
+  assert.equal(
+    isEditable(AS_ADA, message(1, { body: "", selfDeleting: { readableSeconds: 60, endsAt: at(9) } })),
+    false,
+  );
 });
 
 test("arrow up opens the person's latest message that can be edited", () => {

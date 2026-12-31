@@ -89,6 +89,9 @@ type event struct {
 	// Version belongs to drafts.changed; Text catches a text it must not carry.
 	Version *uuid.UUID `json:"version"`
 	Text    *string    `json:"text"`
+	// Opened and Readers belong to message.opened, which its author alone hears; MessageID names the message.
+	Opened  *int `json:"opened"`
+	Readers *int `json:"readers"`
 }
 
 // tab is one browser tab of a person with its connection.

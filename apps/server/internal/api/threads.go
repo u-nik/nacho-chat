@@ -220,6 +220,42 @@ func (s *Server) CreateMessageChoice(ctx context.Context, request openapi.Create
 	}, nil
 }
 
+func (s *Server) OpenMessage(ctx context.Context, request openapi.OpenMessageRequestObject) (openapi.OpenMessageResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := s.chat.OpenMessage(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.OpenMessage200JSONResponse(opened), nil
+}
+
+func (s *Server) CountMessageOpenings(ctx context.Context, request openapi.CountMessageOpeningsRequestObject) (openapi.CountMessageOpeningsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	count, err := s.chat.CountMessageOpenings(ctx, who.AccountID, request.SpaceId, request.ConversationId, request.MessageId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CountMessageOpenings200JSONResponse(count), nil
+}
+
+func (s *Server) ListMessageOpenings(ctx context.Context, request openapi.ListMessageOpeningsRequestObject) (openapi.ListMessageOpeningsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.chat.ListMessageOpenings(ctx, who.AccountID, request.SpaceId, request.Params.Cursor, request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.ListMessageOpenings200JSONResponse(list), nil
+}
+
 func (s *Server) GetMessageForm(ctx context.Context, request openapi.GetMessageFormRequestObject) (openapi.GetMessageFormResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

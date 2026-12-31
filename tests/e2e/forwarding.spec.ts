@@ -16,6 +16,7 @@ import {
   sendMessage,
   spaceWithTwo,
   storedMessages,
+  untilFound,
 } from "./support/chat.ts";
 import { expectField } from "./support/composer.ts";
 import { attach, card, expectImageLoaded, pending, pngFile, textFile } from "./support/files.ts";
@@ -107,6 +108,7 @@ test("a message with files reaches another channel with its author and time, as 
   await openConversation(page, plans.name);
 
   // The search finds the text of the copy where it was forwarded to.
+  await untilFound(page, main.spaceId, "grundriss", 2);
   await openView(page, "search");
   await page.getByTestId("search-input").fill("grundriss");
   await page.getByTestId("search-input").press("Enter");

@@ -37,6 +37,7 @@ Manches, was diese Seiten beschreiben, hängt davon ab, wie eine Installation ei
 | Ausgehende Aufrufe von [Integrationen](../integrations/overview.md) | An oder aus, und welche Systeme im internen Netz erreichbar sind |
 | [Verbundene Anwendungen](../integrations/ai-assistants.md) | An oder aus, und welche Anwendungen die Installation selbst nennt |
 | [Prüfung auf Viren](../messages/files.md#die-prüfung-auf-viren) | An oder aus |
+| [Suche](../messages/search.md#wortteile) | Ob sie Wortteile findet |
 | Benachrichtigungen | Ob Web-Push und E-Mail eingerichtet sind |
 
 ## Verwandte Seiten

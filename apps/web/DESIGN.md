@@ -506,6 +506,13 @@ one line with `Paperclip` and the reason. The last line, in `caption` and `muted
 underlined where it is a link. Once the original is deleted, `Trash2` and a sentence stand in place of all that. In a
 search match and in the dialog the text is at most 192 px tall, and the files are names.
 
+A self-deleting message is a box as wide as it needs: `rounded-surface` with a border on `surface`, first a stopwatch
+and what it is in `caption` and `muted`, once open with the time left in `foreground` behind it. Covered, it says below
+that how long it can be read, and "Open" (`outline`, `sm`) stands at its end; open, the text takes the place of both,
+with "Copy text" (`outline`, `sm`) below it on a touch screen.
+The box takes focus when the button or the text goes. A screen reader hears the time left when the message opens, 20
+seconds before the end, and that the time is over, not the running clock.
+
 File cards are 320 px wide with a 40 px slot for the type icon. While a file is scanned, a spinner stands in the slot. A
 file that was not scanned is a notice: a card with a border in `warning` on `warning/10`, its icon in `warning` on a
 slot in `surface`; a blocked one is the same in `danger`. On such a card the line below the name is `foreground`, as in
@@ -559,21 +566,26 @@ At rest the box is one line high, whatever the field holds: of a longer text the
 grows only while someone writes (`useComposerActive`), without a transition. In a wide window the toolbar then appears
 above the line. In the narrow layout only the paper clip, the field and Send are there at rest; while someone writes, the
 field takes the full width with the buttons in a row below it, Send at its end, and its text starts where their icons do
-(`px-3`). Only the flag for the priority stands at the end of the text: with the lightning, that row is full at 360 px.
-The toolbar would take two rows there: the button "Formatting" shows it. The placeholder names the conversation, a
-channel with its "#"; in the narrow layout it is only "Write a message". In a thread the box begins with a row for the
-next reply: a checkbox and "Also send to", the channel's name at 600; at rest it is there only while the checkbox is
-ticked or has focus. Two buttons (`iconLg`, `ghost`) next to the paper clip record a clip, and except in a thread a flag
-before the field opens the menu for the priority. What is chosen there stands in a row at the top of the box, above the
-toolbar, with an `X` at its end, also at rest: nothing goes out marked unseen. What is recorded lies above the box,
-below the files, in a panel with a border: a dot in `danger`, the time and what is left of it, "Discard" (`ghost`) and
-"Stop recording" (`primary`), for a video the camera's picture above them; then the player without a frame of its own,
-with "Attach" (`primary`), "Record again" (`outline`) and "Discard" (`ghost`). A screen reader hears what changes there,
-not the running clock. Until the clip is decided on, a line in `caption` and `muted` below the box says why nothing can
-be sent. Where the person may not post, a notice in `surface-raised` with a megaphone stands in the box's place, as for
-an archived channel; a megaphone as a `muted` badge after the name in the header marks such a channel. Editing a message
-is the same box with its files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save" (`primary`) on
-the right.
+(`px-3`). Only the flag for the priority and the stopwatch of a self-deleting message stand at the end of the text: with
+the lightning, that row is full at 360 px. The toolbar would take two rows there: the button "Formatting" shows it. The
+placeholder names the conversation, a channel with its "#"; in the narrow layout it is only "Write a message". In a
+thread the box begins with a row for the next reply: a checkbox and "Also send to", the channel's name at 600; at rest
+it is there only while the checkbox is ticked or has focus. Two buttons (`iconLg`, `ghost`) next to the paper clip
+record a clip, and except in a thread a flag before the field opens the menu for the priority. What is chosen there
+stands in a row at the top of the box, above the toolbar, with an `X` at its end, also at rest: nothing goes out marked
+unseen. What is recorded lies above the box, below the files, in a panel with a border: a dot in `danger`, the time and
+what is left of it, "Discard" (`ghost`) and "Stop recording" (`primary`), for a video the camera's picture above them;
+then the player without a frame of its own, with "Attach" (`primary`), "Record again" (`outline`) and "Discard"
+(`ghost`). A screen reader hears what changes there, not the running clock. Until the clip is decided on, a line in
+`caption` and `muted` below the box says why nothing can be sent. Where the Space allows it, a stopwatch (`iconLg`,
+`ghost`) right of the field, in every width, opens the times of a self-deleting message, the suggested one marked in
+`caption` and `muted`; while one is chosen, the button has a border in `control` on `surface-raised`. The box then
+begins with what becomes of the message, at 600, and in `caption` and `muted` what that does not promise, with a cross
+to take it back; what cannot go with it is dimmed, and its label says why, also the request for acknowledgement in the
+menu of the flag; the chosen priority stands below that. Where the person may not post, a notice in `surface-raised`
+with a megaphone stands in the box's place, as for an archived channel; a megaphone as a `muted` badge after the name in
+the header marks such a channel. Editing a message is the same box with its files inside; below it, the hint on the
+left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
 threads, activity, drafts, scheduled and saved messages, search, pins, files) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden

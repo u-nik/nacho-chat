@@ -1,9 +1,11 @@
 // The app's end of the bridge to the page of an installation (docs/specification.md 3.16); the page's end is
 // apps/web/src/lib/desktop.ts with the contract in apps/web/src/lib/desktop-protocol.ts. The app puts this script into
 // its window before the page's scripts run; only the installation's own page gets `nachoDesktop`. The app replaces
-// __NACHO_ORIGIN__ with the installation's origin.
+// __NACHO_ORIGIN__ with the installation's origin and __NACHO_MEDIA__ with the devices its page may offer clips and
+// calls with on this system (src/media.rs).
 (() => {
   const origin = __NACHO_ORIGIN__;
+  const media = __NACHO_MEDIA__;
   if (window.location.origin !== origin || window.top !== window) {
     return;
   }
@@ -14,7 +16,8 @@
   const listeners = new Set();
   // Requests that came while the page had no listener yet, because it was still loading: they wait for the listeners
   // the page registers when it starts, at most a minute and the last ten. A request that a listener heard does not
-  // wait: a listener registered anew does not get it again.
+  // wait: a listener registered anew does not get it again. That the window was closed waits for nobody either: a page
+  // without a listener has nothing open yet, and later the window may be on the screen again.
   const WAIT_MS = 60_000;
   const MAX_WAITING = 10;
   let waiting = [];
@@ -39,6 +42,9 @@
   Object.defineProperty(window, "__nachoDesktopDeliver", {
     value: (request) => {
       if (listeners.size === 0) {
+        if (request.type === "closed") {
+          return;
+        }
         waiting = [...waiting, { request, at: Date.now() }].slice(-MAX_WAITING);
         return;
       }
@@ -52,6 +58,11 @@
         await invoke("desktop_badge", { count: Number.isSafeInteger(count) && count > 0 ? count : 0 });
       },
       notify: async (notice) => (await invoke("desktop_notify", { notice })) === true,
+      // What the page may open, once the app has said yes; without either, the page offers no clips and no calls.
+      ...(media.length > 0 && {
+        media: Object.freeze(media),
+        requestMedia: async () => (await invoke("desktop_media")) === true,
+      }),
       listen: (listener) => {
         listeners.add(listener);
         // Once the page has registered what it registers along with this listener.

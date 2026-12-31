@@ -92,6 +92,16 @@ test("beyond the maximum per message the field accepts nothing more", () => {
   );
 });
 
+test("a message that deletes itself takes no file", () => {
+  assert.deepEqual(sortOffer(0, [file("a.txt"), file("leer.txt", 0)], true), {
+    accepted: [],
+    refused: [
+      { name: "a.txt", reason: "text_only" },
+      { name: "leer.txt", reason: "text_only" },
+    ],
+  });
+});
+
 test("an upload goes from registered via uploaded to ready", () => {
   let list = [started("l1", file("a.txt", 100))];
   assert.deepEqual(list[0], {

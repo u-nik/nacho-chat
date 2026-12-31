@@ -183,6 +183,7 @@ var limitedOperations = map[string]ratelimit.Class{
 	"PutConversationLinkPosition": ratelimit.Reactions,
 	"DeleteConversationLink":      ratelimit.Reactions,
 	"CreateMessageChoice":         ratelimit.Reactions,
+	"OpenMessage":                 ratelimit.Reactions,
 	"ListMembers":                 ratelimit.Members,
 	"ListAuditEvents":             ratelimit.Members,
 	"ListConversationFiles":       ratelimit.Members,

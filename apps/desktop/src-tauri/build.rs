@@ -15,6 +15,7 @@ fn main() {
         "start_browser",
         "desktop_badge",
         "desktop_notify",
+        "desktop_media",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands)).expect("tauri-build failed");
 }

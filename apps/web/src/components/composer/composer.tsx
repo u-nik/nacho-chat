@@ -34,6 +34,8 @@ import { RefusedFiles } from "./refused-files";
 import { RichTextField } from "./rich-text-field";
 import { ScheduleDialog } from "./schedule-dialog";
 import { ScheduledNotice } from "./scheduled-notice";
+import { SelfDeletingMenu } from "./self-deleting-menu";
+import { SelfDeletingNotice } from "./self-deleting-notice";
 import { SendButton } from "./send-button";
 import { SuggestionPopover } from "./suggestion-popover";
 import { TypingNotice } from "./typing-notice";
@@ -68,6 +70,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
   const hintId = `${id}-hint`;
   const counterId = `${id}-counter`;
   const clipHintId = `${id}-clip-hint`;
+  const selfDeletingId = `${id}-self-deleting`;
   const name = useConversationName(space)(conversation);
   const ownChat = isOwnChat(conversation);
   const label =
@@ -93,12 +96,20 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
       workflow.dismiss();
     }
   };
-  const { remaining, suggestions, command, attachments, clip, schedule, locked, rich, mode } = composer;
+  const { remaining, suggestions, command, attachments, clip, schedule, locked, rich, mode, selfDeleting } = composer;
+  // A message that deletes itself takes text only.
+  const noFiles = selfDeleting.seconds === null ? null : messages.selfDeleting.noFiles;
   const richShown = rich.controller !== null;
   const tooLong = remaining !== null && remaining < 0;
   const inThread = threadRootId !== null;
-  // What a screen reader says about the field: how to send, why nothing goes out now, how much room is left.
-  const describedBy = [hintId, composer.heldBackByClip ? clipHintId : null, remaining === null ? null : counterId]
+  // What a screen reader says about the field: how to send, that the message deletes itself, why nothing goes out now,
+  // how much room is left.
+  const describedBy = [
+    hintId,
+    selfDeleting.seconds === null ? null : selfDeletingId,
+    composer.heldBackByClip ? clipHintId : null,
+    remaining === null ? null : counterId,
+  ]
     .filter((part) => part !== null)
     .join(" ");
   const scheduleErrorTexts = useScheduleErrorTexts(schedule.error, inThread);
@@ -243,6 +254,17 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
                 onChange={composer.also.change}
               />
             )}
+            {selfDeleting.seconds !== null && (
+              <SelfDeletingNotice
+                id={selfDeletingId}
+                seconds={selfDeleting.seconds}
+                disabled={locked}
+                onTurnOff={() => {
+                  selfDeleting.change(null);
+                  focusInput();
+                }}
+              />
+            )}
             {/* Also at rest: what the next message is marked with never goes out unnoticed. */}
             {isMarked(composer.marks.chosen) && (
               <ChosenMarks
@@ -275,8 +297,10 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
               />
             )}
             <div className={cn("flex items-end gap-1", stacked && "flex-wrap gap-x-0")}>
-              <AttachButton disabled={locked} onFiles={attachments.add} />
-              {buttons && <RecordButtons disabled={locked} obstacle={clip.obstacle} onStart={clip.start} />}
+              <AttachButton disabled={locked} reason={noFiles} onFiles={attachments.add} />
+              {buttons && (
+                <RecordButtons disabled={locked} obstacle={clip.obstacle} reason={noFiles} onStart={clip.start} />
+              )}
               {offersWorkflows && buttons && (
                 <StartWorkflowMenu
                   workflows={startable.workflows}
@@ -366,6 +390,17 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
                     )}
                   </div>
                 </PopoverAnchor>
+                {/* Beside the field in every layout: the row of buttons below it has no room for another one. */}
+                {selfDeleting.offered && buttons && (
+                  <SelfDeletingMenu
+                    seconds={selfDeleting.seconds}
+                    obstacle={selfDeleting.obstacle}
+                    disabled={locked}
+                    onChange={selfDeleting.change}
+                    // Work continues in the field, whatever was chosen.
+                    onClosed={focusInput}
+                  />
+                )}
               </div>
               {buttons && !richShown && <ModeToggle setting={mode} field={rich} size="iconLg" testId="composer-mode" />}
               {stacked && richShown && (

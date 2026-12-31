@@ -39,7 +39,7 @@ The bot hears only of the conversations it belongs to, and never of what it does
 | **Member left** a conversation of the bot | `member.left` |
 | **Bot mentioned** by name | `bot.mentioned` |
 
-No event tells of messages that a space deletes because their [period](../space/retention.md) is over.
+No event tells of messages that a space deletes because their [period](../space/retention.md) is over. A [self-deleting message](../messages/self-deleting.md) arrives without its text and without **Bot mentioned**: its `body` is empty and `selfDeleting` is set.
 
 Besides those you chose, every subscription gets three kinds of calls: `challenge`, `resync` and `test`.
 

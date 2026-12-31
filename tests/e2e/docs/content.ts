@@ -58,6 +58,8 @@ export interface Content {
   /** What Anna wants to be notified about; the first is in `support`. */
   keywords: string[];
   scheduled: [string, string];
+  /** What Ben sends to the leads as a message that deletes itself. */
+  selfDeleting: string;
   /** What Anna has begun to write: to Ben, and in a thread among the designers. */
   drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
@@ -188,6 +190,7 @@ const en: Content = {
     "Reminder: the texts for the website are due today.",
     "Good morning! The new website goes live at 9:00. Please test the forms once.",
   ],
+  selfDeleting: "The code for the front door is 2580 until Friday.",
   drafts: {
     direct: "Could you join the call with Harbor Print on Thursday? They want to know how the",
     thread: "The second one. The yellow is easier to read on a phone, and",
@@ -327,6 +330,7 @@ const de: Content = {
     "Zur Erinnerung: Heute sind die Texte für die Website fällig.",
     "Guten Morgen! Um 9:00 Uhr geht die neue Website online. Bitte testet einmal die Formulare.",
   ],
+  selfDeleting: "Der Code für die Haustür ist bis Freitag 2580.",
   drafts: {
     direct: "Kannst du am Donnerstag beim Gespräch mit Hafendruck dabei sein? Sie möchten wissen, wie die",
     thread: "Die zweite. Das Gelb liest sich auf dem Telefon besser, und",

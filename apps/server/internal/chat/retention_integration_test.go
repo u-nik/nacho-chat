@@ -119,9 +119,7 @@ func holding(t *testing.T, d *apptest.Domain, word string) []string {
 
 // Everything goes with a message whose period is over, wherever it stood: its text, what hung on it, what others noted
 // about it, and the copies in messages that passed it on. What counts is when it was sent, and nothing protects it.
-func TestNothingIsLeftOfAMessageWhosePeriodIsOver(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func nothingIsLeftOfAMessageWhosePeriodIsOver(t *testing.T, d *apptest.Domain) {
 	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
 	acme := d.Space(t, ada, "acme")
 	bobMember := d.Join(t, ada, acme, bob)
@@ -680,9 +678,7 @@ func TestMarkingAllAsReadGoesByWhatIsLeft(t *testing.T) {
 // The link of a message that is gone is no longer one of the messages that passed it on (3.12, 3.32): the search does not
 // find them by it, whether the original is gone or stands as the placeholder of a thread. Until the job that clears the
 // copies has come by, the filter finds none of them (5.11), and after it those that have a link themselves.
-func TestTheLinkOfAnExpiredMessageGoesFromItsCopies(t *testing.T) {
-	t.Parallel()
-	d := apptest.NewDomain(t)
+func theLinkOfAnExpiredMessageGoesFromItsCopies(t *testing.T, d *apptest.Domain) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general, town := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "town")

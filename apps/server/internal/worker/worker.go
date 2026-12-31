@@ -27,6 +27,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
+	"github.com/u-nik/nacho-chat/apps/server/internal/searchengine"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -159,6 +160,8 @@ type Dependencies struct {
 	// one call at once.
 	Calls      chat.Media
 	CallPeople int
+	// Search is the search engine beside PostgreSQL, whose index the jobs write; nil where the installation has none.
+	Search *searchengine.Engine
 	// Metrics takes what the jobs count themselves, such as the runs of workflows that end here and the calls of
 	// event subscriptions; nil where nobody reads it.
 	Metrics prometheus.Registerer
@@ -220,6 +223,11 @@ const (
 	// callWorkers is how many jobs of calls a pod works at once (chat.QueueCalls): each asks the media server inside the
 	// cluster once or a few times, and waits at most five seconds for it.
 	callWorkers = 10
+	// searchWorkers is how many jobs of a pod bring messages into the index of the search engine at once
+	// (chat.QueueSearch): each reads them in one short transaction and then waits for the engine, which takes what
+	// several of them bring with one request. The job that looks after the index takes one of the places for as long as it
+	// builds one.
+	searchWorkers = 10
 	// importWorkers is how many jobs of imports a pod works at once (imports.Queue): an import writes for minutes or hours,
 	// and what people wait for goes first. Several imports take turns.
 	importWorkers = 1
@@ -246,16 +254,17 @@ func queues() map[string]river.QueueConfig {
 		chat.QueueCalls:         {MaxWorkers: callWorkers},
 		auth.QueueSignIn:        {MaxWorkers: signInWorkers},
 		imports.Queue:           {MaxWorkers: importWorkers},
+		chat.QueueSearch:        {MaxWorkers: searchWorkers},
 	}
 }
 
 // waitingOutside names the queues whose jobs spend their time without a connection to the database: they wait for an
-// address outside, the object store, the scanner, the media server or the mail server, or compute, and come to the
-// database for a few short transactions. The jobs of every other queue work in the database all along.
+// address outside, the object store, the scanner, the media server, the search engine or the mail server, or compute,
+// and come to the database for a few short transactions. The jobs of every other queue work in the database all along.
 func waitingOutside() []string {
 	return []string{
 		chat.QueueImages, chat.QueueScans, chat.QueueDigests, push.Queue, chat.QueuePreviews, chat.QueueForwards,
-		workflows.QueueRequests, spaces.QueueWebhooks, chat.QueueCalls, auth.QueueSignIn,
+		workflows.QueueRequests, spaces.QueueWebhooks, chat.QueueCalls, auth.QueueSignIn, chat.QueueSearch,
 	}
 }
 
@@ -299,6 +308,8 @@ type Client struct {
 	watched *watchJobs
 	// stopTime is how long Run waits for the jobs to end.
 	stopTime time.Duration
+	// watch keeps an eye on the search engine while the jobs run; nil without one.
+	watch func(ctx context.Context)
 }
 
 // NewClient builds the job client of the worker role.
@@ -307,7 +318,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newClient(pool, set, stopWait, cancelWait, []*river.PeriodicJob{
+	client, err := newClient(pool, set, stopWait, cancelWait, []*river.PeriodicJob{
 		periodic(sessionCleanupInterval, SessionCleanupArgs{}),
 		periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
 		periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
@@ -325,7 +336,19 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*Client, error) {
 		periodic(web.AssetCleanupInterval, web.AssetCleanupArgs{}),
 		periodic(workflows.RunCleanupInterval, workflows.RunCleanupArgs{}),
 		periodic(imports.CleanupInterval, imports.CleanupArgs{}),
+		// Also without a search engine: it then notes that nobody writes an index any more.
+		river.NewPeriodicJob(river.PeriodicInterval(chat.SearchEngineInterval),
+			// At most one that has not ended, so its own options say (SearchEngineArgs.InsertOpts).
+			func() (river.JobArgs, *river.InsertOpts) { return chat.SearchEngineArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true}),
 	})
+	if err != nil {
+		return nil, err
+	}
+	if deps.Search != nil {
+		client.watch = func(ctx context.Context) { chat.WatchSearchEngine(ctx, pool, deps.Search) }
+	}
+	return client, nil
 }
 
 // newClient builds a client that works the jobs of set. Once it stops, they run on for wait; whatever runs then is
@@ -362,6 +385,9 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	}
 	if deps.Calls != nil {
 		chatService.UseMedia(deps.Calls, deps.CallPeople)
+	}
+	if deps.Search != nil {
+		chatService.UseSearchEngine(deps.Search)
 	}
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
 	spacesService.Domains(deps.DNS, nil)
@@ -446,7 +472,7 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	if err := add(set, spaces.NewDeletionRedoWorker(tenants, spacesService, deps.Marks)); err != nil {
 		return nil, err
 	}
-	if err := add(set, chat.NewPurgeWorker(tenants)); err != nil {
+	if err := add(set, chat.NewPurgeWorker(tenants, jobs)); err != nil {
 		return nil, err
 	}
 	if err := add(set, chat.NewFileScanWorker(chatService, deps.Scanner)); err != nil {
@@ -474,6 +500,12 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	if err := add(set, chat.NewSearchSweepWorker(chatService)); err != nil {
 		return nil, err
 	}
+	if err := add(set, chat.NewSearchWriteWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := add(set, chat.NewSearchEngineWorker(chatService)); err != nil {
+		return nil, err
+	}
 	// Shared channels: each job reads one space and writes the other (docs/specification.md 5.14).
 	for _, register := range []func() error{
 		func() error { return add(set, chat.NewSharedStartWorker(chatService)) },
@@ -499,6 +531,10 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 		return nil, err
 	}
 	if err := add(set, chat.NewActionsCloseWorker(chatService)); err != nil {
+		return nil, err
+	}
+	// Messages that delete themselves (docs/specification.md 3.7): their text goes at its end.
+	if err := add(set, chat.NewSelfDeletingEndWorker(chatService)); err != nil {
 		return nil, err
 	}
 	// Forwarded messages (docs/specification.md 3.32): their files are copied, and they go with their originals.
@@ -596,6 +632,9 @@ func Run(ctx context.Context, client *Client) error {
 	// The client must outlive ctx: cancelling its start context would cancel running jobs.
 	if err := client.river.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("start job client: %w", err)
+	}
+	if client.watch != nil {
+		go client.watch(ctx)
 	}
 	<-ctx.Done()
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), client.stopTime)

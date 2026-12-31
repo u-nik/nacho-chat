@@ -25,7 +25,7 @@ const acknowledgementUndo = AcknowledgementUndoMinutes * time.Minute
 // The priority of a message and the request to acknowledge it (docs/specification.md 3.7) are chosen when it is sent and
 // never change. Neither has a say in whom the message notifies. An acknowledgement is a click: it moves no read state,
 // and like a reaction it locks the message alone. The schema removes those of a deleted message, whoever deletes it
-// (migration 00105).
+// (migration 00108).
 
 // checkPriority checks what a post asks for with its priority and its request: a reply takes neither.
 func checkPriority(fields *validate.Fields, post Post) {

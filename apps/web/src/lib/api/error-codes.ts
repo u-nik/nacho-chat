@@ -42,6 +42,7 @@ export const ERROR_CODES = [
   "message_would_be_empty",
   "name_required",
   "not_found",
+  "opening_ended",
   "origin_rejected",
   "posting_restricted",
   "precondition_failed",

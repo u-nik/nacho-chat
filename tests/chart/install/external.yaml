@@ -13,6 +13,8 @@ objectStore:
     publicURL: https://files.nacho.localhost:8443
 externalNats:
   url: tls://nats.stores.svc:4222
+externalOpensearch:
+  url: https://opensearch.stores.svc:9200
 clamav:
   external:
     address: clamd.stores.svc:3310

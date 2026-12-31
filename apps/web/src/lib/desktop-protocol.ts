@@ -1,18 +1,24 @@
 // What the page and the desktop app (apps/desktop) say to each other, without the browser (docs/specification.md 5.12).
 // The app shows the installation in a web view of its own and puts `nachoDesktop` on the window before the page's
 // scripts run (apps/desktop/src-tauri/src/bridge.js). It adds only what a tab cannot do: the number on the app's
-// icon, notifications while its window is closed, the menu. The page talks to it only through src/lib/desktop.ts.
+// icon, notifications while its window is closed, the menu, and the question for microphone and camera, which a browser
+// asks itself. The page talks to it only through src/lib/desktop.ts.
 
 // The commands of the app's menu that the page carries out: they open the overlays of the keyboard shortcuts of the same
 // name (src/constants/hotkeys.ts).
 export const DESKTOP_COMMANDS = ["switcher", "shortcuts"] as const;
 export type DesktopCommand = (typeof DESKTOP_COMMANDS)[number];
 
-// What the app asks of the page: open the message of a notification the person clicked, or carry out a command of
-// the menu.
+// The devices the app can let the page use for clips and calls.
+export const DESKTOP_MEDIA = ["microphone", "camera"] as const;
+export type DesktopMedia = (typeof DESKTOP_MEDIA)[number];
+
+// What the app asks of the page: open the message of a notification the person clicked, carry out a command of the
+// menu, or let go of microphone and camera, because the person has closed the window and the page goes on unseen.
 export type DesktopRequest =
   | { type: "open"; spaceId: string; conversationId: string; messageId: string }
-  | { type: "command"; command: DesktopCommand };
+  | { type: "command"; command: DesktopCommand }
+  | { type: "closed" };
 
 // A notification the app shows, with the message that a click on it opens.
 export interface DesktopNotice {
@@ -25,11 +31,17 @@ export interface DesktopNotice {
 
 // The object the app puts on the window. `notify` resolves to whether the app showed the notification: not while the
 // person sits in front of its window. `listen` returns the way to stop listening.
+//
+// `media` names the devices the app lets the page use on this system (parseDesktopMedia); an app from before the field
+// has none. `requestMedia` comes along with it: it resolves to whether the page may use them, after the app has asked the
+// person if need be. The app refuses the devices to a page that did not ask.
 export interface DesktopShell {
   version: 1;
   setBadge: (count: number) => Promise<void>;
   notify: (notice: DesktopNotice) => Promise<boolean>;
   listen: (listener: (request: unknown) => void) => () => void;
+  media?: unknown;
+  requestMedia?: unknown;
 }
 
 export function isDesktopShell(value: unknown): value is DesktopShell {
@@ -43,6 +55,11 @@ export function isDesktopShell(value: unknown): value is DesktopShell {
     typeof shell.notify === "function" &&
     typeof shell.listen === "function"
   );
+}
+
+// The devices the app names, without what this page does not know; none if it names them in no known shape.
+export function parseDesktopMedia(value: unknown): DesktopMedia[] {
+  return Array.isArray(value) ? DESKTOP_MEDIA.filter((device) => value.includes(device)) : [];
 }
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -70,6 +87,9 @@ export function parseDesktopRequest(data: unknown): DesktopRequest | null {
   }
   if (request.type === "command" && isCommand(request.command)) {
     return { type: "command", command: request.command };
+  }
+  if (request.type === "closed") {
+    return { type: "closed" };
   }
   return null;
 }

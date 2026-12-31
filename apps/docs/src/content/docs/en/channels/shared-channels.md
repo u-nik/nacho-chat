@@ -37,7 +37,7 @@ Your space gets a new private channel. It begins empty: earlier messages are not
 - `@channel` and `@here` reach the people in both spaces. Groups reach only their own space.
 - Search, notifications and counters work in your own space as usual.
 - An emoji of one space appears in the other as its name, such as `:nacho:`.
-- [Calls](../messages/calls.md) are not possible in shared channels.
+- [Calls](../messages/calls.md) and new [self-deleting messages](../messages/self-deleting.md) are not possible in shared channels.
 - In the space that accepted, only people who may share channels add more people.
 - As long as it is shared, a channel cannot be archived or become a default or main channel, and everybody in it may post.
 - What you write is also stored in the other space. Bots, exports and [connected applications](../integrations/ai-assistants.md) of its members can read it there, even if your own space is closed to applications.

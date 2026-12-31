@@ -5,6 +5,7 @@ import type { DraftSync, ShownDraft } from "@/lib/draft-sync";
 import { placeOf } from "@/lib/message-drafts";
 import { draftSyncOf, watchDrafts } from "@/lib/queries/draft-store";
 import { draftQueries } from "@/lib/queries/drafts";
+import { watchChoices } from "@/lib/self-deleting-store";
 
 // The drafts of the signed-in person, on this device and on the server.
 export function useDraftSync(): DraftSync {
@@ -12,11 +13,12 @@ export function useDraftSync(): DraftSync {
   return draftSyncOf(queryClient, useSignedInAccount().id);
 }
 
-// Keeps the drafts in step as long as the app is open; in the app shell, once.
+// Keeps the drafts in step as long as the app is open, and which of them delete themselves; in the app shell, once.
 export function useWatchDrafts(): void {
   const queryClient = useQueryClient();
   const accountId = useSignedInAccount().id;
   useEffect(() => watchDrafts(queryClient, accountId), [queryClient, accountId]);
+  useEffect(() => watchChoices(accountId), [accountId]);
 }
 
 // Keeps the server's drafts of the Space loaded and current for its composers and marks; in the Space's frame, because

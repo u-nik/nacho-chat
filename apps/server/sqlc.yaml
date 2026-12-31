@@ -35,3 +35,8 @@ sql:
               import: time
               type: Time
               pointer: true
+          - db_type: tsvector
+            go_type: github.com/jackc/pgx/v5/pgtype.TSVector
+          - db_type: tsvector
+            nullable: true
+            go_type: github.com/jackc/pgx/v5/pgtype.TSVector

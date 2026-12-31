@@ -20,6 +20,7 @@ const SPACE = {
     membersMayManageGroups: false,
     membersMayAddEmoji: true,
     membersMayConnectApps: false,
+    selfDeletingMessages: false,
     invitationLinksEnabled: true,
     linkPreviews: true,
     searchLanguage: "de",
@@ -36,6 +37,7 @@ test("the form shows every setting that is not on the page of a role: the switch
     "membersMayConnectApps",
     "name",
     "searchLanguage",
+    "selfDeletingMessages",
   ]);
 });
 
@@ -46,6 +48,7 @@ test("if everything changes, everything goes to the server", () => {
     invitationLinksEnabled: false,
     linkPreviews: false,
     membersMayConnectApps: true,
+    selfDeletingMessages: true,
     searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
@@ -56,6 +59,7 @@ test("if everything changes, everything goes to the server", () => {
       invitationLinksEnabled: false,
       linkPreviews: false,
       membersMayConnectApps: true,
+      selfDeletingMessages: true,
       searchLanguage: "en",
     },
   });
@@ -68,6 +72,11 @@ test("a pod of the previous release names no switch for applications: the space 
     settingsDraft({ ...SPACE, settings: { ...older, membersMayConnectApps: true } }).membersMayConnectApps,
     true,
   );
+});
+
+test("a pod of the previous release names no switch for self-deleting messages: the space allows none, as by default", () => {
+  const { selfDeletingMessages, ...older } = SPACE.settings;
+  assert.equal(settingsDraft({ ...SPACE, settings: older }).selfDeletingMessages, false);
 });
 
 test("the search language goes to the server alone if only it changes", () => {

@@ -47,6 +47,7 @@ func everythingOn(t *testing.T) func(*api.Dependencies) {
 		deps.Store, deps.ManageBucket = storage.New(testenv.NewBucket(t)), true
 		deps.UploadOrigins = []string{"https://desktop.nacho.example"}
 		deps.AppName = "Acme Chat"
+		deps.SearchEngine = testenv.SearchEngine(t)
 		deps.Limits.(*apptest.Limits).Set.Store(ratelimit.NewSet(ratelimit.Defaults().Scaled(1000), nil))
 	}
 }
@@ -81,6 +82,8 @@ var nothingThere = map[string]string{
 	"getMessageForm":              "no message with a form",
 	"createFormSubmission":        "no message with a form",
 	"createMessageChoice":         "no message with buttons",
+	"openMessage":                 "no self-deleting message",
+	"countMessageOpenings":        "no self-deleting message",
 	"getNotification":             "no notification of the owner",
 	"getSavedMessageNotification": "no reminder of the owner is due",
 	"getChannelInvitation":        "no invitation to a shared channel",
@@ -169,7 +172,7 @@ func TestEveryOptionReachesTheRole(t *testing.T) {
 	want := web.PublicConfig{
 		Registration: true, AppName: "Acme Chat", LinkPreviews: true, OutboundIntegrations: true, Captcha: true,
 		PasswordSignIn: true, Providers: []web.SignInProvider{{ID: testProvider, Name: "Test"}}, Calls: true, ConnectedApplications: true,
-		ClientErrorReports: true,
+		ClientErrorReports: true, PartsOfWords: true,
 	}
 	if got := a.publicConfig(t); !reflect.DeepEqual(got, want) {
 		t.Errorf("public configuration %+v, want %+v", got, want)

@@ -19,6 +19,7 @@ test("a sent message waits under its client ID, and only once", () => {
       customEmoji: [],
       attachments: [],
       alsoInConversation: false,
+      selfDeleting: null,
       marks: { priority: null, acknowledgementRequested: false },
     },
   ]);
@@ -130,7 +131,13 @@ test("a reply that also goes to the conversation keeps that across a failure and
 
 test("a message keeps its priority and its request across a failure and its retry", () => {
   const marks = { priority: "urgent", acknowledgementRequested: true };
-  const outbox = queued([], "a", "Ja", NOW, [], false, [], [], [], false, marks);
+  const outbox = queued([], "a", "Ja", NOW, [], false, [], [], [], false, null, marks);
   const [entry] = retried(failed(outbox, "a", new Error("no connection")), "a");
   assert.deepEqual(entry?.marks, marks);
+});
+
+test("a message that deletes itself keeps for how long, across every attempt", () => {
+  const outbox = queued([], "a", "secret", NOW, [], false, [], [], [], false, 600);
+  assert.equal(outbox[0]?.selfDeleting, 600);
+  assert.equal(retried(failed(outbox, "a", new Error("no connection")), "a")[0]?.selfDeleting, 600);
 });

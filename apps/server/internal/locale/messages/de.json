@@ -185,6 +185,7 @@
       "author": "Weitergeleitet von {author}",
       "authorText": "Weitergeleitet von {author}: {text}"
     },
+    "selfDeleting": "Selbstlöschende Nachricht",
     "call": {
       "rings": "Ruft an …",
       "ended": "Anruf beendet"

@@ -219,7 +219,7 @@ func replyRoot(ctx context.Context, scope *tenant.Scope, conversationID, rootID 
 	if root.ThreadRootID != nil || (root.DeletedAt != nil && root.ReplyCount == 0) {
 		return apierror.NotFound()
 	}
-	return nil
+	return notSelfDeleting(ctx, scope, root)
 }
 
 // ErrAlreadySent means that an application schedules a message whose clientId belongs to one that is sent: it learns

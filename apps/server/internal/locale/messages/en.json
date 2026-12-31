@@ -185,6 +185,7 @@
       "author": "Forwarded from {author}",
       "authorText": "Forwarded from {author}: {text}"
     },
+    "selfDeleting": "Self-deleting message",
     "call": {
       "rings": "Calling …",
       "ended": "Call ended"

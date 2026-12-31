@@ -458,6 +458,9 @@ func (s *Service) removeExpired(ctx context.Context, scope *tenant.Scope, batch 
 			return fmt.Errorf("clear what hung on messages: %w", err)
 		}
 	}
+	if err := queueForIndex(ctx, scope, s.jobs, ids); err != nil {
+		return err
+	}
 	if len(threads) > 0 {
 		removed := make([]int32, len(threads))
 		for i, id := range threads {

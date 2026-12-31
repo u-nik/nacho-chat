@@ -25,6 +25,7 @@ In der letzten Spalte geht es um [Rollen des Space](../space/members-and-roles.m
 | Personen deaktivieren oder entfernen | ja | ja, außer Owner | nein | nein | **Mitglieder verwalten**, außer Owner und Personen, deren Rolle mehr erlaubt |
 | Owner ernennen und herabstufen | ja | nein | nein | nein | nein |
 | Festlegen, nach wie vielen Tagen [Nachrichten gelöscht werden](../space/retention.md), im Space oder in einem Channel | ja | nein | nein | nein | nein |
+| [Selbstlöschende Nachrichten](../messages/self-deleting.md) erlauben | ja | nein | nein | nein | nein |
 | Das Audit-Protokoll lesen | ja | nein | nein | nein | **Audit-Protokoll lesen** |
 | [Einen Workspace aus Slack importieren](../space/import.md) | ja | nein | nein | nein | nein |
 | Den Space exportieren | ja | nein | nein | nein | nein |
@@ -69,6 +70,7 @@ Owner, Admins und alle mit **Channels verwalten** haben diese Rechte in öffentl
 | Nachrichten, die sie lesen können, dorthin weiterleiten, wo sie schreiben dürfen | ja | ja | ja | ja | ja |
 | Links einer Unterhaltung hinzufügen, ändern, verschieben und entfernen, auch die anderer | ja | ja | ja | ja | ja |
 | Nachrichten planen | ja | ja | ja | ja | ja |
+| [Selbstlöschende Nachrichten](../messages/self-deleting.md) senden und die anderer öffnen, die gesendet wurden, seit sie zur Unterhaltung gehören | wenn der Space es erlaubt | wenn der Space es erlaubt | wenn der Space es erlaubt | wenn der Space es erlaubt | wenn der Space es erlaubt |
 | Nachrichten für später speichern, mit Erinnerung | ja | ja | ja | ja | ja |
 | Sich über [eigene Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) benachrichtigen lassen | ja | ja | ja | ja | ja |
 | `@channel` und `@here` verwenden | ja | ja | Einstellung | Einstellung | **@channel und @here verwenden** |

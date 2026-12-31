@@ -691,7 +691,7 @@ func readThread(ctx context.Context, who *caller, in threadIn) (threadOut, error
 
 var searchMessagesTool = tool{
 	name: "search_messages", title: "Search messages",
-	description: `Searches the messages, replies and file names in the person's conversations of a Space, the newest first. All words must occur, in any form; "quotes" stand for a phrase, or between two words for one of them, - before a word excludes it. Shows an excerpt of long messages.`,
+	description: `Searches the messages, replies and file names in the person's conversations of a Space, the newest first. All words must occur, in any form, and where the answer says partsOfWords also inside other words; "quotes" stand for a phrase, or between two words for one of them, - before a word excludes it. Shows an excerpt of long messages.`,
 	operations:  []string{"ListSpaces", "SearchMessages", "ListChannels", "GetConversation"},
 	scopes:      []openapi.Scope{readsSpaces, readsConversations, readsMessages},
 }
@@ -708,9 +708,10 @@ type searchIn struct {
 }
 
 type searchOut struct {
-	Space      spaceRef `json:"space"`
-	Hits       []hit    `json:"hits"`
-	NextCursor string   `json:"nextCursor,omitempty" jsonschema:"there is more: call again with it as cursor"`
+	Space        spaceRef `json:"space"`
+	Hits         []hit    `json:"hits"`
+	PartsOfWords bool     `json:"partsOfWords" jsonschema:"whether words were also looked for inside other words: board in dashboard"`
+	NextCursor   string   `json:"nextCursor,omitempty" jsonschema:"there is more: call again with it as cursor"`
 }
 
 type hit struct {
@@ -764,7 +765,7 @@ func searchMessages(ctx context.Context, who *caller, in searchIn) (searchOut, e
 	if err != nil {
 		return searchOut{}, err
 	}
-	out := searchOut{Space: refOf(space), Hits: []hit{}, NextCursor: value(list.NextCursor)}
+	out := searchOut{Space: refOf(space), Hits: []hit{}, PartsOfWords: list.PartsOfWords, NextCursor: value(list.NextCursor)}
 	for _, result := range list.Items {
 		shown := messageOf(result.Message, channels)
 		shown.excerpt(excerptLength, result.Matches)
