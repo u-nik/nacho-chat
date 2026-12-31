@@ -24,14 +24,17 @@ func TestEveryReaderGoesThroughAllCalls(t *testing.T) {
 }
 
 // Of the calls that read, one in four is a search, whichever order it asks for: a reader that searches more often runs
-// into the limit of the search. Both orders come equally often.
+// into the limit of the search. Both orders come equally often, for a word and for the beginning of one.
 func TestOneReadInFourIsASearchInEitherOrder(t *testing.T) {
 	made := map[string]int{}
 	for _, call := range readCalls {
 		made[call.name]++
 	}
-	if made["search"] == 0 || made["search"] != made["ranked search"] || (made["search"]+made["ranked search"])*4 != len(readCalls) {
-		t.Errorf("the calls that read are %v", made)
+	searches := []string{"search", "ranked search", "beginning", "ranked beginning"}
+	for _, name := range searches {
+		if made[name]*len(searches)*4 != len(readCalls) {
+			t.Errorf("%q is %d of the calls that read, which are %v", name, made[name], made)
+		}
 	}
 }
 

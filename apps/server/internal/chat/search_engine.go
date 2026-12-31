@@ -22,9 +22,11 @@ const (
 	enginePatience = time.Second
 	// spareHits is how many more hits the engine is asked for than a page needs: some may be gone since it wrote them.
 	spareHits = 5
-	// beyondRanks is a relevance below that of every hit of PostgreSQL, which finds nothing by a part of a word: a list that
-	// goes on behind it has ended.
+	// beyondRanks is a relevance below that of every hit of PostgreSQL: a list that goes on behind it has ended.
 	beyondRanks = -1e9
+	// behindWholeWords is a relevance below that of every hit on the whole words and above that of every other
+	// (beginningRelevance).
+	behindWholeWords = beginningRelevance / 2
 )
 
 // engineFailure is an error of the search engine. PostgreSQL then answers the search.
@@ -69,35 +71,65 @@ func (e engineSearch) page(ctx context.Context, who tenant.Principal, spaceID uu
 		more = false
 	}
 	err = e.service.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
-		var err error
 		list.NextCursor = nil
-		if list.Items, err = e.service.searchResults(ctx, scope, request.text, search.Query, idsOfPlaces(hits)); err != nil {
+		if len(hits) == 0 {
+			list.Items = []openapi.SearchResult{}
+			return nil
+		}
+		words, err := readWords(ctx, scope.Queries, search.Language, request.text)
+		if err != nil {
+			return fmt.Errorf("read search: %w", err)
+		}
+		// What only begins with a word is among the parts.
+		if list.Items, err = e.service.searchResults(ctx, scope, words.whole, search.Query, idsOfPlaces(hits)); err != nil {
 			return err
 		}
-		if more && len(hits) > 0 {
-			list.NextCursor, err = cursorBehind(ctx, scope, request.text, search, hits[len(hits)-1], listed+len(hits))
+		if more {
+			list.NextCursor, err = cursorBehind(ctx, scope, words, search, hits[len(hits)-1], list, listed+len(hits))
 		}
 		return err
 	})
 	return list, err
 }
 
-// cursorBehind is the cursor of the page after hit. PostgreSQL goes on with it where the engine cannot, so it carries
-// the relevance the hit has there as well.
-func cursorBehind(ctx context.Context, scope *tenant.Scope, text string, search searchengine.Search, hit searchengine.Place, listed int) (*string, error) {
+// cursorBehind is the cursor of the page after hit, the last one of a page of list, which has shown listed hits by then.
+// PostgreSQL goes on with it where the engine cannot, so it carries the place the hit has there as well. A hit with only
+// a part of a word has none if the part is not the beginning. It gets that of a message that says the word as often, so
+// that the list goes on among the beginnings.
+func cursorBehind(ctx context.Context, scope *tenant.Scope, words searchWords, search searchengine.Search, hit searchengine.Place, list openapi.SearchResultList, listed int) (*string, error) {
 	if !search.Ranked {
 		return page.Encode(searchCursor{ID: hit.ID})
 	}
-	behind := rankedCursor{Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed}
-	if !hit.Inside() {
-		ranked, err := rank(ctx, scope.Queries, search.Space, search.Language, text, []uuid.UUID{hit.ID})
-		if err != nil {
-			return nil, err
+	behind := rankedCursor{
+		Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed, Truncated: list.Truncated,
+	}
+	// A message that is not there has just been deleted, or the member has just left its conversation. An ID begins with
+	// the time as well.
+	at := time.Unix(hit.ID.Time().UnixTime())
+	if last := len(list.Items) - 1; last >= 0 && list.Items[last].Message.Id == hit.ID {
+		at = list.Items[last].Message.CreatedAt
+	}
+	if hit.Inside() && search.Query.PartsByAge() {
+		// The list has shown every hit on the whole words, and of the beginnings those that are newer than this hit, or
+		// than what is worth as much by its age.
+		before := hit.ID
+		if !hit.ByAge(at) {
+			before = lastIDOf(hit.WorthLessUntil())
 		}
-		// Without one, the message has just been deleted.
-		if len(ranked) == 1 {
-			behind.Relevance = ranked[0].Relevance
-		}
+		behind.Relevance, behind.Before = behindWholeWords, &before
+		return page.Encode(behind)
+	}
+	least := float32(leastRank)
+	if hit.Inside() {
+		least = hit.Rank(at)
+	}
+	ranked, err := rank(ctx, scope.Queries, search.Space, search.Language, words, []uuid.UUID{hit.ID}, least)
+	if err != nil {
+		return nil, err
+	}
+	// Of a deleted message, PostgreSQL knows no place, and the list ends.
+	if len(ranked) == 1 {
+		behind.Relevance = ranked[0].Relevance
 	}
 	return page.Encode(behind)
 }

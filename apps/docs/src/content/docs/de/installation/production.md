@@ -98,7 +98,7 @@ opensearch:
 
 - Es enthält eine Kopie des Textes aller Nachrichten und sonst nichts, gemacht aus der Datenbank. Deshalb braucht es keine Sicherung, und nach einer Wiederherstellung macht Nacho die Kopie von selbst neu. Verschlüssele sein Volume wie das der Datenbank.
 - Eine Million kurzer Nachrichten braucht etwa 0,3 GB, längere mehr. Lass noch einmal so viel Platz, denn OpenSearch braucht ihn ab und zu zum Aufräumen. Das Volume hat 20 GB (`opensearch.storage.size`).
-- Es ist ein einzelner Pod. Solange er nicht läuft, sucht Nacho nach ganzen Wörtern weiter, und nichts geht verloren. Genauso ist es, während Nacho den Index neu baut, etwa nach manchen Aktualisierungen.
+- Es ist ein einzelner Pod. Solange er nicht läuft, sucht PostgreSQL, ohne Wortteile, und nichts geht verloren. Genauso ist es, während Nacho den Index neu baut, etwa nach manchen Aktualisierungen.
 - Die Hälfte seines Speicherlimits bekommt OpenSearch selbst. Die 2 GB reichen für etwa zehn Millionen kurze Nachrichten. Bei mehr erhöhe `opensearch.resources`.
 
 ### Ein OpenSearch, das du schon betreibst

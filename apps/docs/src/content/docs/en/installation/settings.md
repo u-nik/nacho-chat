@@ -124,7 +124,7 @@ With Docker Compose, the same list stands as JSON in `NACHO_MCP_APPLICATIONS`. E
 
 ## Search for parts of words
 
-By default, PostgreSQL searches the messages, for whole words. With OpenSearch, the search also finds [parts of words](../messages/search.md#parts-of-words) and stays fast with many millions of messages.
+By default, PostgreSQL searches the messages, for whole words and the beginning of the last one. With OpenSearch, the search also finds other [parts of words](../messages/search.md#parts-of-words) and stays fast with many millions of messages.
 
 | What | Helm | Docker Compose |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ By default, PostgreSQL searches the messages, for whole words. With OpenSearch, 
 | The user and the password for yours | the Secret `nacho-opensearch` | `NACHO_OPENSEARCH_USER`, `NACHO_OPENSEARCH_PASSWORD` |
 | What the names of its indexes begin with, if several installations share it: `nacho` (default) | `externalOpensearch.indexPrefix` | `NACHO_OPENSEARCH_INDEX_PREFIX` |
 
-You can switch it on and off at any time. Nacho fills it by itself, a million messages in one to two minutes; right after an update to a version that brings OpenSearch, it begins 15 minutes later. Until then, and whenever OpenSearch does not run, the search finds whole words.
+You can switch it on and off at any time. Nacho fills it by itself, a million messages in one to two minutes; right after an update to a version that brings OpenSearch, it begins 15 minutes later. Until then, and whenever OpenSearch does not run, PostgreSQL searches.
 
 ## All settings
 

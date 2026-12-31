@@ -30,7 +30,7 @@ func rowsOf(t *testing.T, owner *pgx.Conn, space uuid.UUID) map[string]int {
 		from pg_class c
 		join pg_namespace n on n.oid = c.relnamespace
 		join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
-		where n.nspname = 'public' and c.relkind in ('r', 'p') and a.atttypid = 'uuid'::regtype
+		where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relispartition and a.atttypid = 'uuid'::regtype
 		  and ((c.relname = 'spaces' and a.attname = 'id') or (a.attname like '%space\_id' and a.attname <> 'peer_space_id') or exists (
 		      select 1 from pg_constraint f
 		      where f.conrelid = c.oid and f.contype = 'f' and f.confrelid = 'spaces'::regclass and a.attnum = any (f.conkey)))`)

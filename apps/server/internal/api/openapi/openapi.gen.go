@@ -8224,7 +8224,7 @@ type SearchResultList struct {
 	PartsOfWords bool `json:"partsOfWords"`
 
 	// Truncated With `sort=relevance`: more messages match than `rankedSearchResults` (`x-limits`), and only that many are
-	// listed: with `partsOfWords` the best of all, without it the latest, which alone are ranked. Always `false` with
+	// listed: with `partsOfWords` the best of all, without it those that were ranked. Always `false` with
 	// `sort=newest`, whose pages lead to every hit.
 	Truncated bool `json:"truncated"`
 }

@@ -14,7 +14,7 @@ the [installation guide](https://u-nik.github.io/nacho-chat/en/installation/over
   signs people in.
 - PostgreSQL through CloudNativePG, NATS, object storage (RustFS) and the virus scan (ClamAV).
 - Optionally OpenSearch for the message search (`opensearch.enabled`): it also finds parts of words, and stays fast with
-  many millions of messages. Without it, PostgreSQL searches for whole words.
+  many millions of messages. Without it, PostgreSQL searches for whole words and the beginning of the last one.
 - Optionally the media server of audio and video calls with screen sharing (LiveKit, `calls.enabled`), with TURN over
   TLS on port 443 for browsers behind a firewall that lets only HTTPS through.
 - Backup of database and files with a weekly rehearsed restore, NetworkPolicies, and optionally PodMonitors, alert
