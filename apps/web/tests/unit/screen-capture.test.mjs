@@ -73,10 +73,12 @@ test("whoever stops the screen in the browser's own bar before it is out hears o
     throw new Error("the track has ended");
   });
   await sending;
+  assert.equal(stream.sound.readyState, "ended");
 
   const over = screen();
   over.picture.end();
   await sendCapture(over, () => assert.fail("sent a screen that is off"));
+  assert.equal(over.sound.readyState, "ended");
 });
 
 test("picture and sound are both waited for, even if one of them fails", async () => {

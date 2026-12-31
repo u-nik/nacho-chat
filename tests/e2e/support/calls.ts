@@ -131,8 +131,8 @@ export interface Picker {
   answer: (choice: "screen" | "cancel") => Promise<void>;
   /** How often the page has asked. */
   asked: () => Promise<number>;
-  /** Stops what was chosen last, as "Stop sharing" in the browser's own bar does. */
-  stop: () => Promise<void>;
+  /** Stops what was chosen last, as "Stop sharing" in the browser's own bar does, or only its picture. */
+  stop: (what?: "all" | "picture") => Promise<void>;
   /** The window that was chosen last is minimized, and with `false` is back: its picture is away for as long. */
   minimize: (away?: boolean) => Promise<void>;
 }
@@ -215,14 +215,15 @@ export async function fakePicker(page: Page, label: string, { sound = false } = 
         (window as unknown as PickerWindow).nachoE2ePicker.answer?.(answer);
       }, choice),
     asked: () => page.evaluate(() => (window as unknown as PickerWindow).nachoE2ePicker.asked),
-    stop: () =>
-      page.evaluate(() => {
-        for (const track of (window as unknown as PickerWindow).nachoE2ePicker.chosen?.getTracks() ?? []) {
+    stop: (what = "all") =>
+      page.evaluate((all) => {
+        const { chosen } = (window as unknown as PickerWindow).nachoE2ePicker;
+        for (const track of (all ? chosen?.getTracks() : chosen?.getVideoTracks()) ?? []) {
           track.stop();
           // The browser says so only if it was not the page that stopped it.
           track.dispatchEvent(new Event("ended"));
         }
-      }),
+      }, what === "all"),
     minimize: (away = true) =>
       page.evaluate(
         (event) => {

@@ -331,6 +331,12 @@ function wire(lk: LiveKit, next: Room): void {
     }
     takeBackOff(next, lk).catch(() => {});
   });
+  // LiveKit takes back only what has ended itself: the sound of a screen would go on without the picture.
+  next.on(RoomEvent.LocalTrackUnpublished, () => {
+    if (room === next) {
+      takeBackOff(next, lk).catch(() => {});
+    }
+  });
   for (const event of [
     RoomEvent.ParticipantConnected,
     RoomEvent.ParticipantDisconnected,
