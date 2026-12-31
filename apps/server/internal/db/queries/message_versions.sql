@@ -1,17 +1,23 @@
+-- name: HoldAuthor :one
+-- Holds the account of somebody who edits a message, before anything else the edit locks: what is kept refers to it.
+-- Its deletion waits for the edit, as whatever else takes LockAccount does; other edits of the person and changes to the
+-- account go on. An account whose deletion has begun returns no row.
+select id
+from accounts
+where id = @id
+  and deleted_at is null
+for key share;
+
 -- name: KeepMessageVersion :one
--- Keeps what a message said until now, before its author's edit replaces it, and returns its number. The message is held.
--- No row: the account of the author has been deleted meanwhile, and what was kept went with it.
+-- Keeps what a message said until now, before its author's edit replaces it, and returns its number. The account of the
+-- author and the message are held.
 insert into message_versions (space_id, message_id, account_id, number, body, via, applied_at)
-select a.space_id, @message_id, a.account_id,
-       (select coalesce(max(v.number), 0) + 1
-        from message_versions v
-        where v.space_id = @space_id
-          and v.message_id = @message_id),
-       @body, sqlc.narg('via'), @applied_at
-from memberships a
-where a.space_id = @space_id
-  and a.id = @author_id
-  and a.account_id is not null
+values (@space_id, @message_id, @account_id,
+        (select coalesce(max(v.number), 0) + 1
+         from message_versions v
+         where v.space_id = @space_id
+           and v.message_id = @message_id),
+        @body, sqlc.narg('via'), @applied_at)
 returning number;
 
 -- name: DropMessageVersions :exec
@@ -44,6 +50,21 @@ from (
       and v.message_id = @message_id
 ) t
 order by t.number desc;
+
+-- name: LockMessagesWithVersions :many
+-- The messages of the Space that have earlier texts of an account, held in the order of their ID before those go.
+select m.id
+from messages m
+where m.space_id = @space_id
+  and m.id in (select v.message_id from message_versions v where v.space_id = @space_id and v.account_id = @account_id)
+order by m.id
+for no key update;
+
+-- name: DeleteVersionsOfAccount :exec
+-- The messages are held.
+delete from message_versions
+where space_id = @space_id
+  and account_id = @account_id;
 
 -- name: ListOwnMessageVersionsForExport :many
 -- One page of the earlier texts of what @author_id wrote in the conversations @conversation_ids and that is not deleted,

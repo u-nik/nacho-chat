@@ -18,17 +18,28 @@ import (
 
 // What a message of a person said before it was edited is kept for its author alone (docs/specification.md 3.7): every
 // text it had, up to MaxVersionsPerMessage. The schema removes them with the text of a deleted message, whoever deletes
-// it, and with the account of the author (migration 00104).
+// it (migration 00104), and ForgetVersions with the account of the author.
 
-// keepVersion keeps what a message says before an edit replaces it. The caller holds the message as it is until then.
+// holdAuthor holds the account of the person who edits, so that its deletion waits for what the edit keeps. It comes
+// before everything else the edit locks: what is kept refers to the account, and writing that would lock it only then.
+func holdAuthor(ctx context.Context, scope *tenant.Scope) error {
+	_, err := scope.Queries.HoldAuthor(ctx, scope.Member.AccountID)
+	if isNoRows(err) {
+		// Its deletion has begun since the sign-in was checked: the account is signed out.
+		return apierror.Unauthenticated()
+	}
+	if err != nil {
+		return fmt.Errorf("hold account of author: %w", err)
+	}
+	return nil
+}
+
+// keepVersion keeps what a message of whoever acts says before their edit replaces it. The caller holds their account
+// (holdAuthor), and the message as it is until then.
 func keepVersion(ctx context.Context, scope *tenant.Scope, message dbgen.Message) error {
 	number, err := scope.Queries.KeepMessageVersion(ctx, dbgen.KeepMessageVersionParams{
-		SpaceID: message.SpaceID, MessageID: message.ID, AuthorID: message.AuthorID, Body: message.Body, Via: message.Via, AppliedAt: saidSince(message),
+		SpaceID: message.SpaceID, MessageID: message.ID, AccountID: scope.Member.AccountID, Body: message.Body, Via: message.Via, AppliedAt: saidSince(message),
 	})
-	if isNoRows(err) || refersToNothing(err) {
-		// The account was deleted while the edit waited: nobody is there to edit any more.
-		return apierror.NotFound()
-	}
 	if err != nil {
 		return fmt.Errorf("keep what the message said: %w", err)
 	}
@@ -101,4 +112,21 @@ func (s *Service) ListMessageVersions(ctx context.Context, accountID, spaceID, c
 		return nil
 	})
 	return list, err
+}
+
+// ForgetVersions removes what the messages of an account said before, once the account is being deleted: the messages
+// stay, and nobody could read it any more. No edit adds to it then (holdAuthor). The caller holds the Space and the
+// channels of the member (MemberLeaving).
+func (s *Service) ForgetVersions(ctx context.Context, change Change, accountID uuid.UUID) error {
+	ids, err := change.Queries.LockMessagesWithVersions(ctx, dbgen.LockMessagesWithVersionsParams{SpaceID: change.SpaceID, AccountID: accountID})
+	if err != nil {
+		return fmt.Errorf("lock edited messages of account: %w", err)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := change.Queries.DeleteVersionsOfAccount(ctx, dbgen.DeleteVersionsOfAccountParams{SpaceID: change.SpaceID, AccountID: accountID}); err != nil {
+		return fmt.Errorf("forget what the messages of account said before: %w", err)
+	}
+	return nil
 }

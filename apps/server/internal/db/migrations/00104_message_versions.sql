@@ -5,8 +5,8 @@
 -- applied; applied_at is since when it did, and via the application the message named meanwhile (3.30). Beyond the limit
 -- the oldest one after the first goes, so numbers can be missing. What was edited before this table existed has no row.
 --
--- account_id is the account of the author. The message outlives it (3.1), and what it said before does not: it goes with
--- the account in the statement that deletes it, whichever release runs that, and an edit that is late finds none.
+-- account_id is the account of the author. The message outlives it (3.1), and what it said before does not: the deletion
+-- of the account takes it out of each Space, and the reference takes what a worker of the previous release leaves.
 --
 -- The references are in the order in which transactions lock those tables: creating them locks each against writing.
 create table message_versions (

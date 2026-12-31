@@ -226,6 +226,8 @@ func TestADeletedAccountLeavesNoEarlierTexts(t *testing.T) {
 	stays := a.say(t, ada, acme, general.Id, "one")
 	a.edit(t, ada, acme, general.Id, stays.Id, "two")
 
+	// Without the reference that takes what is left: the job removes everything in the Spaces itself.
+	a.sql(t, "alter table message_versions drop constraint message_versions_account_id_fkey")
 	if got := a.deleteAccount(t, mia, mia.email); got.status != http.StatusNoContent {
 		t.Fatalf("deletion: status %d, body %q", got.status, got.body)
 	}
@@ -243,9 +245,31 @@ func TestADeletedAccountLeavesNoEarlierTexts(t *testing.T) {
 	}
 }
 
-// An edit in a direct message, which is no channel the member leaves, waits for the conversation while the account goes.
-// It finds nobody any more: nothing of what the message said before stays behind, and the message says what it said.
-func TestAnEditThatWaitsForTheDeletionOfItsAccountKeepsNothing(t *testing.T) {
+// A worker of the previous release does not know the earlier texts and leaves them in the Spaces, as the row here in one
+// that Mia is no member of: they go with the row of the account.
+func TestNoEarlierTextOutlivesTheRowOfItsAccount(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	said := a.say(t, ada, acme, a.mainChannel(t, ada, acme).Id, "two")
+	a.sql(t, "insert into message_versions (space_id, message_id, account_id, number, body, applied_at) values ($1, $2, $3, 1, 'one', now())",
+		acme.Id, said.Id, mia.id)
+
+	if got := a.deleteAccount(t, mia, mia.email); got.status != http.StatusNoContent {
+		t.Fatalf("deletion: status %d, body %q", got.status, got.body)
+	}
+	if err := a.finishDeletion(t, mia); err != nil {
+		t.Fatalf("finish deletion: %v", err)
+	}
+	if n := a.count(t, "select count(*) from message_versions"); n != 0 {
+		t.Errorf("%d earlier texts of Mia are left", n)
+	}
+}
+
+// An edit holds the account of its author before it waits for anything else, so the deletion of the account waits for
+// it and finds what it kept. Otherwise the edit would come for the account last, against the order of locks.
+func TestTheDeletionOfAnAccountWaitsForAnEdit(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -253,7 +277,6 @@ func TestAnEditThatWaitsForTheDeletionOfItsAccountKeepsNothing(t *testing.T) {
 	miaMember := a.join(t, ada, acme, mia, "member")
 	direct := a.direct(t, ada, acme, miaMember.Id)
 	said := a.say(t, mia, acme, direct.Id, "one")
-	a.edit(t, mia, acme, direct.Id, said.Id, "two")
 
 	holder := a.database.Owner(t)
 	tx, err := holder.Begin(t.Context())
@@ -261,25 +284,34 @@ func TestAnEditThatWaitsForTheDeletionOfItsAccountKeepsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(t.Context(), "select id from conversations where id = $1 for update", direct.Id); err != nil {
+	var pid int32
+	if err := tx.QueryRow(t.Context(), "select pg_backend_pid() from conversations where id = $1 for update", direct.Id).Scan(&pid); err != nil {
 		t.Fatal(err)
 	}
-	edited := make(chan answer, 1)
+	edited, deleted := make(chan answer, 1), make(chan answer, 1)
 	go func() {
-		edited <- a.call(t, mia, http.MethodPatch, messagePath(acme, direct.Id, said.Id), object{"body": "three"})
+		edited <- a.call(t, mia, http.MethodPatch, messagePath(acme, direct.Id, said.Id), object{"body": "two"})
 	}()
 	a.blockedBy(t, holder)
-	if got := a.deleteAccount(t, mia, mia.email); got.status != http.StatusNoContent {
-		t.Fatalf("deletion: status %d, body %q", got.status, got.body)
-	}
-	if err := a.finishDeletion(t, mia); err != nil {
-		t.Fatalf("finish deletion: %v", err)
-	}
+	go func() { deleted <- a.deleteAccount(t, mia, mia.email) }()
+	eventually(t, "the deletion waiting for the edit", func() bool {
+		return a.count(t, `select count(*) from pg_locks l, unnest(pg_blocking_pids(l.pid)) edit
+			where not l.granted and $1 = any (pg_blocking_pids(edit))`, pid) > 0
+	})
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-edited; got.status != http.StatusNotFound {
-		t.Errorf("edit without an account: status %d, body %q", got.status, got.body)
+	if got := <-edited; got.status != http.StatusOK {
+		t.Errorf("edit: status %d, body %q", got.status, got.body)
+	}
+	if got := <-deleted; got.status != http.StatusNoContent {
+		t.Fatalf("deletion: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from message_versions"); n != 1 {
+		t.Errorf("%d earlier texts before the deletion is done", n)
+	}
+	if err := a.finishDeletion(t, mia); err != nil {
+		t.Fatalf("finish deletion: %v", err)
 	}
 	if n := a.count(t, "select count(*) from message_versions"); n != 0 {
 		t.Errorf("%d earlier texts of Mia are left", n)

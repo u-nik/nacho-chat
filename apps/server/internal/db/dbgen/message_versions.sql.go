@@ -12,6 +12,23 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteVersionsOfAccount = `-- name: DeleteVersionsOfAccount :exec
+delete from message_versions
+where space_id = $1
+  and account_id = $2
+`
+
+type DeleteVersionsOfAccountParams struct {
+	SpaceID   uuid.UUID
+	AccountID uuid.UUID
+}
+
+// The messages are held.
+func (q *Queries) DeleteVersionsOfAccount(ctx context.Context, arg DeleteVersionsOfAccountParams) error {
+	_, err := q.db.Exec(ctx, deleteVersionsOfAccount, arg.SpaceID, arg.AccountID)
+	return err
+}
+
 const dropMessageVersions = `-- name: DropMessageVersions :exec
 delete from message_versions
 where space_id = $1
@@ -33,40 +50,54 @@ func (q *Queries) DropMessageVersions(ctx context.Context, arg DropMessageVersio
 	return err
 }
 
+const holdAuthor = `-- name: HoldAuthor :one
+select id
+from accounts
+where id = $1
+  and deleted_at is null
+for key share
+`
+
+// Holds the account of somebody who edits a message, before anything else the edit locks: what is kept refers to it.
+// Its deletion waits for the edit, as whatever else takes LockAccount does; other edits of the person and changes to the
+// account go on. An account whose deletion has begun returns no row.
+func (q *Queries) HoldAuthor(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, holdAuthor, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const keepMessageVersion = `-- name: KeepMessageVersion :one
 insert into message_versions (space_id, message_id, account_id, number, body, via, applied_at)
-select a.space_id, $1, a.account_id,
-       (select coalesce(max(v.number), 0) + 1
-        from message_versions v
-        where v.space_id = $2
-          and v.message_id = $1),
-       $3, $4, $5
-from memberships a
-where a.space_id = $2
-  and a.id = $6
-  and a.account_id is not null
+values ($1, $2, $3,
+        (select coalesce(max(v.number), 0) + 1
+         from message_versions v
+         where v.space_id = $1
+           and v.message_id = $2),
+        $4, $5, $6)
 returning number
 `
 
 type KeepMessageVersionParams struct {
-	MessageID uuid.UUID
 	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+	AccountID uuid.UUID
 	Body      string
 	Via       *string
 	AppliedAt time.Time
-	AuthorID  uuid.UUID
 }
 
-// Keeps what a message said until now, before its author's edit replaces it, and returns its number. The message is held.
-// No row: the account of the author has been deleted meanwhile, and what was kept went with it.
+// Keeps what a message said until now, before its author's edit replaces it, and returns its number. The account of the
+// author and the message are held.
 func (q *Queries) KeepMessageVersion(ctx context.Context, arg KeepMessageVersionParams) (int32, error) {
 	row := q.db.QueryRow(ctx, keepMessageVersion,
-		arg.MessageID,
 		arg.SpaceID,
+		arg.MessageID,
+		arg.AccountID,
 		arg.Body,
 		arg.Via,
 		arg.AppliedAt,
-		arg.AuthorID,
 	)
 	var number int32
 	err := row.Scan(&number)
@@ -195,6 +226,41 @@ func (q *Queries) ListOwnMessageVersionsForExport(ctx context.Context, arg ListO
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockMessagesWithVersions = `-- name: LockMessagesWithVersions :many
+select m.id
+from messages m
+where m.space_id = $1
+  and m.id in (select v.message_id from message_versions v where v.space_id = $1 and v.account_id = $2)
+order by m.id
+for no key update
+`
+
+type LockMessagesWithVersionsParams struct {
+	SpaceID   uuid.UUID
+	AccountID uuid.UUID
+}
+
+// The messages of the Space that have earlier texts of an account, held in the order of their ID before those go.
+func (q *Queries) LockMessagesWithVersions(ctx context.Context, arg LockMessagesWithVersionsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockMessagesWithVersions, arg.SpaceID, arg.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

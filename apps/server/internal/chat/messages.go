@@ -1145,6 +1145,12 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 	var result openapi.Message
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		result = openapi.Message{}
+		// What a bot wrote has no history: nobody could read it.
+		if !who.IsBot() {
+			if err := holdAuthor(ctx, scope); err != nil {
+				return err
+			}
+		}
 		conversation, err := writable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -1190,8 +1196,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 			if allowed, err = mayMention(ctx, scope, conversation, named, nil); err != nil {
 				return err
 			}
-			// What a bot wrote has no history: nobody could read it.
-			if !scope.Member.Bot {
+			if !who.IsBot() {
 				if err := keepVersion(ctx, scope, message); err != nil {
 					return err
 				}
