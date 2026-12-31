@@ -145,7 +145,7 @@ The application's database user must not bypass Row-Level Security; migrations r
   |---|---|
   | 1 | advisory locks, under which a limit is counted |
   | 2 | the account, then what it signs in with |
-  | 3 | the Space, with its domains, groups and roles |
+  | 3 | the Space, with its domains, groups and roles, and how far its search index is copied |
   | 4 | slash commands and their answer addresses |
   | 5 | imports from Slack; conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |

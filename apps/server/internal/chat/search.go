@@ -148,13 +148,15 @@ type searchCursor struct {
 // that messages written in the meantime do not push others out of the latest ones.
 //
 // A list that the search engine began also carries the worth its last hit has there, and how many hits it has shown;
-// with Relevance, PostgreSQL goes on where the engine cannot.
+// with Relevance, PostgreSQL goes on where the engine cannot. Older has it look only at what is older than that hit: the
+// engine puts some hits in the order of their age alone.
 type rankedCursor struct {
 	Relevance float64   `json:"r"`
 	MessageID uuid.UUID `json:"m"`
 	Newest    uuid.UUID `json:"n"`
 	Worth     *float64  `json:"w,omitempty"`
 	Listed    int       `json:"l,omitempty"`
+	Older     bool      `json:"o,omitempty"`
 }
 
 // precedes says whether a hit comes behind the place.
@@ -285,6 +287,9 @@ func searchStart(sort openapi.SearchSort, cursor *string) (before uuid.UUID, beh
 		}
 		if place.MessageID == uuid.Nil || place.Newest == uuid.Nil || place.Listed < 0 || place.Listed > MaxRankedSearchResults {
 			return uuid.Nil, nil, page.InvalidCursor()
+		}
+		if place.Older {
+			return place.MessageID, &place, nil
 		}
 		return following(place.Newest), &place, nil
 	}

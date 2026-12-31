@@ -802,6 +802,12 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
+	// Of several words, the engine puts hits with a part of one in the order of their age, PostgreSQL those with a
+	// beginning in that of their relevance. The last of these has only the end of a word, for PostgreSQL no hit.
+	for i := range 5 {
+		d.Say(t, ada, acme, general.Id, "red dashboard"+strings.Repeat(" and red dashboard", i%3*2))
+	}
+	d.Say(t, ada, acme, general.Id, "red balderdash")
 	// Many are worth the same but for their age, which the index knows less exactly than PostgreSQL.
 	for i := range 9 {
 		d.Say(t, ada, acme, general.Id, "budget"+strings.Repeat(" and budget", max(i-5, 0)))
@@ -832,7 +838,7 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 		query string
 		// with and without are the hits with and without the parts in the middle and at the end of words.
 		with, without int
-	}{{"budget", 11, 10}, {"-budget", 11, 11}} {
+	}{{"budget", 11, 10}, {"-budget", 17, 17}, {"red dash", 6, 5}} {
 		for _, sort := range []openapi.SearchSort{openapi.Newest, openapi.Relevance} {
 			for _, begins := range []bool{true, false} {
 				for _, pages := range []int{1, 2, 3, 5} {
@@ -858,10 +864,11 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 							t.Errorf("%s: the engine goes on with a list it cannot have begun", name)
 						}
 					}
-					// What only the engine finds comes first by time. By relevance it is the last hit of the fifth page, and
-					// PostgreSQL goes on behind it with the beginning, which is older. Whoever answers there decides.
+					// What only the engine finds comes first, but for the one word by relevance: there it is the last hit of
+					// the fifth page, and PostgreSQL goes on behind it with the beginning, which is older. Whoever answers there
+					// decides.
 					want := tc.without
-					if begins && (sort == openapi.Newest || pages == 5) {
+					if begins && (sort == openapi.Newest || tc.query != "budget" || pages == 5) {
 						want = tc.with
 					}
 					if len(got) != want {

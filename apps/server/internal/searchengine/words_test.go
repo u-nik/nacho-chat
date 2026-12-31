@@ -95,3 +95,20 @@ func TestWordsAreWrittenWithTheirPlaces(t *testing.T) {
 		t.Errorf("%d places between the two words", strings.Count(got, gap))
 	}
 }
+
+func TestTheOrderOfPartsIsTheirAgeWhereOtherWordsHaveToOccur(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]bool{
+		"": false, "dash": false, "red dash": true, `"red wine" dash`: true, "dash -red": false, "red dash -wine": true,
+		"red dash or wine": false, "wine or red dash": true,
+	} {
+		query := Parse(text)
+		words := make([][]Word, len(query.Texts()))
+		for i, operand := range query.Texts() {
+			words[i] = []Word{{Text: operand, Place: 1}}
+		}
+		if got := query.Analyze(words).PartsByAge(); got != want {
+			t.Errorf("%q: by age alone %t, want %t", text, got, want)
+		}
+	}
+}

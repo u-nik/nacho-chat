@@ -28,6 +28,9 @@ const (
 	// hit PostgreSQL does not find, because it has a word only in the middle of another: a list that goes on there goes on
 	// among those with the beginning of a word, behind the ones as old as this hit.
 	mentionRank = 0.1 / 1.1
+	// behindWholeWords is a relevance below that of every hit on the whole words and above that of every other
+	// (beginningRelevance).
+	behindWholeWords = beginningRelevance / 2
 )
 
 // engineFailure is an error of the search engine. PostgreSQL then answers the search.
@@ -99,6 +102,12 @@ func cursorBehind(ctx context.Context, scope *tenant.Scope, words searchWords, s
 	if !search.Ranked {
 		return page.Encode(searchCursor{ID: hit.ID})
 	}
+	behind := rankedCursor{Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed}
+	if hit.Inside() && search.Query.PartsByAge() {
+		// The list has shown every hit on the whole words, and of the others those that are newer than this one.
+		behind.Relevance, behind.Older = behindWholeWords, true
+		return page.Encode(behind)
+	}
 	least := float32(leastRank)
 	if hit.Inside() {
 		least = mentionRank
@@ -107,7 +116,6 @@ func cursorBehind(ctx context.Context, scope *tenant.Scope, words searchWords, s
 	if err != nil {
 		return nil, err
 	}
-	behind := rankedCursor{Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed}
 	// Without one, the message has just been deleted.
 	if len(ranked) == 1 {
 		behind.Relevance = ranked[0].Relevance

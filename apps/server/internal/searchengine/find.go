@@ -322,6 +322,21 @@ func (m matching) group(operands []Operand) object {
 	return object{"bool": group}
 }
 
+// PartsByAge reports whether a ranked search puts the hits that have the last word of the query only as a part of another
+// one in the order of their age alone (matching.group): where other words have to occur with it.
+func (q Query) PartsByAge() bool {
+	if q.Empty() {
+		return false
+	}
+	wanted := 0
+	for _, operand := range q.Groups[len(q.Groups)-1] {
+		if !operand.Excluded {
+			wanted++
+		}
+	}
+	return wanted > 1
+}
+
 // operand finds the messages with one operand, in any of the texts.
 func (m matching) operand(operand Operand) object {
 	var ways []object
