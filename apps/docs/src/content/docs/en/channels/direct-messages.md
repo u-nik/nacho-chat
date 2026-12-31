@@ -39,7 +39,7 @@ A reply in a [thread](../messages/threads.md) counts as the last message only if
 Your newest message in a direct message carries a small mark at its right edge:
 
 - A check mark: the message is sent, and the others have not seen it yet.
-- An eye: the others have seen it. In a group it appears once everybody has.
+- An eye: the others have seen it. In a group it appears once everybody has; it does not wait for people who have left the space.
 
 ![A direct message: an eye at the first message of one's own, which the other person has seen, and a check mark at the newest](../../../../assets/screenshots/en/channels/seen.webp)
 
@@ -47,10 +47,10 @@ If you write again before the others look, the eye stays at the last message the
 
 In a group, open the menu of one of your own messages and choose **Seen by …** to see who has seen it so far.
 
-- A message counts as seen once it was in view in a window that was open and in front. Marking a conversation as read, a notification or the [list of all direct messages](#all-direct-messages-in-one-list) does not count.
+- A message counts as seen once the end of the conversation was in view in a window that was open and in front. That goes for everything above it too, even for what the other person has skipped. Marking a conversation as read, a notification or the [list of all direct messages](#all-direct-messages-in-one-list) does not count.
 - Seen stays seen, even if the other person marks the message as unread afterwards. Nacho does not show when somebody saw it.
 - A reply in a thread has a mark only if it was also sent to the conversation. Channels, your chat with yourself, a direct message with only a [bot](../integrations/overview.md) and one with somebody [from another space](./shared-channels.md) have none.
-- You can [switch this off for yourself](../account/profile.md#keep-to-yourself-what-you-have-seen), and whoever manages the space can [switch it off for everybody](../space/settings.md#messages). Whoever has switched it off sees no marks. Their conversation partners keep the check mark, and the eye never comes, in a group too; there, **Seen by …** says that not everybody shows what they have seen, without a name.
+- You can [switch this off for yourself](../account/profile.md#keep-to-yourself-what-you-have-seen), and whoever manages the space can [switch it off for everybody](../space/settings.md#messages). Whoever has switched it off sees no marks. Their conversation partners keep the check mark, and the eye never comes, in a group too; there, **Seen by …** says that not everybody shows what they have seen, without a name. It leaves that out if only one other person remains in the group, because it could only be them.
 
 ## Your chat with yourself
 

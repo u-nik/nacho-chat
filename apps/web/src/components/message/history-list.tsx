@@ -362,6 +362,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
         ownMemberId={ownMemberId}
         seq={actions.seenOf}
         onClose={actions.closeSeen}
+        list={() => scrollerRef.current}
       />
       {actions.versions !== null && (
         <VersionsDialog

@@ -136,6 +136,13 @@ func noteSeen(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conve
 	if upTo <= before {
 		return nil
 	}
+	if own.SeenResets != resets {
+		// What was taken back is overwritten below, and the job that would have told its authors finds nothing left.
+		taken := []dbgen.ForgetSeenRow{{ConversationID: conversation.ID, SeenOf: own.SeenOf}}
+		if err := tellAuthors(ctx, scope, taken, dbgen.ListSeenAudienceParams{ConversationIds: []uuid.UUID{conversation.ID}, MemberID: &reader}, false); err != nil {
+			return err
+		}
+	}
 	authors, err := scope.Queries.ListAuthorsSeen(ctx, dbgen.ListAuthorsSeenParams{
 		SpaceID: scope.Space.ID, ConversationID: conversation.ID, ReaderID: reader, AfterSeq: before, UntilSeq: upTo,
 	})
@@ -273,6 +280,13 @@ func forgetSeen(ctx context.Context, scope *tenant.Scope, seats []dbgen.LockDire
 	if !scope.Space.ShowSeen {
 		return nil
 	}
+	audience := dbgen.ListSeenAudienceParams{ConversationIds: rows.ConversationIds, MemberID: memberID}
+	return tellAuthors(ctx, scope, forgotten, audience, memberID != nil)
+}
+
+// tellAuthors has the authors of what was seen and no longer counts load the conversation again, as far as they are among
+// the audience; with groups, also everybody else in a group.
+func tellAuthors(ctx context.Context, scope *tenant.Scope, forgotten []dbgen.ForgetSeenRow, among dbgen.ListSeenAudienceParams, groups bool) error {
 	type learner struct{ conversation, author uuid.UUID }
 	knew := map[learner]bool{}
 	for _, row := range forgotten {
@@ -284,14 +298,13 @@ func forgetSeen(ctx context.Context, scope *tenant.Scope, seats []dbgen.LockDire
 			knew[learner{row.ConversationID, author}] = true
 		}
 	}
-	audience, err := scope.Queries.ListSeenAudience(ctx, dbgen.ListSeenAudienceParams{
-		SpaceID: scope.Space.ID, ConversationIds: rows.ConversationIds, MemberID: memberID,
-	})
+	among.SpaceID = scope.Space.ID
+	audience, err := scope.Queries.ListSeenAudience(ctx, among)
 	if err != nil {
 		return fmt.Errorf("list who sees what was seen: %w", err)
 	}
 	for _, other := range audience {
-		if knew[learner{other.ConversationID, other.MemberID}] || (memberID != nil && other.InGroup) {
+		if knew[learner{other.ConversationID, other.MemberID}] || (groups && other.InGroup) {
 			scope.Emit(events.ToMember(scope.Space.ID, other.MemberID), openapi.ConversationChangedEvent{
 				Type: openapi.ConversationChanged, SpaceId: scope.Space.ID, ConversationId: other.ConversationID,
 			})

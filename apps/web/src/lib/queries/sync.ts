@@ -666,6 +666,13 @@ export function applySeen(
     forgetList(queryClient, spaceId);
     return;
   }
+  const others = list.items.find((entry) => entry.id === conversationId)?.membership?.seen?.others;
+  if (memberId !== null && !others?.some((entry) => entry.memberId === memberId)) {
+    // Somebody the list does not name yet: the event can be from before they switched it off, or the list from before
+    // the person switched it on. Only the server knows.
+    reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
+    return;
+  }
   const next = withSeen(list, conversationId, memberId, lastSeenSeq);
   if (next !== undefined && next !== list) {
     adoptList(queryClient, spaceId, next);

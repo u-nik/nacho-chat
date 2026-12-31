@@ -18,7 +18,7 @@ order by cm.conversation_id, cm.member_id;
 
 -- name: LockSeen :one
 -- Holds what the member has seen in a conversation until the transaction ends.
-select seen_seq, seen_resets
+select seen_seq, seen_of, seen_resets
 from conversation_members
 where space_id = @space_id
   and conversation_id = @conversation_id

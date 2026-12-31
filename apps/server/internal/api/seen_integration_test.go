@@ -225,6 +225,35 @@ func TestTheJobOfTheSpaceTellsWhatAPersonTookBackMeanwhile(t *testing.T) {
 	l.quiet(t, adaTab, cyTab)
 }
 
+func TestAReportTellsTheAuthorsOfWhatItReplaces(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobID, cyID := a.join(t, ada, acme, bob, "member").Id, a.join(t, ada, acme, cy, "member").Id
+	group := a.direct(t, ada, acme, bobID, cyID)
+	a.say(t, ada, acme, group.Id, "one")
+	a.say(t, cy, acme, group.Id, "two")
+	a.seen(t, bob, acme, group.Id, 2)
+	l := a.startRealtime(t)
+	adaTab, cyTab := l.open(t, ada), l.open(t, cy)
+
+	// No worker runs: bob has switched it off and on again, and his next report comes before the job.
+	a.settles(t, bob, object{"showSeen": false})
+	a.settles(t, bob, object{"showSeen": true})
+	l.quiet(t, adaTab, cyTab)
+	a.seen(t, bob, acme, group.Id, 1)
+	adaTab.hears(t, "conversation.changed", "seen.updated")
+	if got := cyTab.hears(t, "conversation.changed")[0]; got.ConversationID != group.Id {
+		t.Errorf("cy heard of %s, want the group %s", got.ConversationID, group.Id)
+	}
+
+	// The next one replaces nothing.
+	a.seen(t, bob, acme, group.Id, 2)
+	cyTab.hears(t, "seen.updated")
+	l.quiet(t, adaTab, cyTab)
+}
+
 func TestTheExportsAndWhatWasSeen(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
@@ -238,6 +267,9 @@ func TestTheExportsAndWhatWasSeen(t *testing.T) {
 	export := exported[openapi.AccountExport](t, a, bob, "/api/v1/account/export", "nacho-account")
 	if !export.Account.ShowSeen {
 		t.Error("the export says that bob has switched it off")
+	}
+	if !slices.ContainsFunc(export.Spaces[0].Conversations, func(c openapi.ExportedConversationMembership) bool { return c.Id == direct.Id }) {
+		t.Error("the export leaves out the direct message")
 	}
 	for _, conversation := range export.Spaces[0].Conversations {
 		switch {

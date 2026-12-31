@@ -307,7 +307,7 @@ func (q *Queries) LockDirectSeats(ctx context.Context, arg LockDirectSeatsParams
 }
 
 const lockSeen = `-- name: LockSeen :one
-select seen_seq, seen_resets
+select seen_seq, seen_of, seen_resets
 from conversation_members
 where space_id = $1
   and conversation_id = $2
@@ -323,6 +323,7 @@ type LockSeenParams struct {
 
 type LockSeenRow struct {
 	SeenSeq    int64
+	SeenOf     []byte
 	SeenResets int32
 }
 
@@ -330,7 +331,7 @@ type LockSeenRow struct {
 func (q *Queries) LockSeen(ctx context.Context, arg LockSeenParams) (LockSeenRow, error) {
 	row := q.db.QueryRow(ctx, lockSeen, arg.SpaceID, arg.ConversationID, arg.MemberID)
 	var i LockSeenRow
-	err := row.Scan(&i.SeenSeq, &i.SeenResets)
+	err := row.Scan(&i.SeenSeq, &i.SeenOf, &i.SeenResets)
 	return i, err
 }
 

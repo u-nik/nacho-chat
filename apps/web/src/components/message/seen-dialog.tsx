@@ -20,10 +20,12 @@ interface SeenDialogProps {
   // The place in the history of the message the dialog is about; null: closed.
   seq: number | null;
   onClose: () => void;
+  // The history: focus goes there if the menu button that opened the dialog is gone, as after the message was deleted.
+  list: () => HTMLElement | null;
 }
 
 // Who in a group has seen one's own message so far (docs/specification.md 3.13); whoever sees it meanwhile joins them.
-export function SeenDialog({ conversation, ownMemberId, seq, onClose }: SeenDialogProps) {
+export function SeenDialog({ conversation, ownMemberId, seq, onClose, list }: SeenDialogProps) {
   const messages = useMessages();
   const texts = messages.message.seen;
   const seen = conversation.membership?.seen;
@@ -36,7 +38,15 @@ export function SeenDialog({ conversation, ownMemberId, seq, onClose }: SeenDial
         }
       }}
     >
-      <DialogContent closeLabel={messages.common.close} size="xl" data-testid="seen-dialog">
+      <DialogContent
+        closeLabel={messages.common.close}
+        size="xl"
+        fallbackFocus={() => {
+          list()?.focus({ preventScroll: true });
+          return null;
+        }}
+        data-testid="seen-dialog"
+      >
         <DialogHeader>
           <DialogTitle>{texts.title}</DialogTitle>
         </DialogHeader>
