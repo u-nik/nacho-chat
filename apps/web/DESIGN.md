@@ -308,8 +308,9 @@ sidebar and the Space rail, reaction chips and a thread's summary grow to it; a 
 checkbox, a link below the second step of the sign-in) gets an invisible area of that size around it with
 `touch-target`; where the areas of two would overlap, one grows only away from the other (`touch-target-up`,
 `touch-target-down`). The name above a message has only the room of its own row, 32 px: the picture next to it opens the
-same card and takes a finger in full. A mention in a text and the name in front of an action (`/me`) are as high as their
-line, like a link there: any more would cover the lines around them. With a mouse, the sizes above apply unchanged.
+same card and takes a finger in full. A mention in a text, the name in front of an action (`/me`) and "(edited)" on
+one's own message are as high as their line, like a link there: any more would cover the lines around them. With a
+mouse, the sizes above apply unchanged.
 The app shell has fixed dimensions: the Space rail is 64 px wide (`w-16`), the header of sidebar and content at least
 64 px tall (`min-h-16`). A Space's sidebar is 256 px wide and can be dragged between 208 and 416 px; the thread column
 starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. The handle between two panels is the
@@ -484,9 +485,10 @@ was also sent to the conversation shows it in `caption` and `muted`: in the thre
 with `MessageSquareShare` at 12 px; in the history below the author's line as "Replied to a thread:" and one line of the
 message it answers, underlined at 600, which together are the button into the thread. "Show newer replies" below such a
 message looks like a thread's summary. Reaction chips are `text-caption` at 600; one's own leads with a check mark.
-"(edited)" ends the text's last line in `caption` and `muted`. A code block has 8 × 12 px padding and `text-code` on
-every line, `<pre>` included; a quote has a 4 px bar in `border`. A link preview is a row at most 480 px wide with 12 px
-padding: the text, and on its right the picture as an 80 px square.
+"(edited)" ends the text's last line in `caption` and `muted`; on one's own messages it is a button into the edit
+history, underlined. A code block has 8 × 12 px padding and `text-code` on every line, `<pre>` included; a quote has a
+4 px bar in `border`. A link preview is a row at most 480 px wide with 12 px padding: the text, and on its right the
+picture as an 80 px square.
 
 What a message forwards stands below its text as a block as wide as it needs: `rounded-surface` on `surface` with a
 border and 8 × 12 px padding. Its first line has the author's avatar at 24 px, the name at 600, the marks of a message

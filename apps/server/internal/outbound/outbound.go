@@ -87,7 +87,7 @@ func (e *StatusError) Error() string {
 	return "outbound: answered with status " + strconv.Itoa(e.Status)
 }
 
-// Config is what an installation sets about calls to the outside (docs/operations.md).
+// Config is what an installation sets about calls to the outside (outbound in .infra/values.yaml).
 type Config struct {
 	// AllowHosts, if not empty, are the only hosts called: each the name itself or one below it.
 	AllowHosts []string

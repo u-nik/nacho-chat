@@ -173,6 +173,8 @@ tasks:
       - >-
         {{.HELM}} upgrade --install traefik traefik --repo https://traefik.github.io/charts --version 43.0.1
         --namespace traefik --values dev/traefik-values.yaml --wait --timeout 5m
+      # The installation guide names the versions of CloudNativePG and of its plugin (apps/docs, installation/kubernetes and
+      # installation/backup): raise them there as well.
       - >-
         {{.HELM}} upgrade --install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts --version 0.29.2
         --namespace cnpg-system --create-namespace --wait --timeout 5m
@@ -387,12 +389,14 @@ tasks:
       - node --test .github/scripts/ci-run.test.mjs .github/scripts/latest-json.test.mjs .github/scripts/desktop-prerelease.test.mjs
 
   images:check:
-    desc: Check that the base images of the server and the chart's own images are named by digest (part of check)
+    desc: Check that the base images of the server, the chart's own images and those of the Compose installation are named by digest (part of check)
     cmds:
-      # That the chart's file names every image is up to chart-images.sh (chart:check).
+      # That the chart's file names every image is up to chart-images.sh (chart:check). The server's image in compose.yaml
+      # is that of the release, whose digest nobody knows before it is built.
       - |
-        images=$(grep -H -n -i -E '^(FROM|  image:) ' apps/server/Dockerfile .infra/files/image-values.yaml)
-        unpinned=$(echo "$images" | grep -v -i -E '@sha256:[0-9a-f]{64}( AS [a-z]+)?$' || true)
+        images=$(grep -H -n -i -E '^(FROM|  image:|    image:) ' apps/server/Dockerfile .infra/files/image-values.yaml \
+          .infra/compose/compose.yaml)
+        unpinned=$(echo "$images" | grep -v -i -E '(@sha256:[0-9a-f]{64}( AS [a-z]+)?|# x-release-please-version)$' || true)
         test -z "$unpinned" || { echo "$unpinned"; echo "Without a digest: name every image as <repository>:<tag>@sha256:<digest>" >&2; exit 1; }
 
   # --- Known vulnerabilities (docs/specification.md 7.5) ----------------------------------------------
@@ -587,20 +591,23 @@ tasks:
       - dev/scripts/chart-secrets.sh "{{.HELM}}"
       # How the roles sign in to NATS, bundled and external, and that no address with credentials gets through (5.8).
       - dev/scripts/chart-nats.sh "{{.HELM}}"
-      # The chart carries the version in release-please's manifest, both times at the marker by which release-please
-      # raises it in its release pull request (.github/release-please-config.json, specification 7.5).
+      # The chart and the Compose installation carry the version in release-please's manifest, each time at the marker by
+      # which release-please raises it in its release pull request (.github/release-please-config.json, specification 7.5).
       - |
         want=$(sed -n -E 's/^  "\.": "([^"]+)"$/\1/p' .github/release-please-manifest.json)
         chart=$(sed -n -E 's/^version: ([^ ]+) # x-release-please-version$/\1/p' .infra/Chart.yaml)
         app=$(sed -n -E 's/^appVersion: "([^"]+)" # x-release-please-version$/\1/p' .infra/Chart.yaml)
-        if [ -z "$want" ] || [ "$chart" != "$want" ] || [ "$app" != "$want" ]; then
-          echo "release-please's manifest names '$want', .infra/Chart.yaml version '$chart' and appVersion '$app' (each needs the marker x-release-please-version)" >&2
+        compose=$(sed -n -E 's/^  image: [^ ]+:([^ ]+) # x-release-please-version$/\1/p' .infra/compose/compose.yaml)
+        if [ -z "$want" ] || [ "$chart" != "$want" ] || [ "$app" != "$want" ] || [ "$compose" != "$want" ]; then
+          echo "release-please's manifest names '$want', .infra/Chart.yaml version '$chart' and appVersion '$app', .infra/compose/compose.yaml '$compose' (each needs the marker x-release-please-version)" >&2
           exit 1
         fi
-        if ! grep -q -F '{ "type": "generic", "path": ".infra/Chart.yaml" }' .github/release-please-config.json; then
-          echo ".github/release-please-config.json does not update .infra/Chart.yaml at its markers (extra-files)" >&2
-          exit 1
-        fi
+        for file in .infra/Chart.yaml .infra/compose/compose.yaml; do
+          if ! grep -q -F "{ \"type\": \"generic\", \"path\": \"$file\" }" .github/release-please-config.json; then
+            echo ".github/release-please-config.json does not update $file at its markers (extra-files)" >&2
+            exit 1
+          fi
+        done
       # kind's node images are those of the oldest and the newest version the chart is validated against, and the
       # chart requires the oldest.
       - |
@@ -822,7 +829,7 @@ tasks:
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
   test:install:reinstall:
-    desc: Uninstalls the chart and installs it again over the data it leaves behind (docs/operations.md, Uninstalling), with the backup in the cluster and the Secrets from the chart's job, in the cluster nacho-reinstall (needs Docker)
+    desc: Uninstalls the chart and installs it again over the data it leaves behind (docs/specification.md 7.1), with the backup in the cluster and the Secrets from the chart's job, in the cluster nacho-reinstall (needs Docker)
     vars:
       CLUSTER: nacho-reinstall
       # What the rehearsal notes before the release goes, for afterwards.
@@ -842,6 +849,14 @@ tasks:
       - "{{.INSTALLED}} deploy test:chart test:e2e -- --project chromium --grep @after-reinstall"
       - "{{.REINSTALL}} check"
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
+
+  test:compose:
+    desc: Installs Nacho with Docker Compose as the documentation says, with the image built from the source, uploads a file, backs it up and restores it (needs Docker, curl and jq; ports 18443 and 18025)
+    vars:
+      IMAGE: nacho/server:compose
+    cmds:
+      - docker build --quiet -f apps/server/Dockerfile --build-arg BUILD=compose -t {{.IMAGE}} .
+      - dev/scripts/compose-test.sh {{.IMAGE}}
 
   e2e:install:
     internal: true

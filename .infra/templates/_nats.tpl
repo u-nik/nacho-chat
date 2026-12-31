@@ -68,8 +68,8 @@ the values under nats: there the name stands under nats.credentials.secret.
 
 {{- /*
 What the user of the roles may do: the subjects of apps/server/internal/events and the key-value store of presence,
-nothing else. Only YAML in here: a test in that package compares it with the subjects, and with what docs/operations.md
-says for an external NATS (chart_test.go).
+nothing else. Only YAML in here: a test in that package compares it with the subjects, and with what the
+documentation says for an external NATS (chart_test.go).
 */}}
 {{- define "nacho.natsPermissions" -}}
 publish:

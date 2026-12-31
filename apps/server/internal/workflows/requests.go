@@ -370,7 +370,7 @@ func callable(raw string) *url.URL {
 }
 
 // signingKey opens the secret a workflow signs its calls with; nil if it has none or if a rotation of the keys dropped
-// the one it was sealed with, which only a new secret mends (docs/operations.md).
+// the one it was sealed with, which only a new secret mends.
 func (s *Service) signingKey(ctx context.Context, workflow dbgen.Workflow) []byte {
 	if workflow.Secret == nil || s.requests.box == nil {
 		return nil

@@ -429,7 +429,7 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 }
 
 // The builds of 00066, 00069, 00072, 00079, 00081, 00088, 00090 and 00098 end their wait whatever the connection comes with. A
-// PgBouncer in between may drop the limit the pod asks for (docs/operations.md, "External data stores"), and 0 would let two
+// PgBouncer in between may drop the limit the pod asks for (the documentation, "Production on Kubernetes"), and 0 would let two
 // pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
@@ -1061,6 +1061,47 @@ func TestApplicationRoleRights(t *testing.T) {
 		if !errors.As(err, &pgErr) || pgErr.Code != insufficientPrivilege {
 			t.Errorf("%s as application role: err = %v, want insufficient privilege", statement, err)
 		}
+	}
+}
+
+// CloudNativePG takes CONNECT from PUBLIC in the databases it creates (from 1.31 on): the application role gets in by what
+// the migrations grant it.
+func TestTheApplicationRoleConnectsWithoutPublic(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 102); err != nil {
+		t.Fatalf("down to 102: %v", err)
+	}
+	revoke := "revoke connect on database " + pgx.Identifier{database.Migrate.Name}.Sanitize() + " from public, " + db.AppRole
+	if _, err := conn.ExecContext(ctx, revoke); err != nil {
+		t.Fatalf("%s: %v", revoke, err)
+	}
+	connect := func() error {
+		app, err := pgx.Connect(ctx, db.DSN(database.App, "nacho-test"))
+		if err != nil {
+			return err
+		}
+		return app.Close(ctx)
+	}
+	var pgErr *pgconn.PgError
+	if err := connect(); !errors.As(err, &pgErr) || pgErr.Code != insufficientPrivilege {
+		t.Fatalf("before the migration: err = %v, want insufficient privilege", err)
+	}
+	if err := migrate.Run(ctx, database.Migrate); err != nil {
+		t.Fatal(err)
+	}
+	if err := connect(); err != nil {
+		t.Errorf("after the migration: %v", err)
 	}
 }
 

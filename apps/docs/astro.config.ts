@@ -15,7 +15,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: Object.fromEntries(LOCALES.map((locale) => [locale, LANGUAGES[locale].title])),
-      logo: { src: "./src/assets/logo.svg", alt: "" },
+      logo: { src: "./public/favicon.svg", alt: "" },
       favicon: "/favicon.svg",
       defaultLocale: "en",
       locales: Object.fromEntries(LOCALES.map((locale) => [locale, { label: LANGUAGES[locale].label, lang: locale }])),

@@ -1,8 +1,8 @@
 # AGENTS.md of the user documentation
 
 Rules for `apps/docs/`, in addition to the [AGENTS.md](../../AGENTS.md) of the repository. This is the documentation for
-the people who use Nacho, published at <https://u-nik.github.io/nacho-chat/>. What administrators need stays in
-`docs/operations.md`, what is built and why in `docs/specification.md`.
+the people who use Nacho, and in the section "Installation" for those who run it, published at
+<https://u-nik.github.io/nacho-chat/>. What is built and why stays in `docs/specification.md`.
 
 ## Commands
 
@@ -38,9 +38,15 @@ the people who use Nacho, published at <https://u-nik.github.io/nacho-chat/>. Wh
   also goes into `reference/limits.md`, a changed right into `reference/permissions.md`.
 - Links between pages are relative links to the file (`../messages/threads.md#follow-a-thread`); the build turns them
   into addresses. A heading that changes breaks the links to it, and the build says so. Links to other sites, such as
-  those to `docs/operations.md` on GitHub, are not checked.
+  those to files on GitHub, are not checked, and neither are those from the chart and its scripts to the pages of the
+  section "Installation" (`git grep nacho-chat/en/installation`).
 - A `title` or `description` with ` #` or `: ` in it stands in quotation marks: YAML ends the
   text at the first and refuses the second.
+- The section "Installation" is for administrators with a server or a cluster and little time: the simple way first, one
+  step after the other, with commands that can be copied and were tried. What a setting does in detail stays in the
+  comments of `.infra/values.yaml`. `task test:compose` installs, backs up and restores as the pages for Docker Compose
+  say; a change of these steps goes into `dev/scripts/compose-test.sh` as well. It does not try the downloads, the file
+  permissions and the update.
 - Examples use `https://chat.example.com` and other addresses under `example.com`. Never a real address, name or key.
 
 ## Languages

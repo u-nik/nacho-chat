@@ -1,13 +1,12 @@
 # Nacho
 
-Not another chat, obviously: a multi-tenant chat platform. It is open source, can be run in your own Kubernetes
-cluster, and will also be available as a hosted service. What is built and how is defined in
+Not another chat, obviously: a multi-tenant chat platform. It is open source, can be run on your own server or
+Kubernetes cluster, and will also be available as a hosted service. What is built and how is defined in
 [docs/specification.md](docs/specification.md); the working rules are in [AGENTS.md](AGENTS.md).
 
-Status: milestones M0 to M5 are implemented (specification 9), as is the chart for existing clusters. There is no
-release yet; with the first one, the Helm chart is published as an OCI artifact under `ghcr.io/u-nik/nacho-chat/`
-(specification 7.6). How to install and run it: [Operations](docs/operations.md). How to use it: the
-[user documentation](https://u-nik.github.io/nacho-chat/) in English and German.
+Status: milestones M0 to M5 are implemented (specification 9), as is the chart for existing clusters. The
+[documentation](https://u-nik.github.io/nacho-chat/) in English and German says how to use Nacho and
+[how to install it](https://u-nik.github.io/nacho-chat/en/installation/overview/), with Docker Compose or Helm.
 
 ## Structure
 
@@ -16,12 +15,12 @@ release yet; with the first one, the Helm chart is published as an OCI artifact 
 | `apps/server/` | Go: one program with the roles `api`, `realtime`, `worker`, and the command `migrate` |
 | `apps/web/` | Web client (React, Vite); served by `api` |
 | `apps/desktop/` | Desktop client (Tauri, Rust): a window onto an installation's web client, with a number on the icon, notifications and `nacho://` links; [its README](apps/desktop/README.md) |
-| `apps/docs/` | User documentation in English and German (Astro, Starlight), published to GitHub Pages; the rules for writing are in [its AGENTS.md](apps/docs/AGENTS.md) |
-| `.infra/` | Helm chart for every installation: local, hosted, self-hosted |
+| `apps/docs/` | Documentation for users and for whoever installs Nacho, in English and German (Astro, Starlight), published to GitHub Pages; the rules for writing are in [its AGENTS.md](apps/docs/AGENTS.md) |
+| `.infra/` | Helm chart for every installation: local, hosted, self-hosted; under `compose/`, the installation on a single server with Docker Compose |
 | `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts, and under `dev/install/` what the installations of `task test:install:…` run outside the chart |
 | `tests/e2e/` | Browser tests against the running stack; under `docs/`, the screenshots of the user documentation |
 | `tests/chart/` | Sets of values the chart checks render (`task chart:check`); under `install/`, what `task test:install:…` changes to install them in kind |
-| `docs/` | Specification; [Operations](docs/operations.md), the guide for every installation, with an example of its values; [Repository](docs/repository.md), how this repository is set up on GitHub |
+| `docs/` | Specification; an [example of the values](docs/values.example.yaml) of a production installation; [Repository](docs/repository.md), how this repository is set up on GitHub |
 
 ## Run locally
 
@@ -121,27 +120,28 @@ Agents build the issues on the project board [Nacho Features](https://github.com
 that reaches the ready status of one of its workflows. `agentic-worker.yaml` holds the workflows, their statuses and
 their prompts.
 
-![The agentic worker's flow: an issue in Ready is built, its pull request rated by risk, reviewed and, if rated risk:low, merged by the merge workflow; medium and high wait in Approved for a person](docs/images/agentic-worker.svg)
+![The agentic worker's flow: an issue in Ready is built, its pull request rated by risk, reviewed and merged by the merge workflow; a change to the agents' own rules waits in Needs Info for a person](docs/images/agentic-worker.svg)
 
 | Workflow | Takes | Does | Hands on to |
 |---|---|---|---|
 | build (`github`) | Ready | Implements the issue and opens the pull request | To Classify |
 | classify (`github/classify`) | To Classify | Rates the risk: `risk:low`, `risk:medium` or `risk:high` on the pull request and the issue | In Review |
 | review (`github/review`) | In Review | Reviews as deeply as the risk calls for | Approved; Ready with blocking findings |
-| merge (`github/merge`) | Approved, only `risk:low` | Checks the review, the checks and the mergeability again, then squash-merges | Done; Ready with red checks or conflicts; To Classify if the pull request changed after its review |
+| merge (`github/merge`) | Approved | Checks the review, the checks and the mergeability again, then squash-merges | Done; Ready with red checks or conflicts; To Classify if the pull request changed after its review |
 
-- Pull requests rated `risk:medium` or `risk:high` stay in Approved until a person merges them. For `risk:low`, the
-  merge workflow checks everything itself and does not rely on branch protection.
+- Pull requests of every risk level are merged without a person once their review approves them; the level decides how
+  deep the review goes. The merge workflow checks everything itself and does not rely on branch protection.
 - The repository is public, and only people who may write to it say what the agents do: the prompts read titles,
   descriptions, comments and reviews with commands that leave out everybody else's text. CodeRabbit's findings are hints
   to check against the code. For an issue opened by somebody else, a collaborator writes the requirement in a comment of
   their own; without one, the agent asks for it (Needs Info).
 - An objection of anybody holds a merge back. Of what somebody without write access wrote, the merge workflow sees that
   it is there, not what it says: it lists it in the issue (Needs Info), and a person reads it and moves the issue back to
-  Approved. A review that asks for changes holds until it is dismissed or its author approves.
+  Approved. A review that asks for changes holds until it is dismissed or its author approves. What the review leaves to
+  a person, such as a trial on a real device, holds the merge back as well (Needs Info).
 - The agents' own rules are `agentic-worker.yaml`, every `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`, and everything
-  in a `.claude/`. A pull request that changes one is always `risk:high`, and the merge workflow leaves it to a person
-  whatever its label says.
+  in a `.claude/`. A pull request that changes one is always `risk:high`, and the merge workflow does not merge it: once
+  everything else is in order, it sets the issue to Needs Info, and a person merges the pull request.
 - Every workflow can ask in the issue (Needs Info) or stop (Blocked). Answer or unblock it, then move the issue back
   to the ready status of that workflow: its thread continues.
 - The build and the review share one session at a time, the merge runs one at a time, the classification without a
@@ -161,8 +161,8 @@ the user documentation (`apps/docs/`, `tests/e2e/docs/`), which is published on 
 the release: release-please creates the tag `vX.Y.Z` and a draft release with the changelog, and the tag starts
 `release.yml`, which publishes the image and the chart, builds the packages of the desktop client for macOS, Windows and
 Linux (`apps/desktop/README.md`) and attaches them, with their cosign signature bundles, `latest.json` for the apps'
-updates, the chart's package and one `SHA256SUMS`, to the draft. Its last job alone writes to the draft, and adds to its notes that the desktop packages are
-not signed for the systems yet (#148). The release notes are then written by hand (contract steps and the jobs they rely
+updates, the chart's package, the files for Docker Compose and one `SHA256SUMS`, to the draft. Its last job alone writes
+to the draft, and adds to its notes that the desktop packages are not signed for the systems yet (#148). The release notes are then written by hand (contract steps and the jobs they rely
 on; specification 7.6) before the draft is published.
 
 - The release pull request is merged only once CI has passed on `main`, browser tests included: the tag, and with it

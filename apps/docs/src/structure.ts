@@ -83,6 +83,19 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
+    label: { en: "Installation", de: "Installation" },
+    pages: [
+      "installation/overview",
+      "installation/docker-compose",
+      "installation/kubernetes",
+      "installation/settings",
+      "installation/calls",
+      "installation/production",
+      "installation/backup",
+      "installation/maintenance",
+    ],
+  },
+  {
     label: { en: "Reference", de: "Nachschlagen" },
     pages: [
       "reference/permissions",
@@ -90,7 +103,6 @@ export const SECTIONS: Section[] = [
       "reference/shortcuts",
       "reference/troubleshooting",
       "reference/glossary",
-      "reference/self-hosting",
     ],
   },
 ];

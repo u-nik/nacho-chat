@@ -274,7 +274,7 @@ func TestTheRoutesOfTheSignInLeadToThePages(t *testing.T) {
 	}
 }
 
-// An account from before the upgrade (docs/operations.md, "Upgrading to the built-in sign-in"): Keycloak held its
+// An account from before the upgrade to the built-in sign-in: Keycloak held its
 // password, so it has none here, only its user at Keycloak in keycloak_id, and migration 00054 ended its sessions. It
 // gets in through "forgot password" and finds its Spaces (review of #164).
 func TestAnAccountFromBeforeTheUpgradeGetsInThroughForgotPassword(t *testing.T) {

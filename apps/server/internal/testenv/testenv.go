@@ -87,7 +87,8 @@ func (d *DB) AnyOrder() { d.anyOrder = true }
 
 // templateDB is the database this test binary migrated once; every test gets a copy of it, which takes a fraction
 // of the time migrating takes. It stays until the throwaway server of the test run goes. A copy lacks settings and
-// grants on the database itself (alter database, grant … on database), which no migration makes.
+// grants on the database itself (alter database, grant … on database), such as the CONNECT of 00103: here, the
+// application role comes in through PUBLIC.
 var templateDB struct {
 	sync.Mutex
 	name   string

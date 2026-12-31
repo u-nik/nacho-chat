@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Rehearses the backup in the local cluster (docs/specification.md 7.4): sync of the files, copy to
 # "offsite" and a restore of the database from the backup, each as a job from the chart's
-# CronJob. With "offsite" at the end, instead the way back from the copy outside the cluster, as in docs/operations.md
-# ("The cluster is lost"): the copy goes to a second object storage, and from that alone come a database in a namespace
+# CronJob. With "offsite" at the end, instead the way back from the copy outside the cluster, as when the
+# cluster is lost: the copy goes to a second object storage, and from that alone come a database in a namespace
 # of its own and the files. With "backup" at the end, only the full backup and the sync of the files, and with "check"
 # only the restore of the database from the backup that is there: reinstall.sh uninstalls the chart between the two.
 # Usage: restore.sh <kubeconfig> <context> <namespace> [offsite|backup|check]

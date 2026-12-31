@@ -92,3 +92,17 @@ updates:
       - { dependency-name: cloudnative-pg/postgresql, update-types: ["version-update:semver-major"] }
       - dependency-name: alpine/kubectl
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # Tag and digest of the images next to Nacho's in the installation with Docker Compose. Nacho's own follows the
+  # release (release-please-config.json).
+  - package-ecosystem: docker-compose
+    directory: /.infra/compose
+    schedule: { interval: weekly, day: friday }
+    open-pull-requests-limit: 15
+    commit-message: { prefix: fix, include: scope }
+    groups:
+      compose: { patterns: ["*"] }
+    ignore:
+      - { dependency-name: u-nik/nacho-chat/server }
+      # As for the chart: a new version of PostgreSQL does not read the data of the old one.
+      - { dependency-name: library/postgres, update-types: ["version-update:semver-major"] }

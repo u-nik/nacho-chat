@@ -187,7 +187,7 @@ a_source_that_fills_again() {
   says "24 of 25 objects in nacho-postgres/wals"
   untouched
   holds nacho-db/nacho-postgres/base/20991231T020000/backup.info
-  # Filled from the copy again (docs/operations.md), the next run passes.
+  # Filled from the copy again, the next run passes.
   for ago in 0 1 2; do database_day $ago; done
   passes
   mirrors

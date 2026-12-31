@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.49.0](https://github.com/u-nik/nacho-chat/compare/v0.48.0...v0.49.0) (2026-12-30)
+
+
+### Features
+
+* install with Docker Compose, and an installation guide in place of the operations document ([#366](https://github.com/u-nik/nacho-chat/issues/366)) ([5abd4d8](https://github.com/u-nik/nacho-chat/commit/5abd4d820ac0c10b0321fe361249793b6da28436))
+
+
+### Bug Fixes
+
+* **server:** the application's login may connect where CloudNativePG 1.31 created the database ([#367](https://github.com/u-nik/nacho-chat/issues/367)) ([e9b07ba](https://github.com/u-nik/nacho-chat/commit/e9b07ba9f094940bf8c9627b04ce08f9c69b7e84))
+
+## [0.48.0](https://github.com/u-nik/nacho-chat/compare/v0.47.0...v0.48.0) (2026-12-29)
+
+
+### Features
+
+* direct messages in channel groups, and dragging in the desktop client ([#344](https://github.com/u-nik/nacho-chat/issues/344)) ([#357](https://github.com/u-nik/nacho-chat/issues/357)) ([9890b71](https://github.com/u-nik/nacho-chat/commit/9890b71df0e5576e2e51febe2b11ba5b58b4559a))
+* favorites, channels and direct messages with a star at the top of the sidebar ([#356](https://github.com/u-nik/nacho-chat/issues/356)) ([d989a43](https://github.com/u-nik/nacho-chat/commit/d989a436d97ba515664430ef4f3e32a90e3dfc94))
+* texts of the server as ICU messages in JSON ([#317](https://github.com/u-nik/nacho-chat/issues/317)) ([#336](https://github.com/u-nik/nacho-chat/issues/336)) ([6657544](https://github.com/u-nik/nacho-chat/commit/66575448e849de14781eb6f53161fa8cb48688bd))
+* **web:** a browser loads the texts of one language ([#316](https://github.com/u-nik/nacho-chat/issues/316)) ([#332](https://github.com/u-nik/nacho-chat/issues/332)) ([e91833f](https://github.com/u-nik/nacho-chat/commit/e91833fd6fd9ec208c10fdbfe7a9ac6889a6bb64))
+* **web:** a channel's details in tabs, with quick buttons ([#342](https://github.com/u-nik/nacho-chat/issues/342)) ([#351](https://github.com/u-nik/nacho-chat/issues/351)) ([8cf0103](https://github.com/u-nik/nacho-chat/commit/8cf01039df2340f93103cfe71079df2839f7b0c5))
+* **web:** show an emoji of the Space as its picture while writing ([#354](https://github.com/u-nik/nacho-chat/issues/354)) ([#362](https://github.com/u-nik/nacho-chat/issues/362)) ([3279dc0](https://github.com/u-nik/nacho-chat/commit/3279dc05c2f6d3b33302487454265e5f401a3858))
+* **web:** wider dialogs whose title and buttons stay in view ([#342](https://github.com/u-nik/nacho-chat/issues/342)) ([#350](https://github.com/u-nik/nacho-chat/issues/350)) ([3a4d583](https://github.com/u-nik/nacho-chat/commit/3a4d583666b9917d2dcafde7d6ee691a97b91e80))
+
+
+### Bug Fixes
+
+* **chat:** the copy of a picture in a shared channel gets a thumbnail made meanwhile ([#325](https://github.com/u-nik/nacho-chat/issues/325)) ([#340](https://github.com/u-nik/nacho-chat/issues/340)) ([d45a6f8](https://github.com/u-nik/nacho-chat/commit/d45a6f85eaaf60c06cd9f4b5c2fad400b4a9f034))
+* **server:** changes of presence no longer overtake their answer, and integration tests that failed now and then ([#347](https://github.com/u-nik/nacho-chat/issues/347)) ([#359](https://github.com/u-nik/nacho-chat/issues/359)) ([bca7cde](https://github.com/u-nik/nacho-chat/commit/bca7cde0ecb4930349b804bf8e0ab20c3659caf7))
+* **web:** a navigation waits for the client's own step back from a dialog ([#345](https://github.com/u-nik/nacho-chat/issues/345)) ([938d0c9](https://github.com/u-nik/nacho-chat/commit/938d0c927e7ea96ce266720fdaf1bbaa933f18c8))
+* **web:** bars above the content float like the panels, and a message's actions are never cut off ([#341](https://github.com/u-nik/nacho-chat/issues/341)) ([#352](https://github.com/u-nik/nacho-chat/issues/352)) ([0b10196](https://github.com/u-nik/nacho-chat/commit/0b101963c09ed605af182fa53d88ca7598cb686d))
+* **web:** count a message once if the server's number already includes it ([#339](https://github.com/u-nik/nacho-chat/issues/339)) ([7181e7b](https://github.com/u-nik/nacho-chat/commit/7181e7ba490174aa8ba2e681a24205db19622197))
+* **web:** keep the history at its end in a quick run of messages ([#323](https://github.com/u-nik/nacho-chat/issues/323)) ([#333](https://github.com/u-nik/nacho-chat/issues/333)) ([c41f124](https://github.com/u-nik/nacho-chat/commit/c41f1243359660129ce3b2b36b697a4bf26efad4))
+
 ## [0.47.0](https://github.com/u-nik/nacho-chat/compare/v0.46.0...v0.47.0) (2026-12-28)
 
 
