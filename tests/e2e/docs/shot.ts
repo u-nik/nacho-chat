@@ -102,6 +102,18 @@ async function clipOf(page: Page, parts: Locator[], minWidth: number, padding: n
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+/** How the name of a channel begins that a picture opens for itself. */
+export const OWN_CHANNEL = "picture-";
+
+/** What a picture opened for itself stays in the Space, and shows in the sidebar of no other one. */
+async function hideOwnChannels(page: Page): Promise<void> {
+  await page.evaluate((prefix) => {
+    for (const link of document.querySelectorAll(`[data-testid="conversation-link"][data-name^="${prefix}"]`)) {
+      (link.closest("li") ?? link).remove();
+    }
+  }, OWN_CHANNEL);
+}
+
 /**
  * Addresses and slugs are unique to every run of the setup; the pictures show them without what makes them so, at the
  * address the documentation uses, and call the application of the tests by a name that fits the language.
@@ -204,6 +216,7 @@ export function picture(name: string, prepare: (stage: Stage) => Promise<Target 
       await Promise.all([...document.images].map((image) => image.decode().catch(() => undefined)));
     });
     await shown.waitForTimeout(400);
+    await hideOwnChannels(shown);
     await hideRun(shown, stage.demo.space.slug, stage.content.assistant.name);
     if (language === "de") {
       await germanDates(shown);

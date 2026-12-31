@@ -78,6 +78,12 @@ test("two people show their screens, and a third sees both side by side, one of 
   await screenOf(page, annasId).getByTestId("call-screen-size").click();
   await expect(screenOf(page, annasId)).toHaveAttribute("data-size", "large");
   await expect(screenOf(page, bensId)).toHaveAttribute("data-size", "small");
+  // Large again, Ben's has nothing left to enlarge: with its button gone, the focus stays in the call.
+  await screenOf(page, bensId).getByTestId("call-screen-size").focus();
+  await page.keyboard.press("Enter");
+  await expect(screenOf(page, bensId)).toHaveAttribute("data-size", "large");
+  await expect(screenOf(page, bensId).getByTestId("call-screen-size")).toHaveCount(0);
+  await expect(page.getByTestId("call-area").locator(":focus")).toHaveCount(1);
 
   for (const colorScheme of ["light", "dark"] as const) {
     await cleosPage.emulateMedia({ colorScheme });

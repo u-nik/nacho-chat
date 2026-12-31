@@ -19,12 +19,12 @@ import { holdSend } from "../support/interaction.ts";
 import { addFavorite } from "../support/sidebar.ts";
 import { openStatusForm, statusIn, statusOffer } from "../support/status.ts";
 import { askForAccess } from "./application.ts";
-import { PEOPLE } from "./content.ts";
+import { PEOPLE, type PersonKey } from "./content.ts";
 import { colorsPicture, websitePicture } from "./drawings.ts";
-import { picture, type Stage } from "./shot.ts";
+import { OWN_CHANNEL, picture, type Stage } from "./shot.ts";
 
 // One picture per entry; its name is the file the pages of apps/docs show. Pictures only read or open what the setup
-// made, or clean up after themselves: they run at the same time and in any order.
+// made, clean up after themselves, or have a channel of their own (ownChannel): they run at the same time and in any order.
 async function openView(page: Page, { demo }: Stage, view: string, ready: string): Promise<void> {
   await page.goto(`/s/${demo.space.slug}/${view}`);
   await expect(page.getByTestId(ready)).toBeVisible();
@@ -458,6 +458,15 @@ async function shareDrawn(page: Page, drawn: Buffer, button = "call-screen"): Pr
   await page.getByTestId(button).click();
 }
 
+/** A channel for one picture alone, opened by the person of the page: the call in it stands in no history of another. */
+async function ownChannel(page: Page, stage: Stage, others: PersonKey[]): Promise<Conversation> {
+  await openView(page, stage, "channels", "channels");
+  const { space, members } = stage.demo;
+  const channel = await createChannel(page, space, `${OWN_CHANNEL}${Date.now()}`, { private: true });
+  await Promise.all(others.map((person) => addToChannel(page, channel, members[person])));
+  return channel;
+}
+
 picture("messages/call-screens", async (stage) => {
   const [page, ben, clara] = await Promise.all([stage.as("deniz"), stage.as("ben"), stage.as("clara")]);
   const browser = page.context().browser();
@@ -465,11 +474,7 @@ picture("messages/call-screens", async (stage) => {
     throw new Error("the pages belong to no browser");
   }
   const drawn = await Promise.all([websitePicture(browser, stage.content), colorsPicture(browser)]);
-  // A channel of their own: the call stands in no history and no sidebar of another picture.
-  await openView(clara, stage, "channels", "channels");
-  const { space, members } = stage.demo;
-  const channel = await createChannel(clara, space, `call-${Date.now()}`, { private: true });
-  await Promise.all([members.ben, members.deniz].map((member) => addToChannel(clara, channel, member)));
+  const channel = await ownChannel(clara, stage, ["ben", "deniz"]);
   const live = { timeout: 30_000 };
   for (const [index, person] of [clara, ben, page].entries()) {
     await openChannel(person, stage, channel);
@@ -493,10 +498,7 @@ picture("messages/shared-screen", async (stage) => {
     throw new Error("the pages belong to no browser");
   }
   const drawn = await websitePicture(browser, stage.content);
-  await openView(clara, stage, "channels", "channels");
-  const { space, members } = stage.demo;
-  const channel = await createChannel(clara, space, `screen-${Date.now()}`, { private: true });
-  await addToChannel(clara, channel, members.deniz);
+  const channel = await ownChannel(clara, stage, ["deniz"]);
   await postMessages(clara, channel, [stage.content.sharedScreen]);
   await openChannel(clara, stage, channel);
   await shareDrawn(clara, drawn, "call-share");

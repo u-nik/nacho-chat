@@ -27,7 +27,7 @@ Nothing rings for the others. They see “Screen sharing” above the history an
 
 - Everybody can turn on their microphone or camera to talk about it, you as well.
 - If a call is already running, the same button brings you into it with your screen, without your microphone.
-- Once nobody shares a screen or has a microphone or camera on for 30 seconds, it ends by itself.
+- Once nobody shares a screen or has a microphone or camera on for 30 seconds, it ends by itself. A call that was already running goes on.
 
 ## During the call
 

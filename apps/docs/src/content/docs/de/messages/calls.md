@@ -27,7 +27,7 @@ Bei den anderen klingelt nichts. Sie sehen „Geteilter Bildschirm“ über dem 
 
 - Alle können Mikrofon oder Kamera einschalten, um darüber zu sprechen, auch du.
 - Läuft schon ein Anruf, bringt dich derselbe Knopf mit deinem Bildschirm hinein, ohne dein Mikrofon.
-- Teilt 30 Sekunden lang niemand einen Bildschirm und sind alle Mikrofone und Kameras aus, endet es von selbst.
+- Teilt 30 Sekunden lang niemand einen Bildschirm und sind alle Mikrofone und Kameras aus, endet es von selbst. Ein Anruf, der schon lief, geht weiter.
 
 ## Während des Anrufs
 
