@@ -4,6 +4,7 @@ import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { decodeMentions } from "@/lib/mentions";
+import { unstructured } from "@/lib/plain-text";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { useMessages } from "@/messages";
 import type { RepliedMessage } from "@/types";
@@ -31,7 +32,8 @@ export function RepliedMark({ spaceId, root, onOpen }: RepliedMarkProps) {
         ? messages.call.entry
         : root.body === ""
           ? withoutText(root.attachmentCount, messages)
-          : decodeMentions(root.body, named.mentions, channelName, knownCodeRanges, named.groupMentions).text;
+          : decodeMentions(unstructured(root.body), named.mentions, channelName, knownCodeRanges, named.groupMentions)
+              .text;
   return (
     <button
       type="button"

@@ -15,7 +15,7 @@ const scope = globalThis as unknown as WorkerScope;
 // The first reading is slower until the code is compiled; that should not cost any real text the time limit. A text
 // with everything a message can have.
 const WARMUP =
-  "**bold** _italic_ ~~gone~~ `code` [Link](https://example.com) <https://example.com>\n\n> Quote\n\n- one\n  - two\n1. three\n\n```js\nconst x = 1;\n```\n";
+  "**bold** _italic_ ~~gone~~ `code` [Link](https://example.com) <https://example.com>\n\n> Quote\n\n- one\n  - two\n1. three\n\n```js\nconst x = 1;\n```\n\n## Heading\n\n| a | b |\n| --- | :-: |\n| 1 | 2 |\n\n$$x^2$$\n\n$$\nx\n$$\n";
 
 for (let round = 0; round < 20; round += 1) {
   parseReading(WARMUP.repeat(round + 1));

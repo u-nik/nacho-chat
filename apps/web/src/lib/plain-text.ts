@@ -18,8 +18,25 @@ interface TextNode extends SyntaxNode {
   children?: TextNode[];
 }
 
+// The rows of a table with the cells a message shows of them: no more than the header has.
+function shownCells<T extends { align?: SyntaxNode["align"]; children?: T[] }>(table: T): T[][] {
+  const columns = table.align?.length ?? 0;
+  return (table.children ?? []).map((row) => (row.children ?? []).slice(0, columns));
+}
+
 // What stands on lines of its own: in one line, a space separates it from what comes before.
-const BLOCKS = new Set(["paragraph", "code", "blockquote", "list", "listItem"]);
+const BLOCKS = new Set([
+  "paragraph",
+  "heading",
+  "code",
+  "math",
+  "blockquote",
+  "list",
+  "listItem",
+  "table",
+  "tableRow",
+  "tableCell",
+]);
 
 // The text of a message as one line of plain text: names instead of IDs, the emoji of the Space as such, none of the
 // formatting and no line breaks, at most `limit` characters. It asks the parser of the rendering what is formatting; a
@@ -73,14 +90,13 @@ export function plainLine<T extends EmojiNamed>(body: string, names: TextNames<T
     if (node.type === "text") {
       addText(node.value ?? "");
     } else if (node.children === undefined) {
-      // Code: whatever is in it stays as it is.
+      // Code or a formula: whatever is in it stays as it is.
       add(node.value ?? "");
     } else if (node.type === "link" && node.children.length === 0) {
       add(node.url ?? "");
     }
-    for (const child of node.children ?? []) {
-      walk(child);
-    }
+    const shown = node.type === "table" ? shownCells(node).flat() : node.children;
+    shown?.forEach(walk);
   };
   const read = body.slice(0, MARKDOWN_SYNC_LENGTH);
   const tree: TextNode | null = syntaxTree(read);
@@ -90,4 +106,44 @@ export function plainLine<T extends EmojiNamed>(body: string, names: TextNames<T
     walk(tree);
   }
   return summaryOf(parts, limit);
+}
+
+// Without one of these there is neither a heading nor a table. Most texts are not read for this at all.
+const MAY_HOLD_STRUCTURE = /#|-/u;
+
+// A stored text as it reads in one line, such as in the list of pins or of threads: the text of a heading without its
+// signs, and the cells of a table one after the other. Everything else stays as it was typed, code and formulas with
+// their signs, so that whoever reads on finds them again. The server does the same for notifications
+// (internal/linkpreview/structure.go).
+export function unstructured(body: string): string {
+  // Longer than any summary; the rest of a long text stays as it is.
+  const read = body.slice(0, MARKDOWN_SYNC_LENGTH);
+  const tree = MAY_HOLD_STRUCTURE.test(read) ? syntaxTree(read) : null;
+  if (tree === null) {
+    return body;
+  }
+  let text = "";
+  let at = 0;
+  const from = (node: SyntaxNode) => node.position?.start.offset ?? 0;
+  const to = (node: SyntaxNode) => node.position?.end.offset ?? 0;
+  // What the children of a heading or a cell say, without the signs around them.
+  const inside = ({ children = [] }: SyntaxNode) => {
+    const [first] = children;
+    const last = children.at(-1);
+    return first === undefined || last === undefined ? "" : read.slice(from(first), to(last));
+  };
+  const walk = (node: SyntaxNode) => {
+    if (node.type === "heading") {
+      text += read.slice(at, from(node)) + inside(node);
+      at = to(node);
+    } else if (node.type === "table") {
+      const cells = shownCells(node).flat().map(inside);
+      text += read.slice(at, from(node)) + cells.join(" ");
+      at = to(node);
+    } else {
+      node.children?.forEach(walk);
+    }
+  };
+  walk(tree);
+  return text + body.slice(at);
 }

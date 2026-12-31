@@ -59,6 +59,8 @@ export interface Content {
   /** What Anna has begun to write: to Ben, and in a thread among the designers. */
   drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
+  /** A text with a heading, a table (its cells row by row, the first three in the header) and a formula. */
+  structure: { heading: string; cells: string[]; formula: string };
   clip: string;
   offerName: string;
   emojiName: string;
@@ -188,6 +190,11 @@ const en: Content = {
     thread: "The second one. The yellow is easier to read on a phone, and",
   },
   composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up. :nacho:" },
+  structure: {
+    heading: "What the spring campaign costs",
+    cells: ["Item", "Number", "Price", "Posters", "400", "$1.20", "Flyers", "2,000", "$0.15"],
+    formula: "\\sum_{i=1}^{2} n_i \\cdot p_i = 780",
+  },
   clip: "What we agreed with Harbor Print, in a few words:",
   offerName: "offer.pdf",
   emojiName: "nacho",
@@ -321,6 +328,11 @@ const de: Content = {
     thread: "Die zweite. Das Gelb liest sich auf dem Telefon besser, und",
   },
   composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite. :nacho:" },
+  structure: {
+    heading: "Was die Frühjahrskampagne kostet",
+    cells: ["Posten", "Anzahl", "Preis", "Plakate", "400", "1,20 €", "Handzettel", "2.000", "0,15 €"],
+    formula: "\\sum_{i=1}^{2} n_i \\cdot p_i = 780",
+  },
   clip: "Was wir mit Hafendruck vereinbart haben, in wenigen Worten:",
   offerName: "angebot.pdf",
   emojiName: "nacho",

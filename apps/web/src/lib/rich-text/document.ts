@@ -1,5 +1,6 @@
 import { emojiText } from "../custom-emoji.ts";
 import { type MentionPick, pickText } from "../mentions.ts";
+import type { ColumnAlignment } from "./view.ts";
 
 // The characters the field stands for names with (U+FDD0 to U+FDEF, read.ts), which no text needs.
 const MARK_CHAR = /[\uFDD0-\uFDEF]/gu;
@@ -34,8 +35,15 @@ export interface EmojiRun {
   format: number;
 }
 
+// A formula within the text: LaTeX, which shows what it stands for.
+export interface FormulaRun {
+  type: "formula";
+  source: string;
+  format: number;
+}
+
 // What the text of a link holds: a name in it is text.
-export type LinkInline = TextRun | EmojiRun;
+export type LinkInline = TextRun | EmojiRun | FormulaRun;
 
 export type Inline =
   | LinkInline
@@ -61,13 +69,36 @@ export interface ListItem {
   list: ListBlock | null;
 }
 
+export interface TableBlock {
+  type: "table";
+  // One entry per column.
+  align: ColumnAlignment[];
+  // The first row is the header, and sets how many columns there are.
+  rows: Inline[][][];
+}
+
+// Under another line, this one makes a table of the two: `--- | :-:`.
+export const DELIMITER_ROW = /^(?=.*[|:])\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/u;
+
+const HEADING_LEVELS = [1, 2, 3] as const;
+export type HeadingLevel = (typeof HEADING_LEVELS)[number];
+
 // A line is a paragraph of the editor; lines that follow each other without an empty one form a paragraph of
 // Markdown, an empty line is a blank line.
 export type Block =
   | { type: "line"; children: Inline[] }
+  | { type: "heading"; level: HeadingLevel; children: Inline[] }
   | ListBlock
   | { type: "quote"; children: Block[] }
-  | { type: "code"; language: string; text: string };
+  | { type: "code"; language: string; text: string }
+  | TableBlock
+  // On lines of its own.
+  | { type: "formula"; source: string };
+
+// The size of a heading: four signs and more look like three.
+export function headingLevel(signs: number): HeadingLevel {
+  return HEADING_LEVELS.find((level) => level >= signs) ?? 3;
+}
 
 export const EMPTY_LINE: Block = { type: "line", children: [] };
 
@@ -160,11 +191,37 @@ export function settleSpaces(inlines: readonly Inline[]): Inline[] {
   );
 }
 
-// In code, an emoji is its name as text, as it goes out there.
-function normalEmoji(run: LinkInline): LinkInline {
-  return run.type === "emoji" && (run.format & CODE) !== 0
-    ? { type: "text", text: emojiText(run.name), format: run.format }
-    : run;
+// A formula as the text has it.
+export function formulaText(source: string): string {
+  return `$$${source}$$`;
+}
+
+// The LaTeX of a formula within the text: a line of it goes on after a space, without the comment that ended the line.
+export function formulaInLine(source: string): string {
+  return source.includes("\n")
+    ? source.replace(/\\.|%[^\n]*\n/gsu, (part) => (part.startsWith("%") ? "\n" : part)).replace(/\s*\n\s*/gu, " ")
+    : source;
+}
+
+// In code, an emoji is its name as text and a formula its source, as they go out there.
+function normalUnit(run: LinkInline): LinkInline {
+  if (run.type === "text") {
+    return run;
+  }
+  if ((run.format & CODE) !== 0) {
+    const text = run.type === "emoji" ? emojiText(run.name) : formulaText(formulaInLine(run.source));
+    return { type: "text", text, format: run.format };
+  }
+  return run.type === "emoji" ? run : { ...run, source: formulaInLine(run.source) };
+}
+
+// Two formulas in a row are a space apart: their signs would otherwise be read as one.
+function apart<T extends Inline>(inlines: readonly T[]): (T | TextRun)[] {
+  return inlines.flatMap((inline, index) =>
+    inline.type === "formula" && inlines[index - 1]?.type === "formula"
+      ? [{ type: "text", text: " ", format: 0 }, inline]
+      : [inline],
+  );
 }
 
 // The form in which two texts are compared: a name in code is text (the stored text keeps it as written), an address
@@ -174,17 +231,17 @@ function normalInlines(inlines: readonly Inline[]): Inline[] {
   const flat: Inline[] = [];
   for (const inline of inlines) {
     if (inline.type === "link") {
-      const children = inline.children.map(normalEmoji);
-      flat.push(...(inline.auto ? children : [{ ...inline, children: joinRuns(children) }]));
+      const children = inline.children.map(normalUnit);
+      flat.push(...(inline.auto ? children : [{ ...inline, children: apart(joinRuns(children)) }]));
     } else if (inline.type === "mention" && (inline.format & CODE) !== 0) {
       flat.push({ type: "text", text: withoutMarks(pickText(inline.pick)), format: inline.format });
-    } else if (inline.type === "emoji") {
-      flat.push(normalEmoji(inline));
+    } else if (inline.type === "emoji" || inline.type === "formula") {
+      flat.push(normalUnit(inline));
     } else {
       flat.push(inline);
     }
   }
-  return settleSpaces(joinRuns(flat));
+  return settleSpaces(apart(joinRuns(flat)));
 }
 
 // The lines of a run of text, each trimmed.
@@ -273,6 +330,62 @@ function quoted(blocks: readonly Block[]): Block[] {
   });
 }
 
+// What stands on one line, whatever broke it: a heading, a cell.
+function oneLine(inlines: readonly Inline[]): Inline[] {
+  const joined = inlines.map(
+    (inline): Inline => (inline.type === "break" ? { type: "text", text: " ", format: 0 } : inline),
+  );
+  return normalInlines(trimLine(normalInlines(joined)));
+}
+
+// An address in a cell keeps a sign that would end the cell only as its number (`%7C`), which leads to the same place.
+const PIPED_ADDRESS = /(?:https?:\/\/|www\.)[^\s<]*\|[^\s<]*/giu;
+
+// A pipe behind a single backslash, which code in a cell cannot hold: there `\|` is the pipe alone.
+const ESCAPED_PIPE = /(?<!\\)(?:\\\\)*\\\|/u;
+
+// What a cell can hold: a pipe is `\|` there, in a formula too, where that stands for a double line (`\Vert`).
+function cellInline<T extends Inline>(inline: T): T {
+  switch (inline.type) {
+    case "formula":
+      return {
+        ...inline,
+        source: inline.source.replace(/\\(.)/gsu, (pair, sign) => (sign === "|" ? "\\Vert " : pair)),
+      };
+    case "link":
+      return { ...inline, children: inline.children.map(cellInline) };
+    case "text":
+      if ((inline.format & CODE) !== 0) {
+        return ESCAPED_PIPE.test(inline.text) ? { ...inline, format: inline.format & ~CODE } : inline;
+      }
+      return {
+        ...inline,
+        text: inline.text.replace(PIPED_ADDRESS, (address) => address.replaceAll("|", "%7C")),
+      };
+    default:
+      return inline;
+  }
+}
+
+function normalCell(inlines: readonly Inline[]): Inline[] {
+  return normalInlines(trimLine(oneLine(inlines).map(cellInline)));
+}
+
+// Every row has as many cells as the header.
+function normalTable({ align, rows }: TableBlock): Block[] {
+  const columns = Array.from({ length: rows[0]?.length ?? 0 }, (_, column) => column);
+  if (columns.length === 0) {
+    return [];
+  }
+  return [
+    {
+      type: "table",
+      align: columns.map((column) => align[column] ?? null),
+      rows: rows.map((row) => columns.map((column) => normalCell(row[column] ?? []))),
+    },
+  ];
+}
+
 function normalBlock(block: Block): Block[] {
   switch (block.type) {
     case "line":
@@ -284,7 +397,14 @@ function normalBlock(block: Block): Block[] {
       return [normalList(block)];
     case "quote":
       return [{ type: "quote", children: quoted(trimEmpty(normalBlocks(block.children), isBlank)) }];
+    case "heading": {
+      const children = oneLine(block.children);
+      return [children.length === 0 ? EMPTY_LINE : { ...block, children }];
+    }
+    case "table":
+      return normalTable(block);
     case "code":
+    case "formula":
       return [block];
   }
 }

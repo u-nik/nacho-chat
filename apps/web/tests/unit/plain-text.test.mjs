@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { plainLine } from "../../src/lib/plain-text.ts";
+import { MARKDOWN_SYNC_LENGTH } from "../../src/constants/chat.ts";
+import { plainLine, unstructured } from "../../src/lib/plain-text.ts";
 
 const MIA = "11111111-1111-4111-8111-111111111111";
 const GROUP = "22222222-2222-4222-8222-222222222222";
@@ -44,6 +46,30 @@ test("formatting goes, its text stays", () => {
   assert.equal(line("> quoted\n\nanswer"), "quoted answer");
   assert.equal(line("- one\n- two\n  - three"), "one two three");
   assert.equal(line("```js\nconst a = 1;\nconst b = 2;\n```"), "const a = 1; const b = 2;");
+});
+
+test("a heading is its text, a table its cells and a formula its source", () => {
+  assert.equal(line("# Plan **B**\nMore\n## Next"), "Plan B More Next");
+  assert.equal(line("| a | b |\n|--|--|\n| 1 | **2** |"), "a b 1 2");
+  // A cell the header has no column for is not in the message either.
+  assert.equal(line("a | b\n--|--\n1 | 2 | 3\n4"), "a b 1 2 4");
+  assert.equal(line("So $$E = mc^2$$ and\n$$\nx_1\n$$"), "So E = mc^2 and x_1");
+  assert.equal(line(`$$<@${MIA}>$$`), `<@${MIA}>`);
+});
+
+// The same cases as the server's (TestATextReadsInOneLine in linkpreview_test.go): it writes the text of notifications.
+const cases = JSON.parse(
+  readFileSync(new URL("../../../server/internal/linkpreview/testdata/unstructured.json", import.meta.url), "utf8"),
+);
+for (const { name, text, reads } of cases) {
+  test(`a stored text in one line: ${name}`, () => {
+    assert.equal(unstructured(text).split(/\s+/).filter(Boolean).join(" "), reads);
+  });
+}
+
+test("the end of a long text stays as it is", () => {
+  const long = "word ".repeat(MARKDOWN_SYNC_LENGTH / 5);
+  assert.equal(unstructured(`# a\n${long}\n# b`), `a\n${long}\n# b`);
 });
 
 test("a token in code is code", () => {

@@ -7,13 +7,15 @@ import {
   MARKDOWN_READINGS_MAX,
   MARKDOWN_SYNC_LENGTH,
 } from "../constants/chat.ts";
+import { structureSyntax } from "./markdown-structure.ts";
 
 // Which Markdown syntax a message knows (specification 3.7), whether a text can be rendered with it and what in it is
 // code. Whoever needs to know asks the same parser here as the rendering does, instead of interpreting fences and
 // backticks a second time.
 
-// What the parser does not read at all: HTML, headings, thematic breaks, images, tables, task lists, footnotes and link
-// reference definitions (which would disappear without rendering).
+// What the parser does not read at all: HTML, underlined headings, thematic breaks, images, task lists, footnotes and
+// link reference definitions (which would disappear without rendering). Headings (`headingAtx`) and tables are read by
+// constructs of their own instead, with the limits of a message (markdown-structure.ts).
 const DISABLED_CONSTRUCTS = [
   "htmlFlow",
   "htmlText",
@@ -44,14 +46,16 @@ export function restrictSyntax(this: { data: () => object }): void {
 
 // The syntax of a message for everyone who reads it: the rendering (message-body.tsx) and `readMarkdown`. One list for
 // both, so that they do not drift apart.
-export const SYNTAX_PLUGINS = [remarkGfm, restrictSyntax];
+export const SYNTAX_PLUGINS = [remarkGfm, restrictSyntax, structureSyntax];
 
 const parser = unified().use(remarkParse).use(SYNTAX_PLUGINS);
 
-// A node of the parsed text (mdast); all that matters here is what is code and where it is.
+// A node of the parsed text (mdast), as far as whoever reads it here needs it.
 export interface SyntaxNode {
   type: string;
   position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } | undefined;
+  // Of a table: how each of its columns is aligned.
+  align?: readonly (string | null)[] | null | undefined;
   children?: SyntaxNode[];
 }
 
@@ -62,9 +66,13 @@ export interface Reading {
   // Whether the text can be rendered as Markdown. Otherwise it is shown as typed, and nothing in it is code.
   markdown: boolean;
   // Where code is, from front to back, each with start and end (exclusive): code blocks including their fences, inline
-  // code including its backticks, and what only its indentation makes code.
+  // code including its backticks, what only its indentation makes code, and formulas including their dollar signs.
   code: readonly CodeRange[];
 }
+
+// What counts as code for whoever reads a text (specification 3.7): what stands in it is no mention, emoji, keyword or
+// address.
+const CODE = new Set(["code", "inlineCode", "math", "inlineMath"]);
 
 // A text that is shown as text: without Markdown, without code.
 export const PLAIN: Reading = { markdown: false, code: [] };
@@ -90,7 +98,7 @@ function read(text: string): Reading {
     }
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
-    if ((node.type === "code" || node.type === "inlineCode") && start !== undefined && end !== undefined) {
+    if (CODE.has(node.type) && start !== undefined && end !== undefined) {
       code.push([start + skipped, end + skipped]);
     }
     for (const child of node.children ?? []) {
@@ -178,9 +186,9 @@ export function readMarkdown(text: string): Reading {
   return reading;
 }
 
-// Without one of these there is no code: backticks, a fence of tildes, an indentation of four spaces. Most texts have
-// none of them and are not read for this at all.
-const MAY_HOLD_CODE = /[`\t]|~~~| {4}/u;
+// Without one of these there is no code: backticks, a fence of tildes, an indentation of four spaces, two dollar signs.
+// Most texts have none of them and are not read for this at all.
+const MAY_HOLD_CODE = /[`\t]|~~~| {4}|\$\$/u;
 
 // Where code is in the text (Reading.code).
 export function codeRanges(text: string): readonly CodeRange[] {

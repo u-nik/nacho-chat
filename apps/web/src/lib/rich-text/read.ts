@@ -8,6 +8,7 @@ import {
   EMPTY_LINE,
   fingerprint,
   followsText,
+  headingLevel,
   type Inline,
   ITALIC,
   joinRuns,
@@ -17,6 +18,7 @@ import {
   STRIKETHROUGH,
   withoutMarks,
 } from "./document.ts";
+import type { ColumnAlignment } from "./view.ts";
 
 // Reads the composer's Markdown into blocks (document.ts) with the parser that renders messages
 // (src/lib/markdown-syntax.ts): what the editor shows is what the history will show. The names the field holds for
@@ -117,6 +119,9 @@ interface MarkdownNode {
   spread?: boolean | null;
   lang?: string | null;
   meta?: string | null;
+  depth?: number;
+  align?: readonly ColumnAlignment[] | null;
+  data?: { tableRefused?: boolean } | undefined;
   position?: { start: Point; end: Point } | undefined;
 }
 
@@ -144,13 +149,19 @@ export interface Source extends NamedText {
 export interface Reading {
   blocks: Block[];
   source: Source;
+  // Whether a table in the text is text because it is too large.
+  tableRefused: boolean;
 }
 
-// Whether two blocks of Markdown need a blank line between them: after a quote, and after a list unless another list
+// Whether two blocks of Markdown need a blank line between them: around a table (a line after it would be one of its
+// rows), after a quote, and after a list unless another list
 // follows (with another sign, write.ts), a line would otherwise continue them; after a line, what cannot follow text
 // directly (document.ts) and indented code would continue it. A list that cannot follow text directly would continue
 // the list before it, too. `markdown`: how the second block is spelled.
 export function needsBlankLine(before: Block, after: Block, markdown: string): boolean {
+  if (before.type === "table" || after.type === "table") {
+    return true;
+  }
   switch (before.type) {
     case "quote":
       return true;
@@ -214,6 +225,9 @@ class Reader {
         case "inlineCode":
           into.push({ type: "text", text: this.plain(node.value ?? ""), format: format | CODE });
           break;
+        case "inlineMath":
+          into.push({ type: "formula", source: this.plain(node.value ?? ""), format });
+          break;
         case "break":
           into.push({ type: "break" });
           break;
@@ -228,7 +242,7 @@ class Reader {
           // A line break in the text of a link: a line of the editor is a paragraph, so the link goes on in the next one.
           let children: LinkInline[] = [];
           const flush = (): void => {
-            const runs = children.filter((run) => run.type === "emoji" || run.text !== "");
+            const runs = children.filter((run) => run.type !== "text" || run.text !== "");
             if (runs.length > 0) {
               into.push({ type: "link", url, auto, children: runs });
             }
@@ -240,7 +254,7 @@ class Reader {
               into.push(inline);
             } else {
               children.push(
-                inline.type === "text" || inline.type === "emoji"
+                inline.type === "text" || inline.type === "emoji" || inline.type === "formula"
                   ? inline
                   : inline.type === "mention"
                     ? // A name keeps its own format, as a run of text would.
@@ -285,12 +299,27 @@ class Reader {
   }
 
   // What a list item holds besides its text and the list below it becomes text, line by line: the editor's items hold
-  // one run of text.
+  // one run of text. A formula stays one, on a line within the text.
   private itemText(node: MarkdownNode, into: Inline[]): void {
     switch (node.type) {
       case "paragraph":
+      case "heading":
         into.push(...this.phrasing(node));
         break;
+      case "tableRow":
+        (node.children ?? []).forEach((cell, index) => {
+          into.push({ type: "text", text: index === 0 ? "" : " | ", format: 0 }, ...this.phrasing(cell));
+        });
+        break;
+      case "math": {
+        const source = this.plain(node.value ?? "");
+        into.push(
+          source.trim() === "" || source.includes("$$")
+            ? { type: "text", text: source.replace(/\s*\n\s*/gu, " "), format: 0 }
+            : { type: "formula", source, format: 0 },
+        );
+        break;
+      }
       case "code":
         (node.value ?? "").split("\n").forEach((line, index) => {
           if (index > 0) {
@@ -352,6 +381,18 @@ class Reader {
         return this.lines(node);
       case "list":
         return [this.list(node)];
+      case "heading":
+        return [{ type: "heading", level: headingLevel(node.depth ?? 1), children: this.phrasing(node) }];
+      case "table":
+        return [
+          {
+            type: "table",
+            align: [...(node.align ?? [])],
+            rows: (node.children ?? []).map((row) => (row.children ?? []).map((cell) => this.phrasing(cell))),
+          },
+        ];
+      case "math":
+        return [{ type: "formula", source: this.plain(node.value ?? "") }];
       case "blockquote":
         return [{ type: "quote", children: this.blocks(node.children ?? [], false) }];
       case "code":
@@ -464,12 +505,12 @@ export function markNames(
 export function readMarked(
   marked: string,
   picks: readonly NamePick[],
-): { blocks: Block[]; parts: Map<string, SourcePart[]> } {
+): { blocks: Block[]; parts: Map<string, SourcePart[]>; tableRefused: boolean } {
   const reader = new Reader(marked, picks);
   const root = syntaxTree(marked) as MarkdownNode | null;
   if (root === null) {
     // What the rendering shows as typed (markdown-syntax.ts) is text line by line in the editor too.
-    return { blocks: plainLines(marked, picks), parts: reader.parts };
+    return { blocks: plainLines(marked, picks), parts: reader.parts, tableRefused: false };
   }
   const children = root.children ?? [];
   const blocks = reader.blocks(children, true);
@@ -486,6 +527,7 @@ export function readMarked(
       ...Array.from({ length: after }, () => EMPTY_LINE),
     ],
     parts: reader.parts,
+    tableRefused: root.data?.tableRefused === true,
   };
 }
 
@@ -517,10 +559,11 @@ function plainLines(marked: string, picks: readonly NamePick[]): Block[] {
 // (`emojiPlaces` in mentions.ts).
 export function readField(text: string, ranges: readonly MentionRange[], emoji: readonly EmojiAt[] = []): Reading {
   const { marked, picks } = markNames(text, ranges, emoji);
-  const { blocks, parts } = readMarked(marked, picks);
+  const { blocks, parts, tableRefused } = readMarked(marked, picks);
   const kept = unmark(marked, picks);
   return {
     blocks,
     source: { text, ranges: kept.ranges, emoji: kept.emoji, whole: fingerprint(blocks), parts },
+    tableRefused,
   };
 }

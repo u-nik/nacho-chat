@@ -3,6 +3,40 @@
 
 export type Format = "bold" | "italic" | "strikethrough" | "code";
 export type BlockKind = "bullet" | "number" | "quote" | "code";
+// The size of a line: text, or a heading of one of three sizes.
+export const LINE_SIZES = [0, 1, 2, 3] as const;
+export type LineSize = (typeof LINE_SIZES)[number];
+export type ColumnAlignment = "left" | "center" | "right" | null;
+
+// The table the caret is in. The header is row 0; `rows` counts those below it.
+export interface TableState {
+  row: number;
+  column: number;
+  rows: number;
+  columns: number;
+  // Of the column the caret is in.
+  align: ColumnAlignment;
+  // Whether a message shows a table with one more.
+  moreRows: boolean;
+  moreColumns: boolean;
+}
+
+// What the table's menu does to the row or column the caret is in, or to the whole table.
+export type TableChange =
+  | { kind: "addRow" | "addColumn"; before: boolean }
+  | { kind: "removeRow" | "removeColumn" | "remove" }
+  | { kind: "align"; align: ColumnAlignment };
+
+// A formula in the field: its LaTeX, and whether it stands on its own lines.
+export interface FormulaState {
+  source: string;
+  display: boolean;
+}
+
+// The formula that is selected: `key` names its element (`FormulaPlace`).
+export interface SelectedFormula extends FormulaState {
+  key: string;
+}
 
 // What the toolbar shows as on for the selection.
 export interface FormatState {
@@ -11,6 +45,14 @@ export interface FormatState {
   list: "bullet" | "number" | null;
   quote: boolean;
   codeBlock: boolean;
+  // null: no line here can become a heading (in a list, a table, code).
+  size: LineSize | null;
+  table: TableState | null;
+  // Several cells of it are selected: a link or a formula has no one place in them.
+  cells: boolean;
+  formula: SelectedFormula | null;
+  // Whether a formula here can stand on lines of its own.
+  ownLines: boolean;
 }
 
 export const NO_FORMATS: FormatState = {
@@ -19,6 +61,11 @@ export const NO_FORMATS: FormatState = {
   list: null,
   quote: false,
   codeBlock: false,
+  size: 0,
+  table: null,
+  cells: false,
+  formula: null,
+  ownLines: true,
 };
 
 // An emoji of the Space in the field: its name, and the element its picture goes into.
@@ -26,6 +73,13 @@ export interface EmojiElement {
   key: string;
   name: string;
   element: HTMLElement;
+}
+
+// A formula in the field, and the element it is drawn into. `drawn`: whether the message would draw it.
+export interface FormulaPlace extends FormulaState {
+  key: string;
+  element: HTMLElement;
+  drawn: boolean;
 }
 
 // What is typed at the caret, as the suggestion lists read it (triggerAt in mentions.ts): the line up to the caret, a
@@ -55,6 +109,18 @@ export interface FieldKey {
   preventDefault: () => void;
 }
 
+function sameTable(left: TableState | null, right: TableState | null): boolean {
+  return (
+    left?.row === right?.row &&
+    left?.column === right?.column &&
+    left?.rows === right?.rows &&
+    left?.columns === right?.columns &&
+    left?.align === right?.align &&
+    left?.moreRows === right?.moreRows &&
+    left?.moreColumns === right?.moreColumns
+  );
+}
+
 function sameFormats(left: FormatState, right: FormatState): boolean {
   return (
     left.formats.bold === right.formats.bold &&
@@ -64,7 +130,14 @@ function sameFormats(left: FormatState, right: FormatState): boolean {
     left.link === right.link &&
     left.list === right.list &&
     left.quote === right.quote &&
-    left.codeBlock === right.codeBlock
+    left.codeBlock === right.codeBlock &&
+    left.size === right.size &&
+    left.cells === right.cells &&
+    left.ownLines === right.ownLines &&
+    left.formula?.key === right.formula?.key &&
+    left.formula?.source === right.formula?.source &&
+    left.formula?.display === right.formula?.display &&
+    sameTable(left.table, right.table)
   );
 }
 

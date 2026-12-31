@@ -56,7 +56,7 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - After every reconnect and on a gap in the sequence numbers, the conversation list and the visible history are
   reloaded. This replaces `refetchOnWindowFocus`, which is off for all queries but the connected applications: no event
   tells of them, and the person connects one in another tab. Queries that fetch nothing from the
-  server (syntax highlighting, emoji data) are listed in `LOCAL` in `src/lib/realtime/cache.ts` and are not reloaded
+  server (syntax highlighting, formulas, emoji data) are listed in `LOCAL` in `src/lib/realtime/cache.ts` and are not reloaded
   then.
 - A state that a view anchors something to when it opens (a thread's read state for the "New" divider) is discarded on
   an event if nobody is showing it at the moment, not just marked as stale: otherwise a view with `useSuspenseQuery`
@@ -150,9 +150,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Keyboard shortcuts run through `@tanstack/react-hotkeys`: all of them are listed with name and group in
   `src/constants/hotkeys.ts`, components bind them with `useHotkey(HOTKEYS.…)` and display them with `useHotkeyLabel`.
   No custom `keydown` listener for keyboard shortcuts, except for arrow keys in lists and the composer's keys (Enter,
-  Shift+Enter, arrow up in the empty field, suggestion lists). The shortcuts dialog shows all of them and records
-  custom ones; the arrow up it names as fixed. Every layer that takes
-  focus opens its own scope through `HotkeyScope` (built into `Dialog`, `AlertDialog`, `DropdownMenuContent` and
+  Shift+Enter, arrow up in the empty field, suggestion lists, Tab in a table, Enter on a selected formula). The shortcuts
+  dialog shows all of them and records custom ones; the arrow up it names as fixed. Every layer that takes focus opens
+  its own scope through `HotkeyScope` (built into `Dialog`, `AlertDialog`, `DropdownMenuContent` and
   `PopoverContent`): shortcuts meant to work in it are bound by a component inside it. A popover that merely runs
   alongside a text field turns this off with `keepsHotkeys={false}`.
 - A custom binding of one key press needs Ctrl or Meta; Alt is enough only with a key that types nothing
@@ -197,11 +197,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   store's signed URL in `src/lib/files.ts` and the report of the script in `index.html`, which runs where this client
   could not start.
 - Messages are rendered by `react-markdown` with `remark-gfm`, without HTML and only with the elements of the allowed
-  subset. Which syntax the parser reads is defined in `src/lib/markdown-syntax.ts`. Whoever needs to know where code is
-  in a text asks `codeRanges` there (same parser, same syntax) and never interprets fences and backticks on their own.
-  Rendering is preceded by `readMarkdown`: a text whose tree goes too deep or on which the parser fails is shown as text
-  and never passed to `react-markdown`, because its path to the element is recursive and fails on someone else's text
-  that nests on purpose.
+  subset. Which syntax the parser reads is defined in `src/lib/markdown-syntax.ts`, headings, tables and formulas with
+  their limits in `src/lib/markdown-structure.ts` next to it. The server reads the same ones for notifications, keywords
+  and link previews (`internal/linkpreview/structure.go`); both test the cases in its `testdata/unstructured.json`.
+  Whoever needs to know where code is in a text asks `codeRanges` there (same parser, same syntax) and never interprets
+  fences and backticks on their own. Rendering is preceded by `readMarkdown`: a text whose tree goes too deep or on
+  which the parser fails is shown as text and never passed to `react-markdown`, because its path to the element is
+  recursive and fails on someone else's text that nests on purpose.
   The page never reads texts over `MARKDOWN_SYNC_LENGTH` itself, because a crafted one costs seconds there. Rendering
   asks `src/lib/markdown-reader.ts`, which hands them to a worker with a time limit (`useMarkdownReading`); until its
   verdict, the text is shown as text. Summaries of other people's texts, such as lists of threads or notifications, ask
@@ -214,6 +216,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `src/lib/highlight-languages.ts`, one file per language) and hands them to the worker, which may load nothing. A
   block that takes too long stays plain. The colors are the `--code-*` tokens and arrive as a style on the element,
   never as `<style>` or HTML.
+- A formula counts as code: `codeRanges` covers it, so nothing in it becomes a mention, an emoji or a keyword. It is
+  drawn only through `Formula` (`src/components/message/formula.tsx`), which asks a worker with a time limit
+  (`src/lib/formula-runner.ts`); KaTeX is imported in `src/lib/formula.ts` alone, which runs in that worker. What comes
+  back is a tree of elements from the lists in `src/lib/formula-tree.ts` (`isFormulaElement`), never HTML. A new
+  command that a browser does not draw is translated in `src/lib/formula.ts`, and a new element or attribute goes into
+  those lists.
 - The composer is a rich-text field, or a text field with Markdown where the account chose it (client setting
   `composer`, `useComposerMode`, anything but `"markdown"` is rich text; `docs/specification.md` 3.7). `@`, `#`, `/`
   and `:` open suggestion lists (`cmdk`) in both. Slash commands come from the server and are executed through the

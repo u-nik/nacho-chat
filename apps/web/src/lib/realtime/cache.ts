@@ -23,6 +23,7 @@ import { domainQueries } from "@/lib/queries/domains";
 import { draftsChanged } from "@/lib/queries/draft-store";
 import { reloadDrafts } from "@/lib/queries/drafts";
 import { emojiKeys } from "@/lib/queries/emoji";
+import { formulaKeys } from "@/lib/queries/formulas";
 import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
@@ -57,7 +58,7 @@ import type { RealtimeEvent } from "./events";
 import { workflowsChanged } from "./workflows";
 
 // What the browser computes itself or loads from the build does not change with an interruption.
-const LOCAL: readonly unknown[] = [highlightKeys.all()[0], emojiKeys.all()[0]];
+const LOCAL: readonly unknown[] = [highlightKeys.all()[0], formulaKeys.all()[0], emojiKeys.all()[0]];
 
 // What happened in the meantime is missing: what nobody shows right now is discarded instead of being shown stale
 // later; everything visible that comes from the server reloads.

@@ -1,7 +1,8 @@
 // Package linkpreview reads what a link preview needs: the links of a message (outside of code) and what
 // a page says about itself (docs/specification.md 3.20). It calls nothing itself; internal/outbound does
 // that. The same reading tells what a message says besides its code and its addresses (Text), for the keywords of
-// members (docs/specification.md 3.14): a change to it changes whom they notify.
+// members (docs/specification.md 3.14), and how it reads in one line (Unstructured), for notifications (3.9): a change
+// to it changes whom keywords notify and what notifications say.
 package linkpreview
 
 import (
@@ -19,7 +20,7 @@ const MaxURLLength = 2000
 
 // Links returns the first max different links of a text that may get a preview, in the order they stand:
 // http and https, without credentials, and not to a host for which own is true.
-// Nothing in code counts: neither a code block (fenced or indented) nor inline code. The server does not
+// Nothing in code counts: neither a code block (fenced or indented) nor inline code nor a formula. The server does not
 // otherwise interpret Markdown (docs/specification.md 3.7); this reads only as much of it as the
 // difference between a link and code needs, close to what the client renders as a link.
 func Links(text string, own func(host string) bool, max int) []string {
@@ -91,33 +92,90 @@ var (
 const quote = 0
 
 // prose returns the paragraphs of a text that are not code blocks, each as the lines it is made of, without the markers
-// of the quotes and lists they stand in. Inline code is still in them. Headings and lines across the text are none: the
-// client does not render them (docs/specification.md 3.7).
+// of the quotes and lists they stand in. A heading is a paragraph of its own, and so is every cell of a table. Inline
+// code and formulas within a line are still in them; a formula on lines of its own is a block of code.
 func prose(text string) []string {
-	var blocks, paragraph []string
+	return structure(text).blocks
+}
+
+// document is what reading a text finds in it.
+type document struct {
+	blocks []string
+	tables []table
+	// plain are the lines that a heading or a table is made of, by their number, as they read without its signs.
+	plain map[int]string
+}
+
+// structure reads a text as the client does (apps/web/src/lib/markdown-structure.ts): a table that is larger than allowed,
+// or behind so many others that their cells are too many, is text, and the text is read again without it.
+func structure(text string) document {
+	lines := strings.Split(text, "\n")
+	refused := map[int]bool{}
+	for readings := 1; ; readings++ {
+		read := readBlocks(lines, refused, readings <= maxReadings)
+		tooLarge := refusedTables(read.tables)
+		if len(tooLarge) == 0 {
+			return read
+		}
+		for _, one := range tooLarge {
+			for line := one.first; line <= one.last; line++ {
+				refused[line] = true
+			}
+		}
+	}
+}
+
+// readBlocks reads the lines of a text. No table begins in a line that is refused, and none at all without tables.
+func readBlocks(lines []string, refused map[int]bool, tables bool) document {
+	read := document{plain: map[int]string{}}
+	var paragraph []string
 	flush := func() {
 		if len(paragraph) > 0 {
-			blocks = append(blocks, strings.Join(paragraph, "\n"))
+			read.blocks = append(read.blocks, strings.Join(paragraph, "\n"))
 			paragraph = nil
 		}
 	}
 	var around []int // the containers the line before stands in, the outermost first
-	var code string  // the fence of the code block the line is in, empty outside of one
-	for _, raw := range strings.Split(text, "\n") {
-		line, within := inside(withoutTabs(raw), around)
+	var code string  // the fence of the code block or the formula the line is in, empty outside of one
+	inTable := false // whether the line before belongs to the last table
+	// beginsTable reports whether a line is the header of a table, and reads it then.
+	beginsTable := func(number int, markers, line string) bool {
+		if !tables || refused[number] || number+1 == len(lines) {
+			return false
+		}
+		below, within := inside(withoutTabs(lines[number+1]), around)
+		columns := tableColumns(line, below)
+		if within < len(around) || columns == 0 {
+			return false
+		}
+		flush()
+		inTable = true
+		read.tables = append(read.tables, table{first: number, last: number + 1, columns: columns})
+		cells := cellsOf(line, columns)
+		read.blocks = append(read.blocks, cells...)
+		read.plain[number] = markers + strings.Join(cells, " ")
+		return true
+	}
+	for number, raw := range lines {
+		whole, last := withoutTabs(raw), number == len(lines)-1
+		line, within := inside(whole, around)
 		if code != "" && within == len(around) {
-			marker := fence.FindStringSubmatch(line)
-			if marker != nil && marker[1][0] == code[0] && len(marker[1]) >= len(code) && blank(line[len(marker[0]):]) {
+			if closesCode(line, code) {
 				code = ""
 			}
 			continue
 		}
 		// A block of code ends with the quote or the item it is in, closed or not.
 		code = ""
+		// Right behind a table in a quote or an item, a line without their markers is the text after it, not a header.
+		leavesTable := inTable && within < len(around)
 		if within < len(around) {
-			if len(paragraph) > 0 && continues(line) {
+			inTable = false
+			if len(paragraph) > 0 && continues(line, last) {
 				// The paragraph goes on without the markers it began with.
-				paragraph = append(paragraph, line)
+				if !beginsTable(number, whole[:len(whole)-len(line)], line) {
+					paragraph = append(paragraph, line)
+				}
 				continue
 			}
 			flush()
@@ -126,6 +184,7 @@ func prose(text string) []string {
 		for {
 			if marker := quoteMarker.FindString(line); marker != "" {
 				flush()
+				inTable, leavesTable = false, false
 				around, line = append(around, quote), line[len(marker):]
 				continue
 			}
@@ -134,6 +193,7 @@ func prose(text string) []string {
 				break
 			}
 			flush()
+			inTable, leavesTable = false, false
 			// The content begins after up to four spaces; behind more of them, it is an indented code block.
 			columns := len(strings.TrimSuffix(marker[0], " ")) + 1
 			line = line[len(marker[0]):]
@@ -142,20 +202,44 @@ func prose(text string) []string {
 			}
 			around = append(around, columns)
 		}
-		switch opening := opensCode(line); {
+		markers := whole[:len(whole)-len(line)]
+		if inTable {
+			current := &read.tables[len(read.tables)-1]
+			if number == current.first+1 {
+				// The row of dashes below the header.
+				read.plain[number] = ""
+				continue
+			}
+			if !blank(line) && opensCode(line, last) == "" && headingText(line) == "" && indentation(line) < 4 {
+				current.last = number
+				cells := cellsOf(line, current.columns)
+				read.blocks = append(read.blocks, cells...)
+				read.plain[number] = strings.Join(cells, " ")
+				continue
+			}
+			inTable = false
+		}
+		opening, title := opensCode(line, last), headingText(line)
+		switch {
 		case blank(line):
 			flush()
 		case opening != "":
 			flush()
 			code = opening
+		case title != "":
+			flush()
+			read.blocks = append(read.blocks, title)
+			read.plain[number] = markers + title
 		case len(paragraph) == 0 && indentation(line) >= 4:
 			// Indented by four columns, and not the continuation of a paragraph: an indented code block.
 		default:
-			paragraph = append(paragraph, line)
+			if leavesTable || !beginsTable(number, markers, line) {
+				paragraph = append(paragraph, line)
+			}
 		}
 	}
 	flush()
-	return blocks
+	return read
 }
 
 // withoutTabs is a line with its tabs as the spaces up to the next column that is a multiple of four.
@@ -187,14 +271,26 @@ func blank(line string) bool {
 	return strings.Trim(line, " ") == ""
 }
 
-// opensCode returns the fence with which a line opens a block of code, empty if it opens none. A fence of backticks has
-// none in what follows it: that is inline code.
-func opensCode(line string) string {
+// opensCode returns the fence with which a line opens a block of code or a formula, empty if it opens none. A fence of
+// backticks has none in what follows it: that is inline code. A formula has nothing else on its first line, and another
+// line after it: last is whether the text ends with this one.
+func opensCode(line string, last bool) string {
+	if !last && formulaFence.MatchString(line) {
+		return formulaSign
+	}
 	marker := fence.FindStringSubmatch(line)
 	if marker == nil || (marker[1][0] == '`' && strings.Contains(line[len(marker[0]):], "`")) {
 		return ""
 	}
 	return marker[1]
+}
+
+// closesCode reports whether a line ends the block that a fence opened: with at least as many of its signs, and nothing
+// else.
+func closesCode(line, opening string) bool {
+	rest := strings.TrimRight(line, " ")
+	signs := strings.TrimLeft(rest, " ")
+	return len(rest)-len(signs) <= 3 && len(signs) >= len(opening) && strings.Trim(signs, opening[:1]) == ""
 }
 
 // inside takes the markers and the indentation of the containers off a line, as far as it still stands in them, and
@@ -220,8 +316,8 @@ func inside(line string, around []int) (string, int) {
 
 // continues reports whether a line that has left the containers of a paragraph still belongs to it: unless it begins
 // something of its own.
-func continues(line string) bool {
-	return !blank(line) && opensCode(line) == "" && !quoteMarker.MatchString(line) && !listMarker.MatchString(line)
+func continues(line string, last bool) bool {
+	return !blank(line) && opensCode(line, last) == "" && headingText(line) == "" && !quoteMarker.MatchString(line) && !listMarker.MatchString(line)
 }
 
 // interrupts reports whether the item of a list that a line opens may follow a paragraph without a blank line: a line
@@ -237,6 +333,8 @@ var (
 	inlineLink = regexp.MustCompile(`\]\(\s*(?:<([^<>\n]*)>|([^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*))`)
 	// literal is a link without markup as GitHub's Markdown recognizes it: a scheme or www. and a domain.
 	literal = regexp.MustCompile(`(?i:https?://|www\.)[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*[^\s<]*`)
+	// addressStart is how each of them begins.
+	addressStart = regexp.MustCompile(`(?i:https?://|www\.)[\p{L}\p{N}_-]`)
 )
 
 // linksIn returns the links of a paragraph in the order they stand, without those in inline code. A link
@@ -325,20 +423,41 @@ func trimLiteral(address string) string {
 	}
 }
 
-// blankInlineCode returns a paragraph with its inline code replaced by the byte with, of the same length: a
-// run of backticks opens code up to the next run of exactly as many.
+// blankInlineCode returns a paragraph with its inline code and its formulas replaced by the byte with, of the same length:
+// a run of backticks opens code up to the next run of exactly as many, and two dollar signs open a formula up to the next
+// two. The dollar signs of an address are part of it.
 func blankInlineCode(paragraph string, with byte) string {
 	text := []byte(paragraph)
+	var ahead [][2]int // the addresses from i on, read once there are dollar signs
+	read := false
+	blanked := 0 // where the last code or formula ends: an address that begins in it is none
 	for i := 0; i < len(text); {
-		if text[i] != '`' || (i > 0 && text[i-1] == '\\') {
+		sign := text[i]
+		if sign == '\\' && i+1 < len(text) && isPunctuation(text[i+1]) {
+			i += 2
+			continue
+		}
+		if sign != '`' && sign != '$' {
 			i++
 			continue
 		}
-		run := 1
-		for i+run < len(text) && text[i+run] == '`' {
-			run++
+		if sign == '$' {
+			if !read {
+				ahead, read = addresses(text, i), true
+			}
+			for len(ahead) > 0 && (ahead[0][1] <= i || ahead[0][0] < blanked) {
+				ahead = ahead[1:]
+			}
+			if len(ahead) > 0 && ahead[0][0] <= i {
+				i = ahead[0][1]
+				continue
+			}
 		}
-		end := closingRun(text, i+run, run)
+		run := runOf(text, i)
+		end := -1
+		if sign == '`' || run == len(formulaSign) {
+			end = closingRun(text, i+run, sign, run)
+		}
 		if end < 0 {
 			i += run
 			continue
@@ -348,22 +467,64 @@ func blankInlineCode(paragraph string, with byte) string {
 				text[j] = with
 			}
 		}
-		i = end
+		i, blanked = end, end
 	}
 	return string(text)
 }
 
-// closingRun returns where the run of exactly n backticks that closes inline code ends, -1 if none does.
-func closingRun(text []byte, from, n int) int {
+// addresses returns where the links with a scheme or www. begin and end, with and without markup, unless they end before
+// from: one in angle brackets ends with them, the target of [text](target) with its parenthesis, any other at the next
+// white space.
+func addresses(text []byte, from int) [][2]int {
+	var found [][2]int
+	for at := 0; ; {
+		match := addressStart.FindIndex(text[at:])
+		if match == nil {
+			return found
+		}
+		start, end := at+match[0], at+match[1]
+		before := string(text[max(0, start-utf8.UTFMax):start])
+		inBrackets, isTarget, open := strings.HasSuffix(before, "<"), strings.HasSuffix(before, "]("), 0
+		for ; end < len(text) && !strings.ContainsRune(" \t\n<", rune(text[end])); end++ {
+			switch text[end] {
+			case '(':
+				open++
+			case ')':
+				open--
+			}
+			if (inBrackets && text[end] == '>') || (isTarget && open < 0) {
+				break
+			}
+		}
+		if end > from && startsLink(before, text[start]) {
+			found = append(found, [2]int{start, end})
+		}
+		at = end
+	}
+}
+
+// isPunctuation reports whether a backslash in front of a character makes it text.
+func isPunctuation(c byte) bool {
+	return c > ' ' && c < 0x7f && (c < '0' || c > '9') && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z')
+}
+
+// runOf returns how often the character at from follows itself.
+func runOf(text []byte, from int) int {
+	run := 1
+	for from+run < len(text) && text[from+run] == text[from] {
+		run++
+	}
+	return run
+}
+
+// closingRun returns where the run of exactly n signs ends that closes inline code or a formula, -1 if none does.
+func closingRun(text []byte, from int, sign byte, n int) int {
 	for i := from; i < len(text); {
-		if text[i] != '`' {
+		if text[i] != sign {
 			i++
 			continue
 		}
-		run := 1
-		for i+run < len(text) && text[i+run] == '`' {
-			run++
-		}
+		run := runOf(text, i)
 		if run == n {
 			return i + run
 		}

@@ -13,6 +13,15 @@
   }
 }
 
+/* STIX Two Math, the font of formulas (src/components/message/formula.tsx), loaded with the first one: without a font made
+   for them, brackets and roots do not grow with what they hold, and not every device brings one. Its license goes along
+   (public/fonts/OFL.txt). */
+@font-face {
+  font-family: "Nacho Math";
+  src: url("./fonts/stix-two-math.woff2") format("woff2");
+  font-display: swap;
+}
+
 /*
  * Nacho's theme. Description of all tokens and roles: DESIGN.md.
  * This is the only file with raw color values; everywhere else the semantic tokens apply.
@@ -305,6 +314,11 @@
   --text-heading: 1rem;
   --text-heading--line-height: 1.5rem;
   --text-heading--font-weight: 650;
+  /* The largest heading in a message (`# `); the smaller ones are `heading` and `body`. */
+  --text-headline: 1.125rem;
+  --text-headline--line-height: 1.625rem;
+  --text-headline--font-weight: 650;
+  --text-headline--letter-spacing: -0.005em;
   --text-body: 0.9375rem;
   --text-body--line-height: 1.5rem;
   --text-body--font-weight: 400;
@@ -673,6 +687,31 @@
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
+  }
+
+  /* A formula. Its letters are smaller than those of the text at the same size. */
+  math {
+    font-family: "Nacho Math", math;
+    font-size: 1.1em;
+  }
+
+  /* Lines through a part of a formula (`\cancel`, `\sout`), which not every browser can draw in MathML. */
+  math [data-strike] {
+    --strike:
+      transparent calc(50% - 0.04em), currentColor calc(50% - 0.04em), currentColor calc(50% + 0.04em),
+      transparent calc(50% + 0.04em);
+  }
+  math [data-strike="up"] {
+    background-image: linear-gradient(to bottom right, var(--strike));
+  }
+  math [data-strike="down"] {
+    background-image: linear-gradient(to bottom left, var(--strike));
+  }
+  math [data-strike="up down"] {
+    background-image: linear-gradient(to bottom right, var(--strike)), linear-gradient(to bottom left, var(--strike));
+  }
+  math [data-strike="across"] {
+    background-image: linear-gradient(to bottom, var(--strike));
   }
 
   /* The row a permalink leads to, with reduced motion: its ring shows also when a click led there, inside the row,

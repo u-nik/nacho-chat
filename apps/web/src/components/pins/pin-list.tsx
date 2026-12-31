@@ -20,6 +20,7 @@ import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
 import { pinOf } from "@/lib/pins";
+import { unstructured } from "@/lib/plain-text";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { pinQueries } from "@/lib/queries/pins";
 import { useLocale, useMessages } from "@/messages";
@@ -79,7 +80,13 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
           const text =
             shown.body === ""
               ? withoutText(shown.attachments.length, messages)
-              : decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
+              : decodeMentions(
+                  unstructured(shown.body),
+                  shown.mentions,
+                  channelName,
+                  knownCodeRanges,
+                  shown.groupMentions,
+                ).text;
           return (
             <li key={message.id}>
               <Link

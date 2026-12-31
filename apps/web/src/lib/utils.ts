@@ -7,6 +7,7 @@ export const TEXT_ROLES = [
   "display",
   "title",
   "heading",
+  "headline",
   "body",
   "label",
   "caption",

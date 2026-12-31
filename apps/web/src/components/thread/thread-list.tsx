@@ -19,6 +19,7 @@ import { said, withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
+import { unstructured } from "@/lib/plain-text";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { threadQueries } from "@/lib/queries/threads";
 import { useLocale, useMessages } from "@/messages";
@@ -71,7 +72,13 @@ export function ThreadList({ space }: { space: Space }) {
               ? messages.message.deleted
               : shown.body === ""
                 ? withoutText(shown.attachments.length, messages)
-                : decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
+                : decodeMentions(
+                    unstructured(shown.body),
+                    shown.mentions,
+                    channelName,
+                    knownCodeRanges,
+                    shown.groupMentions,
+                  ).text;
           return (
             <li key={root.id}>
               <Link

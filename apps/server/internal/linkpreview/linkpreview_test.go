@@ -1,10 +1,13 @@
 package linkpreview
 
 import (
+	"encoding/json"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func own(host string) bool {
@@ -35,6 +38,12 @@ func TestLinks(t *testing.T) {
 		{"a backtick without its pair", "`https://outside.example", []string{"https://outside.example"}},
 		{"in a fenced block", "```\nhttps://inside.example\n```\nhttps://outside.example", []string{"https://outside.example"}},
 		{"in a fenced block with tildes", "~~~go\nhttps://inside.example\n~~~~\nhttps://outside.example", []string{"https://outside.example"}},
+		{"in a formula", "$$https://inside.example$$ https://outside.example", []string{"https://outside.example"}},
+		{"two dollar signs in addresses", "https://one.example/a$$b and https://two.example/c$$d", []string{"https://one.example/a$$b", "https://two.example/c$$d"}},
+		{"two dollar signs in a target", "[a](https://one.example/$$b$$) <https://two.example/$$c$$>", []string{"https://one.example/$$b$$", "https://two.example/$$c$$"}},
+		{"a formula right behind a link", "[a](https://one.example)$$https://inside.example$$", []string{"https://one.example"}},
+		{"in a formula on lines of its own", "$$\nhttps://inside.example\n$$\nhttps://outside.example", []string{"https://outside.example"}},
+		{"in a heading and in a table", "# https://a.example\n| https://b.example | c |\n|--|--|\n| d | https://c.example| https://hidden.example |", []string{"https://a.example", "https://b.example", "https://c.example"}},
 		{"in a fence that never closes", "https://before.example\n```\nhttps://inside.example", []string{"https://before.example"}},
 		{"in a fence in a quote", "> ```\n> https://inside.example\n> ```\n> https://outside.example", []string{"https://outside.example"}},
 		{"in an indented block", "Code:\n\n    https://inside.example\n\nhttps://outside.example", []string{"https://outside.example"}},
@@ -82,12 +91,59 @@ func TestText(t *testing.T) {
 		"1. a\nb\n\n   c\n2. d":                {"a\nb", "c", "d"},
 		"a\n2026. b":                           {"a\n2026. b"},
 		"a\n> b\nc":                            {"a", "b\nc"},
-		"# a\nb\n---\nc":                       {"# a\nb\n---\nc"},
+		"# a\nb\n---\nc":                       {"a", "b\n---\nc"},
+		"a\n# b #\n#c":                         {"a", "b", "#c"},
+		"a | b\n:-|-\n c |\n\nd":               {"a", "b", "c", "d"},
+		"a $$b$$ $c$":                          {"a " + strings.Repeat(Gap, 5) + " $c$"},
+		"a\n$$\nb\n$$\nc":                      {"a", "c"},
 		"-\ta\n\n\tb\n\n\t\tc":                 {"a", "b"},
 		"a &amp; b &nothing; c":                {"a & b &nothing; c"},
 	} {
 		if got := Text(text); !slices.Equal(got, want) {
 			t.Errorf("Text(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+// The client reads the same texts in its tests (apps/web/tests/unit/plain-text.test.mjs).
+func TestATextReadsInOneLine(t *testing.T) {
+	raw, err := os.ReadFile("testdata/unstructured.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Name, Text, Reads string }
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		if got := strings.Join(strings.Fields(Unstructured(tc.Text)), " "); got != tc.Reads {
+			t.Errorf("%s: got %q, want %q", tc.Name, got, tc.Reads)
+		}
+	}
+}
+
+// A table that the client shows as text is text here, too: its limits are the same.
+func TestATableAboveTheLimitsIsText(t *testing.T) {
+	table := func(columns, rows int) string {
+		return "|" + strings.Repeat("a|", columns) + "\n|" + strings.Repeat("-|", columns) + "\n" + strings.Repeat("b\n", rows)
+	}
+	for _, tc := range []struct {
+		name  string
+		text  string
+		cells int
+	}{
+		{"the largest", table(maxTableColumns, maxTableRows), maxTableColumns + maxTableRows},
+		{"a column too many", table(maxTableColumns+1, 1), 1},
+		{"a row too many", table(1, maxTableRows+1), 1},
+		{"one more behind the largest", table(maxTableColumns, maxTableRows) + "\n" + table(1, 1), maxTableColumns + maxTableRows + 1},
+		{"a wide header above thousands of rows", table(500, 4500), 1},
+	} {
+		start := time.Now()
+		if got := len(Text(tc.text)); got != tc.cells {
+			t.Errorf("%s: %d paragraphs and cells, want %d", tc.name, got, tc.cells)
+		}
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("%s: took %v", tc.name, took)
 		}
 	}
 }

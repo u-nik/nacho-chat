@@ -4,6 +4,7 @@ import { withEmojiNames } from "@/lib/custom-emoji";
 import { said, withoutText } from "@/lib/forwarding";
 import { memberLabel } from "@/lib/members";
 import { arrivedSince, summarize } from "@/lib/messages";
+import { unstructured } from "@/lib/plain-text";
 import { useMessages } from "@/messages";
 import type { Message } from "@/types";
 
@@ -42,7 +43,7 @@ export function useAnnouncement(
           text:
             body === ""
               ? withoutText(attachments.length, texts)
-              : summarize(withEmojiNames(body, customEmoji ?? []), ANNOUNCEMENT_LENGTH),
+              : summarize(withEmojiNames(unstructured(body), customEmoji ?? []), ANNOUNCEMENT_LENGTH),
         }),
       });
     }

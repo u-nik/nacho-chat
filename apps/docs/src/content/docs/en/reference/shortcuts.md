@@ -37,6 +37,11 @@ description: All shortcuts with their default keys, and how to assign other keys
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>8</kbd> | Bulleted list |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>9</kbd> | Quote |
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Code block |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>0</kbd> | Text instead of a heading |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | [Heading](../messages/write.md#headings) of size 1, 2 or 3 |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | Insert a [table](../messages/write.md#tables); in a table, open its menu |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> | Insert or change a [formula](../messages/write.md#formulas) |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> in a table | Next or previous cell |
 
 ## Calls and emoji
 
@@ -59,7 +64,7 @@ description: All shortcuts with their default keys, and how to assign other keys
 - A combination that is already in use is refused; Nacho names the shortcut that has it.
 - If your system uses a combination itself, it does not reach Nacho. The GNOME desktop on Linux, for example, records the screen with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>. Assign other keys then.
 
-<kbd>Enter</kbd>, <kbd>Shift</kbd>+<kbd>Enter</kbd> and <kbd>↑</kbd> in the empty field cannot be changed.
+<kbd>Enter</kbd>, <kbd>Shift</kbd>+<kbd>Enter</kbd>, <kbd>Tab</kbd> in a table and <kbd>↑</kbd> in the empty field cannot be changed.
 
 ## On several devices
 

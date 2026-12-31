@@ -4,7 +4,10 @@ import {
   type Block,
   BOLD,
   CODE,
+  DELIMITER_ROW,
   fingerprint,
+  formulaInLine,
+  formulaText,
   type Inline,
   ITALIC,
   isBlank,
@@ -12,6 +15,7 @@ import {
   type ListBlock,
   normalBlocks,
   STRIKETHROUGH,
+  type TableBlock,
 } from "./document.ts";
 import {
   markNames,
@@ -124,9 +128,14 @@ const ADDRESS = /(?:https?:\/\/|www\.)[^\s<]*/giu;
 // escape inside would keep it text. Kept as it is wherever it still reads as text.
 const SHORTCODE = /:[a-z0-9_-]+:/gu;
 
-// What at the start of a line would begin a block: a quote, a list item.
+// What at the start of a line would begin a block: a quote, a list item, a heading.
 const BULLET_START = /^[-+*](?=[ \t]|$)/u;
 const ORDERED_START = /^(\d{1,9})([.)])(?=[ \t]|$)/u;
+const HEADING_START = /^#{1,6}[ \t]/u;
+// The signs around a formula: two dollar signs, no more and no fewer. Alone on a line, they begin one on its own lines.
+const FORMULA_SIGNS = /(?<!\$)\$\$(?!\$)/gu;
+const FORMULA_START = /^\$\$[ \t]*$/u;
+const DOLLARS = /^\$+$/u;
 
 type CharKind = "space" | "punctuation" | "other";
 
@@ -151,19 +160,24 @@ function reference(char: string): string {
   return `&#${char.codePointAt(0) ?? 0};`;
 }
 
-// Text as code: the fence is longer than any run of backticks in it; a space keeps it apart from a backtick at its edge
-// and keeps spaces at both edges (Markdown drops one on each side).
+// A space at both edges, where the sign around a text would otherwise be read as part of it, or a space it has there
+// would be dropped (Markdown drops one on each side).
+function padded(text: string, sign: string): string {
+  const pad =
+    text.startsWith(sign) || text.endsWith(sign) || (text.startsWith(" ") && text.endsWith(" ") && text.trim() !== "")
+      ? " "
+      : "";
+  return pad + text + pad;
+}
+
+// Text as code: the fence is longer than any run of backticks in it.
 function codeSpan(text: string): string {
   const runs = new Set(text.match(/`+/gu) ?? []);
   let fence = "`";
   while (runs.has(fence)) {
     fence += "`";
   }
-  const pad =
-    text.startsWith("`") || text.endsWith("`") || (text.startsWith(" ") && text.endsWith(" ") && text.trim() !== "")
-      ? " "
-      : "";
-  return fence + pad + text + pad + fence;
+  return fence + padded(text, "`") + fence;
 }
 
 // Where a link leads. A character reference in it would be read as its character (`&copy;` as ©): its `&` is escaped.
@@ -198,7 +212,8 @@ function addressEnd(text: string, start: number, end: number): number {
 }
 
 // Escapes what in a run of text Markdown would read as something else. `before`, `after`: the characters around it in
-// the line ("" at its edges); `lineStart`: the run starts the line; `link`: the run is the text of a link.
+// the line ("" at its edges); `lineStart`: the run starts the line; `link`: the run is the text of a link; `cell`: it
+// stands in a table, where a pipe ends the cell.
 function escapeText(
   text: string,
   {
@@ -206,10 +221,14 @@ function escapeText(
     after,
     lineStart,
     link,
+    cell,
     escaping,
-  }: { before: string; after: string; lineStart: boolean; link: boolean; escaping: Escaping },
+  }: { before: string; after: string; lineStart: boolean; link: boolean; cell: boolean; escaping: Escaping },
 ): string {
   const chars = [...text];
+  // One pair of dollar signs alone is no formula.
+  const formulaSigns = ranges(text, FORMULA_SIGNS);
+  const formulas = escaping === "full" || formulaSigns.length > 1;
   // In the text of a link an address links nothing (GFM): it is text like any other there.
   const addresses = link ? [] : ranges(text, ADDRESS);
   const shortcodes = ranges(text, SHORTCODE);
@@ -286,10 +305,19 @@ function escapeText(
       case "&":
         escaped = REFERENCE.test(rest) || (escaping === "full" && !inAddress);
         break;
+      case "|":
+        escaped = cell || (escaping === "full" && !inAddress);
+        break;
+      case "$":
+        // Right beside a formula, the signs would be read as some of its own.
+        escaped =
+          (formulas && formulaSigns.some(([start]) => at === start)) ||
+          (before === "$" && DOLLARS.test(text.slice(0, offset))) ||
+          (after === "$" && DOLLARS.test(rest));
+        break;
       case ">":
       case "!":
       case "#":
-      case "|":
         escaped = escaping === "full" && !inAddress;
         break;
       default:
@@ -300,8 +328,13 @@ function escapeText(
   if (!lineStart) {
     return out;
   }
-  // At the start of a line: a quote, a list item.
-  if (out.startsWith(">") || BULLET_START.test(out)) {
+  // At the start of a line: a quote, a list item, a heading, a formula on its own lines.
+  if (
+    out.startsWith(">") ||
+    BULLET_START.test(out) ||
+    HEADING_START.test(out) ||
+    (after === "" && FORMULA_START.test(out))
+  ) {
     return `\\${out}`;
   }
   return out.replace(ORDERED_START, "$1\\$2");
@@ -323,7 +356,12 @@ function leadingChar(inline: Inline | undefined): string {
   if (inline.type === "text") {
     return (inline.format & CODE) !== 0 ? "`" : firstChar(inline.text);
   }
-  return inline.type === "link" ? "[" : "<";
+  return inline.type === "link" ? "[" : inline.type === "formula" ? "$" : "<";
+}
+
+// A line of a text under another one, which must not make a table of the two.
+function noDelimiterRow(line: string): string {
+  return DELIMITER_ROW.test(line) ? `\\${line}` : line;
 }
 
 // The signs that close and open formats between two runs. Markdown reads a sign as closing only if it follows other
@@ -509,7 +547,7 @@ class Writer {
 
   // One line of text: formats as `**`, `*` and `~~` around the runs that have them, opened in the order in which they
   // end later and closed where the next run does not have them.
-  line(inlines: readonly Inline[], escaping: Escaping, { link = false, lineStart = true } = {}): string {
+  line(inlines: readonly Inline[], escaping: Escaping, { link = false, lineStart = true, cell = false } = {}): string {
     let out = "";
     const open: number[] = [];
     // Where signs stand in the line, and whether they open a format.
@@ -572,7 +610,9 @@ class Writer {
       const next = inlines[index + 1];
       // Where the formats change, a sign follows the inline.
       const after = (next === undefined ? 0 : outerFormat(next)) === format ? leadingChar(next) : "*";
-      step(format, index, (before, start) => this.inline(inline, { before, after, lineStart: start, link, escaping }));
+      step(format, index, (before, start) =>
+        this.inline(inline, { before, after, lineStart: start, link, cell, escaping }),
+      );
     });
     step(0, inlines.length, () => "");
     return out;
@@ -580,11 +620,15 @@ class Writer {
 
   private inline(
     inline: Inline,
-    context: { before: string; after: string; lineStart: boolean; link: boolean; escaping: Escaping },
+    context: { before: string; after: string; lineStart: boolean; link: boolean; cell: boolean; escaping: Escaping },
   ): string {
+    // In a cell, every pipe is escaped, in code as well.
+    const held = (markdown: string): string => (context.cell ? markdown.replaceAll("|", "\\|") : markdown);
     switch (inline.type) {
       case "text":
-        return (inline.format & CODE) !== 0 ? codeSpan(inline.text) : escapeText(inline.text, context);
+        return (inline.format & CODE) !== 0 ? held(codeSpan(inline.text)) : escapeText(inline.text, context);
+      case "formula":
+        return held(formulaText(padded(inline.source, "$")));
       case "mention":
         return this.name(inline.pick);
       case "emoji":
@@ -592,7 +636,8 @@ class Writer {
       case "link": {
         const outer = outerFormat(inline);
         const children = inline.children.map((run): LinkInline => ({ ...run, format: run.format & ~outer }));
-        return `[${this.line(children, context.escaping, { link: true, lineStart: false })}](${destination(inline.url)})`;
+        const text = this.line(children, context.escaping, { link: true, lineStart: false, cell: context.cell });
+        return `[${text}](${held(destination(inline.url))})`;
       }
       case "break":
         return "";
@@ -609,7 +654,10 @@ class Writer {
         lines[lines.length - 1]?.push(inline);
       }
     }
-    const written = lines.map((line) => this.line(line, escaping));
+    const written = lines.map((line, index) => {
+      const markdown = this.line(line, escaping);
+      return index === 0 ? markdown : noDelimiterRow(markdown);
+    });
     while (written[0] === "") {
       written.shift();
     }
@@ -653,31 +701,51 @@ class Writer {
     return `${fence}${block.language}\n${block.text === "" ? "" : `${block.text}\n`}${fence}`;
   }
 
+  // A heading. Signs at its end, after a space, would close it.
+  private heading(block: Extract<Block, { type: "heading" }>, escaping: Escaping): string {
+    const text = this.line(block.children, escaping, { lineStart: false });
+    return `${"#".repeat(block.level)} ${text.replace(/(^|[ \t])(#+)$/u, "$1\\$2")}`;
+  }
+
+  private table({ align, rows }: TableBlock, escaping: Escaping): string {
+    const row = (cells: readonly string[]): string => `|${cells.map((cell) => ` ${cell} `).join("|")}|`;
+    const [header = "", ...body] = rows.map((cells) =>
+      row(cells.map((cell) => this.line(cell, escaping, { lineStart: false, cell: true }))),
+    );
+    const delimiter = align.map((side) => {
+      const [left, right] = [side === "left" || side === "center", side === "right" || side === "center"];
+      return `${left ? ":" : "-"}-${right ? ":" : "-"}`;
+    });
+    return [header, row(delimiter), ...body].join("\n");
+  }
+
   // A paragraph: whole where it reads back as it is; otherwise line by line, so that a line that needs every sign escaped
   // leaves the others as they are; at last with every sign escaped.
   private paragraph(lines: Block[], from: Escaping): string {
     const write = (line: Block, escaping: Escaping): string =>
       line.type === "line" ? this.line(line.children, escaping) : "";
-    const whole = lines.map((line) => write(line, from)).join("\n");
+    const joined = (written: readonly string[]): string =>
+      written.map((line, index) => (index === 0 ? line : noDelimiterRow(line))).join("\n");
+    const whole = joined(lines.map((line) => write(line, from)));
     if (!this.checking || from === "full" || this.readsAs(whole, lines)) {
       return whole;
     }
     // A line keeps how it was written while the person types in another one.
-    const lined = lines
-      .map((line) =>
+    const lined = joined(
+      lines.map((line) =>
         this.cached(`line ${fingerprint([line])}`, from, () =>
           this.checked([line], from, (escaping) => write(line, escaping)),
         ),
-      )
-      .join("\n");
+      ),
+    );
     if (this.readsAs(lined, lines)) {
       return lined;
     }
-    const full = lines.map((line) => write(line, "full")).join("\n");
+    const full = joined(lines.map((line) => write(line, "full")));
     return this.readsAs(full, lines) ? full : lined;
   }
 
-  // A list, a quote or a code block.
+  // Every block but a paragraph.
   private fresh(blocks: Block[], sign: string, escaping: Escaping): string {
     const [block] = blocks;
     switch (block?.type) {
@@ -694,6 +762,12 @@ class Writer {
       }
       case "code":
         return this.code(block);
+      case "heading":
+        return this.heading(block, escaping);
+      case "table":
+        return this.table(block, escaping);
+      case "formula":
+        return `$$\n${block.source === "" ? "" : `${block.source}\n`}$$`;
       default:
         return this.paragraph(blocks, escaping);
     }
@@ -830,6 +904,8 @@ function plainText(blocks: readonly Block[]): { marked: string; picks: NamePick[
         return mark(inline.pick);
       case "emoji":
         return mark({ kind: "emoji", name: inline.name });
+      case "formula":
+        return formulaText(formulaInLine(inline.source));
       case "link":
         return inline.children.map(plain).join("");
       case "break":

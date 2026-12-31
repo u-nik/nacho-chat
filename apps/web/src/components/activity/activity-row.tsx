@@ -12,6 +12,7 @@ import { formatDateTime, formatRecent } from "@/lib/format";
 import { said, withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { decodeMentions } from "@/lib/mentions";
+import { unstructured } from "@/lib/plain-text";
 import { textAround } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import type { ActivityEntry, Conversation, Space } from "@/types";
@@ -134,7 +135,8 @@ function textOf(
 ): string | null {
   const shown = said(message);
   if (shown.body !== "") {
-    return decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
+    return decodeMentions(unstructured(shown.body), shown.mentions, channelName, knownCodeRanges, shown.groupMentions)
+      .text;
   }
   if (message.kind === "call") {
     return reactions === null ? null : messages.call.entry;

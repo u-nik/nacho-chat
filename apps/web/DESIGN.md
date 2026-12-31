@@ -246,17 +246,18 @@ sets.
 A text role sets size, line height, weight and letter spacing together. Only these roles exist; Tailwind's sizes
 (`text-sm`, `text-lg`), arbitrary values (`text-[13px]`) and standalone `leading-*`, `tracking-*` are not allowed.
 
-| Class          | Size / line height           | Usage                                 |
-| -------------- | ---------------------------- | ------------------------------------- |
-| `text-display` | 28 / 36 px, bold             | Heading of a page outside the chat    |
-| `text-title`   | 20 / 28 px, semibold         | Title of a view or dialog             |
-| `text-heading` | 16 / 24 px, semibold         | Heading of a section within a view    |
-| `text-body`    | 15 / 24 px                   | Body text, messages; document default |
-| `text-label`   | 14 / 20 px, medium           | Buttons, labels, navigation           |
-| `text-caption` | 13 / 18 px                   | Secondary details, status, time       |
-| `text-code`    | 13 / 20 px, with `font-mono` | Code                                  |
-| `text-entry`   | 16 / 24 px                   | Text fields on a touch screen         |
-| `text-emoji`   | 32 / 40 px                   | A message of nothing but a few emoji  |
+| Class           | Size / line height           | Usage                                 |
+| --------------- | ---------------------------- | ------------------------------------- |
+| `text-display`  | 28 / 36 px, bold             | Heading of a page outside the chat    |
+| `text-title`    | 20 / 28 px, semibold         | Title of a view or dialog             |
+| `text-headline` | 18 / 26 px, semibold         | Largest heading in a message          |
+| `text-heading`  | 16 / 24 px, semibold         | Heading of a section within a view    |
+| `text-body`     | 15 / 24 px                   | Body text, messages; document default |
+| `text-label`    | 14 / 20 px, medium           | Buttons, labels, navigation           |
+| `text-caption`  | 13 / 18 px                   | Secondary details, status, time       |
+| `text-code`     | 13 / 20 px, with `font-mono` | Code                                  |
+| `text-entry`    | 16 / 24 px                   | Text fields on a touch screen         |
+| `text-emoji`    | 32 / 40 px                   | A message of nothing but a few emoji  |
 
 The roles are defined in two places: as tokens in `src/globals.css` and as the list `TEXT_ROLES` in `src/lib/utils.ts`,
 so that `cn` does not mistake a role for a text color and drop it in favor of `text-muted`. A unit test keeps both in
@@ -273,8 +274,9 @@ sit in the font-size group, not in the font-weight group.
 On a touch screen (`pointer-coarse:`), text fields, selects and the composer use `text-entry`: Safari on iOS zooms into
 any field whose text is smaller than 16 px and does not zoom back out.
 
-Font families are the system's (`font-sans`, `font-mono`). A custom font would go into the repository as a file, not
-come from a third-party server: the Content-Security-Policy allows only the app's own origin.
+Font families are the system's (`font-sans`, `font-mono`). A custom font goes into the repository as a file with its
+license, not onto a third-party server: the Content-Security-Policy allows only the app's own origin. There is one, for
+formulas (`math` in `globals.css`): STIX Two Math, at 1.1 times the size of the text, because its letters are smaller.
 
 ## Spacing and sizes
 
@@ -485,7 +487,12 @@ with `MessageSquareShare` at 12 px; in the history below the author's line as "R
 message it answers, underlined at 600, which together are the button into the thread. "Show newer replies" below such a
 message looks like a thread's summary. Reaction chips are `text-caption` at 600; one's own leads with a check mark.
 "(edited)" ends the text's last line in `caption` and `muted`. A code block has 8 × 12 px padding and `text-code` on
-every line, `<pre>` included; a quote has a 4 px bar in `border`. A link preview is a row at most 480 px wide with 12 px
+every line, `<pre>` included; a quote has a 4 px bar in `border`. A heading is `text-headline`, `text-heading` or
+`text-body` in semibold, as far from what stands around it as a paragraph; in the composer it looks the same. A table has
+lines of 1 px in `border` around it and between its rows, 6 × 12 px padding in its cells and its header on
+`surface-raised`; in the composer there are lines between its columns too, which show where an empty cell is;
+wider than the message, it scrolls within it, and so does a formula. A formula takes the color of its text; on a line of
+its own it begins at the left, like the text around it. A link preview is a row at most 480 px wide with 12 px
 padding: the text, and on its right the picture as an 80 px square.
 
 What a message forwards stands below its text as a block as wide as it needs: `rounded-surface` on `surface` with a

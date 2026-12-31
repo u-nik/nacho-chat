@@ -769,7 +769,8 @@ tasks:
             exit 1
           fi
         silent: true
-      # WebKit for the phone projects (tests/e2e/phone.spec.ts).
+      # WebKit for the phone projects (tests/e2e/phone.spec.ts) and for headings, tables and formulas; for those, CI
+      # installs Firefox as well (tests/e2e/playwright.config.ts).
       - npx playwright install chromium webkit
       - npx playwright test {{.CLI_ARGS}}
 

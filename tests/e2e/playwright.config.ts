@@ -51,5 +51,24 @@ export default defineConfig({
     // WebKit hides the caret for Playwright's screenshot with an inline <style>, which the CSP rejects and the guard
     // reports; the trace keeps the pictures of a failure.
     { name: "phone-webkit", use: { ...devices["iPhone 13"], screenshot: "off" }, testMatch: "phone.spec.ts" },
+    // Headings, tables and formulas once more in the other engines: each draws formulas and moves the caret in a table in
+    // its own way (docs/specification.md 3.7). Without the service worker, which these tests need for nothing: desktop
+    // WebKit answers no more under Playwright on macOS once it has taken over the page, and Firefox refuses it without a
+    // certificate it knows. Firefox runs in CI alone: Playwright's does not start on every Mac.
+    {
+      name: "structure-webkit",
+      use: { ...devices["Desktop Safari"], screenshot: "off", serviceWorkers: "block" },
+      testMatch: "rich-text-structure.spec.ts",
+    },
+    ...(process.env.CI
+      ? [
+          {
+            name: "structure-firefox",
+            // It does not read the local certificate authority from the system.
+            use: { ...devices["Desktop Firefox"], ignoreHTTPSErrors: true, serviceWorkers: "block" as const },
+            testMatch: "rich-text-structure.spec.ts",
+          },
+        ]
+      : []),
   ],
 });

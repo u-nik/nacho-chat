@@ -37,6 +37,11 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>8</kbd> | Aufzählung |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>9</kbd> | Zitat |
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>C</kbd> | Codeblock |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>0</kbd> | Text statt einer Überschrift |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | [Überschrift](../messages/write.md#überschriften) der Größe 1, 2 oder 3 |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>G</kbd> | Eine [Tabelle](../messages/write.md#tabellen) einfügen; in einer Tabelle ihr Menü öffnen |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>M</kbd> | Eine [Formel](../messages/write.md#formeln) einfügen oder ändern |
+| <kbd>Tab</kbd> / <kbd>Umschalt</kbd>+<kbd>Tab</kbd> in einer Tabelle | Nächste oder vorige Zelle |
 
 ## Anrufe und Emoji
 
@@ -59,7 +64,7 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 - Eine Kombination, die schon belegt ist, wird abgelehnt; Nacho nennt das Kürzel, das sie hat.
 - Nutzt dein System eine Kombination selbst, kommt sie bei Nacho nicht an. Der GNOME-Desktop unter Linux nimmt zum Beispiel mit <kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>R</kbd> den Bildschirm auf. Lege dann andere Tasten fest.
 
-<kbd>Enter</kbd>, <kbd>Umschalt</kbd>+<kbd>Enter</kbd> und <kbd>↑</kbd> im leeren Feld lassen sich nicht ändern.
+<kbd>Enter</kbd>, <kbd>Umschalt</kbd>+<kbd>Enter</kbd>, <kbd>Tab</kbd> in einer Tabelle und <kbd>↑</kbd> im leeren Feld lassen sich nicht ändern.
 
 ## Auf mehreren Geräten
 

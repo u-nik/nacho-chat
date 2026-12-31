@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/linkpreview"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 )
@@ -47,9 +48,9 @@ func keywordTitle(language, title, keyword string) string {
 }
 
 // notificationBody turns a message into the text of its notification: names in place of the ids of
-// mentions, :name: in place of an emoji of the space, on one line, cut to a length. Markup stays as it was typed. channels are the names of the
-// channels the reader may know. A message without text shows the names of its files. One that forwards another says so
-// where it has no comment.
+// mentions, :name: in place of an emoji of the space, on one line, cut to a length. Markup stays as it was typed, except
+// that a heading is its text and a table its cells. channels are the names of the channels the reader may know. A message
+// without text shows the names of its files. One that forwards another says so where it has no comment.
 func notificationBody(language string, message openapi.Message, channels map[uuid.UUID]string) string {
 	if message.Forwarded != nil && message.Body == "" {
 		author := message.Forwarded.AuthorName
@@ -61,7 +62,7 @@ func notificationBody(language string, message openapi.Message, channels map[uui
 	for _, member := range message.Mentions {
 		names[member.Id.String()] = member.Name
 	}
-	text := memberToken.ReplaceAllStringFunc(message.Body, func(token string) string {
+	text := memberToken.ReplaceAllStringFunc(linkpreview.Unstructured(message.Body), func(token string) string {
 		if name := names[token[2:len(token)-1]]; name != "" {
 			return "@" + name
 		}

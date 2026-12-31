@@ -22,10 +22,18 @@ export const MARKDOWN_READINGS_MAX = 200;
 // milliseconds. A worker with a time limit reads longer ones (src/lib/markdown-reader.ts).
 export const MARKDOWN_SYNC_LENGTH = 1000;
 // This is how long reading a text in the worker may take; whatever takes longer appears as text. Rendering then reads
-// it once more, on the page. An ordinary text of the largest allowed length takes a good quarter of that.
+// it once more, on the page. An ordinary text of the largest allowed length takes a good quarter of that, the largest
+// table about half.
 export const MARKDOWN_TIME_MAX_MS = 50;
 // If the worker does not answer for this long, it is stuck in a text: it is terminated and started again.
 export const MARKDOWN_WORKER_STALL_MS = 250;
+
+// A table with more columns or rows, the header not counted, appears as text, and so does one that would bring all
+// tables of a message above this many cells: as many as the largest table has. A row may be written with fewer cells
+// than the header has, and shows them all the same (src/lib/markdown-structure.ts).
+export const TABLE_COLUMNS_MAX = 20;
+export const TABLE_ROWS_MAX = 100;
+export const TABLE_CELLS_MAX = TABLE_COLUMNS_MAX * (TABLE_ROWS_MAX + 1);
 
 // A code block takes its colors from a worker (src/lib/highlight-runner.ts). This is how long one may take; whatever
 // takes longer stays plain, and the worker is terminated and started again.
@@ -36,6 +44,25 @@ export const HIGHLIGHT_LINE_MAX = 1000;
 // A longer block stays plain: every character can become an element on the page. Counted in units of `length`, not in
 // characters like a message: only a block full of emoji gets above it.
 export const HIGHLIGHT_LENGTH_MAX = LIMITS.messageLength;
+
+// A longer formula appears as its source, and so do those of a message after this many or after this many characters of
+// all together (src/lib/markdown.ts): what they cost whoever opens the conversation grows with their number and length.
+export const FORMULA_LENGTH_MAX = 1000;
+export const FORMULAS_MAX = 50;
+export const FORMULAS_LENGTH_MAX = 3000;
+// This is how long a worker may take for a formula (src/lib/formula-runner.ts); whatever takes longer appears as its
+// source, and the worker is terminated and started again. An ordinary one takes a few milliseconds.
+export const FORMULA_TIME_MAX_MS = 200;
+// This long a formula waits for its font before it shows in another one.
+export const FORMULA_FONT_WAIT_MS = 3000;
+// This many macros a formula may use, and this large one of its rules and gaps may be, in the font size of the text.
+export const FORMULA_EXPANSIONS_MAX = 500;
+export const FORMULA_SIZE_MAX_EM = 5;
+// A formula may become this many elements, and this deep (src/lib/formula-tree.ts); beyond that it appears as its
+// source.
+export const FORMULA_ELEMENTS_BASE = 100;
+export const FORMULA_ELEMENTS_PER_CHARACTER = 2;
+export const FORMULA_DEPTH_MAX = 100;
 
 // Up to this many emoji are shown large when a message holds nothing else (src/lib/large-emoji.ts).
 export const LARGE_EMOJI_MAX = 3;
