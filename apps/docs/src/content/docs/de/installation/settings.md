@@ -124,7 +124,7 @@ Mit Docker Compose steht dieselbe Liste als JSON in `NACHO_MCP_APPLICATIONS`. Au
 
 ## Suche nach Wortteilen
 
-Ohne weitere Einstellung durchsucht PostgreSQL die Nachrichten, nach ganzen Wörtern. Mit OpenSearch findet die Suche auch [Wortteile](../messages/search.md#wortteile) und bleibt mit vielen Millionen Nachrichten schnell.
+Ohne weitere Einstellung durchsucht PostgreSQL die Nachrichten, nach ganzen Wörtern und dem Anfang des letzten. Mit OpenSearch findet die Suche auch andere [Wortteile](../messages/search.md#wortteile) und bleibt mit vielen Millionen Nachrichten schnell.
 
 | Was | Helm | Docker Compose |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ Ohne weitere Einstellung durchsucht PostgreSQL die Nachrichten, nach ganzen Wör
 | Benutzer und Passwort für deines | das Secret `nacho-opensearch` | `NACHO_OPENSEARCH_USER`, `NACHO_OPENSEARCH_PASSWORD` |
 | Womit die Namen seiner Indizes beginnen, falls mehrere Installationen es sich teilen: `nacho` (Standard) | `externalOpensearch.indexPrefix` | `NACHO_OPENSEARCH_INDEX_PREFIX` |
 
-Du kannst es jederzeit ein- und ausschalten. Nacho füllt es von selbst, eine Million Nachrichten in ein bis zwei Minuten. Direkt nach einer Aktualisierung auf eine Version, die OpenSearch mitbringt, beginnt es 15 Minuten später. Bis dahin, und immer wenn OpenSearch nicht läuft, findet die Suche ganze Wörter.
+Du kannst es jederzeit ein- und ausschalten. Nacho füllt es von selbst, eine Million Nachrichten in ein bis zwei Minuten. Direkt nach einer Aktualisierung auf eine Version, die OpenSearch mitbringt, beginnt es 15 Minuten später. Bis dahin, und immer wenn OpenSearch nicht läuft, sucht PostgreSQL.
 
 ## Alle Einstellungen
 

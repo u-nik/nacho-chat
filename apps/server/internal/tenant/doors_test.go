@@ -77,6 +77,7 @@ var doors = map[string][]string{
 		"internal/chat/saved_jobs.go: SavedReminderWorker.remind",
 		"internal/chat/scheduled.go: failScheduled",
 		"internal/chat/search.go: SearchIndexWorker.Work",
+		"internal/chat/search.go: fillPartitions",
 		"internal/chat/search.go: indexSpace",
 		"internal/chat/search_index.go: documents",
 		"internal/chat/search_index.go: fillSpace",
@@ -180,6 +181,7 @@ var doors = map[string][]string{
 		"internal/chat/reaction_keys.go: ReactionKeysWorker.Work",
 		"internal/chat/retention_jobs.go: RetentionWorker.Work",
 		"internal/chat/search.go: SearchSweepWorker.Work",
+		"internal/chat/search.go: fillAllPartitions",
 		"internal/chat/search_index.go: aboutIndex",
 		"internal/chat/search_index.go: leaveIndex",
 		"internal/chat/search_index.go: searchIndex",
@@ -255,8 +257,9 @@ var glimpses = map[string][]string{
 	"CountPrivateChannelsLeftBehind": {
 		"internal/chat/private_channels.go: PrivateChannelsLeftBehind",
 	},
-	// The messages of the space with the words of a search, from every conversation, as IDs (docs/specification.md
-	// 5.11). The caller asks under row-level security which of them the member finds and hands on only those.
+	// The messages of the space with the words of a search, as IDs, from every conversation as long as the space is not
+	// complete in the partitions of the index (docs/specification.md 5.11). The caller asks under row-level security
+	// which of them the member finds and hands on only those.
 	"SearchCandidates": {
 		"internal/chat/search.go: findMessages",
 	},

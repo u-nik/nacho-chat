@@ -40,7 +40,7 @@ func Print(w io.Writer, r Report) (failed, missed bool) {
 		if s.Count == 0 {
 			continue
 		}
-		_, _ = fmt.Fprintf(w, "Read %-15s %d; p50 %s, p95 %s: %s\n", name, s.Count, ms(s.P50), ms(s.P95), verdict(s.P95, Targets.Read))
+		_, _ = fmt.Fprintf(w, "Read %-16s %d; p50 %s, p95 %s: %s\n", name, s.Count, ms(s.P50), ms(s.P95), verdict(s.P95, Targets.Read))
 	}
 	_, _ = fmt.Fprintf(w, "Reads failed %d\n", r.ReadFailures)
 	for _, err := range r.Errors {

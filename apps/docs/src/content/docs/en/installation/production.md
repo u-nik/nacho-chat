@@ -98,7 +98,7 @@ opensearch:
 
 - It holds a copy of the text of all messages and nothing else, made from the database. So it needs no backup, and after a restore Nacho makes the copy again by itself. Encrypt its volume like that of the database.
 - A million short messages take about 0.3 GB, longer ones more. Leave as much room again, because OpenSearch needs it now and then to tidy up. The volume has 20 GB (`opensearch.storage.size`).
-- It is one pod. While it does not run, the search goes on with whole words, and nothing is lost. The same holds while Nacho builds the index anew, as some updates do.
+- It is one pod. While it does not run, PostgreSQL searches, without parts of words, and nothing is lost. The same holds while Nacho builds the index anew, as some updates do.
 - Half of its memory limit goes to OpenSearch itself. The 2 GB are enough for about ten million short messages. For more, raise `opensearch.resources`.
 
 ### An OpenSearch you already run

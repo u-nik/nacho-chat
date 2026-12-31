@@ -867,6 +867,23 @@ type SearchEngine struct {
 	Earliest     time.Time
 }
 
+type SearchEntry struct {
+	SpaceID        uuid.UUID
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	AuthorID       uuid.UUID
+	CreatedAt      time.Time
+	IsReply        bool
+	HasFile        bool
+	HasLink        *bool
+	Search         pgtype.TSVector
+}
+
+type SearchUnfilled struct {
+	SpaceID    uuid.UUID
+	FilledUpto uuid.UUID
+}
+
 type SelfDeletingMessage struct {
 	SpaceID         uuid.UUID
 	MessageID       uuid.UUID

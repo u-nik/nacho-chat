@@ -5094,20 +5094,27 @@ export interface paths {
          *     word excludes it. A query of which nothing remains after removing the stop words of the language finds
          *     nothing.
          *
-         *     An installation with a search engine also finds a word of at least three characters inside other words: "board"
-         *     finds "dashboard". A phrase stays one of whole words, and a `-` excludes only the whole word. `partsOfWords` says
-         *     whether the answer looked for them: while the engine cannot answer, whole words are searched for alone. What was
-         *     just sent or changed is found this way a few seconds later.
+         *     The last word also finds the words that begin with it: "docu" finds "documentation". It does so with at
+         *     least `searchBeginningLength` characters (`x-limits`), and neither in a phrase, nor behind a `-`, nor as a
+         *     stop word.
+         *
+         *     An installation with a search engine also finds a word of at least three characters inside other words, wherever
+         *     it stands in the query: "board" finds "dashboard". A phrase stays one of whole words, and a `-` excludes only the
+         *     whole word. `partsOfWords` says whether the answer looked for them: while the engine cannot answer, only whole
+         *     words and the beginning of the last one are searched for. What was just sent or changed is found this way a few
+         *     seconds later.
          *
          *     The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
          *     member as author, to a time span, to messages with a file or a link and to replies in threads. All of them
          *     combine, with either order.
          *
          *     With `sort=relevance` the best matches come first: a message counts for more the more often and the closer
-         *     together the words occur in it, and for less the older it is. What is ranked are the latest
-         *     `rankedSearchResults` hits (`x-limits`) after the filters; with `partsOfWords`, all hits are ranked, those with
-         *     whole words before those with a part of one, and the best `rankedSearchResults` are listed. `truncated` says that
-         *     there are more. The pages end with them. Later pages go on behind the last hit of the one before and rank nothing that was written since the
+         *     together the words occur in it, and for less the older it is. Messages with the last word as a whole come
+         *     before those with words that only begin with it. What is ranked are the latest `rankedSearchResults` hits
+         *     (`x-limits`) after the filters; if there are more, older ones with the whole word take the place of the oldest
+         *     that only have its beginning. With `partsOfWords`, all hits are ranked, those with whole words before those with
+         *     a part of one, and the best `rankedSearchResults` are listed. `truncated` says that there are more. The pages end
+         *     with them. Later pages go on behind the last hit of the one before and rank nothing that was written since the
          *     first: a message written or deleted in between moves no other. One edited in between takes its new place alone,
          *     so it can be missing or come a second time. A cursor belongs to the order it came with; with the other one it is
          *     `invalid_request` with the field `cursor`.
@@ -11610,7 +11617,7 @@ export interface components {
             nextCursor: string | null;
             /**
              * @description With `sort=relevance`: more messages match than `rankedSearchResults` (`x-limits`), and only that many are
-             *     listed: with `partsOfWords` the best of all, without it the latest, which alone are ranked. Always `false` with
+             *     listed: with `partsOfWords` the best of all, without it those that were ranked. Always `false` with
              *     `sort=newest`, whose pages lead to every hit.
              */
             truncated: boolean;

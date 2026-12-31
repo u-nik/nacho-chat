@@ -1750,7 +1750,7 @@
     "placeholder": "Words from a message or a file name",
     "submit": "Search",
     "tooLong": "A search holds at most {max, number} characters.",
-    "hint": "All words must occur, in any form of their stem. Text in quotes is searched as a phrase, “or” between two words lets one of them do, a minus in front of a word excludes it.",
+    "hint": "All words must occur, in any form of their stem; of the last one, the beginning is enough, from {min, number} characters on. Text in quotes is searched as a phrase, “or” between two words lets one of them do, a minus in front of a word excludes it.",
     "hintWithParts": "All words must occur, in any form of their stem or, from three characters on, inside another word: “board” finds “dashboard”. Text in quotes is searched as a phrase of whole words, “or” between two words lets one of them do, a minus in front of a word excludes it.",
     "filters": {
       "title": "Narrow the search",
@@ -1784,7 +1784,7 @@
     "pending": "Searching …",
     "empty": {
       "title": "Nothing found for “{query}”",
-      "text": "The search finds whole words, not parts of words. Check the spelling or leave a word out.",
+      "text": "The search finds whole words and skips very common ones; of the last word, the beginning is enough, from {min, number} characters on. Check the spelling or leave a word out.",
       "textWithParts": "Check the spelling or leave a word out.",
       "filtered": "The search is narrowed. Without filters there may be hits."
     },
