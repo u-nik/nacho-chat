@@ -57,7 +57,8 @@ func waiting(t *testing.T, backlog *worker.Backlog) map[string]float64 {
 }
 
 // The backlog is what is ready and no worker has taken: not what runs, waits for its time or its next
-// attempt, or is done. Every queue of the role is named, also an empty one, and no other.
+// attempt, or is done. Every queue of the role is named, also an empty one, but that of the search engine, and no
+// other.
 func TestBacklogCountsTheReadyJobsOfEveryQueue(t *testing.T) {
 	t.Parallel()
 	database := testenv.Database(t)
@@ -70,6 +71,8 @@ func TestBacklogCountsTheReadyJobsOfEveryQueue(t *testing.T) {
 	putJobs(t, database, "digests", "scheduled", 2)
 	putJobs(t, database, "scans", "available", 2)
 	putJobs(t, database, "elsewhere", "available", 5)
+	// More pods would not bring back a search engine that these wait for.
+	putJobs(t, database, "search", "available", 6)
 	// Put off for a few seconds, as a call of an event subscription that waits for its turn: River calls it available
 	// at once, but it is not due.
 	putJobs(t, database, "webhooks", "available", 3)

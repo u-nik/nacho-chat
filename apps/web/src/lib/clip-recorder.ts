@@ -22,7 +22,7 @@ import {
   clipFormat,
   clipName,
 } from "@/lib/clips";
-import { inDesktopApp } from "@/lib/desktop";
+import { allowDevices, offersDevices } from "@/lib/desktop";
 import { type MediaHint, mediaHint } from "@/lib/media";
 import { readMediaHint } from "@/lib/media-hint";
 import { pausePlayback } from "@/lib/playback";
@@ -37,7 +37,7 @@ export interface RecordedClip {
 }
 
 export type ClipState =
-  // The browser asks for access.
+  // The browser or the desktop app asks for access.
   | { phase: "asking"; kind: ClipKind }
   // `startedAt` counts like performance.now().
   | { phase: "recording"; kind: ClipKind; stream: MediaStream; startedAt: number }
@@ -59,7 +59,7 @@ interface ClipStore {
 
 export const useClipStore = create<ClipStore>(() => ({ places: {}, active: null }));
 
-// The recording that runs. `recorder` is null while the browser asks for access.
+// The recording that runs. `recorder` is null while the person is asked for access.
 interface Session {
   key: string;
   kind: ClipKind;
@@ -91,11 +91,11 @@ function clearClip(key: string): void {
   useClipStore.setState({ places: rest });
 }
 
-// The kinds of clip this page offers. None in the desktop app, whose window has no access to microphone and camera yet
-// (specification 9), and none in a browser that records no format every other one plays.
+// The kinds of clip this page offers. In the desktop app only those whose devices it lets its window use, which it does
+// not on every system (specification 9), and none in a browser that records no format every other one plays.
 export const clipKinds: readonly ClipKind[] = (["audio", "video"] as const).filter(
   (kind) =>
-    !inDesktopApp() &&
+    (kind === "audio" ? offersDevices("microphone") : offersDevices("microphone", "camera")) &&
     typeof MediaRecorder === "function" &&
     navigator.mediaDevices !== undefined &&
     clipFormat(kind, (mimeType) => MediaRecorder.isTypeSupported(mimeType)) !== null,
@@ -165,6 +165,17 @@ export async function startClip(place: AttachmentPlace, kind: ClipKind): Promise
   setClip(place, { phase: "asking", kind });
   useClipStore.setState({ active: place.key });
   try {
+    if (!(await allowDevices())) {
+      if (!own.dropped) {
+        endSession(own);
+        setClip(place, { phase: "failed", kind, failure: "refused" });
+      }
+      return;
+    }
+    // Given up while the app asked: no device opens for it any more.
+    if (own.dropped) {
+      return;
+    }
     const stream = await open(kind);
     own.stream = stream;
     // The person may have taken their time to answer: no camera runs behind another tab.
@@ -294,6 +305,16 @@ export function leaveClip(key: string): void {
     endClip("left");
   } else if (state?.phase === "asking" || state?.phase === "failed") {
     discardClip(key);
+  }
+}
+
+// The desktop app's window was closed, and its page goes on unseen: a recording ends and waits at its composer, a
+// question for access is given up.
+export function closeClip(): void {
+  if (session?.recorder === null) {
+    discardClip(session.key);
+  } else {
+    endClip("hidden");
   }
 }
 

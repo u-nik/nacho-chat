@@ -101,7 +101,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false,"passwordSignIn":false,"providers":[],"calls":false,"connectedApplications":false,"clientErrorReports":false}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false,"passwordSignIn":false,"providers":[],"calls":false,"connectedApplications":false,"clientErrorReports":false,"partsOfWords":false}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")
@@ -149,7 +149,7 @@ func TestTheBrowserReportsWhatThePolicyBlocked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if body := serve(site, http.MethodGet, "/").Body.String(); !strings.Contains(body, fmt.Sprintf(`"clientErrorReports":%t}`, switchedOn)) {
+		if body := serve(site, http.MethodGet, "/").Body.String(); !strings.Contains(body, fmt.Sprintf(`"clientErrorReports":%t,"partsOfWords":false}`, switchedOn)) {
 			t.Errorf("reports %t: public configuration %s", switchedOn, body)
 		}
 		for _, target := range []string{"/", "/s/acme/c/general", "/reset-password"} {

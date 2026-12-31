@@ -1,6 +1,6 @@
 // Package etag turns the version counter of a record into the ETag of its representation and back. A
 // form that saves a whole record sends the ETag it read as If-Match; the change only happens if that is
-// still the current version (AGENTS.md, API-Konventionen).
+// still the current version (AGENTS.md, API conventions).
 package etag
 
 import (

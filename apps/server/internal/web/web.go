@@ -89,6 +89,9 @@ type PublicConfig struct {
 	// ClientErrorReports says whether the client reports its errors (docs/specification.md 4.4). Only pods with the
 	// route name it, so that a client of the next release reports to none that lacks it.
 	ClientErrorReports bool `json:"clientErrorReports"`
+	// PartsOfWords says whether the search in messages also finds words inside other words, because the installation has a
+	// search engine (docs/specification.md 3.12); the client explains the search by it.
+	PartsOfWords bool `json:"partsOfWords"`
 }
 
 // SignInProvider is a button of the sign-in page: the provider's ID, for its address, and its name.
@@ -112,6 +115,8 @@ type Features struct {
 	ConnectedApplications bool
 	// ClientErrorReports: the client reports its errors, and browsers what the content security policy blocked.
 	ClientErrorReports bool
+	// PartsOfWords: the installation has a search engine.
+	PartsOfWords bool
 }
 
 type Site struct {
@@ -186,6 +191,7 @@ func NewSite(dir string, public *urls.Public, fileOrigin string, registration in
 		Calls:                 features.Calls != nil,
 		ConnectedApplications: features.ConnectedApplications,
 		ClientErrorReports:    features.ClientErrorReports,
+		PartsOfWords:          features.PartsOfWords,
 	})
 	if err != nil {
 		return nil, err

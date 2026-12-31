@@ -49,9 +49,10 @@ func everythingOn() map[string]string {
 		"NACHO_CALLS_PUBLIC_URL": "https://calls.nacho.example", "NACHO_CALLS_API_URL": "http://127.0.0.1:7880",
 		"NACHO_CALLS_API_KEY": "calls-key", "NACHO_CALLS_API_SECRET": "a secret of at least thirty-two characters",
 		"NACHO_CALLS_MAX_PARTICIPANTS": "7",
-		"NACHO_MCP_ENABLED":            "true",
-		"NACHO_CLIENT_ERROR_REPORTS":   "true",
-		"NACHO_MCP_APPLICATIONS":       `[{"clientId":"cli","name":"Command line","redirectUris":["http://127.0.0.1/callback"]}]`,
+		"NACHO_OPENSEARCH_URL":         "http://127.0.0.1:9200", "NACHO_OPENSEARCH_USER": "nacho", "NACHO_OPENSEARCH_PASSWORD": "search-password",
+		"NACHO_MCP_ENABLED":          "true",
+		"NACHO_CLIENT_ERROR_REPORTS": "true",
+		"NACHO_MCP_APPLICATIONS":     `[{"clientId":"cli","name":"Command line","redirectUris":["http://127.0.0.1/callback"]}]`,
 
 		"NACHO_REALTIME_MAX_CONNECTIONS": "100", "NACHO_NATS_REPLICAS": "3",
 	}
@@ -166,6 +167,7 @@ func TestEveryOptionOfTheConfigurationArrivesAtAPI(t *testing.T) {
 		"NACHO_LINK_PREVIEWS":         {"false", []string{"LinkPreviews"}},
 		"NACHO_OUTBOUND_INTEGRATIONS": {"false", []string{"OutboundIntegrations"}},
 		"NACHO_CALLS_PUBLIC_URL":      {"", []string{"Calls", "CallPeople"}},
+		"NACHO_OPENSEARCH_URL":        {"", []string{"SearchEngine"}},
 		"NACHO_MCP_ENABLED":           {"false", []string{"ConnectedApplications"}},
 		"NACHO_CLIENT_ERROR_REPORTS":  {"false", []string{"ClientErrorReports"}},
 		"NACHO_MCP_APPLICATIONS":      {"", []string{"Applications"}},

@@ -8,7 +8,7 @@ function heardKey(queryKey: QueryKey): QueryKey {
 }
 
 // Records that something changed under the key that could not be written there. The only place that counts anything
-// alongside the server data (AGENTS.md, Data flow and interaction).
+// alongside the server data (apps/web/ARCHITECTURE.md, Server data).
 export function noteChange(queryClient: QueryClient, queryKey: QueryKey): void {
   queryClient.setQueryData<number>(heardKey(queryKey), (count) => (count ?? 0) + 1);
 }

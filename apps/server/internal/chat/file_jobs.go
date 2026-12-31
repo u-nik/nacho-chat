@@ -558,7 +558,7 @@ func (s *Service) queueWaitingScans(ctx context.Context) error {
 			if err != nil || len(page) == 0 {
 				return err
 			}
-			// Sorted by the key of the job (AGENTS.md), not in the order of the page, which goes on from its
+			// Sorted by the key of the job (ARCHITECTURE.md), not in the order of the page, which goes on from its
 			// last row.
 			files := slices.Clone(page)
 			slices.SortFunc(files, func(a, b dbgen.FilesWaitingForScanRow) int {

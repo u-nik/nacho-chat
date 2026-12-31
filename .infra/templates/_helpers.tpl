@@ -561,7 +561,7 @@ nacho.natsSecret). Templates read them with `$secrets := include "nacho.secrets"
 */}}
 {{- define "nacho.secrets" -}}
 {{- $prefix := include "nacho.fullname" . -}}
-{{- $suffixes := dict "app" "app" "dbApp" "db-app" "dbMigrate" "db-migrate" "objectStore" "object-store" "backupStore" "backup-store" "backupOffsite" "backup-offsite" "smtp" "smtp" "push" "push" "captcha" "captcha" "identityProviders" "identity-providers" "calls" "calls" -}}
+{{- $suffixes := dict "app" "app" "dbApp" "db-app" "dbMigrate" "db-migrate" "objectStore" "object-store" "backupStore" "backup-store" "backupOffsite" "backup-offsite" "smtp" "smtp" "push" "push" "captcha" "captcha" "identityProviders" "identity-providers" "calls" "calls" "opensearch" "opensearch" -}}
 {{- range $key, $suffix := $suffixes }}
 {{ $key }}: {{ get $.Values.secrets $key | default (printf "%s-%s" $prefix $suffix) | quote }}
 {{- end }}
@@ -614,6 +614,31 @@ true
 http://{{ include "nacho.fullname" . }}-livekit:7880
 {{- else -}}
 {{ .Values.calls.external.apiURL | default .Values.calls.external.publicURL | trimSuffix "/" }}
+{{- end -}}
+{{- end }}
+
+{{- /*
+Whether messages are searched with OpenSearch beside PostgreSQL: the chart's (opensearch.enabled) or an existing one
+(externalOpensearch.url), never both (docs/specification.md 5.11). "true" or empty.
+*/}}
+{{- define "nacho.searchEngine" -}}
+{{- if and .Values.opensearch.enabled .Values.externalOpensearch.url -}}
+{{- fail "opensearch.enabled and externalOpensearch.url: the search engine is either the chart's or an existing one" -}}
+{{- end -}}
+{{- if or .Values.opensearch.enabled .Values.externalOpensearch.url -}}
+true
+{{- end -}}
+{{- end }}
+
+{{- define "nacho.searchEngineURL" -}}
+{{- if .Values.opensearch.enabled -}}
+http://{{ include "nacho.fullname" . }}-opensearch:9200
+{{- else -}}
+{{- /* Here and not in the values schema, which would repeat the address with its password. */ -}}
+{{- if contains "@" .Values.externalOpensearch.url -}}
+{{- fail "externalOpensearch.url carries credentials: put them into the Secret secrets.opensearch" -}}
+{{- end -}}
+{{ .Values.externalOpensearch.url }}
 {{- end -}}
 {{- end }}
 

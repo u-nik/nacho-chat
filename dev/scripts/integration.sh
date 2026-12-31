@@ -1,6 +1,6 @@
 #!/bin/sh
 # Integration tests of the server against real PostgreSQL, NATS, an S3 object storage (RustFS, as in the
-# chart) and clamd: starts all four as throwaway containers on free ports of the machine, runs the tests
+# chart), clamd and OpenSearch: starts all five as throwaway containers on free ports of the machine, runs the tests
 # and cleans up. Further arguments go to `go test`,
 # for example `-run TestName ./internal/auth/`.
 #
@@ -24,17 +24,20 @@ object_store_image=$(chart_image objectStore)
 # The same version as in the chart, without the ClamAV signatures: only the EICAR test signature applies.
 clamd_image=$(chart_image clamav)
 clamd_image=${clamd_image%@*}_base
+# Another one tries another version, such as the oldest that Nacho supports (specification 5.11).
+search_image=${NACHO_TEST_OPENSEARCH_IMAGE:-$(chart_image opensearch)}
 postgres=nacho-test-postgres-$$
 nats=nacho-test-nats-$$
 object_store=nacho-test-object-store-$$
 clamd=nacho-test-clamd-$$
+search=nacho-test-opensearch-$$
 # Applies only to the throwaway containers of this run.
 admin_password=nacho-test
 object_store_key=nacho-test
 object_store_secret=nacho-test-object-store
 
 cleanup() {
-  docker rm --force --volumes "$postgres" "$nats" "$object_store" "$clamd" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$postgres" "$nats" "$object_store" "$clamd" "$search" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -62,6 +65,11 @@ docker run --detach --name "$clamd" --publish 127.0.0.1::3310 --user 1000:1000 \
   --volume "$PWD/.infra/files/clamd.conf:/etc/nacho-clamav/clamd.conf:ro" \
   --volume "$PWD/.infra/files/clamav-test.hdb:/var/lib/nacho-clamav/nacho-test.hdb:ro" \
   --entrypoint clamd "$clamd_image" --config-file=/etc/nacho-clamav/clamd.conf >/dev/null
+# Without the plugin that asks for a login and encrypts: both take certificates, and the tests of the local cluster have
+# them. A small heap is enough, because every test writes a handful of messages.
+docker run --detach --name "$search" --publish 127.0.0.1::9200 --tmpfs /usr/share/opensearch/data:uid=1000,gid=1000 \
+  --env discovery.type=single-node --env DISABLE_INSTALL_DEMO_CONFIG=true --env DISABLE_SECURITY_PLUGIN=true \
+  --env OPENSEARCH_JAVA_OPTS="-Xms512m -Xmx512m" "$search_image" >/dev/null
 
 host_port() {
   docker port "$1" "$2" | head -n 1 | sed 's/.*://'
@@ -70,6 +78,7 @@ postgres_port=$(host_port "$postgres" 5432/tcp)
 nats_port=$(host_port "$nats" 4222/tcp)
 object_store_port=$(host_port "$object_store" 9000/tcp)
 clamd_port=$(host_port "$clamd" 3310/tcp)
+search_port=$(host_port "$search" 9200/tcp)
 
 # Over TCP: on the first start, a server runs briefly that only listens on the socket.
 tries=0
@@ -105,6 +114,17 @@ until docker exec "$clamd" clamdscan --config-file=/etc/nacho-clamav/clamd.conf 
   sleep 1
 done
 
+tries=0
+until curl --silent --fail --output /dev/null "http://127.0.0.1:$search_port/_cluster/health?wait_for_status=yellow&timeout=1s"; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 90 ]; then
+    echo "integration.sh: OpenSearch is not ready after 90 s" >&2
+    docker logs --tail 20 "$search" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
 cd apps/server
 [ "$#" -gt 0 ] || set -- ./...
 failed=0
@@ -120,6 +140,7 @@ NACHO_TEST_S3_ENDPOINT="http://127.0.0.1:$object_store_port" \
 NACHO_TEST_S3_ACCESS_KEY="$object_store_key" \
 NACHO_TEST_S3_SECRET_KEY="$object_store_secret" \
 NACHO_TEST_CLAMD_ADDRESS="127.0.0.1:$clamd_port" \
+NACHO_TEST_OPENSEARCH_URL="http://127.0.0.1:$search_port" \
   go test -tags integration -race -count=1 -timeout 15m -parallel "$parallel" "$@" || failed=$?
 
 # It logs only warnings and errors: why it answered 503, for example.

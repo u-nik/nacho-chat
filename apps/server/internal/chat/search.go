@@ -19,6 +19,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
+	"github.com/u-nik/nacho-chat/apps/server/internal/searchengine"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -74,13 +75,21 @@ const (
 	leastRank = 1e-9
 )
 
-// index writes the entries of messages in the search index anew: after one was stored, with its files,
-// and after its text changed. It runs in the transaction of that change, or in one of the jobs that write
+// index writes the entries of messages in the search index anew, and has them written to that of the search engine: after
+// one was stored, with its files, and after its text changed.
+func (s *Service) index(ctx context.Context, scope *tenant.Scope, messages ...dbgen.Message) error {
+	if err := s.indexHere(ctx, scope, messages...); err != nil {
+		return err
+	}
+	return queueForIndex(ctx, scope, s.jobs, idsOf(messages))
+}
+
+// indexHere is index for PostgreSQL alone. It runs in the transaction of the change, or in one of the jobs that write
 // the index of a space. The caller holds the messages since a statement before this and gives them as that one read them:
 // the texts they forward are read here, and nobody clears one meanwhile (IndexMessages). The language is the one the
 // space has at the moment of writing: one read at the start of the transaction may have changed since
 // (docs/specification.md 3.12).
-func (s *Service) index(ctx context.Context, scope *tenant.Scope, messages ...dbgen.Message) error {
+func (s *Service) indexHere(ctx context.Context, scope *tenant.Scope, messages ...dbgen.Message) error {
 	ids := idsOf(messages)
 	texts, err := scope.Queries.ListForwardedTexts(ctx, dbgen.ListForwardedTextsParams{SpaceID: scope.Space.ID, MessageIds: ids})
 	if err != nil {
@@ -126,10 +135,15 @@ type searchCursor struct {
 // that sort the list. As a number, the place would be another one as soon as a hit before it is deleted. Newest is the
 // newest of the messages that were ranked: the next page ranks what there was up to that one, so that messages written
 // in the meantime do not push others out of the latest ones.
+//
+// A list that the search engine began also carries the worth its last hit has there, and how many hits it has shown;
+// with Relevance, PostgreSQL goes on where the engine cannot.
 type rankedCursor struct {
 	Relevance float64   `json:"r"`
 	MessageID uuid.UUID `json:"m"`
 	Newest    uuid.UUID `json:"n"`
+	Worth     *float64  `json:"w,omitempty"`
+	Listed    int       `json:"l,omitempty"`
 }
 
 // precedes says whether a hit comes behind the place.
@@ -251,7 +265,7 @@ func searchStart(sort openapi.SearchSort, cursor *string) (before uuid.UUID, beh
 		if err := page.Decode(cursor, &place); err != nil {
 			return uuid.Nil, nil, err
 		}
-		if place.MessageID == uuid.Nil || place.Newest == uuid.Nil {
+		if place.MessageID == uuid.Nil || place.Newest == uuid.Nil || place.Listed < 0 || place.Listed > MaxRankedSearchResults {
 			return uuid.Nil, nil, page.InvalidCursor()
 		}
 		return following(place.Newest), &place, nil
@@ -289,6 +303,19 @@ func newestFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.Searc
 	return result, err
 }
 
+// rank returns messages in the order of their relevance for a query.
+func rank(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, language, query string, ids []uuid.UUID) ([]dbgen.RankMessagesRow, error) {
+	return queries.RankMessages(ctx, dbgen.RankMessagesParams{
+		SpaceID:         spaceID,
+		Ids:             ids,
+		SearchLanguage:  language,
+		Query:           query,
+		Normalization:   rankNormalization,
+		LeastRank:       leastRank,
+		HalfLifeSeconds: rankHalfLife.Seconds(),
+	})
+}
+
 // mostRelevantFirst finds the page of a search in the order of relevance, behind a place or, without one, from the start.
 // It ranks the latest hits the member finds, so what they may not read moves nothing and is not counted.
 func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, behind *rankedCursor, size int) (searchPage, error) {
@@ -298,15 +325,7 @@ func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen
 		return searchPage{}, err
 	}
 	latest, truncated := page.Next(found, MaxRankedSearchResults)
-	ranked, err := queries.RankMessages(ctx, dbgen.RankMessagesParams{
-		SpaceID:         search.SpaceID,
-		Ids:             latest,
-		SearchLanguage:  search.SearchLanguage,
-		Query:           search.Query,
-		Normalization:   rankNormalization,
-		LeastRank:       leastRank,
-		HalfLifeSeconds: rankHalfLife.Seconds(),
-	})
+	ranked, err := rank(ctx, queries, search.SpaceID, search.SearchLanguage, search.Query, latest)
 	if err != nil {
 		return searchPage{}, err
 	}
@@ -325,37 +344,91 @@ func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen
 	return result, err
 }
 
+// searchRequest is what somebody searches for, checked.
+type searchRequest struct {
+	text   string
+	filter SearchFilter
+	order  openapi.SearchSort
+	// before is the message whose predecessors are looked at, behind the place a ranked list goes on from, nil for its
+	// start (searchStart).
+	before uuid.UUID
+	behind *rankedCursor
+	size   int
+}
+
+// searcher answers a search. There are two: databaseSearch, which every installation has, and engineSearch, for one with
+// a search engine (docs/specification.md 5.11). A table of cases holds both to the same rules.
+type searcher interface {
+	page(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, request searchRequest) (openapi.SearchResultList, error)
+}
+
 // SearchMessages returns a page of the messages of a space that match a query, the latest or the most relevant first.
 // It finds only what the acting member may read: messages of conversations they belong to.
+//
+// The search engine answers if the installation has one and its index is up to date, and PostgreSQL otherwise: a search
+// costs the reader at most enginePatience more when the engine fails, and the next ones nothing for a while. A list that
+// PostgreSQL has begun, it also ends: the two order hits a little differently.
 func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, query string, filter SearchFilter, sort *openapi.SearchSort, cursor *string, limit *int) (openapi.SearchResultList, error) {
-	var list openapi.SearchResultList
-	size, err := page.Limit(limit)
+	request, err := readSearch(query, filter, sort, cursor, limit)
 	if err != nil {
-		return list, err
+		return openapi.SearchResultList{}, err
+	}
+	var database, engine searcher = databaseSearch{s}, engineSearch{s, s.engine}
+	if s.engine == nil {
+		return database.page(ctx, who, spaceID, request)
+	}
+	if s.engine.Ready() && (request.behind == nil || request.behind.Worth != nil) {
+		list, err := engine.page(ctx, who, spaceID, request)
+		var failure engineFailure
+		if !errors.As(err, &failure) {
+			if err == nil {
+				s.engine.Answered(searchengine.AnsweredHere)
+			}
+			return list, err
+		}
+		s.engine.Pause(ctx, failure.error)
+	}
+	list, err := database.page(ctx, who, spaceID, request)
+	if err == nil {
+		s.engine.Answered(searchengine.AnsweredByDatabase)
+	}
+	return list, err
+}
+
+func readSearch(query string, filter SearchFilter, sort *openapi.SearchSort, cursor *string, limit *int) (searchRequest, error) {
+	request := searchRequest{filter: filter, order: openapi.Newest}
+	var err error
+	if request.size, err = page.Limit(limit); err != nil {
+		return request, err
 	}
 	fields := &validate.Fields{}
-	text := SearchQuery(fields, "query", query)
+	request.text = SearchQuery(fields, "query", query)
 	if !validate.Storable(filter.Since) {
 		fields.Add("since", apierror.FieldInvalid)
 	}
 	if !validate.Storable(filter.Until) {
 		fields.Add("until", apierror.FieldInvalid)
 	}
-	order := openapi.Newest
 	if sort != nil {
-		order = *sort
+		request.order = *sort
 	}
-	if !order.Valid() {
+	if !request.order.Valid() {
 		fields.Add("sort", apierror.FieldInvalid)
 	}
 	if err := fields.Err(); err != nil {
-		return list, err
+		return request, err
 	}
-	before, behind, err := searchStart(order, cursor)
-	if err != nil {
-		return list, err
-	}
-	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	request.before, request.behind, err = searchStart(request.order, cursor)
+	return request, err
+}
+
+// databaseSearch is the search in PostgreSQL: whole words, in all their forms.
+type databaseSearch struct{ service *Service }
+
+func (d databaseSearch) page(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, request searchRequest) (openapi.SearchResultList, error) {
+	var list openapi.SearchResultList
+	filter := request.filter
+	err := d.service.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		list = openapi.SearchResultList{Items: []openapi.SearchResult{}}
 		// Whoever names a conversation hears what reading it would say: that it does not exist, or that
 		// they do not belong to it.
@@ -366,10 +439,10 @@ func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spac
 		}
 		search := dbgen.SearchMessagesParams{
 			SearchLanguage: scope.Space.SearchLanguage,
-			Query:          text,
+			Query:          request.text,
 			MemberID:       scope.Member.ID,
 			SpaceID:        spaceID,
-			BeforeID:       before,
+			BeforeID:       request.before,
 			ConversationID: filter.ConversationID,
 			AuthorID:       filter.AuthorID,
 			Since:          filter.Since,
@@ -380,45 +453,65 @@ func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spac
 		}
 		var hits searchPage
 		var err error
-		if order == openapi.Relevance {
-			hits, err = mostRelevantFirst(ctx, scope.Queries, search, behind, size)
+		if request.order == openapi.Relevance {
+			hits, err = mostRelevantFirst(ctx, scope.Queries, search, request.behind, request.size)
 		} else {
-			hits, err = newestFirst(ctx, scope.Queries, search, size)
+			hits, err = newestFirst(ctx, scope.Queries, search, request.size)
 		}
 		if err != nil {
 			return fmt.Errorf("search messages: %w", err)
 		}
 		list.NextCursor, list.Truncated = hits.next, hits.truncated
-		if len(hits.ids) == 0 {
-			return nil
-		}
-		rows, err := scope.Queries.ListSearchHits(ctx, dbgen.ListSearchHitsParams{
-			SearchLanguage: search.SearchLanguage,
-			Query:          text,
-			MarkStart:      markStart,
-			MarkEnd:        markEnd,
-			MemberID:       scope.Member.ID,
-			SpaceID:        spaceID,
-			Ids:            hits.ids,
-		})
-		if err != nil {
-			return fmt.Errorf("load hits: %w", err)
-		}
-		found := make([]dbgen.Message, 0, len(rows))
-		for _, row := range rows {
-			found = append(found, row.Message)
-		}
-		messages, err := s.present(ctx, scope, found)
-		if err != nil {
-			return err
-		}
-		for i, row := range rows {
-			list.Items = append(list.Items, openapi.SearchResult{Message: messages[i], Matches: matchesIn(row.Marked)})
-		}
-		return nil
+		list.Items, err = d.service.searchResults(ctx, scope, request.text, searchengine.Query{}, hits.ids)
+		return err
 	})
 	return list, err
 }
+
+// searchResults reads the hits of a page, in this order, with the words in them that matched: those PostgreSQL finds for
+// the query, and those that hold a word of parts. Whoever does not belong to a conversation any more gets no hit of it.
+func (s *Service) searchResults(ctx context.Context, scope *tenant.Scope, query string, parts searchengine.Query, ids []uuid.UUID) ([]openapi.SearchResult, error) {
+	results := []openapi.SearchResult{}
+	if len(ids) == 0 {
+		return results, nil
+	}
+	rows, err := scope.Queries.ListSearchHits(ctx, dbgen.ListSearchHitsParams{
+		SearchLanguage: scope.Space.SearchLanguage,
+		Query:          query,
+		MarkStart:      markStart,
+		MarkEnd:        markEnd,
+		MemberID:       scope.Member.ID,
+		SpaceID:        scope.Space.ID,
+		Ids:            ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("load hits: %w", err)
+	}
+	found := make([]dbgen.Message, 0, len(rows))
+	for _, row := range rows {
+		found = append(found, row.Message)
+	}
+	messages, err := s.present(ctx, scope, found)
+	if err != nil {
+		return nil, err
+	}
+	for i, row := range rows {
+		matches := matchesIn(row.Marked)
+		for _, word := range parts.MatchedWords(unmarked.Replace(row.Marked), maxSearchMatches) {
+			if len(matches) == maxSearchMatches {
+				break
+			}
+			if !slices.ContainsFunc(matches, func(match string) bool { return strings.EqualFold(match, word) }) {
+				matches = append(matches, word)
+			}
+		}
+		results = append(results, openapi.SearchResult{Message: messages[i], Matches: matches})
+	}
+	return results, nil
+}
+
+// unmarked takes the marks of matchesIn out of a text.
+var unmarked = strings.NewReplacer(markStart, "", markEnd, "")
 
 // SearchLanguageChanged has the search index of a space written anew: its words are stemmed in the
 // language the space had when they were stored.
@@ -463,7 +556,13 @@ func (s *Service) indexSpace(ctx context.Context, spaceID, after uuid.UUID, only
 			if err != nil {
 				return fmt.Errorf("lock messages to index: %w", err)
 			}
-			if err := s.index(ctx, scope, messages...); err != nil {
+			// The search engine has the words in both languages, so the one of the space makes no difference there. A
+			// message that is not in the search yet is not in its index either.
+			write := s.indexHere
+			if onlyMissing {
+				write = s.index
+			}
+			if err := write(ctx, scope, messages...); err != nil {
 				return err
 			}
 			if err := scope.Queries.MarkMessagesIndexed(ctx, dbgen.MarkMessagesIndexedParams{SpaceID: spaceID, Ids: idsOf(messages)}); err != nil {

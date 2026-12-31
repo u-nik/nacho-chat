@@ -1185,6 +1185,10 @@
       "audio": "Allow access to the microphone in the browser.",
       "video": "Allow access to the camera and the microphone in the browser."
     },
+    "askingInApp": {
+      "audio": "Allow access to the microphone.",
+      "video": "Allow access to the camera and the microphone."
+    },
     "cancel": "Cancel",
     "recording": "Recording",
     "preview": "Picture of the camera",
@@ -1210,6 +1214,10 @@
         "audio": "No access to the microphone. Allow it for this page in the settings of the browser.",
         "video": "No access to the camera and the microphone. Allow both for this page in the settings of the browser."
       },
+      "refused": {
+        "audio": "You did not allow access to microphone and camera. Try again, and Nacho asks you once more.",
+        "video": "You did not allow access to microphone and camera. Try again, and Nacho asks you once more."
+      },
       "missing": {
         "audio": "There is no microphone.",
         "video": "There is no camera or no microphone."
@@ -1226,6 +1234,10 @@
         "audio": "The recording failed.",
         "video": "The recording failed."
       }
+    },
+    "deniedInApp": {
+      "audio": "No access to the microphone. Allow it for Nacho in the privacy settings of the system.",
+      "video": "No access to the camera and the microphone. Allow both for Nacho in the privacy settings of the system."
     },
     "retry": "Try again",
     "dismiss": "Dismiss notice"
@@ -1480,8 +1492,13 @@
     "problem": {
       "microphone": "The microphone cannot be turned on. Allow it in the browser.",
       "camera": "The camera cannot be turned on. Allow it in the browser.",
+      "refused": "You did not allow access to microphone and camera. Try again, and Nacho asks you once more.",
       "screen": "The screen cannot be shared.",
       "device": "This device cannot be used. It may be unplugged or in use by another app."
+    },
+    "problemInApp": {
+      "microphone": "The microphone cannot be turned on. Allow it for Nacho in the privacy settings of the system.",
+      "camera": "The camera cannot be turned on. Allow it for Nacho in the privacy settings of the system."
     },
     "screenTaken": "{name} is sharing their screen right now. Only one person shares at a time.",
     "end": {
@@ -1697,6 +1714,7 @@
     "submit": "Search",
     "tooLong": "A search holds at most {max, number} characters.",
     "hint": "All words must occur, in any form of their stem. Text in quotes is searched as a phrase, “or” between two words lets one of them do, a minus in front of a word excludes it.",
+    "hintWithParts": "All words must occur, in any form of their stem or, from three characters on, inside another word: “board” finds “dashboard”. Text in quotes is searched as a phrase of whole words, “or” between two words lets one of them do, a minus in front of a word excludes it.",
     "filters": {
       "title": "Narrow the search",
       "conversation": "Conversation",
@@ -1730,12 +1748,15 @@
     "empty": {
       "title": "Nothing found for “{query}”",
       "text": "The search finds whole words, not parts of words. Check the spelling or leave a word out.",
+      "textWithParts": "Check the spelling or leave a word out.",
       "filtered": "The search is narrowed. Without filters there may be hits."
     },
     "results": "Hits",
     "count": "{count, plural, one {# hit} other {# hits}}",
     "countMore": "{count, plural, one {# hit} other {# hits}}, more to come",
     "mostRelevantOf": "The most relevant of the latest {count, number} results",
+    "mostRelevantOfAll": "The {count, number} most relevant of all results",
+    "wholeWordsOnly": "Parts of words are not searched at the moment",
     "open": "Go to message",
     "inThread": "Reply in a thread"
   },

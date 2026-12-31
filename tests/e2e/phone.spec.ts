@@ -26,6 +26,7 @@ import {
   postMessages,
   postReply,
   readState,
+  untilFound,
 } from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { addLink, expectFiles, expectLinks, fileRow, linkEntry } from "./support/conversation.ts";
@@ -656,6 +657,7 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   await expectConversation(page, first.mainName);
 
   // The search, reached through the drawer, leads to the message.
+  await untilFound(page, (await mainChannel(page, first.space)).spaceId, "bericht", 1);
   await (await openDrawer(page)).getByTestId("nav-search").tap();
   await expect(page.getByTestId("search")).toBeVisible();
   await expect(page.getByTestId("navigation-drawer")).toBeHidden();

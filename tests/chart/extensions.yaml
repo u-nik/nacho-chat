@@ -60,6 +60,10 @@ realtime:
   serviceAnnotations: { example.com/service: realtime }
 clamav:
   nodeSelector: { node.example.com/pool: scan }
+opensearch:
+  enabled: true
+  nodeSelector: { node.example.com/pool: search }
+  podLabels: { example.com/tier: search }
 calls:
   enabled: true
   nodeSelector: { node.example.com/pool: media }

@@ -12,6 +12,7 @@ import {
   postMessages,
   postReply,
   spaceWithTwo,
+  untilFound,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/sign-in.ts";
@@ -156,6 +157,7 @@ test("a menu opens with an animation and closes without one; with reduced motion
   await expect(menu).toHaveCount(0);
 
   // Now it does not flash: it takes focus, and its ring shows also when a click led there.
+  await untilFound(page, main.spaceId, "Ziel", 1);
   await page.goto(`/s/${space.slug}/search?q=Ziel`);
   await page.getByTestId("search-hit-link").click();
   await expect(message).toHaveAttribute("data-highlighted", "true");
@@ -173,6 +175,7 @@ test("a menu opens with an animation and closes without one; with reduced motion
   await page.goto(reply.permalink);
   await expect(history(page)).toHaveAttribute("data-ready", "true");
   await expect(linkedReply).toBeFocused();
+  await untilFound(page, main.spaceId, "Antwort", 1);
   await page.goto(`/s/${space.slug}/search?q=Antwort`);
   for (const visit of ["loads the thread", "finds it loaded"]) {
     await page.getByTestId("search-hit-link").click();

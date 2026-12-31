@@ -40,6 +40,7 @@ expect 1 "api keeps its own key of nodeSelector" "node.example.com/disk: ssd" se
 expect 2 "realtime and worker keep the nodeSelector for every pod" "node.example.com/pool: apps" server.yaml
 expect 1 "clamd's nodeSelector" "node.example.com/pool: scan" clamav.yaml
 expect 1 "the media server's nodeSelector" "node.example.com/pool: media" calls.yaml
+expect 1 "the search engine's nodeSelector" "node.example.com/pool: search" opensearch.yaml
 # tolerations: the component's in addition.
 expect 3 "every role keeps the tolerations for every pod" "key: node.example.com/dedicated" server.yaml
 expect 1 "api's own toleration" "key: node.example.com/api" server.yaml
@@ -60,6 +61,7 @@ expect 0 "a label of the chart cannot be overridden" "app.kubernetes.io/componen
 expect 1 "api's own pod label" "example.com/tier: api" server.yaml
 expect 2 "realtime and worker keep the pod label for every pod" "example.com/tier: backend" server.yaml
 expect 1 "the media server's own pod label" "example.com/tier: media" calls.yaml
+expect 1 "the search engine's own pod label" "example.com/tier: search" opensearch.yaml
 expect 1 "api's own pod annotation" 'example.com/scrape: "true"' server.yaml
 expect 2 "realtime and worker keep the pod annotation for every pod" 'example.com/scrape: "false"' server.yaml
 expect 1 "the media server keeps the pod annotation for every pod" 'example.com/scrape: "false"' calls.yaml
