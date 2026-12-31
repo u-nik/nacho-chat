@@ -250,7 +250,7 @@ test("Tab leads into a table, from cell to cell and out again, and Enter in a ce
   await page.keyboard.press("Enter");
   await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
   const [body] = await storedBodies(page, main);
-  expect(body).toMatch(/^davor!\n\n\| x? ?\|/u);
+  expect(body).toMatch(/^davor!\n\n\|[^\n]* x \|/u);
   expect(body).toMatch(/\n\ndanach$/u);
 });
 
@@ -331,6 +331,14 @@ test("a table and a heading pasted from a page stay what they are; one too large
   await expect(page.getByTestId("toast-table-as-text")).toContainText("20 Spalten und 100 Zeilen");
   await expect(input.locator("table")).toHaveCount(0);
   await expect(input.locator("p").first()).toHaveText("Zeile 0 | x");
+  await input.press("ControlOrMeta+a");
+  await input.press("Backspace");
+
+  // So are the columns of cells that reach down from the rows above, and what stood on lines of its own stays apart.
+  const tall = `<tr>${"<td rowspan=3><p>a</p><p>b<br>c</p></td>".repeat(10)}</tr>`;
+  await paste(input, { "text/html": `<table>${tall.repeat(3)}</table>`, "text/plain": "a" });
+  await expect(input.locator("table")).toHaveCount(0);
+  await expect(input.locator("p").first()).toHaveText(Array.from({ length: 10 }, () => "a b c").join(" | "));
 });
 
 test("text pasted from a program that writes its formats as styles keeps them", async ({ page }) => {
@@ -377,6 +385,7 @@ test("a formula that cannot be read, or would do anything but show, is its sourc
   await expect(bodyAt(page, 1).locator('[data-formula="drawn"] math')).toHaveCount(1);
   await expect(bodyAt(page, 2).locator('[data-formula="source"]')).toHaveCount(2);
   await expect(bodyAt(page, 2).locator("a, img")).toHaveCount(0);
+  await expect(bodyAt(page, 3).getByTestId("formula")).toHaveCount(3);
   await expect(bodyAt(page, 3).locator('[data-formula="pending"]')).toHaveCount(0);
   const size = await bodyAt(page, 3).evaluate((element) => [
     element.scrollWidth - element.clientWidth,
@@ -387,6 +396,18 @@ test("a formula that cannot be read, or would do anything but show, is its sourc
   await expect(bodyAt(page, 4).getByTestId("formula")).toHaveCount(0);
   await expect(bodyAt(page, 4)).toHaveText("Es kostet $5 oder $6, $$x$$ bleibt Code");
   expect(requests.filter((url) => url.includes("example.com"))).toEqual([]);
+});
+
+test("the dialog of a formula says when its preview cannot be drawn", async ({ page, guard }) => {
+  await page.route(/\/assets\/formula-worker[^/]*\.js$/, (route) => route.abort());
+  guard.allowConsole(/formula-worker|ERR_FAILED|worker/i);
+  await ownChannel(page);
+  await field(page).focus();
+  await formatButton(page, "format.formula").click();
+  const preview = page.getByTestId("format-formula-preview");
+  await expect(preview).toHaveText("Hier erscheint die Formel.");
+  await page.getByTestId("format-formula-input").fill("x^2");
+  await expect(preview).toHaveText("Die Vorschau lässt sich gerade nicht zeichnen.");
 });
 
 for (const colorScheme of ["light", "dark"] as const) {

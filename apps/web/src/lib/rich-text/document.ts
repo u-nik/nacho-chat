@@ -196,10 +196,18 @@ export function formulaText(source: string): string {
   return `$$${source}$$`;
 }
 
-// The LaTeX of a formula within the text: a line of it goes on after a space, without the comment that ended the line.
+// A command that a comment ends (`\alpha%`), any other sign behind a backslash, a comment with the end of its line.
+const TO_LINE_END = /(\\[a-z]+)(?:%[^\n]*\n)+|\\.|%[^\n]*\n/gisu;
+
+// The LaTeX of a formula within the text: a line of it goes on after a space, and without one behind a comment, which
+// takes the end of its line along. Only a command does not run into what follows it.
 export function formulaInLine(source: string): string {
   return source.includes("\n")
-    ? source.replace(/\\.|%[^\n]*\n/gsu, (part) => (part.startsWith("%") ? "\n" : part)).replace(/\s*\n\s*/gu, " ")
+    ? source
+        .replace(TO_LINE_END, (part, command?: string) =>
+          command === undefined ? (part.startsWith("%") ? "" : part) : `${command} `,
+        )
+        .replace(/\s*\n\s*/gu, " ")
     : source;
 }
 
@@ -344,6 +352,16 @@ const PIPED_ADDRESS = /(?:https?:\/\/|www\.)[^\s<]*\|[^\s<]*/giu;
 // A pipe behind a single backslash, which code in a cell cannot hold: there `\|` is the pipe alone.
 const ESCAPED_PIPE = /(?<!\\)(?:\\\\)*\\\|/u;
 
+// In a cell, code with such a pipe is text.
+function withoutEscapedPipe<T extends Inline>(inline: T): T {
+  if (inline.type === "link") {
+    return { ...inline, children: inline.children.map(withoutEscapedPipe) };
+  }
+  return inline.type === "text" && (inline.format & CODE) !== 0 && ESCAPED_PIPE.test(inline.text)
+    ? { ...inline, format: inline.format & ~CODE }
+    : inline;
+}
+
 // What a cell can hold: a pipe is `\|` there, in a formula too, where that stands for a double line (`\Vert`).
 function cellInline<T extends Inline>(inline: T): T {
   switch (inline.type) {
@@ -355,20 +373,18 @@ function cellInline<T extends Inline>(inline: T): T {
     case "link":
       return { ...inline, children: inline.children.map(cellInline) };
     case "text":
-      if ((inline.format & CODE) !== 0) {
-        return ESCAPED_PIPE.test(inline.text) ? { ...inline, format: inline.format & ~CODE } : inline;
-      }
-      return {
-        ...inline,
-        text: inline.text.replace(PIPED_ADDRESS, (address) => address.replaceAll("|", "%7C")),
-      };
+      return (inline.format & CODE) !== 0
+        ? inline
+        : { ...inline, text: inline.text.replace(PIPED_ADDRESS, (address) => address.replaceAll("|", "%7C")) };
     default:
       return inline;
   }
 }
 
 function normalCell(inlines: readonly Inline[]): Inline[] {
-  return normalInlines(trimLine(oneLine(inlines).map(cellInline)));
+  // An address may go on in what was code.
+  const text = oneLine(oneLine(inlines).map(withoutEscapedPipe));
+  return normalInlines(trimLine(text.map(cellInline)));
 }
 
 // Every row has as many cells as the header.

@@ -6,15 +6,22 @@ function rowsOf(table: HTMLTableElement): HTMLTableCellElement[][] {
   return [...table.rows].map((row) => [...row.cells]);
 }
 
+// How many rows a cell takes: no more than there are, and all of them if it says 0.
+function heightOf(cell: HTMLTableCellElement, rowsLeft: number): number {
+  return Math.min(cell.rowSpan || rowsLeft, rowsLeft);
+}
+
+// How wide the table is, with the cells that reach into a row from above.
 function columnsOf(rows: readonly HTMLTableCellElement[][]): number {
-  return rows.reduce(
-    (most, cells) =>
-      Math.max(
-        most,
-        cells.reduce((sum, cell) => sum + cell.colSpan, 0),
-      ),
-    0,
-  );
+  const widths = rows.map(() => 0);
+  rows.forEach((cells, row) => {
+    for (const cell of cells) {
+      for (let below = row; below < row + heightOf(cell, rows.length - row); below += 1) {
+        widths[below] = (widths[below] ?? 0) + cell.colSpan;
+      }
+    }
+  });
+  return Math.max(0, ...widths);
 }
 
 // A table that only places what it holds: one cell, or tables in it.
@@ -22,7 +29,14 @@ function isLayout(table: HTMLTableElement, rows: readonly HTMLTableCellElement[]
   return rows.flat().length <= 1 || table.querySelector("table") !== null;
 }
 
+// What begins a line of its own in a cell.
+const BREAKS = "br, div, p, li, pre, blockquote, h1, h2, h3, h4, h5, h6";
+
 function lineOf(dom: Document, cells: readonly HTMLTableCellElement[]): HTMLElement {
+  for (const broken of cells.flatMap((cell) => [...cell.querySelectorAll(BREAKS)])) {
+    broken.before(" ");
+    broken.after(" ");
+  }
   const line = dom.createElement("p");
   line.textContent = cells.map((cell) => (cell.textContent ?? "").replace(/\s+/gu, " ").trim()).join(" | ");
   return line;
@@ -73,7 +87,7 @@ export function readPastedHtml(html: string): { dom: Document; refused: boolean 
     } else {
       rows.forEach((cells, row) => {
         for (const cell of cells) {
-          cell.rowSpan = Math.min(cell.rowSpan, rows.length - row);
+          cell.rowSpan = heightOf(cell, rows.length - row);
         }
       });
     }

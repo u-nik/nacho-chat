@@ -52,7 +52,7 @@ Ein `#` ohne Leerzeichen dahinter ist keine Überschrift: `#allgemein` bleibt ei
 
 ### Tabellen
 
-1. Wähle in der Leiste **Tabelle**. Es erscheint eine Tabelle mit drei Spalten und zwei Zeilen; ihre erste Zeile ist die Kopfzeile.
+1. Wähle in der Leiste **Tabelle**. Es erscheint eine Tabelle mit drei Spalten: eine Kopfzeile und darunter zwei Zeilen.
 2. Schreib in die Zellen. <kbd>Tab</kbd> geht zur nächsten Zelle, <kbd>Umschalt</kbd>+<kbd>Tab</kbd> zur vorigen. Nach der letzten Zelle schreibst du unter der Tabelle weiter.
 3. Um die Tabelle zu ändern, wähle denselben Knopf, während du in ihr bist. Er fügt Zeilen und Spalten hinzu und entfernt sie, richtet unter **Spalte ausrichten** eine Spalte aus und entfernt die Tabelle mit **Tabelle entfernen**.
 

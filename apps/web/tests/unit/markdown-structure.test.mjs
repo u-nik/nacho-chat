@@ -89,6 +89,7 @@ test("a message as long as one may be, with a wide header and thousands of short
 test("two dollar signs on each side make a formula; prices are none", () => {
   assert.deepEqual(structures("Also $$E = mc^2$$ und $$a$b$$."), ["inlineMath E = mc^2", "inlineMath a$b"]);
   assert.deepEqual(structures("Also\n$$\na\n\nb\n$$\nund"), ["math a\n\nb"]);
+  assert.deepEqual(structures("$$\na\n$$$\nund"), ["math a"]);
   assert.deepEqual(structures("> $$\n> a\n> $$\n\n- $$\n  b\n  $$"), ["math a", "math b"]);
   for (const price of [
     "Es kostet $5 oder $6, höchstens 7$ und nie $8$.",

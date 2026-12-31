@@ -42,6 +42,20 @@ test("a formula becomes elements of MathML, and nothing else", () => {
   assert.equal(named(formulaTree("\\frac{a}{b}", true), "mfrac").length, 1);
 });
 
+test("a new line begins one, also where a size or a style goes on over it", () => {
+  for (const [source, lines] of [
+    ["a \\\\ b", 2],
+    ["\\displaystyle a \\\\ b", 2],
+    ["x \\large a \\\\ \\small b \\\\ c", 3],
+    ["{\\displaystyle a \\\\} b", 2],
+    ["\\displaystyle a \\\\", 1],
+  ]) {
+    const formula = formulaTree(source, true);
+    assert.equal(named(formula, "mtr").length, lines, source);
+    assert.equal(text(formula), source.replace(/\\[a-z]*|[ {}]/gu, ""), source);
+  }
+});
+
 test("letters in another style are characters of their own", () => {
   assert.equal(text(formulaTree("\\mathbb{R} \\mathcal{L} \\mathbf{x1} \\mathfrak{g}", false)), "ℝℒ𝐱𝟏𝔤");
   assert.equal(styledLetters("CNz1", "double-struck"), "ℂℕ𝕫𝟙");

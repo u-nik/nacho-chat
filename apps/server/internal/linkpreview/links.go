@@ -6,6 +6,7 @@
 package linkpreview
 
 import (
+	"bytes"
 	"net/url"
 	"regexp"
 	"strings"
@@ -333,8 +334,8 @@ var (
 	inlineLink = regexp.MustCompile(`\]\(\s*(?:<([^<>\n]*)>|([^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*))`)
 	// literal is a link without markup as GitHub's Markdown recognizes it: a scheme or www. and a domain.
 	literal = regexp.MustCompile(`(?i:https?://|www\.)[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*[^\s<]*`)
-	// addressStart is how each of them begins.
-	addressStart = regexp.MustCompile(`(?i:https?://|www\.)[\p{L}\p{N}_-]`)
+	// addressStart is how each of them begins. A number in brackets as the host (IPv6) needs markup.
+	addressStart = regexp.MustCompile(`(?i:https?://(?:(\[)|[\p{L}\p{N}_-])|www\.[\p{L}\p{N}_-])`)
 )
 
 // linksIn returns the links of a paragraph in the order they stand, without those in inline code. A link
@@ -478,13 +479,14 @@ func blankInlineCode(paragraph string, with byte) string {
 func addresses(text []byte, from int) [][2]int {
 	var found [][2]int
 	for at := 0; ; {
-		match := addressStart.FindIndex(text[at:])
+		match := addressStart.FindSubmatchIndex(text[at:])
 		if match == nil {
 			return found
 		}
 		start, end := at+match[0], at+match[1]
 		before := string(text[max(0, start-utf8.UTFMax):start])
-		inBrackets, isTarget, open := strings.HasSuffix(before, "<"), strings.HasSuffix(before, "]("), 0
+		inBrackets, open := strings.HasSuffix(before, "<"), 0
+		isTarget := bytes.HasSuffix(bytes.TrimRight(text[:start], " \t\n"), []byte("]("))
 		for ; end < len(text) && !strings.ContainsRune(" \t\n<", rune(text[end])); end++ {
 			switch text[end] {
 			case '(':
@@ -496,7 +498,7 @@ func addresses(text []byte, from int) [][2]int {
 				break
 			}
 		}
-		if end > from && startsLink(before, text[start]) {
+		if end > from && startsLink(before, text[start]) && (match[2] < 0 || inBrackets || isTarget) {
 			found = append(found, [2]int{start, end})
 		}
 		at = end

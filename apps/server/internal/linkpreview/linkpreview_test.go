@@ -42,6 +42,8 @@ func TestLinks(t *testing.T) {
 		{"two dollar signs in addresses", "https://one.example/a$$b and https://two.example/c$$d", []string{"https://one.example/a$$b", "https://two.example/c$$d"}},
 		{"two dollar signs in a target", "[a](https://one.example/$$b$$) <https://two.example/$$c$$>", []string{"https://one.example/$$b$$", "https://two.example/$$c$$"}},
 		{"a formula right behind a link", "[a](https://one.example)$$https://inside.example$$", []string{"https://one.example"}},
+		{"a formula right behind a link with a space in it", "[a]( https://one.example)$$https://inside.example$$", []string{"https://one.example"}},
+		{"two dollar signs behind a number as the host", "[a](https://[2606:4700::1111]/$$x$$) <https://[::1]/$$y$$>", []string{"https://[2606:4700::1111]/$$x$$", "https://[::1]/$$y$$"}},
 		{"in a formula on lines of its own", "$$\nhttps://inside.example\n$$\nhttps://outside.example", []string{"https://outside.example"}},
 		{"in a heading and in a table", "# https://a.example\n| https://b.example | c |\n|--|--|\n| d | https://c.example| https://hidden.example |", []string{"https://a.example", "https://b.example", "https://c.example"}},
 		{"in a fence that never closes", "https://before.example\n```\nhttps://inside.example", []string{"https://before.example"}},
@@ -96,6 +98,7 @@ func TestText(t *testing.T) {
 		"a | b\n:-|-\n c |\n\nd":               {"a", "b", "c", "d"},
 		"a $$b$$ $c$":                          {"a " + strings.Repeat(Gap, 5) + " $c$"},
 		"a\n$$\nb\n$$\nc":                      {"a", "c"},
+		"a\n$$\nb\n$$$\nc":                     {"a", "c"},
 		"-\ta\n\n\tb\n\n\t\tc":                 {"a", "b"},
 		"a &amp; b &nothing; c":                {"a & b &nothing; c"},
 	} {

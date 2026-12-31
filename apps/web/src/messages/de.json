@@ -1735,6 +1735,7 @@
       "formulaOnlyInText": "In einer Liste, einer Überschrift oder einer Tabelle steht eine Formel im Text.",
       "formulaPreview": "Vorschau",
       "formulaPreviewEmpty": "Hier erscheint die Formel.",
+      "formulaFailed": "Die Vorschau lässt sich gerade nicht zeichnen.",
       "formulaUnreadable": "Das lässt sich nicht als Formel lesen. Die Nachricht würde den Quelltext zeigen.",
       "formulaEmpty": "Gib eine Formel ein.",
       "formulaTooLong": "Eine Formel hat höchstens {max, number} Zeichen.",

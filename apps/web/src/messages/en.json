@@ -1735,6 +1735,7 @@
       "formulaOnlyInText": "In a list, a heading or a table, a formula stands within the text.",
       "formulaPreview": "Preview",
       "formulaPreviewEmpty": "The formula appears here.",
+      "formulaFailed": "The preview cannot be drawn right now.",
       "formulaUnreadable": "This cannot be read as a formula. The message would show its source.",
       "formulaEmpty": "Enter a formula.",
       "formulaTooLong": "A formula has at most {max, number} characters.",

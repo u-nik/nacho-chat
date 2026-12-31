@@ -822,11 +822,11 @@ function $keepTypedFormula(): void {
   // Below a line of nothing else.
   const line = $ancestor($getSelection()?.getNodes()[0] ?? $getRoot(), $isParagraphNode);
   for (let above = line?.getPreviousSibling(); $isParagraphNode(above); above = above.getPreviousSibling()) {
-    const content = above.getTextContent().trim();
-    if (content === "$$") {
+    if ($isFormulaFence(above)) {
       $addUpdateTag(COLLABORATION_TAG);
+      return;
     }
-    if (content === "$$" || content === "") {
+    if (above.getTextContent().trim() === "") {
       return;
     }
   }
@@ -837,6 +837,11 @@ function $isVerbatim(node: LexicalNode): boolean {
   return $isLinkNode(node) || ($isTextNode(node) && node.hasFormat("code"));
 }
 
+// A line of nothing but the signs of a formula.
+function $isFormulaFence(line: ParagraphNode): boolean {
+  return line.getTextContent().trim() === "$$" && !line.getChildren().some($isVerbatim);
+}
+
 // The lines from `$$` alone on a line to the one the caret ends with the same: a formula on its own lines.
 function $typedFormula(): { source: string; lines: ParagraphNode[] } | null {
   const selection = $getSelection();
@@ -844,13 +849,13 @@ function $typedFormula(): { source: string; lines: ParagraphNode[] } | null {
     $isRangeSelection(selection) && selection.isCollapsed()
       ? $ancestor(selection.anchor.getNode(), $isParagraphNode)
       : null;
-  if (last === null || last.getTextContent() !== "$$" || !$isBlockHolder(last.getParent())) {
+  if (last === null || last.getTextContent() !== "$$" || !$isFormulaFence(last) || !$isBlockHolder(last.getParent())) {
     return null;
   }
   const lines: ParagraphNode[] = [last];
   for (let above = last.getPreviousSibling(); $isParagraphNode(above); above = above.getPreviousSibling()) {
     lines.unshift(above);
-    if (above.getTextContent().trim() === "$$") {
+    if ($isFormulaFence(above)) {
       const source = lines
         .slice(1, -1)
         .map((line) => line.getTextContent())

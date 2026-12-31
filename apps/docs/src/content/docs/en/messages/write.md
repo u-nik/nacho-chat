@@ -52,7 +52,7 @@ A `#` without a space after it is no heading: `#general` stays a channel.
 
 ### Tables
 
-1. Choose **Table** in the toolbar. A table with three columns and two rows appears; its first line is the header.
+1. Choose **Table** in the toolbar. A table with three columns appears: a header and two rows below it.
 2. Write into the cells. <kbd>Tab</kbd> goes to the next cell, <kbd>Shift</kbd>+<kbd>Tab</kbd> to the one before. After the last cell you go on below the table.
 3. To change the table, choose the same button while you are in it. It adds and removes rows and columns, aligns a column under **Align column**, and removes the table with **Remove table**.
 

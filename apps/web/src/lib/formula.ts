@@ -219,15 +219,26 @@ function tableElement(node: MathNode, size: number): FormulaElement {
 const isNewLine = (node: MathNode | string): boolean =>
   isElement(node) && node.name === "mspace" && node.attributes.linebreak === "newline";
 
-function linesOf(row: MathNode, size: number, display: boolean): FormulaElement[] {
-  const lines: (MathNode | string)[][] = [[]];
-  for (const child of row.children) {
+// What stands on each line. A size or a style goes on over the lines after it (`\large a \\ b`): each gets its own.
+function brokenAt(children: MathNode["children"]): MathNode["children"][] {
+  const lines: MathNode["children"][] = [[]];
+  for (const child of children) {
     if (isNewLine(child)) {
       lines.push([]);
-    } else {
-      lines.at(-1)?.push(child);
+      continue;
     }
+    const parts =
+      isElement(child) && child.name === "mstyle"
+        ? brokenAt(child.children).map((line) => (line.length === 0 ? [] : [{ ...child, children: line }]))
+        : [[child]];
+    lines.at(-1)?.push(...(parts[0] ?? []));
+    lines.push(...parts.slice(1));
   }
+  return lines;
+}
+
+function linesOf(row: MathNode, size: number, display: boolean): FormulaElement[] {
+  const lines = brokenAt(row.children);
   if (lines.length === 1) {
     return [element("mrow", content(row, size))];
   }

@@ -55,7 +55,8 @@ const heading: Construct = {
 };
 
 // A formula stands between two dollar signs on each side, no more and no fewer: `$$$` is a price. On lines of its own,
-// nothing else stands on the line that begins it, and another line follows.
+// nothing else stands on the line that begins it, and another line follows; the one that ends it may have more signs, as
+// with code.
 const { flow, text } = math({ singleDollarTextMath: false });
 const formulaBlock = onlyWhere(
   constructOf(flow?.[DOLLAR]),

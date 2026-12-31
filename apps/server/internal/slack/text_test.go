@@ -55,6 +55,8 @@ func TestTheMarkupOfSlackBecomesMarkdown(t *testing.T) {
 		{"no list", "- one\n1. two\n+ three", `\- one` + "\n" + `1\. two` + "\n" + `\+ three`},
 		{"no heading", "# one\n### two\n#general", `\# one` + "\n" + `\### two` + "\n#general"},
 		{"no table", "a | b\n--|--\n| 1 | 2 |\n|:-:|", "a | b\n" + `\--|--` + "\n| 1 | 2 |\n" + `\|:-:|`},
+		{"no table below a space in code", "a | b\n` `--|--", "a | b\n " + `\--|--`},
+		{"a link of dashes", "a | b\n<https://example.com|-->|--", "a | b\n[--](https://example.com)|--"},
 		{"dashes", "one\n---\ntwo", "one\n---\ntwo"},
 		{"no formula", "$$x$$ and *$*$y$$ for $5", `\$\$x\$\$ and **\$**\$y\$\$ for $5`},
 		{"prices", "$5 or US$ 6 for *$7*", "$5 or US$ 6 for **$7**"},

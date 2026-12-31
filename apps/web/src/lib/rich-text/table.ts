@@ -114,8 +114,8 @@ export function $tableContent(table: TableNode): { align: ColumnAlignment[]; row
   };
 }
 
-// What is pasted into a cell: one table alone goes into the cells from there on, as far as the table may grow, and any
-// other becomes lines of text. `refused`: a table was too large for that.
+// What is pasted into a cell: one table alone goes into the cells from there on, as far as the table may grow, or into
+// the selected ones, and any other becomes lines of text. `refused`: a table was too large for that.
 export function $forCell(nodes: LexicalNode[]): { nodes: LexicalNode[]; refused: boolean } {
   const place = $place();
   const [only, ...more] = nodes;
@@ -123,6 +123,9 @@ export function $forCell(nodes: LexicalNode[]): { nodes: LexicalNode[]; refused:
     return { nodes, refused: false };
   }
   if ($isTableNode(only) && more.length === 0) {
+    if ($isTableSelection($getSelection())) {
+      return { nodes, refused: false };
+    }
     const [own, pasted] = [$sizeOf(place.table), $sizeOf(only)];
     const columns = Math.max(own.columns, place.column + pasted.columns);
     if (tableFits(columns, Math.max(own.rows, place.row + pasted.rows), $cellsBeside(place.table))) {
@@ -371,7 +374,10 @@ function $stepRow(): boolean {
 
 function $newRow(table: TableNode): TableRowNode {
   return $createTableRowNode().append(
-    ...$cellsOf($rowsOf(table)[0]).map(() => $createTableCellNode().append($createParagraphNode())),
+    // Above the others it is the header, which says how the columns are aligned.
+    ...$cellsOf($rowsOf(table)[0]).map((cell) =>
+      $createTableCellNode().append($createParagraphNode()).setFormat(cell.getFormatType()),
+    ),
   );
 }
 

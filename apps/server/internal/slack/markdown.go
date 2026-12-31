@@ -437,7 +437,7 @@ func marksOf(spans []span) marks {
 // text goes without.
 func (w *writer) line(spans []span, marks marks) {
 	parts := split(spans)
-	delimiters := delimiterRow(spans)
+	delimiters := delimiterRow(parts)
 	var open []style
 	start := true
 	for i, part := range parts {
@@ -725,11 +725,11 @@ var (
 	delimiters  = regexp.MustCompile(`^\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?$`)
 )
 
-// delimiterRow reports whether a line would make a table of the one above it.
+// delimiterRow reports whether a line, in the parts it is written in, would make a table of the one above it.
 func delimiterRow(line []span) bool {
 	var text strings.Builder
 	for _, s := range line {
-		if s.mention != nil || s.style&code != 0 {
+		if s.mention != nil || s.link != "" || s.style&code != 0 {
 			return false
 		}
 		text.WriteString(s.text)

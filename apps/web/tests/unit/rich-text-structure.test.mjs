@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { $insertDataTransferForRichText } from "@lexical/clipboard";
+import { $insertDataTransferForRichText, $insertGeneratedNodes } from "@lexical/clipboard";
 import { $createTableSelection } from "@lexical/table";
 import {
   $createNodeSelection,
+  $createTextNode,
   $getRoot,
   $getSelection,
   $selectAll,
@@ -13,7 +14,7 @@ import {
   UNDO_COMMAND,
 } from "lexical";
 import { TABLE_COLUMNS_MAX, TABLE_ROWS_MAX } from "../../src/constants/chat.ts";
-import { BOLD, CODE, fingerprint, ITALIC } from "../../src/lib/rich-text/document.ts";
+import { BOLD, CODE, fingerprint, formulaInLine, ITALIC, normalBlocks } from "../../src/lib/rich-text/document.ts";
 import {
   $addTable,
   $formatState,
@@ -28,7 +29,7 @@ import {
 } from "../../src/lib/rich-text/editor.ts";
 import { FormulaNode } from "../../src/lib/rich-text/formula-node.ts";
 import { readField } from "../../src/lib/rich-text/read.ts";
-import { $changeTable, TABLE_AS_TEXT_TAG, tableFits } from "../../src/lib/rich-text/table.ts";
+import { $changeTable, $createTable, $forCell, TABLE_AS_TEXT_TAG, tableFits } from "../../src/lib/rich-text/table.ts";
 import { writeField } from "../../src/lib/rich-text/write.ts";
 
 // Headings, tables and formulas in the rich-text field (specification 3.7), without a browser. What needs one (pasted
@@ -149,6 +150,16 @@ test("a formula on its own lines is made by the closing signs", async () => {
   await type(editor, "nachher");
   assert.equal(text(), "vorher\n$$\na = b\nc_1 = d_1\n$$\nnachher");
   assert.equal(state().formula, null);
+  // Signs in code or in the text of a link begin none.
+  for (const [signs, kept] of [
+    ["`$$`", "`$$`\nx\n"],
+    ["[$$](https://example.com)", "](https://example.com)\nx\n"],
+  ]) {
+    const verbatim = editorWith(`${signs}\nx\n`);
+    await type(verbatim.editor, "$$");
+    assert.equal(formulasIn(verbatim.editor), 0, signs);
+    assert.ok(verbatim.text().includes(kept), verbatim.text());
+  }
 });
 
 test("a table typed with pipes becomes one with the last sign of its delimiter row, or with the line after it", async () => {
@@ -240,6 +251,13 @@ test("the table's menu adds and removes rows and columns, aligns a column and re
   edit(editor, () => $changeTable({ kind: "remove" }));
   assert.equal(state().table, null);
   assert.equal(text(), "");
+});
+
+test("a row above the header takes its alignment over", () => {
+  const { editor, text } = editorWith("| a | b |\n| --: | :-: |\n| 1 | 2 |");
+  edit(editor, () => $getRoot().getFirstChild().selectStart());
+  edit(editor, () => $changeTable({ kind: "addRow", before: true }));
+  assert.equal(text(), "|  |  |\n| --: | :-: |\n| a | b |\n| 1 | 2 |");
 });
 
 test("a table grows to 20 columns and 100 rows and no further", () => {
@@ -386,17 +404,42 @@ test("dollar signs that are none of a formula's leave the line as typed", async 
   assert.equal(code.text(), "```\ncurl https://a.example/$$x$$\n```");
 });
 
-test("several selected cells take no link and no formula", () => {
-  const { editor, state } = editorWith(table(2, 1));
-  assert.equal(state().cells, false);
+// Selects the cells from one to another, each by its row and column.
+function selectCells(editor, from, to) {
   edit(editor, () => {
     const grid = $getRoot().getFirstChild();
-    const [first, last] = [grid.getFirstChild().getFirstChild(), grid.getLastChild().getLastChild()];
+    const [first, last] = [from, to].map(([row, column]) => grid.getChildAtIndex(row).getChildAtIndex(column));
     const selection = $createTableSelection();
     selection.set(grid.getKey(), first.getKey(), last.getKey());
     $setSelection(selection);
   });
+}
+
+test("several selected cells take no link and no formula", () => {
+  const { editor, state } = editorWith(table(2, 1));
+  assert.equal(state().cells, false);
+  selectCells(editor, [0, 0], [1, 1]);
   assert.equal(state().cells, true);
+});
+
+test("a table pasted into selected cells fills those, and grows nothing", () => {
+  const { editor, text } = editorWith(table(20, 1));
+  selectCells(editor, [0, 18], [0, 19]);
+  edit(editor, () => {
+    const pasted = $createTable(
+      [],
+      [
+        ["X", "Y", "Z"],
+        ["1", "2", "3"],
+      ].map((cells) => cells.map((cell) => [$createTextNode(cell)])),
+    );
+    const { nodes, refused } = $forCell([pasted]);
+    assert.equal(refused, false);
+    $insertGeneratedNodes(editor, nodes, $getSelection());
+  });
+  const [header, , row] = text().split("\n");
+  assert.match(header, /\| c17 \| X \| Y \|$/u);
+  assert.match(row, /\| c17 \| c18 \| c19 \|$/u);
 });
 
 // What a paste of plain text leaves in the field, and whether the field says that a table became text.
@@ -487,6 +530,30 @@ test("a table pasted into a cell fills the cells from there on, as far as the ta
   edit(large.editor, () => $getRoot().getFirstChild().selectEnd());
   assert.equal(paste(large.editor, table(2, 1)), true);
   assert.equal(large.state().table.columns, 20);
+});
+
+test("a formula within the text goes on after a line, and a comment in it takes the end of its line along", () => {
+  for (const [source, line] of [
+    ["a\n  = b", "a = b"],
+    ["\\text{hello%\nworld}", "\\text{helloworld}"],
+    ["\\alpha% first\n% second\nb", "\\alpha b"],
+    ["5\\%\n= x", "5\\% = x"],
+    ["\\\\%\nb", "\\\\b"],
+  ]) {
+    assert.equal(formulaInLine(source), line);
+  }
+});
+
+test("an address in a cell keeps its pipe as a number, also where it was code", () => {
+  const cell = (...runs) => [
+    { type: "table", align: [null], rows: [[runs.map(([text, format]) => ({ type: "text", text, format }))]] },
+  ];
+  for (const blocks of [
+    cell(["https://example.com/a\\|b", CODE]),
+    cell(["https://example.com/a", 0], ["\\|b", CODE]),
+  ]) {
+    assert.deepEqual(normalBlocks(blocks), cell(["https://example.com/a\\%7Cb", 0]));
+  }
 });
 
 test("text pasted into a cell stays in its line, and begins no block there", () => {

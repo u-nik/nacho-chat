@@ -16,7 +16,7 @@ interface FormulaPreviewProps {
 export function FormulaPreview({ source, display, labelledBy }: FormulaPreviewProps) {
   const texts = useMessages().composer.format;
   const ref = useRef<HTMLDivElement>(null);
-  const { data, isPlaceholderData } = useQuery({
+  const { data, isError, isPlaceholderData } = useQuery({
     ...formulaQueries.formula(source, display),
     enabled: source !== "",
     placeholderData: keepPreviousData,
@@ -35,7 +35,7 @@ export function FormulaPreview({ source, display, labelledBy }: FormulaPreviewPr
         <FormulaDrawing formula={formula} />
       ) : (
         <p role="status" className="text-caption text-muted">
-          {formula === null ? texts.formulaUnreadable : texts.formulaPreviewEmpty}
+          {isError ? texts.formulaFailed : formula === null ? texts.formulaUnreadable : texts.formulaPreviewEmpty}
         </p>
       )}
     </div>
