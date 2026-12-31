@@ -193,8 +193,8 @@ func TestTheFillingWaitsForWhoeverChangesAMessage(t *testing.T) {
 	}
 }
 
-// Several workers may run the job at once: each space is filled by one of them, and none of them fails. A deleted space
-// can come back, so it is filled like the others.
+// Several workers may run the job at once: they can take turns in a space, but every space is filled, and none of them
+// fails. A deleted space can come back, so it is filled like the others.
 func TestSeveralRunsFillTheSearchAtOnce(t *testing.T) {
 	t.Parallel()
 	d := apptest.NewDomain(t)
@@ -216,6 +216,6 @@ func TestSeveralRunsFillTheSearchAtOnce(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	// Whatever one of them skipped because another had it, that one finished.
+	// Whoever passes over a space leaves it to the one that has it, so the one with the last batch finishes it.
 	inPartitions(t, d)
 }
