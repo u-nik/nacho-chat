@@ -114,8 +114,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   by its content (the highlighted code, the cache of the Markdown reader). What a message of this kind says elsewhere comes
   from `withoutText`. For which messages the time of this person runs is one query per Space (`openingQueries.own`);
   how many have opened one of their own is another. The composer's choice is kept per composer in the browser's storage
-  (`src/lib/self-deleting-store.ts`), next to the draft and not in it: it must outlast a reload as the text does, or
-  that text would go out as an ordinary message.
+  (`src/lib/self-deleting-store.ts`), next to the draft and not in it: it must follow the text through a reload, into
+  another tab and past a message that failed, or that text would go out as an ordinary message.
 - The activity (`src/lib/queries/activity.ts`) has no event of its own. Whatever may change it calls
   `reloadActivitySoon`, which gathers what arrives and reloads the lists on screen once, within a second and at a
   different moment in every browser. Its counter in the sidebar counts mentions alone: it reloads only if one may have

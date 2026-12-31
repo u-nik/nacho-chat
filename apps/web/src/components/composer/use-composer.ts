@@ -148,8 +148,7 @@ export function useComposer(
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const [alsoChecked, setAlsoChecked] = useState(false);
-  const composerKey = placeKey({ conversationId, threadRootId });
-  const { readableSeconds, chooseReadable, backToOrdinary } = useReadableChoice(composerKey);
+  const { readableSeconds, chooseReadable, written } = useReadableChoice(spaceId, conversationId, threadRootId);
   const selfDeleting = readableSeconds !== null;
   const attachments = useAttachments(spaceId, conversationId, threadRootId, selfDeleting);
   const clip = useClip(attachmentPlace(spaceId, conversationId, threadRootId), attachments);
@@ -163,6 +162,7 @@ export function useComposer(
   useAutosize(inputRef);
 
   const store = (next: Draft) => {
+    written(next.text);
     drafts.store(next);
     typing(next.text);
   };
@@ -380,7 +380,6 @@ export function useComposer(
     // The draft went with it.
     typing("");
     setAlsoChecked(false);
-    backToOrdinary();
   };
 
   // Nothing in it that could be sent or lost: no text, no file, no clip. Of a space alone, the rich-text field reports no

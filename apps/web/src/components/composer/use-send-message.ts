@@ -5,6 +5,7 @@ import type { ReadableSeconds } from "@/constants/self-deleting";
 import { $api, api } from "@/lib/api/client";
 import { clientError } from "@/lib/api/errors";
 import type { OutgoingAttachment } from "@/lib/attachments";
+import type { DraftSpot } from "@/lib/draft-sync";
 import { placeKey } from "@/lib/message-drafts";
 import {
   failed,
@@ -20,7 +21,7 @@ import { sendScope } from "@/lib/queries/draft-store";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
-import { forgetChoice } from "@/lib/self-deleting-store";
+import { handOver, handOverAgain, settleChoice } from "@/lib/self-deleting-store";
 import type { Message } from "@/types";
 
 const MESSAGES_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages";
@@ -98,6 +99,9 @@ export function useSendMessage(
       outbox === undefined ? outbox : failed(outbox, clientId, error),
     );
   };
+  // What the composer chose for the message goes with it.
+  const settleFor = (spot: DraftSpot, clientId: string) =>
+    settleChoice(accountId, placeKey(spot), clientId, drafts.draft(spot).text === "");
   const message = $api.useMutation("post", MESSAGES_PATH, {
     scope,
     onSuccess: (sent, { params, body }) => arrived(sent, { ...params.path, keepDraft: body.keepDraft === true }),
@@ -150,7 +154,7 @@ export function useSendMessage(
     },
     onSuccess: (sent, call) => {
       arrived(sent, call);
-      forgetChoice(accountId, placeKey({ ...call, threadRootId: null }));
+      settleFor({ spaceId: call.spaceId, conversationId: call.conversationId, threadRootId: null }, call.clientId);
     },
     onError: refused,
   });
@@ -204,29 +208,27 @@ export function useSendMessage(
         ),
       );
       drafts.take(spot);
+      if (selfDeleting !== null) {
+        handOver(accountId, placeKey(spot), clientId, selfDeleting);
+      }
       post(clientId, body, attachments, alsoInConversation, false, selfDeleting);
     },
     retry: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         outbox === undefined ? outbox : retried(outbox, entry.clientId),
       );
-      post(
-        entry.clientId,
-        entry.body,
-        entry.attachments,
-        entry.alsoInConversation,
-        !drafts.retake(spot),
-        entry.selfDeleting,
-      );
+      const retaken = drafts.retake(spot);
+      if (retaken && entry.selfDeleting !== null) {
+        handOverAgain(accountId, placeKey(spot), entry.clientId, entry.selfDeleting);
+      }
+      post(entry.clientId, entry.body, entry.attachments, entry.alsoInConversation, !retaken, entry.selfDeleting);
     },
     discard: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         outbox === undefined ? outbox : settled(outbox, entry.clientId),
       );
       drafts.discard(spot);
-      if (entry.selfDeleting !== null) {
-        forgetChoice(accountId, placeKey(spot));
-      }
+      settleFor(spot, entry.clientId);
     },
   };
 }

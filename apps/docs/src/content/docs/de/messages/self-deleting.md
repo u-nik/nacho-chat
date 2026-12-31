@@ -15,7 +15,7 @@ Vorher muss ein Owner solche Nachrichten im Space [erlauben](../space/settings.m
 2. Wähle, wie lange die Nachricht nach dem Öffnen lesbar ist: **1 Minute**, **10 Minuten**, **1 Stunde** oder **1 Tag**.
 3. Schreib die Nachricht und sende sie. Solange eine Zeile über dem Feld sagt, dass sich die Nachricht selbst löscht, tut sie es.
 
-Nach dem Senden schreibst du wieder gewöhnliche Nachrichten. **Als gewöhnliche Nachricht senden** im selben Menü nimmt die Wahl vorher zurück. Die Wahl gilt auf dem Gerät, auf dem du sie getroffen hast: Schreibst du auf einem anderen weiter, triff sie dort noch einmal.
+Nach dem Senden schreibst du wieder gewöhnliche Nachrichten. **Als gewöhnliche Nachricht senden** im selben Menü nimmt die Wahl vorher zurück. Die Wahl gilt auf dem Gerät, auf dem du sie getroffen hast, und bis du dich abmeldest: Schreibst du auf einem anderen Gerät oder nach dem nächsten Anmelden weiter, triff sie noch einmal.
 
 Das geht in Channels und Direktnachrichten, aber nicht in Threads, im Chat mit dir selbst oder nur mit Bots, in [geteilten Channels](../channels/shared-channels.md) und für [geplante Nachrichten](./schedule.md). Die Nachricht enthält nur Text, keine Dateien und keine Aufnahmen.
 

@@ -1,8 +1,10 @@
 import { toast } from "sonner";
+import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { alert } from "@/lib/alertdialog";
 import { discardAttachments, useAttachmentStore } from "@/lib/attachment-store";
 import { discardClip, hasPendingClip } from "@/lib/clip-recorder";
 import type { ShownDraft } from "@/lib/draft-sync";
+import { choose } from "@/lib/self-deleting-store";
 import { useMessages } from "@/messages";
 import { useDraftSync } from "./use-draft-sync";
 
@@ -16,6 +18,7 @@ interface DraftActions {
 export function useDraftActions(): DraftActions {
   const messages = useMessages();
   const sync = useDraftSync();
+  const { id: accountId } = useSignedInAccount();
   return {
     copy: ({ draft }) => {
       const texts = messages.message;
@@ -39,6 +42,7 @@ export function useDraftActions(): DraftActions {
         discardAttachments(new Set([entry.key]));
         discardClip(entry.key);
         sync.erase(entry);
+        choose(accountId, entry.key, null);
       }
     },
   };

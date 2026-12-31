@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach, beforeEach } from "node:test";
+import test, { afterEach } from "node:test";
 import {
   isSelfDeleting,
   laterCount,
@@ -8,15 +8,7 @@ import {
   standingTo,
   timeLeft,
 } from "../../src/lib/self-deleting.ts";
-import {
-  beginOrdinary,
-  choiceKey,
-  choose,
-  followChoice,
-  forgetChoice,
-  storedChoice,
-  useSelfDeletingStore,
-} from "../../src/lib/self-deleting-store.ts";
+import { choiceKey, parseChoice } from "../../src/lib/self-deleting-store.ts";
 
 const membership = { memberId: "m-ada" };
 const ON = { settings: { selfDeletingMessages: true }, membership };
@@ -104,76 +96,196 @@ test("the next tick is when the time left reads differently, and the end is not 
   assert.equal(nextTick(-5), 0);
 });
 
-// Just as much of the window as the store uses.
-function fakeWindow() {
+// Just as much of the window as the store uses, for two tabs of one browser: they share the storage, and each hears what
+// the other changes there, not what it changes itself.
+function browser() {
   const entries = new Map();
-  const listeners = new Set();
-  return {
-    localStorage: {
-      getItem: (key) => entries.get(key) ?? null,
-      setItem: (key, value) => void entries.set(key, String(value)),
-      removeItem: (key) => void entries.delete(key),
-    },
-    addEventListener: (_type, listener) => void listeners.add(listener),
-    removeEventListener: (_type, listener) => void listeners.delete(listener),
-    tell: (event) => {
-      for (const listener of listeners) {
-        listener(event);
+  const listeners = [new Set(), new Set()];
+  const windowOf = (tab) => {
+    const change = (key, value) => {
+      const oldValue = entries.get(key) ?? null;
+      if (oldValue === value) {
+        return;
       }
-    },
+      if (value === null) {
+        entries.delete(key);
+      } else {
+        entries.set(key, value);
+      }
+      for (const listener of listeners[1 - tab]) {
+        listener({ key, newValue: value });
+      }
+    };
+    return {
+      localStorage: {
+        getItem: (key) => entries.get(key) ?? null,
+        setItem: (key, value) => change(key, String(value)),
+        removeItem: (key) => change(key, null),
+      },
+      addEventListener: (_type, listener) => void listeners[tab].add(listener),
+      removeEventListener: (_type, listener) => void listeners[tab].delete(listener),
+    };
   };
+  return [windowOf(0), windowOf(1)];
 }
 
-beforeEach(() => {
-  globalThis.window = fakeWindow();
-  useSelfDeletingStore.setState({ places: {} });
-});
+const ADA = "a-ada";
+const HERE = "c-1";
+let loads = 0;
+
+// A tab with its own copy of the store and the composer of one conversation, whose text the test holds.
+async function openTab(window, account = ADA) {
+  loads += 1;
+  const store = await import(`../../src/lib/self-deleting-store.ts?tab=${loads}`);
+  const within = (run) => {
+    globalThis.window = window;
+    return run();
+  };
+  within(() => store.watchChoices(account));
+  const tab = {
+    text: "",
+    chosen: () => within(() => store.choiceOf(store.useSelfDeletingStore.getState(), account, HERE, tab.text === "")),
+    choose: (seconds) => within(() => store.choose(account, HERE, seconds)),
+    write: (next) => {
+      within(() => store.textWritten(account, HERE, tab.text === "", next));
+      tab.text = next;
+    },
+    send: (clientId) => {
+      const seconds = tab.chosen();
+      tab.text = "";
+      if (seconds !== null) {
+        within(() => store.handOver(account, HERE, clientId, seconds));
+      }
+      return seconds;
+    },
+    retry: (clientId, seconds) => within(() => store.handOverAgain(account, HERE, clientId, seconds)),
+    settle: (clientId) => within(() => store.settleChoice(account, HERE, clientId, tab.text === "")),
+  };
+  return tab;
+}
+
+const stored = (window) => window.localStorage.getItem(choiceKey(ADA, HERE));
 
 afterEach(() => {
   delete globalThis.window;
 });
 
-const inTab = (place) => useSelfDeletingStore.getState().places[choiceKey("a-ada", place)];
-
-test("what a composer has begun as a self-deleting message stays one after a reload, for this account and place", () => {
-  choose("a-ada", "c-1", 600);
-  assert.equal(inTab("c-1"), 600);
-  assert.equal(storedChoice("a-ada", "c-1"), 600);
-  assert.equal(storedChoice("a-ada", "c-2"), null);
-  assert.equal(storedChoice("a-ben", "c-1"), null);
-  choose("a-ada", "c-1", null);
-  assert.equal(storedChoice("a-ada", "c-1"), null);
-  // What nobody could have chosen here counts as an ordinary message.
-  window.localStorage.setItem(choiceKey("a-ada", "c-1"), "61");
-  assert.equal(storedChoice("a-ada", "c-1"), null);
+test("only one of the offered times counts, whatever the device holds", () => {
+  assert.equal(parseChoice("600"), 600);
+  for (const other of [null, "", "61", "600.0", "null"]) {
+    assert.equal(parseChoice(other), null);
+  }
 });
 
-test("the device keeps the choice until the message has arrived: before that, a reload brings its text back", () => {
-  choose("a-ada", "c-1", 600);
-  beginOrdinary("a-ada", "c-1");
-  assert.equal(inTab("c-1"), null);
-  assert.equal(storedChoice("a-ada", "c-1"), 600);
-  forgetChoice("a-ada", "c-1");
-  assert.equal(storedChoice("a-ada", "c-1"), null);
+test("a text begun as a self-deleting message is one after a reload too, for this account and place", async () => {
+  const [window] = browser();
+  const tab = await openTab(window);
+  assert.equal(tab.chosen(), null);
+  tab.choose(600);
+  assert.equal(tab.chosen(), 600);
+  tab.write("4711");
+  // Whoever clears the field to begin again has not taken the choice back.
+  tab.write("");
+  assert.equal(tab.chosen(), 600);
+  tab.write("0815");
 
-  // The next one was begun before the first had arrived.
-  choose("a-ada", "c-1", 600);
-  beginOrdinary("a-ada", "c-1");
-  choose("a-ada", "c-1", 60);
-  forgetChoice("a-ada", "c-1");
-  assert.equal(storedChoice("a-ada", "c-1"), 60);
+  const reloaded = await openTab(window);
+  reloaded.text = "0815";
+  assert.equal(reloaded.chosen(), 600);
+  reloaded.write("");
+  assert.equal(reloaded.chosen(), 600);
+  const other = await openTab(window, "a-ben");
+  other.text = "0815";
+  assert.equal(other.chosen(), null);
+
+  reloaded.write("0816");
+  reloaded.choose(null);
+  assert.equal(reloaded.chosen(), null);
+  assert.equal(stored(window), null);
 });
 
-test("another tab with the same draft follows the choice", () => {
-  const key = choiceKey("a-ada", "c-1");
-  const stop = followChoice(key);
-  window.tell({ key, newValue: "3600" });
-  assert.equal(inTab("c-1"), 3600);
-  window.tell({ key: choiceKey("a-ada", "c-2"), newValue: "60" });
-  assert.equal(inTab("c-2"), undefined);
-  window.tell({ key, newValue: null });
-  assert.equal(inTab("c-1"), null);
-  stop();
-  window.tell({ key, newValue: "3600" });
-  assert.equal(inTab("c-1"), null);
+test("the device keeps the choice until the server has the message, for the text that a reload brings back", async () => {
+  const [window] = browser();
+  const tab = await openTab(window);
+  tab.choose(600);
+  tab.write("4711");
+  assert.equal(tab.send("m-1"), 600);
+  assert.equal(tab.chosen(), null);
+  const reloaded = await openTab(window);
+  reloaded.text = "4711";
+  assert.equal(reloaded.chosen(), 600);
+
+  tab.settle("m-1");
+  assert.equal(stored(window), null);
+});
+
+test("after a message that failed, a new text is an ordinary one, and stays that after a reload", async () => {
+  const [window] = browser();
+  const tab = await openTab(window);
+  tab.choose(600);
+  tab.write("4711");
+  tab.send("m-1");
+  tab.write("See you at nine");
+  assert.equal(tab.chosen(), null);
+  const reloaded = await openTab(window);
+  reloaded.text = "See you at nine";
+  assert.equal(reloaded.chosen(), null);
+});
+
+test("a message that arrives leaves alone what a later one needs", async () => {
+  const [window] = browser();
+  const tab = await openTab(window);
+  tab.choose(600);
+  tab.write("4711");
+  tab.send("m-1");
+  // It failed; a second one is written, the first is tried again, and the second sent before the first has arrived.
+  tab.choose(60);
+  tab.write("0815");
+  tab.retry("m-1", 600);
+  assert.equal(tab.chosen(), 60);
+  assert.equal(tab.send("m-2"), 60);
+  tab.settle("m-1");
+  assert.equal(stored(window), "60");
+  tab.settle("m-2");
+  assert.equal(stored(window), null);
+
+  // Tried again with nothing new begun, it needs the choice once more, also if somebody took it back meanwhile.
+  tab.choose(600);
+  tab.write("4711");
+  tab.send("m-3");
+  tab.choose(60);
+  tab.choose(null);
+  tab.retry("m-3", 600);
+  assert.equal(tab.chosen(), null);
+  assert.equal(stored(window), "600");
+});
+
+test("another tab shows the choice with the text, also one that has sent from there before", async () => {
+  const [first, second] = browser();
+  const ours = await openTab(first);
+  const theirs = await openTab(second);
+  theirs.choose(3600);
+  theirs.write("4711");
+  theirs.send("m-1");
+  theirs.settle("m-1");
+
+  ours.choose(600);
+  // Without a text there is nothing to show elsewhere.
+  assert.equal(theirs.chosen(), null);
+  ours.write("0815");
+  theirs.text = "0815";
+  assert.equal(theirs.chosen(), 600);
+
+  // One sends while the other goes on writing: the text that is left is still a self-deleting one.
+  theirs.write("0815 and");
+  ours.text = "0815 and";
+  assert.equal(ours.send("m-2"), 600);
+  theirs.write("0816");
+  ours.text = "0816";
+  assert.equal(ours.chosen(), 600);
+  ours.settle("m-2");
+  assert.equal(theirs.chosen(), 600);
+  assert.equal(ours.chosen(), 600);
+  theirs.choose(null);
+  assert.equal(ours.chosen(), null);
 });

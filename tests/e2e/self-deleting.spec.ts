@@ -365,7 +365,7 @@ test("a refusal to open says why, and trying again works", async ({ page, newSes
   await expect(message.getByTestId("self-deleting-error")).toHaveCount(0);
 });
 
-test("the choice outlasts a reload with the text, and the server's refusal says why", async ({
+test("the choice follows the text through a reload and into another tab, and the server's refusal says why", async ({
   page,
   newSession,
   guard,
@@ -382,6 +382,12 @@ test("the choice outlasts a reload with the text, and the server's refusal says 
   await page.reload();
   await expectField(input).toHaveValue("//intern: 4711-geheim");
   await expect(notice).toContainText("1 Stunde");
+  // So does another tab, which finds the same text.
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await expectField(tab.getByTestId("composer-input")).toHaveValue("//intern: 4711-geheim");
+  await expect(tab.getByTestId("composer-self-deleting-notice")).toContainText("1 Stunde");
+  await tab.close();
 
   // An owner stops such messages while it is written: it does not go out in the open.
   await allowSelfDeleting(page, main.spaceId, false);

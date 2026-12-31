@@ -13,8 +13,8 @@ import (
 )
 
 const addActiveMembersToConversation = `-- name: AddActiveMembersToConversation :execrows
-insert into conversation_members (space_id, conversation_id, member_id, last_read_seq, joined_at)
-select m.space_id, $1, m.id, $2, clock_timestamp()
+insert into conversation_members (space_id, conversation_id, member_id, last_read_seq)
+select m.space_id, $1, m.id, $2
 from memberships m
 where m.space_id = $3
   and m.status in ('active', 'deactivated')
@@ -41,8 +41,8 @@ func (q *Queries) AddActiveMembersToConversation(ctx context.Context, arg AddAct
 }
 
 const addConversationMember = `-- name: AddConversationMember :execrows
-insert into conversation_members (space_id, conversation_id, member_id, last_read_seq, joined_at)
-values ($1, $2, $3, $4, clock_timestamp())
+insert into conversation_members (space_id, conversation_id, member_id, last_read_seq)
+values ($1, $2, $3, $4)
 on conflict do nothing
 `
 

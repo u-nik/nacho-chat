@@ -15,7 +15,7 @@ An owner has to [allow such messages](../space/settings.md#self-deleting-message
 2. Choose how long the message is readable once opened: **1 minute**, **10 minutes**, **1 hour** or **1 day**.
 3. Write the message and send it. As long as a line above the field says that the message deletes itself, it will.
 
-After sending, the field is back to ordinary messages. **Send as an ordinary message** in the same menu takes the choice back before that. The choice applies on the device you made it on: if you go on writing on another one, choose it again there.
+After sending, the field is back to ordinary messages. **Send as an ordinary message** in the same menu takes the choice back before that. The choice applies on the device you made it on and until you sign out: if you go on writing on another device or after signing in again, choose it once more.
 
 It works in channels and in direct messages, but not in threads, in your chat with yourself or with bots alone, in [shared channels](../channels/shared-channels.md) and for [scheduled messages](./schedule.md). It holds text only, no files and no recordings.
 

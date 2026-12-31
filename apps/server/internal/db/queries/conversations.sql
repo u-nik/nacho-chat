@@ -195,16 +195,16 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: AddConversationMember :execrows
-insert into conversation_members (space_id, conversation_id, member_id, last_read_seq, joined_at)
-values (@space_id, @conversation_id, @member_id, @last_read_seq, clock_timestamp())
+insert into conversation_members (space_id, conversation_id, member_id, last_read_seq)
+values (@space_id, @conversation_id, @member_id, @last_read_seq)
 on conflict do nothing;
 
 -- name: AddActiveMembersToConversation :execrows
 -- All people of the Space who do not belong to the channel yet; they start with the current state as read. A
 -- bot joins only where somebody adds it, the main channel included (specification 3.22). Guests are not among
 -- them either: they belong only to what they are put into one by one (specification 3.5).
-insert into conversation_members (space_id, conversation_id, member_id, last_read_seq, joined_at)
-select m.space_id, @conversation_id, m.id, @last_read_seq, clock_timestamp()
+insert into conversation_members (space_id, conversation_id, member_id, last_read_seq)
+select m.space_id, @conversation_id, m.id, @last_read_seq
 from memberships m
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')

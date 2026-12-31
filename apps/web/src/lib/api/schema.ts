@@ -3717,8 +3717,9 @@ export interface paths {
          *     event, also not in the answer to this request, and a member gets it from `openMessage` alone. It needs the
          *     setting of the Space (`settings.selfDeletingMessages`, `forbidden` otherwise, for whoever it is) and a person
          *     who is signed in: a bot and a connected application get `forbidden`. It is text only (`invalid_request` on
-         *     `attachments` and `forward`), and goes neither into the conversation with oneself (`invalid_request` on
-         *     `selfDeleting`) nor into a channel shared with another Space (`channel_shared`).
+         *     `attachments` and `forward`), and goes neither into the conversation with oneself or a direct message in which
+         *     no other active person is (`invalid_request` on `selfDeleting`) nor into a channel shared with another Space
+         *     (`channel_shared`).
          */
         post: operations["createMessage"];
         delete?: never;
