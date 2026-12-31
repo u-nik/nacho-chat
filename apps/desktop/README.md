@@ -38,9 +38,10 @@ microphone and camera: only the bundle carries the entitlements for them.
 ### In CI and in a release
 
 CI runs the checks and builds the packages on macOS, Windows and Linux (`.github/workflows/desktop.yml`) for pull
-requests that touch the app, the web client's end of the bridge (`apps/web/src/lib/desktop*.ts`), the workflows or
-`Taskfile.yml`, for `main` and by hand (Actions → Desktop client → Run workflow). A run keeps its packages as workflow
-artifacts for 14 days, to be tried with the list below:
+requests that touch the app, the web client's end of the bridge (`apps/web/src/lib/desktop*.ts`), the examples for
+matching languages (`apps/server/internal/locale/testdata/languages.json`), the workflows or `Taskfile.yml`, for `main`
+and by hand (Actions → Desktop client → Run workflow). A run keeps its packages as workflow artifacts for 14 days, to be
+tried with the list below:
 
 | Artifact                  | Packages                                                                            |
 | ------------------------- | ----------------------------------------------------------------------------------- |
@@ -213,22 +214,24 @@ pre-release into `releases/download/desktop-prerelease/`.
 
 ## Where things are
 
-| Path                                | What                                                                                                     |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `src/`                              | The first-run screen: the installations the app knows, a field for another one, the wait for the sign-in |
-| `src-tauri/src/shell.rs`            | The windows and what happens between them: sign-in, links, badge, notifications, zoom                    |
-| `src-tauri/src/policy.rs`           | What a window of an installation may load; everything else goes to the system browser                    |
-| `src-tauri/src/signin.rs`           | The sign-in through the system browser with a code that only this app can use                            |
-| `src-tauri/src/check.rs`            | What the app asks an installation itself: the check of an address, the exchange of the sign-in's code    |
-| `src-tauri/src/links.rs`            | `nacho://` links                                                                                         |
-| `src-tauri/src/bridge.js`           | The app's end of the bridge to the page (`apps/web/src/lib/desktop.ts` is the other)                     |
-| `src-tauri/src/commands.rs`         | What the pages may ask of the app; `capabilities/` and `build.rs` grant it                               |
-| `src-tauri/src/menu.rs`, `texts.rs` | Menu, tray and their texts in German and English                                                         |
-| `src-tauri/src/media.rs`            | Microphone and camera: on which systems the page gets them, the question, the answer to the web view     |
-| `src-tauri/src/dialog.rs`           | The system's dialogs for the app's questions                                                             |
-| `src-tauri/src/update.rs`           | The app's own updates: the check, the download, the question and the restart                             |
-| `src-tauri/Info.plist`, `macos/`    | What macOS wants for microphone and camera: the reasons in German and English, the entitlements          |
-| `src-tauri/icons/`                  | The app's icon: `npx tauri icon` on the logo as a PNG of 1024 pixels, cut like the web's `icon-512.png`  |
+| Path                             | What                                                                                                     |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `src/`                           | The first-run screen: the installations the app knows, a field for another one, the wait for the sign-in |
+| `src/messages/`                  | The app's own texts, a file per language with English as the source; a further language is one more file |
+| `src-tauri/src/shell.rs`         | The windows and what happens between them: sign-in, links, badge, notifications, zoom                    |
+| `src-tauri/src/policy.rs`        | What a window of an installation may load; everything else goes to the system browser                    |
+| `src-tauri/src/signin.rs`        | The sign-in through the system browser with a code that only this app can use                            |
+| `src-tauri/src/check.rs`         | What the app asks an installation itself: the check of an address, the exchange of the sign-in's code    |
+| `src-tauri/src/links.rs`         | `nacho://` links                                                                                         |
+| `src-tauri/src/bridge.js`        | The app's end of the bridge to the page (`apps/web/src/lib/desktop.ts` is the other)                     |
+| `src-tauri/src/commands.rs`      | What the pages may ask of the app; `capabilities/` and `build.rs` grant it                               |
+| `src-tauri/src/menu.rs`          | Menu and tray                                                                                            |
+| `src-tauri/src/texts.rs`         | The app's own texts in the language of the system, for the menu, the tray, the questions and `src/`      |
+| `src-tauri/src/media.rs`         | Microphone and camera: on which systems the page gets them, the question, the answer to the web view     |
+| `src-tauri/src/dialog.rs`        | The system's dialogs for the app's questions                                                             |
+| `src-tauri/src/update.rs`        | The app's own updates: the check, the download, the question and the restart                             |
+| `src-tauri/Info.plist`, `macos/` | What macOS wants for microphone and camera: the reasons in German and English, the entitlements          |
+| `src-tauri/icons/`               | The app's icon: `npx tauri icon` on the logo as a PNG of 1024 pixels, cut like the web's `icon-512.png`  |
 
 ## By hand, before every release
 

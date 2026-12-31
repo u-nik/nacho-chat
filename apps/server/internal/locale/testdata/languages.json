@@ -18,5 +18,6 @@
   { "name": "and its own before Brazil's", "offered": ["en", "pt-BR", "pt-PT"], "wanted": ["pt-PT"], "gets": "pt-PT" },
   { "name": "Portuguese without a region is Brazil's", "offered": ["en", "pt-PT", "pt-BR"], "wanted": ["pt"], "gets": "pt-BR" },
   { "name": "Canada reads French", "offered": ["en", "fr"], "wanted": ["fr-CA", "en-CA"], "gets": "fr" },
+  { "name": "an old name of a language", "offered": ["en", "he"], "wanted": ["iw-IL"], "gets": "he" },
   { "name": "a language that only begins like another", "offered": ["en", "de"], "wanted": ["den", "dea"], "gets": "en" }
 ]
