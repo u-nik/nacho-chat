@@ -183,7 +183,8 @@ The application's database user must not bypass Row-Level Security; migrations r
 ## Events
 
 - Events are published only after the commit: the transaction collects them (`Scope.Emit`), `internal/tenant` then hands
-  them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the same
+  them to NATS, and only this package holds the publisher, besides `internal/auth`, which announces the end of a session
+  itself once it is committed (`announceEnd`). Follow-up actions are jobs that are enqueued in the same
   transaction as the change. Next to the event of a message, a reaction, or somebody joining or leaving a conversation,
   `internal/chat` notes what happened (`Outbox.Occur`); right before the commit, `internal/tenant` hands that to the
   listeners of the one hook: the calls of event subscriptions and the start of workflows by their triggers

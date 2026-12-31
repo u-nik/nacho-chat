@@ -15,7 +15,7 @@ rule that points to it for that.
   search params are English.
 - `src/components/<area>/` holds one exported component per file, in kebab-case after its name, with state and flows in
   `use-<name>.ts` next to it. Logic without React goes into `src/lib/`, its unit tests into `tests/unit/`; only the
-  service worker lies elsewhere (`ARCHITECTURE.md`, "File structure").
+  service worker and what runs before the bundle lie elsewhere (`ARCHITECTURE.md`, "File structure").
 - The primitives in `src/components/ui/` know nothing of the domain (roles, status, API types, texts). A missing variant
   is added there, not at the call site; the pull request shows a changed primitive before and after.
 - Never edit what is generated: `src/lib/api/schema.ts` and `error-codes.ts`, `src/messages/generated/`, the manifest

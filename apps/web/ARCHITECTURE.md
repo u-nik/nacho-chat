@@ -41,6 +41,8 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   schema (`Schema<"Name">`), not recreated. `src/constants/<area>.ts`: limits, mappings, fixed values. Pure logic
   without React lives in `src/lib/`. `src/assets/`: files the bundle imports and serves under a hashed name, such as the
   sound of a notification; what must keep its address (`sw.js`, the badge of a notification) lies in `public/`.
+  What has to run before the bundle (noting early errors, the colors before the first paint) is a script in
+  `index.html`.
 - `src/lib/api/`: `client.ts`, `errors.ts` (`ApiError`, error catalog `ERROR_POLICIES`, `describeError`,
   `hasErrorCode`), the generated `schema.ts` and `error-codes.ts`. Read calls live in `src/lib/queries/<area>.ts` as
   `<area>Queries` with `queryOptions($api.queryOptions(method, path, init))`. `<area>Keys` exist only for prefix keys

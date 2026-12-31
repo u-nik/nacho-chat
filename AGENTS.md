@@ -144,8 +144,9 @@ is fixed in the same pull request.
   allowed origins. No code assembles hostnames or `/s/<slug>` by hand; the session cookie applies to one hostname, never
   to a domain.
 - Before you add another way to end a session, set a password, delete or unshare a channel, add somebody to a
-  conversation or remove them, change, store, count or compare messages or reactions, show a status, or notify somebody,
-  read "What goes with a change", "Events" and "Search" in `ARCHITECTURE.md`: each has steps that go along.
+  conversation or remove them, change, delete, store, count or compare messages, their files or reactions, show a
+  status, or notify somebody, read "What goes with a change", "Events" and "Search" in `ARCHITECTURE.md`: each has steps
+  that go along.
 - Texts the server writes to people are ICU messages in `apps/server/internal/locale/messages/<language>.json`, by the
   rules of the web client's (`apps/web/AGENTS.md`, "Texts"). Code names a text by its key as a literal and never
   compares a language to choose one; only the templates of workflows are documents per language.
@@ -186,9 +187,9 @@ Old and new pods run side by side, tabs stay open for days, and installed deskto
   `…/invitations`), not a verb, and responds with 201, `Location` and the representation if the resource can be read.
 - State lives under the route of its owner; the ID goes in the path, not in the body. `DELETE` removes the resource that
   `GET` returns under the same route; partial states such as membership or muting are separate subresources.
-- Every operation declares who may call it: `x-guest` for guests, where it needs a session `x-scope` or `x-token:
-  forbidden` for a bot's token, and in a Space `x-permission` for what it needs there. What only the web client uses is
-  marked `x-stability: internal`; the rest of `/api/v1` is a contract with third parties.
+- Every operation declares who may call it: `x-scope` or `x-token: forbidden` for a bot's token (also what needs no
+  session; only `GET /api/version` has neither), `x-guest` for guests, `x-permission` for what it needs in a Space. What
+  only the web client uses is marked `x-stability: internal`; the rest of `/api/v1` is a contract with third parties.
 - A right is a permission of `internal/authz`, never a comparison with a role.
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`), with the codes of an
   operation as `x-error-codes` in the API description. Internal messages appear only in the log under the `requestId`.
