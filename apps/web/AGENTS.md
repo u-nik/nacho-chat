@@ -207,9 +207,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   The page never reads texts over `MARKDOWN_SYNC_LENGTH` itself, because a crafted one costs seconds there. Rendering
   asks `src/lib/markdown-reader.ts`, which hands them to a worker with a time limit (`useMarkdownReading`); until its
   verdict, the text is shown as text. Summaries of other people's texts, such as lists of threads or notifications, ask
-  `knownCodeRanges` instead of `codeRanges`: whatever nobody has read there yet counts as having no code. `codeRanges`
-  is reserved for whatever sends a text back to the server (editing, sending). Mentions and channel references are IDs
-  in the text and are resolved at render time. Links open in a new tab with `rel="noopener noreferrer"`. `shiki` is
+  `knownCodeRanges` instead of `codeRanges`: of whatever nobody has read there yet, it reads only the beginning.
+  `codeRanges` is reserved for whatever sends a text back to the server (editing, sending). Mentions and channel
+  references are IDs in the text and are resolved at render time. Links open in a new tab with `rel="noopener noreferrer"`. `shiki` is
   loaded only once a code block is visible, and runs only in a worker with a time limit, because a rule can get stuck
   on someone else's code: the page asks `highlight` in `src/lib/highlight-runner.ts` and never imports
   `src/lib/highlight.ts` except as a type. The page loads the rules of a language (`import()` in

@@ -172,11 +172,12 @@ test("parseReading reads without memory, like the worker; the page remembers wha
   assert.equal(knownReading("a".repeat(MARKDOWN_LENGTH_MAX + 1)), PLAIN);
 });
 
-test("known without waiting: code in short texts and in long ones already read; an unread long one counts as without code", () => {
+test("known without waiting: code in short texts and in long ones already read; of an unread long one, that at the beginning", () => {
   assert.deepEqual(knownCodeRanges("kurz `code`"), [[5, 11]]);
   const long = `${"x".repeat(MARKDOWN_SYNC_LENGTH)} \`code\` <@id>`;
   assert.deepEqual(knownCodeRanges(long), []);
   rememberReading(long, parseReading(long));
   assert.equal(knownCodeRanges(long).length, 1);
   assert.deepEqual(knownCodeRanges(`${"x".repeat(MARKDOWN_SYNC_LENGTH)} ohne`), []);
+  assert.deepEqual(knownCodeRanges(`\`code\` ${"y ".repeat(MARKDOWN_SYNC_LENGTH)} \`code\``), [[0, 6]]);
 });

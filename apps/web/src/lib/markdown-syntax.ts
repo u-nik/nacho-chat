@@ -195,11 +195,11 @@ export function codeRanges(text: string): readonly CodeRange[] {
   return MAY_HOLD_CODE.test(text) ? readMarkdown(text).code : [];
 }
 
-// Where code is in the text, as far as that is known without waiting: a long text that nobody has read yet counts as
-// having no code. For summaries of other people's texts that send nothing back to the server.
+// Where code is in the text, as far as that is known without waiting: of a long text that nobody has read yet, only its
+// beginning is read. For summaries of other people's texts that send nothing back to the server.
 export function knownCodeRanges(text: string): readonly CodeRange[] {
   if (!MAY_HOLD_CODE.test(text)) {
     return [];
   }
-  return text.length <= MARKDOWN_SYNC_LENGTH ? readMarkdown(text).code : (knownReading(text)?.code ?? []);
+  return (knownReading(text) ?? readMarkdown(text.slice(0, MARKDOWN_SYNC_LENGTH))).code;
 }

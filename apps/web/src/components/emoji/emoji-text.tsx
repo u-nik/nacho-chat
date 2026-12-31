@@ -13,7 +13,7 @@ interface EmojiTextProps {
 }
 
 // The summary of a message in one line, such as in the list of threads or of pins, with the emoji of the Space as
-// pictures (3.28). What nobody has read yet counts as having no code (knownCodeRanges).
+// pictures (3.28). Of a long text that nobody has read yet, only the beginning is read for code (knownCodeRanges).
 export function EmojiText({ text, customEmoji, limit }: EmojiTextProps) {
   return emojiSummary(text, customEmoji ?? [], limit, knownCodeRanges).map((part, index) => {
     // The pieces of a text are fixed: their position names them.

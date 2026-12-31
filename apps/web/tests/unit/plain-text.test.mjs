@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { MARKDOWN_SYNC_LENGTH } from "../../src/constants/chat.ts";
+import { knownCodeRanges } from "../../src/lib/markdown-syntax.ts";
+import { decodeMentions } from "../../src/lib/mentions.ts";
 import { plainLine, unstructured } from "../../src/lib/plain-text.ts";
 
 const MIA = "11111111-1111-4111-8111-111111111111";
@@ -70,6 +72,12 @@ for (const { name, text, reads } of cases) {
 test("the end of a long text stays as it is", () => {
   const long = "word ".repeat(MARKDOWN_SYNC_LENGTH / 5);
   assert.equal(unstructured(`# a\n${long}\n# b`), `a\n${long}\n# b`);
+});
+
+test("in a list, a token in the code of a long text with a heading stays code", () => {
+  const body = `# Plan\n\`<@${MIA}>\` is <@${MIA}> ${"word ".repeat(MARKDOWN_SYNC_LENGTH / 5)}`;
+  const { text } = decodeMentions(unstructured(body), [{ id: MIA, name: "Mia" }], () => null, knownCodeRanges);
+  assert.ok(text.startsWith(`Plan\n\`<@${MIA}>\` is @Mia word`), text.slice(0, 100));
 });
 
 test("a token in code is code", () => {
