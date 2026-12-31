@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { choseNoScreen, screenOptions } from "../../src/lib/screen-capture.ts";
+import { choseNoScreen, screenOptions, sendCapture } from "../../src/lib/screen-capture.ts";
 
 const CHROME =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
@@ -32,6 +32,65 @@ test("a screen has at most 1080p, said in the way each browser takes it", () => 
     frameRate: 30,
   });
   assert.equal(screenOptions({}, safari("17.4.1")).video, true);
+});
+
+class Track extends EventTarget {
+  readyState = "live";
+  constructor(kind) {
+    super();
+    this.kind = kind;
+  }
+  // As a script stops it: the browser reports nothing.
+  stop() {
+    this.readyState = "ended";
+  }
+  // As the person stops it in the browser's own bar.
+  end() {
+    this.stop();
+    this.dispatchEvent(new Event("ended"));
+  }
+}
+
+function screen() {
+  const [picture, sound] = [new Track("video"), new Track("audio")];
+  return { picture, sound, getTracks: () => [picture, sound], getVideoTracks: () => [picture] };
+}
+
+test("a screen that the sender stops because it does not get out is a problem, not the person's wish", async () => {
+  const late = new Error("not out within 15 seconds");
+  const stream = screen();
+  const sending = sendCapture(stream, async (track) => {
+    track.stop();
+    throw late;
+  });
+  await assert.rejects(sending, late);
+});
+
+test("whoever stops the screen in the browser's own bar before it is out hears of no problem", async () => {
+  const stream = screen();
+  const sending = sendCapture(stream, async () => {
+    stream.picture.end();
+    throw new Error("the track has ended");
+  });
+  await sending;
+
+  const over = screen();
+  over.picture.end();
+  await sendCapture(over, () => assert.fail("sent a screen that is off"));
+});
+
+test("picture and sound are both waited for, even if one of them fails", async () => {
+  const stream = screen();
+  let out = false;
+  const sending = sendCapture(stream, async (track) => {
+    if (track === stream.picture) {
+      throw new Error("refused");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    out = true;
+  });
+  await assert.rejects(sending, /refused/);
+  assert.equal(out, true);
 });
 
 test("whoever cancels the browser's choice has no problem; any other failure is one", () => {

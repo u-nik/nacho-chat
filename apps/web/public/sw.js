@@ -406,8 +406,8 @@ function offersActions() {
 }
 
 // The notification's buttons: for the entry of a call that runs, joining it, or watching it if it began with somebody's
-// screen (3.29); otherwise marking as read, except
-// for a reminder, which has nothing to do with whether the message is read.
+// screen (3.29); otherwise marking as read, except for a reminder, which has nothing to do with whether the message is
+// read.
 function actionsFor(notification, readable, locale) {
   if (!offersActions()) {
     return [];

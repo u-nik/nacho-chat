@@ -4415,10 +4415,9 @@ export interface paths {
          *     answers `201`: its entry in the history (`Message` of the kind `call`, written in the name of who started it)
          *     tells the members as a message does, in a direct message as a call that rings, unless it began with a screen.
          *     Not in an archived conversation (`conversation_archived`), nor in one shared with another Space
-         *     (`channel_shared`); where only
-         *     certain people may post, only they start one (`posting_restricted`), and every member joins it; not
-         *     at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
-         *     `message.created`.
+         *     (`channel_shared`); where only certain people may post, only they start one (`posting_restricted`), and every
+         *     member joins it; not at all where the installation has no media server (`calls_off`). The conversation hears
+         *     `call.changed` and `message.created`.
          */
         post: operations["startCall"];
         delete?: never;

@@ -5,7 +5,7 @@ import { api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
 import { beganWithScreen, fallsQuiet, screenOrder, screensInTheWay, sendsAnything, takesScreenBack } from "@/lib/calls";
 import { allowDevices } from "@/lib/desktop";
-import { captureScreen, choseNoScreen, stopCapture } from "@/lib/screen-capture";
+import { captureScreen, choseNoScreen, isOff, sendCapture, stopCapture } from "@/lib/screen-capture";
 
 const TOKENS_PATH =
   "/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls/{callId}/tokens" satisfies keyof paths;
@@ -636,33 +636,17 @@ function refuseThirdScreen(): void {
   }
 }
 
-function isOff(stream: MediaStream): boolean {
-  return stream.getVideoTracks().every((track) => track.readyState === "ended");
-}
-
 async function sendScreen(own: Room, lk: LiveKit, stream: MediaStream): Promise<void> {
   const { ScreenShare, ScreenShareAudio } = lk.Track.Source;
-  // Picture and sound are both waited for, even if one of them fails: what went out afterwards would stay.
-  const sent = isOff(stream)
-    ? []
-    : await Promise.allSettled(
-        stream.getTracks().map((track) =>
-          own.localParticipant.publishTrack(track, {
-            source: track.kind === "video" ? ScreenShare : ScreenShareAudio,
-          }),
-        ),
-      );
+  await sendCapture(stream, (track) =>
+    own.localParticipant.publishTrack(track, {
+      source: track.kind === "video" ? ScreenShare : ScreenShareAudio,
+    }),
+  );
   // The person may have stopped it in the browser's own bar before it was out: while the call reconnects, that takes a
   // moment, and LiveKit listens for the end of a track only afterwards.
-  if (isOff(stream)) {
-    if (room === own) {
-      await endScreen(own, lk);
-    }
-    return;
-  }
-  const failed = sent.find((result) => result.status === "rejected");
-  if (failed !== undefined) {
-    throw failed.reason;
+  if (isOff(stream) && room === own) {
+    await endScreen(own, lk);
   }
 }
 
