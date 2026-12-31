@@ -693,7 +693,7 @@ tasks:
         {{.HELM}} dependency build .infra
 
   test:integration:
-    desc: "Integration tests of the server against real PostgreSQL, NATS, RustFS and clamd (Docker); selection: -- -run Name ./internal/auth/"
+    desc: "Integration tests of the server against real PostgreSQL, NATS, RustFS, clamd and OpenSearch (Docker); selection: -- -run Name ./internal/auth/"
     cmds:
       - dev/scripts/integration.sh {{.CLI_ARGS}}
 

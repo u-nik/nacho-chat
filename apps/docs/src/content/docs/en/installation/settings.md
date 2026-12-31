@@ -133,7 +133,7 @@ By default, PostgreSQL searches the messages, for whole words. With OpenSearch, 
 | The user and the password for yours | the Secret `nacho-opensearch` | `NACHO_OPENSEARCH_USER`, `NACHO_OPENSEARCH_PASSWORD` |
 | What the names of its indexes begin with, if several installations share it: `nacho` (default) | `externalOpensearch.indexPrefix` | `NACHO_OPENSEARCH_INDEX_PREFIX` |
 
-You can switch it on and off at any time. Nacho fills it by itself, a million messages in about three minutes; until then, and whenever OpenSearch does not run, the search finds whole words.
+You can switch it on and off at any time. Nacho fills it by itself, a million messages in one to two minutes; right after an update to a version that brings OpenSearch, it begins 15 minutes later. Until then, and whenever OpenSearch does not run, the search finds whole words.
 
 ## All settings
 

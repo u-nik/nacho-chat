@@ -97,9 +97,9 @@ opensearch:
 ```
 
 - Es enthält eine Kopie des Textes aller Nachrichten und sonst nichts, gemacht aus der Datenbank. Deshalb braucht es keine Sicherung, und nach einer Wiederherstellung macht Nacho die Kopie von selbst neu. Verschlüssele sein Volume wie das der Datenbank.
-- Eine Million kurzer Nachrichten braucht etwa 0,5 GB und vorübergehend noch einmal so viel, wenn Nacho den Index neu baut, etwa nach manchen Aktualisierungen. Das Volume hat 20 GB (`opensearch.storage.size`).
-- Es ist ein einzelner Pod. Solange er nicht läuft, sucht Nacho nach ganzen Wörtern weiter, und nichts geht verloren.
-- Die Hälfte seines Speicherlimits bekommt OpenSearch selbst. Bei mehr als zehn Millionen Nachrichten erhöhe `opensearch.resources`.
+- Eine Million kurzer Nachrichten braucht etwa 0,3 GB, längere mehr. Lass noch einmal so viel Platz, denn OpenSearch braucht ihn ab und zu zum Aufräumen. Das Volume hat 20 GB (`opensearch.storage.size`).
+- Es ist ein einzelner Pod. Solange er nicht läuft, sucht Nacho nach ganzen Wörtern weiter, und nichts geht verloren. Genauso ist es, während Nacho den Index neu baut, etwa nach manchen Aktualisierungen.
+- Die Hälfte seines Speicherlimits bekommt OpenSearch selbst. Die 2 GB reichen für etwa zehn Millionen kurze Nachrichten. Bei mehr erhöhe `opensearch.resources`.
 
 ### Ein OpenSearch, das du schon betreibst
 
@@ -115,7 +115,7 @@ externalOpensearch:
    ```sh
    curl --user admin --request PUT https://opensearch.example.com:9200/_plugins/_security/api/roles/nacho \
      --header 'Content-Type: application/json' --data '{
-       "cluster_permissions": ["cluster:monitor/main", "indices:data/write/bulk"],
+       "cluster_permissions": ["indices:data/write/bulk"],
        "index_permissions": [{"index_patterns": ["nacho-messages*"], "allowed_actions": ["indices_all"]}]
      }'
    ```
@@ -133,7 +133,11 @@ externalOpensearch:
      }}'
    ```
 
+   Eine ältere Version lehnt eine Einstellung, die sie nicht kennt, als „not recognized“ ab. Lass sie dann weg. Protokolliert OpenSearch langsame Suchen oder jeden Zugriff, nimm die Indizes von Nacho davon aus.
+
 Teilen sich mehrere Installationen ein OpenSearch, gib jeder ein eigenes `externalOpensearch.indexPrefix` und der Rolle die Namen, die damit beginnen. Hat eine eigene Zertifizierungsstelle das Zertifikat von OpenSearch unterschrieben, trage sie in `extraCA` ein.
+
+Schaltest du OpenSearch wieder aus oder änderst du das Präfix, lösche die Indizes `nacho-messages*` dort selbst. Sie enthalten weiterhin den Text der Nachrichten.
 
 ## Eigene Datenspeicher
 

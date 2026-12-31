@@ -97,9 +97,9 @@ opensearch:
 ```
 
 - It holds a copy of the text of all messages and nothing else, made from the database. So it needs no backup, and after a restore Nacho makes the copy again by itself. Encrypt its volume like that of the database.
-- A million short messages take about 0.5 GB, and the same again for a while when Nacho builds the index anew, as some updates do. The volume has 20 GB (`opensearch.storage.size`).
-- It is one pod. While it does not run, the search goes on with whole words, and nothing is lost.
-- Half of its memory limit goes to OpenSearch itself. For more than ten million messages, raise `opensearch.resources`.
+- A million short messages take about 0.3 GB, longer ones more. Leave as much room again, because OpenSearch needs it now and then to tidy up. The volume has 20 GB (`opensearch.storage.size`).
+- It is one pod. While it does not run, the search goes on with whole words, and nothing is lost. The same holds while Nacho builds the index anew, as some updates do.
+- Half of its memory limit goes to OpenSearch itself. The 2 GB are enough for about ten million short messages. For more, raise `opensearch.resources`.
 
 ### An OpenSearch you already run
 
@@ -115,7 +115,7 @@ externalOpensearch:
    ```sh
    curl --user admin --request PUT https://opensearch.example.com:9200/_plugins/_security/api/roles/nacho \
      --header 'Content-Type: application/json' --data '{
-       "cluster_permissions": ["cluster:monitor/main", "indices:data/write/bulk"],
+       "cluster_permissions": ["indices:data/write/bulk"],
        "index_permissions": [{"index_patterns": ["nacho-messages*"], "allowed_actions": ["indices_all"]}]
      }'
    ```
@@ -133,7 +133,11 @@ externalOpensearch:
      }}'
    ```
 
+   An older version refuses a setting it does not know as “not recognized”. Leave that one out. If OpenSearch logs slow searches or every access, leave out the indexes of Nacho there.
+
 If several installations share one OpenSearch, give each its own `externalOpensearch.indexPrefix` and the role the names that begin with it. If a certificate authority of your own signed the certificate of OpenSearch, add it to `extraCA`.
+
+If you switch OpenSearch off again or change the prefix, delete the indexes `nacho-messages*` there yourself. They still hold the text of the messages.
 
 ## Data stores of your own
 

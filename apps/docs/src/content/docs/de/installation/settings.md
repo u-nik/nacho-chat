@@ -133,7 +133,7 @@ Ohne weitere Einstellung durchsucht PostgreSQL die Nachrichten, nach ganzen Wör
 | Benutzer und Passwort für deines | das Secret `nacho-opensearch` | `NACHO_OPENSEARCH_USER`, `NACHO_OPENSEARCH_PASSWORD` |
 | Womit die Namen seiner Indizes beginnen, falls mehrere Installationen es sich teilen: `nacho` (Standard) | `externalOpensearch.indexPrefix` | `NACHO_OPENSEARCH_INDEX_PREFIX` |
 
-Du kannst es jederzeit ein- und ausschalten. Nacho füllt es von selbst, eine Million Nachrichten in etwa drei Minuten. Bis dahin, und immer wenn OpenSearch nicht läuft, findet die Suche ganze Wörter.
+Du kannst es jederzeit ein- und ausschalten. Nacho füllt es von selbst, eine Million Nachrichten in ein bis zwei Minuten. Direkt nach einer Aktualisierung auf eine Version, die OpenSearch mitbringt, beginnt es 15 Minuten später. Bis dahin, und immer wenn OpenSearch nicht läuft, findet die Suche ganze Wörter.
 
 ## Alle Einstellungen
 
