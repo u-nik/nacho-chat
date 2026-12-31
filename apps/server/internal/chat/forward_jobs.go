@@ -397,7 +397,7 @@ func (s *Service) queueForwardedFiles(ctx context.Context) error {
 	// The question runs across spaces, so the schema answers it through a function of its own.
 	err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
 		queued = 0
-		// They come in the order of the key of the job (AGENTS.md).
+		// They come in the order of the key of the job (ARCHITECTURE.md).
 		waiting, err := queries.ForwardedFilesWaiting(ctx, dbgen.ForwardedFilesWaitingParams{CreatedBefore: s.now().Add(-forwardedFilesWait), MaxRows: forwardsSweepRows})
 		if err != nil || len(waiting) == 0 {
 			return err

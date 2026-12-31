@@ -50,7 +50,7 @@ func ownGroups(scope *tenant.Scope, memberID uuid.UUID) error {
 // membership, so that two tabs take turns: a change reads the order of the groups and their entries, or the list of
 // keywords, and writes it back whole. Saving a draft and giving a star hold it as well, so that nobody who is being
 // removed leaves one behind. The member comes after the conversation that a change puts into a group or a draft is in
-// (AGENTS.md), and with for no key update, which holds up nobody who only refers to the member. Whoever left the space
+// (ARCHITECTURE.md), and with for no key update, which holds up nobody who only refers to the member. Whoever left the space
 // or was deactivated while waiting changes nothing, as with the lock of the space (tenant.Scope.Lock).
 func lockOwnMember(ctx context.Context, scope *tenant.Scope) error {
 	member, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: scope.Space.ID, ID: scope.Member.ID})

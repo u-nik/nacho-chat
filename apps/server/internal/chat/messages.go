@@ -1095,7 +1095,7 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 // of them may see: the members of the conversation and no group, and so the status its author gave themselves, which a
 // guest does not get of somebody who has left. It does so whether or not a guest belongs
 // to the conversation now: a guest may be let in between this transaction and the publication of its event,
-// and a reaction, which locks only its message, does not wait for that (AGENTS.md). Whoever reads the message
+// and a reaction, which locks only its message, does not wait for that (ARCHITECTURE.md). Whoever reads the message
 // anew gets the names they may see (present); the client resolves the rest from the text
 // (docs/specification.md 5.8).
 func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *openapi.Message) error {

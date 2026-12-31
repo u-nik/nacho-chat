@@ -47,7 +47,7 @@ type Rules struct {
 }
 
 // Order is the order in which every transaction of the server locks rows: from the top to the bottom, several rows of
-// one kind in the order of their primary key. AGENTS.md tells what it means for a change.
+// one kind in the order of their primary key. ARCHITECTURE.md tells what it means for a change.
 var Order = Rules{
 	Kinds: []Kind{
 		// What lines up behind a limit does so before it locks any row.
