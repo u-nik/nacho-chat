@@ -64,7 +64,7 @@
     "cancel": "Annuler"
   },
   "media": {
-    "question": "Autoriser {host} à utiliser le micro et la caméra ?",
+    "question": "Autoriser {host} à utiliser le microphone et la caméra ?",
     "questionText": "Les enregistrements et les appels en ont besoin. Nacho retient ce choix jusqu’à ce que tu retires l’installation.",
     "allow": "Autoriser",
     "doNotAllow": "Ne pas autoriser"

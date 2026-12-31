@@ -157,14 +157,14 @@
     "title": "Connecter une application",
     "question": "{name} veut agir ici en ton nom, avec le compte {email}.",
     "from": "Origine de l’application",
-    "named": "La liste des responsables de cette installation",
+    "named": "Une liste tenue par les responsables de cette installation",
     "back": "Ton navigateur retourne vers",
     "device": "Un programme sur cet appareil ({host})",
-    "deviceWarning": "La réponse est envoyée à un programme sur cet appareil, et n’importe quel programme peut faire cette demande. Autorise-la seulement si tu viens de la lancer toi-même.",
-    "startedByYou": "Autorise-la seulement si tu viens de la lancer toi-même dans l’application.",
+    "deviceWarning": "La réponse est envoyée à un programme sur cet appareil, et n’importe quel programme peut faire cette demande. N’autorise l’accès que si tu viens de le demander toi-même.",
+    "startedByYou": "N’autorise l’accès que si tu viens de le demander toi-même dans l’application.",
     "spaces": "Spaces auxquels elle a accès",
     "closed": "Fermé aux applications jusqu’à ce qu’un owner l’ouvre.",
-    "guest": "Tu es ici en tant qu’invité. Les invités ne connectent pas d’applications.",
+    "guest": "Tu as ici le rôle d’invité. Les invités ne connectent pas d’applications.",
     "noneOpen": "Aucun de tes spaces n’est ouvert aux applications.",
     "write": "Peut aussi écrire",
     "writeHint": "Envoyer et modifier des messages, réagir et ouvrir des messages directs en ton nom. Les autres voient « via » et le nom de l’application à côté du tien. Ce que d’autres écrivent peut tromper une application : n’active pas cette option si elle doit seulement lire.",
@@ -274,7 +274,7 @@
       "signIn": "Se connecter",
       "closed": "Personne ne crée son propre compte ici : les responsables de cette installation le créent pour toi.",
       "notAllowed": "Personne ne peut créer de compte ici avec cette adresse e-mail.",
-      "captcha": "Vérifie que tu es une personne",
+      "captcha": "Confirme que tu es un être humain",
       "captchaPending": "Vérification…",
       "captchaFailed": "La vérification n’a pas pu être chargée. Recharge la page."
     },
@@ -338,7 +338,7 @@
       "continueWith": "Continuer avec {name}",
       "open": "Ouvrir Nacho",
       "missing": "Ce lien est incomplet. Ouvre-le à nouveau depuis l’e-mail.",
-      "gone": "Ce lien n’est plus valide : il a déjà été utilisé ou refusé, il a expiré, ou l’identifiant appartient entre-temps à un autre compte. Si tu veux toujours l’associer, reconnecte-toi avec ton fournisseur. Les paramètres de ton compte indiquent quels fournisseurs y sont associés."
+      "gone": "Ce lien n’est plus valide : il a déjà été utilisé ou refusé, il a expiré, ou l’identifiant appartient désormais à un autre compte. Si tu veux toujours l’associer, reconnecte-toi avec ton fournisseur. Les paramètres de ton compte indiquent quels fournisseurs y sont associés."
     },
     "confirmEmail": {
       "title": "Confirme ta nouvelle adresse",
@@ -348,7 +348,7 @@
       "done": "Ta nouvelle adresse est désormais active. Ton ancienne adresse a reçu un message à ce sujet.",
       "open": "Ouvrir Nacho",
       "missing": "Ce lien est incomplet. Ouvre-le à nouveau depuis l’e-mail.",
-      "gone": "Ce lien n’est plus valide : il a déjà été utilisé, il a expiré, ou un autre compte utilise cette adresse entre-temps. Demandes-en un nouveau dans les paramètres de ton compte."
+      "gone": "Ce lien n’est plus valide : il a déjà été utilisé, il a expiré, ou un autre compte utilise désormais cette adresse. Demandes-en un nouveau dans les paramètres de ton compte."
     }
   },
   "connection": {
@@ -358,7 +358,7 @@
     "call_ended": "Cet appel est terminé. Lances-en un nouveau si tu veux parler.",
     "call_full": "Cet appel est complet. Quelqu’un doit le quitter avant que tu puisses le rejoindre.",
     "calls_off": "Cette installation ne propose pas d’appels en ce moment.",
-    "captcha_failed": "La vérification que tu es une personne a échoué. Réessaie.",
+    "captcha_failed": "Impossible de confirmer que tu es un être humain. Réessaie.",
     "challenge_failed": "L’adresse n’a pas répondu au défi. Elle doit répondre à temps avec la valeur du défi.",
     "channel_has_guests": "Des invités font partie de ce channel. Il ne peut devenir le channel principal qu’après leur départ.",
     "channel_has_members": "Un membre actif fait encore partie de ce channel. Ce sont ses membres qui le gèrent.",
@@ -384,7 +384,7 @@
     "invalid_request": "Ta saisie n’a pas été acceptée.",
     "invitation_gone": "Cette invitation n’est plus valide.",
     "invitation_not_for_you": "Cette invitation est destinée à une autre adresse e-mail.",
-    "last_owner": "Un space a besoin d’au moins un owner. Désignes-en d’abord un autre.",
+    "last_owner": "Un space a besoin d’au moins un owner. Nommes-en d’abord un autre.",
     "limit_reached": "Une limite a été atteinte. Réessaie plus tard.",
     "link_invalid": "Ce lien n’est plus valide : il a déjà été utilisé, ou il a expiré.",
     "link_other_browser": "Cette connexion a commencé dans un autre navigateur. Connecte-toi d’abord au compte du lien.",
@@ -392,7 +392,7 @@
     "member_deactivated": "Ton adhésion à ce space est désactivée.",
     "membership_ended": "Ton adhésion à ce space a pris fin après la création de cette invitation. Il t’en faut une nouvelle.",
     "member_of_other_space": "Cette personne est aussi membre de l’autre space et participe au channel partagé là-bas, pas ici.",
-    "message_would_be_empty": "Un message garde du texte ou au moins un fichier. Supprime plutôt le message.",
+    "message_would_be_empty": "Un message doit contenir du texte ou au moins un fichier. Supprime plutôt le message.",
     "name_required": "Saisis d’abord ton nom.",
     "not_found": "Cet élément n’existe pas ou n’existe plus.",
     "origin_rejected": "La demande a été rejetée pour des raisons de sécurité. Recharge la page.",
@@ -524,7 +524,7 @@
     "name": "Nom",
     "namePlaceholder": "p. ex. Équipe Nacho",
     "slug": "Adresse",
-    "slugHint": "Accessible sous {path}. L’adresse ne peut plus être modifiée par la suite.",
+    "slugHint": "Accessible à l’adresse {path}. L’adresse ne peut plus être modifiée par la suite.",
     "slugErrors": {
       "required": "Saisis une adresse.",
       "too_short": "Au moins {min, number} caractères.",
@@ -648,7 +648,7 @@
     },
     "posting": {
       "restricted": "Seules certaines personnes peuvent publier dans ce channel",
-      "who": "Peuvent publier : {names}.",
+      "who": "Personnes qui peuvent publier : {names}.",
       "others": "d’autres",
       "reply": "Tu peux répondre dans les threads.",
       "draft": "Ce que tu as écrit est toujours là",
@@ -806,7 +806,7 @@
     },
     "posters": {
       "title": "Qui peut publier",
-      "text": "Les membres du channel qui peuvent gérer les channels le peuvent toujours, ainsi que toutes les personnes nommées ici. Les noms s’appliquent immédiatement et sont conservés tant que tout le monde peut publier.",
+      "text": "Les membres du channel qui peuvent gérer les channels peuvent toujours publier, ainsi que toutes les personnes nommées ici. Les noms s’appliquent immédiatement et sont conservés tant que tout le monde peut publier.",
       "textReadOnly": "Les membres du channel qui peuvent gérer les channels, et toutes les personnes nommées pour celui-ci.",
       "add": "Ajouter des personnes",
       "remove": "Retirer {name} des personnes qui peuvent publier",
@@ -917,9 +917,9 @@
   },
   "direct": {
     "title": "Nouveau message direct",
-    "description": "Choisis une ou jusqu’à {max, number} personnes de ce space.",
+    "description": "Choisis jusqu’à {max, number} personnes de ce space.",
     "none": "À part toi, personne n’est actif dans ce space.",
-    "selected": "{count, number} sur {max, number} sélectionnées",
+    "selected": "Sélection : {count, number} sur {max, number}",
     "full": "Un message direct ne peut pas réunir plus de {max, number} personnes.",
     "unavailable": "Au moins une des personnes choisies n’est plus active dans ce space. Fais un nouveau choix.",
     "externalLocks": {
@@ -935,7 +935,7 @@
       "title": "Pas encore de messages",
       "channel": "Écris le premier message dans #{name}.",
       "direct": "Écris le premier message à {name}.",
-      "expired": "Plus de messages"
+      "expired": "Il n’y a plus de messages"
     },
     "start": "La conversation commence ici.",
     "expired": "Les messages plus anciens ont été supprimés.",
@@ -1081,10 +1081,10 @@
       "notAllowed": "Les owners n’autorisent plus les messages éphémères dans ce space."
     },
     "covered": {
-      "minute": "Une fois que tu l’ouvres, tu peux le lire pendant 1 minute.",
-      "tenMinutes": "Une fois que tu l’ouvres, tu peux le lire pendant 10 minutes.",
-      "hour": "Une fois que tu l’ouvres, tu peux le lire pendant 1 heure.",
-      "day": "Une fois que tu l’ouvres, tu peux le lire pendant 1 jour."
+      "minute": "Une fois que tu l’as ouvert, tu peux le lire pendant 1 minute.",
+      "tenMinutes": "Une fois que tu l’as ouvert, tu peux le lire pendant 10 minutes.",
+      "hour": "Une fois que tu l’as ouvert, tu peux le lire pendant 1 heure.",
+      "day": "Une fois que tu l’as ouvert, tu peux le lire pendant 1 jour."
     },
     "open": "Ouvrir",
     "openAgain": "Rouvrir",
@@ -1158,7 +1158,7 @@
     },
     "confirmRemoveLast": {
       "title": "Supprimer plutôt le message ?",
-      "text": "Ce message ne contient que « {name} », et un message garde du texte ou au moins un fichier. Pour retirer seulement le fichier, enregistre d’abord du texte ; sinon, supprime le message. Cette action est irréversible.",
+      "text": "Ce message ne contient que « {name} », et un message doit contenir du texte ou au moins un fichier. Pour retirer seulement le fichier, enregistre d’abord du texte ; sinon, supprime le message. Cette action est irréversible.",
       "confirm": "Supprimer le message"
     },
     "editList": "Fichiers du message"
@@ -1343,7 +1343,7 @@
     "lastReply": "Dernière réponse : {when}",
     "participants": "Participants : {names}.",
     "title": "Thread",
-    "label": "Thread dans {name}",
+    "label": "Thread : {name}",
     "close": "Fermer le thread",
     "follow": "Suivre",
     "following": "Suivi",
@@ -1379,8 +1379,8 @@
       "reactions": "Réactions"
     },
     "onlyUnread": "Non lus uniquement",
-    "mentioned": "a mentionné ton nom",
-    "mentionedInThread": "a mentionné ton nom dans un thread",
+    "mentioned": "te mentionne",
+    "mentionedInThread": "te mentionne dans un thread",
     "saidKeyword": "a écrit un de tes mots-clés",
     "saidKeywordInThread": "a écrit un de tes mots-clés dans un thread",
     "replied": "a répondu dans un thread que tu suis",
@@ -1481,7 +1481,7 @@
     "you": "{name} (toi)",
     "muted": "Microphone coupé",
     "sharing": "{name} partage son écran",
-    "region": "Appel dans {name}",
+    "region": "Appel : {name}",
     "ringing": "Appel avec {name}",
     "ringingText": "Quelqu’un t’appelle.",
     "dismiss": "Plus tard",
@@ -1510,7 +1510,7 @@
     "button": "Messages épinglés",
     "buttonCount": "{count, plural, one {# message épinglé} other {# messages épinglés}}",
     "close": "Fermer les messages épinglés",
-    "label": "Épinglés dans {name}",
+    "label": "Messages épinglés : {name}",
     "resize": "Largeur de la colonne des messages épinglés",
     "pin": "Épingler",
     "unpin": "Ne plus épingler",
@@ -1602,7 +1602,7 @@
     "title": "Fichiers",
     "button": "Fichiers",
     "close": "Fermer les fichiers",
-    "label": "Fichiers dans {name}",
+    "label": "Fichiers : {name}",
     "resize": "Largeur de la colonne des fichiers",
     "kinds": {
       "label": "Quels fichiers",
@@ -1625,7 +1625,7 @@
   "scheduled": {
     "title": "Programmés",
     "count": "{total, plural, one {# message programmé} other {# messages programmés}}",
-    "countFailed": "{total, plural, one {# message programmé} other {# messages programmés}}, dont {failed, number} non envoyés",
+    "countFailed": "{total, plural, one {# message programmé} other {# messages programmés}}, dont {failed, plural, one {# non envoyé} other {# non envoyés}}",
     "empty": {
       "title": "Rien de programmé",
       "text": "Appuie longuement sur le bouton d’envoi pour programmer un message."
@@ -1639,7 +1639,7 @@
     "unknownConversation": "Une conversation que tu ne vois plus",
     "notSent": "Non envoyé",
     "failures": {
-      "not_member": "Tu n’étais plus actif dans ce space.",
+      "not_member": "Ton adhésion à ce space n’était plus active.",
       "no_access": "Tu ne faisais plus partie de la conversation.",
       "archived": "Le channel était archivé.",
       "posting_restricted": "Seules certaines personnes pouvaient encore publier dans le channel, et tu n’en faisais pas partie.",
@@ -1698,7 +1698,7 @@
       "submitting": "Programmation…",
       "problems": {
         "invalid": "Saisis une date et une heure.",
-        "too_soon": "Choisis une heure au moins une minute plus tard que maintenant.",
+        "too_soon": "Choisis un moment au plus tôt dans une minute.",
         "too_late": "Choisis une date dans les {days, number} prochains jours au plus."
       },
       "bounds": "Choisis un moment entre une minute et {days, number} jours à partir de maintenant."
@@ -1711,8 +1711,8 @@
     "placeholder": "Mots d’un message ou d’un nom de fichier",
     "submit": "Rechercher",
     "tooLong": "Une recherche contient au plus {max, number} caractères.",
-    "hint": "Tous les mots doivent être présents, quelle que soit la forme de leur racine. Un texte entre guillemets droits est recherché comme une expression, « or » entre deux mots signifie que l’un des deux suffit, un signe moins devant un mot l’exclut.",
-    "hintWithParts": "Tous les mots doivent être présents, quelle que soit la forme de leur racine ou, à partir de trois caractères, à l’intérieur d’un autre mot : « graphe » trouve « paragraphe ». Un texte entre guillemets droits est recherché comme une expression de mots entiers, « or » entre deux mots signifie que l’un des deux suffit, un signe moins devant un mot l’exclut.",
+    "hint": "Tous les mots doivent être présents, sous n’importe quelle forme (pluriel, conjugaison…). Un texte entre guillemets droits est recherché comme une expression, « or » entre deux mots signifie que l’un des deux suffit, un signe moins devant un mot l’exclut.",
+    "hintWithParts": "Tous les mots doivent être présents, sous n’importe quelle forme (pluriel, conjugaison…) ou, à partir de trois caractères, à l’intérieur d’un autre mot : « graphe » trouve « paragraphe ». Un texte entre guillemets droits est recherché comme une expression de mots entiers, « or » entre deux mots signifie que l’un des deux suffit, un signe moins devant un mot l’exclut.",
     "filters": {
       "title": "Affiner la recherche",
       "conversation": "Conversation",
@@ -1808,8 +1808,8 @@
       },
       "group": "Groupe {name}",
       "memberCount": "{count, plural, one {# membre} other {# membres}}",
-      "commandBot": "Répond en tant que {bot}",
-      "commandBotAfter": "répond en tant que {bot}",
+      "commandBot": "Répond via le bot {bot}",
+      "commandBotAfter": "répond via le bot {bot}",
       "spaceEmoji": "Ce space"
     },
     "command": {
@@ -1833,8 +1833,8 @@
     "paused": "Notifications en pause",
     "own": {
       "menu": "Ton statut dans ce space : {status}",
-      "setAway": "M’afficher comme absent",
-      "setActive": "M’afficher comme disponible",
+      "setAway": "Passer à « Absent »",
+      "setActive": "Passer à « Disponible »",
       "active": "Disponible",
       "activeHint": "En ligne tant que tu fais quelque chose ici",
       "away": "Absent",
@@ -2350,8 +2350,8 @@
       "channelSearch": "Rechercher des channels",
       "channelSearchPlaceholder": "Partie du nom",
       "channelOptions": "Channels pour l’invité",
-      "channelsSelected": "{count, number} sur {max, number} sélectionnés",
-      "channelsNone": "Il n’y a aucun channel dans lequel tu peux inviter quelqu’un.",
+      "channelsSelected": "Sélection : {count, number} sur {max, number}",
+      "channelsNone": "Il n’y a aucun channel dans lequel tu puisses ajouter un invité.",
       "channelsNoMatch": "Aucun channel ne correspond à la recherche.",
       "channelsSearching": "Recherche de channels…",
       "channelErrors": {
@@ -2487,7 +2487,7 @@
     },
     "domains": {
       "title": "Domaines",
-      "text": "Toute personne qui a une adresse e-mail confirmée sous l’un de ces domaines peut rejoindre ce space comme membre, sans invitation. Seuls les owners voient et modifient cela.",
+      "text": "Toute personne qui a une adresse e-mail confirmée de l’un de ces domaines peut rejoindre ce space comme membre, sans invitation. Seuls les owners voient et modifient cela.",
       "list": "Domaines de ce space",
       "standing": {
         "pending": "Non vérifié",
@@ -2534,7 +2534,7 @@
           "too_long": "Ce domaine est trop long.",
           "invalid": "Saisis un domaine comme exemple.fr.",
           "reserved": "Ce domaine est réservé.",
-          "not_allowed": "N’importe qui peut obtenir une adresse sous ce domaine, il ne peut donc pas ouvrir un space.",
+          "not_allowed": "N’importe qui peut obtenir une adresse de ce domaine, il ne peut donc pas donner accès à un space.",
           "taken": "Ce space a déjà ce domaine."
         },
         "limitReached": "Ce space a déjà {max, number} domaines.",
@@ -2548,7 +2548,7 @@
         "done": "Le domaine {domain} est retiré",
         "confirm": {
           "title": "Retirer {domain} ?",
-          "text": "Plus personne ne peut rejoindre le space grâce à ce domaine. Les personnes qui l’ont déjà rejoint restent membres. Si tu l’ajoutes à nouveau plus tard, tu devras le prouver avec un nouvel enregistrement.",
+          "text": "Plus personne ne peut rejoindre le space grâce à ce domaine. Les personnes qui l’ont déjà rejoint restent membres. Si tu l’ajoutes à nouveau plus tard, il faudra le vérifier à nouveau avec un nouvel enregistrement.",
           "confirm": "Retirer le domaine"
         }
       }
@@ -2595,7 +2595,7 @@
     "list": "Webhooks de ce channel",
     "create": "Créer un webhook",
     "archived": "Ce channel est archivé : il n’accepte pas de nouveaux webhooks, et ses webhooks ne publient rien.",
-    "noCreate": "Les personnes qui peuvent en ajouter d’autres à ce channel créent un webhook ici.",
+    "noCreate": "Seules les personnes qui peuvent en ajouter d’autres à ce channel peuvent y créer un webhook.",
     "noPost": "Seules les personnes qui peuvent publier dans ce channel y créent des webhooks ou leur donnent une nouvelle adresse.",
     "createdBy": "Créé par {name} le {date}",
     "reissued": "Adresse remplacée le {date}",
@@ -2640,7 +2640,7 @@
     },
     "created": {
       "title": "L’adresse du webhook",
-      "warning": "Copie l’adresse maintenant. Elle ne pourra plus être affichée par la suite. Quiconque la connaît publie dans ce channel en tant que bot.",
+      "warning": "Copie l’adresse maintenant. Elle ne pourra plus être affichée par la suite. Quiconque la connaît peut publier dans ce channel en tant que bot.",
       "label": "Adresse",
       "copy": "Copier",
       "copied": "Adresse copiée",
@@ -2664,7 +2664,7 @@
   },
   "sharedChannels": {
     "title": "Channels partagés",
-    "description": "Les channels que ce space partage avec d’autres spaces, et les invitations en attente d’autres spaces dans ses channels.",
+    "description": "Les channels que ce space partage avec d’autres spaces, et les invitations à ses channels que d’autres spaces n’ont pas encore acceptées.",
     "channels": {
       "title": "Channels partagés",
       "text": "Les channels privés dont tu ne fais pas partie ne sont pas listés.",
@@ -2691,7 +2691,7 @@
       "title": "Commencer un import",
       "text": "Nacho lit l’export que Slack crée lui-même ; il n’y a aucune connexion à Slack. Avant que quoi que ce soit apparaisse dans ce space, tu vois ce que l’export contient et tu fais ton choix.",
       "steps": "Comment obtenir l’export",
-      "slack": "Dans Slack, clique sur « Admin » dans la barre latérale, puis sur « Paramètres de l’espace de travail », « Sécurité » et « Importer et exporter des données ». Seules les personnes qui gèrent l’espace de travail peuvent le faire.",
+      "slack": "Dans Slack, clique sur « Administrateur » dans la barre latérale, puis sur « Paramètres de l’espace de travail », « Sécurité » et « Importer et exporter des données ». Seules les personnes qui gèrent l’espace de travail peuvent le faire.",
       "range": "Dans l’onglet « Exporter », choisis la période et clique sur « Démarrer l’exportation ». Slack t’envoie un e-mail dès que l’export est prêt.",
       "download": "Télécharge le fichier ZIP avec le lien de cet e-mail et choisis-le ici tel quel : tu n’as pas besoin de le décompresser.",
       "scope": "Les channels publics sont importés avec leurs messages, threads, réactions et messages épinglés. Les channels privés et les messages directs restent sur Slack, et seul le nom des fichiers est repris. Personne ne reçoit de notification.",
@@ -2744,7 +2744,7 @@
         "filter": "Filtrer les channels",
         "all": "Tout choisir",
         "none": "Ne rien choisir",
-        "chosen": "{count, number} sur {total, number} choisis",
+        "chosen": "Sélection : {count, number} sur {total, number}",
         "choose": "Importer #{name}",
         "name": "Nom de #{name} dans ce space",
         "messages": "{count, plural, one {# message} other {# messages}}",
@@ -2762,7 +2762,7 @@
       },
       "people": {
         "title": "Personnes",
-        "text": "Une personne qui a l’adresse d’un membre actif est ce membre. Toutes les autres figurent par leur nom à côté de leurs messages, avec la mention « Importé », sans compte et sans droits. Si quelqu’un ayant cette adresse confirmée rejoint le space plus tard, les messages deviennent les siens.",
+        "text": "Une personne qui a l’adresse d’un membre actif est reconnue comme ce membre. Toutes les autres figurent par leur nom à côté de leurs messages, avec la mention « Importé », sans compte et sans droits. Si quelqu’un ayant cette adresse confirmée rejoint le space plus tard, les messages deviennent les siens.",
         "messages": "{count, plural, one {# message} other {# messages}}",
         "noEmail": "sans adresse",
         "bot": "Bot ou application",
@@ -2855,14 +2855,14 @@
       "guest": "Les invités ne rejoignent pas un channel partagé.",
       "bot": "Les bots ne rejoignent pas un channel partagé."
     },
-    "selected": "{count, number} sur {max, number} sélectionnées",
+    "selected": "Sélection : {count, number} sur {max, number}",
     "full": "Au plus {max, number} personnes peuvent le rejoindre à la fois. Ajoutes-en d’autres ensuite.",
     "submit": "Accepter",
     "submitting": "Un instant…",
     "accepted": "#{name} est maintenant partagé",
-    "skipped": "{count, plural, one {Participe déjà via l’autre space et n’a pas été ajouté : {names}.} other {Participent déjà via l’autre space et n’ont pas été ajoutés : {names}.}}",
+    "skipped": "{count, plural, one {Participe déjà via l’autre space, donc sans ajout : {names}.} other {Participent déjà via l’autre space, donc sans ajout : {names}.}}",
     "skippedSelf": "Tu participes toi-même via l’autre space, tu ne fais donc pas partie du nouveau channel.",
-    "nobodyJoins": "Toutes les personnes choisies, toi y compris, participent déjà via l’autre space. Choisis quelqu’un de ce space qui rejoint le channel.",
+    "nobodyJoins": "Toutes les personnes choisies, toi y compris, participent déjà via l’autre space. Choisis quelqu’un de ce space qui rejoindra le channel.",
     "problems": {
       "gone": {
         "title": "Cette invitation n’est plus valide",
@@ -2886,7 +2886,7 @@
     "problems": {
       "gone": {
         "title": "Cette invitation n’est plus valide",
-        "text": "Elle a expiré, a été révoquée ou est épuisée. Demandes-en une nouvelle à la personne qui t’a invité."
+        "text": "Elle a expiré, a été révoquée ou est épuisée. Demandes-en une nouvelle à la personne qui te l’a envoyée."
       },
       "notForYou": {
         "title": "Cette invitation est destinée à une autre adresse",
@@ -2952,7 +2952,7 @@
   },
   "keywords": {
     "title": "Notifications",
-    "description": "Ce pour quoi tu reçois des notifications dans ce space. Pour chaque conversation, tu choisis dans la conversation elle-même.",
+    "description": "Ce pour quoi tu reçois des notifications dans ce space. Ce qu’une conversation te signale se règle dans la conversation elle-même.",
     "section": "Mots-clés",
     "sectionText": "Tu reçois une notification quand quelqu’un écrit l’un d’eux dans une conversation dont tu fais partie, même là où seules les mentions te sont signalées, mais pas dans celles en sourdine. Ils sont mis en évidence dans les messages. Tu es la seule personne à les voir.",
     "label": "Tes mots-clés",
@@ -3146,9 +3146,9 @@
         "label": "Nouvelle adresse e-mail",
         "submit": "Envoyer le lien",
         "submitting": "Envoi…",
-        "sent": "Sauf si un autre compte utilise {email}, un lien y est en route. Il est valable 30 minutes ; d’ici là, ton adresse ne change pas.",
+        "sent": "Sauf si un autre compte utilise {email}, un lien est en route vers cette adresse. Il est valable 30 minutes ; d’ici là, ton adresse ne change pas.",
         "same": "C’est déjà ton adresse.",
-        "notAllowed": "Personne ne se connecte ici avec cette adresse e-mail."
+        "notAllowed": "Cette adresse e-mail ne permet pas de se connecter ici."
       },
       "changePassword": {
         "button": "Modifier le mot de passe",
@@ -3281,7 +3281,7 @@
       "spaces": "Spaces dans lesquels elle a été autorisée",
       "noSpaces": "Elle n’a accès à aucun de tes spaces.",
       "closed": "(fermé aux applications en ce moment)",
-      "guest": "(fermé aux applications, parce que tu y es invité)",
+      "guest": "(fermé aux applications, parce que tu y as le rôle d’invité)",
       "connectedSince": "Connectée depuis le {date}",
       "lastUsed": "dernière utilisation : {hour} environ",
       "neverUsed": "pas encore utilisée",
@@ -3559,7 +3559,7 @@
           "role_changed": "Rôle modifié",
           "deactivated": "Membre désactivé",
           "reactivated": "Membre réactivé",
-          "removed": "Retiré du space",
+          "removed": "Membre retiré du space",
           "left": "A quitté le space"
         },
         "role": {
@@ -3577,10 +3577,10 @@
           "updated": "Channel modifié",
           "retention_changed": "Conservation d’un channel modifiée",
           "deleted": "Channel supprimé",
-          "member_added": "Ajouté à un channel",
-          "member_removed": "Retiré d’un channel",
-          "poster_added": "Ajouté aux personnes qui peuvent publier",
-          "poster_removed": "Retiré des personnes qui peuvent publier",
+          "member_added": "Membre ajouté à un channel",
+          "member_removed": "Membre retiré d’un channel",
+          "poster_added": "Membre ajouté aux personnes qui peuvent publier",
+          "poster_removed": "Membre retiré des personnes qui peuvent publier",
           "share_invited": "Space invité dans un channel",
           "share_revoked": "Invitation dans un channel révoquée",
           "shared": "Channel partagé avec un space",
@@ -3590,8 +3590,8 @@
           "created": "Groupe créé",
           "updated": "Groupe modifié",
           "deleted": "Groupe supprimé",
-          "member_added": "Ajouté à un groupe",
-          "member_removed": "Retiré d’un groupe"
+          "member_added": "Membre ajouté à un groupe",
+          "member_removed": "Membre retiré d’un groupe"
         },
         "message": {
           "deleted": "Message supprimé",
@@ -3832,7 +3832,7 @@
         "poster_added": "{actor} a ajouté {member} aux personnes qui peuvent publier dans {target}",
         "poster_removed": "{actor} a retiré {member} des personnes qui peuvent publier dans {target}",
         "share_invited": "{actor} a invité un autre space dans {target}",
-        "share_revoked": "{actor} a révoqué l’invitation d’un autre space dans {target}",
+        "share_revoked": "{actor} a révoqué l’invitation destinée à un autre space pour {target}",
         "shared": {
           "bySystem": {
             "named": "{target} est maintenant partagé avec le space {space}",
@@ -3887,12 +3887,12 @@
         "revoked": "{actor} a révoqué le jeton « {target} » du bot {bot}"
       },
       "webhook": {
-        "created": "{actor} a créé dans {target} un webhook qui publie en tant que {bot}",
+        "created": "{actor} a créé dans {target} un webhook qui publie via le bot {bot}",
         "reissued": "{actor} a remplacé l’adresse du webhook du bot {bot} dans {target}",
         "revoked": "{actor} a révoqué le webhook du bot {bot} dans {target}"
       },
       "command": {
-        "created": "{actor} a créé la commande /{command}, qui répond en tant que {target}",
+        "created": "{actor} a créé la commande /{command}, qui répond via le bot {target}",
         "updated": {
           "plain": "{actor} a modifié la commande /{command}",
           "fields": "{actor} a modifié la commande /{command} : {changed}"
@@ -3901,10 +3901,10 @@
       },
       "workflow": {
         "created": {
-          "plain": "{actor} a créé le workflow {target}, qui agit en tant que {bot}",
-          "file": "{actor} a créé à partir d’un fichier le workflow {target}, qui agit en tant que {bot}",
-          "copy": "{actor} a créé le workflow {target}, copie du workflow {workflow}, qui agit en tant que {bot}",
-          "template": "{actor} a créé à partir d’un modèle le workflow {target}, qui agit en tant que {bot}"
+          "plain": "{actor} a créé le workflow {target}, qui agit via le bot {bot}",
+          "file": "{actor} a créé à partir d’un fichier le workflow {target}, qui agit via le bot {bot}",
+          "copy": "{actor} a créé le workflow {target}, copie du workflow {workflow}, qui agit via le bot {bot}",
+          "template": "{actor} a créé à partir d’un modèle le workflow {target}, qui agit via le bot {bot}"
         },
         "updated": {
           "plain": "{actor} a modifié le workflow {target}",
@@ -3968,7 +3968,7 @@
       },
       "domain": {
         "added": "{actor} a ajouté le domaine {domain}",
-        "proven": "{actor} a prouvé que le domaine {domain} lui appartient",
+        "proven": "{actor} a vérifié le domaine {domain}",
         "lapsed": "Le domaine {domain} a expiré parce que son enregistrement manquait dans le DNS",
         "removed": "{actor} a retiré le domaine {domain}"
       }
@@ -3989,12 +3989,12 @@
     },
     "commands": {
       "title": "Commandes",
-      "text": "Tes propres commandes slash appellent un système de ton équipe et répondent en tant que bot : uniquement à la personne qui les exécute, ou avec un message dans la conversation. Un space a au plus {max, number} commandes propres.",
+      "text": "Tes propres commandes slash appellent un système de ton équipe et répondent en tant que bot : uniquement à la personne qui les exécute, ou avec un message dans la conversation. Un space a au plus {max, number} commandes personnalisées.",
       "add": "Créer une commande",
       "empty": "Ce space n’a pas encore ses propres commandes.",
       "list": "Commandes de ce space",
-      "integrationsOff": "Cette installation n’exécute pas de commandes propres en ce moment. Tu peux quand même en créer et les modifier ; elles s’exécuteront dès que les responsables les réactiveront.",
-      "answersAs": "Répond en tant que {bot}",
+      "integrationsOff": "Cette installation n’exécute pas de commandes personnalisées en ce moment. Tu peux quand même en créer et les modifier ; elles s’exécuteront dès que les responsables les réactiveront.",
+      "answersAs": "Répond via le bot {bot}",
       "createdBy": "Créée par {name} le {date}",
       "mentions": "Mentions sous forme d’ID",
       "state": {
@@ -4004,7 +4004,7 @@
       "paused": {
         "builtin_name": "Une commande intégrée porte maintenant ce nom. Renomme celle-ci pour qu’elle s’exécute à nouveau.",
         "bot_removed": "Son bot a été retiré. Crée à nouveau la commande avec un autre bot.",
-        "integrations_off": "Ne s’exécute pas tant que l’installation a désactivé les commandes propres.",
+        "integrations_off": "Ne s’exécute pas tant que l’installation a désactivé les commandes personnalisées.",
         "unknown": "Ne s’exécute pas en ce moment."
       },
       "form": {
@@ -4020,7 +4020,7 @@
         "mentionsHint": "Le système reçoit les membres et les channels mentionnés sous forme d’ID. Sans cette option, il reçoit le texte tel qu’il a été saisi.",
         "bot": "Bot",
         "newBot": "Nouveau bot",
-        "botHint": "La commande répond en tant que ce bot. Il ne rejoint aucune conversation et ne peut plus être changé par la suite.",
+        "botHint": "La commande répond au nom de ce bot. Il ne rejoint aucune conversation et ne peut plus être changé par la suite.",
         "botName": "Nom du nouveau bot",
         "preview": "Dans la zone de saisie",
         "nameReserved": "Une commande intégrée porte ce nom.",
@@ -4030,7 +4030,7 @@
         "creating": "Création…",
         "save": "Enregistrer",
         "saving": "Enregistrement…",
-        "limitReached": "Un space a au plus {max, number} commandes propres et {bots, number} bots. Retires-en d’abord un élément."
+        "limitReached": "Un space a au plus {max, number} commandes personnalisées et {bots, number} bots. Retire d’abord une commande ou un bot."
       },
       "create": {
         "title": "Créer une commande",
@@ -4144,7 +4144,7 @@
       "reissue": {
         "button": "Nouveau secret",
         "title": "Créer un nouveau secret ?",
-        "text": "À partir de maintenant, Nacho signe chaque appel avec le nouveau secret, y compris ceux en attente. Enregistre-le tout de suite à l’adresse.",
+        "text": "À partir de maintenant, Nacho signe chaque appel avec le nouveau secret, y compris ceux en attente. Enregistre-le tout de suite dans le système qui répond à cette adresse.",
         "confirm": "Nouveau secret",
         "failed": "Aucun nouveau secret n’a été créé",
         "dialogTitle": "Le nouveau secret",
@@ -4153,8 +4153,8 @@
       "created": {
         "title": "Le secret de l’abonnement",
         "reissuedTitle": "Le nouveau secret",
-        "warning": "Enregistre maintenant le secret à l’adresse. Il ne pourra plus être affiché par la suite ; il en faudra alors un nouveau.",
-        "reissuedWarning": "Enregistre maintenant le nouveau secret à l’adresse. L’ancien n’est plus valable.",
+        "warning": "Enregistre maintenant le secret dans le système qui répond à cette adresse. Il ne pourra plus être affiché par la suite ; il en faudra alors un nouveau.",
+        "reissuedWarning": "Enregistre maintenant le nouveau secret dans le système qui répond à cette adresse. L’ancien n’est plus valable.",
         "signature": "Chaque appel porte les en-têtes X-Nacho-Timestamp, X-Nacho-Delivery-Id, X-Nacho-Event et X-Nacho-Signature : v1= et HMAC-SHA256 avec ce secret sur « v1: », l’horodatage, « : » et le corps, en hexadécimal. Rejette les appels dont l’horodatage s’écarte de plus de cinq minutes, et ignore un Delivery-Id déjà reçu.",
         "label": "Secret",
         "copy": "Copier",
@@ -4246,7 +4246,7 @@
     },
     "tokens": {
       "title": "Jetons",
-      "empty": "Pas encore de jeton. Sans jeton, aucun script ne peut agir en tant que ce bot.",
+      "empty": "Pas encore de jeton. Sans jeton, aucun script ne peut agir au nom de ce bot.",
       "create": "Créer un jeton",
       "scopes": "Autorisations",
       "created": "Créé le {date}",
@@ -4267,7 +4267,7 @@
     },
     "token": {
       "title": "Jeton pour {bot}",
-      "description": "Un script envoie le jeton dans l’en-tête « Authorization: Bearer … » et agit alors en tant que ce bot.",
+      "description": "Un script envoie le jeton dans l’en-tête « Authorization: Bearer … » et agit alors au nom de ce bot.",
       "name": "Nom",
       "nameHint": "À quoi sert le jeton, pour savoir clairement lequel révoquer.",
       "scopes": "Autorisations",
@@ -4321,7 +4321,7 @@
   "workflows": {
     "title": "Workflows",
     "description": "Des étapes qui s’exécutent toutes seules dans les channels où elles sont activées.",
-    "text": "Un workflow agit en tant que bot. Les personnes qui peuvent gérer les bots le construisent ; toutes les personnes d’un channel lancent ceux qui y sont activés. Un space a au plus {max, number} workflows.",
+    "text": "Un workflow agit en tant que bot. Les personnes qui peuvent gérer les bots le construisent ; toutes les personnes d’un channel peuvent lancer ceux qui y sont activés. Un space a au plus {max, number} workflows.",
     "create": "Nouveau workflow",
     "empty": "Ce space n’a pas encore de workflows.",
     "list": "Workflows de ce space",
@@ -4392,11 +4392,11 @@
         "not_json": "Le fichier n’est pas un workflow : ce n’est pas du JSON.",
         "format": "Le fichier n’est pas un workflow de Nacho.",
         "later_version": "Le fichier vient d’une version plus récente de Nacho, que cette installation ne peut pas encore lire.",
-        "version": "Le fichier n’indique aucune version que Nacho connaît.",
+        "version": "Le fichier n’indique aucune version que Nacho connaisse.",
         "unreadable": "Le fichier n’a pas pu être lu."
       },
       "refused": {
-        "file": "Le fichier n’est pas un workflow que cette installation peut lire.",
+        "file": "Le fichier n’est pas un workflow que cette installation puisse lire.",
         "tooLong": "Le fichier est trop volumineux : {kilobytes, number} ko au plus, et l’éditeur doit pouvoir enregistrer le workflow qu’il contient.",
         "format": "Le fichier n’est pas un workflow de Nacho.",
         "version": "Le fichier vient d’une version plus récente de Nacho, que cette installation ne peut pas encore lire.",
@@ -4488,7 +4488,7 @@
         "title": "Déclencheur",
         "label": "Ce qui le lance",
         "hint": {
-          "manual": "Toutes les personnes d’un channel où il est activé le lancent depuis la zone de saisie, avec le bouton éclair.",
+          "manual": "Toutes les personnes d’un channel où il est activé peuvent le lancer depuis la zone de saisie, avec le bouton éclair.",
           "message_posted": "Se lance quand quelqu’un écrit un message avec l’un des mots-clés dans un channel où il est activé. Les majuscules et les minuscules ne comptent pas, et un mot-clé compte aussi à l’intérieur d’un mot. Les messages de bots et les modifications ne lancent rien.",
           "reaction_added": "Se lance quand quelqu’un réagit avec l’emoji à un message dans un channel où il est activé : une fois par personne, message et emoji tant que son exécution est conservée, quelle que soit la couleur de peau. Les réactions de bots ne lancent rien.",
           "member_joined": "Se lance quand quelqu’un rejoint un channel où il est activé, de quelque manière que ce soit : par soi-même, par ajout, avec un groupe ou en rejoignant le space. L’arrivée d’un bot ne lance rien.",
@@ -4547,6 +4547,7 @@
         "timeInvalid": "Choisis une heure comme 09:00.",
         "timeZone": "Fuseau horaire : {zone}",
         "changeTimeZone": "Modifier",
+        "changeTimeZoneLabel": "Modifier : Fuseau horaire",
         "date": "Date",
         "dateRequired": "Choisis une date.",
         "datePassed": "Ce moment est passé. Choisis-en un à venir.",
@@ -4560,9 +4561,9 @@
         "dayOfMonthHint": "Le 29, le 30 ou le 31 est exécuté le dernier jour des mois plus courts.",
         "clocksHint": "Une heure sautée lors d’un changement d’heure est exécutée à la première minute qui suit ; une heure qui revient deux fois est exécutée une fois, la première.",
         "nextRun": "Prochaine exécution : {when} (ton heure, {zone})",
-        "ran": "Son heure était : {when}. Il ne s’exécute plus.",
+        "ran": "Il était prévu : {when}. Il ne s’exécutera plus.",
         "draft": "Il s’exécutera à ces heures une fois publié.",
-        "stopped": "Les exécutions planifiées se sont arrêtées après des erreurs répétées. Fais du workflow un brouillon et publie-le à nouveau pour planifier sa prochaine exécution.",
+        "stopped": "Les exécutions planifiées se sont arrêtées après des erreurs répétées. Repasse le workflow en brouillon et publie-le à nouveau pour planifier sa prochaine exécution.",
         "unsaved": "L’enregistrement recalcule la prochaine exécution."
       },
       "steps": {
@@ -4600,7 +4601,7 @@
           },
           "otherwise": {
             "plain": "Sinon",
-            "ofStep": "Sinon de l’étape {step, number}"
+            "ofStep": "« Sinon » de l’étape {step, number}"
           },
           "around": "Hors de la branche, après l’étape {step, number}"
         },
@@ -4611,16 +4612,16 @@
           "branchText": "{count, plural, =0 {Elle ne contient aucune étape. Elle disparaît dès que tu enregistres.} one {L’étape qu’elle contient (#) disparaît avec elle, dès que tu enregistres.} other {Les # étapes qu’elle contient disparaissent avec elle, dès que tu enregistres.}}",
           "confirm": "Retirer"
         },
-        "problem": "Incomplet ou erroné. Ouvre-la pour voir ce qui manque.",
+        "problem": "Incomplète ou erronée. Ouvre-la pour voir ce qui manque.",
         "misplaced": "Utilise ce qui n’est pas disponible à cet endroit : {variables}.",
         "tooDeep": "Une branche dans une branche ne contient pas d’autres branches. Déplace cette étape à l’extérieur.",
         "limitReached": "Un workflow a au plus {max, number} étapes.",
         "inBranch": "Étapes de « {name} »",
-        "inOtherwise": "Étapes de Sinon"
+        "inOtherwise": "Étapes de « Sinon »"
       },
       "branch": {
         "label": "Branches",
-        "hint": "La première branche dont toutes les conditions sont remplies exécute ses étapes ; si aucune ne l’est, Sinon s’exécute. L’exécution continue ensuite après cette étape. Au plus {max, number} branches.",
+        "hint": "La première branche dont toutes les conditions sont remplies exécute ses étapes ; si aucune ne l’est, « Sinon » s’exécute. L’exécution continue ensuite après cette étape. Au plus {max, number} branches.",
         "heading": "Branche {position, number}",
         "defaultName": "Branche {position, number}",
         "name": "Nom de la branche {position, number}",
@@ -4723,7 +4724,7 @@
         "chooserMembers": "Membres",
         "chooserVariables": "Membres issus de variables",
         "noVariables": "Aucune variable contenant un membre n’est disponible à cette étape.",
-        "choosersCount": "{count, number} sur {max, number} choisis",
+        "choosersCount": "Sélection : {count, number} sur {max, number}",
         "choosersFull": "Au plus {max, number} membres et variables ensemble.",
         "choosersRequired": "Choisis au moins un membre ou une variable.",
         "choosersInvalid": "Un membre n’est plus actif, ou une variable ne contient pas de membre.",
@@ -4815,8 +4816,8 @@
         "chooseVariable": "Choisir une variable",
         "chooseChannel": "Choisir un channel",
         "operators": {
-          "equals": "est égal à",
-          "not_equals": "est différent de",
+          "equals": "vaut",
+          "not_equals": "ne vaut pas",
           "contains": "contient",
           "not_contains": "ne contient pas",
           "starts_with": "commence par",
@@ -4899,7 +4900,7 @@
         },
         "delayUnset": "Attendre",
         "condition": "{count, plural, =0 {Continuer seulement si} one {Continuer seulement si # condition est remplie} other {Continuer seulement si # conditions sont remplies}}",
-        "branch": "{count, plural, one {Branches : # branche et Sinon} other {Branches : # branches et Sinon}}",
+        "branch": "{count, plural, one {Branches : # branche et « Sinon »} other {Branches : # branches et « Sinon »}}",
         "reaction": "Réagir avec {emoji}",
         "reactionUnset": "Réagir au message",
         "add": "Ajouter {member} dans {channel}",
@@ -5086,13 +5087,13 @@
       "readdressConfirm": {
         "title": "Nouvelle adresse pour #{channel} ?",
         "text": "L’adresse actuelle cesse immédiatement de fonctionner. Quiconque l’utilise a besoin de la nouvelle.",
-        "textFirst": "Quiconque connaît l’adresse lance le workflow dans ce channel.",
+        "textFirst": "Quiconque connaît l’adresse peut lancer le workflow dans ce channel.",
         "confirm": "Nouvelle adresse"
       }
     },
     "address": {
       "title": "L’adresse pour #{channel}",
-      "warning": "Copie l’adresse maintenant. Elle ne pourra plus être affichée par la suite. Quiconque la connaît lance le workflow dans ce channel.",
+      "warning": "Copie l’adresse maintenant. Elle ne pourra plus être affichée par la suite. Quiconque la connaît peut lancer le workflow dans ce channel.",
       "label": "Adresse",
       "copy": "Copier",
       "copied": "Adresse copiée",
@@ -5112,7 +5113,7 @@
     },
     "runs": {
       "title": "Exécutions",
-      "text": "L’historique, la plus récente en premier. Il montre le résultat de chaque étape, jamais ce qui a été envoyé ; une exécution disparaît 30 jours après sa fin.",
+      "text": "L’historique, de l’exécution la plus récente à la plus ancienne. Il montre le résultat de chaque étape, jamais ce qui a été envoyé ; une exécution disparaît 30 jours après sa fin.",
       "list": "Exécutions de ce workflow",
       "filter": "État",
       "all": "Toutes",
@@ -5132,7 +5133,7 @@
       },
       "waiting": "Attend une réponse",
       "filledBy": "Rempli par {name}",
-      "waitingUntil": "Attend jusqu’à {time}",
+      "waitingUntil": "Attend jusqu’au {time}",
       "stopped": "Arrêtée à une condition non remplie",
       "stoppedAt": "Arrêtée à cet endroit : {step}. Sa condition n’était pas remplie",
       "waitingLink": "Aller au message",
@@ -5157,12 +5158,12 @@
       "within": {
         "branch": "dans « {name} »",
         "numbered": "dans la branche {position, number}",
-        "otherwise": "dans Sinon",
+        "otherwise": "dans « Sinon »",
         "around": "{within} {outer}"
       },
       "took": "A suivi « {name} »",
       "tookNumbered": "A suivi la branche {position, number}",
-      "tookOtherwise": "A suivi Sinon",
+      "tookOtherwise": "A suivi « Sinon »",
       "outcome": {
         "succeeded": "Terminée",
         "failed": "Échouée",
@@ -5191,7 +5192,7 @@
       "cancel": "Annuler",
       "cancelConfirm": {
         "title": "Annuler cette exécution ?",
-        "text": "Elle ne commence plus aucune étape. Ce qu’elle a fait reste, et une étape en cours peut encore envoyer, réagir ou ajouter quelqu’un.",
+        "text": "Elle ne commence plus aucune étape. Ce qu’elle a fait reste, et une étape en cours peut encore envoyer un message, réagir ou ajouter quelqu’un.",
         "confirm": "Annuler l’exécution",
         "cancel": "La laisser continuer"
       },

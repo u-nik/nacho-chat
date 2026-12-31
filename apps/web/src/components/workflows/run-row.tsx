@@ -6,7 +6,7 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { formatDateTime, formatDuration } from "@/lib/format";
+import { atLineStart, formatDateTime, formatDuration } from "@/lib/format";
 import { memberLabel } from "@/lib/members";
 import { workflowQueries } from "@/lib/queries/workflows";
 import { cn } from "@/lib/utils";
@@ -266,7 +266,7 @@ function RunSteps({ space, workflow, runId }: { space: Space; workflow: Workflow
                       : texts.took({ name: way.name })}
                 </p>
               )}
-              <p className="text-caption text-muted">{formatDateTime(locale, entry.at)}</p>
+              <p className="text-caption text-muted">{atLineStart(locale, formatDateTime(locale, entry.at))}</p>
               {entry.member != null && (
                 <p className="text-caption" data-testid="workflow-run-step-member">
                   {texts.filledBy({ name: memberLabel(entry.member, messages.members.deletedAccount) })}

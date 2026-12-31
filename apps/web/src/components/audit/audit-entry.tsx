@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { type AuditTexts, auditLink, auditSentence } from "@/lib/audit";
-import { formatDateTime } from "@/lib/format";
+import { atLineStart, formatDateTime } from "@/lib/format";
 import { useLocale, useMessages } from "@/messages";
 import type { AuditEvent, Space } from "@/types";
 
@@ -29,7 +29,7 @@ export function AuditEntry({ space, event, words }: AuditEntryProps) {
         {auditSentence(event, words)}
       </p>
       <p className="flex flex-wrap items-center gap-x-3 text-caption text-muted">
-        <time dateTime={event.createdAt}>{formatDateTime(locale, event.createdAt)}</time>
+        <time dateTime={event.createdAt}>{atLineStart(locale, formatDateTime(locale, event.createdAt))}</time>
         {(link?.kind === "channel" || link?.kind === "conversation") && (
           <Link
             to="/s/$slug/c/$conversationId"

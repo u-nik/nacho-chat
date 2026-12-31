@@ -59,12 +59,12 @@
       "ignore": "Si ce n’était pas toi, tu peux ignorer cet e-mail : rien ne change pour ton compte."
     },
     "linked": {
-      "subject": "Une nouvelle connexion à ton compte sur Nacho",
+      "subject": "Un nouveau moyen de connexion à ton compte sur Nacho",
       "text": "La connexion par un fournisseur vient d’être associée à ton compte sur Nacho. Quiconque se connecte chez ce fournisseur se connecte désormais aussi à ton compte.",
       "notYou": "Si ce n’était pas toi, dissocie-la dans les paramètres de ton compte et définis un nouveau mot de passe."
     },
     "unlinked": {
-      "subject": "Une connexion à ton compte sur Nacho a été retirée",
+      "subject": "Un moyen de connexion à ton compte sur Nacho a été retiré",
       "text": "La connexion par un fournisseur vient d’être dissociée de ton compte sur Nacho.",
       "notYou": "Si ce n’était pas toi, connecte-toi et vérifie les paramètres de ton compte."
     },
@@ -93,7 +93,7 @@
       "ignore": "Si tu n’attendais pas cette invitation, tu peux ignorer cet e-mail."
     },
     "notices": {
-      "why": "Tu reçois ce message parce que tu es owner de ce space ou que tu l’étais encore il y a un instant. Les changements concernant les owners, les durées de conservation des messages plus courtes et la suppression d’un space sont toujours annoncés à tous les owners.",
+      "why": "Tu reçois ce message parce que tu es owner de ce space ou que tu l’étais encore il y a un instant. Les changements concernant les owners, le raccourcissement des durées de conservation des messages et la suppression d’un space sont toujours annoncés à tous les owners.",
       "appointed": {
         "subject": "Nouvel owner dans le space « {space} »",
         "text": "{hasActor, select, yes {{actor}} other {Un owner}} a donné le rôle d’owner du space « {space} » à {hasSubject, select, yes {{subject}} other {un membre}}."
@@ -122,23 +122,23 @@
       },
       "retention": {
         "subject": "Des messages du space « {space} » vont être supprimés",
-        "channels": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que les messages des channels du space « {space} » sont supprimés après {days, plural, one {# jour} other {# jours}}.",
-        "directMessages": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que les messages directs du space « {space} » sont supprimés après {days, plural, one {# jour} other {# jours}}.",
-        "channel": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que les messages du channel « #{channel} » du space « {space} » sont supprimés après {days, plural, one {# jour} other {# jours}}.",
-        "channelAsSpace": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que la durée de conservation du space s’applique à nouveau aux messages du channel « #{channel} » du space « {space} ».",
+        "channels": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que les messages des channels du space « {space} » seront supprimés après {days, plural, one {# jour} other {# jours}}.",
+        "directMessages": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que les messages directs du space « {space} » seront supprimés après {days, plural, one {# jour} other {# jours}}.",
+        "channel": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que les messages du channel « #{channel} » du space « {space} » seront supprimés après {days, plural, one {# jour} other {# jours}}.",
+        "channelAsSpace": "{hasActor, select, yes {{actor}} other {Un owner}} a décidé que la durée de conservation du space s’appliquera à nouveau aux messages du channel « #{channel} » du space « {space} ».",
         "from": "Cela s’applique à partir du {date}. Jusque-là, chaque owner peut revenir sur cette décision dans les paramètres du space. Les messages plus anciens sont ensuite supprimés définitivement avec leurs fichiers, et personne ne peut les récupérer.",
         "channelFrom": "Cela s’applique à partir du {date}. Jusque-là, chaque owner peut revenir sur cette décision. Les messages plus anciens sont ensuite supprimés définitivement avec leurs fichiers, et personne ne peut les récupérer."
       },
       "domain": {
-        "subject": "{domain} n’ouvre plus le space « {space} »",
-        "text": "Depuis {days, plural, one {# jour} other {# jours}}, l’enregistrement DNS qui prouve le domaine {domain} pour le space « {space} » est introuvable. Les personnes qui ont une adresse de ce domaine ne peuvent donc plus rejoindre le space sans invitation. Celles qui en sont déjà membres le restent.",
+        "subject": "{domain} ne donne plus accès au space « {space} »",
+        "text": "Depuis {days, plural, one {# jour} other {# jours}}, l’enregistrement DNS qui sert à vérifier le domaine {domain} pour le space « {space} » est introuvable. Les personnes qui ont une adresse de ce domaine ne peuvent donc plus rejoindre le space sans invitation. Celles qui en sont déjà membres le restent.",
         "again": "Dès que l’enregistrement DNS est de retour, un owner vérifie à nouveau le domaine dans les paramètres du space.",
         "action": "Aller aux paramètres",
         "why": "Tu reçois ce message parce que tu es owner de ce space."
       }
     },
     "subscription": {
-      "disabled": "L’abonnement aux événements de ce bot vers **{host}** est désactivé : aucun de ses appels n’est arrivé depuis 24 heures. Les personnes qui peuvent gérer les bots le réactivent sous Intégrations : {link}",
+      "disabled": "L’abonnement aux événements de ce bot vers **{host}** est désactivé : aucun de ses appels n’est arrivé depuis 24 heures. Les personnes qui peuvent gérer les bots peuvent le réactiver sous Intégrations : {link}",
       "note": "C’est l’application qui écrit ce message. Une réponse envoyée ici arrive au bot comme n’importe quel message."
     }
   },
@@ -209,10 +209,10 @@
     },
     "notHere": "Ce qui a été écrit ne figure pas dans cet e-mail : connecte-toi pour le lire.",
     "why": {
-      "unread": "Tu reçois cet e-mail parce que tu n’as pas lu quelque chose pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute.",
-      "unreadAndReminders": "Tu reçois cet e-mail parce que tu n’as pas lu quelque chose pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute. Tu programmes toi-même les rappels : tu les modifies sous « Enregistrés ».",
-      "unreadAndKeywords": "Tu reçois cet e-mail parce que tu n’as pas lu quelque chose pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute. Tu modifies tes mots-clés sous « Notifications » dans le menu du space.",
-      "unreadRemindersAndKeywords": "Tu reçois cet e-mail parce que tu n’as pas lu quelque chose pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute. Tu programmes toi-même les rappels : tu les modifies sous « Enregistrés ». Tu modifies tes mots-clés sous « Notifications » dans le menu du space.",
+      "unread": "Tu reçois cet e-mail parce que quelque chose est resté non lu pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute.",
+      "unreadAndReminders": "Tu reçois cet e-mail parce que quelque chose est resté non lu pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute. Tu programmes toi-même les rappels : tu les modifies sous « Enregistrés ».",
+      "unreadAndKeywords": "Tu reçois cet e-mail parce que quelque chose est resté non lu pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute. Tu modifies tes mots-clés sous « Notifications » dans le menu du space.",
+      "unreadRemindersAndKeywords": "Tu reçois cet e-mail parce que quelque chose est resté non lu pendant 15 minutes et que tu n’étais pas sur Nacho pendant ce temps. Dans ton profil, tu choisis si tu reçois de tels e-mails. Ce qu’une conversation précise te notifie se choisit avec la cloche dans son en-tête, ou avec /mute et /unmute. Tu programmes toi-même les rappels : tu les modifies sous « Enregistrés ». Tu modifies tes mots-clés sous « Notifications » dans le menu du space.",
       "reminders": "Tu reçois cet e-mail parce que tu voulais qu’un message enregistré te soit rappelé et que tu n’étais pas sur Nacho pendant 15 minutes après ce moment. Dans ton profil, tu choisis si tu reçois de tels e-mails. Tu modifies tes rappels sous « Enregistrés »."
     }
   },
@@ -275,11 +275,11 @@
     },
     "away": {
       "usage": "/away",
-      "description": "Te déclarer absent"
+      "description": "Passer ton statut à « Absent »"
     },
     "active": {
       "usage": "/active",
-      "description": "De retour : ne plus être absent"
+      "description": "De retour : annuler le statut « Absent »"
     },
     "status": {
       "usage": "/status [:emoji:] texte | clear",

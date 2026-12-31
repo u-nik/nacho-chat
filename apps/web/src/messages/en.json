@@ -4547,6 +4547,7 @@
         "timeInvalid": "Please choose a time such as 09:00.",
         "timeZone": "Time zone: {zone}",
         "changeTimeZone": "Change",
+        "changeTimeZoneLabel": "Change: Time zone",
         "date": "Date",
         "dateRequired": "Please choose a date.",
         "datePassed": "This time has passed. Please choose one in the future.",
