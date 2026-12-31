@@ -86,6 +86,8 @@ export interface MessageActionHandlers {
   // Sets the person's own reaction with this emoji or takes it back.
   react: (message: Message, emoji: string) => void;
   showReactions: (message: Message) => void;
+  // Opens what the person's own message said before they edited it.
+  showVersions: (message: Message) => void;
   // Opens the form the button of the message stands for.
   openForm: (message: Message) => void;
   // Opens the dialog that forwards the message.
@@ -100,8 +102,8 @@ export interface MessageActionHandlers {
   openThread: ((message: Message) => void) | null;
 }
 
-// A message in a dialog of its own: its form, or the one that forwards it. It stays while the dialog closes; every
-// opening starts anew.
+// A message in a dialog of its own: its form, what it said before, or the one that forwards it. It stays while the
+// dialog closes; every opening starts anew.
 interface DialogOpening {
   message: Message;
   open: boolean;
@@ -136,6 +138,9 @@ interface MessageActions {
   // The emoji of the Space that message shows, for the dialog's list.
   reactionsEmoji: readonly CustomEmojiRef[];
   closeReactions: () => void;
+  // The message whose earlier texts are open in their dialog, or were last; null before any were.
+  versions: DialogOpening | null;
+  closeVersions: () => void;
   // The message whose form is open in its dialog, or was last; null before any was opened.
   form: DialogOpening | null;
   closeForm: () => void;
@@ -183,6 +188,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const [edit, setEdit] = useState<MessageEdit | null>(null);
   const [editTurn, setEditTurn] = useState(0);
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
+  const [versions, setVersions] = useState<DialogOpening | null>(null);
   const [form, setForm] = useState<DialogOpening | null>(null);
   const [forward, setForward] = useState<DialogOpening | null>(null);
   const [reminder, setReminder] = useState<ReminderOpening | null>(null);
@@ -501,6 +507,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
       },
       showReactions: (message) => setReactionsOf({ id: message.id, emoji: message.customEmoji ?? [] }),
+      showVersions: (message) => setVersions((current) => opened(current, message)),
       openForm: (message) => setForm((current) => opened(current, message)),
       forward: (message) => setForward((current) => opened(current, message)),
       togglePin: (message) => {
@@ -577,6 +584,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     reactionsOf: reactionsOf?.id ?? null,
     reactionsEmoji: reactionsOf?.emoji ?? [],
     closeReactions: () => setReactionsOf(null),
+    versions,
+    closeVersions: () => setVersions(closed),
     form,
     closeForm: () => setForm(closed),
     forward,

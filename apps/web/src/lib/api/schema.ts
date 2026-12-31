@@ -3757,8 +3757,43 @@ export interface paths {
          *     only the mention gave them. So does whoever was notified because of a keyword the text no longer says; a
          *     keyword that the edit adds notifies nobody. A bot also edits only where it may post (`posting_restricted`);
          *     a person keeps editing what they wrote before.
+         *
+         *     What the message said before is kept for its author alone (`listMessageVersions`), also after an edit through a
+         *     connected application. Bringing an earlier text back is an edit with that text. The edits of a bot keep nothing.
          */
         patch: operations["updateMessage"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What one's own message said before
+         * @description Every text a message of one's own had, the newest first: what it says now (`current`) and at most
+         *     `versionsPerMessage` earlier ones. Beyond that, the oldest one after the first goes. Only for whoever wrote the
+         *     message, as long as they belong to the conversation: for everybody else who reads the message, owners and
+         *     moderators included, there is no such address (`not_found`), and so there is none for a deleted message. Whoever
+         *     may not read the message itself gets the same answer as there (`getMessage`). A message that was never edited has
+         *     the one text. In an archived channel the list stays readable.
+         *
+         *     There is no route for bringing a text back: it is an edit with that text (`updateMessage`). Closed to tokens,
+         *     and to connected applications.
+         */
+        get: operations["listMessageVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/replies": {
@@ -6584,6 +6619,11 @@ export interface components {
              */
             drafts?: components["schemas"]["ExportedDraft"][];
             /**
+             * @description What the messages of the account said before they were edited, as far as it was kept (`listMessageVersions`).
+             *     Missing in a file of a server that did not keep it yet.
+             */
+            messageVersions?: components["schemas"]["ExportedMessageVersion"][];
+            /**
              * @description The messages the account has saved for later, including those of others. Missing in a file of a server that
              *     did not know saved messages yet.
              */
@@ -6670,6 +6710,22 @@ export interface components {
             emoji: string | null;
             /** Format: date-time */
             addedAt: string;
+        };
+        ExportedMessageVersion: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** @description As `MessageVersion.number`. */
+            number: number;
+            body: string;
+            /** @description The connected application the message named while it said this. */
+            via: string | null;
+            /**
+             * Format: date-time
+             * @description Since when the message said this.
+             */
+            appliedAt: string;
         };
         ExportedSavedMessage: {
             /** Format: uuid */
@@ -10203,6 +10259,37 @@ export interface components {
         MessageUpdate: {
             /** @description May be empty if the message carries files or forwards another one; it is the comment then. */
             body: string;
+        };
+        /** @description The texts of one message, with what the tokens in any of them stand for. */
+        MessageVersionList: {
+            /** @description The newest first; the first one is what the message says now. */
+            items: components["schemas"]["MessageVersion"][];
+            /**
+             * @description Whether the last one is the text the message was sent with. `false` for a message that was edited before its
+             *     earlier texts were kept.
+             */
+            originalKept: boolean;
+            /** @description As `Message.mentions`, for all of the texts. */
+            mentions: components["schemas"]["MemberRef"][];
+            /** @description As `Message.groupMentions`, for all of the texts. */
+            groupMentions: components["schemas"]["GroupRef"][];
+            /** @description The emoji of the Space behind the tokens in the texts, as `Message.customEmoji`. */
+            customEmoji: components["schemas"]["CustomEmojiRef"][];
+        };
+        MessageVersion: {
+            /** @description Names the text within its message and counts up with every edit. Numbers beyond the limit are missing. */
+            number: number;
+            /** @description As `Message.body`; empty for a message that had files or forwarded another one and no text. */
+            body: string;
+            /** @description As `Message.via`, while the message said this. */
+            via: string | null;
+            /**
+             * Format: date-time
+             * @description Since when the message said this.
+             */
+            appliedAt: string;
+            /** @description It is what the message says now. */
+            current: boolean;
         };
         /**
          * @description A name in the text of a draft that stands for a member, a channel or a group. The composer sends it as the
@@ -16894,6 +16981,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listMessageVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The texts of the message */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageVersionList"];
                 };
             };
             default: components["responses"]["Error"];

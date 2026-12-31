@@ -71,7 +71,7 @@ Eine Nachricht, die sie für dich sendet oder bearbeitet, trägt für alle neben
 
 ![Eine Nachricht von Anna Berger mit der Kennzeichnung via Assistent neben ihrem Namen](../../../../assets/screenshots/de/integrations/assistant-via.webp)
 
-Sonst ist es deine Nachricht: Sie benachrichtigt andere, und du kannst sie bearbeiten und löschen. Nur neue Links darin bekommen keine Vorschau.
+Sonst ist es deine Nachricht: Sie benachrichtigt andere, und du kannst sie bearbeiten und löschen. Hat die Anwendung eine schlecht bearbeitet, [hol den früheren Text zurück](../messages/write.md#einen-früheren-text-zurückholen); sie selbst kann ihn nicht sehen. Nur neue Links darin bekommen keine Vorschau.
 
 Eine Anwendung lässt dich nie als online erscheinen. Dass eine Anwendung mitliest, sieht niemand. Wer welche verbunden hat, findet nur, wer das [Audit-Protokoll](../space/audit-log.md) lesen darf.
 

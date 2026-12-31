@@ -6,6 +6,7 @@ import {
   Copy,
   Ellipsis,
   Forward,
+  History,
   Link,
   MessageSquare,
   PenLine,
@@ -49,6 +50,8 @@ interface MessageMenuProps {
   // not reply or post where only certain people may.
   canReply: boolean;
   canPin: boolean;
+  // The person's own message that was edited, in an archived channel too.
+  hasVersions: boolean;
   // The person's entry for the message among what they saved; null if they have not saved it.
   mark: SavedMessageMark | null;
   handlers: MessageActionHandlers;
@@ -74,6 +77,7 @@ export function MessageMenu({
   canDelete,
   canReply,
   canPin,
+  hasVersions,
   mark,
   handlers,
   triggerRef,
@@ -181,6 +185,17 @@ export function MessageMenu({
           },
         ]
       : []),
+    ...(hasVersions
+      ? [
+          {
+            testId: "message-show-versions",
+            icon: History,
+            label: messages.versions.show,
+            run: () => handlers.showVersions(message),
+            apart: !canEdit,
+          },
+        ]
+      : []),
     ...(canDelete
       ? [
           {
@@ -189,7 +204,7 @@ export function MessageMenu({
             label: texts.delete,
             run: () => handlers.remove(message),
             danger: true,
-            apart: !canEdit,
+            apart: !canEdit && !hasVersions,
           },
         ]
       : []),
