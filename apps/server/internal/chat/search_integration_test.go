@@ -21,8 +21,10 @@ import (
 )
 
 // archive is a space with enough messages that reading all of them is not how PostgreSQL finds a few: number i of
-// 1 to archiveSize says "message", every second one "common", every 80th "seldom", every 10,000th "rare". A smaller space
-// next to it says the same. The conversations and members carry fixed names, of which id makes their IDs.
+// 1 to archiveSize says "message", every second one "common", every 80th "seldom", every 10,000th "rare", and each one of
+// 200 other words: PostgreSQL knows how often a beginning occurs only from a hundred frequent words on, as any real text
+// has them. A smaller space next to it says the same. The conversations and members carry fixed names, of which id makes
+// their IDs.
 //
 //	everywhere: a member of all conversations: the hall, the attic room and the cellar
 //	attic:      a member of the attic room and the cellar alone, in each of which two messages of 1,000 are
@@ -48,11 +50,12 @@ func newArchive(t *testing.T) *testenv.DB {
 		 select md5(s)::uuid, (lpad(to_hex(i), 12, '0') || substr(md5(s || i), 13))::uuid,
 		        md5(s || case when i %% 1000 < 2 then 'attic-room' when i %% 1000 < 4 then 'cellar' else 'hall' end)::uuid, i,
 		        md5(s || case when i %% 4 = 0 then 'attic' else 'everywhere' end)::uuid, gen_random_uuid(),
-		        'message ' || i || case when i %% 2 = 0 then ' common' else '' end || case when i %% 80 = 0 then ' seldom' else '' end || case when i %% 10000 = 0 then ' rare' else '' end, true
+		        'message ' || i || case when i %% 2 = 0 then ' common' else '' end || case when i %% 80 = 0 then ' seldom' else '' end || case when i %% 10000 = 0 then ' rare' else '' end || ' word' || i %% 200, true
 		 from (values ('archive', %d), ('other', 10000)) v (s, size), generate_series(1, size) i`, archiveSize),
 		`insert into message_search (space_id, message_id, search) select space_id, id, to_tsvector('english', body) from messages`,
-		// What PostgreSQL chooses a plan by; autovacuum gathers it in a real installation.
-		"analyze",
+		// What PostgreSQL chooses a plan by; autovacuum gathers it in a real installation. It also sorts in what the index
+		// of the words has only put on its list so far, which PostgreSQL would have to read through for every search.
+		"vacuum analyze",
 	} {
 		if _, err := owner.Exec(t.Context(), statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)
@@ -83,6 +86,16 @@ func inSpace(t *testing.T, conn *pgx.Conn, spaceID uuid.UUID, work func(tx pgx.T
 		t.Fatal(err)
 	}
 	work(tx)
+}
+
+// read has PostgreSQL read a search.
+func read(t *testing.T, conn dbgen.DBTX, language, text string) searchWords {
+	t.Helper()
+	words, err := readSearch(t.Context(), dbgen.New(conn), language, text)
+	if err != nil {
+		t.Fatalf("read %q: %v", text, err)
+	}
+	return words
 }
 
 // planNode is a step of a plan as PostgreSQL explains it.
@@ -131,11 +144,11 @@ func (e *explained) note(t *testing.T, notice *pgconn.Notice) {
 	e.plans = append(e.plans, plan)
 	e.wentOn = e.wentOn || strings.Contains(plan, "-- name: SearchMessages ")
 	statement.Plan.each(func(node planNode) {
-		if node.Index == "message_search_idx" {
+		if strings.HasSuffix(node.Index, "_search_idx") {
 			e.byWords++
 		}
 		e.bySaid = e.bySaid || node.Index == "messages_said_idx"
-		if node.Table == "message_search" {
+		if strings.HasPrefix(node.Table, "search_entries") || node.Table == "message_search" {
 			e.read += int((node.Rows + node.RemovedFilter + node.RemovedCheck) * node.Loops)
 		}
 	})
@@ -181,6 +194,8 @@ func TestTheSearchUsesTheIndexOfTheWordsAsTheApplication(t *testing.T) {
 	}
 
 	const page = 21
+	// How many of the latest messages nacho_find_messages looks through before it asks the index of the words.
+	const lookedThrough = 10_000
 	// More rounds than PostgreSQL plans with the words of a search before it may settle for one plan for all words.
 	for round := range 8 {
 		for _, tc := range []struct {
@@ -191,21 +206,25 @@ func TestTheSearchUsesTheIndexOfTheWordsAsTheApplication(t *testing.T) {
 			// most is how many rows of the search index the search may look at.
 			most int
 		}{
-			{"rare", page, archiveSize / 10_000, true, 100},
-			{"rare common", page, archiveSize / 10_000, true, 100},
-			{"unheard", page, 0, true, 0},
-			// Every second message says it: the latest candidates are found from the newest message on, without the
-			// 25,000 others.
-			{"common", page, page, false, 4 * searchCandidates},
+			{"rare", page, archiveSize / 10_000, true, lookedThrough + 100},
+			{"rare common", page, archiveSize / 10_000, true, lookedThrough + 100},
+			{"unheard", page, 0, true, lookedThrough},
+			// The beginning of a rare word, as the word. That of a common one, as that.
+			{"rar", page, archiveSize / 10_000, true, lookedThrough + 100},
+			{"common rar", page, archiveSize / 10_000, true, lookedThrough + 100},
+			{"com", page, page, false, lookedThrough + 2*(page+spareSearchCandidates)},
+			// Every second message says it: the latest candidates are among the latest messages, without the 25,000
+			// others.
+			{"common", page, page, false, lookedThrough + 2*(page+spareSearchCandidates)},
 			// So are the ones to rank, all of them among the candidates.
-			{"rare", MaxRankedSearchResults + 1, archiveSize / 10_000, true, 100},
-			{"common", MaxRankedSearchResults + 1, MaxRankedSearchResults + 1, false, 4 * (MaxRankedSearchResults + 1)},
+			{"rare", MaxRankedSearchResults + 1, archiveSize / 10_000, true, lookedThrough + 100},
+			{"common", MaxRankedSearchResults + 1, MaxRankedSearchResults + 1, false, lookedThrough + 2*(MaxRankedSearchResults+1+spareSearchCandidates)},
 		} {
 			seen = explained{}
 			var hits []uuid.UUID
 			inSpace(t, conn, space, func(tx pgx.Tx) {
 				hits, err = findMessages(t.Context(), dbgen.New(tx), dbgen.SearchMessagesParams{
-					SearchLanguage: "en", Query: tc.words, MemberID: everywhere, SpaceID: space, BeforeID: uuid.Max, MaxRows: tc.rows,
+					SearchLanguage: "en", Words: read(t, tx, "en", tc.words).any, MemberID: everywhere, SpaceID: space, BeforeID: uuid.Max, MaxRows: tc.rows,
 				})
 			})
 			if err != nil {
@@ -225,27 +244,44 @@ func TestTheSearchUsesTheIndexOfTheWordsAsTheApplication(t *testing.T) {
 		}
 	}
 
-	// Somebody who reads hardly any of a word's hits, somewhat more than are ranked: the second batch of candidates
-	// names the rest of them. Of a word that every message says, it does not, and the search goes on without.
-	for words, wentOn := range map[string]bool{"seldom": false, "message": true} {
+	// Somebody who reads hardly any of a word's hits has theirs among the candidates, of however many. While the space is
+	// not complete in the partitions, the candidates are those of everybody: the second batch of them names the rest of
+	// the hits if there are somewhat more than are ranked. Of a word that every message says, it does not, and the search
+	// goes on without.
+	owner := database.Owner(t)
+	type readBy struct {
+		words    string
+		complete bool
+	}
+	for search, wentOn := range map[readBy]bool{
+		{"seldom", true}: false, {"seld", true}: false, {"message", true}: false, {"mess", true}: false,
+		{"seldom", false}: false, {"seld", false}: false, {"message", false}: true, {"mess", false}: true,
+	} {
+		unfilled := "insert into search_unfilled (space_id) values ($1) on conflict do nothing"
+		if search.complete {
+			unfilled = "delete from search_unfilled where space_id = $1"
+		}
+		if _, err := owner.Exec(t.Context(), unfilled, space); err != nil {
+			t.Fatal(err)
+		}
 		seen = explained{}
 		inSpace(t, conn, space, func(tx pgx.Tx) {
 			_, err = findMessages(t.Context(), dbgen.New(tx), dbgen.SearchMessagesParams{
-				SearchLanguage: "en", Query: words, MemberID: attic, SpaceID: space, BeforeID: uuid.Max, MaxRows: MaxRankedSearchResults + 1,
+				SearchLanguage: "en", Words: read(t, tx, "en", search.words).any, MemberID: attic, SpaceID: space, BeforeID: uuid.Max, MaxRows: MaxRankedSearchResults + 1,
 			})
 		})
 		if err != nil {
-			t.Fatalf("%q: %v", words, err)
+			t.Fatalf("%q: %v", search.words, err)
 		}
 		if seen.wentOn != wentOn {
-			t.Errorf("%q: went on without candidates = %t, want %t", words, seen.wentOn, wentOn)
+			t.Errorf("%q in a space that is complete (%t): went on without candidates = %t, want %t", search.words, search.complete, seen.wentOn, wentOn)
 		}
 	}
 }
 
 // Whatever the candidates of the index leave open, the search finds the same as somebody who reads every message of
 // the space, page by page, in the same order: for a member who may read hardly any of them, with every filter, and
-// without what was deleted.
+// without what was deleted. So it does while the space is not complete in the partitions of the index.
 func TestTheSearchFindsTheSameWhereverItsPagesEnd(t *testing.T) {
 	t.Parallel()
 	database := newArchive(t)
@@ -273,6 +309,9 @@ func TestTheSearchFindsTheSameWhereverItsPagesEnd(t *testing.T) {
 		`update messages m set thread_root_id = r.id
 		 from (select distinct on (conversation_id) conversation_id, space_id, id from messages order by conversation_id, seq) r
 		 where r.conversation_id = m.conversation_id and r.space_id = m.space_id and r.id <> m.id and m.seq % 5 = 0`,
+		// What an entry holds of its message never changes in the application, so nothing brings it over.
+		`update search_entries e set created_at = m.created_at, is_reply = m.thread_root_id is not null
+		 from messages m where m.space_id = e.space_id and m.id = e.message_id`,
 		// Its messages stay in the index until it is purged.
 		"update conversations set deleted_at = now() where name = 'cellar'",
 	} {
@@ -289,6 +328,9 @@ func TestTheSearchFindsTheSameWhereverItsPagesEnd(t *testing.T) {
 	}{
 		"hardly anything to read": {"attic", "common", dbgen.SearchMessagesParams{}, "m.conversation_id = md5('archiveattic-room')::uuid and m.seq % 2 = 0", 40},
 		"a rare word":             {"attic", "rare", dbgen.SearchMessagesParams{}, "m.seq % 10000 = 0", 4},
+		"a beginning":             {"attic", "comm", dbgen.SearchMessagesParams{}, "m.conversation_id = md5('archiveattic-room')::uuid and m.seq % 2 = 0", 40},
+		"a rare beginning":        {"attic", "common rar", dbgen.SearchMessagesParams{}, "m.seq % 10000 = 0", 4},
+		"a beginning in threads":  {"attic", "mess", dbgen.SearchMessagesParams{InThreads: true}, "m.conversation_id = md5('archiveattic-room')::uuid and m.seq % 5 = 0", 40},
 		"a small conversation":    {"everywhere", "common", dbgen.SearchMessagesParams{ConversationID: &attic}, "m.conversation_id = md5('archiveattic-room')::uuid and m.seq % 2 = 0", 40},
 		"none in a conversation":  {"everywhere", "rare", dbgen.SearchMessagesParams{ConversationID: &hall}, "false", 0},
 		"an author in the attic":  {"attic", "message", dbgen.SearchMessagesParams{AuthorID: &author}, "m.conversation_id = md5('archiveattic-room')::uuid and m.seq % 4 = 0", 40},
@@ -311,26 +353,33 @@ func TestTheSearchFindsTheSameWhereverItsPagesEnd(t *testing.T) {
 				t.Fatalf("only %d messages to find, want at least %d", len(want), tc.least)
 			}
 			search := tc.filter
-			search.SearchLanguage, search.Query = "en", tc.words
-			search.SpaceID, search.MemberID, search.BeforeID, search.MaxRows = space, named(t, owner, "archive"+tc.member), uuid.Max, 7
-			var got []uuid.UUID
-			for {
-				var hits []uuid.UUID
-				inSpace(t, app, space, func(tx pgx.Tx) { hits, err = findMessages(t.Context(), dbgen.New(tx), search) })
-				if err != nil {
+			search.SearchLanguage = "en"
+			inSpace(t, app, space, func(tx pgx.Tx) { search.Words = read(t, tx, "en", tc.words).any })
+			search.SpaceID, search.MemberID, search.MaxRows = space, named(t, owner, "archive"+tc.member), 7
+			for _, state := range []string{"delete from search_unfilled", "insert into search_unfilled (space_id) select id from spaces"} {
+				if _, err := owner.Exec(t.Context(), state); err != nil {
 					t.Fatal(err)
 				}
-				if len(hits) > int(search.MaxRows) {
-					t.Fatalf("a page of %d messages, want at most %d", len(hits), search.MaxRows)
+				search.BeforeID = uuid.Max
+				var got []uuid.UUID
+				for {
+					var hits []uuid.UUID
+					inSpace(t, app, space, func(tx pgx.Tx) { hits, err = findMessages(t.Context(), dbgen.New(tx), search) })
+					if err != nil {
+						t.Fatal(err)
+					}
+					if len(hits) > int(search.MaxRows) {
+						t.Fatalf("a page of %d messages, want at most %d", len(hits), search.MaxRows)
+					}
+					got = append(got, hits...)
+					if len(hits) < int(search.MaxRows) {
+						break
+					}
+					search.BeforeID = got[len(got)-1]
 				}
-				got = append(got, hits...)
-				if len(hits) < int(search.MaxRows) {
-					break
+				if !slices.Equal(got, want) {
+					t.Errorf("after %q: found %d messages, want %d\n got %v\nwant %v", state, len(got), len(want), got, want)
 				}
-				search.BeforeID = got[len(got)-1]
-			}
-			if !slices.Equal(got, want) {
-				t.Errorf("found %d messages, want %d\n got %v\nwant %v", len(got), len(want), got, want)
 			}
 		})
 	}

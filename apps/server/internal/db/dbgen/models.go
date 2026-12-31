@@ -825,6 +825,23 @@ type ScheduledMessage struct {
 	AlsoInConversation bool
 }
 
+type SearchEntry struct {
+	SpaceID        uuid.UUID
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	AuthorID       uuid.UUID
+	CreatedAt      time.Time
+	IsReply        bool
+	HasFile        bool
+	HasLink        *bool
+	Search         interface{}
+}
+
+type SearchUnfilled struct {
+	SpaceID    uuid.UUID
+	FilledUpto uuid.UUID
+}
+
 type Session struct {
 	ID                uuid.UUID
 	TokenHash         []byte

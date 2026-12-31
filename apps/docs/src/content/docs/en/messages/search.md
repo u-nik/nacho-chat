@@ -17,6 +17,7 @@ You can also start from any conversation with `/search term`.
 | You enter | It finds |
 | --- | --- |
 | `launch plan` | messages with both words, in any order and form (“plans” as well) |
+| `launch pla` | messages with “launch” and a word that begins with “pla”, such as “plan” or “planning” |
 | `"launch plan"` | exactly this sequence of words |
 | `launch or release` | messages with at least one of the words |
 | `launch -draft` | messages with “launch” but without “draft” |
@@ -26,7 +27,7 @@ You can also start from any conversation with `/search term`.
 Choose under **Order** what comes first:
 
 - **Newest** – the latest message. This is how every search starts.
-- **Most relevant** – the message that says your words most often and closest together. Older messages count for less, so of two that match equally well the newer one comes first.
+- **Most relevant** – the message that says your words most often and closest together. The whole word comes before longer ones that only begin with it. Older messages count for less, so of two that match equally well the newer one comes first.
 
 **Most relevant** helps when you look for an older message and many newer ones contain the same word. It sorts the latest 500 results. If there are more, a line above the results says so; narrow the search to reach older ones.
 
@@ -45,7 +46,8 @@ You can combine all of them. **Reset filters** clears them and keeps the order. 
 
 - Messages, replies in threads and the names of files, in every conversation you belong to, archived channels included.
 - Not the content of files, not deleted messages and not public channels you have not joined. Join the channel first to search it.
-- Whole words and their forms, not parts of words: “board” does not find “dashboard”.
+- Whole words and their forms. Of the last word, the beginning is enough, from three characters on: “dash” finds “dashboard”. That does not apply in quotation marks or behind a minus.
+- Not the middle or the end of a word, and no typing errors: “board” does not find “dashboard”.
 - Mentions are not text. To find messages of a person, use **Written by**.
 
 A query has at most 200 characters. The forms of words follow the search language of the space, German or English. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Manage the space** choose it in the [settings](../space/settings.md).

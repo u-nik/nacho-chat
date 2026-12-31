@@ -94,7 +94,7 @@ The browser has to allow the microphone, for a video also the camera, and nothin
 
 ### The search does not find a message
 
-The search knows whole words, not parts of words, and only conversations you belong to: [What is searched](../messages/search.md#what-is-searched).
+The search finds whole words, and what begins with the last one, but not the middle or the end of a word. It looks only in conversations you belong to: [What is searched](../messages/search.md#what-is-searched).
 
 ### Old messages are gone
 

@@ -94,7 +94,7 @@ Der Browser muss das Mikrofon erlauben, für ein Video auch die Kamera, und wäh
 
 ### Die Suche findet eine Nachricht nicht
 
-Die Suche kennt ganze Wörter, keine Wortteile, und nur Unterhaltungen, denen du angehörst: [Was durchsucht wird](../messages/search.md#was-durchsucht-wird).
+Die Suche findet ganze Wörter und das, was mit dem letzten beginnt, aber nicht die Mitte oder das Ende eines Wortes. Sie sucht nur in Unterhaltungen, denen du angehörst: [Was durchsucht wird](../messages/search.md#was-durchsucht-wird).
 
 ### Alte Nachrichten sind weg
 

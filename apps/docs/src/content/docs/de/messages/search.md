@@ -17,6 +17,7 @@ Du kannst auch in jeder Unterhaltung mit `/search Begriff` beginnen.
 | Du gibst ein | Das findet |
 | --- | --- |
 | `Plan Start` | Nachrichten mit beiden Wörtern, in beliebiger Reihenfolge und Form (auch „Pläne“) |
+| `Start pla` | Nachrichten mit „Start“ und einem Wort, das mit „pla“ beginnt, etwa „Plan“ oder „Planung“ |
 | `"Plan zum Start"` | genau diese Wortfolge |
 | `Plan or Entwurf` | Nachrichten mit mindestens einem der Wörter |
 | `Plan -Entwurf` | Nachrichten mit „Plan“, aber ohne „Entwurf“ |
@@ -26,7 +27,7 @@ Du kannst auch in jeder Unterhaltung mit `/search Begriff` beginnen.
 Wähle unter **Reihenfolge**, was zuerst kommt:
 
 - **Neueste** – die jüngste Nachricht. So beginnt jede Suche.
-- **Relevanteste** – die Nachricht, in der deine Wörter am häufigsten und am dichtesten beieinander stehen. Ältere Nachrichten zählen weniger; passen zwei gleich gut, kommt die neuere zuerst.
+- **Relevanteste** – die Nachricht, in der deine Wörter am häufigsten und am dichtesten beieinander stehen. Das ganze Wort kommt vor längeren, die nur damit beginnen. Ältere Nachrichten zählen weniger; passen zwei gleich gut, kommt die neuere zuerst.
 
 **Relevanteste** hilft, wenn du eine ältere Nachricht suchst und viele neuere dasselbe Wort enthalten. Sortiert werden die neuesten 500 Treffer. Gibt es mehr, steht das über den Treffern; enge die Suche ein, um an ältere zu kommen.
 
@@ -45,7 +46,8 @@ Du kannst alle kombinieren. **Filter zurücksetzen** leert sie und lässt die Re
 
 - Nachrichten, Antworten in Threads und die Namen von Dateien, in allen Unterhaltungen, zu denen du gehörst, auch in archivierten Channels.
 - Nicht der Inhalt von Dateien, keine gelöschten Nachrichten und keine öffentlichen Channels, denen du nicht beigetreten bist. Tritt dem Channel bei, um ihn zu durchsuchen.
-- Ganze Wörter und ihre Formen, keine Wortteile: „Brett“ findet nicht „Schwarzbrett“.
+- Ganze Wörter und ihre Formen. Vom letzten Wort reicht der Anfang, ab drei Zeichen: „Schwarz“ findet „Schwarzbrett“. In Anführungszeichen und hinter einem Minus gilt das nicht.
+- Nicht die Mitte oder das Ende eines Wortes und keine Tippfehler: „Brett“ findet nicht „Schwarzbrett“.
 - Erwähnungen sind kein Text. Um Nachrichten einer Person zu finden, nimm **Geschrieben von**.
 
 Eine Suche hat höchstens 200 Zeichen. Die Wortformen richten sich nach der Suchsprache des Space, Deutsch oder Englisch. Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Space verwalten** erlaubt, wählen sie in den [Einstellungen](../space/settings.md).

@@ -80,8 +80,15 @@ test("the search finds words in every form of their stem, highlights them and le
   await expect(page.getByTestId("search-input")).toHaveValue("bericht");
   await expect(hits).toHaveCount(3);
 
-  // What nobody wrote is not found; part of a word is not a word.
+  // The beginning of the last word finds the whole one, which is highlighted.
   await page.getByTestId("search-input").fill("Beri");
+  await page.getByTestId("search-input").press("Enter");
+  await expect(page).toHaveURL(/\/search\?q=Beri$/);
+  await expect(hits).toHaveCount(3);
+  await expect(hits.nth(0).getByTestId("search-match")).toHaveText("Bericht");
+
+  // What nobody wrote is not found; the end of a word is not a word.
+  await page.getByTestId("search-input").fill("richt");
   await page.getByTestId("search-input").press("Enter");
   await expect(page.getByTestId("search-empty")).toHaveAttribute("data-filtered", "false");
   await expect(hits).toHaveCount(0);
@@ -389,8 +396,8 @@ test("the search language of the Space determines which word forms belong togeth
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   await postMessages(page, main, ["We are running late"]);
-  // German does not know the stem that English reduces "running" to.
-  expect(await searchBodies(page, main.spaceId, "run")).toEqual([]);
+  // German does not know the stem that English reduces "running" to. The last word would find it as a beginning.
+  expect(await searchBodies(page, main.spaceId, "run late")).toEqual([]);
 
   await openView(page, "settings");
   const language = page.getByTestId("setting-searchLanguage");
@@ -402,12 +409,12 @@ test("the search language of the Space determines which word forms belong togeth
   await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
 
   // A job rewrites the index; afterwards the search also finds what was there before.
-  await expect.poll(() => searchBodies(page, main.spaceId, "run")).toEqual(["We are running late"]);
+  await expect.poll(() => searchBodies(page, main.spaceId, "run late")).toEqual(["We are running late"]);
   await openView(page, "search");
-  await page.getByTestId("search-input").fill("run");
+  await page.getByTestId("search-input").fill("run late");
   await page.getByTestId("search-input").press("Enter");
   await expect(page.getByTestId("search-hit")).toHaveCount(1);
-  await expect(page.getByTestId("search-hit").getByTestId("search-match")).toHaveText("running");
+  await expect(page.getByTestId("search-hit").getByTestId("search-match")).toHaveText(["running", "late"]);
 });
 
 test("the same search submitted again also finds what was written since", async ({ page }) => {

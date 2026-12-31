@@ -33,13 +33,12 @@ const (
 	// characters are refused when it is stored (validate.Text).
 	markStart = "\x01"
 	markEnd   = "\x02"
-	// searchCandidates is how many messages the index of the words names for a page of a search, before anybody asks
-	// which of them the member may read (findMessages). They fill the page of whoever reads more than a small part of
-	// the space, and a word that occurs less often is answered from the index alone.
-	searchCandidates = 500
-	// moreSearchCandidates is how many follow if those were not enough, which a ranked search often finds: it wants as
-	// many hits as there were candidates. They cost some milliseconds, and spare most searches the query that reads much
-	// of the space.
+	// spareSearchCandidates is how many candidates a search asks for beyond the hits it needs (findMessages): some fall
+	// away, such as a copy whose original is gone.
+	spareSearchCandidates = 50
+	// moreSearchCandidates is how many follow if those were not enough: where many copies fell away, or while the search
+	// index of the space is not complete yet and its candidates know nothing of the member and the filters. They cost
+	// some milliseconds, and spare most searches the query that reads much of the space.
 	moreSearchCandidates = 2000
 
 	// MaxRankedSearchResults is how many hits are ranked by relevance: the latest ones. Clients read it from x-limits of
@@ -54,6 +53,10 @@ const (
 	searchIndexRounds  = 100
 	searchSweepSpaces  = 100
 	searchIndexTimeout = 10 * time.Minute
+	// searchFillTime is how long one run of the sweep copies entries into the partitions, a batch of searchFillBatch at a
+	// time. It ends in time for the run to end well, and before the next one begins; that one goes on.
+	searchFillTime  = 8 * time.Minute
+	searchFillBatch = 1000
 )
 
 // How a search weighs its hits when it orders them by relevance (docs/specification.md 5.11). None of it is measured:
@@ -72,6 +75,11 @@ const (
 	// leastRank stands in for the rank of a hit without any word of the query, as when it only excludes words: far below
 	// that of every other.
 	leastRank = 1e-9
+	// beginningRelevance is what a hit gets that has only the beginning of a word where others have the word: it stands
+	// behind all of them, however old they are. A relevance is a logarithm plus an age in years, and those stay within a
+	// few hundred. Hits on the word keep the relevance they had before the search knew beginnings, and with it their place
+	// in the cursors of the release before.
+	beginningRelevance = -1000
 )
 
 // index writes the entries of messages in the search index anew: after one was stored, with its files,
@@ -182,11 +190,11 @@ func SearchQuery(fields *validate.Fields, field, query string) string {
 }
 
 // findMessages returns the IDs of the latest messages of a search before search.BeforeID, at most search.MaxRows. The
-// latest messages of the space with its words come from their index, as candidates, and a query under row-level security
-// picks those the member finds: in such a query itself, PostgreSQL cannot use the index (docs/specification.md 5.11).
-// Fewer candidates than asked for are all there are. If there are more and those found are not enough, a second, larger
-// batch follows, and then, because the member or a filter leaves out most of them, SearchMessages goes on behind the last
-// candidate: more candidates would mostly be read in vain, and it may start from the conversations.
+// latest messages with its words in the conversations of the member come from the search index, as candidates, and a
+// query under row-level security picks those the member finds: in such a query itself, PostgreSQL cannot use the index
+// (docs/specification.md 5.11). Fewer candidates than asked for are all there are. If there are more and those found are
+// not enough, a second, larger batch follows, and then, because hardly any of them is a hit, SearchMessages goes on
+// behind the last candidate: more candidates would mostly be read in vain, and it may start from the conversations.
 //
 // The statements run under READ COMMITTED, so each sees what was committed before it. A message that is edited between
 // them and only then has the words is no candidate, and one that loses them is no hit any more: the page can miss a
@@ -194,10 +202,17 @@ func SearchQuery(fields *validate.Fields, field, query string) string {
 // checks it.
 func findMessages(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams) ([]uuid.UUID, error) {
 	var found []uuid.UUID
-	for _, most := range []int32{max(searchCandidates, search.MaxRows), moreSearchCandidates} {
+	for _, most := range []int32{search.MaxRows + spareSearchCandidates, moreSearchCandidates} {
 		candidates, err := queries.SearchCandidates(ctx, dbgen.SearchCandidatesParams{
-			SearchLanguage: search.SearchLanguage,
-			Query:          search.Query,
+			Words:          search.Words,
+			MemberID:       search.MemberID,
+			ConversationID: search.ConversationID,
+			AuthorID:       search.AuthorID,
+			Since:          search.Since,
+			Until:          search.Until,
+			HasFile:        search.HasFile,
+			HasLink:        search.HasLink,
+			InThreads:      search.InThreads,
 			BeforeID:       search.BeforeID,
 			MaxRows:        most,
 		})
@@ -209,7 +224,7 @@ func findMessages(ctx context.Context, queries *dbgen.Queries, search dbgen.Sear
 		}
 		among, err := queries.SearchAmongCandidates(ctx, dbgen.SearchAmongCandidatesParams{
 			SearchLanguage: search.SearchLanguage,
-			Query:          search.Query,
+			Words:          search.Words,
 			MemberID:       search.MemberID,
 			SpaceID:        search.SpaceID,
 			Candidates:     candidates,
@@ -290,8 +305,9 @@ func newestFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.Searc
 }
 
 // mostRelevantFirst finds the page of a search in the order of relevance, behind a place or, without one, from the start.
-// It ranks the latest hits the member finds, so what they may not read moves nothing and is not counted.
-func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, behind *rankedCursor, size int) (searchPage, error) {
+// It ranks the latest hits the member finds, so what they may not read moves nothing and is not counted. Those that match
+// whole, the search with its last word as a word, come before those that only have its beginning.
+func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, whole string, behind *rankedCursor, size int) (searchPage, error) {
 	search.MaxRows = MaxRankedSearchResults + 1
 	found, err := findMessages(ctx, queries, search)
 	if err != nil || len(found) == 0 {
@@ -302,7 +318,9 @@ func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen
 		SpaceID:         search.SpaceID,
 		Ids:             latest,
 		SearchLanguage:  search.SearchLanguage,
-		Query:           search.Query,
+		Words:           search.Words,
+		Whole:           whole,
+		Beginning:       beginningRelevance,
 		Normalization:   rankNormalization,
 		LeastRank:       leastRank,
 		HalfLifeSeconds: rankHalfLife.Seconds(),
@@ -364,9 +382,13 @@ func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spac
 				return err
 			}
 		}
+		words, err := readSearch(ctx, scope.Queries, scope.Space.SearchLanguage, text)
+		if err != nil {
+			return fmt.Errorf("read search: %w", err)
+		}
 		search := dbgen.SearchMessagesParams{
 			SearchLanguage: scope.Space.SearchLanguage,
-			Query:          text,
+			Words:          words.any,
 			MemberID:       scope.Member.ID,
 			SpaceID:        spaceID,
 			BeforeID:       before,
@@ -379,9 +401,8 @@ func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spac
 			InThreads:      filter.InThreads,
 		}
 		var hits searchPage
-		var err error
 		if order == openapi.Relevance {
-			hits, err = mostRelevantFirst(ctx, scope.Queries, search, behind, size)
+			hits, err = mostRelevantFirst(ctx, scope.Queries, search, words.whole, behind, size)
 		} else {
 			hits, err = newestFirst(ctx, scope.Queries, search, size)
 		}
@@ -394,7 +415,7 @@ func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spac
 		}
 		rows, err := scope.Queries.ListSearchHits(ctx, dbgen.ListSearchHitsParams{
 			SearchLanguage: search.SearchLanguage,
-			Query:          text,
+			Words:          search.Words,
 			MarkStart:      markStart,
 			MarkEnd:        markEnd,
 			MemberID:       scope.Member.ID,
@@ -534,9 +555,99 @@ func (w *SearchIndexWorker) Work(ctx context.Context, job *river.Job[SearchIndex
 	return nil
 }
 
+// fillSpace copies the entries of a space from before migration 00104 into the partitions of the search index, in the
+// order of their messages, until the space is complete or the time is up. The space is searched in the partitions from
+// then on. A batch is a transaction of its own and notes how far it came, so that whoever comes next goes on there: a
+// run after this one, or the same one again. What is written meanwhile, triggers bring over.
+//
+// A batch holds its messages before it reads their entries, like indexSpace: whoever edits or deletes one of them has
+// done so before, and the batch copies what is there after that, or waits for the batch, and the triggers find the copy.
+func (s *Service) fillSpace(ctx context.Context, spaceID uuid.UUID, until time.Time) error {
+	for complete := false; !complete && time.Now().Before(until); {
+		err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+			complete = false
+			after, err := scope.Queries.TakeSearchToFill(ctx, spaceID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				// Complete already, or in the hands of somebody else.
+				complete = true
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("take the space: %w", err)
+			}
+			batch, err := scope.Queries.ListSearchEntriesToFill(ctx, dbgen.ListSearchEntriesToFillParams{
+				SpaceID: spaceID, After: after, MaxRows: searchFillBatch,
+			})
+			if err != nil {
+				return fmt.Errorf("list entries: %w", err)
+			}
+			if len(batch) > 0 {
+				messages, err := scope.Queries.LockMessagesToIndex(ctx, dbgen.LockMessagesToIndexParams{SpaceID: spaceID, Ids: batch})
+				if err != nil {
+					return fmt.Errorf("lock messages: %w", err)
+				}
+				if err := scope.Queries.FillSearchEntries(ctx, dbgen.FillSearchEntriesParams{SpaceID: spaceID, Ids: idsOf(messages)}); err != nil {
+					return fmt.Errorf("copy entries: %w", err)
+				}
+			}
+			if len(batch) < searchFillBatch {
+				complete = true
+				if err := scope.Queries.CompleteSearchToFill(ctx, spaceID); err != nil {
+					return fmt.Errorf("note that the space is complete: %w", err)
+				}
+				return nil
+			}
+			err = scope.Queries.NoteSearchFilled(ctx, dbgen.NoteSearchFilledParams{SpaceID: spaceID, FilledUpto: batch[len(batch)-1]})
+			if err != nil {
+				return fmt.Errorf("note how far the space is: %w", err)
+			}
+			return nil
+		})
+		if errors.Is(err, tenant.ErrSpaceGone) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fillSpaces fills the spaces that are not complete yet, one after the other, until the time is up. If one fails, the
+// others are still filled.
+func (s *Service) fillSpaces(ctx context.Context, until time.Time) error {
+	var failed []error
+	filled := 0
+	due := []uuid.UUID{uuid.Nil}
+	for len(due) > 0 && time.Now().Before(until) && ctx.Err() == nil {
+		after := due[len(due)-1]
+		// The question runs across spaces, so the schema answers it through a function of its own.
+		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			due, err = queries.SpacesToFill(ctx, dbgen.SpacesToFillParams{After: after, MaxRows: searchSweepSpaces})
+			return err
+		})
+		if err != nil {
+			failed = append(failed, fmt.Errorf("list spaces to fill: %w", err))
+			break
+		}
+		for _, spaceID := range due {
+			if err := s.fillSpace(ctx, spaceID, until); err != nil {
+				failed = append(failed, fmt.Errorf("fill the search index of space %s: %w", spaceID, err))
+				continue
+			}
+			filled++
+		}
+	}
+	if filled > 0 {
+		slog.InfoContext(ctx, "search index copied into its partitions", "spaces", filled)
+	}
+	return errors.Join(failed...)
+}
+
 // SearchSweepArgs writes into the search index what is not in it yet: the messages from before there was
-// a search, those from before it knew about links, and what a pod of the release before stores while a rollout runs. The
-// job is periodic and carries nothing.
+// a search, those from before it knew about links, what a pod of the release before stores while a rollout runs, and
+// into its partitions the entries from before there were any. The job is periodic and carries nothing.
 type SearchSweepArgs struct{}
 
 func (SearchSweepArgs) Kind() string { return "search_sweep" }
@@ -560,6 +671,7 @@ func (w *SearchSweepWorker) Timeout(*river.Job[SearchSweepArgs]) time.Duration {
 
 func (w *SearchSweepWorker) Work(ctx context.Context, _ *river.Job[SearchSweepArgs]) error {
 	s := w.service
+	until := time.Now().Add(searchFillTime)
 	var due []uuid.UUID
 	// The question runs across spaces, so the schema answers it through a function of its own.
 	err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
@@ -583,6 +695,7 @@ func (w *SearchSweepWorker) Work(ctx context.Context, _ *river.Job[SearchSweepAr
 	if len(due) > 0 {
 		slog.InfoContext(ctx, "messages written into the search index", "spaces", len(due)-len(failed))
 	}
+	failed = append(failed, s.fillSpaces(ctx, until))
 	// What failed is tried again with the next run; it did not hold up the others.
 	return errors.Join(failed...)
 }

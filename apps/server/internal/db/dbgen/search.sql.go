@@ -12,6 +12,33 @@ import (
 	"github.com/google/uuid"
 )
 
+const completeSearchToFill = `-- name: CompleteSearchToFill :exec
+delete from search_unfilled
+where space_id = $1
+`
+
+func (q *Queries) CompleteSearchToFill(ctx context.Context, spaceID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, completeSearchToFill, spaceID)
+	return err
+}
+
+const fillSearchEntries = `-- name: FillSearchEntries :exec
+select nacho_copy_search($1, $2::uuid[])
+`
+
+type FillSearchEntriesParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+// Copies the entries of the given messages into the partitions. The caller holds the messages, since a statement before
+// this one: nobody changes or deletes an entry between reading it here and the end of the transaction. What the triggers
+// have brought over in the meantime is what this writes again.
+func (q *Queries) FillSearchEntries(ctx context.Context, arg FillSearchEntriesParams) error {
+	_, err := q.db.Exec(ctx, fillSearchEntries, arg.SpaceID, arg.Ids)
+	return err
+}
+
 const indexMessages = `-- name: IndexMessages :exec
 insert into message_search (space_id, message_id, search, has_link)
 select m.space_id, m.id,
@@ -143,11 +170,46 @@ func (q *Queries) ListMessagesToIndex(ctx context.Context, arg ListMessagesToInd
 	return items, nil
 }
 
+const listSearchEntriesToFill = `-- name: ListSearchEntriesToFill :many
+select message_id
+from message_search
+where space_id = $1
+  and message_id > $2
+order by message_id
+limit $3
+`
+
+type ListSearchEntriesToFillParams struct {
+	SpaceID uuid.UUID
+	After   uuid.UUID
+	MaxRows int32
+}
+
+func (q *Queries) ListSearchEntriesToFill(ctx context.Context, arg ListSearchEntriesToFillParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listSearchEntriesToFill, arg.SpaceID, arg.After, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var message_id uuid.UUID
+		if err := rows.Scan(&message_id); err != nil {
+			return nil, err
+		}
+		items = append(items, message_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSearchHits = `-- name: ListSearchHits :many
 select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq,
        ts_headline(nacho_search_config($1),
                    regexp_replace(m.body || coalesce(E'\n' || w.body, ''), '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
-                   websearch_to_tsquery(nacho_search_config($1), $2),
+                   cast($2::text as tsquery),
                    'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
 from messages m
 join conversations c on c.space_id = m.space_id and c.id = m.conversation_id and c.deleted_at is null
@@ -169,7 +231,7 @@ order by array_position($7::uuid[], m.id)
 
 type ListSearchHitsParams struct {
 	SearchLanguage string
-	Query          string
+	Words          string
 	MarkStart      string
 	MarkEnd        string
 	MemberID       uuid.UUID
@@ -189,7 +251,7 @@ type ListSearchHitsRow struct {
 func (q *Queries) ListSearchHits(ctx context.Context, arg ListSearchHitsParams) ([]ListSearchHitsRow, error) {
 	rows, err := q.db.Query(ctx, listSearchHits,
 		arg.SearchLanguage,
-		arg.Query,
+		arg.Words,
 		arg.MarkStart,
 		arg.MarkEnd,
 		arg.MemberID,
@@ -325,12 +387,28 @@ func (q *Queries) MarkMessagesIndexed(ctx context.Context, arg MarkMessagesIndex
 	return err
 }
 
+const noteSearchFilled = `-- name: NoteSearchFilled :exec
+update search_unfilled
+set filled_upto = $1
+where space_id = $2
+`
+
+type NoteSearchFilledParams struct {
+	FilledUpto uuid.UUID
+	SpaceID    uuid.UUID
+}
+
+func (q *Queries) NoteSearchFilled(ctx context.Context, arg NoteSearchFilledParams) error {
+	_, err := q.db.Exec(ctx, noteSearchFilled, arg.FilledUpto, arg.SpaceID)
+	return err
+}
+
 const rankMessages = `-- name: RankMessages :many
 select x.message_id,
-       (ln(greatest(ts_rank_cd(words.search, websearch_to_tsquery(nacho_search_config($1), $2),
-                               $3::integer),
-                    $4::real)::double precision) / ln(2::double precision)
-        + extract(epoch from m.created_at)::double precision / $5::double precision
+       (case when words.search @@ cast($1::text as tsquery) then 0 else $2::double precision end
+        + ln(greatest(ts_rank_cd(words.search, cast($3::text as tsquery), $4::integer),
+                      $5::real)::double precision) / ln(2::double precision)
+        + extract(epoch from m.created_at)::double precision / $6::double precision
        )::double precision as relevance
 from message_search x
 join messages m on m.space_id = x.space_id and m.id = x.message_id
@@ -344,21 +422,23 @@ cross join lateral (
               left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
               where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null
                 and (g.author_id is not null or b.cleared_at is null)))
-        then to_tsvector(nacho_search_config($1),
+        then to_tsvector(nacho_search_config($7),
                          regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
         else x.search end as search
 ) words
-where x.space_id = $6
-  and x.message_id = any ($7::uuid[])
+where x.space_id = $8
+  and x.message_id = any ($9::uuid[])
 order by relevance desc, x.message_id desc
 `
 
 type RankMessagesParams struct {
-	SearchLanguage  string
-	Query           string
+	Whole           string
+	Beginning       float64
+	Words           string
 	Normalization   int32
 	LeastRank       float32
 	HalfLifeSeconds float64
+	SearchLanguage  string
 	SpaceID         uuid.UUID
 	Ids             []uuid.UUID
 }
@@ -373,15 +453,19 @@ type RankMessagesRow struct {
 // not occur, so the same messages have the same relevance, and stand in the same order, whenever somebody asks. Of two
 // that match equally well, the newer one comes first. least_rank stands in for the rank of a message that matches
 // without any word of the query, as for one that only excludes words: zero has no logarithm.
+// whole is the query with its last word as a word, and not as the beginning of one as well: what matches only words, and
+// not whole, gets beginning on top, a number so far below zero that it stands behind everything that matches whole.
 // A copy whose original is gone counts for its own text alone, as in SearchMessages: its place would otherwise tell of
 // the words the index still has.
 func (q *Queries) RankMessages(ctx context.Context, arg RankMessagesParams) ([]RankMessagesRow, error) {
 	rows, err := q.db.Query(ctx, rankMessages,
-		arg.SearchLanguage,
-		arg.Query,
+		arg.Whole,
+		arg.Beginning,
+		arg.Words,
 		arg.Normalization,
 		arg.LeastRank,
 		arg.HalfLifeSeconds,
+		arg.SearchLanguage,
 		arg.SpaceID,
 		arg.Ids,
 	)
@@ -401,6 +485,29 @@ func (q *Queries) RankMessages(ctx context.Context, arg RankMessagesParams) ([]R
 		return nil, err
 	}
 	return items, nil
+}
+
+const readSearch = `-- name: ReadSearch :one
+select array(
+    select websearch_to_tsquery(nacho_search_config($1), t.body)::text
+    from unnest($2::text[]) with ordinality as t (body, place)
+    order by t.place
+)::text[] as readings
+`
+
+type ReadSearchParams struct {
+	SearchLanguage string
+	Texts          []string
+}
+
+// How PostgreSQL reads each of the texts as a search in the given language, in their order. It accepts any text and
+// never reports a syntax error; a text without a word to search for is empty. The queries below take what
+// internal/chat/search_words.go makes of the answers, as words.
+func (q *Queries) ReadSearch(ctx context.Context, arg ReadSearchParams) ([]string, error) {
+	row := q.db.QueryRow(ctx, readSearch, arg.SearchLanguage, arg.Texts)
+	var readings []string
+	err := row.Scan(&readings)
+	return readings, err
 }
 
 const removeFromSearch = `-- name: RemoveFromSearch :exec
@@ -427,19 +534,19 @@ join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and
 join conversation_members cm
   on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = $1
 where x.space_id = $2
-  and x.search @@ websearch_to_tsquery(nacho_search_config($3), $4)
-  and x.message_id = any ($5::uuid[])
+  and x.search @@ cast($3::text as tsquery)
+  and x.message_id = any ($4::uuid[])
   and h.deleted_at is null
-  and ($6::uuid is null or h.conversation_id = $6)
-  and ($7::uuid is null or h.author_id = $7)
-  and ($8::timestamptz is null or h.created_at >= $8)
-  and ($9::timestamptz is null or h.created_at < $9)
-  and (not $10::boolean or exists (
+  and ($5::uuid is null or h.conversation_id = $5)
+  and ($6::uuid is null or h.author_id = $6)
+  and ($7::timestamptz is null or h.created_at >= $7)
+  and ($8::timestamptz is null or h.created_at < $8)
+  and (not $9::boolean or exists (
       select 1 from files f
       where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
   -- Null, not known yet, is no link.
-  and (not $11::boolean or x.has_link)
-  and (not $12::boolean or h.thread_root_id is not null)
+  and (not $10::boolean or x.has_link)
+  and (not $11::boolean or h.thread_root_id is not null)
   and not exists (
       select 1 from message_forwards g
       where g.space_id = h.space_id and g.message_id = h.id and g.cleared_at is null and g.original_id is not null
@@ -449,10 +556,10 @@ where x.space_id = $2
             left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
             where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null
               and (g.author_id is not null or b.cleared_at is null))
-        and ($10 or $11 or not
-             to_tsvector(nacho_search_config($3),
+        and ($9 or $10 or not
+             to_tsvector(nacho_search_config($12),
                          regexp_replace(h.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
-                 @@ websearch_to_tsquery(nacho_search_config($3), $4)))
+                 @@ cast($3::text as tsquery)))
 order by x.message_id desc
 limit $13
 `
@@ -460,8 +567,7 @@ limit $13
 type SearchAmongCandidatesParams struct {
 	MemberID       uuid.UUID
 	SpaceID        uuid.UUID
-	SearchLanguage string
-	Query          string
+	Words          string
 	Candidates     []uuid.UUID
 	ConversationID *uuid.UUID
 	AuthorID       *uuid.UUID
@@ -470,6 +576,7 @@ type SearchAmongCandidatesParams struct {
 	HasFile        bool
 	HasLink        bool
 	InThreads      bool
+	SearchLanguage string
 	MaxRows        int32
 }
 
@@ -479,8 +586,7 @@ func (q *Queries) SearchAmongCandidates(ctx context.Context, arg SearchAmongCand
 	rows, err := q.db.Query(ctx, searchAmongCandidates,
 		arg.MemberID,
 		arg.SpaceID,
-		arg.SearchLanguage,
-		arg.Query,
+		arg.Words,
 		arg.Candidates,
 		arg.ConversationID,
 		arg.AuthorID,
@@ -489,6 +595,7 @@ func (q *Queries) SearchAmongCandidates(ctx context.Context, arg SearchAmongCand
 		arg.HasFile,
 		arg.HasLink,
 		arg.InThreads,
+		arg.SearchLanguage,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -511,25 +618,41 @@ func (q *Queries) SearchAmongCandidates(ctx context.Context, arg SearchAmongCand
 
 const searchCandidates = `-- name: SearchCandidates :many
 select c.message_id::uuid
-from nacho_search_candidates(websearch_to_tsquery(nacho_search_config($1), $2), $3, $4)
-    as c (message_id)
+from nacho_find_messages(cast($1::text as tsquery), $2, $3::uuid, $4::uuid,
+                         $5::timestamptz, $6::timestamptz, $7::boolean, $8::boolean,
+                         $9::boolean, $10, $11) as c (message_id)
 order by c.message_id desc
 `
 
 type SearchCandidatesParams struct {
-	SearchLanguage string
-	Query          string
+	Words          string
+	MemberID       uuid.UUID
+	ConversationID *uuid.UUID
+	AuthorID       *uuid.UUID
+	Since          *time.Time
+	Until          *time.Time
+	HasFile        bool
+	HasLink        bool
+	InThreads      bool
 	BeforeID       uuid.UUID
 	MaxRows        int32
 }
 
-// The next messages of the Space of the transaction that match the query, the newest first, from the index of the
-// words (nacho_search_candidates). They come from every conversation, also from those the member does not belong to:
-// only SearchAmongCandidates says which of them the member finds.
+// The next messages of the Space of the transaction that match the query, in the conversations of the member and as the
+// filters want them, the newest first (nacho_find_messages). In a Space whose search index is not complete yet they come
+// from every conversation and without the filters. Either way, only SearchAmongCandidates says which of them the member
+// finds.
 func (q *Queries) SearchCandidates(ctx context.Context, arg SearchCandidatesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, searchCandidates,
-		arg.SearchLanguage,
-		arg.Query,
+		arg.Words,
+		arg.MemberID,
+		arg.ConversationID,
+		arg.AuthorID,
+		arg.Since,
+		arg.Until,
+		arg.HasFile,
+		arg.HasLink,
+		arg.InThreads,
 		arg.BeforeID,
 		arg.MaxRows,
 	)
@@ -559,19 +682,19 @@ join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and
 join conversation_members cm
   on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = $1
 where x.space_id = $2
-  and x.search @@ websearch_to_tsquery(nacho_search_config($3), $4)
-  and x.message_id < $5
+  and x.search @@ cast($3::text as tsquery)
+  and x.message_id < $4
   and h.deleted_at is null
-  and ($6::uuid is null or h.conversation_id = $6)
-  and ($7::uuid is null or h.author_id = $7)
-  and ($8::timestamptz is null or h.created_at >= $8)
-  and ($9::timestamptz is null or h.created_at < $9)
-  and (not $10::boolean or exists (
+  and ($5::uuid is null or h.conversation_id = $5)
+  and ($6::uuid is null or h.author_id = $6)
+  and ($7::timestamptz is null or h.created_at >= $7)
+  and ($8::timestamptz is null or h.created_at < $8)
+  and (not $9::boolean or exists (
       select 1 from files f
       where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
   -- Null, not known yet, is no link.
-  and (not $11::boolean or x.has_link)
-  and (not $12::boolean or h.thread_root_id is not null)
+  and (not $10::boolean or x.has_link)
+  and (not $11::boolean or h.thread_root_id is not null)
   and not exists (
       select 1 from message_forwards g
       where g.space_id = h.space_id and g.message_id = h.id and g.cleared_at is null and g.original_id is not null
@@ -581,10 +704,10 @@ where x.space_id = $2
             left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
             where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null
               and (g.author_id is not null or b.cleared_at is null))
-        and ($10 or $11 or not
-             to_tsvector(nacho_search_config($3),
+        and ($9 or $10 or not
+             to_tsvector(nacho_search_config($12),
                          regexp_replace(h.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
-                 @@ websearch_to_tsquery(nacho_search_config($3), $4)))
+                 @@ cast($3::text as tsquery)))
 order by x.message_id desc
 limit $13
 `
@@ -592,8 +715,7 @@ limit $13
 type SearchMessagesParams struct {
 	MemberID       uuid.UUID
 	SpaceID        uuid.UUID
-	SearchLanguage string
-	Query          string
+	Words          string
 	BeforeID       uuid.UUID
 	ConversationID *uuid.UUID
 	AuthorID       *uuid.UUID
@@ -602,6 +724,7 @@ type SearchMessagesParams struct {
 	HasFile        bool
 	HasLink        bool
 	InThreads      bool
+	SearchLanguage string
 	MaxRows        int32
 }
 
@@ -616,8 +739,7 @@ func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) 
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.MemberID,
 		arg.SpaceID,
-		arg.SearchLanguage,
-		arg.Query,
+		arg.Words,
 		arg.BeforeID,
 		arg.ConversationID,
 		arg.AuthorID,
@@ -626,6 +748,7 @@ func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) 
 		arg.HasFile,
 		arg.HasLink,
 		arg.InThreads,
+		arg.SearchLanguage,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -639,6 +762,35 @@ func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) 
 			return nil, err
 		}
 		items = append(items, message_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const spacesToFill = `-- name: SpacesToFill :many
+select nacho_spaces_to_fill($1, $2)
+`
+
+type SpacesToFillParams struct {
+	After   uuid.UUID
+	MaxRows int32
+}
+
+func (q *Queries) SpacesToFill(ctx context.Context, arg SpacesToFillParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, spacesToFill, arg.After, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var nacho_spaces_to_fill uuid.UUID
+		if err := rows.Scan(&nacho_spaces_to_fill); err != nil {
+			return nil, err
+		}
+		items = append(items, nacho_spaces_to_fill)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -668,4 +820,23 @@ func (q *Queries) SpacesToIndex(ctx context.Context, maxRows int32) ([]uuid.UUID
 		return nil, err
 	}
 	return items, nil
+}
+
+const takeSearchToFill = `-- name: TakeSearchToFill :one
+select u.filled_upto
+from spaces s
+join search_unfilled u on u.space_id = s.id
+where s.id = $1
+for key share of s
+for update of u skip locked
+`
+
+// Up to which message the entries of a Space from before 00104 are in the partitions. The row stays held until the batch
+// is in; there is none if the Space is complete, or somebody else fills it right now. The Space is held first: whoever
+// deletes it for good waits for the batch, and not in the middle of deleting what the batch is about to need.
+func (q *Queries) TakeSearchToFill(ctx context.Context, spaceID uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, takeSearchToFill, spaceID)
+	var filled_upto uuid.UUID
+	err := row.Scan(&filled_upto)
+	return filled_upto, err
 }

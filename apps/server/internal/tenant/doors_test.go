@@ -77,6 +77,7 @@ var doors = map[string][]string{
 		"internal/chat/saved_jobs.go: SavedReminderWorker.remind",
 		"internal/chat/scheduled.go: failScheduled",
 		"internal/chat/search.go: SearchIndexWorker.Work",
+		"internal/chat/search.go: fillSpace",
 		"internal/chat/search.go: indexSpace",
 		// Shared channels (docs/specification.md 5.14): each job reads the space it copies from in one transaction
 		// and writes the other space in another; none sees two spaces at once.
@@ -177,6 +178,7 @@ var doors = map[string][]string{
 		"internal/chat/reaction_keys.go: ReactionKeysWorker.Work",
 		"internal/chat/retention_jobs.go: RetentionWorker.Work",
 		"internal/chat/search.go: SearchSweepWorker.Work",
+		"internal/chat/search.go: fillSpaces",
 		"internal/imports/jobs.go: CleanupWorker.stale",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/cleanup.go: CommandResponseCleanupWorker.Work",
