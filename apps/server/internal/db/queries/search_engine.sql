@@ -55,12 +55,23 @@ set looks     = @looks,
     looked_at = now()
 where index_name = @index_name::text;
 
--- name: TransactionsUnderWay :one
--- This transaction, and the oldest one that had not ended when it began: whatever has a lower number than that one is
--- over. The next number to be given out, as pg_snapshot_xmax tells it, is none to wait for: a transaction with a higher
--- one can run already.
-select pg_current_xact_id()::text::bigint as this,
-       pg_snapshot_xmin(pg_current_snapshot())::text::bigint as oldest;
+-- name: TransactionsThatAsked :one
+-- The transactions under way that have changed something and asked whether an index is kept (SearchIndexKept), of those
+-- given or, without any, of all: whoever reads a table has a lock on it until their transaction ends, and whoever changes
+-- something one on their own number. One that asks from now on sees the index there is. Transactions that have nothing to
+-- do with it are not among them, such as those of other databases on the server or a backup, which only reads.
+select coalesce(array_agg(asked.virtualtransaction), '{}')::text[] as transactions
+from (
+    select l.virtualtransaction
+    from pg_catalog.pg_locks l
+    where l.granted
+      and l.pid <> pg_backend_pid()
+      and (sqlc.narg('among')::text[] is null or l.virtualtransaction = any (sqlc.narg('among')::text[]))
+    group by l.virtualtransaction
+    having bool_or(l.locktype = 'transactionid' and l.mode = 'ExclusiveLock')
+       and bool_or(l.locktype = 'relation' and l.relation = 'search_engine'::regclass
+                   and l.database = (select d.oid from pg_catalog.pg_database d where d.datname = current_database()))
+) asked;
 
 -- name: SpacesAfter :many
 select nacho_spaces_after(@after, @max_rows);

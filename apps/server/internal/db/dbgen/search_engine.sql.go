@@ -432,22 +432,28 @@ func (q *Queries) SpacesAfter(ctx context.Context, arg SpacesAfterParams) ([]uui
 	return items, nil
 }
 
-const transactionsUnderWay = `-- name: TransactionsUnderWay :one
-select pg_current_xact_id()::text::bigint as this,
-       pg_snapshot_xmin(pg_current_snapshot())::text::bigint as oldest
+const transactionsThatAsked = `-- name: TransactionsThatAsked :one
+select coalesce(array_agg(asked.virtualtransaction), '{}')::text[] as transactions
+from (
+    select l.virtualtransaction
+    from pg_catalog.pg_locks l
+    where l.granted
+      and l.pid <> pg_backend_pid()
+      and ($1::text[] is null or l.virtualtransaction = any ($1::text[]))
+    group by l.virtualtransaction
+    having bool_or(l.locktype = 'transactionid' and l.mode = 'ExclusiveLock')
+       and bool_or(l.locktype = 'relation' and l.relation = 'search_engine'::regclass
+                   and l.database = (select d.oid from pg_catalog.pg_database d where d.datname = current_database()))
+) asked
 `
 
-type TransactionsUnderWayRow struct {
-	This   int64
-	Oldest int64
-}
-
-// This transaction, and the oldest one that had not ended when it began: whatever has a lower number than that one is
-// over. The next number to be given out, as pg_snapshot_xmax tells it, is none to wait for: a transaction with a higher
-// one can run already.
-func (q *Queries) TransactionsUnderWay(ctx context.Context) (TransactionsUnderWayRow, error) {
-	row := q.db.QueryRow(ctx, transactionsUnderWay)
-	var i TransactionsUnderWayRow
-	err := row.Scan(&i.This, &i.Oldest)
-	return i, err
+// The transactions under way that have changed something and asked whether an index is kept (SearchIndexKept), of those
+// given or, without any, of all: whoever reads a table has a lock on it until their transaction ends, and whoever changes
+// something one on their own number. One that asks from now on sees the index there is. Transactions that have nothing to
+// do with it are not among them, such as those of other databases on the server or a backup, which only reads.
+func (q *Queries) TransactionsThatAsked(ctx context.Context, among []string) ([]string, error) {
+	row := q.db.QueryRow(ctx, transactionsThatAsked, among)
+	var transactions []string
+	err := row.Scan(&transactions)
+	return transactions, err
 }

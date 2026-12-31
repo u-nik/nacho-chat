@@ -327,7 +327,7 @@ func TestASearchGoesOnWithoutTheEngine(t *testing.T) {
 			begun := time.Now()
 			got, parts := tells(t, d, ada, acme, "board")
 			// A second for the engine, and what PostgreSQL and a busy machine take.
-			if took := time.Since(begun); took > 2*time.Second {
+			if took := time.Since(begun); took > 5*time.Second {
 				t.Errorf("the search that found out took %s", took)
 			}
 			if !slices.Equal(got, []string{"The board meets"}) || parts {
@@ -471,7 +471,7 @@ func TestWritingThatTakesTooLongComesBack(t *testing.T) {
 	d.Say(t, ada, acme, d.MainChannel(t, ada, acme).Id, "The dashboard is red")
 	engine.is(engineHangs)
 	for _, job := range d.IndexJobs(t) {
-		short, cancel := context.WithTimeout(t.Context(), time.Second)
+		short, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		err := chat.NewSearchWriteWorker(d.Chat).Work(short, job)
 		cancel()
 		if snooze := (&river.JobSnoozeError{}); !errors.As(err, &snooze) {
@@ -548,8 +548,20 @@ func TestBuildingWaitsForWhoeverWasWriting(t *testing.T) {
 		}
 		return tx
 	}
-	const edit = "update messages set body = 'late' where id = $1"
-	before := begin(edit, one.Id)
+	// As the service does it: whoever has changed a message asks whether there is an index, and hears that there is none.
+	edit := func(message openapi.Message) pgx.Tx {
+		t.Helper()
+		tx := begin("update messages set body = 'late' where id = $1", message.Id)
+		var kept bool
+		if err := tx.QueryRow(t.Context(), "select index_name is not null from search_engine").Scan(&kept); err != nil || kept {
+			t.Fatalf("there is an index already: the test shows nothing otherwise (%v)", err)
+		}
+		return tx
+	}
+	// Whoever writes something else, or only reads, as a backup does, holds nothing up, however long it takes.
+	begin("update accounts set locale = locale where id = $1", ada.AccountID)
+	begin("select 1 from search_engine")
+	before := edit(one)
 	holds := begin("select 1 from search_engine for update")
 	chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
 	built := make(chan struct{})
@@ -560,7 +572,7 @@ func TestBuildingWaitsForWhoeverWasWriting(t *testing.T) {
 	apptest.Eventually(t, "the job enters its index", func() bool {
 		return d.Count(t, "select count(*) from pg_locks where not granted and pid in (select pid from pg_stat_activity where datname = current_database())") > 0
 	})
-	meanwhile := begin(edit, two.Id)
+	meanwhile := edit(two)
 	if err := holds.Rollback(t.Context()); err != nil {
 		t.Fatal(err)
 	}

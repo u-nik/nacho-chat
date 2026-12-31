@@ -222,18 +222,13 @@ func TestWritersAtTheSameTimeShareARequest(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"items":[`+strings.Join(items, ",")+`]}`)
 	})
-	const writers = 20
 	var done sync.WaitGroup
-	for range writers {
+	writes := func() {
 		done.Go(func() {
 			if err := o.Write(t.Context(), current, []Document{{ID: uuid.New(), Revision: 1}}, uuid.New(), nil); err != nil {
 				t.Error(err)
 			}
 		})
-	}
-	// As many requests as may be under way have begun; the others wait together.
-	for len(o.flight) < batches {
-		time.Sleep(time.Millisecond)
 	}
 	waiting := func() int {
 		o.Engine.mu.Lock()
@@ -243,13 +238,29 @@ func TestWritersAtTheSameTimeShareARequest(t *testing.T) {
 		}
 		return 0
 	}
-	for end := time.Now().Add(5 * time.Second); waiting() == 0 && time.Now().Before(end); {
-		time.Sleep(time.Millisecond)
+	until := func(what string, is func() bool) {
+		t.Helper()
+		for end := time.Now().Add(time.Minute); !is(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				close(release)
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
 	}
+	// One after the other, until as many requests are under way as may be. All others then wait together.
+	for n := range batches {
+		writes()
+		until("a request of its own", func() bool { return len(o.flight) == n+1 && waiting() == 0 })
+	}
+	const others = 20
+	for range others {
+		writes()
+	}
+	until("the others to wait", func() bool { return waiting() == others })
 	close(release)
 	done.Wait()
-	if n := len(o.asked()); n >= writers {
-		t.Errorf("%d requests for %d writers", n, writers)
+	if n := len(o.asked()); n != batches+1 {
+		t.Errorf("%d requests, want %d for the first writers and one for the %d others", n, batches, others)
 	}
 }
 

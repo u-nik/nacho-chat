@@ -438,30 +438,27 @@ func (s *Service) fillIndex(ctx context.Context, index string, space, after uuid
 	}
 }
 
-// awaitTransactions waits for every transaction that has changed something before now: one that changed a message may not
-// have seen that there is an index, and its message only stands in the database once it has ended. It reports whether
-// they all have.
+// awaitTransactions waits for every transaction that asked before now whether there is an index: it may have been told that
+// there is none, and the message it changed only stands in the database once it has ended. It reports whether they all
+// have.
 func (s *Service) awaitTransactions(ctx context.Context) (bool, error) {
 	end := s.now().Add(transactionsWait)
-	var now int64
+	var asked []string // all at first
 	for {
-		var running dbgen.TransactionsUnderWayRow
+		var still []string
 		err := s.aboutIndex(ctx, "look for transactions under way", func(queries *dbgen.Queries) error {
 			var err error
-			running, err = queries.TransactionsUnderWay(ctx)
+			still, err = queries.TransactionsThatAsked(ctx, asked)
 			return err
 		})
 		if err != nil {
 			return false, err
 		}
-		if now == 0 {
-			now = running.This
-		}
-		if running.Oldest >= now {
+		if len(still) == 0 {
 			return true, nil
 		}
+		asked = still
 		if !s.now().Before(end) {
-			// Those of other databases on the same server count as well.
 			slog.WarnContext(ctx, "the index of the search engine waits for a transaction that has been open in PostgreSQL for long", "waited", transactionsWait.String())
 			return false, nil
 		}
