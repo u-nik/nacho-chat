@@ -8,8 +8,9 @@ discovery.type: single-node
 path.data: /var/lib/opensearch/data
 path.logs: /tmp
 
-# How much of the volume stays free, whatever its size: below the first, no new index is created, below the second,
-# nothing more is written. By default these are parts of the disk, so a large one would stop with a lot of room left.
+# How much of the volume stays free, whatever its size: below the second value a new index gets no place any more, below
+# the third nothing is written. By default these are parts of the disk, so a large one would stop with a lot of room
+# left. The first one only counts for copies on other nodes.
 cluster.routing.allocation.disk.watermark.low: 1500mb
 cluster.routing.allocation.disk.watermark.high: 1gb
 cluster.routing.allocation.disk.watermark.flood_stage: 500mb

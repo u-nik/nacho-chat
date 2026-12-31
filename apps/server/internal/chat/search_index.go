@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -143,18 +144,19 @@ func (w *SearchWriteWorker) Work(ctx context.Context, job *river.Job[SearchWrite
 		gone = slices.DeleteFunc(gone, func(id uuid.UUID) bool { return id == document.ID })
 	}
 	err = s.engine.Write(ctx, *index.IndexName, documents, args.SpaceID, gone)
-	if errors.Is(err, searchengine.ErrNoIndex) {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, searchengine.ErrNoIndex):
 		// It is built anew, from what PostgreSQL has by then.
 		return nil
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
-		// The engine has said so in the log. A failure of the job would only give it up one day.
+	case errors.Is(ctx.Err(), context.Canceled):
+		return err
+	default:
+		// The engine has said so in the log, or it takes longer than the job may. A failure would only give the job up one
+		// day, and the message with it.
 		return river.JobSnooze(engineSnooze)
 	}
-	return nil
 }
 
 // documents reads messages of a space for the index, as they are now, and which index there is. A message that is
@@ -176,8 +178,8 @@ func (s *Service) documents(ctx context.Context, spaceID uuid.UUID, ids []uuid.U
 			documents = append(documents, searchengine.Document{
 				ID: row.ID, Space: spaceID, Conversation: row.ConversationID, Author: row.AuthorID, At: row.CreatedAt,
 				Revision: row.Revision, HasFile: row.HasFile, HasLink: row.HasLink, InThread: row.InThread,
-				Own:       searchengine.Text{Written: row.Own, German: row.OwnDe, English: row.OwnEn},
-				Forwarded: searchengine.Text{Written: row.Forwarded, German: row.ForwardedDe, English: row.ForwardedEn},
+				Own:       searchengine.Text{Written: row.Own, German: wordsOf(row.OwnDe), English: wordsOf(row.OwnEn)},
+				Forwarded: searchengine.Text{Written: row.Forwarded, German: wordsOf(row.ForwardedDe), English: wordsOf(row.ForwardedEn)},
 			})
 		}
 		return nil
@@ -187,6 +189,18 @@ func (s *Service) documents(ctx context.Context, spaceID uuid.UUID, ids []uuid.U
 		return index, nil, err
 	}
 	return index, documents, err
+}
+
+// wordsOf returns the words of a text in the order of their places. PostgreSQL gives them in that of the alphabet.
+func wordsOf(vector pgtype.TSVector) []searchengine.Word {
+	var words []searchengine.Word
+	for _, lexeme := range vector.Lexemes {
+		for _, place := range lexeme.Positions {
+			words = append(words, searchengine.Word{Text: lexeme.Word, Place: int(place.Position)})
+		}
+	}
+	slices.SortStableFunc(words, func(a, b searchengine.Word) int { return a.Place - b.Place })
+	return words
 }
 
 // searchIndex is what PostgreSQL knows of the index.
@@ -273,26 +287,34 @@ func (w *SearchEngineWorker) Work(ctx context.Context, _ *river.Job[SearchEngine
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if !attended {
+			return nil // it is built anew once the engine is there
+		}
 		// Nothing gets lost meanwhile: what changes waits as a job.
 		return s.aboutIndex(ctx, "note a look at the search engine", func(queries *dbgen.Queries) error {
 			return queries.AttendSearchEngine(ctx)
 		})
 	}
-	index, published, err := s.usableIndex(ctx, known, attended)
+	index, found, err := s.usableIndex(ctx, known, attended)
 	if err != nil {
 		return err
 	}
-	if index == "" {
+	switch {
+	case index == "":
 		if index, err = s.beginIndex(ctx); err != nil {
 			return err
 		}
 		known.Complete, known.AfterSpace, known.AfterMessage = false, uuid.Nil, uuid.Nil
+	case !found.Whole:
+		// It may come back, as after a start of the engine. This is no look at it: if it stays away, it soon counts as one
+		// nobody looks after, and a new one is built.
+		slog.WarnContext(ctx, "a part of the index of the search engine is missing", "index", index)
+		return nil
 	}
-	// First here, then in the index: the two differ by one at most.
-	var looks int64
+	// First here, then in the index: the two differ by one at most, however often one of them is not noted.
+	looks := found.Looks + 1
 	err = s.aboutIndex(ctx, "count a look at the index", func(queries *dbgen.Queries) error {
-		looks, err = queries.LookAtSearchIndex(ctx, index)
-		return err
+		return queries.LookAtSearchIndex(ctx, dbgen.LookAtSearchIndexParams{IndexName: index, Looks: looks})
 	})
 	if err != nil {
 		return err
@@ -310,8 +332,12 @@ func (w *SearchEngineWorker) Work(ctx context.Context, _ *river.Job[SearchEngine
 		}
 		return s.completeIndex(ctx, index)
 	}
-	if !published {
+	if !found.Published {
 		return s.completeIndex(ctx, index)
+	}
+	// One nobody uses only stays where something failed.
+	if err := s.engine.RemoveOthers(ctx, index); err != nil {
+		return err
 	}
 	if looks%expungeEvery == 0 {
 		return s.engine.Expunge(ctx, index)
@@ -327,32 +353,37 @@ func (s *Service) aboutIndex(ctx context.Context, doing string, fn func(queries 
 	return nil
 }
 
-// usableIndex returns the index PostgreSQL knows, and whether searches reach it, or nothing if a new one has to be made:
-// there is none, it is that of another layout, nobody was there to write to it for a while, it is lost, or it does not
-// match the database. That is so where one of the two came back from an earlier time, from a backup for example: they
-// count the looks at the index together.
-func (s *Service) usableIndex(ctx context.Context, known dbgen.SearchEngine, attended bool) (string, bool, error) {
+// usableIndex returns the index PostgreSQL knows, and its condition, or nothing if a new one has to be made: there is
+// none, it is that of another layout or has the name of another prefix, nobody was there to write to it for a while, it
+// is lost, or it does not match the database. That is so where one of the two came back from an earlier time, from a
+// backup for example: they count the looks at the index together.
+func (s *Service) usableIndex(ctx context.Context, known dbgen.SearchEngine, attended bool) (string, searchengine.Condition, error) {
+	var found searchengine.Condition
 	if known.IndexName == nil {
-		return "", false, nil
+		return "", found, nil
 	}
 	index := *known.IndexName
-	if known.Layout != searchengine.Layout || !attended {
+	if known.Layout != searchengine.Layout || !attended || !s.engine.Names(index) {
 		slog.InfoContext(ctx, "the index of the search engine is out of date and is built anew", "index", index, "layout", known.Layout, "lookedAt", known.LookedAt)
-		return "", false, nil
+		return "", found, nil
 	}
 	found, err := s.engine.Inspect(ctx, index)
 	if err != nil {
-		return "", false, err
+		return "", found, err
 	}
 	if !found.Writable || found.Looks > known.Looks || found.Looks < known.Looks-1 {
 		slog.WarnContext(ctx, "the index of the search engine is lost or does not match the database and is built anew", "index", index, "found", found.Writable)
-		return "", false, nil
+		return "", searchengine.Condition{}, nil
 	}
-	return index, found.Published, nil
+	return index, found, nil
 }
 
-// beginIndex makes a new index and has every change written to it from now on.
+// beginIndex makes a new index and has every change written to it from now on. The ones before go first: PostgreSQL
+// answers until the new one is complete, and the volume does not have to hold two.
 func (s *Service) beginIndex(ctx context.Context) (string, error) {
+	if err := s.engine.RemoveOthers(ctx, ""); err != nil {
+		return "", err
+	}
 	index, err := s.engine.Create(ctx)
 	if err != nil {
 		return "", err
@@ -401,12 +432,13 @@ func (s *Service) fillIndex(ctx context.Context, index string, space, after uuid
 	}
 }
 
-// awaitTransactions waits for every transaction that began before now: one that changed a message may not have seen
-// that there is an index, and its message only stands in the database once it has ended. It reports whether they all have.
+// awaitTransactions waits for every transaction that has changed something before now: one that changed a message may not
+// have seen that there is an index, and its message only stands in the database once it has ended. It reports whether
+// they all have.
 func (s *Service) awaitTransactions(ctx context.Context) (bool, error) {
 	end := s.now().Add(transactionsWait)
-	var last int64
-	for first := true; ; first = false {
+	var now int64
+	for {
 		var running dbgen.TransactionsUnderWayRow
 		err := s.aboutIndex(ctx, "look for transactions under way", func(queries *dbgen.Queries) error {
 			var err error
@@ -416,10 +448,10 @@ func (s *Service) awaitTransactions(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if first {
-			last = running.Next
+		if now == 0 {
+			now = running.This
 		}
-		if running.Oldest >= last {
+		if running.Oldest >= now {
 			return true, nil
 		}
 		if !s.now().Before(end) {
@@ -479,7 +511,7 @@ func (s *Service) fillSpace(ctx context.Context, index string, space, after uuid
 	}
 }
 
-// completeIndex has searches ask the index from now on, and removes the ones before it.
+// completeIndex has searches ask the index from now on.
 func (s *Service) completeIndex(ctx context.Context, index string) error {
 	if err := s.engine.Publish(ctx, index); err != nil {
 		return err
@@ -491,7 +523,7 @@ func (s *Service) completeIndex(ctx context.Context, index string) error {
 		return err
 	}
 	slog.InfoContext(ctx, "index of the search engine complete", "index", index)
-	return s.engine.RemoveOthers(ctx, index)
+	return nil
 }
 
 // WatchSearchEngine keeps an eye on the engine until ctx ends: whether it answers and whether its index is up to date.
@@ -547,18 +579,17 @@ func unwritten(ctx context.Context, pool *pgxpool.Pool) (time.Duration, error) {
 	return time.Duration(seconds * float64(time.Second)), err
 }
 
-// SearchIndexDelay says for how many seconds the index of the search engine has been behind: for how long the change that
-// has waited longest has not been written, or, while an index is being built, for how long that has made no progress.
-func SearchIndexDelay(ctx context.Context, pool *pgxpool.Pool) (float64, error) {
+// SearchEngineDelay says for how many seconds the index of the search engine has been behind: for how long the change
+// that has waited longest has not been written, or, while there is no complete index, for how long building it has made
+// no progress. started is when the pod that asks began: an installation that has just got its search engine is behind
+// from then on, not since the last one.
+func SearchEngineDelay(ctx context.Context, pool *pgxpool.Pool, started time.Time) (float64, error) {
 	known, err := dbgen.New(pool).GetSearchEngine(ctx)
 	if err != nil {
 		return 0, err
 	}
 	if known.IndexName == nil || !known.Complete {
-		since := known.ProgressedAt
-		if known.Earliest.After(since) {
-			since = known.Earliest
-		}
+		since := slices.MaxFunc([]time.Time{known.ProgressedAt, known.Earliest, started}, time.Time.Compare)
 		return max(time.Since(since), 0).Seconds(), nil
 	}
 	delay, err := unwritten(ctx, pool)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
@@ -718,7 +719,7 @@ type MessageForward struct {
 type MessageSearch struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
-	Search    interface{}
+	Search    pgtype.TSVector
 	HasLink   *bool
 }
 

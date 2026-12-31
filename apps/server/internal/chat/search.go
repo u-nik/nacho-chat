@@ -137,7 +137,7 @@ type searchCursor struct {
 // in the meantime do not push others out of the latest ones.
 //
 // A list that the search engine began also carries the worth its last hit has there, and how many hits it has shown;
-// Relevance is then about what PostgreSQL would give the hit, which goes on with the list where the engine cannot.
+// with Relevance, PostgreSQL goes on where the engine cannot.
 type rankedCursor struct {
 	Relevance float64   `json:"r"`
 	MessageID uuid.UUID `json:"m"`
@@ -303,6 +303,19 @@ func newestFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.Searc
 	return result, err
 }
 
+// rank returns messages in the order of their relevance for a query.
+func rank(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, language, query string, ids []uuid.UUID) ([]dbgen.RankMessagesRow, error) {
+	return queries.RankMessages(ctx, dbgen.RankMessagesParams{
+		SpaceID:         spaceID,
+		Ids:             ids,
+		SearchLanguage:  language,
+		Query:           query,
+		Normalization:   rankNormalization,
+		LeastRank:       leastRank,
+		HalfLifeSeconds: rankHalfLife.Seconds(),
+	})
+}
+
 // mostRelevantFirst finds the page of a search in the order of relevance, behind a place or, without one, from the start.
 // It ranks the latest hits the member finds, so what they may not read moves nothing and is not counted.
 func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, behind *rankedCursor, size int) (searchPage, error) {
@@ -312,15 +325,7 @@ func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen
 		return searchPage{}, err
 	}
 	latest, truncated := page.Next(found, MaxRankedSearchResults)
-	ranked, err := queries.RankMessages(ctx, dbgen.RankMessagesParams{
-		SpaceID:         search.SpaceID,
-		Ids:             latest,
-		SearchLanguage:  search.SearchLanguage,
-		Query:           search.Query,
-		Normalization:   rankNormalization,
-		LeastRank:       leastRank,
-		HalfLifeSeconds: rankHalfLife.Seconds(),
-	})
+	ranked, err := rank(ctx, queries, search.SpaceID, search.SearchLanguage, search.Query, latest)
 	if err != nil {
 		return searchPage{}, err
 	}

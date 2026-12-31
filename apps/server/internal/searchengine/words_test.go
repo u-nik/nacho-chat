@@ -72,25 +72,26 @@ func TestTheWordsAroundAPartAreNamedAsTheyStandThere(t *testing.T) {
 	}
 }
 
-func TestTheWordsOfATsvectorKeepTheirPlaces(t *testing.T) {
+func TestWordsAreWrittenWithTheirPlaces(t *testing.T) {
 	t.Parallel()
-	for vector, want := range map[string]string{
-		"":                               "",
-		"'board':2 'meet':3 'monday':5":  "board meet \x01 monday",
-		"'a':3,1 'b':2":                  "a b a",
-		"'it''s':1 'back\\\\slash':2":    `it's back\slash`,
-		"'/handbook/intro':2 '1,2':1":    "1,2 /handbook/intro",
-		"'Übung':1A 'x':2":               "x",
-		"'Übung':1 'übung':2 'straße':3": "ubung ubung strasse",
-		"'same':1 'place':1 'next':2":    "same next",
-		"'with space':1 'b':2":           "with_space b",
+	for _, tc := range []struct {
+		words []Word
+		want  string
+	}{
+		{nil, ""},
+		{[]Word{{"board", 2}, {"meet", 3}, {"monday", 5}}, "board meet \x01 monday"},
+		{[]Word{{"a", 1}, {"b", 2}, {"a", 3}}, "a b a"},
+		{[]Word{{"1,2", 1}, {"/handbook/intro", 2}}, "1,2 /handbook/intro"},
+		{[]Word{{"Übung", 1}, {"übung", 2}, {"straße", 3}}, "ubung ubung strasse"},
+		{[]Word{{"same", 1}, {"place", 1}, {"next", 2}}, "same next"},
+		{[]Word{{"with space", 1}, {"b", 2}}, "with_space b"},
 	} {
-		if got := placed(wordsOf(vector)); got != want {
-			t.Errorf("%s is written as %q, want %q", vector, got, want)
+		if got := placed(tc.words); got != tc.want {
+			t.Errorf("%v is written as %q, want %q", tc.words, got, tc.want)
 		}
 	}
 	// A long gap stays one: PostgreSQL counts the places of a text up to 16383.
-	if got := placed(wordsOf("'a':1 'b':16383")); strings.Count(got, gap) != 16381 {
+	if got := placed([]Word{{"a", 1}, {"b", 16383}}); strings.Count(got, gap) != 16381 {
 		t.Errorf("%d places between the two words", strings.Count(got, gap))
 	}
 }

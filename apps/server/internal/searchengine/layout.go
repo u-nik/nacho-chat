@@ -24,7 +24,7 @@ const (
 	refreshInterval      = "1s"
 	// tombstones is how long the index remembers the version of a removed document, so that an action from before the
 	// deletion that arrives after it does not bring the text back. It has to outlast the time between reading a message
-	// and writing it (writeTimeout in internal/chat, and bulkTimeout for every request before).
+	// and writing it (writeTimeout in internal/chat, and batchTimeout twice: for the batch before and for its own).
 	tombstones = "5m"
 )
 
@@ -64,7 +64,7 @@ func definition(index string) object {
 					"words": object{"type": "whitespace", "max_token_length": 2048},
 					// Every run of three characters. Three in a row are found by the places of their runs, so whatever has
 					// three characters is found exactly.
-					"parts": object{"type": "ngram", "min_gram": MinPart, "max_gram": MinPart},
+					"parts": object{"type": "ngram", "min_gram": minPart, "max_gram": minPart},
 				},
 				"filter": object{
 					// The gap itself is no word, but what follows keeps its place behind it.
@@ -114,12 +114,12 @@ const (
 	partsSuffix = "_parts"
 )
 
-// Text is a text for the index: as it is written, and as the words PostgreSQL finds in it in each language, the way it
-// writes a tsvector.
+// Text is a text for the index: as it is written, and as the words PostgreSQL finds in it in each language, in the order
+// of their places.
 type Text struct {
 	Written string
-	German  string
-	English string
+	German  []Word
+	English []Word
 }
 
 // Document is what the index holds of a message.
@@ -146,9 +146,9 @@ func (d Document) fields() object {
 		fieldFile: d.HasFile, fieldLink: d.HasLink, fieldThread: d.InThread,
 	}
 	for name, text := range map[string]Text{own: d.Own, forwarded: d.Forwarded} {
-		for suffix, words := range map[string]string{"_de": text.German, "_en": text.English} {
-			if words != "" {
-				fields[name+suffix] = placed(wordsOf(words))
+		for suffix, words := range map[string][]Word{"_de": text.German, "_en": text.English} {
+			if len(words) > 0 {
+				fields[name+suffix] = placed(words)
 			}
 		}
 		if parts := runsOf(text.Written); len(parts) > 0 {
@@ -162,7 +162,7 @@ func (d Document) fields() object {
 func runsOf(text string) []string {
 	var runs []string
 	for run := range strings.FieldsFuncSeq(text, unicode.IsSpace) {
-		if run = Fold(run); utf8.RuneCountInString(run) >= MinPart {
+		if run = fold(run); utf8.RuneCountInString(run) >= minPart {
 			runs = append(runs, run)
 		}
 	}

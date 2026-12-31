@@ -22,7 +22,8 @@ const (
 	enginePatience = time.Second
 	// spareHits is how many more hits the engine is asked for than a page needs: some may be gone since it wrote them.
 	spareHits = 5
-	// beyondRanks is a relevance below that of every hit: a list that goes on behind it has ended.
+	// beyondRanks is a relevance below that of every hit of PostgreSQL, which finds nothing by a part of a word: a list that
+	// goes on behind it has ended.
 	beyondRanks = -1e9
 )
 
@@ -67,29 +68,38 @@ func (e engineSearch) page(ctx context.Context, who tenant.Principal, spaceID uu
 	if listed+len(hits) == MaxRankedSearchResults {
 		more = false
 	}
-	if more && len(hits) > 0 {
-		if list.NextCursor, err = cursorBehind(hits[len(hits)-1], search, listed+len(hits)); err != nil {
-			return list, err
-		}
-	}
 	err = e.service.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		var err error
-		list.Items, err = e.service.searchResults(ctx, scope, request.text, search.Query, idsOfPlaces(hits))
+		list.NextCursor = nil
+		if list.Items, err = e.service.searchResults(ctx, scope, request.text, search.Query, idsOfPlaces(hits)); err != nil {
+			return err
+		}
+		if more && len(hits) > 0 {
+			list.NextCursor, err = cursorBehind(ctx, scope, request.text, search, hits[len(hits)-1], listed+len(hits))
+		}
 		return err
 	})
 	return list, err
 }
 
-// cursorBehind is the cursor of the page after hit. PostgreSQL goes on with it where the engine cannot.
-func cursorBehind(hit searchengine.Place, search searchengine.Search, listed int) (*string, error) {
+// cursorBehind is the cursor of the page after hit. PostgreSQL goes on with it where the engine cannot, so it carries
+// the relevance the hit has there as well.
+func cursorBehind(ctx context.Context, scope *tenant.Scope, text string, search searchengine.Search, hit searchengine.Place, listed int) (*string, error) {
 	if !search.Ranked {
 		return page.Encode(searchCursor{ID: hit.ID})
 	}
-	relevance, whole := searchengine.Relevance(hit.Worth)
-	if !whole {
-		relevance = beyondRanks
+	behind := rankedCursor{Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed}
+	if !hit.Inside() {
+		ranked, err := rank(ctx, scope.Queries, search.Space, search.Language, text, []uuid.UUID{hit.ID})
+		if err != nil {
+			return nil, err
+		}
+		// Without one, the message has just been deleted.
+		if len(ranked) == 1 {
+			behind.Relevance = ranked[0].Relevance
+		}
 	}
-	return page.Encode(rankedCursor{Relevance: relevance, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed})
+	return page.Encode(behind)
 }
 
 // prepare makes the search for the engine: with the words the language of the space leaves of the query, in the

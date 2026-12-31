@@ -225,7 +225,8 @@ const (
 	callWorkers = 10
 	// searchWorkers is how many jobs of a pod bring messages into the index of the search engine at once
 	// (chat.QueueSearch): each reads them in one short transaction and then waits for the engine, which takes what
-	// several of them bring with one request. One place more is for the job that looks after the index.
+	// several of them bring with one request. The job that looks after the index takes one of the places for as long as it
+	// builds one.
 	searchWorkers = 10
 	// importWorkers is how many jobs of imports a pod works at once (imports.Queue): an import writes for minutes or hours,
 	// and what people wait for goes first. Several imports take turns.

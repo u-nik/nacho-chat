@@ -4,6 +4,7 @@ package chat_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/opensearch"
 	"github.com/u-nik/nacho-chat/apps/server/internal/searchengine"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
@@ -50,6 +52,9 @@ func inIndex(t *testing.T, d *apptest.Domain, space openapi.Space, word string, 
 	}
 	return ids
 }
+
+// words is one word by itself, as PostgreSQL hands it to the index.
+func words(word string) []searchengine.Word { return []searchengine.Word{{Text: word, Place: 1}} }
 
 // indexName is the index PostgreSQL knows.
 func indexName(t *testing.T, d *apptest.Domain) (name string) {
@@ -157,7 +162,7 @@ func TestJobsInAnyOrderLeaveTheLatestTextInTheIndex(t *testing.T) {
 	// A job that read the messages before the changes, and writes them after everybody else.
 	late := make([]searchengine.Document, 0, 2)
 	for _, message := range []openapi.Message{edited, deleted} {
-		text := searchengine.Text{Written: "first", German: "'first':1", English: "'first':1"}
+		text := searchengine.Text{Written: "first", German: words("first"), English: words("first")}
 		late = append(late, searchengine.Document{
 			ID: message.Id, Space: acme.Id, Conversation: general.Id, Author: message.Author.Id, At: message.CreatedAt, Revision: int32(message.Revision), Own: text,
 		})
@@ -231,7 +236,7 @@ func TestASearchShowsNothingPostgreSQLDoesNotAllow(t *testing.T) {
 	// space, one that nobody ever wrote.
 	var wrong []searchengine.Document
 	for _, id := range []uuid.UUID{hidden.Id, theirs.Id, uuid.Must(uuid.NewV7())} {
-		text := searchengine.Text{Written: "dashboard", German: "'dashboard':1", English: "'dashboard':1"}
+		text := searchengine.Text{Written: "dashboard", German: words("dashboard"), English: words("dashboard")}
 		wrong = append(wrong, searchengine.Document{ID: id, Space: acme.Id, Conversation: general.Id, Author: bobMember.Id, At: time.Now(), Revision: 1000, Own: text})
 	}
 	if err := d.Deps.SearchEngine.Write(t.Context(), indexName(t, d), wrong, acme.Id, nil); err != nil {
@@ -255,6 +260,8 @@ const (
 	engineRefuses = "refuses"
 	engineHangs   = "hangs"
 	engineBreaks  = "breaks off"
+	// engineForgets refuses the number of a look (searchengine.Engine.Note) and nothing else.
+	engineForgets = "forgets"
 )
 
 func newFailingEngine(t *testing.T) *failingEngine {
@@ -269,8 +276,12 @@ func newFailingEngine(t *testing.T) *failingEngine {
 	forwards := httputil.NewSingleHostReverseProxy(address)
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
-		switch *f.mode.Load() {
-		case engineRefuses:
+		mode := *f.mode.Load()
+		if mode == engineForgets && !strings.HasSuffix(r.URL.Path, "/_mapping") {
+			mode = engineAnswers
+		}
+		switch mode {
+		case engineRefuses, engineForgets:
 			http.Error(w, `{"error":{"type":"cluster_block_exception","reason":"no"},"status":503}`, http.StatusServiceUnavailable)
 		case engineHangs:
 			_, _ = io.Copy(io.Discard, r.Body)
@@ -358,7 +369,7 @@ func TestTheEngineIsAskedAgainOnceItHasCaughtUp(t *testing.T) {
 	if _, err := d.Owner(t).Exec(t.Context(), "update river.river_job set created_at = now() - interval '7 minutes' where kind = 'search_write'"); err != nil {
 		t.Fatal(err)
 	}
-	if delay, err := chat.SearchIndexDelay(t.Context(), d.Deps.Pool); err != nil || delay < 419 || delay > 480 {
+	if delay, err := chat.SearchEngineDelay(t.Context(), d.Deps.Pool, time.Now()); err != nil || delay < 419 || delay > 480 {
 		t.Errorf("the index is %f seconds behind, %v", delay, err)
 	}
 	engine.is(engineAnswers)
@@ -371,8 +382,159 @@ func TestTheEngineIsAskedAgainOnceItHasCaughtUp(t *testing.T) {
 	if got, parts := tells(t, d, ada, acme, "dash"); len(got) != 1 || !parts {
 		t.Errorf("once the engine has caught up ada finds %q, parts of words: %t", got, parts)
 	}
-	if delay, err := chat.SearchIndexDelay(t.Context(), d.Deps.Pool); err != nil || delay != 0 {
+	if delay, err := chat.SearchEngineDelay(t.Context(), d.Deps.Pool, time.Now()); err != nil || delay != 0 {
 		t.Errorf("the index is still %f seconds behind, %v", delay, err)
+	}
+}
+
+// Without a complete index, it is behind for as long as building it has made no progress; one that has just got its search
+// engine has had nothing to build before.
+func TestABuildingThatStandsStillIsBehind(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngine(t))
+	d.SQL(t, "update search_engine set index_name = null, complete = false, progressed_at = now() - interval '1 year', earliest = now() - interval '1 year'")
+	delay := func(started time.Time) time.Duration {
+		t.Helper()
+		seconds, err := chat.SearchEngineDelay(t.Context(), d.Deps.Pool, started)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return time.Duration(seconds * float64(time.Second)).Round(time.Minute)
+	}
+	if got := delay(time.Now()); got != 0 {
+		t.Errorf("an installation that has just got its search engine is %s behind", got)
+	}
+	if got := delay(time.Now().Add(-20 * time.Minute)); got != 20*time.Minute {
+		t.Errorf("after 20 minutes without an index it is %s behind", got)
+	}
+	d.SQL(t, "update search_engine set progressed_at = now() - interval '5 minutes'")
+	if got := delay(time.Now().Add(-time.Hour)); got != 5*time.Minute {
+		t.Errorf("5 minutes after the last progress it is %s behind", got)
+	}
+	d.SQL(t, "update search_engine set earliest = now() + interval '5 minutes'")
+	if got := delay(time.Now().Add(-time.Hour)); got != 0 {
+		t.Errorf("before the first index may begin it is %s behind", got)
+	}
+}
+
+// A job that the engine keeps waiting for longer than it may take comes back: a failure would give it up one day, and its
+// message would be missing for good.
+func TestWritingThatTakesTooLongComesBack(t *testing.T) {
+	t.Parallel()
+	engine := newFailingEngine(t)
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	d.Index(t)
+	d.Say(t, ada, acme, d.MainChannel(t, ada, acme).Id, "The dashboard is red")
+	engine.is(engineHangs)
+	for _, job := range d.IndexJobs(t) {
+		short, cancel := context.WithTimeout(t.Context(), time.Second)
+		err := chat.NewSearchWriteWorker(d.Chat).Work(short, job)
+		cancel()
+		if snooze := (&river.JobSnoozeError{}); !errors.As(err, &snooze) {
+			t.Errorf("the job ends with %v", err)
+		}
+	}
+}
+
+// An index nobody looked after for a while has lost messages, also where the engine has not answered for as long: looking
+// at one that does not answer does not make up for that.
+func TestAnIndexNobodyLookedAfterStaysOne(t *testing.T) {
+	t.Parallel()
+	engine := newFailingEngine(t)
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+	d.Index(t)
+	before := indexName(t, d)
+	engine.is(engineRefuses)
+	chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
+	d.SQL(t, "update search_engine set looked_at = now() - interval '10 minutes'")
+	d.LookAfterIndex(t)
+	if n := d.Count(t, "select count(*) from search_engine where looked_at > now() - interval '1 minute'"); n != 1 {
+		t.Error("nobody has looked after an index whose engine is away for a while")
+	}
+	d.SQL(t, "update search_engine set looked_at = now() - interval '16 minutes'")
+	d.LookAfterIndex(t)
+	engine.is(engineAnswers)
+	chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
+	d.LookAfterIndex(t)
+	if after := indexName(t, d); after == before {
+		t.Error("the index that nobody looked after is used again")
+	}
+}
+
+// A look that only PostgreSQL has noted, however often that happens, makes no good index one that has to be built anew.
+func TestALookTheIndexDidNotNoteCostsNothing(t *testing.T) {
+	t.Parallel()
+	engine := newFailingEngine(t)
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+	d.Index(t)
+	before := indexName(t, d)
+	engine.is(engineForgets)
+	for range 3 {
+		err := chat.NewSearchEngineWorker(d.Chat).Work(t.Context(), &river.Job[chat.SearchEngineArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}})
+		if err == nil {
+			t.Fatal("the look was noted: the test shows nothing")
+		}
+	}
+	engine.is(engineAnswers)
+	d.LookAfterIndex(t)
+	if after := indexName(t, d); after != before {
+		t.Errorf("the index is built anew, as %s after %s", after, before)
+	}
+}
+
+// Whoever changed a message before there was an index may not have seen that one was begun, and commits later. Building
+// waits for all of them, also for whoever began to write while the index was entered in the database.
+func TestBuildingWaitsForWhoeverWasWriting(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngine(t))
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	one, two := d.Say(t, ada, acme, general.Id, "early"), d.Say(t, ada, acme, general.Id, "early")
+	begin := func(statement string, args ...any) pgx.Tx {
+		t.Helper()
+		// Each on a connection of its own: one holds a single transaction.
+		tx, err := d.Database.Owner(t).Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+		if changed, err := tx.Exec(t.Context(), statement, args...); err != nil || changed.RowsAffected() != 1 {
+			t.Fatalf("%s: %d rows, %v", statement, changed.RowsAffected(), err)
+		}
+		return tx
+	}
+	const edit = "update messages set body = 'late' where id = $1"
+	before := begin(edit, one.Id)
+	holds := begin("select 1 from search_engine for update")
+	chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
+	built := make(chan struct{})
+	go func() {
+		defer close(built)
+		d.LookAfterIndex(t)
+	}()
+	apptest.Eventually(t, "the job enters its index", func() bool {
+		return d.Count(t, "select count(*) from pg_locks where not granted and pid in (select pid from pg_stat_activity where datname = current_database())") > 0
+	})
+	meanwhile := begin(edit, two.Id)
+	if err := holds.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tx := range []pgx.Tx{before, meanwhile} {
+		select {
+		case <-built:
+			t.Fatal("the index is built although somebody still writes")
+		case <-time.After(time.Second):
+		}
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-built
+	if got := inIndex(t, d, acme, "late", general.Id); len(got) != 2 {
+		t.Errorf("the index has %d of the 2 messages that were written while it began", len(got))
 	}
 }
 
@@ -385,38 +547,67 @@ func TestAnIndexThatIsNotRightIsBuiltAnew(t *testing.T) {
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
 	d.Index(t)
-	said := 0
+	said, left := 0, ""
+	// unusable has the shards of an index stay away, as when the disk that held them is lost.
+	unusable := func(index string) error {
+		address, err := url.Parse(os.Getenv("NACHO_TEST_OPENSEARCH_URL"))
+		if err != nil {
+			return err
+		}
+		client := opensearch.New(opensearch.Config{URL: address})
+		return errors.Join(
+			client.Do(t.Context(), http.MethodPost, index+"/_close", nil, nil, nil),
+			client.Do(t.Context(), http.MethodPut, index+"/_settings", nil, map[string]any{"index.routing.allocation.require._name": "nobody"}, nil),
+			client.Do(t.Context(), http.MethodPost, index+"/_open", url.Values{"wait_for_active_shards": {"0"}}, nil, nil),
+		)
+	}
 	for _, tc := range []struct {
 		name   string
 		breaks func(index string) error
 		kept   bool
+		// waits is a case after which searches do not go to the index yet.
+		waits bool
 	}{
-		{"nothing happened", func(string) error { return nil }, true},
-		{"the index is gone", func(string) error { return d.Deps.SearchEngine.RemoveOthers(t.Context(), "") }, false},
-		{"it has the layout of an earlier release", func(string) error {
+		{name: "nothing happened", breaks: func(string) error { return nil }, kept: true},
+		{name: "another index was left", breaks: func(string) error {
+			var err error
+			left, err = d.Deps.SearchEngine.Create(t.Context())
+			return err
+		}, kept: true},
+		{name: "the index is gone", breaks: func(string) error { return d.Deps.SearchEngine.RemoveOthers(t.Context(), "") }},
+		{name: "it has the layout of an earlier release", breaks: func(string) error {
 			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set layout = $1", searchengine.Layout-1)
 			return err
-		}, false},
-		{"it has that of a newer release whose pods are there", func(string) error {
+		}},
+		{name: "it has that of a newer release whose pods are there", breaks: func(string) error {
 			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set layout = $1", searchengine.Layout+1)
 			return err
-		}, true},
-		{"the newer release was taken back", func(string) error {
+		}, kept: true, waits: true},
+		{name: "the newer release was taken back", breaks: func(string) error {
 			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set looked_at = now() - interval '16 minutes'")
 			return err
-		}, false},
-		{"nobody looked after it for a while", func(string) error {
+		}},
+		{name: "a part of it is missing", breaks: unusable, kept: true, waits: true},
+		{name: "that part stays away", breaks: func(string) error {
+			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set looked_at = looked_at - interval '16 minutes'")
+			return err
+		}},
+		{name: "the prefix is another one", breaks: func(index string) error {
+			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set index_name = 'other' || index_name")
+			return err
+		}},
+		{name: "nobody looked after it for a while", breaks: func(string) error {
 			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set looked_at = now() - interval '16 minutes'")
 			return err
-		}, false},
-		{"the database came back from an earlier time", func(string) error {
+		}},
+		{name: "the database came back from an earlier time", breaks: func(string) error {
 			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set looks = looks - 1")
 			return err
-		}, false},
-		{"the index came back from an earlier time", func(index string) error {
+		}},
+		{name: "the index came back from an earlier time", breaks: func(string) error {
 			_, err := d.Owner(t).Exec(t.Context(), "update search_engine set looks = looks + 2")
 			return err
-		}, false},
+		}},
 	} {
 		before := indexName(t, d)
 		if err := tc.breaks(before); err != nil {
@@ -427,8 +618,16 @@ func TestAnIndexThatIsNotRightIsBuiltAnew(t *testing.T) {
 		if (before == after) != tc.kept {
 			t.Errorf("%s: the index is %s after %s", tc.name, after, before)
 		}
-		if d.Count(t, "select layout from search_engine") != searchengine.Layout {
+		if tc.waits {
 			continue
+		}
+		for _, other := range []string{before, left} {
+			if other == "" || other == after {
+				continue
+			}
+			if found, err := d.Deps.SearchEngine.Inspect(t.Context(), other); err != nil || found.Writable {
+				t.Errorf("%s: the index %s is still there, %v", tc.name, other, err)
+			}
 		}
 		said++
 		d.Say(t, ada, acme, general.Id, fmt.Sprintf("dashboard %d", said))
@@ -550,8 +749,8 @@ func TestAnIndexIsBuiltWhilePeopleWrite(t *testing.T) {
 	}
 }
 
-// A list that the engine began goes on where it stopped when PostgreSQL has to go on with it, in both orders, and one that
-// PostgreSQL began by relevance it also ends.
+// A list that the engine began goes on where it stopped when PostgreSQL has to go on with it, in both orders and
+// whichever page it stopped at, and one that PostgreSQL began by relevance it also ends.
 func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 	t.Parallel()
 	engine := newFailingEngine(t)
@@ -559,10 +758,12 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
-	for i := range 6 {
-		d.Say(t, ada, acme, general.Id, "budget"+strings.Repeat(" and budget", i%3))
+	// Many are worth the same but for their age, which the index knows less exactly than PostgreSQL.
+	for i := range 9 {
+		d.Say(t, ada, acme, general.Id, "budget"+strings.Repeat(" and budget", max(i-5, 0)))
+		d.Say(t, ada, acme, general.Id, "nothing of it")
 	}
-	inside := d.Say(t, ada, acme, general.Id, "the holidaybudget")
+	d.Say(t, ada, acme, general.Id, "the holidaybudget")
 	d.Index(t)
 	turn := func(answers bool) {
 		mode := engineRefuses
@@ -572,48 +773,59 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 		engine.is(mode)
 		chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
 	}
-	const size = 2
-	page := func(sort openapi.SearchSort, cursor *string) openapi.SearchResultList {
+	page := func(query string, sort openapi.SearchSort, cursor *string) openapi.SearchResultList {
 		t.Helper()
-		limit := size
-		list, err := d.Chat.SearchMessages(t.Context(), ada.Principal(), acme.Id, "budget", chat.SearchFilter{}, &sort, cursor, &limit)
+		limit := 2
+		list, err := d.Chat.SearchMessages(t.Context(), ada.Principal(), acme.Id, query, chat.SearchFilter{}, &sort, cursor, &limit)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return list
 	}
-	for _, sort := range []openapi.SearchSort{openapi.Newest, openapi.Relevance} {
-		for _, begins := range []bool{true, false} {
-			turn(begins)
-			list := page(sort, nil)
-			if list.PartsOfWords != begins {
-				t.Fatalf("%s: the first page comes from the engine: %t, want %t", sort, list.PartsOfWords, begins)
-			}
-			var got []uuid.UUID
-			for {
-				for _, hit := range list.Items {
-					got = append(got, hit.Message.Id)
+	for _, tc := range []struct {
+		query string
+		// with and without are the hits with and without the parts of words.
+		with, without int
+	}{{"budget", 10, 9}, {"-budget", 10, 10}} {
+		for _, sort := range []openapi.SearchSort{openapi.Newest, openapi.Relevance} {
+			for _, begins := range []bool{true, false} {
+				for _, pages := range []int{1, 2, 3} {
+					name := fmt.Sprintf("%s, %s, begun by the engine: %t, %d pages", tc.query, sort, begins, pages)
+					turn(begins)
+					list := page(tc.query, sort, nil)
+					if list.PartsOfWords != begins {
+						t.Fatalf("%s: the first page comes from the engine: %t", name, list.PartsOfWords)
+					}
+					got := map[uuid.UUID]int{}
+					for number := 1; ; number++ {
+						for _, hit := range list.Items {
+							got[hit.Message.Id]++
+						}
+						if list.NextCursor == nil {
+							break
+						}
+						if number == pages {
+							turn(!begins)
+						}
+						list = page(tc.query, sort, list.NextCursor)
+						if sort == openapi.Relevance && !begins && list.PartsOfWords {
+							t.Errorf("%s: the engine goes on with a list it cannot have begun", name)
+						}
+					}
+					// The part of a word comes first by time and last by relevance: whoever answers there decides.
+					want := tc.without
+					if sort == openapi.Newest && begins {
+						want = tc.with
+					}
+					if len(got) != want {
+						t.Errorf("%s: %d hits, want %d", name, len(got), want)
+					}
+					for id, times := range got {
+						if times > 1 {
+							t.Errorf("%s: %s comes %d times", name, id, times)
+						}
+					}
 				}
-				if list.NextCursor == nil {
-					break
-				}
-				turn(!begins)
-				list = page(sort, list.NextCursor)
-				if sort == openapi.Relevance && list.PartsOfWords {
-					t.Errorf("%s: the engine goes on with a list it cannot have begun or left", sort)
-				}
-			}
-			unique := slices.Compact(slices.SortedFunc(slices.Values(got), func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) }))
-			// The engine finds one more, by a part of a word: by time it comes first.
-			want := 6
-			if sort == openapi.Newest && begins {
-				want = 7
-			}
-			if len(got) != len(unique) || len(got) != want {
-				t.Errorf("%s, begun by the engine: %t: %d hits, %d of them different, want %d", sort, begins, len(got), len(unique), want)
-			}
-			if slices.Contains(got, inside.Id) != (want == 7) {
-				t.Errorf("%s, begun by the engine: %t: the part of a word is found: %t", sort, begins, want != 7)
 			}
 		}
 	}

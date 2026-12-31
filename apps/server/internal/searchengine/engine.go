@@ -35,16 +35,16 @@ const (
 	// pause is how long a pod asks PostgreSQL alone after a search with the engine failed, so that not every reader waits
 	// for one that does not answer.
 	pause = 15 * time.Second
-	// LargestDelay is how far the index may be behind for searches to go to it: what was sent before that is found.
-	LargestDelay = 30 * time.Second
+	// largestDelay is how far the index may be behind for searches to go to it: what was sent before that is found.
+	largestDelay = 30 * time.Second
 	// hold is how long nobody writes after it failed: an engine whose disk is full answers and refuses every message.
 	hold = 10 * time.Second
 	// awaitInterval is how often somebody who waits for the engine looks whether it is there.
 	awaitInterval = 250 * time.Millisecond
-	// bulkTimeout is how long one request with documents may take.
-	bulkTimeout = 20 * time.Second
-	// bulks is how many of them a pod has under way at once. What comes meanwhile goes together with the next.
-	bulks = 2
+	// batchTimeout is how long the documents that go together may take, in one request or several (opensearch.Client.Bulk).
+	batchTimeout = 100 * time.Second
+	// batches is how many of these a pod has under way at once. What comes meanwhile goes together with the next.
+	batches = 2
 	// removed is the version of a document that is gone for good: no revision reaches it.
 	removed = math.MaxInt64 - 1
 	// metaLooks is where the index notes how often somebody has looked at it (Engine.Note).
@@ -55,7 +55,7 @@ const (
 // not be written.
 var ErrNoIndex = errors.New("the index of the search engine does not exist")
 
-// Engine is the engine of an installation. It says how it is doing as a metric (prometheus.Collector).
+// Engine is the engine of an installation. It says whether it answers as a metric (prometheus.Collector).
 type Engine struct {
 	client *opensearch.Client
 	prefix string
@@ -74,7 +74,7 @@ type Engine struct {
 	ready       bool
 	pausedUntil time.Time
 	// next holds, for each index, what goes with the next request.
-	next   map[string]*bulk
+	next   map[string]*batch
 	flight chan struct{}
 }
 
@@ -92,7 +92,7 @@ func New(client *opensearch.Client, prefix string) *Engine {
 			Name: "nacho_searches_total",
 			Help: "Searches in messages by what answered them: opensearch, or postgresql while the search engine could not. Only where the installation has one.",
 		}, []string{"engine"}),
-		next: map[string]*bulk{}, flight: make(chan struct{}, bulks),
+		next: map[string]*batch{}, flight: make(chan struct{}, batches),
 	}
 	// Every series from the start: a rate over a counter that appears late misses its first increase.
 	for _, engine := range []string{AnsweredHere, AnsweredByDatabase} {
@@ -101,15 +101,12 @@ func New(client *opensearch.Client, prefix string) *Engine {
 	return e
 }
 
-func (e *Engine) Describe(ch chan<- *prometheus.Desc) {
-	e.up.Describe(ch)
-	e.searches.Describe(ch)
-}
+func (e *Engine) Describe(ch chan<- *prometheus.Desc) { e.up.Describe(ch) }
 
-func (e *Engine) Collect(ch chan<- prometheus.Metric) {
-	e.up.Collect(ch)
-	e.searches.Collect(ch)
-}
+func (e *Engine) Collect(ch chan<- prometheus.Metric) { e.up.Collect(ch) }
+
+// Searches is the metric of Answered, for the pods that search.
+func (e *Engine) Searches() prometheus.Collector { return e.searches }
 
 // What answered a search, the label of the metric.
 const (
@@ -142,10 +139,13 @@ func (e *Engine) Look(ctx context.Context, state State) {
 	ctx, cancel := context.WithTimeout(ctx, lookTimeout)
 	defer cancel()
 	index, err := e.published(ctx)
+	ready := err == nil && index != "" && index == state.Index && state.Layout == Layout && state.Complete && state.Delay < largestDelay
+	if ready {
+		ready, err = e.whole(ctx, index)
+	}
 	if ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled) {
 		return // the pod stops
 	}
-	ready := err == nil && index != "" && index == state.Index && state.Layout == Layout && state.Complete && state.Delay < LargestDelay
 	e.mu.Lock()
 	before := e.ready
 	e.setAnswers(ctx, err)
@@ -156,8 +156,7 @@ func (e *Engine) Look(ctx context.Context, state State) {
 	}
 }
 
-// published returns the index that is complete, empty without one, after asking it something: an index whose shards are
-// not there answers no search.
+// published returns the index that searches reach, empty without one.
 func (e *Engine) published(ctx context.Context) (string, error) {
 	var aliases map[string]ignored
 	// Among its own indices: OpenSearch refuses a question about all of them to a user who may only see these.
@@ -171,14 +170,22 @@ func (e *Engine) published(ctx context.Context) (string, error) {
 	if len(aliases) != 1 {
 		return "", nil
 	}
-	nothing := object{"size": 0, "query": object{"match_none": object{}}}
-	if err := e.client.Do(ctx, http.MethodPost, e.alias()+"/_search", url.Values{"allow_partial_search_results": {"false"}}, nothing, nil); err != nil {
-		return "", err
-	}
 	for index := range aliases {
 		return index, nil
 	}
 	return "", nil
+}
+
+// whole reports whether an index can be searched, by asking it something: OpenSearch refuses that while a part of the
+// index is missing, although it answers itself. The error says that it does not.
+func (e *Engine) whole(ctx context.Context, index string) (bool, error) {
+	nothing := object{"size": 0, "query": object{"match_none": object{}}}
+	err := e.client.Do(ctx, http.MethodPost, index+"/_search", url.Values{"allow_partial_search_results": {"false"}}, nothing, nil)
+	var refusal *opensearch.Error
+	if errors.As(err, &refusal) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // ignored is a part of an answer nobody reads.
@@ -303,49 +310,49 @@ func (e *Engine) Write(ctx context.Context, index string, documents []Document, 
 	return nil
 }
 
-// bulk is what goes to an index with one request.
-type bulk struct {
+// batch is what goes to an index together.
+type batch struct {
 	actions []opensearch.Action
 	results []opensearch.Result
 	err     error
 	done    chan struct{}
 }
 
-// send adds actions to the next request to the index and waits for it. While others are under way it fills up, so that
+// send adds actions to the next batch for the index and waits for it. While others are under way it fills up, so that
 // many messages at once make few requests.
 func (e *Engine) send(ctx context.Context, index string, actions []opensearch.Action) ([]opensearch.Result, error) {
 	e.mu.Lock()
-	batch := e.next[index]
-	if batch == nil {
-		batch = &bulk{done: make(chan struct{})}
-		e.next[index] = batch
-		go e.carryOut(index, batch)
+	together := e.next[index]
+	if together == nil {
+		together = &batch{done: make(chan struct{})}
+		e.next[index] = together
+		go e.carryOut(index, together)
 	}
-	from := len(batch.actions)
-	batch.actions = append(batch.actions, actions...)
+	from := len(together.actions)
+	together.actions = append(together.actions, actions...)
 	e.mu.Unlock()
 	select {
-	case <-batch.done:
-		if batch.err != nil {
-			return nil, batch.err
+	case <-together.done:
+		if together.err != nil {
+			return nil, together.err
 		}
-		return batch.results[from : from+len(actions)], nil
+		return together.results[from : from+len(actions)], nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
 
-// carryOut makes the request of a batch once it is its turn. It belongs to several jobs, so none of them ends it.
-func (e *Engine) carryOut(index string, batch *bulk) {
+// carryOut writes a batch once it is its turn. It belongs to several jobs, so none of them ends it.
+func (e *Engine) carryOut(index string, together *batch) {
 	e.flight <- struct{}{}
 	defer func() { <-e.flight }()
 	e.mu.Lock()
 	delete(e.next, index)
 	e.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), bulkTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), batchTimeout)
 	defer cancel()
-	batch.results, batch.err = e.client.Bulk(ctx, writeAlias(index), batch.actions)
-	close(batch.done)
+	together.results, together.err = e.client.Bulk(ctx, writeAlias(index), together.actions)
+	close(together.done)
 }
 
 // Create makes a new, empty index and returns its name.
@@ -359,6 +366,9 @@ func (e *Engine) Create(ctx context.Context) (string, error) {
 	return index, nil
 }
 
+// Names reports whether an index has a name that this installation gives. Under another prefix it has other ones.
+func (e *Engine) Names(index string) bool { return e.names.MatchString(index) }
+
 // Condition is how an index is found.
 type Condition struct {
 	// Looks is the number it notes (Note).
@@ -366,6 +376,8 @@ type Condition struct {
 	// Writable and Published are whether Write reaches it and whether searches do.
 	Writable  bool
 	Published bool
+	// Whole is whether all of it is there.
+	Whole bool
 }
 
 // Inspect returns the condition of an index, the zero value without it.
@@ -387,6 +399,9 @@ func (e *Engine) Inspect(ctx context.Context, index string) (Condition, error) {
 	condition := Condition{Looks: found.Mappings.Meta[metaLooks]}
 	_, condition.Writable = found.Aliases[writeAlias(index)]
 	_, condition.Published = found.Aliases[e.alias()]
+	if condition.Whole, err = e.whole(ctx, index); err != nil {
+		return Condition{}, fmt.Errorf("search index: %w", err)
+	}
 	return condition, nil
 }
 
@@ -445,7 +460,7 @@ func (e *Engine) indices(ctx context.Context) (map[string]map[string]ignored, er
 	found := map[string]map[string]ignored{}
 	for index, of := range answer {
 		// Another installation can have a prefix that begins like this one.
-		if e.names.MatchString(index) {
+		if e.Names(index) {
 			found[index] = of.Aliases
 		}
 	}

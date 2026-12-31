@@ -2,7 +2,6 @@ package searchengine
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -10,9 +9,9 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// MinPart is how many characters a word of a query needs to be found inside other words as well. The index knows the
+// minPart is how many characters a word of a query needs to be found inside other words as well. The index knows the
 // text in runs of three characters; a shorter word is found only where it stands by itself.
-const MinPart = 3
+const minPart = 3
 
 // Query is what somebody searches for. One of its groups has to match, and of a group every operand.
 type Query struct {
@@ -141,10 +140,10 @@ func (o Operand) part() string {
 		return ""
 	}
 	text := strings.TrimFunc(o.Text, func(r rune) bool { return !inWord(r) })
-	if strings.ContainsFunc(text, unicode.IsSpace) || utf8.RuneCountInString(norm.NFC.String(text)) < MinPart {
+	if strings.ContainsFunc(text, unicode.IsSpace) || utf8.RuneCountInString(norm.NFC.String(text)) < minPart {
 		return ""
 	}
-	if text = Fold(text); utf8.RuneCountInString(text) < MinPart {
+	if text = fold(text); utf8.RuneCountInString(text) < minPart {
 		return ""
 	}
 	return text
@@ -167,8 +166,8 @@ func (q Query) parts() []string {
 // between two characters that are none (apps/web/src/lib/search.ts).
 func inWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) }
 
-// Fold writes text the way parts of words are compared: in lower case, an umlaut as the vowel below it, ß as ss.
-func Fold(text string) string {
+// fold writes text the way parts of words are compared: in lower case, an umlaut as the vowel below it, ß as ss.
+func fold(text string) string {
 	text = norm.NFD.String(strings.ToLower(text))
 	text = strings.Map(func(r rune) rune {
 		if r == '\u0308' {
@@ -190,7 +189,7 @@ func (q Query) MatchedWords(text string, most int) []string {
 	var matched []string
 	seen := map[string]bool{}
 	for run := range strings.FieldsFuncSeq(text, unicode.IsSpace) {
-		folded := Fold(run)
+		folded := fold(run)
 		var words, foldedWords []string
 		for i, part := range parts {
 			if !strings.Contains(folded, part) {
@@ -199,7 +198,7 @@ func (q Query) MatchedWords(text string, most int) []string {
 			if words == nil {
 				words = strings.FieldsFunc(run, func(r rune) bool { return !inWord(r) })
 				for _, word := range words {
-					foldedWords = append(foldedWords, Fold(word))
+					foldedWords = append(foldedWords, fold(word))
 				}
 			}
 			for _, word := range covering(words, foldedWords, wanted[i]) {
@@ -277,44 +276,9 @@ func placed(words []Word) string {
 				return '_'
 			}
 			return r
-		}, Fold(word.Text)))
+		}, fold(word.Text)))
 		out.WriteByte(' ')
 		next = word.Place + 1
 	}
 	return strings.TrimSuffix(out.String(), " ")
-}
-
-// wordsOf reads the words of a tsvector in the way PostgreSQL writes it, 'word':1,3 'other':2, in the order of their
-// places.
-func wordsOf(vector string) []Word {
-	var words []Word
-	for vector != "" {
-		_, rest, found := strings.Cut(vector, "'")
-		if !found {
-			break
-		}
-		var word strings.Builder
-		i := 0
-		for i < len(rest) {
-			if c := rest[i]; c == '\'' || c == '\\' {
-				// Both stand twice within a word; a single quote ends it.
-				if i+1 >= len(rest) || rest[i+1] != c {
-					break
-				}
-				i++
-			}
-			word.WriteByte(rest[i])
-			i++
-		}
-		rest = strings.TrimPrefix(rest[min(i+1, len(rest)):], ":")
-		places, after, _ := strings.Cut(rest, " ")
-		for place := range strings.SplitSeq(places, ",") {
-			if number, err := strconv.Atoi(place); err == nil {
-				words = append(words, Word{Text: word.String(), Place: number})
-			}
-		}
-		vector = after
-	}
-	slices.SortStableFunc(words, func(a, b Word) int { return a.Place - b.Place })
-	return words
 }

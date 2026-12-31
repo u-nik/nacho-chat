@@ -5,7 +5,6 @@ _meta:
 # indexes with everything about them, nothing else.
 nacho:
   cluster_permissions:
-    - cluster:monitor/main
     - indices:data/write/bulk
   index_permissions:
     - index_patterns: ["nacho-messages*"]

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const attendSearchEngine = `-- name: AttendSearchEngine :exec
@@ -172,10 +173,10 @@ select m.id, m.revision, m.conversation_id, m.author_id, m.created_at,
        n.names <> '' as has_file,
        t.own::text as own,
        t.forwarded::text as forwarded,
-       to_tsvector(nacho_search_config('de'), t.own)::text as own_de,
-       to_tsvector(nacho_search_config('en'), t.own)::text as own_en,
-       to_tsvector(nacho_search_config('de'), t.forwarded)::text as forwarded_de,
-       to_tsvector(nacho_search_config('en'), t.forwarded)::text as forwarded_en
+       to_tsvector(nacho_search_config('de'), t.own) as own_de,
+       to_tsvector(nacho_search_config('en'), t.own) as own_en,
+       to_tsvector(nacho_search_config('de'), t.forwarded) as forwarded_de,
+       to_tsvector(nacho_search_config('en'), t.forwarded) as forwarded_en
 from messages m
 join message_search x on x.space_id = m.space_id and x.message_id = m.id
 left join message_forwards w on w.space_id = m.space_id and w.message_id = m.id
@@ -215,10 +216,10 @@ type ListSearchDocumentsRow struct {
 	HasFile        bool
 	Own            string
 	Forwarded      string
-	OwnDe          string
-	OwnEn          string
-	ForwardedDe    string
-	ForwardedEn    string
+	OwnDe          pgtype.TSVector
+	OwnEn          pgtype.TSVector
+	ForwardedDe    pgtype.TSVector
+	ForwardedEn    pgtype.TSVector
 }
 
 // What the index of a search engine holds of the given messages, as far as they are in the search at all: their text,
@@ -337,19 +338,22 @@ func (q *Queries) ListSearchedConversations(ctx context.Context, arg ListSearche
 	return items, nil
 }
 
-const lookAtSearchIndex = `-- name: LookAtSearchIndex :one
+const lookAtSearchIndex = `-- name: LookAtSearchIndex :exec
 update search_engine
-set looks     = looks + 1,
+set looks     = $1,
     looked_at = now()
-where index_name = $1::text
-returning looks
+where index_name = $2::text
 `
 
-func (q *Queries) LookAtSearchIndex(ctx context.Context, indexName string) (int64, error) {
-	row := q.db.QueryRow(ctx, lookAtSearchIndex, indexName)
-	var looks int64
-	err := row.Scan(&looks)
-	return looks, err
+type LookAtSearchIndexParams struct {
+	Looks     int64
+	IndexName string
+}
+
+// looks is one more than the index says. It is noted here first, then there.
+func (q *Queries) LookAtSearchIndex(ctx context.Context, arg LookAtSearchIndexParams) error {
+	_, err := q.db.Exec(ctx, lookAtSearchIndex, arg.Looks, arg.IndexName)
+	return err
 }
 
 const noteSearchIndexProgress = `-- name: NoteSearchIndexProgress :exec
@@ -415,19 +419,21 @@ func (q *Queries) SpacesAfter(ctx context.Context, arg SpacesAfterParams) ([]uui
 }
 
 const transactionsUnderWay = `-- name: TransactionsUnderWay :one
-select pg_snapshot_xmin(pg_current_snapshot())::text::bigint as oldest,
-       pg_snapshot_xmax(pg_current_snapshot())::text::bigint as next
+select pg_current_xact_id()::text::bigint as this,
+       pg_snapshot_xmin(pg_current_snapshot())::text::bigint as oldest
 `
 
 type TransactionsUnderWayRow struct {
+	This   int64
 	Oldest int64
-	Next   int64
 }
 
-// The oldest transaction that still runs, and the next one to come: everything before has ended.
+// This transaction, and the oldest one that had not ended when it began: whatever has a lower number than that one is
+// over. The next number to be given out, as pg_snapshot_xmax tells it, is none to wait for: a transaction with a higher
+// one can run already.
 func (q *Queries) TransactionsUnderWay(ctx context.Context) (TransactionsUnderWayRow, error) {
 	row := q.db.QueryRow(ctx, transactionsUnderWay)
 	var i TransactionsUnderWayRow
-	err := row.Scan(&i.Oldest, &i.Next)
+	err := row.Scan(&i.This, &i.Oldest)
 	return i, err
 }

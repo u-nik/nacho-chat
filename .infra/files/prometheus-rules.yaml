@@ -298,8 +298,8 @@ groups:
           description: >-
             For ten minutes {{ $labels.pod }} has had no answer from OpenSearch. PostgreSQL answers the searches as long
             as that lasts, without the parts of words, and nothing gets into the index (5.11).
-      - alert: NachoSearchIndexBehind
-        expr: max by (namespace) (nacho_search_index_delay_seconds) > 600
+      - alert: NachoSearchEngineBehind
+        expr: max by (namespace) (nacho_search_engine_delay_seconds) > 600
         labels:
           severity: warning
         annotations:

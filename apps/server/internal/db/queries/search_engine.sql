@@ -40,17 +40,19 @@ set complete      = true,
     progressed_at = now()
 where index_name = @index_name::text;
 
--- name: LookAtSearchIndex :one
+-- name: LookAtSearchIndex :exec
+-- looks is one more than the index says. It is noted here first, then there.
 update search_engine
-set looks     = looks + 1,
+set looks     = @looks,
     looked_at = now()
-where index_name = @index_name::text
-returning looks;
+where index_name = @index_name::text;
 
 -- name: TransactionsUnderWay :one
--- The oldest transaction that still runs, and the next one to come: everything before has ended.
-select pg_snapshot_xmin(pg_current_snapshot())::text::bigint as oldest,
-       pg_snapshot_xmax(pg_current_snapshot())::text::bigint as next;
+-- This transaction, and the oldest one that had not ended when it began: whatever has a lower number than that one is
+-- over. The next number to be given out, as pg_snapshot_xmax tells it, is none to wait for: a transaction with a higher
+-- one can run already.
+select pg_current_xact_id()::text::bigint as this,
+       pg_snapshot_xmin(pg_current_snapshot())::text::bigint as oldest;
 
 -- name: SpacesAfter :many
 select nacho_spaces_after(@after, @max_rows);
@@ -66,10 +68,10 @@ select m.id, m.revision, m.conversation_id, m.author_id, m.created_at,
        n.names <> '' as has_file,
        t.own::text as own,
        t.forwarded::text as forwarded,
-       to_tsvector(nacho_search_config('de'), t.own)::text as own_de,
-       to_tsvector(nacho_search_config('en'), t.own)::text as own_en,
-       to_tsvector(nacho_search_config('de'), t.forwarded)::text as forwarded_de,
-       to_tsvector(nacho_search_config('en'), t.forwarded)::text as forwarded_en
+       to_tsvector(nacho_search_config('de'), t.own) as own_de,
+       to_tsvector(nacho_search_config('en'), t.own) as own_en,
+       to_tsvector(nacho_search_config('de'), t.forwarded) as forwarded_de,
+       to_tsvector(nacho_search_config('en'), t.forwarded) as forwarded_en
 from messages m
 join message_search x on x.space_id = m.space_id and x.message_id = m.id
 left join message_forwards w on w.space_id = m.space_id and w.message_id = m.id

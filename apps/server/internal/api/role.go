@@ -228,7 +228,7 @@ func NewServices(deps Dependencies) (*Services, error) {
 		chatService.UseMedia(deps.Calls, deps.CallPeople)
 	}
 	if deps.SearchEngine != nil {
-		deps.Metrics.MustRegister(deps.SearchEngine)
+		deps.Metrics.MustRegister(deps.SearchEngine, deps.SearchEngine.Searches())
 		chatService.UseSearchEngine(deps.SearchEngine)
 	}
 	spaceService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)

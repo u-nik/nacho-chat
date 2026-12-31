@@ -99,7 +99,7 @@ func publishes(index string) http.HandlerFunc {
 
 func TestSearchesGoToAnEngineWhoseIndexIsUpToDate(t *testing.T) {
 	t.Parallel()
-	good := State{Index: current, Layout: Layout, Complete: true, Delay: LargestDelay - time.Second}
+	good := State{Index: current, Layout: Layout, Complete: true, Delay: largestDelay - time.Second}
 	for name, tc := range map[string]struct {
 		change func(*State)
 		answer http.HandlerFunc
@@ -107,7 +107,7 @@ func TestSearchesGoToAnEngineWhoseIndexIsUpToDate(t *testing.T) {
 		up     float64
 	}{
 		"up to date":                {func(*State) {}, publishes(current), true, 1},
-		"behind":                    {func(s *State) { s.Delay = LargestDelay }, publishes(current), false, 1},
+		"behind":                    {func(s *State) { s.Delay = largestDelay }, publishes(current), false, 1},
 		"being built":               {func(s *State) { s.Complete = false }, publishes(current), false, 1},
 		"another layout":            {func(s *State) { s.Layout++ }, publishes(current), false, 1},
 		"another index published":   {func(*State) {}, publishes("nacho-messages-v1-20261231120000-ffffffff"), false, 1},
@@ -121,7 +121,7 @@ func TestSearchesGoToAnEngineWhoseIndexIsUpToDate(t *testing.T) {
 				return
 			}
 			says(503, `{"error":{"type":"search_phase_execution_exception"},"status":503}`)(w, r)
-		}, false, 0},
+		}, false, 1},
 	} {
 		o := newOpenSearch(t, tc.answer)
 		if o.Ready() {
@@ -226,7 +226,7 @@ func TestWritersAtTheSameTimeShareARequest(t *testing.T) {
 		})
 	}
 	// As many requests as may be under way have begun; the others wait together.
-	for len(o.flight) < bulks {
+	for len(o.flight) < batches {
 		time.Sleep(time.Millisecond)
 	}
 	waiting := func() int {

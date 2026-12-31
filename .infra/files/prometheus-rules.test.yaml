@@ -580,9 +580,9 @@ tests:
       - series: nacho_search_engine_up{namespace="nacho", pod="nacho-api-2"}
         values: 1x25
       # A change waits from the fifth minute on. The second namespace is a little behind and catches up.
-      - series: nacho_search_index_delay_seconds{namespace="nacho", pod="nacho-worker-1"}
+      - series: nacho_search_engine_delay_seconds{namespace="nacho", pod="nacho-worker-1"}
         values: 0x5 60+60x20
-      - series: nacho_search_index_delay_seconds{namespace="busy", pod="nacho-worker-1"}
+      - series: nacho_search_engine_delay_seconds{namespace="busy", pod="nacho-worker-1"}
         values: 5 300 600 2 0x20
     alert_rule_test:
       - eval_time: 14m
@@ -598,11 +598,11 @@ tests:
                 that lasts, without the parts of words, and nothing gets into the index (5.11).
       # Exactly ten minutes are not more than ten.
       - eval_time: 2m
-        alertname: NachoSearchIndexBehind
+        alertname: NachoSearchEngineBehind
       - eval_time: 15m
-        alertname: NachoSearchIndexBehind
+        alertname: NachoSearchEngineBehind
       - eval_time: 17m
-        alertname: NachoSearchIndexBehind
+        alertname: NachoSearchEngineBehind
         exp_alerts:
           - exp_labels: { severity: warning, namespace: nacho }
             exp_annotations:

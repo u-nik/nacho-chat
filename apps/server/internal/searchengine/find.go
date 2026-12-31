@@ -53,13 +53,6 @@ func byAge() object {
 	return object{"rank_feature": object{"field": fieldAge, "boost": 1 / math.Ln2, "log": object{"scaling_factor": 1}}}
 }
 
-// Relevance is the relevance PostgreSQL gives a hit of about this worth (RankMessages), for a list that one of the two
-// began and the other goes on with. It reports false for one with only a part of a word: PostgreSQL finds none of these,
-// and all it finds comes before.
-func Relevance(worth float64) (float64, bool) {
-	return worth - wholeWords - baseWorth + agesFrom.Sub(time.Unix(0, 0)).Hours()/halfLife.Hours(), worth >= wholeWords
-}
-
 // Search is a search in the messages of a space.
 type Search struct {
 	Space uuid.UUID
@@ -91,6 +84,9 @@ type Place struct {
 	ID    uuid.UUID
 }
 
+// Inside reports whether a ranked hit has only a part of a word: those with whole words come before.
+func (p Place) Inside() bool { return p.Worth < wholeWords }
+
 // Found is what a search finds, in order.
 type Found struct {
 	Hits []Place
@@ -118,7 +114,7 @@ func (e *Engine) find(ctx context.Context, search Search, texts []string, among 
 	}
 	whole := search
 	if search.Behind != nil {
-		if search.Behind.Worth < wholeWords {
+		if search.Behind.Inside() {
 			// Only their number is of interest any more.
 			whole.Behind, whole.Size = nil, 0
 		} else {
@@ -137,7 +133,7 @@ func (e *Engine) find(ctx context.Context, search Search, texts []string, among 
 	if len(search.Query.parts()) == 0 || rest.Size == 0 && rest.Count == 0 {
 		return found, nil
 	}
-	if search.Behind != nil && search.Behind.Worth >= wholeWords {
+	if search.Behind != nil && !search.Behind.Inside() {
 		rest.Behind = nil
 	}
 	inside, err := e.ask(ctx, rest, matching{language: search.Language, texts: texts, parts: true}, among)
@@ -332,7 +328,7 @@ func (m matching) operand(operand Operand) object {
 	for _, text := range m.texts {
 		ways = append(ways, m.inOrder(text, operand.Words, 0))
 		if part := operand.part(); m.parts && part != "" {
-			ways = append(ways, phrase(text+partsSuffix, part, utf8.RuneCountInString(part)-MinPart+1, 0))
+			ways = append(ways, phrase(text+partsSuffix, part, utf8.RuneCountInString(part)-minPart+1, 0))
 		}
 	}
 	return bestOf(ways)

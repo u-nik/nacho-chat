@@ -888,7 +888,7 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "max(nacho_search_index_delay_seconds{namespace=\"$namespace\"})",
+          "expr": "max(nacho_search_engine_delay_seconds{namespace=\"$namespace\"})",
           "legendFormat": "behind"
         }
       ],

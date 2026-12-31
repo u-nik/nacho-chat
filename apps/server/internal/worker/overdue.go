@@ -50,19 +50,21 @@ func NewRetentionDelay(pool *pgxpool.Pool) *RetentionDelay {
 	}}
 }
 
-// SearchIndexDelay says for how long the index of the search engine has been behind (docs/specification.md 5.11): a few
-// seconds normally. While an index is being built it says for how long that has made no progress. It asks as
+// SearchEngineDelay says for how long the index of the search engine has been behind (docs/specification.md 5.11): a few
+// seconds normally. While there is no complete index it says for how long building it has made no progress. It asks as
 // SpacePurgeDelay does; only an installation with a search engine has it.
-type SearchIndexDelay struct {
+type SearchEngineDelay struct {
 	overdue
 }
 
-func NewSearchIndexDelay(pool *pgxpool.Pool) *SearchIndexDelay {
-	return &SearchIndexDelay{overdue{
-		read: func(ctx context.Context) (float64, error) { return chat.SearchIndexDelay(ctx, pool) }, what: "index of the search engine",
+func NewSearchEngineDelay(pool *pgxpool.Pool) *SearchEngineDelay {
+	started := time.Now()
+	return &SearchEngineDelay{overdue{
+		read: func(ctx context.Context) (float64, error) { return chat.SearchEngineDelay(ctx, pool, started) },
+		what: "index of the search engine",
 		delay: prometheus.NewDesc(
-			"nacho_search_index_delay_seconds",
-			"For how long the index of the search engine has been behind the messages, or its building without progress, 0 if neither; the same on every pod.",
+			"nacho_search_engine_delay_seconds",
+			"For how long the index of the search engine has been behind the messages, or its building without progress, 0 if neither; about the same on every pod.",
 			nil, nil,
 		),
 	}}

@@ -26,6 +26,8 @@ const (
 	// maxBulk is how large the body of one request of Bulk grows. OpenSearch takes up to 100 MB (http.max_content_length),
 	// but holds all of it in memory.
 	maxBulk = 4 << 20
+	// bulkTimeout is how long one of these requests may take.
+	bulkTimeout = 20 * time.Second
 )
 
 // Error is an answer of OpenSearch that says no. It carries the kind of the refusal, not its reason: that one repeats
@@ -230,6 +232,8 @@ func (c *Client) Bulk(ctx context.Context, alias string, actions []Action) ([]Re
 }
 
 func (c *Client) bulk(ctx context.Context, alias string, body []byte, actions int) ([]Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, bulkTimeout)
+	defer cancel()
 	var answer struct {
 		Items []map[string]struct {
 			Status int `json:"status"`

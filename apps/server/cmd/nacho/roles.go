@@ -451,7 +451,7 @@ func runWorker(ctx context.Context) error {
 	}
 	searchEngine := searchEngineOf(cfg.Search)
 	if searchEngine != nil {
-		registry.MustRegister(searchEngine, worker.NewSearchIndexDelay(pool))
+		registry.MustRegister(searchEngine, worker.NewSearchEngineDelay(pool))
 	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 
