@@ -6,6 +6,7 @@ import { PERMISSIONS } from "../../src/constants/roles.ts";
 import {
   can,
   canAddToChannel,
+  canAllowSelfDeleting,
   canCreateSpaces,
   canDeleteMessage,
   canDeleteSpace,
@@ -116,6 +117,7 @@ test("only owners delete, export and import, set the retention, open to applicat
     canImportWorkspace,
     canSetRetention,
     canOpenToApplications,
+    canAllowSelfDeleting,
     canEditRoles,
     canManageDomains,
   ]) {

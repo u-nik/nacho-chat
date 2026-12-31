@@ -5,7 +5,7 @@ import {
   MARKDOWN_WORKER_STALL_MS,
 } from "../constants/chat.ts";
 import { parseReadReply, type ReadRequest } from "./markdown-protocol.ts";
-import { knownReading, PLAIN, type Reading, readMarkdown, remember } from "./markdown-syntax.ts";
+import { forgetReading, knownReading, PLAIN, type Reading, readMarkdown, remember } from "./markdown-syntax.ts";
 
 // Reads other people's texts before the rendering shows them, with a time limit (specification 3.7). The page reads
 // short ones itself right away: even a deliberately crafted one costs only milliseconds there. A worker reads longer
@@ -25,7 +25,7 @@ let ready = false;
 let unavailable = false;
 let sequence = 0;
 // The text the worker is reading right now, and the timer that terminates it if it gets stuck.
-let current: { id: number; text: string; stall: ReturnType<typeof setTimeout> } | null = null;
+let current: { id: number; text: string; stall: ReturnType<typeof setTimeout>; forgotten: boolean } | null = null;
 
 function settle(text: string, reading: Reading): void {
   remember(verdicts, text, reading);
@@ -50,7 +50,7 @@ function next(): void {
   for (let text = queue.shift(); text !== undefined; text = queue.shift()) {
     if (readingNow(text) === undefined) {
       sequence += 1;
-      current = { id: sequence, text, stall: setTimeout(stalled, MARKDOWN_WORKER_STALL_MS) };
+      current = { id: sequence, text, stall: setTimeout(stalled, MARKDOWN_WORKER_STALL_MS), forgotten: false };
       worker.postMessage({ id: sequence, text } satisfies ReadRequest);
       return;
     }
@@ -66,9 +66,11 @@ function receive(data: unknown): void {
     ready = true;
   } else if (current !== null && reply.id === current.id) {
     clearTimeout(current.stall);
-    const { text } = current;
+    const { text, forgotten } = current;
     current = null;
-    settle(text, reply.ms > MARKDOWN_TIME_MAX_MS ? PLAIN : reply.reading);
+    if (!forgotten) {
+      settle(text, reply.ms > MARKDOWN_TIME_MAX_MS ? PLAIN : reply.reading);
+    }
   }
   next();
 }
@@ -123,6 +125,9 @@ export function markdownNow(text: string): boolean | undefined {
 
 // Asks the worker to read a long text; whoever listens (subscribeReadings) learns when it has been read.
 export function requestReading(text: string): void {
+  if (current?.text === text) {
+    current.forgotten = false;
+  }
   if (readingNow(text) !== undefined || current?.text === text || queue.includes(text)) {
     return;
   }
@@ -135,6 +140,19 @@ export function requestReading(text: string): void {
     start();
   }
   next();
+}
+
+// Forgets a text that must not be kept once it is no longer shown (a self-deleting message, specification 3.7).
+export function forgetText(text: string): void {
+  forgetReading(text);
+  verdicts.delete(text);
+  const waiting = queue.indexOf(text);
+  if (waiting >= 0) {
+    queue.splice(waiting, 1);
+  }
+  if (current?.text === text) {
+    current.forgotten = true;
+  }
 }
 
 export function subscribeReadings(listener: () => void): () => void {

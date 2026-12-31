@@ -39,7 +39,7 @@ Der Bot erfährt nur von Unterhaltungen, denen er angehört, und nie von dem, wa
 | **Mitglied gegangen**, aus einer Unterhaltung des Bots | `member.left` |
 | **Bot erwähnt**, mit seinem Namen | `bot.mentioned` |
 
-Von Nachrichten, die ein Space löscht, weil ihre [Frist](../space/retention.md) vorbei ist, erzählt kein Event.
+Von Nachrichten, die ein Space löscht, weil ihre [Frist](../space/retention.md) vorbei ist, erzählt kein Event. Eine [selbstlöschende Nachricht](../messages/self-deleting.md) kommt ohne ihren Text an und ohne **Bot erwähnt**: Ihr `body` ist leer, und `selfDeleting` ist gesetzt.
 
 Neben den gewählten bekommt jedes Abonnement drei weitere Arten von Aufrufen: `challenge`, `resync` und `test`.
 

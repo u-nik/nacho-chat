@@ -49,6 +49,23 @@ func NewRetentionDelay(pool *pgxpool.Pool) *RetentionDelay {
 	}}
 }
 
+// SelfDeletingDelay says for how long the self-deleting message that has waited longest should have been gone
+// (docs/specification.md 3.7): normally the moment until its job runs. It asks as SpacePurgeDelay does.
+type SelfDeletingDelay struct {
+	overdue
+}
+
+func NewSelfDeletingDelay(pool *pgxpool.Pool) *SelfDeletingDelay {
+	return &SelfDeletingDelay{overdue{
+		read: dbgen.New(pool).SelfDeletingDelay, what: "deletion of self-deleting messages",
+		delay: prometheus.NewDesc(
+			"nacho_self_deleting_delay_seconds",
+			"For how long the self-deleting message that has waited longest should have been deleted, 0 without one; the same on every pod.",
+			nil, nil,
+		),
+	}}
+}
+
 // overdue is a delay the database tells whenever somebody asks.
 type overdue struct {
 	read   func(context.Context) (float64, error)

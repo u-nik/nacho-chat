@@ -30,7 +30,7 @@ export function RepliedMark({ spaceId, root, onOpen }: RepliedMarkProps) {
       : root.kind === "call"
         ? messages.call.entry
         : root.body === ""
-          ? withoutText(root.attachmentCount, messages)
+          ? withoutText({ attachments: { length: root.attachmentCount } }, messages)
           : decodeMentions(root.body, named.mentions, channelName, knownCodeRanges, named.groupMentions).text;
   return (
     <button

@@ -100,6 +100,12 @@ export function canOpenToApplications(role: Role): boolean {
   return role === "owner";
 }
 
+// Allowing messages that delete themselves (3.7), or ruling them out: a company that has to keep its messages decides it
+// through its owners.
+export function canAllowSelfDeleting(role: Role): boolean {
+  return role === "owner";
+}
+
 // After how many days the Space, or a channel of it, deletes messages (3.35): nobody can take that back, and the owners
 // answer for what a company has to keep or to delete.
 export function canSetRetention(role: Role): boolean {

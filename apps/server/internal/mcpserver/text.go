@@ -89,6 +89,8 @@ type message struct {
 	Replies   int        `json:"replies,omitempty" jsonschema:"number of replies in its thread"`
 	ReplyTo   string     `json:"replyTo,omitempty" jsonschema:"for a reply, the ID of the message it replies to"`
 	Deleted   bool       `json:"deleted,omitempty"`
+	// SelfDeleting tells a message without text apart from an empty one.
+	SelfDeleting bool `json:"selfDeleting,omitempty" jsonschema:"the message deletes itself: only the people it was sent to can read it, in Nacho, and no application gets its text; it cannot be replied to"`
 }
 
 func at(t time.Time) time.Time {
@@ -129,6 +131,7 @@ func messageOf(from openapi.Message, channels map[uuid.UUID]string) message {
 	if from.Thread != nil {
 		shown.Replies = from.Thread.ReplyCount
 	}
+	shown.SelfDeleting = from.SelfDeleting != nil
 	if from.ThreadRootId != nil {
 		shown.ReplyTo = from.ThreadRootId.String()
 	}

@@ -7,7 +7,7 @@ You read a message and cannot deal with it right now: save it, and Nacho reminds
 
 ## Save a message
 
-Open the menu of the message and choose **Save for later**. This works for every message and every reply you can read, also in an archived channel. A small mark above the text shows you that the message is saved.
+Open the menu of the message and choose **Save for later**. This works for every message and every reply you can read, also in an archived channel, except for [self-deleting messages](./self-deleting.md). A small mark above the text shows you that the message is saved.
 
 **Remove from saved** in the same menu takes it out again.
 

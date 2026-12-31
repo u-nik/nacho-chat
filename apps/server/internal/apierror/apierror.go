@@ -60,6 +60,7 @@ const (
 	CodeMessageWouldBeEmpty      Code = "message_would_be_empty"
 	CodeNameRequired             Code = "name_required"
 	CodeNotFound                 Code = "not_found"
+	CodeOpeningEnded             Code = "opening_ended"
 	CodeOriginRejected           Code = "origin_rejected"
 	CodePostingRestricted        Code = "posting_restricted"
 	CodePreconditionFailed       Code = "precondition_failed"
@@ -88,7 +89,7 @@ var Codes = []Code{
 	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeDomainTaken, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeImportMovedOn, CodeImportRunning, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
-	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOpeningEnded, CodeOriginRejected,
 	CodePostingRestricted, CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeRoleNameTaken, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNewerVersion, CodeWorkflowNoAccess,
@@ -266,6 +267,12 @@ func MemberOfOtherSpace() *Error {
 // ActionClosed answers a choice of buttons that take none any more: decided, expired or closed.
 func ActionClosed() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeActionClosed, Message: "the buttons take no choice any more"}
+}
+
+// OpeningEnded answers whoever opens a self-deleting message after their time with it, or after its own end
+// (docs/specification.md 3.7).
+func OpeningEnded() *Error {
+	return &Error{Status: http.StatusGone, Code: CodeOpeningEnded, Message: "the time to read the message is over"}
 }
 
 // ConversationArchived answers a change to an archived channel or to what is said in it.

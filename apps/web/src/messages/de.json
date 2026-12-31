@@ -416,6 +416,7 @@
     "workflow_failing": "Dieser Workflow wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen.",
     "workflow_newer_version": "Dieser Workflow stammt aus einer neueren Version von Nacho. Er läuft, sobald der Server aktualisiert ist.",
     "workflow_no_access": "Der Bot dieses Workflows ist nicht mehr in diesem Channel.",
+    "opening_ended": "Deine Zeit zum Lesen dieser Nachricht ist vorbei.",
     "network": "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
     "timeout": "Der Server hat zu lange nicht geantwortet.",
     "unknown": "Etwas ist schiefgegangen."
@@ -1052,6 +1053,55 @@
       "lost": "nicht dabei: konnte nicht kopiert werden"
     }
   },
+  "selfDeleting": {
+    "message": "Selbstlöschende Nachricht",
+    "menu": "Nach dem Öffnen lesbar für",
+    "times": {
+      "minute": "1 Minute",
+      "tenMinutes": "10 Minuten",
+      "hour": "1 Stunde",
+      "day": "1 Tag"
+    },
+    "suggested": "Empfohlen",
+    "ordinary": "Als gewöhnliche Nachricht senden",
+    "unavailable": {
+      "files": "mit Dateien nicht möglich",
+      "clip": "mit einer Aufnahme nicht möglich"
+    },
+    "sending": {
+      "minute": "Diese Nachricht löscht sich selbst: Wer sie öffnet, kann sie 1 Minute lang lesen.",
+      "tenMinutes": "Diese Nachricht löscht sich selbst: Wer sie öffnet, kann sie 10 Minuten lang lesen.",
+      "hour": "Diese Nachricht löscht sich selbst: Wer sie öffnet, kann sie 1 Stunde lang lesen.",
+      "day": "Diese Nachricht löscht sich selbst: Wer sie öffnet, kann sie 1 Tag lang lesen."
+    },
+    "promise": "Nur Text, ohne Dateien. Nach {days, plural, one {# Tag} other {# Tagen}} ist sie für alle weg. Wer sie liest, kann den Text trotzdem kopieren oder den Bildschirm fotografieren, und ein Backup von Nacho kann ihn noch bis zu {backupDays, plural, one {# Tag} other {# Tage}} enthalten.",
+    "noFiles": "mit einer selbstlöschenden Nachricht nicht möglich",
+    "refused": {
+      "shared": "Dieser Channel ist mit einem anderen Space geteilt: Selbstlöschende Nachrichten sind hier nicht möglich.",
+      "notAllowed": "Die Owner erlauben in diesem Space keine selbstlöschenden Nachrichten mehr."
+    },
+    "covered": {
+      "minute": "Sobald du sie öffnest, kannst du sie 1 Minute lang lesen.",
+      "tenMinutes": "Sobald du sie öffnest, kannst du sie 10 Minuten lang lesen.",
+      "hour": "Sobald du sie öffnest, kannst du sie 1 Stunde lang lesen.",
+      "day": "Sobald du sie öffnest, kannst du sie 1 Tag lang lesen."
+    },
+    "open": "Öffnen",
+    "openAgain": "Wieder öffnen",
+    "left": {
+      "seconds": "{count, plural, one {Noch # Sekunde} other {Noch # Sekunden}}",
+      "minutes": "{count, plural, one {Noch # Minute} other {Noch # Minuten}}",
+      "hours": "{count, plural, one {Noch # Stunde} other {Noch # Stunden}}",
+      "hoursAndMinutes": "Noch {hours, number} Std. {minutes, number} Min."
+    },
+    "over": "Deine Zeit zum Lesen ist vorbei.",
+    "outsider": "Nur wer beim Senden schon hier war, kann sie öffnen.",
+    "own": {
+      "show": "Text zeigen",
+      "opened": "{readers, plural, =0 {Niemand kann sie öffnen.} one {Geöffnet von {opened, number} von # Person.} other {Geöffnet von {opened, number} von # Personen.}}",
+      "ends": "Spätestens für alle weg: {at}."
+    }
+  },
   "linkPreviews": {
     "list": "Vorschauen der Links",
     "label": "Vorschau: {name}",
@@ -1080,7 +1130,8 @@
     "refused": {
       "empty": "{name} ist leer und wurde nicht angehängt.",
       "too_large": "{name} ist größer als {limit} und wurde nicht angehängt.",
-      "too_many": "{name} wurde nicht angehängt: An eine Nachricht passen höchstens {limit, number} Dateien."
+      "too_many": "{name} wurde nicht angehängt: An eine Nachricht passen höchstens {limit, number} Dateien.",
+      "text_only": "{name}: Eine selbstlöschende Nachricht nimmt keine Dateien mit."
     },
     "dismiss": "Hinweis schließen",
     "dropHere": "Dateien hier ablegen",
@@ -2368,7 +2419,15 @@
       "membersMayConnectApps": {
         "label": "Diesen Space für Anwendungen öffnen",
         "hint": "Alle außer Gästen dürfen dann eine Anwendung verbinden. Wer sie anbietet, erhält, was sie liest: alles, was ihre Person hier sieht, auch private Channels und Direktnachrichten. Solange das aus ist, erreicht keine Anwendung diesen Space."
+      },
+      "selfDeletingMessages": {
+        "label": "Selbstlöschende Nachrichten erlauben",
+        "hint": "Lass das aus, wenn ihr aufbewahren müsst, was hier geschrieben wird. Wer es ausschaltet, verhindert neue; die schon gesendeten laufen ab."
       }
+    },
+    "selfDeleting": {
+      "title": "Selbstlöschende Nachrichten",
+      "text": "Eine Nachricht, die verdeckt ist, bis man sie öffnet, und kurz danach weg: für einen Türcode oder ein vorläufiges Passwort."
     },
     "applications": {
       "title": "Verbundene Anwendungen",
@@ -3613,7 +3672,8 @@
         "membersMayAddEmoji": "Mitglieder dürfen Emoji hinzufügen",
         "membersMayConnectApps": "Offen für Anwendungen",
         "membersMayManageBots": "Mitglieder dürfen Bots verwalten",
-        "linkPreviews": "Link-Vorschauen"
+        "linkPreviews": "Link-Vorschauen",
+        "selfDeletingMessages": "Selbstlöschende Nachrichten"
       },
       "picture": "Bild",
       "handle": "Handle",

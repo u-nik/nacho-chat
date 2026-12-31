@@ -48,6 +48,7 @@ export const LIMITS = {
   retentionNoticeDays: 7,
   retentionCountMax: 100000,
   savedMessagesPerMember: 500,
+  selfDeletingDays: 7,
   keywordsPerMember: 20,
   keywordMinLength: 2,
   keywordLength: 50,

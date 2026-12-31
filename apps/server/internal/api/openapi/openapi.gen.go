@@ -1399,6 +1399,21 @@ func (e MessageKind) Valid() bool {
 	}
 }
 
+// Defines values for MessageOpenedEventType.
+const (
+	MessageOpened MessageOpenedEventType = "message.opened"
+)
+
+// Valid indicates whether the value is a known member of the MessageOpenedEventType enum.
+func (e MessageOpenedEventType) Valid() bool {
+	switch e {
+	case MessageOpened:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MessagesExpiredEventType.
 const (
 	MessagesExpired MessagesExpiredEventType = "messages.expired"
@@ -1474,6 +1489,21 @@ func (e NotificationLevel) Valid() bool {
 	case Mentions:
 		return true
 	case Muted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpeningsChangedEventType.
+const (
+	OpeningsChanged OpeningsChangedEventType = "openings.changed"
+)
+
+// Valid indicates whether the value is a known member of the OpeningsChangedEventType enum.
+func (e OpeningsChangedEventType) Valid() bool {
+	switch e {
+	case OpeningsChanged:
 		return true
 	default:
 		return false
@@ -1687,6 +1717,30 @@ const (
 func (e ReadStateEventType) Valid() bool {
 	switch e {
 	case ReadUpdated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReadableSeconds.
+const (
+	ReadableForADay       ReadableSeconds = 86400
+	ReadableForAMinute    ReadableSeconds = 60
+	ReadableForAnHour     ReadableSeconds = 3600
+	ReadableForTenMinutes ReadableSeconds = 600
+)
+
+// Valid indicates whether the value is a known member of the ReadableSeconds enum.
+func (e ReadableSeconds) Valid() bool {
+	switch e {
+	case ReadableForADay:
+		return true
+	case ReadableForAMinute:
+		return true
+	case ReadableForAnHour:
+		return true
+	case ReadableForTenMinutes:
 		return true
 	default:
 		return false
@@ -3010,6 +3064,10 @@ type AccountExportSpace struct {
 	Messages []ExportedMessage `json:"messages"`
 	Name     string            `json:"name"`
 
+	// Openings The self-deleting messages the account has opened, as long as they exist, without what they say. Missing in a
+	// file of a server that did not know them yet.
+	Openings *[]ExportedOpening `json:"openings,omitempty"`
+
 	// Pins The messages the account pinned, including those of others.
 	Pins []ExportedOwnPin `json:"pins"`
 
@@ -4108,6 +4166,10 @@ type ConversationMessageCreate struct {
 	// message. A message that forwards another one (`forward`), one with `via` and one of a bot never touch a
 	// draft.
 	KeepDraft *bool `json:"keepDraft,omitempty"`
+
+	// SelfDeleting Makes the message one that deletes itself (`createMessage`). A reply never does (`invalid_request` on
+	// `selfDeleting`): the field is part of it so that nobody who sends one there finds the text in the open.
+	SelfDeleting *SelfDeletingCreate `json:"selfDeleting,omitempty"`
 }
 
 // ConversationPlace The place in the conversation of a reply that was also sent there (`createReply`), and what the history shows
@@ -5345,6 +5407,11 @@ type ExportedMessage struct {
 	Kind      MessageKind        `json:"kind"`
 	Reactions []ExportedReaction `json:"reactions"`
 
+	// SelfDeleting For a message that deletes itself, for how long it is readable and when it ends; `null` for every other one.
+	// `body` is its text in the export of its author, and empty in that of a Space. Missing in a file of a pod of
+	// an earlier release.
+	SelfDeleting *SelfDeleting `json:"selfDeleting"`
+
 	// Seq The position in the history; for a reply, the position in the thread.
 	Seq int64 `json:"seq"`
 
@@ -5369,6 +5436,13 @@ type ExportedMessageVersion struct {
 
 	// Via The connected application the message named while it said this.
 	Via *string `json:"via"`
+}
+
+// ExportedOpening defines model for ExportedOpening.
+type ExportedOpening struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	MessageId      openapi_types.UUID `json:"messageId"`
+	OpenedAt       time.Time          `json:"openedAt"`
 }
 
 // ExportedOwnChoice defines model for ExportedOwnChoice.
@@ -6695,6 +6769,14 @@ type Message struct {
 	// Of two versions of the same message, the one with the higher value applies.
 	Revision int `json:"revision"`
 
+	// SelfDeleting Says that the message deletes itself (specification 3.7); `null` for every other message and for a deleted
+	// one. `body` is empty then, and `mentions`, `mentionsAll` and `groupMentions` say nothing about the text:
+	// whoever may open the message gets it from `openMessage`. The same for every reader: which of them a member
+	// has opened, only they learn (`listMessageOpenings`). Such a message can be neither edited nor answered,
+	// forwarded, pinned or saved (`forbidden`; `invalid_request` on `forward`). Missing in the answers and events
+	// of a pod of an earlier release; a client that does not know the field shows a message without text.
+	SelfDeleting *SelfDeleting `json:"selfDeleting"`
+
 	// Seq Position in the conversation, counted from 1; positions of messages that retention has removed are
 	// missing. For a reply, the position in its thread, counted the same way; only in the history of the conversation (`listMessages`), a reply that was also
 	// sent there has its position there.
@@ -6805,6 +6887,10 @@ type MessageCreate struct {
 	// message. A message that forwards another one (`forward`), one with `via` and one of a bot never touch a
 	// draft.
 	KeepDraft *bool `json:"keepDraft,omitempty"`
+
+	// SelfDeleting Makes the message one that deletes itself (`createMessage`). A reply never does (`invalid_request` on
+	// `selfDeleting`): the field is part of it so that nobody who sends one there finds the text in the open.
+	SelfDeleting *SelfDeletingCreate `json:"selfDeleting,omitempty"`
 }
 
 // MessageEvent A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
@@ -6853,6 +6939,45 @@ type MessageList struct {
 	Items []Message `json:"items"`
 }
 
+// MessageOpenedEvent Somebody has opened a self-deleting message for the first time. Goes only to its author, on all devices, and says
+// how many have by now, of how many who may (`countMessageOpenings`), never who. Of two events about a message,
+// the one with the higher `opened` applies.
+type MessageOpenedEvent struct {
+	ConversationId openapi_types.UUID     `json:"conversationId"`
+	MessageId      openapi_types.UUID     `json:"messageId"`
+	Opened         int                    `json:"opened"`
+	Readers        int                    `json:"readers"`
+	SpaceId        openapi_types.UUID     `json:"spaceId"`
+	Type           MessageOpenedEventType `json:"type"`
+}
+
+// MessageOpenedEventType defines model for MessageOpenedEvent.Type.
+type MessageOpenedEventType string
+
+// MessageOpening A self-deleting message the member has opened.
+type MessageOpening struct {
+	MessageId openapi_types.UUID `json:"messageId"`
+
+	// SecondsLeft For how many more seconds the member may read it, rounded up; 0 once their time is over.
+	SecondsLeft int `json:"secondsLeft"`
+}
+
+// MessageOpeningCount How many have opened a self-deleting message, never who.
+type MessageOpeningCount struct {
+	// Opened How many have opened it.
+	Opened int `json:"opened"`
+
+	// Readers How many may open it, with those who have: the active people who belonged to the conversation when it was sent,
+	// without its author.
+	Readers int `json:"readers"`
+}
+
+// MessageOpeningList defines model for MessageOpeningList.
+type MessageOpeningList struct {
+	Items      []MessageOpening `json:"items"`
+	NextCursor *string          `json:"nextCursor"`
+}
+
 // MessagePin Who pinned a message and when.
 type MessagePin struct {
 	At time.Time `json:"at"`
@@ -6872,7 +6997,8 @@ type MessageVersion struct {
 	// AppliedAt Since when the message said this.
 	AppliedAt time.Time `json:"appliedAt"`
 
-	// Body As `Message.body`; empty for a message that had files or forwarded another one and no text.
+	// Body As `Message.body`; empty for a message that had files or forwarded another one and no text, and for one that
+	// deletes itself (`Message.selfDeleting`), which cannot be edited.
 	Body string `json:"body"`
 
 	// Current It is what the message says now.
@@ -7083,6 +7209,29 @@ type OneTimeCodesState struct {
 	RecoveryCodesLeft int       `json:"recoveryCodesLeft"`
 	Since             time.Time `json:"since"`
 }
+
+// OpenedMessage What a self-deleting message says, with the names behind the identifiers in its text, as in `Message`.
+type OpenedMessage struct {
+	// Body The text, Markdown, as in `Message.body`.
+	Body          string           `json:"body"`
+	CustomEmoji   []CustomEmojiRef `json:"customEmoji"`
+	GroupMentions []GroupRef       `json:"groupMentions"`
+	Mentions      []MemberRef      `json:"mentions"`
+
+	// SecondsLeft For how many more seconds the member may read the text, rounded up. A client counts them itself from the moment
+	// it asked, whatever the clock of the device says, and takes the text away at the end.
+	SecondsLeft int `json:"secondsLeft"`
+}
+
+// OpeningsChangedEvent The member has opened a self-deleting message (`openMessage`); the client reloads what they have opened
+// (`listMessageOpenings`). Carries no data. Goes only to this member, on all devices.
+type OpeningsChangedEvent struct {
+	SpaceId openapi_types.UUID       `json:"spaceId"`
+	Type    OpeningsChangedEventType `json:"type"`
+}
+
+// OpeningsChangedEventType defines model for OpeningsChangedEvent.Type.
+type OpeningsChangedEventType string
 
 // OwnedSpace defines model for OwnedSpace.
 type OwnedSpace struct {
@@ -7494,6 +7643,9 @@ type ReadStateUpdate struct {
 	LastReadSeq int64 `json:"lastReadSeq"`
 }
 
+// ReadableSeconds For how long somebody reads a self-deleting message once they have opened it.
+type ReadableSeconds int
+
 // RecoveryCodes defines model for RecoveryCodes.
 type RecoveryCodes struct {
 	RecoveryCodes []string `json:"recoveryCodes"`
@@ -7562,6 +7714,10 @@ type ReplyCreate struct {
 	// message. A message that forwards another one (`forward`), one with `via` and one of a bot never touch a
 	// draft.
 	KeepDraft *bool `json:"keepDraft,omitempty"`
+
+	// SelfDeleting Makes the message one that deletes itself (`createMessage`). A reply never does (`invalid_request` on
+	// `selfDeleting`): the field is part of it so that nobody who sends one there finds the text in the open.
+	SelfDeleting *SelfDeletingCreate `json:"selfDeleting,omitempty"`
 }
 
 // RequestingApplication defines model for RequestingApplication.
@@ -7884,6 +8040,24 @@ type SearchSort string
 
 // SecondFactor defines model for SecondFactor.
 type SecondFactor string
+
+// SelfDeleting defines model for SelfDeleting.
+type SelfDeleting struct {
+	// EndsAt When the message is deleted for everybody at the latest: `selfDeletingDays` after it was sent, or earlier with
+	// the period of the Space or the channel. It goes before that once everybody who may open it has done so and
+	// their time is over.
+	EndsAt time.Time `json:"endsAt"`
+
+	// ReadableSeconds For how long somebody reads a self-deleting message once they have opened it.
+	ReadableSeconds ReadableSeconds `json:"readableSeconds"`
+}
+
+// SelfDeletingCreate Makes the message one that deletes itself (`createMessage`). A reply never does (`invalid_request` on
+// `selfDeleting`): the field is part of it so that nobody who sends one there finds the text in the open.
+type SelfDeletingCreate struct {
+	// ReadableSeconds For how long somebody reads a self-deleting message once they have opened it.
+	ReadableSeconds ReadableSeconds `json:"readableSeconds"`
+}
 
 // SharedChannel defines model for SharedChannel.
 type SharedChannel struct {
@@ -8429,6 +8603,11 @@ type SpaceSettings struct {
 	// SearchLanguage The language in which the search reduces words to their stem and skips stop words. A Space has one:
 	// the one in which most of what is written there is written.
 	SearchLanguage SearchLanguage `json:"searchLanguage"`
+
+	// SelfDeletingMessages People may send messages that delete themselves (`MessageCreate.selfDeleting`). Off by default; only owners
+	// change it. Switched off, nobody sends another one, and those that exist run out. Missing in the answers of a
+	// pod of an earlier release; a client then takes it as off.
+	SelfDeletingMessages bool `json:"selfDeletingMessages"`
 }
 
 // SpaceSettingsUpdate Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
@@ -8451,6 +8630,9 @@ type SpaceSettingsUpdate struct {
 	// done, the search finds older messages only under the word forms that both languages treat the
 	// same.
 	SearchLanguage *SearchLanguage `json:"searchLanguage,omitempty"`
+
+	// SelfDeletingMessages Only an owner changes it; anybody else gets `forbidden`.
+	SelfDeletingMessages *bool `json:"selfDeletingMessages,omitempty"`
 }
 
 // SpaceStorage What the files of the Space take up in the object storage, in bytes. Files in use count toward the quota; beyond
@@ -10390,6 +10572,15 @@ type GetMemberAvatarParams struct {
 	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
 }
 
+// ListMessageOpeningsParams defines parameters for ListMessageOpenings.
+type ListMessageOpeningsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // SearchMessagesParams defines parameters for SearchMessages.
 type SearchMessagesParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -11781,6 +11972,12 @@ type ServerInterface interface {
 	// GetMessageForm The form of a message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form)
 	GetMessageForm(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// OpenMessage Open a self-deleting message
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/opening)
+	OpenMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// CountMessageOpenings How many have opened a self-deleting message
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/openings)
+	CountMessageOpenings(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
 	// DeleteLinkPreview Remove the preview of a link
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position})
 	DeleteLinkPreview(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, position PreviewPosition)
@@ -12078,6 +12275,9 @@ type ServerInterface interface {
 	// PutSidebarSection Collapse or expand a section of the sidebar
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section})
 	PutSidebarSection(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, section Section)
+	// ListMessageOpenings Which self-deleting messages one has opened
+	// (GET /api/v1/spaces/{spaceId}/message-openings)
+	ListMessageOpenings(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMessageOpeningsParams)
 	// SearchMessages Search the messages of the Space
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params SearchMessagesParams)
@@ -16451,6 +16651,94 @@ func (siw *ServerInterfaceWrapper) GetMessageForm(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// OpenMessage operation middleware
+func (siw *ServerInterfaceWrapper) OpenMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.OpenMessage(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CountMessageOpenings operation middleware
+func (siw *ServerInterfaceWrapper) CountMessageOpenings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CountMessageOpenings(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteLinkPreview operation middleware
 func (siw *ServerInterfaceWrapper) DeleteLinkPreview(w http.ResponseWriter, r *http.Request) {
 
@@ -20686,6 +20974,61 @@ func (siw *ServerInterfaceWrapper) PutSidebarSection(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListMessageOpenings operation middleware
+func (siw *ServerInterfaceWrapper) ListMessageOpenings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMessageOpeningsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMessageOpenings(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchMessages operation middleware
 func (siw *ServerInterfaceWrapper) SearchMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -23375,6 +23718,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.DeleteReaction)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/reactions/{emoji}", wrapper.PutReaction)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices", wrapper.CreateMessageChoice)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/opening", wrapper.OpenMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/openings", wrapper.CountMessageOpenings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/message-openings", wrapper.ListMessageOpenings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form", wrapper.GetMessageForm)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/submissions", wrapper.CreateFormSubmission)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins", wrapper.ListPins)
@@ -28426,6 +28772,88 @@ func (response GetMessageFormdefaultJSONResponse) VisitGetMessageFormResponse(w 
 	return err
 }
 
+type OpenMessageRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+}
+
+type OpenMessageResponseObject interface {
+	VisitOpenMessageResponse(w http.ResponseWriter) error
+}
+
+type OpenMessage200JSONResponse OpenedMessage
+
+func (response OpenMessage200JSONResponse) VisitOpenMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenMessagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response OpenMessagedefaultJSONResponse) VisitOpenMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CountMessageOpeningsRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+}
+
+type CountMessageOpeningsResponseObject interface {
+	VisitCountMessageOpeningsResponse(w http.ResponseWriter) error
+}
+
+type CountMessageOpenings200JSONResponse MessageOpeningCount
+
+func (response CountMessageOpenings200JSONResponse) VisitCountMessageOpeningsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CountMessageOpeningsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CountMessageOpeningsdefaultJSONResponse) VisitCountMessageOpeningsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteLinkPreviewRequestObject struct {
 	SpaceId        SpaceId         `json:"spaceId"`
 	ConversationId ConversationId  `json:"conversationId"`
@@ -32915,6 +33343,46 @@ func (response PutSidebarSectiondefaultJSONResponse) VisitPutSidebarSectionRespo
 	return err
 }
 
+type ListMessageOpeningsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListMessageOpeningsParams
+}
+
+type ListMessageOpeningsResponseObject interface {
+	VisitListMessageOpeningsResponse(w http.ResponseWriter) error
+}
+
+type ListMessageOpenings200JSONResponse MessageOpeningList
+
+func (response ListMessageOpenings200JSONResponse) VisitListMessageOpeningsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMessageOpeningsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListMessageOpeningsdefaultJSONResponse) VisitListMessageOpeningsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SearchMessagesRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  SearchMessagesParams
@@ -35710,6 +36178,12 @@ type StrictServerInterface interface {
 	// GetMessageForm The form of a message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form)
 	GetMessageForm(ctx context.Context, request GetMessageFormRequestObject) (GetMessageFormResponseObject, error)
+	// OpenMessage Open a self-deleting message
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/opening)
+	OpenMessage(ctx context.Context, request OpenMessageRequestObject) (OpenMessageResponseObject, error)
+	// CountMessageOpenings How many have opened a self-deleting message
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/openings)
+	CountMessageOpenings(ctx context.Context, request CountMessageOpeningsRequestObject) (CountMessageOpeningsResponseObject, error)
 	// DeleteLinkPreview Remove the preview of a link
 	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position})
 	DeleteLinkPreview(ctx context.Context, request DeleteLinkPreviewRequestObject) (DeleteLinkPreviewResponseObject, error)
@@ -36007,6 +36481,9 @@ type StrictServerInterface interface {
 	// PutSidebarSection Collapse or expand a section of the sidebar
 	// (PUT /api/v1/spaces/{spaceId}/members/{memberId}/sidebar-sections/{section})
 	PutSidebarSection(ctx context.Context, request PutSidebarSectionRequestObject) (PutSidebarSectionResponseObject, error)
+	// ListMessageOpenings Which self-deleting messages one has opened
+	// (GET /api/v1/spaces/{spaceId}/message-openings)
+	ListMessageOpenings(ctx context.Context, request ListMessageOpeningsRequestObject) (ListMessageOpeningsResponseObject, error)
 	// SearchMessages Search the messages of the Space
 	// (GET /api/v1/spaces/{spaceId}/messages)
 	SearchMessages(ctx context.Context, request SearchMessagesRequestObject) (SearchMessagesResponseObject, error)
@@ -39472,6 +39949,62 @@ func (sh *strictHandler) GetMessageForm(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// OpenMessage operation middleware
+func (sh *strictHandler) OpenMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId) {
+	var request OpenMessageRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.OpenMessage(ctx, request.(OpenMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "OpenMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(OpenMessageResponseObject); ok {
+		if err := validResponse.VisitOpenMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CountMessageOpenings operation middleware
+func (sh *strictHandler) CountMessageOpenings(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId) {
+	var request CountMessageOpeningsRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CountMessageOpenings(ctx, request.(CountMessageOpeningsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CountMessageOpenings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CountMessageOpeningsResponseObject); ok {
+		if err := validResponse.VisitCountMessageOpeningsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteLinkPreview operation middleware
 func (sh *strictHandler) DeleteLinkPreview(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, position PreviewPosition) {
 	var request DeleteLinkPreviewRequestObject
@@ -42356,6 +42889,33 @@ func (sh *strictHandler) PutSidebarSection(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutSidebarSectionResponseObject); ok {
 		if err := validResponse.VisitPutSidebarSectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMessageOpenings operation middleware
+func (sh *strictHandler) ListMessageOpenings(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMessageOpeningsParams) {
+	var request ListMessageOpeningsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMessageOpenings(ctx, request.(ListMessageOpeningsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMessageOpenings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMessageOpeningsResponseObject); ok {
+		if err := validResponse.VisitListMessageOpeningsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

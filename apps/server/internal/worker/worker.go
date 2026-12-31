@@ -501,6 +501,10 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	if err := add(set, chat.NewActionsCloseWorker(chatService)); err != nil {
 		return nil, err
 	}
+	// Messages that delete themselves (docs/specification.md 3.7): their text goes at its end.
+	if err := add(set, chat.NewSelfDeletingEndWorker(chatService)); err != nil {
+		return nil, err
+	}
 	// Forwarded messages (docs/specification.md 3.32): their files are copied, and they go with their originals.
 	if err := add(set, chat.NewForwardFilesWorker(chatService)); err != nil {
 		return nil, err
