@@ -53,7 +53,11 @@ export function useCallActions(space: Space): CallActions {
     joinCall(placeOf(conversation, call)).catch((error: unknown) => report(texts.joinFailed, conversation, error));
   };
   const start = $api.useMutation("post", CALLS_PATH, { meta: { errorToast: texts.startFailed } });
-  const share = $api.useMutation("post", CALLS_PATH, { meta: { errorToast: texts.shareFailed } });
+  const share = $api.useMutation("post", CALLS_PATH, {
+    // Offline, this fails at once: waiting for the network, the chosen screen would stay on, and go out unexpectedly.
+    networkMode: "always",
+    meta: { errorToast: texts.shareFailed },
+  });
   return {
     starting: start.isPending,
     // Joins also where the button is gone by then: the dialog that had it closed for the call.

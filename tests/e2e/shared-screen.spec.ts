@@ -17,6 +17,7 @@ import {
 import {
   conversationLink,
   expectConversation,
+  messageAt,
   openDirect,
   ownMemberId,
   postMessages,
@@ -70,7 +71,7 @@ test("a screen is shared in a direct message without a call: it rings for nobody
 
   // Ben reads elsewhere. What Anna writes afterwards reaches him after the call did; it has not rung.
   await postMessages(page, direct, ["Schau mal"]);
-  await expect(conversationLink(bensPage, anna.name)).not.toHaveAttribute("data-unread", "0");
+  await expect(conversationLink(bensPage, anna.name)).toHaveAttribute("data-unread", "2");
   await expect(bensPage.getByTestId("toast-call-ringing")).toHaveCount(0);
 
   await conversationLink(bensPage, anna.name).click();
@@ -99,8 +100,8 @@ test("a cancelled choice leaves no call, and a call that cannot be started leave
   newSession,
   guard,
 }) => {
-  guard.allowConsole(/^Failed to load resource: net::ERR_FAILED$/);
-  const { bensPage } = await spaceWithTwo(page, newSession);
+  guard.allowConsole(/net::ERR_INTERNET_DISCONNECTED/);
+  const { main, bensPage } = await spaceWithTwo(page, newSession);
   const picker = await fakePicker(page, "Anna");
   await watchDevices(page);
   await page.reload();
@@ -114,8 +115,8 @@ test("a cancelled choice leaves no call, and a call that cannot be started leave
   expect(await picker.asked()).toBe(1);
   await picker.answer("cancel");
 
-  // The button works again: the choice is made this time, but the call cannot be started.
-  await page.route(CALLS_PATH, (route) => route.abort());
+  // The button works again: the choice is made this time, but the network is gone.
+  await page.context().setOffline(true);
   await expect
     .poll(async () => {
       await page.getByTestId("call-share").click();
@@ -129,10 +130,16 @@ test("a cancelled choice leaves no call, and a call that cannot be started leave
   expect(asked).toHaveLength(1);
   await expect.poll(() => usedDevices(page)).toEqual([]);
   await expect(page.getByTestId("call-stage")).toHaveCount(0);
+
+  // Nothing goes out once the network is back.
+  await page.context().setOffline(false);
+  await postMessages(bensPage, main, ["Bist du da?"]);
   for (const own of [page, bensPage]) {
+    await expect(messageAt(own, 1)).toContainText("Bist du da?");
     await expect(own.getByTestId("call-entry")).toHaveCount(0);
     await expect(own.getByTestId("call-bar")).toHaveCount(0);
   }
+  expect(asked).toHaveLength(1);
 });
 
 test("a screen chosen after signing out is sent to nobody", async ({ page, newSession, guard }) => {
@@ -192,19 +199,21 @@ test("a call that began with a screen ends by itself once nobody shares or speak
   guard,
 }) => {
   test.slow();
-  const { bensPage } = await spaceWithTwo(page, newSession);
+  const { anna, bensPage } = await spaceWithTwo(page, newSession);
   await fakePicker(page, "Anna");
   await page.reload();
   await page.getByTestId("call-share").click();
   await expectLive(page);
+  await expect(bensPage.getByTestId("message-announcer")).toHaveText(`${anna.name}: Geteilter Bildschirm`);
   await bensPage.getByTestId("call-join").click();
   await expect(screensOn(bensPage)).toHaveCount(1, MEDIA);
 
   allowAbruptLeave(guard);
   await page.getByTestId("call-screen").click();
   await expect(screensOn(bensPage)).toHaveCount(0, MEDIA);
+  // At the same time: a notice goes by itself.
+  await Promise.all([page, bensPage].map((own) => expect(own.getByTestId("toast-call-end-quiet")).toBeVisible(QUIET)));
   for (const own of [page, bensPage]) {
-    await expect(own.getByTestId("toast-call-end-quiet")).toBeVisible(QUIET);
     await expect(own.getByTestId("call-stage")).toHaveCount(0);
   }
   // The media server reports the end of the room 20 seconds after the last departure (3.29).

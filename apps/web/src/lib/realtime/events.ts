@@ -149,7 +149,7 @@ function parseThread(value: unknown): Schemas["ThreadSummary"] | null {
   };
 }
 
-// A pod of an earlier release does not say with what a call began, and starts only ordinary ones.
+// A pod of an earlier release does not say with what a call began; it then counts as an ordinary one.
 function parseCallStart(value: unknown): Schemas["CallStart"] {
   return value === "screen" ? "screen" : "voice";
 }

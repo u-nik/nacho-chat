@@ -1,4 +1,5 @@
 import type { components } from "./api/schema";
+import { beganWithScreen } from "./calls.ts";
 
 type Schemas = components["schemas"];
 type Message = Schemas["Message"];
@@ -10,7 +11,7 @@ type ForwardedMessage = Schemas["ForwardedMessage"];
 // What a message says where only one text has room (pins, threads, announcements).
 export type Said = Pick<
   Message,
-  "kind" | "body" | "mentions" | "groupMentions" | "customEmoji" | "attachments" | "deletedAt" | "selfDeleting"
+  "kind" | "body" | "mentions" | "groupMentions" | "customEmoji" | "attachments" | "deletedAt" | "selfDeleting" | "call"
 >;
 
 // The comment or, without one, what the message forwards; the server puts the same into notifications.
@@ -23,16 +24,28 @@ export function said(message: Said & Pick<Message, "forwarded">): Said {
   return { kind, body, mentions, groupMentions, customEmoji, attachments, deletedAt: message.deletedAt };
 }
 
-// What stands for a message without text: that it deletes itself, or how many files it carries. A message without a
-// comment has neither once the original is deleted, or if none of its files went along.
+// What stands for a message without text: the call it is the entry of, that it deletes itself, or how many files it
+// carries. A message without a comment has none of these once the original is deleted, or if none of its files went along.
 export function withoutText(
-  { attachments, selfDeleting }: Pick<Said, "selfDeleting"> & { attachments: { readonly length: number } },
+  {
+    kind,
+    call,
+    attachments,
+    selfDeleting,
+  }: Pick<Said, "kind" | "selfDeleting"> & {
+    call?: Parameters<typeof beganWithScreen>[0];
+    attachments: { readonly length: number };
+  },
   texts: {
+    call: { entry: string; shared: { running: string } };
     files: { count: (values: { count: number }) => string };
     forward: { message: string };
     selfDeleting: { message: string };
   },
 ): string {
+  if (kind === "call") {
+    return beganWithScreen(call) ? texts.call.shared.running : texts.call.entry;
+  }
   if (selfDeleting != null) {
     return texts.selfDeleting.message;
   }

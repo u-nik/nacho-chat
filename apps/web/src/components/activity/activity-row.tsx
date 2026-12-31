@@ -137,11 +137,7 @@ function textOf(
   if (shown.body !== "") {
     return decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
   }
-  if (message.kind === "call") {
-    const { call } = messages;
-    return reactions === null ? null : beganWithScreen(message.call) ? call.shared.running : call.entry;
-  }
-  return withoutText(shown, messages);
+  return message.kind === "call" && reactions === null ? null : withoutText(shown, messages);
 }
 
 // The server names three of those who reacted; if there are more, two and how many others.

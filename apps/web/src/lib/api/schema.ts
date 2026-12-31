@@ -4341,10 +4341,11 @@ export interface paths {
          * Start a call
          * @description Every member of the conversation starts an audio and video call there (specification 3.29); whoever is in it
          *     joins with `createCallToken`. `startedWith` says how it begins; without a body it is a call to talk. A
-         *     conversation runs one call at a time: while one runs, the answer is that call as it began, with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
-         *     name of who started it) tells the members as a message does, in a direct message as a call that rings, unless it
-         *     began with a screen. Not in an
-         *     archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); where only
+         *     conversation runs one call at a time: while one runs, the answer is that call as it began, with `200`. A new one
+         *     answers `201`: its entry in the history (`Message` of the kind `call`, written in the name of who started it)
+         *     tells the members as a message does, in a direct message as a call that rings, unless it began with a screen.
+         *     Not in an archived conversation (`conversation_archived`), nor in one shared with another Space
+         *     (`channel_shared`); where only
          *     certain people may post, only they start one (`posting_restricted`), and every member joins it; not
          *     at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
          *     `message.created`.
@@ -9599,7 +9600,7 @@ export interface components {
             messageId: string;
             /** Format: date-time */
             startedAt: string;
-            /** @description Missing in the answers of a pod of an earlier release, whose calls all are `voice`. */
+            /** @description Missing in the answers of a pod of an earlier release; a client then takes it as `voice`. */
             startedWith?: components["schemas"]["CallStart"];
             /**
              * Format: date-time

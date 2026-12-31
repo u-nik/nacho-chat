@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { EmojiText } from "@/components/emoji/emoji-text";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
-import { beganWithScreen } from "@/lib/calls";
 import { withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { decodeMentions } from "@/lib/mentions";
@@ -24,17 +23,20 @@ export function RepliedMark({ spaceId, root, onOpen }: RepliedMarkProps) {
   // Read only: the sidebar holds the person's conversations; here they name the channels a text refers to.
   const { data: conversations } = useQuery({ ...conversationQueries.list(spaceId), enabled: false });
   const channelName = (id: string) => conversations?.items.find((entry) => entry.id === id)?.name ?? null;
-  // A message without text carries files, unless it is the entry of a call.
+  // A message without text carries files, or is the entry of a call.
   const text =
     root.deletedAt !== null
       ? messages.message.deleted
-      : root.kind === "call"
-        ? beganWithScreen({ startedWith: root.callStartedWith })
-          ? messages.call.shared.running
-          : messages.call.entry
-        : root.body === ""
-          ? withoutText({ attachments: { length: root.attachmentCount } }, messages)
-          : decodeMentions(root.body, named.mentions, channelName, knownCodeRanges, named.groupMentions).text;
+      : root.body === ""
+        ? withoutText(
+            {
+              kind: root.kind,
+              call: { startedWith: root.callStartedWith },
+              attachments: { length: root.attachmentCount },
+            },
+            messages,
+          )
+        : decodeMentions(root.body, named.mentions, channelName, knownCodeRanges, named.groupMentions).text;
   return (
     <button
       type="button"

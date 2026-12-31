@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { CALL_QUIET_MS } from "@/constants/chat";
 import { api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
-import { beganWithScreen, fallsQuiet, screenOrder, screensInTheWay, takesScreenBack } from "@/lib/calls";
+import { beganWithScreen, fallsQuiet, screenOrder, screensInTheWay, sendsAnything, takesScreenBack } from "@/lib/calls";
 import { allowDevices } from "@/lib/desktop";
 import { captureScreen, choseNoScreen, stopCapture } from "@/lib/screen-capture";
 
@@ -123,6 +123,8 @@ let attempt = 0;
 let closings = 0;
 // The room in which the person is about to show their screen: from the browser's question until it is out.
 let choosingFor: Room | null = null;
+// The room for which the browser or the desktop app may be asking about microphone or camera (open).
+let openingFor: Room | null = null;
 // The screen for a call the person is not in yet (bringScreen): from the click until they join it.
 let brought: Brought | null = null;
 // Runs while the call has nothing to see or hear.
@@ -157,7 +159,7 @@ function personOf(lk: LiveKit, participant: Participant, local: boolean): CallPe
     speaking: participant.isSpeaking,
     microphone: speaks && microphone.track !== undefined,
     camera: camera?.track !== undefined && !camera.isMuted ? camera.track : null,
-    sending: sharing || speaks || (camera !== undefined && !camera.isMuted),
+    sending: sendsAnything(screen, microphone, camera),
     sharing,
     screen: sharing && screen.track !== undefined ? screen.track : null,
     screenSound:
@@ -189,7 +191,7 @@ function refresh(): void {
     screen: local.isScreenShareEnabled,
     audioBlocked: !room.canPlaybackAudio,
   });
-  if (!fallsQuiet(useCallStore.getState().place, people)) {
+  if (!fallsQuiet(useCallStore.getState(), people)) {
     forgetQuiet();
   } else if (quietTimer === null) {
     quietTimer = setTimeout(leaveQuiet, CALL_QUIET_MS);
@@ -213,8 +215,8 @@ function forgetQuiet(): void {
 }
 
 function leaveQuiet(): void {
-  // Without the connection nobody can be seen to send, and whoever is choosing a screen is about to.
-  const waits = useCallStore.getState().status !== "live" || choosingFor === room;
+  // Whoever is choosing a screen, or is being asked for a device, is about to send.
+  const waits = choosingFor === room || openingFor === room;
   quietTimer = waits ? setTimeout(leaveQuiet, CALL_QUIET_MS) : null;
   if (!waits) {
     void leave("quiet");
@@ -327,6 +329,7 @@ function wire(lk: LiveKit, next: Room): void {
   next.on(RoomEvent.Reconnecting, () => {
     if (room === next) {
       useCallStore.setState({ status: "reconnecting" });
+      refresh();
     }
   });
   next.on(RoomEvent.Reconnected, () => {
@@ -385,13 +388,13 @@ export async function joinCall(place: CallPlace, stream: MediaStream | null = nu
   const mine = attempt;
   // From here on, the screen goes off with the call.
   capture = stream;
-  await left;
-  // The person left again, joined another call or closed the window in the meantime.
-  if (mine !== attempt) {
-    return;
-  }
-  useCallStore.setState({ ...IDLE, status: "joining", place, end: null });
   try {
+    await left;
+    // The person left again, joined another call or closed the window in the meantime.
+    if (mine !== attempt) {
+      return;
+    }
+    useCallStore.setState({ ...IDLE, status: "joining", place, end: null });
     const [{ data }, lk] = await Promise.all([
       api.POST(TOKENS_PATH, {
         params: { path: { spaceId: place.spaceId, conversationId: place.conversationId, callId: place.callId } },
@@ -487,18 +490,25 @@ function forgetBrought(): void {
 
 // Turns the microphone or the camera on, after the desktop app has asked the person (allowDevices).
 async function open(own: Room, device: "microphone" | "camera"): Promise<void> {
-  if (!(await allowDevices())) {
-    throw new CallProblem("refused");
-  }
-  // The person has left the call meanwhile, or closed the window: no device opens for it any more. A camera that was
-  // opening already is sent to nobody and goes off within 15 seconds (docs/specification.md 3.29).
-  if (room !== own) {
-    return;
-  }
-  if (device === "microphone") {
-    await own.localParticipant.setMicrophoneEnabled(true);
-  } else {
-    await own.localParticipant.setCameraEnabled(true);
+  openingFor = own;
+  try {
+    if (!(await allowDevices())) {
+      throw new CallProblem("refused");
+    }
+    // The person has left the call meanwhile, or closed the window: no device opens for it any more. A camera that was
+    // opening already is sent to nobody and goes off within 15 seconds (docs/specification.md 3.29).
+    if (room !== own) {
+      return;
+    }
+    if (device === "microphone") {
+      await own.localParticipant.setMicrophoneEnabled(true);
+    } else {
+      await own.localParticipant.setCameraEnabled(true);
+    }
+  } finally {
+    if (openingFor === own) {
+      openingFor = null;
+    }
   }
 }
 

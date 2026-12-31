@@ -39,7 +39,7 @@ export function useAnnouncement(
         id: arrived.seq,
         text: texts.history.announce({
           author: memberLabel(arrived.author, texts.members.deletedAccount),
-          // A message without text carries files, or deletes itself: the announcement then says so.
+          // A message without text carries files, deletes itself or is the entry of a call: the announcement says so.
           text:
             body === ""
               ? withoutText(shown, texts)

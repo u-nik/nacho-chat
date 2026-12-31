@@ -3545,7 +3545,7 @@ type Call struct {
 	Present   []MemberRef `json:"present"`
 	StartedAt time.Time   `json:"startedAt"`
 
-	// StartedWith Missing in the answers of a pod of an earlier release, whose calls all are `voice`.
+	// StartedWith Missing in the answers of a pod of an earlier release; a client then takes it as `voice`.
 	StartedWith *CallStart `json:"startedWith,omitempty"`
 }
 

@@ -40,15 +40,27 @@ export function runningCall(conversation: { call?: Call | null }): Call | null {
 type Begun = { startedWith?: Schemas["CallStart"] | undefined };
 
 // Whether a call began with somebody's screen (3.29): people watch it, and nobody is rung. A pod of an earlier release
-// does not say, and starts only ordinary calls.
+// does not say; the call then counts as an ordinary one.
 export function beganWithScreen(call: Begun | null | undefined): boolean {
   return call?.startedWith === "screen";
 }
 
+type Published = { isMuted: boolean } | undefined;
+
+// Whether somebody in a call has something on. A screen counts for as long as it is out: the browser may mute one whose
+// window is minimized, and whoever stops sharing takes it back.
+export function sendsAnything(screen: Published, microphone: Published, camera: Published): boolean {
+  return screen !== undefined || [microphone, camera].some((track) => track !== undefined && !track.isMuted);
+}
+
 // Whether a call that began with a screen has nothing left to see or hear: nobody in it has a screen, microphone or
-// camera on. Whoever is still in it after CALL_QUIET_MS leaves. Any other call goes on in silence.
-export function fallsQuiet(call: Begun | null, people: readonly { sending: boolean }[]): boolean {
-  return beganWithScreen(call) && !people.some((person) => person.sending);
+// camera on. Whoever is still in it after CALL_QUIET_MS leaves. Any other call goes on in silence, and without the
+// connection nobody can be seen to send.
+export function fallsQuiet(
+  { status, place }: { status: string; place: Begun | null },
+  people: readonly { sending: boolean }[],
+): boolean {
+  return status === "live" && beganWithScreen(place) && !people.some((person) => person.sending);
 }
 
 // How long a call took, in whole minutes; a call that is still running counts up to `now`.
