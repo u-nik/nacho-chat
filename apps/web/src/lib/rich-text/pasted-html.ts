@@ -6,9 +6,12 @@ function rowsOf(table: HTMLTableElement): HTMLTableCellElement[][] {
   return [...table.rows].map((row) => [...row.cells]);
 }
 
-// How many rows a cell takes: no more than there are, and all of them if it says 0.
-function heightOf(cell: HTMLTableCellElement, rowsLeft: number): number {
-  return Math.min(cell.rowSpan || rowsLeft, rowsLeft);
+// How many rows a cell takes: no more than are left in its part of the table (`<thead>`, `<tbody>`), and all of those if
+// it says 0. The parser puts every row into such a part.
+function heightOf(cell: HTMLTableCellElement): number {
+  const row = cell.parentElement as HTMLTableRowElement;
+  const left = (row.parentElement as HTMLTableSectionElement).rows.length - row.sectionRowIndex;
+  return Math.min(cell.rowSpan || left, left);
 }
 
 // How wide the table is, with the cells that reach into a row from above.
@@ -16,7 +19,7 @@ function columnsOf(rows: readonly HTMLTableCellElement[][]): number {
   const widths = rows.map(() => 0);
   rows.forEach((cells, row) => {
     for (const cell of cells) {
-      for (let below = row; below < row + heightOf(cell, rows.length - row); below += 1) {
+      for (let below = row; below < row + heightOf(cell); below += 1) {
         widths[below] = (widths[below] ?? 0) + cell.colSpan;
       }
     }
@@ -85,11 +88,9 @@ export function readPastedHtml(html: string): { dom: Document; refused: boolean 
       table.replaceWith(...rows.map((cells) => lineOf(dom, cells)));
       refused = true;
     } else {
-      rows.forEach((cells, row) => {
-        for (const cell of cells) {
-          cell.rowSpan = heightOf(cell, rows.length - row);
-        }
-      });
+      for (const cell of rows.flat()) {
+        cell.rowSpan = heightOf(cell);
+      }
     }
   }
   for (const heading of dom.querySelectorAll<HTMLElement>("[data-size]")) {

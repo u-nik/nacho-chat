@@ -339,6 +339,14 @@ test("a table and a heading pasted from a page stay what they are; one too large
   await paste(input, { "text/html": `<table>${tall.repeat(3)}</table>`, "text/plain": "a" });
   await expect(input.locator("table")).toHaveCount(0);
   await expect(input.locator("p").first()).toHaveText(Array.from({ length: 10 }, () => "a b c").join(" | "));
+  await input.press("ControlOrMeta+a");
+  await input.press("Backspace");
+  // One in the header reaches no further than that.
+  const wide = (cell: string) => `<tr>${cell.repeat(20)}</tr>`;
+  const header = `<thead>${wide("<th rowspan=0>a</th>")}</thead><tbody>${wide("<td>b</td>")}</tbody>`;
+  await paste(input, { "text/html": `<table>${header}</table>`, "text/plain": "a" });
+  await expect(input.locator("tr")).toHaveCount(2);
+  await expect(input.locator("td")).toHaveText(Array.from({ length: 20 }, () => "b"));
 });
 
 test("text pasted from a program that writes its formats as styles keeps them", async ({ page }) => {

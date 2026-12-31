@@ -382,6 +382,10 @@ function content(node: MathNode, size: number): FormulaElement[] {
   });
 }
 
+function countOf(nodes: readonly FormulaNode[]): number {
+  return nodes.reduce((sum, node) => (typeof node === "string" ? sum : sum + 1 + countOf(node.children)), 0);
+}
+
 // The formula as elements; null if it cannot be read or would be too large. `display`: it stands on its own line.
 export function formulaTree(source: string, display: boolean): FormulaElement | null {
   let markup: string;
@@ -409,5 +413,9 @@ export function formulaTree(source: string, display: boolean): FormulaElement | 
     return null;
   }
   const drawn = formula.name === "mrow" ? linesOf(formula, 1, display) : [translated(formula, 1)];
+  // Counted once more: sizes within each other over many lines become one of each for every line.
+  if (countOf(drawn) > elementsMax(source)) {
+    return null;
+  }
   return element("math", drawn, display ? { display: "block" } : {});
 }

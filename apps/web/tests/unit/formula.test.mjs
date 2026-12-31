@@ -111,6 +111,10 @@ test("a formula has no more elements than its length allows, and no deeper ones"
   // Every pair of a macro is two characters, and what it stands for forty.
   const long = `\\def\\a{${"x".repeat(40)}}${"\\a".repeat(20)}`;
   assert.equal(formulaTree(long, false), null);
+  // Sizes within each other, each of them on every line.
+  const sizes = (count, lines) => "\\large ".repeat(count) + "a \\\\ ".repeat(lines);
+  assert.equal(formulaTree(sizes(60, 100), true), null);
+  assert.equal(named(formulaTree(sizes(2, 100), true), "mtr").length, 100);
   const usual = "\\hat{x}".repeat(FORMULA_LENGTH_MAX / 7);
   assert.ok(elements(formulaTree(usual, false)).length <= elementsMax(usual) + 2);
   assert.equal(
