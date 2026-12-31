@@ -360,6 +360,34 @@ func TestInAGroupOnlyTheAuthorLearnsWhoHasSeenAMessage(t *testing.T) {
 	}
 }
 
+// Seeing a message that asks for acknowledgement does not acknowledge it, and seeing a covered one does not open it.
+func TestSeeingAMessageNeitherAcknowledgesNorOpensIt(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobID := d.Join(t, ada, acme, bob).Id
+	direct := directWith(t, d, ada, acme, bobID)
+	allowsSelfDeleting(t, d, acme, true)
+	asked := marks(t, d, ada, acme, direct.Id, "maintenance tonight", openapi.Urgent, true)
+	covered := covers(t, d, ada, acme, direct.Id, "the door code")
+
+	views(t, d, bob, acme, direct.Id, covered.Seq)
+	expectSeen(t, d, "bob has seen both", ada, acme, direct.Id, map[uuid.UUID]int64{bobID: covered.Seq})
+	if got := acknowledgements(t, d, ada, acme, asked, openapi.Missing, 50); acknowledgedBy(got) != bob.Name {
+		t.Errorf("still to acknowledge it: %s, want %s", acknowledgedBy(got), bob.Name)
+	}
+	if got := openedOf(t, d, ada, covered, acme); got != [2]int{0, 1} {
+		t.Errorf("opened by %d of %d, want 0 of 1", got[0], got[1])
+	}
+
+	// The other way round, either of them says nothing about what was seen.
+	asked = marks(t, d, ada, acme, direct.Id, "maintenance tomorrow", openapi.Urgent, true)
+	acknowledges(t, d, bob, acme, asked)
+	opens(t, d, bob, covers(t, d, ada, acme, direct.Id, "the other code"), acme)
+	expectSeen(t, d, "bob has acknowledged one and opened one", ada, acme, direct.Id, map[uuid.UUID]int64{bobID: covered.Seq})
+}
+
 func TestSwitchingOffWhatWasSeenTakesItBack(t *testing.T) {
 	t.Parallel()
 	d := apptest.NewDomain(t)
