@@ -169,9 +169,19 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(gilsPage.getByTestId("conversation-menu-content")).toBeHidden();
   // The channel's header tells its members that a guest belongs to it.
   await expect(bensPage.getByTestId("conversation-guests")).toHaveAttribute("data-count", "1");
-  // With the files beside it there is no room for the whole line: it ends before the header's buttons, not under them.
-  await bensPage.setViewportSize({ width: 960, height: 720 });
+  // With the files beside it the header is short: its menu stays inside.
+  await bensPage.setViewportSize({ width: 1024, height: 720 });
   await bensPage.getByTestId("conversation-files").click();
+  await expect(bensPage.getByTestId("files")).toBeVisible();
+  await expect
+    .poll(async () => {
+      const header = await bensPage.getByTestId("conversation-header").boundingBox();
+      const menu = await bensPage.getByTestId("conversation-menu").boundingBox();
+      return header !== null && menu !== null && menu.x + menu.width <= header.x + header.width;
+    })
+    .toBe(true);
+  // In less there is no room for the whole line either: it ends before the header's buttons, not under them.
+  await bensPage.setViewportSize({ width: 960, height: 720 });
   await expect
     .poll(() =>
       bensPage.getByTestId("conversation-guests").evaluate((guests) => {

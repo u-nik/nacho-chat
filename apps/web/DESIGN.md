@@ -357,6 +357,10 @@ narrow layout the header has no star: "Add to favorites" (`Star`) and "Remove fr
 conversation's menu, in every layout. In a channel's dialog the star is the first quick button, with "Favorite" next to
 it whether it is one or not, so that the buttons behind it do not move.
 
+On the desktop, a header of less than 512 px, as beside an open thread, puts its parts 4 px apart and its buttons side
+by side without a gap: the name keeps more room, and the menu at the end stays inside. The line below the name ends
+where its room ends.
+
 A conversation's links stand in a row of their own between its header and the history, with a border in `border` below
 it and no background: ghost buttons (`sm`, at most `max-w-56`, a longer title is cut) with their emoji or, without one,
 `Link` in `muted`, side by side without a gap. The row scrolls sideways inside itself; the button "Add link" (`Plus`)
