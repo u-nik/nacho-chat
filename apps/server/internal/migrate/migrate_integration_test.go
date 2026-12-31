@@ -1796,7 +1796,7 @@ func TestTheMigrationOfTheFavoritesRunsAgainAfterAnInterruption(t *testing.T) {
 	}
 }
 
-// Migration 00104 commits statement by statement as well: what a message was marked with meanwhile, and who confirmed it,
+// Migration 00105 commits statement by statement as well: what a message was marked with meanwhile, and who confirmed it,
 // stays, and a row that nobody may write is refused, however often the migration ran.
 func TestTheMigrationOfThePriorityRunsAgainAfterAnInterruption(t *testing.T) {
 	t.Parallel()
@@ -1811,8 +1811,8 @@ func TestTheMigrationOfThePriorityRunsAgainAfterAnInterruption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 103); err != nil {
-		t.Fatalf("down to 103: %v", err)
+	if _, err := provider.DownTo(ctx, 104); err != nil {
+		t.Fatalf("down to 104: %v", err)
 	}
 	exec := func(statement string, args ...any) {
 		t.Helper()
@@ -1833,14 +1833,14 @@ func TestTheMigrationOfThePriorityRunsAgainAfterAnInterruption(t *testing.T) {
 	// As far as the pod got before it died.
 	exec("alter table messages add column priority text, add column acknowledgement_requested boolean not null default false")
 	exec("update messages set priority = 'urgent', acknowledgement_requested = true")
-	if _, err := provider.UpTo(ctx, 104); err != nil {
+	if _, err := provider.UpTo(ctx, 105); err != nil {
 		t.Fatalf("up after an interruption: %v", err)
 	}
 	exec("insert into message_acknowledgements (space_id, message_id, member_id) values ($1, $2, $3)", space, message, member)
 	// Once more from the top, as if only the version were missing.
-	exec("delete from goose_db_version where version_id = 104")
-	if _, err := provider.ApplyVersion(ctx, 104, true); err != nil {
-		t.Fatalf("up to 104 a second time: %v", err)
+	exec("delete from goose_db_version where version_id = 105")
+	if _, err := provider.ApplyVersion(ctx, 105, true); err != nil {
+		t.Fatalf("up to 105 a second time: %v", err)
 	}
 	var left int
 	if err := conn.QueryRowContext(ctx, `select count(*) from messages m join message_acknowledgements k on k.space_id = m.space_id and k.message_id = m.id
@@ -1861,7 +1861,7 @@ func TestTheMigrationOfThePriorityRunsAgainAfterAnInterruption(t *testing.T) {
 	}
 	// What the previous release writes knows neither.
 	say(uuid.New(), 2)
-	if _, err := provider.DownTo(ctx, 103); err != nil {
-		t.Fatalf("down to 103 with marked messages: %v", err)
+	if _, err := provider.DownTo(ctx, 104); err != nil {
+		t.Fatalf("down to 104 with marked messages: %v", err)
 	}
 }

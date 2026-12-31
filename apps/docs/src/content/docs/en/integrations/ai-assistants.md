@@ -71,7 +71,7 @@ A message it sends or edits for you carries “via” and the name of the applic
 
 ![A message by Anna Berger with the mark via Assistant next to her name](../../../../assets/screenshots/en/integrations/assistant-via.webp)
 
-Otherwise it is your message: it notifies others, and you can edit and delete it. Only new links in it get no preview.
+Otherwise it is your message: it notifies others, and you can edit and delete it. If it edited one badly, [get the earlier text back](../messages/write.md#get-an-earlier-text-back); it cannot see that text itself. Only new links in it get no preview.
 
 An application never makes you appear online. Nobody sees that an application reads. Who connected which one is found only by those who may read the [audit log](../space/audit-log.md).
 

@@ -60,8 +60,8 @@ Owners, admins and everybody with **Manage channels** have these rights in publi
 | Action | Owner | Admin | Member | Guest | Role of the space |
 | --- | --- | --- | --- | --- | --- |
 | Write, react, upload files, search | yes | yes | yes | in their channels | yes |
-| Edit and delete own messages | yes | yes | yes | yes | yes |
-| Edit messages of others | no | no | no | no | no |
+| Edit and delete own messages, see their [edit history](../messages/write.md#get-an-earlier-text-back) | yes | yes | yes | yes | yes |
+| Edit messages of others, see their edit history | no | no | no | no | no |
 | Delete messages of others, remove their files | yes | yes | no | no | **Delete messages of others**, in conversations they belong to |
 | Mark a message as important or urgent and ask for [acknowledgement](../messages/priority.md) | yes | yes | yes | yes | yes |
 | Acknowledge messages of others | yes | yes | yes | yes | yes |

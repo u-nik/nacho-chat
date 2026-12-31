@@ -334,6 +334,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"reactionsPerMessage":            chat.MaxReactionsPerMessage,
 		"acknowledgementUndoMinutes":     chat.AcknowledgementUndoMinutes,
 		"pinsPerConversation":            chat.MaxPinsPerConversation,
+		"versionsPerMessage":             chat.MaxVersionsPerMessage,
 		"linksPerConversation":           chat.MaxLinksPerConversation,
 		"linkTitleLength":                chat.MaxLinkTitleLength,
 		"linkUrlLength":                  chat.MaxLinkURLLength,

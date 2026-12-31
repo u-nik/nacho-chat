@@ -1,6 +1,6 @@
 ---
 title: Nachrichten schreiben
-description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und löschst, wo Entwürfe bleiben und wie du einen Link zu einer Nachricht kopierst.
+description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und löschst, wie du einen früheren Text zurückholst, wo Entwürfe bleiben und wie du einen Link zu einer Nachricht kopierst.
 ---
 
 Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels und dort, wo [nur bestimmte Personen schreiben dürfen](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen).
@@ -55,7 +55,7 @@ Deine Hautfarbe für alle Emoji wählst du oben in der Emoji-Auswahl. Halte ein 
 
 Zeig auf die Nachricht und öffne das Menü mit den drei Punkten. Auf dem Telefon hältst du die Nachricht gedrückt.
 
-- **Bearbeiten** öffnet deine Nachricht zum Ändern, ohne zeitliche Grenze. Andere sehen daneben **(bearbeitet)**; frühere Fassungen werden nicht aufbewahrt.
+- **Bearbeiten** öffnet deine Nachricht zum Ändern, ohne zeitliche Grenze. Andere sehen daneben **(bearbeitet)**, aber nicht, was vorher darin stand; [du kannst es nachsehen](#einen-früheren-text-zurückholen).
 - **Löschen …** entfernt Text und Dateien für alle. An ihrer Stelle bleibt die Zeile **Nachricht gelöscht**, damit Antworten ihren Zusammenhang behalten.
 
 Deine letzte Nachricht korrigierst du ohne Maus: Drück <kbd>↑</kbd> im leeren Feld am unteren Rand. In einem Thread öffnet die Taste deine letzte Antwort. <kbd>Enter</kbd> speichert, <kbd>Esc</kbd> bricht ab, und du schreibst im Feld am unteren Rand weiter. Stehen schon viele neuere Nachrichten darunter, bewirkt die Taste vielleicht nichts; nimm dann das Menü.
@@ -63,6 +63,23 @@ Deine letzte Nachricht korrigierst du ohne Maus: Drück <kbd>↑</kbd> im leeren
 Ein Space kann außerdem alle Nachrichten nach einer Zahl von Tagen löschen: [Aufbewahrung](../space/retention.md).
 
 Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channel lässt sich nichts ändern oder löschen. Owner, Admins und alle, deren [Rolle](../space/members-and-roles.md#eigene-rollen) **Nachrichten anderer löschen** erlaubt, können das; es steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
+
+## Einen früheren Text zurückholen
+
+Nacho hebt auf, was in deiner Nachricht stand, bevor du sie bearbeitet hast. Das siehst nur du. Für alle anderen, auch für die Owner des Space, ist **(bearbeitet)** nur ein Wort: Es verrät nicht, was sich geändert hat und wie oft.
+
+![Der Bearbeitungsverlauf einer Nachricht mit drei Texten, der neueste als aktuell gekennzeichnet, die anderen mit dem Knopf, der sie wiederherstellt](../../../../assets/screenshots/de/messages/edit-history.webp)
+
+1. Wähle **(bearbeitet)** am Ende deiner Nachricht oder **Bearbeitungsverlauf** in ihrem Menü.
+2. Such den Text, den du haben willst. Der neueste steht oben und ist mit **Aktuell** gekennzeichnet. Bei jedem steht, seit wann er in der Nachricht stand, und die [verbundene Anwendung](../integrations/ai-assistants.md), wenn eine ihn für dich geschrieben hat.
+3. Wähle **Wiederherstellen**.
+
+Danach steht dieser Text für alle wieder in der Nachricht, so als hättest du sie bearbeitet. Der ersetzte Text kommt in den Verlauf; du kannst es dir also anders überlegen.
+
+- Nacho hebt je Nachricht bis zu 50 frühere Texte auf. Der erste bleibt immer; werden es mehr, gehen die ältesten der übrigen.
+- Der Verlauf enthält nur Texte. Eine Datei, die du entfernt hast, bringt er nicht zurück.
+- In einem archivierten Channel kannst du den Verlauf lesen, aber nichts wiederherstellen.
+- Wird die Nachricht gelöscht, ob von dir, von jemand anderem oder durch die [Aufbewahrung](../space/retention.md), ist auch ihr Verlauf gelöscht.
 
 ## Auf eine Nachricht verweisen
 

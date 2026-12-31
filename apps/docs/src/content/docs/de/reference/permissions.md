@@ -60,8 +60,8 @@ Owner, Admins und alle mit **Channels verwalten** haben diese Rechte in öffentl
 | Aktion | Owner | Admin | Mitglied | Gast | Rolle des Space |
 | --- | --- | --- | --- | --- | --- |
 | Schreiben, reagieren, Dateien hochladen, suchen | ja | ja | ja | in ihren Channels | ja |
-| Eigene Nachrichten bearbeiten und löschen | ja | ja | ja | ja | ja |
-| Nachrichten anderer bearbeiten | nein | nein | nein | nein | nein |
+| Eigene Nachrichten bearbeiten und löschen, ihren [Bearbeitungsverlauf](../messages/write.md#einen-früheren-text-zurückholen) sehen | ja | ja | ja | ja | ja |
+| Nachrichten anderer bearbeiten, ihren Bearbeitungsverlauf sehen | nein | nein | nein | nein | nein |
 | Nachrichten anderer löschen, ihre Dateien entfernen | ja | ja | nein | nein | **Nachrichten anderer löschen**, in Unterhaltungen, denen sie angehören |
 | Eine Nachricht als wichtig oder dringend kennzeichnen und um [Bestätigung](../messages/priority.md) bitten | ja | ja | ja | ja | ja |
 | Nachrichten anderer bestätigen | ja | ja | ja | ja | ja |

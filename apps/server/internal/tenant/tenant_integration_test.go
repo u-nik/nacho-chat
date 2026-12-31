@@ -182,7 +182,7 @@ func newWorld(t *testing.T) *world {
 				continue
 			}
 			// What hangs on a message: its first one carries a reaction and buttons, mentions its author, uses an emoji
-			// of the space, is followed, pinned and saved, and its author was told about it.
+			// of the space, is followed, pinned and saved, was edited, and its author was told about it.
 			exec("insert into reactions (space_id, message_id, emoji, member_id) values ($1, $2, '👍', $3)", spaceID, messageID, members[0])
 			exec("insert into message_acknowledgements (space_id, message_id, member_id) values ($1, $2, $3)", spaceID, messageID, members[0])
 			emojiID := id(t)
@@ -216,6 +216,8 @@ func newWorld(t *testing.T) *world {
 			      values ($1, $2, 0, 'https://example.com/', 'ready', 'Example', now())`, spaceID, messageID)
 			exec(`insert into message_forwards (space_id, message_id, original_id, original_conversation_id, author_id, kind, body, said_at)
 			      values ($1, $2, $3, $4, $5, 'text', 'forwarded', now())`, spaceID, messageID, id(t), conversationID, members[0])
+			exec(`insert into message_versions (space_id, message_id, account_id, number, body, applied_at)
+			      select space_id, $2, account_id, 1, 'hullo', now() from memberships where space_id = $1 and id = $3`, spaceID, messageID, members[0])
 		}
 		// Whoever writes has read.
 		exec("update conversation_members set last_read_seq = $4 where space_id = $1 and conversation_id = $2 and member_id = $3",
@@ -485,7 +487,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"reactions": 2, "message_acknowledgements": 2, "message_actions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"conversation_links": 2,
 			"calls":              2, "call_participants": 2, "call_joins": 2,
-			"link_previews": 2, "message_forwards": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
+			"link_previews": 2, "message_forwards": 2, "message_versions": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 			"sidebar_sections": 1, "notification_keywords": 1,
@@ -534,6 +536,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from link_previews where space_id = $1",
 			"update message_forwards set body = 'rewritten' where space_id = $1",
 			"delete from message_forwards where space_id = $1",
+			"delete from message_versions where space_id = $1",
 			"update link_preview_budgets set used = 99 where space_id = $1",
 			"update link_preview_images_removed set removed_at = now() where space_id = $1",
 			"delete from link_preview_images_removed where space_id = $1",
@@ -958,7 +961,7 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		for _, table := range []string{
 			"invitations", "audit_events", "conversations", "conversation_members", "messages",
 			"reactions", "message_acknowledgements", "mentions", "thread_subscriptions", "notifications", "pinned_messages", "calls",
-			"call_participants", "call_joins", "message_forwards", "conversation_links",
+			"call_participants", "call_joins", "message_forwards", "message_versions", "conversation_links",
 		} {
 			if got := count(t, tx, "select count(*) from "+table); got != 0 {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)

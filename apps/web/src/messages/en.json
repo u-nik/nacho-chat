@@ -958,6 +958,7 @@
   },
   "message": {
     "edited": "(edited)",
+    "editedShow": "(edited), show edit history",
     "label": "Given by the webhook for this message",
     "via": "via {application}",
     "viaHint": "Written or edited through the connected application {application}",
@@ -1286,6 +1287,17 @@
     "failed": "Your acknowledgement was not saved",
     "undoFailed": "Your acknowledgement was not taken back",
     "undoOver": "An acknowledgement can be taken back for {minutes, plural, one {# minute} other {# minutes}}."
+  },
+  "versions": {
+    "show": "Edit history",
+    "title": "Edit history",
+    "description": "What your message said before you edited it. Only you see this. The first text and the latest ones are kept, {max, number} at most, until the message is deleted.",
+    "current": "Current",
+    "restore": "Restore",
+    "restoring": "Restoring …",
+    "restoreFrom": "Restore the text from {when}",
+    "noText": "No text",
+    "incomplete": "This message was edited before earlier texts were kept. What it said until then is not here."
   },
   "reactions": {
     "label": "Reactions",
