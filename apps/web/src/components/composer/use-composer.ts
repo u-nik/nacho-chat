@@ -32,7 +32,6 @@ import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
 import type { FieldKey } from "@/lib/rich-text/view";
 import { offersSelfDeleting } from "@/lib/self-deleting";
-import { useSelfDeletingStore } from "@/lib/self-deleting-store";
 import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, CustomEmoji, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
@@ -41,6 +40,7 @@ import { type ClipControls, useClip } from "./use-clip";
 import { type ComposerModeSetting, useComposerMode } from "./use-composer-mode";
 import { useDraft } from "./use-draft";
 import { useEnterSends } from "./use-enter-sends";
+import { useReadableChoice } from "./use-readable-choice";
 import { type RichField, useRichField } from "./use-rich-field";
 import { useRunCommand } from "./use-run-command";
 import { useScheduleMessage } from "./use-schedule-message";
@@ -149,8 +149,7 @@ export function useComposer(
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const [alsoChecked, setAlsoChecked] = useState(false);
   const composerKey = placeKey({ conversationId, threadRootId });
-  const readableSeconds = useSelfDeletingStore((state) => state.places[composerKey] ?? null);
-  const chooseReadable = useSelfDeletingStore((state) => state.choose);
+  const { readableSeconds, chooseReadable, backToOrdinary } = useReadableChoice(composerKey);
   const selfDeleting = readableSeconds !== null;
   const attachments = useAttachments(spaceId, conversationId, threadRootId, selfDeleting);
   const clip = useClip(attachmentPlace(spaceId, conversationId, threadRootId), attachments);
@@ -207,9 +206,8 @@ export function useComposer(
   const running = commandRunning || scheduler.running;
   useEffect(() => setLocked(running), [setLocked, running]);
   // A command carries no files and no clip: they stay on the field and do not hold it up.
-  // A message that deletes itself is no command, whatever it begins with: `/` and a password must not go to one.
-  const typed = submissionOf(body);
-  const submission: Submission = selfDeleting && typed.kind === "command" ? { kind: "message", body } : typed;
+  // A message that deletes itself goes out as it was typed: a password may begin with a slash, or with two.
+  const submission: Submission = selfDeleting ? { kind: "message", body } : submissionOf(body);
   const isCommand = submission.kind === "command";
   const alsoOffered = threadRootId !== null && canPost(conversation);
   const alsoInConversation = alsoChecked && alsoOffered && !isCommand;
@@ -382,7 +380,7 @@ export function useComposer(
     // The draft went with it.
     typing("");
     setAlsoChecked(false);
-    chooseReadable(composerKey, null);
+    backToOrdinary();
   };
 
   // Nothing in it that could be sent or lost: no text, no file, no clip. Of a space alone, the rich-text field reports no
@@ -491,7 +489,7 @@ export function useComposer(
       offered: selfDeleting || offersSelfDeleting(space, conversation, threadRootId !== null),
       seconds: readableSeconds,
       obstacle: attachments.items.length > 0 ? "files" : clip.pending ? "clip" : null,
-      change: (seconds) => chooseReadable(composerKey, seconds),
+      change: chooseReadable,
     },
     remaining: remainingNearLimit(body),
     enterSends: sendsOnEnter,

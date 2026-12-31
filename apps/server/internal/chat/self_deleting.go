@@ -29,30 +29,33 @@ import (
 // from x-limits of openapi/openapi.yaml; a test keeps both in step.
 const MaxSelfDeletingDays = 7
 
-// readableFor returns for how many seconds a request wants its message to be readable once it is opened, 0 for a message
-// that does not delete itself.
-func readableFor(asked *openapi.SelfDeletingCreate) int {
+// readableFor returns for how many seconds a request wants its message to be readable once it is opened, nil for a
+// message that does not delete itself. preparePost checks the number.
+func readableFor(asked *openapi.SelfDeletingCreate) *openapi.ReadableSeconds {
 	if asked == nil {
-		return 0
+		return nil
 	}
-	if !asked.ReadableSeconds.Valid() {
-		return invalidReadable
-	}
-	return int(asked.ReadableSeconds)
+	return &asked.ReadableSeconds
 }
-
-// invalidReadable stands for a time nobody can choose; preparePost refuses it.
-const invalidReadable = -1
 
 // maySelfDelete checks whether the acting member may send a message that deletes itself into the conversation. The caller
 // holds the conversation.
 func maySelfDelete(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation) error {
-	if !scope.Space.SelfDeletingAllowed {
+	if !scope.Space.SelfDeletingMessages {
 		return apierror.Forbidden()
 	}
-	// Nobody else is there who could open it.
-	if own := directKey([]uuid.UUID{scope.Member.ID}); conversation.DmKey != nil && *conversation.DmKey == own {
-		return invalidField("selfDeleting", apierror.FieldNotAllowed)
+	// In the chat with oneself, or with bots alone, nobody is there who could open it. That a channel is empty, its author
+	// sees from the count.
+	if conversation.DmKey != nil {
+		reachable, err := scope.Queries.HasOtherPerson(ctx, dbgen.HasOtherPersonParams{
+			SpaceID: scope.Space.ID, ConversationID: conversation.ID, MemberID: scope.Member.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("look for somebody who could open the message: %w", err)
+		}
+		if !reachable {
+			return invalidField("selfDeleting", apierror.FieldNotAllowed)
+		}
 	}
 	// The copy in the other space would be out of reach.
 	link, err := activeLink(ctx, scope.Queries, scope.Space.ID, conversation.ID)
@@ -67,10 +70,10 @@ func maySelfDelete(ctx context.Context, scope *tenant.Scope, conversation dbgen.
 
 // storeSelfDeleting stores what a message says that was just stored without its text, and queues the job that deletes it
 // at its end at the latest.
-func (s *Service) storeSelfDeleting(ctx context.Context, scope *tenant.Scope, message dbgen.Message, text string, readableSeconds int) error {
+func (s *Service) storeSelfDeleting(ctx context.Context, scope *tenant.Scope, message dbgen.Message, text string, readable openapi.ReadableSeconds) error {
 	endsAt, err := scope.Queries.CreateSelfDeletingMessage(ctx, dbgen.CreateSelfDeletingMessageParams{
 		SpaceID: message.SpaceID, MessageID: message.ID, Body: text,
-		ReadableSeconds: int32(readableSeconds), LongestDays: MaxSelfDeletingDays,
+		ReadableSeconds: int32(readable), LongestDays: MaxSelfDeletingDays,
 	})
 	if err != nil {
 		return fmt.Errorf("store text of self-deleting message: %w", err)
@@ -412,14 +415,14 @@ func (s *Service) endSelfDeleting(ctx context.Context, scope *tenant.Scope, args
 	if err != nil {
 		return fmt.Errorf("lock message: %w", err)
 	}
-	// Whoever deleted the message meanwhile took the text along.
+	if message.DeletedAt != nil {
+		// Whoever deleted the message took the text along, except for a pod of the previous release, which does not know that
+		// it stands here.
+		return dropSelfDeleting(ctx, scope, args.MessageID)
+	}
 	end, err := selfDeletingEnd(ctx, scope, args)
 	if err != nil || end == nil || !end.IsOver {
 		return err
-	}
-	if message.DeletedAt != nil {
-		// A pod of the previous release deletes a message and does not know that its text stands here.
-		return dropSelfDeleting(ctx, scope, args.MessageID)
 	}
 	deleted, pin, err := s.erase(ctx, scope, args.MessageID)
 	if err != nil {

@@ -206,7 +206,14 @@ export const MessageRow = memo(function MessageRow({
   // A message with a file, or one that forwards another, does without text.
   const text = (
     <div className="min-w-0" {...(touched ? KEEPS_TAPS : {})}>
-      {selfDeleting && <SelfDeletingMessage space={space} conversation={conversation} message={message} />}
+      {selfDeleting && (
+        <SelfDeletingMessage
+          space={space}
+          conversation={conversation}
+          message={message}
+          onCopy={coarse ? handlers.copyText : null}
+        />
+      )}
       {message.body !== "" && (
         <MessageBody
           body={message.body}

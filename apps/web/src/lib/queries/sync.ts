@@ -48,6 +48,7 @@ import { seesWholeSpace } from "@/lib/permissions";
 import { withPinnedMessage } from "@/lib/pins";
 import { withOwnChange } from "@/lib/reactions";
 import { withSavedMessage } from "@/lib/saved";
+import { isSelfDeleting } from "@/lib/self-deleting";
 import type {
   Conversation,
   ConversationFileList,
@@ -505,7 +506,9 @@ export function applyMessage(
         );
   const mentioned =
     message.mentionsAll || message.mentions.some((member) => member.id === ownMemberId) || throughGroup === true;
-  if (throughGroup === null && !mentioned) {
+  // Whom a self-deleting message names, it says to nobody (specification 3.7): the server counts it all the same.
+  const untold = !own && isSelfDeleting(message);
+  if ((throughGroup === null || untold) && !mentioned) {
     void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
     reloadUnreadSoon(queryClient);
   }

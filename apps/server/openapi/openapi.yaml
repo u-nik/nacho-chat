@@ -7049,8 +7049,8 @@ paths:
         Every member of the conversation pins a message or a reply there; where only certain people may post, only they
         do (`posting_restricted`). A message that is already pinned
         comes back unchanged, with who pinned it first. A conversation has at most 100 pins (`limit_reached`).
-        Nobody pins a deleted message (`not_found`); in an archived channel everything stays as it is
-        (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
+        Nobody pins a deleted message (`not_found`) or one that deletes itself (`forbidden`); in an archived channel
+        everything stays as it is (`conversation_archived`). Pinning posts nothing and notifies nobody: the conversation hears
         `message.updated`.
       x-guest: allowed
       x-permission: conditional
@@ -9101,7 +9101,7 @@ paths:
       description: |
         Saves a message or a reply for the member alone: nobody else learns of it. Any message of a conversation the
         member belongs to, also of an archived channel; a deleted one, one that does not exist and one of a conversation
-        the member does not belong to are `not_found` alike.
+        the member does not belong to are `not_found` alike. One that deletes itself is `forbidden`.
 
         `remindAt` is when the member wants to be reminded: an instant at least `scheduleMinSeconds` and at most
         `scheduleMaxDays` ahead (`invalid_request` on the field `remindAt`). At that time they are notified through the

@@ -190,7 +190,7 @@ func TestNoBotApplicationOrStrangerOpensASelfDeletingMessage(t *testing.T) {
 	bot := a.bot(t, ada, acme, "Helper")
 	a.addTo(t, ada, acme, general.Id, bot.Id)
 	token := a.token(t, ada, acme, bot.Id, "messages:write", "messages:read").Secret
-	sent := a.covers(t, ada, acme, general.Id, "the code is 4711 <@"+bot.Id.String()+">")
+	sent := a.covers(t, ada, acme, general.Id, "the code is xylophone <@"+bot.Id.String()+">")
 
 	for _, path := range []string{openingPath(acme, sent), openingPath(acme, sent) + "s", spacePath(acme, "/message-openings")} {
 		method := http.MethodGet
@@ -211,13 +211,17 @@ func TestNoBotApplicationOrStrangerOpensASelfDeletingMessage(t *testing.T) {
 	if got := a.asBot(t, token, http.MethodPost, conversationPath(acme, general.Id, "/messages"), coveredBody("beep")); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("the bot sends one: %d %s", got.status, got.body)
 	}
+	// Alone with a bot, nobody could ever open it.
+	if got := a.sendCovered(t, ada, acme, a.direct(t, ada, acme, bot.Id).Id, "the code is 4711"); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+		t.Errorf("to the bot alone: %d %s", got.status, got.body)
+	}
 
 	assistant := a.application(t, a.connected(t, bob, true, acme).AccessToken, "")
 	for tool, arguments := range map[string]object{
 		"read_messages":   {"conversation": general.Id.String()},
-		"search_messages": {"query": "4711"},
+		"search_messages": {"query": "xylophone"},
 	} {
-		if got, code := assistant.use(t, tool, arguments); code != "" || strings.Contains(got, "4711") {
+		if got, code := assistant.use(t, tool, arguments); code != "" || strings.Contains(got, "xylophone") {
 			t.Errorf("%s: %s %s", tool, code, got)
 		}
 	}
@@ -240,8 +244,22 @@ func TestASharedChannelTakesNoSelfDeletingMessage(t *testing.T) {
 	if got := a.sendCovered(t, s.ada, s.acme, s.launch.Id, "the code is 4711"); !got.failed(t, http.StatusConflict, "channel_shared") {
 		t.Errorf("in a shared channel: %d %s", got.status, got.body)
 	}
-	if got := a.sendCovered(t, s.ada, s.acme, a.mainChannel(t, s.ada, s.acme).Id, "the code is 4711"); got.status != http.StatusCreated {
-		t.Errorf("in a channel of its own: %d %s", got.status, got.body)
+	later := a.channel(t, s.ada, s.acme, "later", nil)
+	covered := a.covers(t, s.ada, s.acme, later.Id, "the code is 4711")
+	_, token := a.channelInvitation(t, s.ada, s.acme, later.Id)
+	there := into[openapi.SharedChannelCreated](t, a.call(t, s.bob, http.MethodPost, spacePath(s.globex, "/shared-channels"),
+		object{"token": token, "name": "acme-later", "memberIds": []uuid.UUID{}}), http.StatusCreated).Conversation
+	eventually(t, "the channel linked", func() bool { return a.conversation(t, s.ada, s.acme, later.Id).Shared != nil })
+	a.say(t, s.ada, s.acme, later.Id, "from now on")
+	eventually(t, "what is said from now on", func() bool { return len(a.history(t, s.bob, s.globex, there.Id, "")) > 0 })
+	// Deleting it reaches the other side as little as sending it did.
+	if got := a.call(t, s.ada, http.MethodDelete, conversationPath(s.acme, later.Id, "/messages/"+covered.Id.String()), nil); got.status >= 300 {
+		t.Fatalf("delete: %d %s", got.status, got.body)
+	}
+	a.say(t, s.ada, s.acme, later.Id, "and after it")
+	eventually(t, "what is said after it", func() bool { return len(a.history(t, s.bob, s.globex, there.Id, "")) > 1 })
+	if got := a.history(t, s.bob, s.globex, there.Id, ""); len(got) != 2 || got[0].Body != "from now on" || got[1].Body != "and after it" {
+		t.Errorf("the other Space has %+v", got)
 	}
 }
 
@@ -270,13 +288,13 @@ func TestNothingOfASelfDeletingMessageLeavesItsTable(t *testing.T) {
 	})
 	a.startWorker(t)
 
-	sent := a.covers(t, ada, acme, general.Id, "<@"+bobMember.Id.String()+"> <@"+bot.Id.String()+"> the xylophone code is 4711")
+	sent := a.covers(t, ada, acme, general.Id, "<@"+bobMember.Id.String()+"> <@"+bot.Id.String()+"> the code is xylophone")
 	if got := a.call(t, cy, http.MethodPut, reactionPath(acme, general.Id, sent.Id, "👍"), nil); got.status >= 300 {
 		t.Fatalf("react: %d %s", got.status, got.body)
 	}
 	silent := func(where string, content []byte) {
 		t.Helper()
-		if strings.Contains(string(content), "xylophone") || strings.Contains(string(content), "4711") {
+		if strings.Contains(string(content), "xylophone") {
 			t.Errorf("%s has the text: %s", where, content)
 		}
 	}
@@ -336,7 +354,7 @@ func TestNothingOfASelfDeletingMessageLeavesItsTable(t *testing.T) {
 		t.Errorf("the export of the Space does not say that the message deletes itself: %s", file)
 	}
 	mine, file := exportedWithBody[openapi.AccountExport](t, a, ada, "/api/v1/account/export", "nacho-account")
-	if !strings.Contains(string(file), "the xylophone code is 4711") || len(*mine.Spaces[0].Openings) != 0 {
+	if !strings.Contains(string(file), "the code is xylophone") || len(*mine.Spaces[0].Openings) != 0 {
 		t.Errorf("the author's export lacks the text, or has openings: %s", file)
 	}
 	theirs, file := exportedWithBody[openapi.AccountExport](t, a, bob, "/api/v1/account/export", "nacho-account")

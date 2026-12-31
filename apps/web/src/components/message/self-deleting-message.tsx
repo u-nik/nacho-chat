@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Timer } from "lucide-react";
+import { Copy, Timer } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
@@ -49,10 +49,17 @@ function OwnState({ space, conversation, message }: PlaceProps) {
   );
 }
 
+interface SelfDeletingMessageProps extends PlaceProps {
+  // Copies the text of a message; null where the person can select it. On a touch screen, holding the message opens its
+  // menu, and that knows nothing of the text.
+  onCopy: ((message: Message) => void) | null;
+}
+
 // A message that deletes itself (specification 3.7): covered until the person opens it, then its text with the time
 // left, until that is over. Its author has the text a click away and sees how many have opened it.
-export function SelfDeletingMessage({ space, conversation, message }: PlaceProps) {
-  const texts = useMessages().selfDeleting;
+export function SelfDeletingMessage({ space, conversation, message, onCopy }: SelfDeletingMessageProps) {
+  const messages = useMessages();
+  const texts = messages.selfDeleting;
   const { standing, text, left, over, open, opening, error } = useSelfDeleting(space, conversation, message);
   const box = useRef<HTMLDivElement>(null);
   const author = standing === "author";
@@ -114,6 +121,25 @@ export function SelfDeletingMessage({ space, conversation, message }: PlaceProps
             passing
           />
         </div>
+      )}
+      {text !== null && onCopy !== null && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            onCopy({
+              ...message,
+              body: text.body,
+              mentions: text.mentions,
+              groupMentions: text.groupMentions,
+              customEmoji: text.customEmoji,
+            })
+          }
+          data-testid="self-deleting-copy"
+        >
+          <Copy aria-hidden="true" />
+          {messages.message.copyText}
+        </Button>
       )}
       {note}
       {error !== null && <ErrorNote error={error} testId="self-deleting-error" />}

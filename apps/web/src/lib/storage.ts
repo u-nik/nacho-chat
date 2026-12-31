@@ -60,6 +60,8 @@ export type AccountKey =
   // The direct message opened last in a Space: the view with all of them opens there (directs.ts).
   | `last-direct:${string}`
   | `draft:${string}`
+  // For how long the next message of a composer is readable, if it deletes itself (self-deleting-store.ts).
+  | `self-deleting:${string}`
   | `panels:${string}`
   // The statuses the person gave themselves in a Space last (custom-status.ts).
   | `recent-statuses:${string}`

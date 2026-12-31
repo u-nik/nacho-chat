@@ -10,6 +10,15 @@ where m.space_id = @space_id
   and m.id = @message_id
 returning ends_at;
 
+-- name: HasOtherPerson :one
+-- Whether somebody belongs to the conversation, next to the member, who could open a self-deleting message.
+select exists (select 1
+               from conversation_members c
+               join memberships p on p.space_id = c.space_id and p.id = c.member_id and p.kind = 'person' and p.status = 'active'
+               where c.space_id = @space_id
+                 and c.conversation_id = @conversation_id
+                 and c.member_id <> @member_id);
+
 -- name: ListSelfDeletingAmong :many
 -- Which of the messages delete themselves. It leaves out the text: whoever shows messages has no use for it.
 select message_id, readable_seconds, ends_at
@@ -112,10 +121,12 @@ select (select count(*)
 
 -- name: GetSelfDeletingEnd :one
 -- Whether a self-deleting message has had its time: it ends at the latest, or somebody has opened it and nobody is left
--- who may still open or read it. seconds_early is for how long the job that asks has come before its moment.
+-- who may still open or read it. A pod of the previous release deletes the message and leaves the text: that has had its
+-- time too. seconds_early is for how long the job that asks has come before its moment.
 select m.conversation_id,
        (date_part('epoch', @due::timestamptz) - date_part('epoch', clock_timestamp()))::double precision as seconds_early,
-       (s.ends_at <= clock_timestamp()
+       (m.deleted_at is not null
+        or s.ends_at <= clock_timestamp()
         or (exists (select 1
                     from message_openings o
                     where o.space_id = s.space_id

@@ -124,7 +124,8 @@ func (q *Queries) GetOpeningSecondsLeft(ctx context.Context, arg GetOpeningSecon
 const getSelfDeletingEnd = `-- name: GetSelfDeletingEnd :one
 select m.conversation_id,
        (date_part('epoch', $1::timestamptz) - date_part('epoch', clock_timestamp()))::double precision as seconds_early,
-       (s.ends_at <= clock_timestamp()
+       (m.deleted_at is not null
+        or s.ends_at <= clock_timestamp()
         or (exists (select 1
                     from message_openings o
                     where o.space_id = s.space_id
@@ -153,7 +154,8 @@ type GetSelfDeletingEndRow struct {
 }
 
 // Whether a self-deleting message has had its time: it ends at the latest, or somebody has opened it and nobody is left
-// who may still open or read it. seconds_early is for how long the job that asks has come before its moment.
+// who may still open or read it. A pod of the previous release deletes the message and leaves the text: that has had its
+// time too. seconds_early is for how long the job that asks has come before its moment.
 func (q *Queries) GetSelfDeletingEnd(ctx context.Context, arg GetSelfDeletingEndParams) (GetSelfDeletingEndRow, error) {
 	row := q.db.QueryRow(ctx, getSelfDeletingEnd, arg.Due, arg.SpaceID, arg.MessageID)
 	var i GetSelfDeletingEndRow
@@ -221,6 +223,29 @@ func (q *Queries) GetSelfDeletingText(ctx context.Context, arg GetSelfDeletingTe
 	var body string
 	err := row.Scan(&body)
 	return body, err
+}
+
+const hasOtherPerson = `-- name: HasOtherPerson :one
+select exists (select 1
+               from conversation_members c
+               join memberships p on p.space_id = c.space_id and p.id = c.member_id and p.kind = 'person' and p.status = 'active'
+               where c.space_id = $1
+                 and c.conversation_id = $2
+                 and c.member_id <> $3)
+`
+
+type HasOtherPersonParams struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// Whether somebody belongs to the conversation, next to the member, who could open a self-deleting message.
+func (q *Queries) HasOtherPerson(ctx context.Context, arg HasOtherPersonParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOtherPerson, arg.SpaceID, arg.ConversationID, arg.MemberID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listOpenings = `-- name: ListOpenings :many

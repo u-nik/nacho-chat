@@ -1075,6 +1075,10 @@
     },
     "promise": "Nur Text, ohne Dateien. Nach {days, plural, one {# Tag} other {# Tagen}} ist sie für alle weg. Wer sie liest, kann den Text trotzdem kopieren oder den Bildschirm fotografieren, und ein Backup von Nacho kann ihn noch bis zu {backupDays, plural, one {# Tag} other {# Tage}} enthalten.",
     "noFiles": "mit einer selbstlöschenden Nachricht nicht möglich",
+    "refused": {
+      "shared": "Dieser Channel ist mit einem anderen Space geteilt: Selbstlöschende Nachrichten sind hier nicht möglich.",
+      "notAllowed": "Die Owner erlauben in diesem Space keine selbstlöschenden Nachrichten mehr."
+    },
     "covered": {
       "minute": "Sobald du sie öffnest, kannst du sie 1 Minute lang lesen.",
       "tenMinutes": "Sobald du sie öffnest, kannst du sie 10 Minuten lang lesen.",

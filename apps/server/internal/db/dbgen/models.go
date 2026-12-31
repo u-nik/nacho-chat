@@ -914,7 +914,7 @@ type Space struct {
 	DirectRetentionDays        *int32
 	DirectRetentionBeforeDays  *int32
 	DirectRetentionFrom        *time.Time
-	SelfDeletingAllowed        bool
+	SelfDeletingMessages       bool
 }
 
 type SpaceDomain struct {

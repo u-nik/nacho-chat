@@ -3,6 +3,7 @@
 package chat_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -26,7 +27,7 @@ import (
 // allowsSelfDeleting switches self-deleting messages on or off in a space, as an owner does.
 func allowsSelfDeleting(t *testing.T, d *apptest.Domain, space openapi.Space, allowed bool) {
 	t.Helper()
-	d.SQL(t, "update spaces set self_deleting_allowed = $2 where id = $1", space.Id, allowed)
+	d.SQL(t, "update spaces set self_deleting_messages = $2 where id = $1", space.Id, allowed)
 }
 
 func covering(text string, seconds openapi.ReadableSeconds) openapi.ConversationMessageCreate {
@@ -224,8 +225,11 @@ func TestNothingButItsOwnTableHoldsTheTextOfASelfDeletingMessage(t *testing.T) {
 	if got := holding(t, d, "zucchini"); !slices.Equal(got, []string{"self_deleting_messages.body"}) {
 		t.Errorf("the text stands in %q", got)
 	}
-	if got := hits(t, d, bob, acme, general.Id, "zucchini", chat.SearchFilter{}); len(got) != 0 {
-		t.Errorf("the search finds %q", got)
+	// Nor does a search that only says what a message must not contain.
+	for _, query := range []string{"zucchini", "-broccoli"} {
+		if got := hits(t, d, bob, acme, general.Id, query, chat.SearchFilter{}); len(got) != 0 {
+			t.Errorf("the search for %s finds %q", query, got)
+		}
 	}
 	// The mention notifies bob, and what is told about it does not say what it says.
 	if got := told(t, d, bob); len(got) != 1 || got[0].MessageId != sent.Id || got[0].Kind != openapi.NotificationKindMention {
@@ -453,6 +457,49 @@ func TestOnlyWhoWasThereOpensASelfDeletingMessage(t *testing.T) {
 	ends(t, d, third, acme)
 	if n := d.Count(t, "select count(*) from self_deleting_messages where message_id = $1", third.Id); n != 0 {
 		t.Error("in an archived channel, the text is left after the end")
+	}
+}
+
+// Somebody who is being added while a message is on its way came later, however long before the message they were asked
+// for: what counts is when they belong to the channel, not when the transaction that adds them began.
+func TestJoiningCountsFromTheMomentItHappens(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob)
+	town := d.Channel(t, ada, acme, "town")
+
+	owner := d.Database.Owner(t)
+	holder, err := owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(context.Background()) }()
+	if _, err := holder.Exec(t.Context(), "select from conversations where id = $1 for update", town.Id); err != nil {
+		t.Fatal(err)
+	}
+	added := make(chan error, 1)
+	go func() {
+		_, _, err := d.Chat.AddConversationMember(t.Context(), ada.Principal(), acme.Id, town.Id, bobMember.Id)
+		added <- err
+	}()
+	apptest.Eventually(t, "the addition waiting for the channel", func() bool {
+		return d.Count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", owner.PgConn().PID()) > 0
+	})
+	var released time.Time
+	if err := holder.QueryRow(t.Context(), "select clock_timestamp()").Scan(&released); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-added; err != nil {
+		t.Fatal(err)
+	}
+	if n := d.Count(t, "select count(*) from conversation_members where conversation_id = $1 and member_id = $2 and joined_at > $3",
+		town.Id, bobMember.Id, released); n != 1 {
+		t.Error("bob belongs to the channel from before he got in")
 	}
 }
 

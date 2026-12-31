@@ -472,9 +472,9 @@ type Post struct {
 	// Forward is a message whose copy goes along, nil for none; the text is the comment then, and may be empty
 	// (docs/specification.md 3.32).
 	Forward *uuid.UUID
-	// SelfDeleting is for how many seconds whoever opens the message reads it, 0 for one that does not delete itself
+	// SelfDeleting is for how many seconds whoever opens the message reads it, nil for one that does not delete itself
 	// (docs/specification.md 3.7). Only a person who is here sends one.
-	SelfDeleting int
+	SelfDeleting *openapi.ReadableSeconds
 	// AlsoInConversation gives an answer a place in the history of the conversation as well (docs/specification.md
 	// 3.8).
 	AlsoInConversation bool
@@ -722,7 +722,7 @@ func preparePost(post Post) (prepared, error) {
 			fields.Add("attachments", apierror.FieldNotAllowed)
 		}
 	}
-	if post.SelfDeleting != 0 {
+	if post.SelfDeleting != nil {
 		// Of text alone: the object of a deleted file stays for a while, and a copy would be another message's.
 		least = 1
 		if len(post.Attachments) > 0 {
@@ -733,7 +733,7 @@ func preparePost(post Post) (prepared, error) {
 		}
 		if post.ThreadRootID != nil {
 			fields.Add("selfDeleting", apierror.FieldNotAllowed)
-		} else if post.SelfDeleting == invalidReadable {
+		} else if !post.SelfDeleting.Valid() {
 			fields.Add("selfDeleting", apierror.FieldInvalid)
 		}
 	}
@@ -847,7 +847,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if post.author != uuid.Nil {
 		author = post.author
 	}
-	if post.SelfDeleting != 0 && (scope.Member.Bot || scope.Via != nil) {
+	if post.SelfDeleting != nil && (scope.Member.Bot || scope.Via != nil) {
 		return openapi.Message{}, false, apierror.Forbidden()
 	}
 	var counted []uuid.UUID
@@ -898,7 +898,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	}
 	// Its text is stored apart, and nothing below sees it.
 	body := post.text
-	if post.SelfDeleting != 0 {
+	if post.SelfDeleting != nil {
 		if err := maySelfDelete(ctx, scope, conversation); err != nil {
 			return openapi.Message{}, false, err
 		}
@@ -951,8 +951,8 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err != nil {
 		return openapi.Message{}, false, fmt.Errorf("store message: %w", err)
 	}
-	if post.SelfDeleting != 0 {
-		if err := s.storeSelfDeleting(ctx, scope, message, post.text, post.SelfDeleting); err != nil {
+	if post.SelfDeleting != nil {
+		if err := s.storeSelfDeleting(ctx, scope, message, post.text, *post.SelfDeleting); err != nil {
 			return openapi.Message{}, false, err
 		}
 	}
@@ -1017,7 +1017,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		return openapi.Message{}, false, err
 	}
 	change := messageChange{occurred: tenant.MessageCreated, mentioned: post.named.members}
-	if post.SelfDeleting != 0 {
+	if post.SelfDeleting != nil {
 		// Whom the text names, it says to nobody but them: no address outside hears it.
 		change.mentioned = nil
 	}

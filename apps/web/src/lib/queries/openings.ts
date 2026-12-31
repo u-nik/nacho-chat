@@ -1,7 +1,8 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { $api, api } from "@/lib/api/client";
 import { clientError } from "@/lib/api/errors";
-import type { paths } from "@/lib/api/schema";
+import type { components, paths } from "@/lib/api/schema";
+import { laterCount } from "@/lib/self-deleting";
 import type { OpenedMessage } from "@/types";
 import { reloadAfterFetch, reloadChanged } from "./changes";
 
@@ -66,12 +67,9 @@ export function noteOpened(queryClient: QueryClient, spaceId: string, messageId:
   );
 }
 
-export interface OpeningCount {
-  opened: number;
-  readers: number;
-}
+type OpeningCount = components["schemas"]["MessageOpeningCount"];
 
-// Somebody has opened the person's message. Two events can arrive the wrong way round: the number only grows.
+// Somebody has opened the person's message.
 export function applyOpened(
   queryClient: QueryClient,
   place: { spaceId: string; conversationId: string; messageId: string },
@@ -79,7 +77,7 @@ export function applyOpened(
 ): void {
   const { queryKey } = openingQueries.count(place.spaceId, place.conversationId, place.messageId);
   queryClient.setQueryData<OpeningCount>(queryKey, (current) =>
-    current === undefined || current.opened > count.opened ? current : { ...current, ...count },
+    current === undefined ? current : laterCount(current, count),
   );
   reloadAfterFetch(queryClient, queryKey);
 }

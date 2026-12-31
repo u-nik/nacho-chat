@@ -152,8 +152,8 @@ where space_id = @space_id
 -- name: AddGroupToConversation :many
 -- The active members of the group who do not belong to the channel yet; they start with the current state as
 -- read. In a fixed order, like every insert of several members.
-insert into conversation_members (space_id, conversation_id, member_id, last_read_seq)
-select gm.space_id, @conversation_id, gm.member_id, @last_read_seq
+insert into conversation_members (space_id, conversation_id, member_id, last_read_seq, joined_at)
+select gm.space_id, @conversation_id, gm.member_id, @last_read_seq, clock_timestamp()
 from user_group_members gm
 join memberships m on m.space_id = gm.space_id and m.id = gm.member_id and m.status = 'active'
 where gm.space_id = @space_id

@@ -110,11 +110,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - The text of a self-deleting message is in no query, no storage and no cache: `useSelfDeleting`
   (`src/components/message/use-self-deleting.ts`) asks for it on a click, keeps it in its own state and lets go of it
   when the time is over. Do not pass it on: not through a mutation's variables or result, not to a store, not to a
-  component that remembers it. `MessageBody` takes it with `passing`, which leaves out what remembers a text by its
-  content (the cache of the Markdown reader, the highlighted code). What a message of this kind says elsewhere comes
+  component that remembers it. `MessageBody` takes it with `passing`, which leaves out or clears what remembers a text
+  by its content (the highlighted code, the cache of the Markdown reader). What a message of this kind says elsewhere comes
   from `withoutText`. For which messages the time of this person runs is one query per Space (`openingQueries.own`);
-  how many have opened one of their own is another. The composer's choice is state of the composer, not part of the
-  draft: a reload takes it back, the text of the draft stays.
+  how many have opened one of their own is another. The composer's choice is kept per composer in the browser's storage
+  (`src/lib/self-deleting-store.ts`), next to the draft and not in it: it must outlast a reload as the text does, or
+  that text would go out as an ordinary message.
 - The activity (`src/lib/queries/activity.ts`) has no event of its own. Whatever may change it calls
   `reloadActivitySoon`, which gathers what arrives and reloads the lists on screen once, within a second and at a
   different moment in every browser. Its counter in the sidebar counts mentions alone: it reloads only if one may have

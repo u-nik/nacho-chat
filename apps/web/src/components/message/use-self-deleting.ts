@@ -1,18 +1,32 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
 import { hasErrorCode } from "@/lib/api/errors";
-import { forgetText } from "@/lib/markdown-reader";
 import { noteOpened, type OpenedText, openingQueries, openMessage } from "@/lib/queries/openings";
-import { type Standing, standingTo } from "@/lib/self-deleting";
+import { type ReaderStanding, standingTo } from "@/lib/self-deleting";
 import type { Conversation, Message, OpenedMessage, Space } from "@/types";
 import { useTimeLeft } from "./use-time-left";
 
-// The messages whose text shows in this tab: the history takes a row out of the page once it is far enough from what is
-// in view, and the row that comes back opens its message again. Only their IDs; the text goes with the row.
-const openHere = new Set<string>();
+// The messages whose text shows in the history on screen: it takes a row out of the page once it is far enough from what
+// is in view, and the row that comes back opens its message again. Only their IDs, with that of the conversation; the
+// text goes with the row.
+const openHere = new Map<string, string>();
+
+// Whoever leaves a conversation and comes back finds its messages covered again.
+export function useCoverOnLeaving(conversationId: string): void {
+  useEffect(
+    () => () => {
+      for (const [messageId, shownIn] of openHere) {
+        if (shownIn === conversationId) {
+          openHere.delete(messageId);
+        }
+      }
+    },
+    [conversationId],
+  );
+}
 
 export interface SelfDeletingControls {
-  standing: Standing;
+  standing: ReaderStanding;
   // What the message says, as long as the person can read it and has it open here.
   text: OpenedMessage | null;
   // How many milliseconds they can still read it; null if they have not opened it, as far as this page knows.
@@ -46,7 +60,7 @@ export function useSelfDeleting(space: Space, conversation: Conversation, messag
     setError(null);
     try {
       const next = await openMessage(spaceId, conversation.id, messageId);
-      openHere.add(messageId);
+      openHere.set(messageId, conversation.id);
       setOpened(next);
       if (standing === "reader") {
         noteOpened(queryClient, spaceId, messageId, next.until);
@@ -79,10 +93,6 @@ export function useSelfDeleting(space: Space, conversation: Conversation, messag
       setEnded("here");
     }
   }, [passed, messageId]);
-
-  // Reading a text as Markdown remembers it for the next time it shows; this one is forgotten with its component.
-  const body = opened?.text.body ?? null;
-  useEffect(() => (body === null ? undefined : () => forgetText(body)), [body]);
 
   return {
     standing,

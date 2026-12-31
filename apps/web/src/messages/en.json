@@ -1075,6 +1075,10 @@
     },
     "promise": "Text only, without files. After {days, plural, one {# day} other {# days}} it is gone for everybody. A reader can still copy the text or take a picture of the screen, and a backup of Nacho can hold it for up to {backupDays, plural, one {# day} other {# days}}.",
     "noFiles": "not possible with a self-deleting message",
+    "refused": {
+      "shared": "This channel is shared with another space: self-deleting messages are not possible here.",
+      "notAllowed": "The owners no longer allow self-deleting messages in this space."
+    },
     "covered": {
       "minute": "Once you open it, you can read it for 1 minute.",
       "tenMinutes": "Once you open it, you can read it for 10 minutes.",

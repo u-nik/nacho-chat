@@ -497,7 +497,8 @@ search match and in the dialog the text is at most 192 px tall, and the files ar
 
 A self-deleting message is a box as wide as it needs: `rounded-surface` with a border on `surface`, first a stopwatch
 and what it is in `caption` and `muted`, once open with the time left in `foreground` behind it. Covered, it says below
-that how long it can be read, and "Open" (`outline`, `sm`) stands at its end; open, the text takes the place of both.
+that how long it can be read, and "Open" (`outline`, `sm`) stands at its end; open, the text takes the place of both,
+with "Copy text" (`outline`, `sm`) below it on a touch screen.
 The box takes focus when the button or the text goes. A screen reader hears the time left when the message opens, 20
 seconds before the end, and that the time is over, not the running clock.
 

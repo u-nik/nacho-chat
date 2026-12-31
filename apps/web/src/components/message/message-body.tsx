@@ -1,9 +1,10 @@
-import { type ComponentProps, memo, useMemo } from "react";
+import { type ComponentProps, memo, useEffect, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { ProfileTriggersContext } from "@/components/members/use-profile-triggers";
 import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { isFewEmoji } from "@/lib/large-emoji";
 import { breakLines, keywordMarker, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
+import { forgetText } from "@/lib/markdown-reader";
 import { SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
 import { mentionToken, referencedChannels, splitMentions } from "@/lib/mentions";
 import { seesWholeSpace } from "@/lib/permissions";
@@ -113,7 +114,8 @@ interface MessageBodyProps {
   keywords?: KeywordSet;
   // The text continues a line (`/me`): its emoji keep the size of the text, even if there is nothing else.
   inSentence?: boolean;
-  // The text must not outlast this component (a self-deleting message, specification 3.7): no query learns of it.
+  // The text must not outlast this component (a self-deleting message, specification 3.7): no query learns of it, and the
+  // reader of the Markdown forgets it.
   passing?: boolean;
   className?: string;
 }
@@ -164,6 +166,7 @@ export const MessageBody = memo(function MessageBody({
   // Read first, then render: rendering works recursively and would fail on a text nested too deeply; a long one is read
   // by a worker with a time limit. Until then it appears as text.
   const markdown = useMarkdownReading(body);
+  useEffect(() => (passing ? () => forgetText(body) : undefined), [passing, body]);
   return (
     <div
       className={cn("flex min-w-0 flex-col gap-2 wrap-anywhere", largeEmoji ? "text-emoji" : "text-body", className)}

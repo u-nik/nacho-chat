@@ -4,6 +4,7 @@ import { addMember, openView, signUp } from "./support/app.ts";
 import {
   type Conversation,
   call,
+  conversationLink,
   createChannel,
   history,
   joinChannel,
@@ -362,6 +363,82 @@ test("a refusal to open says why, and trying again works", async ({ page, newSes
   await message.getByTestId("self-deleting-open").click();
   await expect(message.getByTestId("message-body")).toHaveText("Der Code ist 1234");
   await expect(message.getByTestId("self-deleting-error")).toHaveCount(0);
+});
+
+test("the choice outlasts a reload with the text, and the server's refusal says why", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  await allowSelfDeleting(page, main.spaceId);
+  const input = page.getByTestId("composer-input");
+  const notice = page.getByTestId("composer-self-deleting-notice");
+  await chooseTime(page, 3600);
+  await input.fill("//intern: 4711-geheim");
+  await expect
+    .poll(() => page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })))
+    .toContain("4711-geheim");
+  await page.reload();
+  await expectField(input).toHaveValue("//intern: 4711-geheim");
+  await expect(notice).toContainText("1 Stunde");
+
+  // An owner stops such messages while it is written: it does not go out in the open.
+  await allowSelfDeleting(page, main.spaceId, false);
+  await expect(notice).toBeVisible();
+  guard.allowStatus(403, /\/messages$/);
+  await input.press("Enter");
+  const refused = page.getByTestId("outgoing-message");
+  await expect(refused).toContainText("4711-geheim");
+  await expect(refused.getByRole("alert")).toContainText("Die Owner erlauben in diesem Space keine");
+  await expect(messageAt(bensPage, 1)).toHaveCount(0);
+
+  // Allowed again, the same message goes out as what it was, with every character of it.
+  await allowSelfDeleting(page, main.spaceId);
+  await refused.getByTestId("outgoing-retry").click();
+  await expect(refused).toHaveCount(0);
+  const message = messageAt(bensPage, 1);
+  await message.getByTestId("self-deleting-open").click();
+  await expect(message.getByTestId("message-body")).toHaveText("//intern: 4711-geheim");
+  await expect(notice).toHaveCount(0);
+  await page.reload();
+  await expect(messageAt(page, 1)).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  // Whoever looks at another conversation in between finds the text covered again.
+  await createChannel(bensPage, space, "planung");
+  await openConversation(bensPage, "planung");
+  await expect(message).toHaveCount(0);
+  await openConversation(bensPage, main.name);
+  await expect(message.getByTestId("self-deleting")).toHaveAttribute("data-state", "opened");
+  await expect(message.getByTestId("message-body")).toHaveCount(0);
+});
+
+test("whoever it mentions sees that at once, without the message saying it, and bots alone get none", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  await allowSelfDeleting(page, main.spaceId);
+  const bensId = await ownMemberId(bensPage, space);
+  const link = conversationLink(bensPage, main.name);
+  await openView(bensPage, "members");
+  await postCovered(page, main, "Der Code ist 1234", 600);
+  await expect(link).toHaveAttribute("data-mentions", "0");
+  await postCovered(page, main, `<@${bensId}> Der Code ist 5678`, 600);
+  await expect(link).toHaveAttribute("data-mentions", "1");
+  await link.click();
+  await expect(messageAt(bensPage, 2).getByTestId("self-deleting")).toHaveAttribute("data-state", "covered");
+  await expect(link).toHaveAttribute("data-mentions", "0");
+
+  // In a direct message with a bot there is nobody who could open one.
+  const bots = `/api/v1/spaces/${main.spaceId}/bots`;
+  const bot = await call<{ id: string }>(page, "POST", bots, { name: "Helfer" });
+  await expect(button(page)).toBeVisible();
+  await openDirect(page, space, [bot.id]);
+  await openConversation(page, "Helfer");
+  await expect(page.getByTestId("composer-attach")).toBeVisible();
+  await expect(button(page)).toHaveCount(0);
 });
 
 for (const colorScheme of ["light", "dark"] as const) {

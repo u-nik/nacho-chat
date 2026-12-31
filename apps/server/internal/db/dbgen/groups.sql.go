@@ -69,8 +69,8 @@ func (q *Queries) AddGroupMentions(ctx context.Context, arg AddGroupMentionsPara
 }
 
 const addGroupToConversation = `-- name: AddGroupToConversation :many
-insert into conversation_members (space_id, conversation_id, member_id, last_read_seq)
-select gm.space_id, $1, gm.member_id, $2
+insert into conversation_members (space_id, conversation_id, member_id, last_read_seq, joined_at)
+select gm.space_id, $1, gm.member_id, $2, clock_timestamp()
 from user_group_members gm
 join memberships m on m.space_id = gm.space_id and m.id = gm.member_id and m.status = 'active'
 where gm.space_id = $3

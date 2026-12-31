@@ -15,9 +15,9 @@ An owner has to [allow such messages](../space/settings.md#self-deleting-message
 2. Choose how long the message is readable once opened: **1 minute**, **10 minutes**, **1 hour** or **1 day**.
 3. Write the message and send it. As long as a line above the field says that the message deletes itself, it will.
 
-After sending, the field is back to ordinary messages. **Send as an ordinary message** in the same menu takes the choice back before that.
+After sending, the field is back to ordinary messages. **Send as an ordinary message** in the same menu takes the choice back before that. The choice applies on the device you made it on: if you go on writing on another one, choose it again there.
 
-It works in channels and in direct messages, but not in threads, in your chat with yourself, in [shared channels](../channels/shared-channels.md) and for [scheduled messages](./schedule.md). It holds text only, no files and no recordings.
+It works in channels and in direct messages, but not in threads, in your chat with yourself or with bots alone, in [shared channels](../channels/shared-channels.md) and for [scheduled messages](./schedule.md). It holds text only, no files and no recordings.
 
 ## Read one
 
@@ -28,7 +28,7 @@ Everybody in the conversation sees who sent the message and when, but not what i
 1. Choose **Open**. Your time starts now, and the message shows how much is left.
 2. When it is over, the text disappears by itself.
 
-The time goes on if you reload the page or change to another device. **Open again** shows the text for what is left of it.
+The time goes on if you reload the page, look at another conversation or change to another device. **Open again** shows the text for what is left of it.
 
 You can open the message if you belonged to the conversation when it was sent, also as a guest. Whoever joins later sees that there was one and cannot open it. Bots and [connected applications](../integrations/ai-assistants.md) cannot open it either.
 

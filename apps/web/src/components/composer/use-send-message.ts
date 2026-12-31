@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useDraftSync } from "@/components/drafts/use-draft-sync";
 import type { ReadableSeconds } from "@/constants/self-deleting";
 import { $api, api } from "@/lib/api/client";
 import { clientError } from "@/lib/api/errors";
 import type { OutgoingAttachment } from "@/lib/attachments";
+import { placeKey } from "@/lib/message-drafts";
 import {
   failed,
   type OutgoingCustomEmoji,
@@ -18,6 +20,8 @@ import { sendScope } from "@/lib/queries/draft-store";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage } from "@/lib/queries/sync";
 import { threadQueries } from "@/lib/queries/threads";
+import { forgetChoice } from "@/lib/self-deleting-store";
+import type { Message } from "@/types";
 
 const MESSAGES_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages";
 const REPLIES_PATH = `${MESSAGES_PATH}/{messageId}/replies` as const;
@@ -49,9 +53,10 @@ export interface SendMessage {
   discard: (entry: OutgoingMessage) => void;
 }
 
-// What the call that sends a self-deleting message knows of it. The text stays in the outbox, which lets go of it as soon
-// as the server has it: a mutation is remembered with its variables for a while.
-interface SelfDeletingCall {
+// What is known of a message on its way into a conversation. For the call that sends a self-deleting one that is all: the
+// text stays in the outbox, which lets go of it as soon as the server has it. A mutation is remembered with its variables
+// for a while.
+interface Call {
   spaceId: string;
   conversationId: string;
   clientId: string;
@@ -68,6 +73,7 @@ export function useSendMessage(
   threadRootId: string | null = null,
 ): SendMessage {
   const queryClient = useQueryClient();
+  const { id: accountId } = useSignedInAccount();
   const drafts = useDraftSync();
   const outboxKey =
     threadRootId === null
@@ -78,24 +84,25 @@ export function useSendMessage(
   const scope = sendScope(conversationId);
 
   // Response and error belong to the conversation of the call, even if the view shows another one by now.
+  const arrived = (sent: Message, { spaceId, conversationId, keepDraft }: Omit<Call, "clientId">) => {
+    applyMessage(queryClient, spaceId, sent, true);
+    if (!keepDraft) {
+      drafts.sent({ spaceId, conversationId, threadRootId: null });
+    }
+  };
+  const refused = (error: unknown, { spaceId, conversationId, clientId, keepDraft }: Call) => {
+    if (!keepDraft) {
+      drafts.failed({ spaceId, conversationId, threadRootId: null });
+    }
+    queryClient.setQueryData(messageQueries.outbox(spaceId, conversationId).queryKey, (outbox) =>
+      outbox === undefined ? outbox : failed(outbox, clientId, error),
+    );
+  };
   const message = $api.useMutation("post", MESSAGES_PATH, {
     scope,
-    onSuccess: (sent, variables) => {
-      const { path } = variables.params;
-      applyMessage(queryClient, path.spaceId, sent, true);
-      if (variables.body.keepDraft !== true) {
-        drafts.sent({ ...path, threadRootId: null });
-      }
-    },
-    onError: (error, variables) => {
-      const { path } = variables.params;
-      if (variables.body.keepDraft !== true) {
-        drafts.failed({ ...path, threadRootId: null });
-      }
-      queryClient.setQueryData(messageQueries.outbox(path.spaceId, path.conversationId).queryKey, (outbox) =>
-        outbox === undefined ? outbox : failed(outbox, variables.body.clientId, error),
-      );
-    },
+    onSuccess: (sent, { params, body }) => arrived(sent, { ...params.path, keepDraft: body.keepDraft === true }),
+    onError: (error, { params, body }) =>
+      refused(error, { ...params.path, clientId: body.clientId, keepDraft: body.keepDraft === true }),
   });
   const reply = $api.useMutation("post", REPLIES_PATH, {
     scope,
@@ -120,7 +127,7 @@ export function useSendMessage(
 
   const selfDeletingMessage = useMutation({
     scope,
-    mutationFn: async ({ spaceId, conversationId, clientId, keepDraft }: SelfDeletingCall) => {
+    mutationFn: async ({ spaceId, conversationId, clientId, keepDraft }: Call) => {
       const entry = queryClient
         .getQueryData(messageQueries.outbox(spaceId, conversationId).queryKey)
         ?.find((candidate) => candidate.clientId === clientId);
@@ -141,20 +148,11 @@ export function useSendMessage(
       }
       return data;
     },
-    onSuccess: (sent, { spaceId, conversationId, keepDraft }) => {
-      applyMessage(queryClient, spaceId, sent, true);
-      if (!keepDraft) {
-        drafts.sent({ spaceId, conversationId, threadRootId: null });
-      }
+    onSuccess: (sent, call) => {
+      arrived(sent, call);
+      forgetChoice(accountId, placeKey({ ...call, threadRootId: null }));
     },
-    onError: (error, { spaceId, conversationId, clientId, keepDraft }) => {
-      if (!keepDraft) {
-        drafts.failed({ spaceId, conversationId, threadRootId: null });
-      }
-      queryClient.setQueryData(messageQueries.outbox(spaceId, conversationId).queryKey, (outbox) =>
-        outbox === undefined ? outbox : failed(outbox, clientId, error),
-      );
-    },
+    onError: refused,
   });
 
   const post = (
@@ -226,6 +224,9 @@ export function useSendMessage(
         outbox === undefined ? outbox : settled(outbox, entry.clientId),
       );
       drafts.discard(spot);
+      if (entry.selfDeleting !== null) {
+        forgetChoice(accountId, placeKey(spot));
+      }
     },
   };
 }
