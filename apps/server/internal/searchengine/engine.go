@@ -177,12 +177,13 @@ func (e *Engine) published(ctx context.Context) (string, error) {
 }
 
 // whole reports whether an index can be searched, by asking it something: OpenSearch refuses that while a part of the
-// index is missing, although it answers itself. The error says that it does not.
+// index is missing, although it answers itself. The error says that it does not, or that it does not let Nacho search:
+// another index would change nothing about that.
 func (e *Engine) whole(ctx context.Context, index string) (bool, error) {
 	nothing := object{"size": 0, "query": object{"match_none": object{}}}
 	err := e.client.Do(ctx, http.MethodPost, index+"/_search", url.Values{"allow_partial_search_results": {"false"}}, nothing, nil)
 	var refusal *opensearch.Error
-	if errors.As(err, &refusal) {
+	if errors.As(err, &refusal) && refusal.Status != http.StatusUnauthorized && refusal.Status != http.StatusForbidden {
 		return false, nil
 	}
 	return err == nil, err

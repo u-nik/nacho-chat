@@ -356,6 +356,20 @@ func (q *Queries) LookAtSearchIndex(ctx context.Context, arg LookAtSearchIndexPa
 	return err
 }
 
+const loseSearchIndex = `-- name: LoseSearchIndex :exec
+update search_engine
+set complete      = false,
+    progressed_at = now()
+where complete
+`
+
+// There is no complete index any more, and a new one is to be made. The installation is behind from then on, however often
+// making one fails.
+func (q *Queries) LoseSearchIndex(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, loseSearchIndex)
+	return err
+}
+
 const noteSearchIndexProgress = `-- name: NoteSearchIndexProgress :exec
 update search_engine
 set after_space   = $1,

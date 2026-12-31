@@ -20,6 +20,14 @@ set index_name    = @index_name::text,
     looked_at     = now(),
     progressed_at = now();
 
+-- name: LoseSearchIndex :exec
+-- There is no complete index any more, and a new one is to be made. The installation is behind from then on, however often
+-- making one fails.
+update search_engine
+set complete      = false,
+    progressed_at = now()
+where complete;
+
 -- name: LeaveSearchIndex :execrows
 -- Nobody writes an index any more: the installation has given up its search engine.
 update search_engine

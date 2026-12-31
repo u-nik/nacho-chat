@@ -137,7 +137,7 @@ externalOpensearch:
 
 Teilen sich mehrere Installationen ein OpenSearch, gib jeder ein eigenes `externalOpensearch.indexPrefix` und der Rolle die Namen, die damit beginnen. Hat eine eigene Zertifizierungsstelle das Zertifikat von OpenSearch unterschrieben, trage sie in `extraCA` ein.
 
-Schaltest du OpenSearch wieder aus oder änderst du das Präfix, lösche die Indizes `nacho-messages*` dort selbst. Sie enthalten weiterhin den Text der Nachrichten.
+Schaltest du OpenSearch wieder aus oder änderst du das Präfix, lösche die bisherigen Indizes dort selbst: `nacho-messages*`, mit einem eigenen Präfix `<Präfix>-messages*`. Sie enthalten weiterhin den Text der Nachrichten.
 
 ## Eigene Datenspeicher
 

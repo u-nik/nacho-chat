@@ -381,6 +381,12 @@ func (s *Service) usableIndex(ctx context.Context, known dbgen.SearchEngine, att
 // beginIndex makes a new index and has every change written to it from now on. The ones before go first: PostgreSQL
 // answers until the new one is complete, and the volume does not have to hold two.
 func (s *Service) beginIndex(ctx context.Context) (string, error) {
+	err := s.aboutIndex(ctx, "note that there is no index", func(queries *dbgen.Queries) error {
+		return queries.LoseSearchIndex(ctx)
+	})
+	if err != nil {
+		return "", err
+	}
 	if err := s.engine.RemoveOthers(ctx, ""); err != nil {
 		return "", err
 	}
@@ -455,6 +461,8 @@ func (s *Service) awaitTransactions(ctx context.Context) (bool, error) {
 			return true, nil
 		}
 		if !s.now().Before(end) {
+			// Those of other databases on the same server count as well.
+			slog.WarnContext(ctx, "the index of the search engine waits for a transaction that has been open in PostgreSQL for long", "waited", transactionsWait.String())
 			return false, nil
 		}
 		select {

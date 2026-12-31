@@ -97,6 +97,17 @@ func publishes(index string) http.HandlerFunc {
 	}
 }
 
+// publishesAndSays is an engine that has the index and answers a search in it with this.
+func publishesAndSays(status int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == published {
+			publishes(current)(w, r)
+			return
+		}
+		says(status, body)(w, r)
+	}
+}
+
 func TestSearchesGoToAnEngineWhoseIndexIsUpToDate(t *testing.T) {
 	t.Parallel()
 	good := State{Index: current, Layout: Layout, Complete: true, Delay: largestDelay - time.Second}
@@ -115,13 +126,8 @@ func TestSearchesGoToAnEngineWhoseIndexIsUpToDate(t *testing.T) {
 		"none published":            {func(*State) {}, says(404, `{"error":"alias [nacho-messages] missing","status":404}`), false, 1},
 		"it refuses":                {func(*State) {}, says(503, `{"error":{"type":"cluster_block_exception"},"status":503}`), false, 0},
 		"it wants another password": {func(*State) {}, says(401, "Unauthorized"), false, 0},
-		"its shards are not there": {func(*State) {}, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == published {
-				publishes(current)(w, r)
-				return
-			}
-			says(503, `{"error":{"type":"search_phase_execution_exception"},"status":503}`)(w, r)
-		}, false, 1},
+		"its shards are not there":  {func(*State) {}, publishesAndSays(503, `{"error":{"type":"search_phase_execution_exception"},"status":503}`), false, 1},
+		"Nacho may not search it":   {func(*State) {}, publishesAndSays(403, `{"error":{"type":"security_exception"},"status":403}`), false, 0},
 	} {
 		o := newOpenSearch(t, tc.answer)
 		if o.Ready() {

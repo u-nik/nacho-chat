@@ -262,6 +262,8 @@ const (
 	engineBreaks  = "breaks off"
 	// engineForgets refuses the number of a look (searchengine.Engine.Note) and nothing else.
 	engineForgets = "forgets"
+	// engineIsFull makes no new index and does everything else.
+	engineIsFull = "is full"
 )
 
 func newFailingEngine(t *testing.T) *failingEngine {
@@ -277,11 +279,12 @@ func newFailingEngine(t *testing.T) *failingEngine {
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
 		mode := *f.mode.Load()
-		if mode == engineForgets && !strings.HasSuffix(r.URL.Path, "/_mapping") {
+		if mode == engineForgets && !strings.HasSuffix(r.URL.Path, "/_mapping") ||
+			mode == engineIsFull && (r.Method != http.MethodPut || strings.Contains(r.URL.Path[1:], "/")) {
 			mode = engineAnswers
 		}
 		switch mode {
-		case engineRefuses, engineForgets:
+		case engineRefuses, engineForgets, engineIsFull:
 			http.Error(w, `{"error":{"type":"cluster_block_exception","reason":"no"},"status":503}`, http.StatusServiceUnavailable)
 		case engineHangs:
 			_, _ = io.Copy(io.Discard, r.Body)
@@ -414,6 +417,46 @@ func TestABuildingThatStandsStillIsBehind(t *testing.T) {
 	d.SQL(t, "update search_engine set earliest = now() + interval '5 minutes'")
 	if got := delay(time.Now().Add(-time.Hour)); got != 0 {
 		t.Errorf("before the first index may begin it is %s behind", got)
+	}
+}
+
+// An index that is out of date goes before the new one is made. Where none can be made, the installation is behind from the
+// first attempt on, and the next ones do not begin to count anew.
+func TestAnIndexThatCannotBeReplacedIsBehind(t *testing.T) {
+	t.Parallel()
+	engine := newFailingEngine(t)
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+	d.Index(t)
+	delay := func() time.Duration {
+		t.Helper()
+		seconds, err := chat.SearchEngineDelay(t.Context(), d.Deps.Pool, time.Now().Add(-time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return time.Duration(seconds * float64(time.Second)).Round(time.Minute)
+	}
+	tries := func() {
+		t.Helper()
+		job := &river.Job[chat.SearchEngineArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}}
+		if err := chat.NewSearchEngineWorker(d.Chat).Work(t.Context(), job); err == nil {
+			t.Fatal("an index is made: the test shows nothing otherwise")
+		}
+	}
+	d.SQL(t, "update search_engine set layout = $1, progressed_at = now() - interval '1 year', earliest = now() - interval '1 year'", searchengine.Layout-1)
+	engine.is(engineIsFull)
+	tries()
+	if got := delay(); got != 0 {
+		t.Errorf("right after the index is gone it is %s behind", got)
+	}
+	d.SQL(t, "update search_engine set progressed_at = progressed_at - interval '20 minutes'")
+	tries()
+	if got := delay(); got != 20*time.Minute {
+		t.Errorf("20 minutes later it is %s behind", got)
+	}
+	engine.is(engineAnswers)
+	d.Index(t)
+	if got := delay(); got != 0 {
+		t.Errorf("with a new index it is %s behind", got)
 	}
 }
 

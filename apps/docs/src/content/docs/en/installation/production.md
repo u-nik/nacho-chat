@@ -137,7 +137,7 @@ externalOpensearch:
 
 If several installations share one OpenSearch, give each its own `externalOpensearch.indexPrefix` and the role the names that begin with it. If a certificate authority of your own signed the certificate of OpenSearch, add it to `extraCA`.
 
-If you switch OpenSearch off again or change the prefix, delete the indexes `nacho-messages*` there yourself. They still hold the text of the messages.
+If you switch OpenSearch off again or change the prefix, delete the previous indexes there yourself: `nacho-messages*`, or with a prefix of your own `<prefix>-messages*`. They still hold the text of the messages.
 
 ## Data stores of your own
 
