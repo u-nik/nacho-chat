@@ -73,7 +73,8 @@ export function Formula({ source, display, drawn = true, inField = false }: Form
   const ref = useRef<HTMLSpanElement>(null);
   const readable = drawn && source.trim() !== "";
   const seen = useSeen(ref, readable);
-  const { data, isPending } = useQuery({ ...formulaQueries.formula(source, display), enabled: seen && readable });
+  const query = inField ? formulaQueries.written(source, display) : formulaQueries.formula(source, display);
+  const { data, isPending } = useQuery({ ...query, enabled: seen && readable });
   const formula = readable ? (data ?? null) : null;
   return <FormulaFrame ref={ref} {...{ source, display, inField, formula }} pending={readable && isPending} />;
 }

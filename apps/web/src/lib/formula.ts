@@ -134,7 +134,16 @@ const element = (
 ): FormulaElement => ({ name, attributes, style, children });
 
 const RULE = "0.06em solid";
-const space = (width: number): FormulaElement => element("mspace", [], { width: inEm(width) });
+// Browsers know no negative width (`\!`): the parts move together by the margin.
+const space = (width: number): FormulaElement =>
+  width < 0 ? element("mspace", [], {}, { marginLeft: inEm(width) }) : element("mspace", [], { width: inEm(width) });
+// KaTeX writes the negative spaces that have a name as characters, which would make room.
+const NEGATIVE: Readonly<Record<string, number>> = {
+  "\u200a\u2063": -1 / 18,
+  "\u2009\u2063": -3 / 18,
+  "\u205f\u2063": -4 / 18,
+  "\u2005\u2063": -5 / 18,
+};
 
 // The elements that hold text, with their style: letters and digits as characters of their own, words as text whose
 // font says it.
@@ -175,25 +184,83 @@ const isComposed = ({ name, children }: MathNode): boolean =>
 
 const textOf = (node: MathNode | string): string => (isElement(node) ? node.children.map(textOf).join("") : node);
 
-// The space beside such an operator if KaTeX does not say it: none at a corner (`\ulcorner`), little at a name
-// (`\mathop{ab}`, `\plim`), and that of a relation at everything else.
+// The parts of these stand above, below or behind each other, not in a row.
+const SCRIPTS = new Set(["mover", "msub", "msubsup", "msup", "munder", "munderover"]);
+const inRow = ({ name }: MathNode): boolean => !SCRIPTS.has(name) && name !== "mfrac" && name !== "mroot";
+
+// The space beside such an operator if KaTeX does not say it: none at a corner (`\ulcorner`) and where nothing shows
+// (`\mathrel{\mkern-3mu}`), little at a name or a large sign (`\mathop{ab}`, `\plim`, `\mathop{\sum\sum}`), and that of
+// a relation at everything else.
 function spaceBeside(node: MathNode): number {
   const text = textOf(node);
-  return node.name !== "mo" || /^[\u231c-\u231f]$/u.test(text) ? 0 : /^\p{L}+\u2061?$/u.test(text) ? 1 / 6 : 5 / 18;
+  if (node.name !== "mo" || /^[\s\u2063\u231c-\u231f]*$/u.test(text)) {
+    return 0;
+  }
+  return /^(?:\p{L}+\u2061?|[\u220f-\u2211\u222b-\u2233\u22c0-\u22c3\u2a00-\u2a0c]+)$/u.test(text) ? 1 / 6 : 5 / 18;
 }
 
-// Such a part as a row, with its space where something stands before or after it.
-function composed(node: MathNode, size: number, before: boolean, after: boolean): FormulaElement {
-  const usual = spaceBeside(node);
-  const beside = (there: boolean, own: string | undefined) => {
-    const width = there ? (length(own) ?? usual) : 0;
-    return width === 0 ? [] : [space(width)];
-  };
-  return element("mrow", [
-    ...beside(before, node.attributes.lspace),
-    ...content(node, size),
-    ...beside(after, node.attributes.rspace),
-  ]);
+const hasAccent = ({ attributes }: MathNode): boolean =>
+  attributes.accent === "true" || attributes.accentunder === "true";
+
+// The part whose space holds for the whole: an operator with an index, a limit or a color is still one, below an accent
+// it is a letter.
+function carrierOf(node: MathNode): MathNode | null {
+  const [first, ...others] = node.children.filter(isElement);
+  return first !== undefined &&
+    (node.name === "mstyle" ? others.length === 0 : SCRIPTS.has(node.name) && !hasAccent(node))
+    ? first
+    : null;
+}
+
+function composedIn(node: MathNode): MathNode | null {
+  if (isComposed(node)) {
+    return node;
+  }
+  const carrier = carrierOf(node);
+  return carrier === null ? null : composedIn(carrier);
+}
+
+// A part at the edge of such an operator, without the space a browser would put there: it is around the whole.
+function withoutSpace(node: MathNode, side: "lspace" | "rspace"): MathNode {
+  if (isComposed(node)) {
+    return node;
+  }
+  if (node.name === "mo") {
+    return { ...node, attributes: { ...node.attributes, [side]: "0em" } };
+  }
+  const carrier = carrierOf(node);
+  return carrier === null
+    ? node
+    : { ...node, children: node.children.map((child) => (child === carrier ? withoutSpace(carrier, side) : child)) };
+}
+
+// The relations of a keyboard are one sign beside each other (`:=`, `==`): browsers would put them apart.
+const TYPED = /^[:<=>]$/u;
+const isTyped = (node: MathNode | undefined): boolean => node?.name === "mo" && TYPED.test(String(node.children[0]));
+
+// The parts of an element, with the space between two of them where it is not what a browser gives them.
+function partsOf(node: MathNode): MathNode[] {
+  const parts = node.children.filter(isElement);
+  if (hasAccent(node)) {
+    // WebKit would draw the accent over the space as well (`\hat{=}`).
+    return parts.map((part, index) => (index === 0 ? withoutSpace(withoutSpace(part, "lspace"), "rspace") : part));
+  }
+  if (!inRow(node)) {
+    return parts;
+  }
+  const isWhole = isComposed(node);
+  return parts.map((part, index) => {
+    const goesOn = isTyped(part) && isTyped(parts[index - 1]);
+    const isFollowed = isTyped(part) && isTyped(parts[index + 1]);
+    const isFirst = index === 0;
+    const begun =
+      goesOn || (isWhole && isFirst)
+        ? withoutSpace(part, "lspace")
+        : isFollowed && !isFirst
+          ? { ...part, attributes: { lspace: inEm(5 / 18), ...part.attributes } }
+          : part;
+    return isFollowed || (isWhole && index === parts.length - 1) ? withoutSpace(begun, "rspace") : begun;
+  });
 }
 
 // What a frame around a part looks like, by the name MathML has for it.
@@ -365,8 +432,13 @@ function translated(node: MathNode, size: number): FormulaElement {
     case "mi":
     case "mn":
     case "mo":
-    case "mtext":
-      return isComposed(node) ? composed(node, size, false, false) : textElement(node);
+    case "mtext": {
+      const negative = NEGATIVE[textOf(node)];
+      if (negative !== undefined) {
+        return space(negative);
+      }
+      return isComposed(node) ? element("mrow", content(node, size)) : textElement(node);
+    }
     case "mtable":
       return tableElement(node, size);
     case "menclose":
@@ -420,6 +492,9 @@ function translated(node: MathNode, size: number): FormulaElement {
       if (attributes.mathbackground !== undefined) {
         return element("mspace", [], keptAttributes(node), { backgroundColor: "currentColor" });
       }
+      if (attributes.width?.startsWith("-") === true) {
+        return space(length(attributes.width) ?? 0);
+      }
       break;
   }
   return PLAIN.has(name)
@@ -431,31 +506,37 @@ function translated(node: MathNode, size: number): FormulaElement {
 const APPLIED = "\u2061";
 const OPENING = /^[([{|\u27e8]$/u;
 
-// The parts of these stand above, below or behind each other, not in a row.
-const NO_ROW = new Set(["mfrac", "mover", "mroot", "msub", "msubsup", "msup", "munder", "munderover"]);
+function drawnPart(part: MathNode, next: MathNode | undefined, isAccent: boolean, size: number): FormulaElement {
+  if (part.name !== "mo" || isComposed(part)) {
+    return translated(part, size);
+  }
+  if (part.children[0] !== APPLIED) {
+    // An accent is placed and sized by the browser.
+    return isAccent ? textElement(part) : operatorElement(part);
+  }
+  // A gap follows it as after an operator, none before a bracket. Browsers do not agree on that themselves.
+  const gap = next === undefined || (next.name === "mo" && OPENING.test(String(next.children[0]))) ? 0 : 1 / 6;
+  return element("mo", [APPLIED], { lspace: "0em", rspace: inEm(gap) });
+}
 
 function content(node: MathNode, size: number): FormulaElement[] {
-  const parts = node.children.filter(isElement);
-  const inRow = !NO_ROW.has(node.name);
-  return parts.map((part, index) => {
-    if (isComposed(part)) {
-      return composed(part, size, inRow && index > 0, inRow && index < parts.length - 1);
+  const parts = partsOf(node);
+  return parts.flatMap((part, index) => {
+    const drawn = drawnPart(part, parts[index + 1], node.attributes.accent === "true", size);
+    const operator = inRow(node) ? composedIn(part) : null;
+    if (operator === null) {
+      return [drawn];
     }
-    if (part.name !== "mo") {
-      return translated(part, size);
-    }
-    if (part.children[0] !== APPLIED) {
-      // An accent is placed and sized by the browser.
-      const drawn = node.attributes.accent === "true" ? textElement(part) : operatorElement(part);
-      // An operator alone in one of parts: the space is around the whole.
-      return parts.length === 1 && isComposed(node)
-        ? { ...drawn, attributes: { ...drawn.attributes, lspace: "0em", rspace: "0em" } }
-        : drawn;
-    }
-    // A gap follows it as after an operator, none before a bracket. Browsers do not agree on that themselves.
-    const next = parts[index + 1];
-    const gap = next === undefined || (next.name === "mo" && OPENING.test(String(next.children[0]))) ? 0 : 1 / 6;
-    return element("mo", [APPLIED], { lspace: "0em", rspace: inEm(gap) });
+    // Where something stands before or after it, a composed operator has its space.
+    const beside = (there: boolean, own: string | undefined) => {
+      const width = there ? (length(own) ?? spaceBeside(operator)) : 0;
+      return width === 0 ? [] : [space(width)];
+    };
+    return [
+      ...beside(index > 0, operator.attributes.lspace),
+      drawn,
+      ...beside(index < parts.length - 1, operator.attributes.rspace),
+    ];
   });
 }
 

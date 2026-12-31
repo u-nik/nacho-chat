@@ -77,6 +77,7 @@ const STYLES: ReadonlySet<string> = new Set([
   "fontSize",
   "fontStyle",
   "fontWeight",
+  "marginLeft",
   "padding",
   "paddingBottom",
   "paddingLeft",

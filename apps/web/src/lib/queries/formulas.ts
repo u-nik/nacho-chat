@@ -1,5 +1,5 @@
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { FORMULA_FONT_WAIT_MS } from "@/constants/chat";
+import { queryOptions } from "@tanstack/react-query";
+import { FORMULA_FIELD_KEPT_MS, FORMULA_FONT_WAIT_MS } from "@/constants/chat";
 import { readFormula } from "@/lib/formula-runner";
 import type { FormulaElement } from "@/lib/formula-tree";
 
@@ -31,9 +31,7 @@ export const formulaQueries = {
       staleTime: Number.POSITIVE_INFINITY,
       retry: false,
     }),
+  // The same for a field and for the dialog, which asks for one with every letter.
+  written: (source: string, display: boolean) =>
+    queryOptions({ ...formulaQueries.formula(source, display), gcTime: FORMULA_FIELD_KEPT_MS }),
 };
-
-// Drops a formula nobody shows any more, whose text must not be kept: the field it was written in had it read.
-export function forgetFormula(client: QueryClient, source: string, display: boolean): void {
-  client.removeQueries({ queryKey: formulaQueries.formula(source, display).queryKey, exact: true, type: "inactive" });
-}

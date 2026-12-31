@@ -17,7 +17,7 @@ export function FormulaPreview({ source, display, labelledBy }: FormulaPreviewPr
   const texts = useMessages().composer.format;
   const ref = useRef<HTMLDivElement>(null);
   const { data, isError, isPlaceholderData } = useQuery({
-    ...formulaQueries.formula(source, display),
+    ...formulaQueries.written(source, display),
     enabled: source !== "",
     placeholderData: keepPreviousData,
   });

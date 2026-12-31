@@ -55,6 +55,9 @@ export const FORMULAS_LENGTH_MAX = 3000;
 export const FORMULA_TIME_MAX_MS = 200;
 // This long a formula waits for its font before it shows in another one.
 export const FORMULA_FONT_WAIT_MS = 3000;
+// This long the page keeps a formula of a field once the field no longer shows it: the message takes it over drawn. What
+// is written there may go out as a self-deleting message, and nothing may keep its text (specification 3.7).
+export const FORMULA_FIELD_KEPT_MS = 1000;
 // This many macros a formula may use, and this large one of its rules and gaps may be, in the font size of the text.
 export const FORMULA_EXPANSIONS_MAX = 500;
 export const FORMULA_SIZE_MAX_EM = 5;

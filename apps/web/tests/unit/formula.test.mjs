@@ -241,6 +241,7 @@ test("an operator or a letter that KaTeX makes of other parts shows all of them"
     ["a\\plim_n b", "aplim\u2061nb"],
     ["\\mathop{\\sum\\sum}_i x", "∑∑ix"],
     ["\\ulcorner a\\urcorner", "⌜a⌝"],
+    ["\\overline{\\overset{!}{=}}", "=!"],
   ]) {
     assert.equal(text(formulaTree(source, true)).replaceAll(/\s/gu, ""), reads, source);
   }
@@ -253,6 +254,62 @@ test("an operator or a letter that KaTeX makes of other parts shows all of them"
   assert.deepEqual(gaps("a\\plim b"), ["0.167em", "0.167em"]);
   assert.deepEqual(gaps("\\ulcorner a\\urcorner"), []);
   assert.deepEqual(gaps("\\overset{\\circ}{A}B"), []);
+  // Nothing shows: no space of a relation either.
+  assert.deepEqual(gaps("a\\mathrel{\\mkern3mu}b\\mathrel{\\kern0.4em}c"), ["0.4em"]);
+  // An index, a limit or a color belongs to the operator.
+  assert.deepEqual(gaps("a\\stackrel{d}{=}_n b"), ["0.278em", "0.278em"]);
+  assert.deepEqual(gaps("a\\mathop{xy}_n b"), ["0.167em", "0.167em"]);
+  assert.deepEqual(gaps("a\\textcolor{red}{\\overset{!}{=}}b"), ["0.278em", "0.278em"]);
+  // Below an accent it is a letter like any other.
+  assert.deepEqual(gaps("a\\hat{\\overset{!}{=}}b"), []);
+});
+
+test("an operator has its space once, and none within a sign made of several", () => {
+  const spaces = (source) =>
+    named(formulaTree(source, false), "mo").map(({ attributes: { lspace, rspace }, children }) => [
+      children[0],
+      lspace,
+      rspace,
+    ]);
+  // The space around the whole is an element: the operators at its edges have none.
+  assert.deepEqual(spaces("a\\mathrel{\\perp\\perp}b"), [
+    ["⊥", "0em", undefined],
+    ["⊥", undefined, "0em"],
+  ]);
+  assert.deepEqual(spaces("a\\mathrel{\\sim_n}b"), [["∼", "0em", "0em"]]);
+  assert.deepEqual(spaces("a\\overset{f}{=}b"), [["=", "0em", "0em"]]);
+  // Below an accent it is a letter, and has none.
+  assert.deepEqual(spaces("a\\hat{=}b"), [
+    ["=", "0em", "0em"],
+    ["^", undefined, undefined],
+  ]);
+  // What stands alone keeps that of the browser, and `:=` is one sign.
+  assert.deepEqual(spaces("a=b"), [["=", undefined, undefined]]);
+  assert.deepEqual(spaces("a:b"), [[":", undefined, undefined]]);
+  assert.deepEqual(spaces("a:=b"), [
+    [":", "0.278em", "0em"],
+    ["=", "0em", undefined],
+  ]);
+  assert.deepEqual(spaces("a\\mathrel{:=}b"), [
+    [":", "0em", "0em"],
+    ["=", "0em", "0em"],
+  ]);
+});
+
+test("a negative space moves what follows it closer", () => {
+  const moved = (source) =>
+    named(formulaTree(source, false), "mspace").map(({ attributes, style }) => [attributes.width, style.marginLeft]);
+  assert.deepEqual(moved("f\\!(x)"), [[undefined, "-0.167em"]]);
+  assert.deepEqual(moved("a\\negmedspace b\\negthickspace c"), [
+    [undefined, "-0.222em"],
+    [undefined, "-0.278em"],
+  ]);
+  assert.deepEqual(moved("a\\kern-0.3em b\\kern0.3em c"), [
+    [undefined, "-0.3em"],
+    ["0.3em", undefined],
+  ]);
+  assert.deepEqual(moved("a\\hspace{-99em}b"), [[undefined, `-${FORMULA_SIZE_MAX_EM}em`]]);
+  assert.equal(text(formulaTree("f\\!(x)", false)), "f(x)");
 });
 
 test("the page takes only elements it knows from the worker", () => {
