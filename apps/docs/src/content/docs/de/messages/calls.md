@@ -50,7 +50,7 @@ Zwei Personen können ihren Bildschirm gleichzeitig teilen. Beide stehen nebenei
 - Ein Bildschirm mit Ton hat einen Knopf, der ihn stumm schaltet, nur für dich.
 - Dein eigener Bildschirm ist nur ein kleines Bild. Klick darauf, um zu sehen, was die anderen sehen.
 
-Teilen schon zwei Personen, warte, bis eine von ihnen aufhört. Fangen mehrere im selben Moment an und sind es dann mehr als zwei, nimmt Nacho die gerade begonnenen Bildschirme zurück und sagt das den Personen: Sie können es noch einmal versuchen.
+Teilen schon zwei Personen, warte, bis eine von ihnen aufhört. Auch ein minimiertes Fenster zählt, obwohl es solange niemand sieht. Fangen mehrere im selben Moment an und sind es dann mehr als zwei, nimmt Nacho die gerade begonnenen Bildschirme zurück und sagt das den Personen: Sie können es noch einmal versuchen.
 
 ### Nebenbei etwas anderes tun
 

@@ -72,8 +72,10 @@ interface ConnectionWindow {
 
 /** To be called before the page loads. */
 export async function callConnection(page: Page, guard: PageGuard): Promise<CallConnection> {
-  // livekit-client logs every attempt that fails, and that the media server no longer knows the person.
+  // livekit-client logs every attempt that fails, what it could not agree on with the media server meanwhile, and that the
+  // media server no longer knows the person.
   guard.allowConsole(/^Websocket got closed during a \(re\)connection attempt/);
+  guard.allowConsole(/^NegotiationError: negotiation timed out/);
   guard.allowConsole(/^Received leave request while trying to \(re\)connect/);
   let down = false;
   let refused = () => {};

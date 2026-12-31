@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { CALL_QUIET_MS } from "@/constants/chat";
 import { api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
-import { beganWithScreen, fallsQuiet, screenOrder, screensInTheWay, takesScreenBack } from "@/lib/calls";
+import { beganWithScreen, fallsQuiet, screenOrder, screensInTheWay, sendsAnything, takesScreenBack } from "@/lib/calls";
 import { allowDevices } from "@/lib/desktop";
 import { captureScreen, choseNoScreen, stopCapture } from "@/lib/screen-capture";
 
@@ -123,8 +123,8 @@ let attempt = 0;
 let closings = 0;
 // The room in which the person is about to show their screen: from the browser's question until it is out.
 let choosingFor: Room | null = null;
-// How often the browser or the desktop app may be asking for microphone or camera right now (open).
-let openings = 0;
+// The questions for microphone or camera that the browser or the desktop app may be asking in this call (open).
+const openings = new Set<symbol>();
 // The screen for a call the person is not in yet (bringScreen): from the click until they join it.
 let brought: Brought | null = null;
 // Runs while the call has nothing to see or hear.
@@ -150,7 +150,7 @@ function personOf(lk: LiveKit, participant: Participant, local: boolean): CallPe
   const screen = participant.getTrackPublication(lk.Track.Source.ScreenShare);
   const sound = participant.getTrackPublication(lk.Track.Source.ScreenShareAudio);
   const microphone = participant.getTrackPublication(lk.Track.Source.Microphone);
-  // For as long as it is out: the browser mutes a screen while its window is minimized, and whoever stops takes it back.
+  // Also while it is muted (sendsAnything).
   const sharing = screen !== undefined;
   const speaks = microphone !== undefined && !microphone.isMuted;
   return {
@@ -160,7 +160,7 @@ function personOf(lk: LiveKit, participant: Participant, local: boolean): CallPe
     speaking: participant.isSpeaking,
     microphone: speaks && microphone.track !== undefined,
     camera: camera?.track !== undefined && !camera.isMuted ? camera.track : null,
-    sending: sharing || speaks || (camera !== undefined && !camera.isMuted),
+    sending: sendsAnything(screen, microphone, camera),
     sharing,
     screen: screen?.track !== undefined && !screen.isMuted ? screen.track : null,
     screenSound:
@@ -178,6 +178,10 @@ function refresh(): void {
     return;
   }
   const lk = kit;
+  // The media server has not said yet who the person is.
+  if (room.state === lk.ConnectionState.Connecting) {
+    return;
+  }
   const local = room.localParticipant;
   const people = [
     personOf(lk, local, true),
@@ -219,7 +223,7 @@ function forgetQuiet(): void {
 
 function leaveQuiet(): void {
   // Whoever is choosing a screen, or is being asked for a device, is about to send.
-  const waits = choosingFor === room || openings > 0;
+  const waits = choosingFor === room || openings.size > 0;
   quietTimer = waits ? setTimeout(leaveQuiet, CALL_QUIET_MS) : null;
   if (!waits) {
     void leave("quiet");
@@ -357,6 +361,7 @@ function forgetRoom(): void {
   silenceAll();
   dropCapture();
   forgetQuiet();
+  openings.clear();
   mutedScreens.clear();
 }
 
@@ -493,7 +498,8 @@ function forgetBrought(): void {
 
 // Turns the microphone or the camera on, after the desktop app has asked the person (allowDevices).
 async function open(own: Room, device: "microphone" | "camera"): Promise<void> {
-  openings += 1;
+  const question = Symbol(device);
+  openings.add(question);
   try {
     if (!(await allowDevices())) {
       throw new CallProblem("refused");
@@ -509,7 +515,7 @@ async function open(own: Room, device: "microphone" | "camera"): Promise<void> {
       await own.localParticipant.setCameraEnabled(true);
     }
   } finally {
-    openings -= 1;
+    openings.delete(question);
   }
 }
 

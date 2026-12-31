@@ -200,9 +200,20 @@ test("a call that began with a screen ends by itself once nobody shares or speak
   guard,
 }) => {
   test.slow();
-  const { anna, bensPage } = await spaceWithTwo(page, newSession);
+  const { anna, space, main, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
   await fakePicker(page, "Anna");
   await page.reload();
+  // Ben has left a call without answering his browser's question for the microphone: it holds up no later call.
+  const devices = await holdDevices(bensPage);
+  await bensPage.goto(`/s/${space.slug}/c/${direct.id}`);
+  await devices.hold();
+  await bensPage.getByTestId("call-start").click();
+  await expectLive(bensPage);
+  await bensPage.getByTestId("call-leave").click();
+  await conversationLink(bensPage, main.name).click();
+  await expectConversation(bensPage, main.name);
+
   await page.getByTestId("call-share").click();
   await expectLive(page);
   await expect(bensPage.getByTestId("message-announcer")).toHaveText(`${anna.name}: Geteilter Bildschirm`);

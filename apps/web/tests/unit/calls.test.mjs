@@ -15,6 +15,7 @@ import {
   screenClick,
   screenOrder,
   screensInTheWay,
+  sendsAnything,
   shownScreens,
   takesScreenBack,
 } from "../../src/lib/calls.ts";
@@ -227,4 +228,14 @@ test("a call that began with a screen falls quiet once nobody sends anything, an
   assert.equal(fallsQuiet(call({ startedWith: "voice" }), [silent]), false);
   assert.equal(fallsQuiet(call(), [silent]), false);
   assert.equal(fallsQuiet(null, []), false);
+});
+
+test("a screen counts as sent while its window is minimized, microphone and camera only while they are on", () => {
+  const [on, off] = [{ isMuted: false }, { isMuted: true }];
+  assert.equal(sendsAnything(undefined, undefined, undefined), false);
+  assert.equal(sendsAnything(on, undefined, undefined), true);
+  assert.equal(sendsAnything(off, undefined, undefined), true);
+  assert.equal(sendsAnything(undefined, on, off), true);
+  assert.equal(sendsAnything(undefined, off, on), true);
+  assert.equal(sendsAnything(undefined, off, off), false);
 });

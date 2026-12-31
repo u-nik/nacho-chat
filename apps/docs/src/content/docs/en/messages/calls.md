@@ -50,7 +50,7 @@ Two people can share their screens at the same time. Both screens stand side by 
 - A screen shared with sound has a button that mutes it, for you alone.
 - Your own screen shows only as a small picture. Click it to see what the others see.
 
-If two people already share, wait until one of them stops. If several people start at the same moment and that makes more than two, Nacho takes back the screens that have just begun and tells their owners: they can try again.
+If two people already share, wait until one of them stops. A shared window that is minimized counts too, although nobody sees it meanwhile. If several people start at the same moment and that makes more than two, Nacho takes back the screens that have just begun and tells their owners: they can try again.
 
 ### Do something else meanwhile
 

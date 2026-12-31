@@ -45,6 +45,14 @@ export function beganWithScreen(call: Begun | null | undefined): boolean {
   return call?.startedWith === "screen";
 }
 
+type Published = { isMuted: boolean } | undefined;
+
+// Whether somebody in a call has something on. A screen counts for as long as it is out: the browser may mute one while
+// its window is minimized, and whoever stops sharing takes it back.
+export function sendsAnything(screen: Published, microphone: Published, camera: Published): boolean {
+  return screen !== undefined || [microphone, camera].some((track) => track !== undefined && !track.isMuted);
+}
+
 // Whether a call that began with a screen has nothing left to see or hear: nobody in it has a screen, microphone or
 // camera on. Whoever is still in it after CALL_QUIET_MS leaves. Any other call goes on in silence.
 export function fallsQuiet(call: Begun | null, people: readonly { sending: boolean }[]): boolean {
