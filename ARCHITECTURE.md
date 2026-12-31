@@ -57,9 +57,10 @@ The [README](README.md#structure) lists them. Beyond that:
 - What the app says itself (menu, tray, questions, first-run screen) is in `apps/desktop/src/messages/<language>.json`,
   by the rules of the web client's texts (`apps/web/AGENTS.md`, "Texts"), with placeholders such as `{version}` and
   nothing else of an ICU message: no plural forms, so a text that counts fits every number (specification 5.12).
-- The app matches the languages of the system against the examples of the server and the web client
-  (`apps/server/internal/locale/testdata/languages.json`): a pull request that changes them runs `task desktop:check`
-  in CI as well.
+- The rule that matches a person's languages with those there are stands in four places:
+  `apps/server/internal/locale/locale.go`, `apps/web/src/lib/locale.ts`, and `src-tauri/src/texts.rs` and
+  `src/language.js` in `apps/desktop`. Whoever changes it changes all four; their tests read the same examples
+  (`apps/server/internal/locale/testdata/languages.json`).
 
 ## Packages of the server
 
