@@ -134,16 +134,9 @@ const element = (
 ): FormulaElement => ({ name, attributes, style, children });
 
 const RULE = "0.06em solid";
-// Browsers know no negative width (`\!`): the parts move together by the margin.
+// Browsers know no negative width (`\!`): what follows moves back by the margin.
 const space = (width: number): FormulaElement =>
   width < 0 ? element("mspace", [], {}, { marginLeft: inEm(width) }) : element("mspace", [], { width: inEm(width) });
-// KaTeX writes the negative spaces that have a name as characters, which would make room.
-const NEGATIVE: Readonly<Record<string, number>> = {
-  "\u200a\u2063": -1 / 18,
-  "\u2009\u2063": -3 / 18,
-  "\u205f\u2063": -4 / 18,
-  "\u2005\u2063": -5 / 18,
-};
 
 // The elements that hold text, with their style: letters and digits as characters of their own, words as text whose
 // font says it.
@@ -201,6 +194,51 @@ function spaceBeside(node: MathNode): number {
 
 const hasAccent = ({ attributes }: MathNode): boolean =>
   attributes.accent === "true" || attributes.accentunder === "true";
+
+// KaTeX writes the negative spaces that have a name as characters, which would make room.
+const NEGATIVE: Readonly<Record<string, number>> = {
+  "\u200a\u2063": -1 / 18,
+  "\u2009\u2063": -3 / 18,
+  "\u205f\u2063": -4 / 18,
+  "\u2005\u2063": -5 / 18,
+};
+// This far they move what follows them, in em (`\!\!\!`): the page shows a formula only within its own width.
+const BACK_MAX = 0.5;
+
+// How far a negative space moves back; undefined for everything else.
+function backOf(node: MathNode): number | undefined {
+  if (node.name === "mspace") {
+    return node.attributes.width?.startsWith("-") === true ? -(length(node.attributes.width) ?? 0) : undefined;
+  }
+  const named = node.name === "mtext" ? NEGATIVE[textOf(node)] : undefined;
+  return named === undefined ? undefined : -named;
+}
+
+// Whether a part of a row shows nothing.
+const isBlank = (node: MathNode | string): boolean =>
+  isElement(node)
+    ? ["mrow", "mstyle", "mtext"].includes(node.name)
+      ? node.children.every(isBlank)
+      : node.name === "mspace" && node.attributes.mathbackground === undefined
+    : /^[\s\u2063]*$/u.test(node);
+
+// For each negative space of a row how far it moves back, undefined for the other parts. At an edge it would only take
+// something of the first or the last sign away.
+function backIn(parts: readonly MathNode[]): (number | undefined)[] {
+  const first = parts.findIndex((part) => !isBlank(part));
+  const last = parts.findLastIndex((part) => !isBlank(part));
+  let left = BACK_MAX;
+  return parts.map((part, index) => {
+    const back = backOf(part);
+    if (back === undefined) {
+      left = isBlank(part) ? left : BACK_MAX;
+      return undefined;
+    }
+    const moved = index > first && index < last ? Math.min(back, left) : 0;
+    left -= moved;
+    return moved;
+  });
+}
 
 // The part whose space holds for the whole: an operator with an index, a limit or a color is still one, below an accent
 // it is a letter.
@@ -432,13 +470,11 @@ function translated(node: MathNode, size: number): FormulaElement {
     case "mi":
     case "mn":
     case "mo":
-    case "mtext": {
-      const negative = NEGATIVE[textOf(node)];
-      if (negative !== undefined) {
-        return space(negative);
+    case "mtext":
+      if (backOf(node) !== undefined) {
+        return space(0);
       }
       return isComposed(node) ? element("mrow", content(node, size)) : textElement(node);
-    }
     case "mtable":
       return tableElement(node, size);
     case "menclose":
@@ -492,8 +528,8 @@ function translated(node: MathNode, size: number): FormulaElement {
       if (attributes.mathbackground !== undefined) {
         return element("mspace", [], keptAttributes(node), { backgroundColor: "currentColor" });
       }
-      if (attributes.width?.startsWith("-") === true) {
-        return space(length(attributes.width) ?? 0);
+      if (backOf(node) !== undefined) {
+        return space(0);
       }
       break;
   }
@@ -521,7 +557,12 @@ function drawnPart(part: MathNode, next: MathNode | undefined, isAccent: boolean
 
 function content(node: MathNode, size: number): FormulaElement[] {
   const parts = partsOf(node);
+  const backs = inRow(node) ? backIn(parts) : [];
   return parts.flatMap((part, index) => {
+    const back = backs[index];
+    if (back !== undefined) {
+      return back === 0 ? [] : [space(-back)];
+    }
     const drawn = drawnPart(part, parts[index + 1], node.attributes.accent === "true", size);
     const operator = inRow(node) ? composedIn(part) : null;
     if (operator === null) {

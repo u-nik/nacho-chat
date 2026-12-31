@@ -308,7 +308,28 @@ test("a negative space moves what follows it closer", () => {
     [undefined, "-0.3em"],
     ["0.3em", undefined],
   ]);
-  assert.deepEqual(moved("a\\hspace{-99em}b"), [[undefined, `-${FORMULA_SIZE_MAX_EM}em`]]);
+  assert.deepEqual(moved("X\\perp\\!\\!\\!\\perp Y"), Array(3).fill([undefined, "-0.167em"]));
+  // No further than half an em, however many there are, and nothing at an edge: the page cuts off what stands outside.
+  assert.deepEqual(moved("a\\hspace{-5em}b\\hspace{-5em}c"), Array(2).fill([undefined, "-0.5em"]));
+  assert.deepEqual(moved("a\\kern-0.4em\\kern-0.4em\\!b"), [
+    [undefined, "-0.4em"],
+    [undefined, "-0.1em"],
+  ]);
+  for (const source of [
+    "\\!a",
+    "a\\!",
+    "\\hspace{-5em}a",
+    "{\\!a}",
+    "a\\!{}",
+    "\\mathrel{\\!=}",
+    "\\sqrt{a\\!}",
+    "\\!\\!",
+  ]) {
+    assert.deepEqual(moved(source), [], source);
+  }
+  assert.deepEqual(moved("a\\,\\!"), []);
+  assert.deepEqual(moved("a^{\\!}"), [["0em", undefined]]);
+  assert.equal(moved("\\!\\begin{aligned}a&=b\\end{aligned}").length, 0);
   assert.equal(text(formulaTree("f\\!(x)", false)), "f(x)");
 });
 
