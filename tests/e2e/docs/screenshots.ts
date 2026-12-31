@@ -229,6 +229,33 @@ picture("messages/reactions", async (stage) => {
   return { parts: [message, page.getByTestId("emoji-picker")] };
 });
 
+picture("messages/priority", async (stage) => {
+  const page = await stage.as("deniz");
+  await openChannel(page, stage, stage.demo.channels.news);
+  const message = messageOf(page, stage.content.urgent);
+  await expect(message.getByTestId("acknowledge")).toBeVisible();
+  await expect(message.getByTestId("acknowledgement-count")).toBeVisible();
+  return { page, parts: [message], padding: 0 };
+});
+
+picture("messages/priority-menu", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.channels.social);
+  await type(page, content.urgent);
+  await page.getByTestId("composer-priority").click();
+  await page.locator('[data-testid="composer-priority-level"][data-level="urgent"]').click();
+  await expect(page.getByTestId("composer-marks")).toBeVisible();
+  return { parts: [page.getByTestId("composer-box"), page.getByTestId("composer-priority-content")] };
+});
+
+picture("messages/acknowledgements", async (stage) => {
+  const page = await stage.as("clara");
+  await openChannel(page, stage, stage.demo.channels.news);
+  await messageOf(page, stage.content.urgent).getByTestId("acknowledgement-count").click();
+  await expect(page.getByTestId("acknowledgement-member")).toHaveCount(1);
+  return { page, parts: [page.getByTestId("acknowledgements-dialog")] };
+});
+
 picture("messages/activity", async (stage) => {
   const page = await stage.as("clara");
   await openView(page, stage, "activity", "activity");

@@ -106,6 +106,7 @@ var Order = Rules{
 		{Table: "messages"},
 		{Table: "mentions", Under: "messages", By: "message_id"},
 		{Table: "reactions", Under: "messages", By: "message_id"},
+		{Table: "message_acknowledgements", Under: "messages", By: "message_id"},
 		{Table: "pinned_messages", Under: "messages", By: "message_id"},
 		{Table: "message_search", Under: "messages", By: "message_id"},
 		{Table: "message_forwards", Under: "messages", By: "message_id"},

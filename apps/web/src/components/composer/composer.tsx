@@ -13,7 +13,8 @@ import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
 import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
 import type { EditLast } from "@/lib/composer";
-import { isChannel, isOwnChat } from "@/lib/conversations";
+import { isChannel, isOwnChat, reachesSomebody } from "@/lib/conversations";
+import { isMarked, NO_MARKS } from "@/lib/priority";
 import { cn } from "@/lib/utils";
 import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
@@ -21,11 +22,13 @@ import type { ChannelWorkflow, Conversation, Space } from "@/types";
 import { AlsoInConversation } from "./also-in-conversation";
 import { AttachButton } from "./attach-button";
 import { CharacterCounter } from "./character-counter";
+import { ChosenMarks } from "./chosen-marks";
 import { ClipPanel } from "./clip-panel";
 import { CommandReply } from "./command-reply";
 import { FormatToolbar } from "./format-toolbar";
 import { ModeToggle } from "./mode-toggle";
 import { PendingAttachments } from "./pending-attachments";
+import { PriorityMenu } from "./priority-menu";
 import { RecordButtons } from "./record-buttons";
 import { RefusedFiles } from "./refused-files";
 import { RichTextField } from "./rich-text-field";
@@ -262,6 +265,18 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
                 }}
               />
             )}
+            {/* Also at rest: what the next message is marked with never goes out unnoticed. */}
+            {isMarked(composer.marks.sent) && (
+              <ChosenMarks
+                marks={composer.marks.sent}
+                disabled={composer.marks.disabled}
+                onClear={() => {
+                  composer.marks.change(NO_MARKS);
+                  // The button is gone, and focus with it.
+                  focusInput();
+                }}
+              />
+            )}
             {richShown && (
               <FormatToolbar
                 field={rich}
@@ -308,7 +323,19 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
               <label id={labelId} htmlFor={id} className="sr-only">
                 {label}
               </label>
-              <div className={cn("flex min-w-0 flex-1 items-end", stacked && "order-first basis-full")}>
+              {/* In the narrow layout the flag stands at the end of the text: the row of buttons below is full. */}
+              <div className={cn("flex min-w-0 flex-1 items-end gap-1", stacked && "order-first basis-full gap-x-0")}>
+                {composer.marks.offered && buttons && (
+                  <PriorityMenu
+                    marks={composer.marks.chosen}
+                    asks={reachesSomebody(conversation, space.membership.memberId)}
+                    selfDeleting={selfDeleting.seconds !== null}
+                    className={cn(stacked && "order-last")}
+                    disabled={composer.marks.disabled}
+                    onChange={composer.marks.change}
+                    onChosen={focusInput}
+                  />
+                )}
                 <PopoverAnchor asChild>
                   <div className="flex min-w-0 flex-1">
                     {/* No length limit on the field: the server counts the text without whitespace at the edges, the

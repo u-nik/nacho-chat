@@ -63,7 +63,7 @@ In a channel for announcements a few people post and everybody reads. That way n
 
 Whoever belongs to the channel and is an owner or admin, or has a role that allows **Manage channels**, may always post. Names you add or remove apply at once, without saving, and are kept while everybody may post. Whoever leaves the channel loses their name there.
 
-Everybody else reads, reacts, follows threads and changes or deletes what they wrote before. Instead of the composer they see who may post:
+Everybody else reads, reacts, [acknowledges messages](../messages/priority.md), follows threads and changes or deletes what they wrote before. Instead of the composer they see who may post:
 
 ![A channel with the line that only certain people can post, instead of the composer](../../../../assets/screenshots/en/channels/posting-line.webp)
 
@@ -90,7 +90,7 @@ A space can delete its messages after a number of days, and owners can give a ch
 
 ## Archive a channel
 
-Switch on **Archived** in the settings, or type `/archive`. The channel stays readable and can be found by the search, but takes no more messages, reactions or files. Nothing in it can be edited, deleted or pinned either. Switch it off again to continue.
+Switch on **Archived** in the settings, or type `/archive`. The channel stays readable and can be found by the search, but takes no more messages, reactions, acknowledgements or files. Nothing in it can be edited, deleted or pinned either. Switch it off again to continue.
 
 Archive a channel when a project is over: everything stays, except messages whose [period](../space/retention.md) is over, and the sidebar shows it in pale letters.
 

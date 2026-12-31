@@ -723,7 +723,7 @@ export interface paths {
          *     the web client keeps with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-         *     their own reactions and pins, the links they added to conversations, their scheduled messages that have not been sent yet, their drafts and the
+         *     their own reactions, acknowledgements and pins, the links they added to conversations, their scheduled messages that have not been sent yet, their drafts and the
          *     messages they saved for later. Deleted messages and conversations are missing. What others wrote is in the
          *     export of the Space (`getSpaceExport`); of a message the person forwarded, only that they did, when the
          *     original was written, its place if they can read it there (`ExportedForward`), and the details of the copied
@@ -1206,7 +1206,7 @@ export interface paths {
          * @description Owners only, also while the Space is deleted, until its final removal begins (`space_purge_started`): from
          *     then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
-         *     members, pins, links, messages, replies, reactions and the details of the files, plus the audit log. Deleted
+         *     members, pins, links, messages, replies, reactions, acknowledgements and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
          *     `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
          *     export is recorded in the audit log (`space.exported`).
@@ -3713,11 +3713,17 @@ export interface paths {
          *     (`storage_occupied`). Only a person who is signed in forwards; a bot and a connected application get
          *     `forbidden`.
          *
+         *     `priority` marks the message as important or urgent, and `acknowledgementRequested` asks everybody in the
+         *     conversation to confirm it (`putAcknowledgement`), whatever its priority. Whoever may post may set both, a bot
+         *     included; a connected application gets `forbidden`. Neither changes whom the message notifies, and neither
+         *     changes afterwards.
+         *
          *     With `selfDeleting`, the message deletes itself (`Message.selfDeleting`): its text is in no answer and in no
          *     event, also not in the answer to this request, and a member gets it from `openMessage` alone. It needs the
          *     setting of the Space (`settings.selfDeletingMessages`, `forbidden` otherwise, for whoever it is) and a person
          *     who is signed in: a bot and a connected application get `forbidden`. It is text only (`invalid_request` on
-         *     `attachments` and `forward`), and goes neither into the conversation with oneself or a direct message in which
+         *     `attachments` and `forward`), takes a `priority` but asks nobody to confirm it (`invalid_request` on
+         *     `acknowledgementRequested`), and goes neither into the conversation with oneself or a direct message in which
          *     no other active person is (`invalid_request` on `selfDeleting`) nor into a channel shared with another Space
          *     (`channel_shared`).
          */
@@ -3841,6 +3847,8 @@ export interface paths {
          *
          *     Where only certain people may post, everybody else may reply only while `Conversation.repliesRestricted` is off,
          *     and not with `alsoInConversation` (`posting_restricted`, `ConversationMembership.canReply`).
+         *
+         *     A reply has no priority and asks nobody to acknowledge it, also one with `alsoInConversation`.
          */
         post: operations["createReply"];
         delete?: never;
@@ -3988,6 +3996,68 @@ export interface paths {
          * @description Whichever spelling of the emoji the path names (`putReaction`).
          */
         delete: operations["deleteReaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/acknowledgement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Acknowledge a message
+         * @description Confirms a message that asks for it (`Message.acknowledgement`). It is a click and no read receipt: it moves
+         *     no read state, and reading acknowledges nothing. Everybody in the conversation sees who has acknowledged and
+         *     when (`listAcknowledgements`). Whoever has already acknowledged gets the message back unchanged, with the
+         *     first time. The author does not acknowledge their own message (`forbidden`), nobody a message that does not
+         *     ask for it (`acknowledgement_not_requested`) or a deleted one (`not_found`); in an archived channel
+         *     everything stays as it is (`conversation_archived`). Nobody is notified; the conversation hears
+         *     `message.updated` with the new number.
+         */
+        put: operations["putAcknowledgement"];
+        post?: never;
+        /**
+         * Take back one's own acknowledgement
+         * @description For a click by mistake: possible for `acknowledgementUndoMinutes` after acknowledging, then no more
+         *     (`acknowledgement_final`). Whoever has not acknowledged changes nothing. Otherwise as `putAcknowledgement`.
+         */
+        delete: operations["deleteAcknowledgement"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/acknowledgements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Who has acknowledged a message, and who has not
+         * @description With `state=given`, who has acknowledged the message, in the order they did, also those who have left the
+         *     conversation since. With `state=missing`, who has not: the active people who belong to the conversation now,
+         *     guests included, by name, without the author, bots and external members. Both are empty for a message that
+         *     asks for nothing. A guest gets no picture of a member they do not see.
+         */
+        get: operations["listAcknowledgements"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5071,7 +5141,8 @@ export interface paths {
          *     checked now as well and again at sending: text and files as for `createMessage`, belonging to the
          *     conversation (`forbidden` in a public channel one has not joined), an archived channel
          *     (`conversation_archived`), one in which the member may not post (`posting_restricted`), the permission for `@channel` and `@here` (`forbidden`) and the message
-         *     replied to (`not_found`). The files belong to the scheduled message from now on: nobody withdraws them
+         *     replied to (`not_found`). `priority` and `acknowledgementRequested` go out with the message; a reply takes
+         *     neither (`invalid_request` on that field). The files belong to the scheduled message from now on: nobody withdraws them
          *     after 24 hours, and they cannot be attached to another message. A member has at most
          *     `scheduledMessagesPerMember` scheduled messages per Space, pending and failed ones together; the next
          *     one is `limit_reached`. As with sending, `clientId` identifies the message: if the same one arrives a
@@ -6716,6 +6787,11 @@ export interface components {
             messages: components["schemas"]["ExportedMessage"][];
             /** @description The reactions of the account, including those on messages of others. */
             reactions: components["schemas"]["ExportedOwnReaction"][];
+            /**
+             * @description The messages of others the account has acknowledged, by time. Missing in a file of a server that did not
+             *     know acknowledgements yet.
+             */
+            acknowledgements?: components["schemas"]["ExportedOwnAcknowledgement"][];
             /** @description The messages the account pinned, including those of others. */
             pins: components["schemas"]["ExportedOwnPin"][];
             /** @description What the account has scheduled and the server has not sent yet, pending or failed; by time. */
@@ -6879,6 +6955,10 @@ export interface components {
             via?: string | null;
             /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
             alsoInConversation?: boolean;
+            /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
+            priority?: components["schemas"]["MessagePriority"] | null;
+            /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
+            acknowledgementRequested?: boolean;
         };
         ExportedMembership: {
             /**
@@ -6952,6 +7032,20 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        ExportedOwnAcknowledgement: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            acknowledgedAt: string;
+        };
+        ExportedAcknowledgement: {
+            /** Format: uuid */
+            memberId: string;
+            /** Format: date-time */
+            acknowledgedAt: string;
+        };
         /**
          * @description A message or reply as it currently stands. Mentions appear as IDs in the text, as in the API
          *     (`Message`). `threadRootId` can name a deleted message that is missing from the file.
@@ -7005,6 +7099,13 @@ export interface components {
              *     the files of the copy. `null` for every other message. Missing in a file of a pod of an earlier release.
              */
             forwarded?: components["schemas"]["ExportedForward"] | null;
+            /** @description As `Message.priority`. Missing in a file of a pod of an earlier release. */
+            priority?: components["schemas"]["MessagePriority"] | null;
+            /**
+             * @description Who has acknowledged the message, in the order they did; `null` for a message that does not ask for it.
+             *     Missing in a file of a pod of an earlier release.
+             */
+            acknowledgements?: components["schemas"]["ExportedAcknowledgement"][] | null;
             /**
              * @description For a message that deletes itself, for how long it is readable and when it ends; `null` for every other one.
              *     `body` is its text in the export of its author, and empty in that of a Space. Missing in a file of a pod of
@@ -9941,6 +10042,34 @@ export interface components {
              */
             reacted?: boolean;
         };
+        /**
+         * @description How a message stands out among the others, as its author chose when sending it. It does not say whom the
+         *     message notifies. A client that does not know a value shows the message like one without a priority.
+         * @enum {string}
+         */
+        MessagePriority: "important" | "urgent";
+        /**
+         * @description What became of the request to acknowledge a message (`putAcknowledgement`). `listAcknowledgements` names who
+         *     has and who has not.
+         */
+        MessageAcknowledgement: {
+            /**
+             * Format: int64
+             * @description How many members have acknowledged, also those who have left the conversation since.
+             */
+            count: number;
+            /**
+             * @description Whether the requesting member is among them. Missing in events: they go to everyone, and every client keeps
+             *     what it knows about itself and reads its own acknowledgement from `MessageEvent.acknowledgement`.
+             */
+            acknowledged?: boolean;
+            /**
+             * Format: date-time
+             * @description When the requesting member acknowledged: they can take it back for `acknowledgementUndoMinutes` from then
+             *     on. Missing if they have not, and in events.
+             */
+            acknowledgedAt?: string;
+        };
         /** @description What the history shows next to a message with replies. */
         ThreadSummary: {
             /** @description Number of replies; deleted ones still count until retention removes them. */
@@ -10028,8 +10157,8 @@ export interface components {
             /** @description Set on a message with replies. */
             thread: components["schemas"]["ThreadSummary"] | null;
             /**
-             * @description Counts every change to the message: text, deletion, reactions, replies, state of its files, pin, the
-             *     state of its buttons.
+             * @description Counts every change to the message: text, deletion, reactions, acknowledgements, replies, state of its
+             *     files, pin, the state of its buttons.
              *     Of two versions of the same message, the one with the higher value applies.
              */
             revision: number;
@@ -10076,6 +10205,17 @@ export interface components {
              *     and events of a pod of an earlier release.
              */
             forwarded?: components["schemas"]["ForwardedMessage"] | null;
+            /**
+             * @description How the author marked the message when sending it; `null` for a message without a mark, for a reply and for
+             *     a deleted message. Missing in the answers and events of a pod of an earlier release.
+             */
+            priority?: components["schemas"]["MessagePriority"] | null;
+            /**
+             * @description For a message that asks everybody in the conversation to confirm it, how many have; `null` for one that
+             *     does not, for a reply and for a deleted message. Missing in the answers and events of a pod of an earlier
+             *     release.
+             */
+            acknowledgement?: components["schemas"]["MessageAcknowledgement"] | null;
             /**
              * @description Says that the message deletes itself (specification 3.7); `null` for every other message and for a deleted
              *     one. `body` is empty then, and `mentions`, `mentionsAll` and `groupMentions` say nothing about the text:
@@ -10431,6 +10571,12 @@ export interface components {
         ReadableSeconds: 60 | 600 | 3600 | 86400;
         ConversationMessageCreate: components["schemas"]["MessageCreate"] & {
             forward?: components["schemas"]["ForwardCreate"];
+            priority?: components["schemas"]["MessagePriority"];
+            /**
+             * @description Asks everybody in the conversation to acknowledge the message (`Message.acknowledgement`); `false`
+             *     without it.
+             */
+            acknowledgementRequested?: boolean;
         };
         /**
          * @description The message to forward. The text next to it is the comment and may be empty; the message carries no files of its
@@ -10609,6 +10755,16 @@ export interface components {
              *     in the answers of a pod of an earlier release.
              */
             via?: string | null;
+            /**
+             * @description The priority the message is sent with, `null` without one. Missing in the answers of a pod of an earlier
+             *     release.
+             */
+            priority?: components["schemas"]["MessagePriority"] | null;
+            /**
+             * @description Whether the message asks to be acknowledged once it is sent. Missing in the answers of a pod of an earlier
+             *     release.
+             */
+            acknowledgementRequested?: boolean;
         };
         ScheduledMessageList: {
             items: components["schemas"]["ScheduledMessage"][];
@@ -10636,6 +10792,10 @@ export interface components {
             alsoInConversation?: boolean;
             /** @description As in `MessageCreate`. */
             attachments?: string[];
+            /** @description As in `ConversationMessageCreate`; with `threadRootId` it is `invalid_request` on this field. */
+            priority?: components["schemas"]["MessagePriority"];
+            /** @description As in `ConversationMessageCreate`; with `threadRootId`, `true` is `invalid_request` on this field. */
+            acknowledgementRequested?: boolean;
         };
         ScheduledMessageUpdate: {
             /** @description May be empty if the message carries files. */
@@ -11475,6 +11635,21 @@ export interface components {
             items: components["schemas"]["MemberReaction"][];
             nextCursor: string | null;
         };
+        /** @enum {string} */
+        AcknowledgementState: "given" | "missing";
+        MemberAcknowledgement: {
+            member: components["schemas"]["MemberRef"];
+            /**
+             * Format: date-time
+             * @description When the member acknowledged the message; `null` for one who has not. A time before `Message.editedAt` means
+             *     that the text has changed since.
+             */
+            acknowledgedAt: string | null;
+        };
+        AcknowledgementList: {
+            items: components["schemas"]["MemberAcknowledgement"][];
+            nextCursor: string | null;
+        };
         UnreadCount: {
             /** Format: uuid */
             spaceId: string;
@@ -11528,11 +11703,12 @@ export interface components {
         };
         /**
          * @description A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
-         *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
+         *     carries `deletedAt` and no text), with one reaction or acknowledgement more or less, one file less, pinned or unpinned, with
          *     its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
          *     thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history; one
          *     that was also sent to the conversation (`conversationPlace`) belongs in both and comes once. Goes to all
-         *     members of the conversation; `reactions[].reacted` is therefore missing.
+         *     members of the conversation; `reactions[].reacted` and what `acknowledgement` says about the reader are
+         *     therefore missing.
          *     The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
          *     `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
          *     whoever loads the message gets every name they may see.
@@ -11546,6 +11722,7 @@ export interface components {
             conversationId: string;
             message: components["schemas"]["Message"];
             reaction?: components["schemas"]["ReactionChange"];
+            acknowledgement?: components["schemas"]["AcknowledgementChange"];
             pin?: components["schemas"]["PinChange"];
         };
         /**
@@ -11578,6 +11755,21 @@ export interface components {
             memberId: string;
             /** @description `false`: taken back. */
             added: boolean;
+        };
+        /**
+         * @description The acknowledgement that triggered a `message.updated`. The number is in the message; from this, a client only
+         *     reads whether it was its own (from another device).
+         */
+        AcknowledgementChange: {
+            /** Format: uuid */
+            memberId: string;
+            /** @description `false`: taken back. */
+            added: boolean;
+            /**
+             * Format: date-time
+             * @description When the member acknowledged; missing when they took it back.
+             */
+            acknowledgedAt?: string;
         };
         /**
          * @description Retention has removed messages of the conversation for good (`putSpaceRetention`): everything that was sent at or
@@ -17497,6 +17689,86 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putAcknowledgement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message with the acknowledgement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAcknowledgement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member has not acknowledged the message. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAcknowledgements: {
+        parameters: {
+            query?: {
+                /** @description Whom the list names; `given` without it. */
+                state?: components["schemas"]["AcknowledgementState"];
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the members */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcknowledgementList"];
+                };
             };
             default: components["responses"]["Error"];
         };

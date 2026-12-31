@@ -1615,15 +1615,16 @@ test("on a phone, the composer is one line high until someone writes in it, and 
   const rest = (await box.boundingBox())?.height ?? 0;
   expect(rest).toBeLessThanOrEqual(56);
 
-  // Writing: the field has the whole width, the buttons a row below it.
+  // Writing: the field has the whole width with the flag at its end, the other buttons a row below it.
   await input.tap();
   await expect(composer).toHaveAttribute("data-active", "true");
   await expect(composer.getByTestId("composer-emoji")).toBeVisible();
   const field = await input.boundingBox();
+  const flag = await composer.getByTestId("composer-priority").boundingBox();
   const row = await composer.getByTestId("composer-attach").boundingBox();
   const outer = await box.boundingBox();
   expect(field?.height).toBeLessThanOrEqual(48);
-  expect(field?.width).toBeGreaterThan((outer?.width ?? 0) - 16);
+  expect((field?.width ?? 0) + (flag?.width ?? 0)).toBeGreaterThan((outer?.width ?? 0) - 16);
   expect(row?.y).toBeGreaterThanOrEqual((field?.y ?? 0) + (field?.height ?? 0));
   await expectTouchTargets(box);
   await expectNoSidewaysScroll(page);

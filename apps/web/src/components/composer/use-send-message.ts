@@ -17,6 +17,7 @@ import {
   retried,
   settled,
 } from "@/lib/outbox";
+import { type MessageMarks, NO_MARKS, sentMarks } from "@/lib/priority";
 import { sendScope } from "@/lib/queries/draft-store";
 import { messageQueries } from "@/lib/queries/messages";
 import { applyMessage } from "@/lib/queries/sync";
@@ -39,7 +40,8 @@ export interface SendMentions {
 
 export interface SendMessage {
   // `attachments`: files that are already uploaded and go out with the message. `alsoInConversation`: a reply goes to
-  // the conversation as well.
+  // the conversation as well. `marks`: the priority of a message of the conversation, and whether it asks to be
+  // acknowledged; a reply has neither.
   send: (
     body: string,
     mentioned?: SendMentions,
@@ -47,6 +49,7 @@ export interface SendMessage {
     alsoInConversation?: boolean,
     // The message deletes itself: for how long whoever opens it can read it (specification 3.7).
     selfDeleting?: ReadableSeconds | null,
+    marks?: MessageMarks,
   ) => void;
   // The same text under the same ID: if the first attempt did arrive after all, the server answers with the stored
   // message.
@@ -144,6 +147,7 @@ export function useSendMessage(
           clientId,
           body: entry.body,
           selfDeleting: { readableSeconds: entry.selfDeleting },
+          ...sentMarks(entry.marks),
           ...(keepDraft && { keepDraft }),
         },
       });
@@ -164,6 +168,7 @@ export function useSendMessage(
     body: string,
     attachments: readonly OutgoingAttachment[],
     alsoInConversation: boolean,
+    marks: MessageMarks,
     keepDraft: boolean,
     selfDeleting: ReadableSeconds | null,
   ) => {
@@ -178,7 +183,7 @@ export function useSendMessage(
       ...(attachments.length > 0 && { attachments: attachments.map((file) => file.id) }),
     };
     if (threadRootId === null) {
-      message.mutate({ params: { path: { spaceId, conversationId } }, body: content });
+      message.mutate({ params: { path: { spaceId, conversationId } }, body: { ...content, ...sentMarks(marks) } });
     } else {
       reply.mutate({
         params: { path: { spaceId, conversationId, messageId: threadRootId } },
@@ -190,7 +195,7 @@ export function useSendMessage(
   const spot = { spaceId, conversationId, threadRootId };
 
   return {
-    send: (body, mentioned, attachments = [], alsoInConversation = false, selfDeleting = null) => {
+    send: (body, mentioned, attachments = [], alsoInConversation = false, selfDeleting = null, marks = NO_MARKS) => {
       const clientId = crypto.randomUUID();
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         queued(
@@ -205,13 +210,14 @@ export function useSendMessage(
           mentioned?.customEmoji,
           alsoInConversation,
           selfDeleting,
+          marks,
         ),
       );
       drafts.take(spot);
       if (selfDeleting !== null) {
         handOver(accountId, placeKey(spot), clientId, selfDeleting);
       }
-      post(clientId, body, attachments, alsoInConversation, false, selfDeleting);
+      post(clientId, body, attachments, alsoInConversation, marks, false, selfDeleting);
     },
     retry: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
@@ -221,7 +227,15 @@ export function useSendMessage(
       if (retaken && entry.selfDeleting !== null) {
         handOverAgain(accountId, placeKey(spot), entry.clientId, entry.selfDeleting);
       }
-      post(entry.clientId, entry.body, entry.attachments, entry.alsoInConversation, !retaken, entry.selfDeleting);
+      post(
+        entry.clientId,
+        entry.body,
+        entry.attachments,
+        entry.alsoInConversation,
+        entry.marks,
+        !retaken,
+        entry.selfDeleting,
+      );
     },
     discard: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>

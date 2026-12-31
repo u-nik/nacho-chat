@@ -20,6 +20,7 @@ test("a sent message waits under its client ID, and only once", () => {
       attachments: [],
       alsoInConversation: false,
       selfDeleting: null,
+      marks: { priority: null, acknowledgementRequested: false },
     },
   ]);
   assert.deepEqual(queued(outbox, "a", "Hallo", NOW), outbox);
@@ -126,6 +127,18 @@ test("a reply that also goes to the conversation keeps that across a failure and
   const outbox = queued([], "a", "Ja", NOW, [], false, [], [], [], true);
   const [entry] = retried(failed(outbox, "a", new Error("no connection")), "a");
   assert.equal(entry?.alsoInConversation, true);
+});
+
+test("a message keeps its priority and its request across a failure and its retry", () => {
+  const marks = { priority: "urgent", acknowledgementRequested: true };
+  const outbox = queued([], "a", "Ja", NOW, [], false, [], [], [], false, null, marks);
+  const [entry] = retried(failed(outbox, "a", new Error("no connection")), "a");
+  assert.deepEqual(entry?.marks, marks);
+  // One that deletes itself has a priority as well.
+  const priority = { priority: "important", acknowledgementRequested: false };
+  const covered = queued([], "b", "secret", NOW, [], false, [], [], [], false, 600, priority)[0];
+  assert.equal(covered?.selfDeleting, 600);
+  assert.deepEqual(covered?.marks, priority);
 });
 
 test("a message that deletes itself keeps for how long, across every attempt", () => {

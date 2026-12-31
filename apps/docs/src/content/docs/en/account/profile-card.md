@@ -13,7 +13,8 @@ Click the name or the picture
 - in a [mention](../messages/mentions.md) in a text,
 - in the list of members and in the members of a channel or a group,
 - under [**Who may post**](../channels/manage.md#let-only-certain-people-post) in the details of a channel,
-- in the list of who reacted to a message, or
+- in the list of who reacted to a message,
+- in the list of who has [acknowledged](../messages/priority.md#see-who-has-acknowledged) a message and who has not, or
 - at the top of a direct message.
 
 With the keyboard, move to the name with <kbd>Tab</kbd> and press <kbd>Enter</kbd>. <kbd>Esc</kbd> closes the card. In a narrow window it comes up from the bottom.
