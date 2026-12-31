@@ -17,16 +17,16 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   browser would otherwise report as a CSP violation. Biome forbids the direct import. Motion comes from CSS: the
   keyframes and animations of `src/globals.css` with the tokens, and transitions (DESIGN.md, Focus and motion). That is
   enough as long as nothing has to move when it leaves the page or be measured while it moves; only then `motion`,
-  through the components in `src/components/motion/` and with `useReducedMotion`.
+  through components in `src/components/motion/` (nobody needed one so far) and with `useReducedMotion`.
 - `api` gives every HTML document a nonce and the Content-Security-Policy. The browser connects only to its own origin
   and the object store; a new destination is allowed in the server, not by loosening the policy. eval is forbidden.
   Large libraries that only one view needs are loaded on demand with `import()`.
 - `api` renders public runtime values as JSON into `<script id="public-config" type="application/json">`.
   `src/lib/public-config.ts` is the only place that reads them, besides the script in `index.html` that reports an error
   when the bundle cannot start. No `VITE_*` variables for values that differ per environment: one image serves every
-  instance. Never put secrets there. The primitives in `src/components/ui/` come from shadcn (`npx shadcn@latest add
-  <name>`) and then belong to the repository, together with the theme in `src/globals.css` and `cn` in
-  `src/lib/utils.ts`.
+  instance. Never put secrets there.
+- The primitives in `src/components/ui/` come from shadcn (`npx shadcn@latest add <name>`) and then belong to the
+  repository, together with the theme in `src/globals.css` and `cn` in `src/lib/utils.ts`.
 
 ## File structure
 

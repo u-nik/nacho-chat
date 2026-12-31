@@ -55,9 +55,26 @@ The [README](README.md#structure) lists them. Beyond that:
 
 ## Packages of the server
 
+- `api.New` and `realtime.New` put their roles together from a `Dependencies`, and nothing else does: `cmd/nacho` fills
+  it from the configuration, the integration tests with stand-ins for what lies outside the process
+  (`internal/apptest`). What a role cannot do without is missing with an error (`check`); what an installation may leave
+  out says at its field what the zero value means. A new option has a test that fails without the line that switches it
+  on, and `everythingOn` in the tests of `internal/api` and `cmd/nacho` switches it on.
+- A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry point
+  of the domain package that owns the action and does not touch the database itself. A command checks nothing that the
+  corresponding route does not also check, and bypasses none of it. One exception: anything that changes a channel
+  (`/topic`, `/rename`, `/archive`) or the account (`/pause`, `/resume`) reads its version itself and passes it on as
+  `If-Match`. A command states what should apply, not what changes relative to a version it has seen; the last word
+  wins. A Space's own command (specification 3.10) is no second path but a call: `internal/commands` asks
+  `internal/spaces` for what the call needs, calls the address outside every transaction and hands what the answer posts
+  back to the entry point of sending, with the checks of the person who ran it. No transaction stays open while an
+  address is called.
+
+### Who calls whom
+
 The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`, `internal/imports`)
 check permissions and input and return the types of the API description; the handlers in `internal/api` only translate
-between HTTP and these calls. Who calls whom:
+between HTTP and these calls.
 
 - `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never the other way
   around, and `internal/accounts` for one thing: the pause of the notifications that a status of one's own begins and
@@ -77,20 +94,6 @@ between HTTP and these calls. Who calls whom:
   for it and touches nothing of Nacho, and `internal/chat` writes the channels and messages (`chat.StoreImported`),
   which is the only way past the entry point of sending. `internal/spaces` turns the stand-in of an import into the
   membership of whoever joins with its address, without calling `internal/imports`.
-- `api.New` and `realtime.New` put their roles together from a `Dependencies`, and nothing else does: `cmd/nacho` fills
-  it from the configuration, the integration tests with stand-ins for what lies outside the process
-  (`internal/apptest`). What a role cannot do without is missing with an error (`check`); what an installation may leave
-  out says at its field what the zero value means. A new option has a test that fails without the line that switches it
-  on, and `everythingOn` in the tests of `internal/api` and `cmd/nacho` switches it on.
-- A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry point
-  of the domain package that owns the action and does not touch the database itself. A command checks nothing that the
-  corresponding route does not also check, and bypasses none of it. One exception: anything that changes a channel
-  (`/topic`, `/rename`, `/archive`) or the account (`/pause`, `/resume`) reads its version itself and passes it on as
-  `If-Match`. A command states what should apply, not what changes relative to a version it has seen; the last word
-  wins. A Space's own command (specification 3.10) is no second path but a call: `internal/commands` asks
-  `internal/spaces` for what the call needs, calls the address outside every transaction and hands what the answer posts
-  back to the entry point of sending, with the checks of the person who ran it. No transaction stays open while an
-  address is called.
 
 ## Tenant isolation
 
