@@ -206,6 +206,16 @@ export const CALL_RING_MS = 30_000;
 // How many calls a tab remembers as rung, so that each rings once: a call that many rings ago has long ended.
 export const CALL_RUNG_KEPT = 100;
 
+// How many people show their screen in a call at the same time. The clients keep to it; the media server knows no limit.
+export const CALL_SCREENS_MAX = 2;
+
+// For so long after one's own screen went out, a third one is a sign that several people started at the same moment:
+// the own one goes back. A screen that has run longer stays.
+export const CALL_SCREEN_SETTLE_MS = 5000;
+
+// How wide the call must be for two screens next to each other; in a narrower one, only one is large.
+export const CALL_SCREENS_SIDE_BY_SIDE_PX = 720;
+
 // What changes the activity of the person reloads it after half of this at the earliest and all of it at the latest:
 // once for everything that arrives until then, and not in every browser at the same moment.
 export const ACTIVITY_RELOAD_PACE_MS = 1000;

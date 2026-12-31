@@ -1,3 +1,4 @@
+import { CALL_SCREEN_SETTLE_MS, CALL_SCREENS_MAX } from "../constants/chat.ts";
 import type { components } from "./api/schema";
 import { canPost } from "./posting.ts";
 
@@ -48,9 +49,79 @@ export function gridColumns(tiles: number): number {
   return Math.min(4, Math.max(1, Math.ceil(Math.sqrt(tiles))));
 }
 
-// Who of the people in a call shows their screen: one at a time, the first one if two started together.
-export function sharerOf<T extends { screen: unknown }>(people: readonly T[]): T | null {
-  return people.find((person) => person.screen !== null) ?? null;
+// Who shows their screen, in the order in which this tab saw them begin: a screen keeps its place while others come
+// and go.
+export function screenOrder(
+  before: readonly string[],
+  people: readonly { id: string; sharing: boolean }[],
+): readonly string[] {
+  const sharing = people.filter((person) => person.sharing).map((person) => person.id);
+  return [...before.filter((id) => sharing.includes(id)), ...sharing.filter((id) => !before.includes(id))];
+}
+
+// Whose screens the call shows: the first ones that began, never more than CALL_SCREENS_MAX, even if a changed client
+// sends another one. A screen whose picture has not arrived yet keeps its place and is left out.
+export function shownScreens<T extends { id: string; screen: unknown }>(
+  people: readonly T[],
+  order: readonly string[],
+): T[] {
+  return order
+    .slice(0, CALL_SCREENS_MAX)
+    .map((id) => people.find((person) => person.id === id))
+    .filter((person): person is T => person !== undefined && person.screen !== null);
+}
+
+// Who keeps the person from showing their screen: the others who show theirs, where there is no room for one more.
+export function screensInTheWay<T extends { local: boolean; sharing: boolean }>(people: readonly T[]): T[] {
+  const others = people.filter((person) => person.sharing && !person.local);
+  return others.length >= CALL_SCREENS_MAX ? others : [];
+}
+
+// Whether the person takes their screen back: more run than fit, and theirs went out only just now (`sharedFor`, in
+// ms). So several who start at the same moment never displace a screen that ran before.
+export function takesScreenBack(sharing: number, sharedFor: number): boolean {
+  return sharing > CALL_SCREENS_MAX && sharedFor < CALL_SCREEN_SETTLE_MS;
+}
+
+type Screen = { id: string; local: boolean };
+
+// Which screens stand large, next to each other, and which small with the people. The one the person chose is large
+// alone; otherwise those of the others are, in a narrow call only the first. One's own stays small: the person has it
+// in front of them, and large it would show itself in itself.
+export function arrangeScreens<T extends Screen>(
+  screens: readonly T[],
+  chosen: string | null,
+  narrow: boolean,
+): { large: T[]; small: T[] } {
+  const large = screens.some((screen) => screen.id === chosen)
+    ? screens.filter((screen) => screen.id === chosen)
+    : screens.filter((screen) => !screen.local).slice(0, narrow ? 1 : CALL_SCREENS_MAX);
+  return { large, small: screens.filter((screen) => !large.includes(screen)) };
+}
+
+// What a click on a screen does: it makes the screen large ("enlarge") or takes it back ("shrink"), and `chosen` is the
+// choice after it. Null where a click changes nothing, as on the only screen there is.
+export function screenClick<T extends Screen>(
+  screens: readonly T[],
+  chosen: string | null,
+  narrow: boolean,
+  id: string,
+): { chosen: string | null; action: "enlarge" | "shrink" } | null {
+  const now = arrangeScreens(screens, chosen, narrow);
+  const byItself = arrangeScreens(screens, null, narrow).large.map((screen) => screen.id);
+  const alone = (other: string) => byItself.length === 1 && byItself[0] === other;
+  if (now.small.some((screen) => screen.id === id)) {
+    return { chosen: alone(id) ? null : id, action: "enlarge" };
+  }
+  if (now.large.length > 1) {
+    return { chosen: id, action: "enlarge" };
+  }
+  if (!alone(id)) {
+    return { chosen: null, action: "shrink" };
+  }
+  // The large one of two in a narrow call: they change places.
+  const other = now.small.find((screen) => !screen.local);
+  return other === undefined ? null : { chosen: other.id, action: "shrink" };
 }
 
 // A call in a direct message rings for whoever is not in it while somebody else is: the one who started it joins

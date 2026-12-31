@@ -64,7 +64,7 @@ With another ingress controller than Traefik, set `calls.turn.route: none`. Rout
 
 - `calls.maxParticipants` sets how many people take part in one call, 50 by default.
 - One pod carries all calls. An update of it ends the calls that are running; people join again.
-- The bandwidth counts more than the CPU. A call of 50 people with 10 cameras sent about 125 Mbit/s out of the media server and used less than half a CPU core.
+- The bandwidth counts more than the CPU. A call of 50 people with 10 cameras sent about 125 Mbit/s out of the media server and used less than half a CPU core. Two shared screens in a call of 50 people sent about 235 Mbit/s, 5 Mbit/s for each person, and used a fifth of a core. Somebody with a small window receives smaller pictures and needs less; a high-density display needs two to three times as much as an ordinary one.
 
 ## A media server of your own
 
