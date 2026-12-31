@@ -44,6 +44,10 @@ func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceI
 			lastReadSeq, err = scope.Queries.AdvanceLastReadSeq(ctx, dbgen.AdvanceLastReadSeqParams{
 				SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: body.LastReadSeq,
 			})
+			if isNoRows(err) {
+				// Left the conversation between the two statements.
+				return apierror.NotFound()
+			}
 		case changed:
 			err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
 				SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: body.LastReadSeq,

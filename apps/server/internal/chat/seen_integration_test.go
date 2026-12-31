@@ -12,6 +12,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
@@ -219,6 +220,72 @@ func TestWhatWasInViewSetsNoReadStateBack(t *testing.T) {
 	readUpTo("seen up to the second", 2)
 }
 
+// reportInView is views for a goroutine of its own, without the test in its hands.
+func reportInView(d *apptest.Domain, who *apptest.Person, space openapi.Space, conversation uuid.UUID, seq int64) error {
+	inView := true
+	_, err := d.Chat.SetReadState(context.Background(), who.Principal(), space.Id, conversation, openapi.ReadStateUpdate{LastReadSeq: seq, InView: &inView})
+	return err
+}
+
+// overlaps runs the statement on the row of a member in a conversation, which holds it, starts work, and once that waits
+// for the row, runs meanwhile and lets go. It returns what became of work.
+func overlaps(t *testing.T, d *apptest.Domain, conversation, member uuid.UUID, statement string, work func() error, meanwhile func()) error {
+	t.Helper()
+	tx, err := d.Owner(t).Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), statement, conversation, member); err != nil {
+		t.Fatal(err)
+	}
+	var pid int32
+	if err := tx.QueryRow(t.Context(), "select pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- work() }()
+	apptest.Eventually(t, "waiting for the row or being done", func() bool {
+		return len(done) > 0 || d.Count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
+	})
+	if len(done) > 0 {
+		t.Fatalf("it did not wait: %v", <-done)
+	}
+	meanwhile()
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return <-done
+}
+
+// What changes the row of the member while a report waits for it counts.
+func TestWhatWasInViewMeetsAnotherChangeOfTheReadState(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobID := d.Join(t, ada, acme, bob).Id
+	town := d.MainChannel(t, bob, acme)
+	for _, text := range []string{"one", "two", "three"} {
+		d.Say(t, ada, acme, town.Id, text)
+	}
+
+	report := func() error { return reportInView(d, bob, acme, town.Id, 2) }
+	err := overlaps(t, d, town.Id, bobID, "update conversation_members set last_read_seq = 3 where conversation_id = $1 and member_id = $2", report, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := membership(t, d, bob, acme, town.Id); got.LastReadSeq != 3 {
+		t.Errorf("read up to %d, want 3 as the other device said meanwhile", got.LastReadSeq)
+	}
+
+	read(t, d, bob, acme, town.Id, 0)
+	err = overlaps(t, d, town.Id, bobID, "delete from conversation_members where conversation_id = $1 and member_id = $2", report, func() {})
+	if !apptest.Refused(err, apierror.CodeNotFound) {
+		t.Errorf("a report from somebody who left meanwhile = %v, want not_found", err)
+	}
+}
+
 // A report under way and the switch do not miss each other, whichever of them comes first.
 func TestAReportUnderWayLeavesNothingBehindTheSwitch(t *testing.T) {
 	t.Parallel()
@@ -231,54 +298,25 @@ func TestAReportUnderWayLeavesNothingBehindTheSwitch(t *testing.T) {
 	// Read already: the report has nothing to change but what was seen.
 	read(t, d, bob, acme, direct.Id, 1)
 
-	// overlaps holds bob's row, after changing it with the statement if there is one, runs work until it waits for the row,
-	// then meanwhile, and lets go.
-	overlaps := func(statement string, work func() error, meanwhile func()) {
-		t.Helper()
-		tx, err := d.Owner(t).Begin(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = tx.Rollback(context.Background()) }()
-		if _, err := tx.Exec(t.Context(), statement, direct.Id, bobID); err != nil {
-			t.Fatal(err)
-		}
-		var pid int32
-		if err := tx.QueryRow(t.Context(), "select pg_backend_pid()").Scan(&pid); err != nil {
-			t.Fatal(err)
-		}
-		done := make(chan error, 1)
-		go func() { done <- work() }()
-		apptest.Eventually(t, "waiting for the row or being done", func() bool {
-			return len(done) > 0 || d.Count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
-		})
-		if len(done) > 0 {
-			t.Fatalf("it did not wait: %v", <-done)
-		}
-		meanwhile()
-		if err := tx.Commit(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	// The report waits, and bob switches it off meanwhile: it notes nothing any more.
-	inView := true
-	overlaps("select from conversation_members where conversation_id = $1 and member_id = $2 for update", func() error {
-		_, err := d.Chat.SetReadState(context.Background(), bob.Principal(), acme.Id, direct.Id, openapi.ReadStateUpdate{LastReadSeq: 1, InView: &inView})
-		return err
-	}, func() { showsSeen(t, d, bob, false) })
+	report := func() error { return reportInView(d, bob, acme, direct.Id, 1) }
+	err := overlaps(t, d, direct.Id, bobID, "select from conversation_members where conversation_id = $1 and member_id = $2 for update",
+		report, func() { showsSeen(t, d, bob, false) })
+	if err != nil {
+		t.Fatal(err)
+	}
 	if n := storedSeen(t, d, acme); n != 0 {
 		t.Error("a report that waited while bob switched it off is stored")
 	}
 
 	// The other way round: a report has asked before bob switched it off and has yet to commit. The job waits for it.
-	overlaps(`update conversation_members set seen_seq = 1, seen_of = '{}' where conversation_id = $1 and member_id = $2`, func() error {
+	err = overlaps(t, d, direct.Id, bobID, "update conversation_members set seen_seq = 1 where conversation_id = $1 and member_id = $2", func() error {
 		job := &river.Job[chat.SeenForgetArgs]{Args: chat.SeenForgetArgs{SpaceID: acme.Id, MemberID: &bobID}}
 		return chat.NewSeenForgetWorker(d.Chat).Work(context.Background(), job)
 	}, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if n := storedSeen(t, d, acme); n != 0 {
 		t.Error("what a report under way stored outlives the job")
 	}

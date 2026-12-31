@@ -9852,7 +9852,7 @@ export interface components {
              * @description The messages up to `lastReadSeq` were in view, in a window that is visible and in the foreground. Only then do
              *     they count as seen in a direct message (`ConversationMembership.seen`), and stay so. Without the field, or with
              *     `false`, only the read state changes, such as when somebody marks a conversation as read. Where nobody learns what
-             *     was seen, it only keeps the read state from going back.
+             *     was seen, it only keeps the read state of the conversation from going back. Without effect in a thread.
              */
             inView?: boolean;
         };
