@@ -4206,8 +4206,9 @@ type ConversationRetentionUpdate struct {
 // (`Account.showSeen`) or the Space (`SpaceSettings.showSeen`) has it switched off, and in what a connected application
 // or a bot reads. Changes come with `seen.updated`.
 type ConversationSeen struct {
-	// EverybodyShares Only in a group: whether all the others who are active share what they have seen. If not, nobody learns who does
-	// not, and no message counts as seen by everybody. Where only one other person is active, the field is missing: it
+	// EverybodyShares Only in a group: whether all the others who are active share what they have seen. If not, no message counts as seen by
+	// everybody, and the answer does not say who does not share it; where all but one are in `others`, it can only be
+	// that one. Where only one other person is active, the field is missing: it
 	// would name them.
 	EverybodyShares *bool `json:"everybodyShares,omitempty"`
 
@@ -7550,8 +7551,8 @@ type ReadStateEventType string
 type ReadStateUpdate struct {
 	// InView The messages up to `lastReadSeq` were in view, in a window that is visible and in the foreground. Only then do
 	// they count as seen in a direct message (`ConversationMembership.seen`), and stay so. Without the field, or with
-	// `false`, only the read state changes, such as when somebody marks a conversation as read. Without effect wherever
-	// nobody learns what was seen.
+	// `false`, only the read state changes, such as when somebody marks a conversation as read. Where nobody learns what
+	// was seen, it only keeps the read state from going back.
 	InView *bool `json:"inView,omitempty"`
 
 	// LastReadSeq At most `lastSeq` of the conversation.

@@ -23,14 +23,13 @@ interface SeenDialogProps {
 }
 
 // Who in a group has seen one's own message so far (docs/specification.md 3.13); whoever sees it meanwhile joins them.
-// It closes where nobody learns it any more.
 export function SeenDialog({ conversation, ownMemberId, seq, onClose }: SeenDialogProps) {
   const messages = useMessages();
   const texts = messages.message.seen;
   const seen = conversation.membership?.seen;
   return (
     <Dialog
-      open={seq !== null && seen !== undefined}
+      open={seq !== null}
       onOpenChange={(open) => {
         if (!open) {
           onClose();

@@ -3598,7 +3598,8 @@ export interface paths {
          * @description `lastReadSeq` is the sequence number of the last read message. A smaller value than before marks the
          *     messages after it as unread again. The state applies to all devices of the member. Whoever does not
          *     belong to the conversation has none (`forbidden` for a public channel). With `inView`, the authors of a direct
-         *     message learn that it was seen (`seen.updated`).
+         *     message learn that it was seen (`seen.updated`), and the read state only goes forward: what another device
+         *     has read beyond it stays read.
          */
         put: operations["putReadState"];
         post?: never;
@@ -9417,8 +9418,9 @@ export interface components {
              */
             others: components["schemas"]["SeenBy"][];
             /**
-             * @description Only in a group: whether all the others who are active share what they have seen. If not, nobody learns who does
-             *     not, and no message counts as seen by everybody. Where only one other person is active, the field is missing: it
+             * @description Only in a group: whether all the others who are active share what they have seen. If not, no message counts as seen by
+             *     everybody, and the answer does not say who does not share it; where all but one are in `others`, it can only be
+             *     that one. Where only one other person is active, the field is missing: it
              *     would name them.
              */
             everybodyShares?: boolean;
@@ -9849,8 +9851,8 @@ export interface components {
             /**
              * @description The messages up to `lastReadSeq` were in view, in a window that is visible and in the foreground. Only then do
              *     they count as seen in a direct message (`ConversationMembership.seen`), and stay so. Without the field, or with
-             *     `false`, only the read state changes, such as when somebody marks a conversation as read. Without effect wherever
-             *     nobody learns what was seen.
+             *     `false`, only the read state changes, such as when somebody marks a conversation as read. Where nobody learns what
+             *     was seen, it only keeps the read state from going back.
              */
             inView?: boolean;
         };

@@ -51,8 +51,7 @@ test("messages of others in between carry no mark and move none", () => {
   assert.deepEqual(seenMarks([message(1, "ada")], "me", 0, true), { sent: null, seen: null });
 });
 
-test("a message on its way is not among those of the server: the marks stay where they were", () => {
-  // The history holds what the server has; the outbox adds the rest below it.
+test("the check mark moves to the next message once the server has that", () => {
   const history = [message(1), message(2)];
   assert.deepEqual(seenMarks(history, "me", 1, true), { sent: "n2", seen: "n1" });
   assert.deepEqual(seenMarks([...history, message(3)], "me", 1, true), { sent: "n3", seen: "n1" });

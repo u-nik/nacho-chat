@@ -3,12 +3,14 @@ import { expectAccessible } from "./support/accessibility.ts";
 import { addMember, confirmAlert, openProfile, openView, type SpaceSeed, signUp } from "./support/app.ts";
 import {
   type Conversation,
+  call,
   conversationLink,
   history,
   messageAt,
   openDirect,
   openMessageMenu,
   ownMemberId,
+  readState,
   sendMessage,
   setFocused,
   spaceWithTwo,
@@ -38,6 +40,14 @@ function marks(page: Page): Promise<string[]> {
     );
 }
 
+/** What the server says the others have seen of the person's own messages, by the number of the newest one. */
+async function seenAtServer(page: Page, space: SpaceSeed, conversation: Conversation): Promise<number[]> {
+  const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}`;
+  const { membership } = await call<{ membership: { seen?: { others: { lastSeenSeq: number }[] } } }>(page, "GET", path);
+  expect(membership.seen, `somebody learns in ${space.slug} what was seen`).toBeDefined();
+  return (membership.seen?.others ?? []).map((other) => other.lastSeenSeq);
+}
+
 /** Opens the conversation from the sidebar; `focused` false: with another window in front of it. */
 async function openAt(page: Page, space: SpaceSeed, conversation: Conversation, focused = true): Promise<void> {
   if (!focused) {
@@ -61,6 +71,14 @@ async function shareSeen(page: Page, space: SpaceSeed, share: boolean): Promise<
   await page.goto(`/s/${space.slug}`);
 }
 
+/** Switches for the whole space whether direct messages show what was seen, as another tab of its owner would. */
+async function showInSpace(page: Page, space: SpaceSeed, shown: boolean): Promise<void> {
+  const list = await call<{ items: { id: string; slug: string; etag: string }[] }>(page, "GET", "/api/v1/spaces?limit=100");
+  const entry = list.items.find((candidate) => candidate.slug === space.slug);
+  expect(entry, `${space.slug} is among the spaces of the person`).toBeDefined();
+  await call(page, "PATCH", `/api/v1/spaces/${entry?.id}`, { settings: { showSeen: shown } }, entry?.etag);
+}
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`the eye comes once the other person has the message in front of them (${colorScheme})`, async ({
     page,
@@ -79,6 +97,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(messageAt(bensPage, 1)).toBeVisible();
     const before = await first.boundingBox();
     await expectAccessible(page, HISTORY);
+    // Ben's page has shown it for longer than it waits before it reports what is in view.
+    await bensPage.waitForTimeout(1_000);
+    expect(await seenAtServer(page, space, direct)).toEqual([]);
+    await expect(markAt(page, 1)).toHaveAttribute("data-kind", "sent");
 
     await setFocused(bensPage, true);
     await expect(markAt(page, 1)).toHaveAttribute("data-kind", "seen");
@@ -113,6 +135,9 @@ test("marking as read says nothing, and marking as unread takes nothing back", a
   await bensPage.getByTestId("direct-list-mark-read").click();
   await confirmAlert(bensPage);
   await expect(link).toHaveAttribute("data-unread", "0");
+  // The sidebar shows it at once; what counts is that the server has it.
+  await expect.poll(() => readState(bensPage, direct)).toEqual({ lastReadSeq: 1, unreadCount: 0 });
+  expect(await seenAtServer(page, space, direct)).toEqual([]);
   await expect(markAt(page, 1)).toHaveAttribute("data-kind", "sent");
 
   // Only now he opens it: nothing is unread, and Anna learns that he has seen it.
@@ -201,6 +226,42 @@ test("in a group the eye waits for everybody, and the menu names who has seen it
   await expect.poll(names).toEqual([ben.name]);
   await expect(dialog.getByTestId("seen-not-everybody")).toBeVisible();
   await expect(dialog).not.toContainText(carla.name);
+
+  // Where nobody learns it any more, the list closes, and it does not open by itself once somebody does again.
+  await showInSpace(page, space, false);
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => marks(page)).toEqual([]);
+  await showInSpace(page, space, true);
+  await expect.poll(() => marks(page)).toEqual(["1: sent"]);
+  await expect(dialog).toBeHidden();
+});
+
+test("a message on its way has no mark, and the marks move on once the server has it", async ({ page, newSession }) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  await openAt(page, space, direct);
+  await sendMessage(page, "eins");
+  await expect.poll(() => marks(page)).toEqual(["1: sent"]);
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/messages$/, async (route) => {
+    if (route.request().method() === "POST") {
+      await held;
+    }
+    await route.fallback();
+  });
+  await page.getByTestId("composer-input").click();
+  await page.keyboard.type("zwei");
+  await page.keyboard.press("Enter");
+  const outgoing = page.getByTestId("outgoing-message");
+  await expect(outgoing).toBeVisible();
+  await expect(outgoing.getByTestId("message-seen-mark")).toHaveCount(0);
+  expect(await marks(page)).toEqual(["1: sent"]);
+  release();
+  await expect.poll(() => marks(page)).toEqual(["2: sent"]);
 });
 
 test("whoever keeps it to themselves shows nothing and sees nothing, and a space can do without it", async ({

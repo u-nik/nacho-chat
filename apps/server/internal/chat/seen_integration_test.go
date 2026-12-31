@@ -3,6 +3,7 @@
 package chat_test
 
 import (
+	"context"
 	"maps"
 	"testing"
 
@@ -182,6 +183,105 @@ func TestTheAuthorLearnsThatADirectMessageWasSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectSeen(t, d, "bob removed from the space", ada, acme, direct.Id, map[uuid.UUID]int64{inAcme: 4})
+}
+
+func TestWhatWasInViewSetsNoReadStateBack(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobID := d.Join(t, ada, acme, bob).Id
+	direct := directWith(t, d, ada, acme, bobID)
+	for _, text := range []string{"one", "two", "three"} {
+		d.Say(t, ada, acme, direct.Id, text)
+	}
+	readUpTo := func(when string, want int64) {
+		t.Helper()
+		if got := membership(t, d, bob, acme, direct.Id); got.LastReadSeq != want || got.UnreadCount != 3-want {
+			t.Errorf("%s: bob has read up to %d with %d unread, want up to %d", when, got.LastReadSeq, got.UnreadCount, want)
+		}
+	}
+
+	// The phone has read everything; the laptop wakes up, shows the first message and does not know that yet.
+	read(t, d, bob, acme, direct.Id, 3)
+	inView := true
+	state, err := d.Chat.SetReadState(t.Context(), bob.Principal(), acme.Id, direct.Id, openapi.ReadStateUpdate{LastReadSeq: 1, InView: &inView})
+	if err != nil || state.LastReadSeq != 3 || state.UnreadCount != 0 {
+		t.Errorf("the laptop hears %+v, %v, want that everything up to 3 is read", state, err)
+	}
+	readUpTo("after the report of the laptop", 3)
+	expectSeen(t, d, "after the report of the laptop", ada, acme, direct.Id, map[uuid.UUID]int64{bobID: 1})
+
+	// By hand it goes back, and what is in view then takes it forward again.
+	read(t, d, bob, acme, direct.Id, 0)
+	readUpTo("marked as unread", 0)
+	views(t, d, bob, acme, direct.Id, 2)
+	readUpTo("seen up to the second", 2)
+}
+
+// A report under way and the switch do not miss each other, whichever of them comes first.
+func TestAReportUnderWayLeavesNothingBehindTheSwitch(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobID := d.Join(t, ada, acme, bob).Id
+	direct := directWith(t, d, ada, acme, bobID)
+	d.Say(t, ada, acme, direct.Id, "one")
+	// Read already: the report has nothing to change but what was seen.
+	read(t, d, bob, acme, direct.Id, 1)
+
+	// overlaps holds bob's row, after changing it with the statement if there is one, runs work until it waits for the row,
+	// then meanwhile, and lets go.
+	overlaps := func(statement string, work func() error, meanwhile func()) {
+		t.Helper()
+		tx, err := d.Owner(t).Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		if _, err := tx.Exec(t.Context(), statement, direct.Id, bobID); err != nil {
+			t.Fatal(err)
+		}
+		var pid int32
+		if err := tx.QueryRow(t.Context(), "select pg_backend_pid()").Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- work() }()
+		apptest.Eventually(t, "waiting for the row or being done", func() bool {
+			return len(done) > 0 || d.Count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
+		})
+		if len(done) > 0 {
+			t.Fatalf("it did not wait: %v", <-done)
+		}
+		meanwhile()
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The report waits, and bob switches it off meanwhile: it notes nothing any more.
+	inView := true
+	overlaps("select from conversation_members where conversation_id = $1 and member_id = $2 for update", func() error {
+		_, err := d.Chat.SetReadState(context.Background(), bob.Principal(), acme.Id, direct.Id, openapi.ReadStateUpdate{LastReadSeq: 1, InView: &inView})
+		return err
+	}, func() { showsSeen(t, d, bob, false) })
+	if n := storedSeen(t, d, acme); n != 0 {
+		t.Error("a report that waited while bob switched it off is stored")
+	}
+
+	// The other way round: a report has asked before bob switched it off and has yet to commit. The job waits for it.
+	overlaps(`update conversation_members set seen_seq = 1, seen_of = '{}' where conversation_id = $1 and member_id = $2`, func() error {
+		job := &river.Job[chat.SeenForgetArgs]{Args: chat.SeenForgetArgs{SpaceID: acme.Id, MemberID: &bobID}}
+		return chat.NewSeenForgetWorker(d.Chat).Work(context.Background(), job)
+	}, func() {})
+	if n := storedSeen(t, d, acme); n != 0 {
+		t.Error("what a report under way stored outlives the job")
+	}
 }
 
 func TestInAGroupOnlyTheAuthorLearnsWhoHasSeenAMessage(t *testing.T) {

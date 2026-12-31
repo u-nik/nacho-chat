@@ -54,13 +54,11 @@ func TestOnlyTheAuthorHearsThatAMessageWasSeen(t *testing.T) {
 	gilTab.hears(t, "read.updated")
 	l.quiet(t, all...)
 
-	// Each author hears of their own message, nobody of somebody else's.
+	// Each author hears of their own message, nobody of somebody else's. What was read further stays read.
 	a.seen(t, gil, acme, group.Id, 1)
-	gilTab.hears(t, "read.updated")
 	heard(adaTab, gilID, 1)
 	l.quiet(t, all...)
 	a.seen(t, gil, acme, group.Id, 2)
-	gilTab.hears(t, "read.updated")
 	heard(bobTab, gilID, 2)
 	l.quiet(t, all...)
 	// The same once more is no news.

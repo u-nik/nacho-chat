@@ -16,7 +16,8 @@ import (
 
 // SetReadState says up to which message the member has read a conversation. A smaller number than before
 // marks what follows as unread again. The state belongs to the member, not to a device: the other tabs
-// hear of it. If the messages were in view, those who wrote them in a direct message learn that they were seen.
+// hear of it. If the messages were in view, those who wrote them in a direct message learn that they were seen, and
+// what another device has read beyond them stays read.
 func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.ReadStateUpdate) (openapi.ReadState, error) {
 	if body.LastReadSeq < 0 {
 		return openapi.ReadState{}, invalidField("lastReadSeq", apierror.FieldInvalid)
@@ -34,17 +35,25 @@ func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceI
 		if body.LastReadSeq > conversation.LastSeq {
 			return invalidField("lastReadSeq", apierror.FieldInvalid)
 		}
-		readSeq := readUpTo(body.LastReadSeq, conversation.ExpiredSeq)
-		result = openapi.ReadState{LastReadSeq: readSeq, UnreadCount: unread(conversation.LastSeq, readSeq)}
-		changed := own.LastReadSeq != body.LastReadSeq
-		if changed {
+		inView := body.InView != nil && *body.InView
+		lastReadSeq, changed := body.LastReadSeq, own.LastReadSeq != body.LastReadSeq
+		switch {
+		case inView && own.LastReadSeq >= body.LastReadSeq:
+			lastReadSeq, changed = own.LastReadSeq, false
+		case inView:
+			lastReadSeq, err = scope.Queries.AdvanceLastReadSeq(ctx, dbgen.AdvanceLastReadSeqParams{
+				SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: body.LastReadSeq,
+			})
+		case changed:
 			err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
 				SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: body.LastReadSeq,
 			})
-			if err != nil {
-				return fmt.Errorf("set read state: %w", err)
-			}
 		}
+		if err != nil {
+			return fmt.Errorf("set read state: %w", err)
+		}
+		readSeq := readUpTo(lastReadSeq, conversation.ExpiredSeq)
+		result = openapi.ReadState{LastReadSeq: readSeq, UnreadCount: unread(conversation.LastSeq, readSeq)}
 		// Counted after the change: what the new state leaves unread.
 		mentions, err := mentionCounts(ctx, scope.Queries, spaceID, scope.Member.ID, []uuid.UUID{conversationID})
 		if err != nil {
@@ -57,7 +66,7 @@ func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceI
 				LastReadSeq: readSeq, MentionCount: &result.MentionCount,
 			})
 		}
-		if body.InView != nil && *body.InView {
+		if inView {
 			return noteSeen(ctx, scope, conversation, body.LastReadSeq)
 		}
 		return nil

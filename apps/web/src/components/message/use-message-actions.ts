@@ -206,6 +206,10 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const [editTurn, setEditTurn] = useState(0);
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
   const [seenOf, setSeenOf] = useState<number | null>(null);
+  // Where nobody learns it any more, the dialog closes for good: it does not open by itself when somebody does again.
+  if (seenOf !== null && !namesSeen) {
+    setSeenOf(null);
+  }
   const [versions, setVersions] = useState<DialogOpening | null>(null);
   const [form, setForm] = useState<DialogOpening | null>(null);
   const [forward, setForward] = useState<DialogOpening | null>(null);
