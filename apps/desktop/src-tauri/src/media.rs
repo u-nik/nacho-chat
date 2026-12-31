@@ -48,9 +48,9 @@ pub async fn request(app: &AppHandle, label: &str) -> bool {
 }
 
 fn ask(app: &AppHandle, label: String, host: &str) {
-    let t = texts();
+    let t = &texts().media;
     let answering = app.clone();
-    dialog::choose(app, (t.allow_media)(host), t.allow_media_text.to_owned(), t.allow, t.do_not_allow, move |yes| {
+    dialog::choose(app, t.question.with(host), t.question_text.clone(), &t.allow, &t.do_not_allow, move |yes| {
         shell::answer_media(&answering, &label, yes)
     });
 }
