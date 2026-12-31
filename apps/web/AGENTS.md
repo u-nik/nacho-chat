@@ -101,7 +101,7 @@ rule that points to it for that.
 - Specs import `test` and `expect` from `support/fixtures.ts`, whose guard fails on a CSP violation, a console error or
   an unhandled exception; expected errors are allowed one by one, a CSP violation never.
 - Browser tests find elements only through `data-testid`, roles, ARIA attributes and `data-*` states, never through CSS
-  classes.
+  classes (exception in `ARCHITECTURE.md`, "Browser tests").
 - Expect that something is absent only after what shows that the view is ready; otherwise the test passes on a page that
   is still loading.
 - A test that sets the clock (`page.clock`) jumps with `fastForward` and waits for the response: under `runFor`, the
