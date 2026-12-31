@@ -269,3 +269,24 @@ test("whoever is offline for a while, or is being asked for the microphone, stay
   connection.restore();
   await expect(tileOf(bensPage, annasId)).toHaveAttribute("data-microphone", "true", MEDIA);
 });
+
+test("while the media server has not answered yet, nobody shows in the call", async ({ page, newSession }) => {
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  await fakePicker(page, "Anna");
+  let answer = () => {};
+  const reached = new Promise<void>((resolve) => {
+    void bensPage.routeWebSocket(/\/rtc\b/, (socket) => {
+      answer = () => void socket.connectToServer();
+      resolve();
+    });
+  });
+  await Promise.all([page.reload(), bensPage.reload()]);
+  await page.getByTestId("call-share").click();
+  await bensPage.getByTestId("call-join").click();
+  await reached;
+  await expect(bensPage.getByTestId("call-stage")).toHaveAttribute("data-status", "joining");
+  await expect(bensPage.getByTestId("call-tile")).toHaveCount(0);
+  answer();
+  await expectLive(bensPage);
+  await expect(bensPage.getByTestId("call-tile")).toHaveCount(2, MEDIA);
+});
