@@ -23,8 +23,14 @@ export function useDrawnWidth(ref: RefObject<HTMLElement | null>, formula: Formu
       }
     };
     measure();
+    // A formula drawn while it is hidden has no width until it shows. WebKit reports an error if a width changes in here.
+    const observer = new ResizeObserver(() => requestAnimationFrame(measure));
+    observer.observe(box);
     // The font of the formulas loads with the first of them.
     document.fonts.addEventListener("loadingdone", measure);
-    return () => document.fonts.removeEventListener("loadingdone", measure);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", measure);
+    };
   }, [ref, formula]);
 }
