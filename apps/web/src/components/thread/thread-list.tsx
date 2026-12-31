@@ -65,7 +65,7 @@ export function ThreadList({ space }: { space: Space }) {
           const conversation = conversations?.items.find((entry) => entry.id === root.conversationId);
           const summary = root.thread;
           const shown = said(root);
-          // A root message without text carries files.
+          // A root message without text carries files, or is the entry of a call.
           const text =
             root.deletedAt !== null
               ? messages.message.deleted

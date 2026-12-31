@@ -3,6 +3,7 @@ import { expectAccessible } from "./support/accessibility.ts";
 import { signOut } from "./support/app.ts";
 import {
   allowAbruptLeave,
+  callConnection,
   callOf,
   expectLive,
   FAKE_DEVICES,
@@ -23,7 +24,7 @@ import {
   postMessages,
   spaceWithTwo,
 } from "./support/chat.ts";
-import { usedDevices, watchDevices } from "./support/devices.ts";
+import { holdDevices, usedDevices, watchDevices } from "./support/devices.ts";
 import { expect, test } from "./support/fixtures.ts";
 
 // Sharing the screen without a call (docs/specification.md 3.29); what Chromium hands out as one is drawn.
@@ -221,4 +222,39 @@ test("a call that began with a screen ends by itself once nobody shares or speak
   await expect(entry).toHaveAttribute("data-running", "false", QUIET);
   await expect(entry).toContainText("Bildschirm geteilt, ");
   await expect(entry).toContainText("2 Personen");
+});
+
+test("whoever is offline for a while, or is being asked for the microphone, stays when a shared screen ends", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  const { bensPage, cleosPage, annasId } = await spaceWithThree(page, newSession);
+  await fakePicker(page, "Anna");
+  const devices = await holdDevices(page);
+  const connection = await callConnection(bensPage, guard);
+  await Promise.all([page.reload(), bensPage.reload()]);
+  await page.getByTestId("call-share").click();
+  await expectLive(page);
+  for (const own of [bensPage, cleosPage]) {
+    await own.getByTestId("call-join").click();
+    await expect(screenOf(own, annasId)).toBeVisible(MEDIA);
+  }
+
+  allowAbruptLeave(guard);
+  await page.getByTestId("call-screen").click();
+  await expect(screensOn(bensPage)).toHaveCount(0, MEDIA);
+  await connection.cut();
+  await devices.hold();
+  // The second click gives up long before the person has answered.
+  await page.getByTestId("call-microphone").click();
+  await page.getByTestId("call-microphone").click();
+  // For Cleo, who only watches, the time is up.
+  await expect(cleosPage.getByTestId("toast-call-end-quiet")).toBeVisible(QUIET);
+
+  await devices.answer();
+  await expect(page.getByTestId("call-microphone")).toHaveAttribute("data-on", "true", MEDIA);
+  connection.restore();
+  await expect(tileOf(bensPage, annasId)).toHaveAttribute("data-microphone", "true", MEDIA);
 });

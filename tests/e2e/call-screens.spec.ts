@@ -251,6 +251,30 @@ test("whoever comes back after a long outage takes their screen back if two othe
   }
 });
 
+test("a screen whose window is minimized keeps its place, and nobody takes it meanwhile", async ({
+  page,
+  newSession,
+}) => {
+  test.slow();
+  const { bensPage, cleosPage, annasId, bensId } = await spaceWithThree(page, newSession);
+  const picker = await fakePicker(bensPage, "Ben");
+  await bensPage.reload();
+  await callOf(page, bensPage, cleosPage);
+  await share(page);
+  await share(bensPage);
+  await expect(screensOn(cleosPage)).toHaveCount(2, MEDIA);
+
+  await picker.minimize();
+  await expect(screenOf(cleosPage, bensId)).toHaveCount(0, MEDIA);
+  await cleosPage.getByTestId("call-screen").click();
+  await expect(cleosPage.getByTestId("toast-call-screen_taken")).toBeVisible();
+  await expect(cleosPage.getByTestId("call-screen")).toHaveAttribute("data-on", "false");
+
+  await picker.minimize(false);
+  await expect(screenOf(cleosPage, bensId)).toBeVisible(MEDIA);
+  await expect(screenOf(cleosPage, annasId)).toBeVisible();
+});
+
 test("where the call is narrow, one screen is large, and a tap swaps them", async ({ page, newSession }) => {
   test.slow();
   const { bensPage, cleosPage, annasId, bensId } = await spaceWithThree(page, newSession);

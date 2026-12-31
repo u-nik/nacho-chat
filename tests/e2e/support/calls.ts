@@ -128,6 +128,8 @@ export interface Picker {
   asked: () => Promise<number>;
   /** Stops what was chosen last, as "Stop sharing" in the browser's own bar does. */
   stop: () => Promise<void>;
+  /** The window that was chosen last is minimized, and with `false` is back: its picture is away for as long. */
+  minimize: (away?: boolean) => Promise<void>;
 }
 
 interface PickerWindow {
@@ -216,6 +218,15 @@ export async function fakePicker(page: Page, label: string, { sound = false } = 
           track.dispatchEvent(new Event("ended"));
         }
       }),
+    minimize: (away = true) =>
+      page.evaluate(
+        (event) => {
+          for (const track of (window as unknown as PickerWindow).nachoE2ePicker.chosen?.getVideoTracks() ?? []) {
+            track.dispatchEvent(new Event(event));
+          }
+        },
+        away ? "mute" : "unmute",
+      ),
   };
 }
 
