@@ -103,7 +103,8 @@ func cursorBehind(ctx context.Context, scope *tenant.Scope, words searchWords, s
 	behind := rankedCursor{
 		Relevance: beyondRanks, MessageID: hit.ID, Newest: *search.Newest, Worth: &hit.Worth, Listed: listed, Truncated: list.Truncated,
 	}
-	// A message that is not there has just been deleted. An ID begins with the time as well.
+	// A message that is not there has just been deleted, or the member has just left its conversation. An ID begins with
+	// the time as well.
 	at := time.Unix(hit.ID.Time().UnixTime())
 	if last := len(list.Items) - 1; last >= 0 && list.Items[last].Message.Id == hit.ID {
 		at = list.Items[last].Message.CreatedAt

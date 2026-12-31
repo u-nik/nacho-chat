@@ -967,60 +967,73 @@ func TestAListGoesOnBehindEveryHit(t *testing.T) {
 	}
 }
 
-// The last hit of a page is deleted after PostgreSQL has checked it and before the page is read. Of several words, the
-// list goes on behind it all the same.
+// The last hit of a page is deleted after PostgreSQL has checked it and before the page is read. The list goes on behind
+// it all the same: of several words among what is older, and where an "or" puts a single word before several, among all
+// that has the several.
 func TestAListGoesOnBehindAHitThatIsDeletedMeanwhile(t *testing.T) {
 	t.Parallel()
-	engine := newFailingEngine(t)
-	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
-	ada := d.Person(t, "ada")
-	acme := d.Space(t, ada, "acme")
-	general := d.MainChannel(t, ada, acme)
-	remove := func(message openapi.Message) {
-		if err := d.Chat.DeleteMessage(t.Context(), ada.Principal(), acme.Id, general.Id, message.Id); err != nil {
-			t.Error(err)
-		}
-	}
-	for range 3 {
-		d.Say(t, ada, acme, general.Id, "red dashboard, still there")
-	}
-	// As many as the engine is asked for at first, but for one: the index does not know yet that they are gone, so the
-	// engine is asked once more, after the check of the last.
-	var gone []openapi.Message
-	for range 6 {
-		gone = append(gone, d.Say(t, ada, acme, general.Id, "red dashboard"))
-	}
-	last := d.Say(t, ada, acme, general.Id, "red dashboard")
-	d.Index(t)
-	for _, message := range gone {
-		remove(message)
-	}
-	chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
+	const rest = "red dashboard, still there"
+	for query, texts := range map[string][]string{
+		// The first and the last are said three times each, the middle one is what goes.
+		"red dash":          {rest, "red dashboard", ""},
+		"winer or red dash": {"", "winery", rest},
+	} {
+		t.Run(query, func(t *testing.T) {
+			t.Parallel()
+			engine := newFailingEngine(t)
+			d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+			ada := d.Person(t, "ada")
+			acme := d.Space(t, ada, "acme")
+			general := d.MainChannel(t, ada, acme)
+			say := func(times int, text string) (said []openapi.Message) {
+				for range times {
+					if text != "" {
+						said = append(said, d.Say(t, ada, acme, general.Id, text))
+					}
+				}
+				return said
+			}
+			remove := func(message openapi.Message) {
+				if err := d.Chat.DeleteMessage(t.Context(), ada.Principal(), acme.Id, general.Id, message.Id); err != nil {
+					t.Error(err)
+				}
+			}
+			search := func(cursor *string, size int) openapi.SearchResultList {
+				sort := openapi.Relevance
+				list, err := d.Chat.SearchMessages(t.Context(), ada.Principal(), acme.Id, query, chat.SearchFilter{}, &sort, cursor, &size)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return list
+			}
+			say(3, texts[0])
+			// As many as the engine is asked for at first. All but the last hit among them, the oldest, are gone before the
+			// search, which the index does not know yet, so the engine is asked once more after the check.
+			going := say(7, texts[1])
+			say(3, texts[2])
+			d.Index(t)
+			for _, message := range going[1:] {
+				remove(message)
+			}
+			chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
 
-	// The engine is asked for whole words and for parts, then for more.
-	var asked atomic.Int64
-	meanwhile := func() {
-		if asked.Add(1) == 3 {
-			remove(last)
-		}
-	}
-	engine.meanwhile.Store(&meanwhile)
-	size, sort := 1, openapi.Relevance
-	list, err := d.Chat.SearchMessages(t.Context(), ada.Principal(), acme.Id, "red dash", chat.SearchFilter{}, &sort, nil, &size)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Items) != 0 || !list.PartsOfWords || list.NextCursor == nil {
-		t.Fatalf("the page behind the deleted hit has %d messages, from the engine %t, and goes on %t", len(list.Items), list.PartsOfWords, list.NextCursor != nil)
-	}
-	engine.is(engineRefuses)
-	size = 50
-	list, err = d.Chat.SearchMessages(t.Context(), ada.Principal(), acme.Id, "red dash", chat.SearchFilter{}, &sort, list.NextCursor, &size)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Items) != 3 || list.PartsOfWords {
-		t.Errorf("behind the deleted hit PostgreSQL lists %d messages, want 3", len(list.Items))
+			// The engine is asked for whole words and for parts, then for more.
+			var asked atomic.Int64
+			meanwhile := func() {
+				if asked.Add(1) == 3 {
+					remove(going[0])
+				}
+			}
+			engine.meanwhile.Store(&meanwhile)
+			list := search(nil, 1)
+			if len(list.Items) != 0 || !list.PartsOfWords || list.NextCursor == nil {
+				t.Fatalf("the page behind the deleted hit has %d messages, from the engine %t, and goes on %t", len(list.Items), list.PartsOfWords, list.NextCursor != nil)
+			}
+			engine.is(engineRefuses)
+			if list = search(list.NextCursor, 50); len(list.Items) != 3 || list.PartsOfWords {
+				t.Errorf("behind the deleted hit PostgreSQL lists %d messages, want 3", len(list.Items))
+			}
+		})
 	}
 }
 
