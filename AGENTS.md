@@ -114,9 +114,9 @@ is fixed in the same pull request.
   Row-Level Security. Every tenant-scoped table carries `space_id` in its keys and foreign keys.
 - A connected application works only through the tools of `internal/mcpserver`, and a tool only through operations of
   the API; what answers across Spaces leaves out what the connection does not reach (`Account.Reaches`).
-- An event that carries data goes only to subjects whose listeners may read it anyway; what it says of presence is the
-  one exception, whether the notifications of a member are paused. One about a message is built for everybody in the
-  conversation, never from what a guest gets back.
+- An event that carries data goes only to subjects whose listeners may read it anyway. Presence is the one exception: it
+  says whether the notifications of a member are paused, and the rules and times behind that reach no browser. An event
+  about a message is built for everybody in the conversation, never from what a guest gets back.
 - Who may read what the search engine finds is asked of PostgreSQL, and what somebody typed reaches the engine as a
   value, never as a query.
 - An address that a member or an application names is called through `internal/outbound` and nothing else; only Web Push
@@ -129,17 +129,17 @@ is fixed in the same pull request.
 ## Server
 
 - Errors are handled, not swallowed: no ignored `err`, no empty `catch`, no `any`.
-- The domain packages check permissions and input; the handlers in `internal/api` only translate. A slash command calls
-  the same entry point as the route and checks nothing else.
+- The domain packages check permissions and input; the handlers in `internal/api` only translate. A built-in slash
+  command calls the same entry point as the route and checks nothing else; one that a Space made calls an address.
 - Every transaction locks its rows in the order of `internal/lockorder`, several of one kind by primary key, and no more
   than it takes. What changes members, roles, invitations, groups, workflows, bots or emoji, who belongs to a
   conversation or what kind of channel it is, or deletes a Space calls `Scope.Lock` first and checks permissions after
   that. A change that locks rows brings a test for each path that does.
 - The function given to a transaction may run twice: it does nothing that a rollback does not take back. No transaction
   stays open while an address is called.
-- Events are published only after the commit (`Scope.Emit`) and carry no data, only what the client reloads
-  (`ARCHITECTURE.md` lists the exceptions); follow-up actions are jobs enqueued in the same transaction. Every job
-  stands being cancelled and repeated.
+- The events of a change are published only after its commit (`Scope.Emit`) and carry no data, only what the client
+  reloads (`ARCHITECTURE.md`, "Events", lists the exceptions, and what belongs to no transaction); follow-up actions are
+  jobs enqueued in the same transaction. Every job stands being cancelled and repeated.
 - Exactly one function each determines a request's Space, builds URLs for emails and notifications, and returns the
   allowed origins. No code assembles hostnames or `/s/<slug>` by hand; the session cookie applies to one hostname, never
   to a domain.
@@ -186,9 +186,9 @@ Old and new pods run side by side, tabs stay open for days, and installed deskto
   `…/invitations`), not a verb, and responds with 201, `Location` and the representation if the resource can be read.
 - State lives under the route of its owner; the ID goes in the path, not in the body. `DELETE` removes the resource that
   `GET` returns under the same route; partial states such as membership or muting are separate subresources.
-- Every operation declares who may call it: `x-scope` or `x-token: forbidden` for a bot's token, `x-guest` for guests,
-  `x-permission` for what it needs in a Space. What only the web client uses is marked `x-stability: internal`; the rest
-  of `/api/v1` is a contract with third parties.
+- Every operation declares who may call it: `x-guest` for guests, where it needs a session `x-scope` or `x-token:
+  forbidden` for a bot's token, and in a Space `x-permission` for what it needs there. What only the web client uses is
+  marked `x-stability: internal`; the rest of `/api/v1` is a contract with third parties.
 - A right is a permission of `internal/authz`, never a comparison with a role.
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`), with the codes of an
   operation as `x-error-codes` in the API description. Internal messages appear only in the log under the `requestId`.
