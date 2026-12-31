@@ -43,7 +43,11 @@ function marks(page: Page): Promise<string[]> {
 /** What the server says the others have seen of the person's own messages, by the number of the newest one. */
 async function seenAtServer(page: Page, space: SpaceSeed, conversation: Conversation): Promise<number[]> {
   const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}`;
-  const { membership } = await call<{ membership: { seen?: { others: { lastSeenSeq: number }[] } } }>(page, "GET", path);
+  const { membership } = await call<{ membership: { seen?: { others: { lastSeenSeq: number }[] } } }>(
+    page,
+    "GET",
+    path,
+  );
   expect(membership.seen, `somebody learns in ${space.slug} what was seen`).toBeDefined();
   return (membership.seen?.others ?? []).map((other) => other.lastSeenSeq);
 }
@@ -73,7 +77,11 @@ async function shareSeen(page: Page, space: SpaceSeed, share: boolean): Promise<
 
 /** Switches for the whole space whether direct messages show what was seen, as another tab of its owner would. */
 async function showInSpace(page: Page, space: SpaceSeed, shown: boolean): Promise<void> {
-  const list = await call<{ items: { id: string; slug: string; etag: string }[] }>(page, "GET", "/api/v1/spaces?limit=100");
+  const list = await call<{ items: { id: string; slug: string; etag: string }[] }>(
+    page,
+    "GET",
+    "/api/v1/spaces?limit=100",
+  );
   const entry = list.items.find((candidate) => candidate.slug === space.slug);
   expect(entry, `${space.slug} is among the spaces of the person`).toBeDefined();
   await call(page, "PATCH", `/api/v1/spaces/${entry?.id}`, { settings: { showSeen: shown } }, entry?.etag);
@@ -150,6 +158,35 @@ test("marking as read says nothing, and marking as unread takes nothing back", a
   await page.reload();
   await expect(history(page)).toHaveAttribute("data-ready", "true");
   await expect(markAt(page, 1)).toHaveAttribute("data-kind", "seen");
+});
+
+test("seeing a message neither acknowledges it nor opens it, and acknowledging says nothing about seeing", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  const settings = `/api/v1/spaces/${direct.spaceId}`;
+  const { etag } = await call<{ etag: string }>(page, "GET", settings);
+  await call(page, "PATCH", settings, { settings: { selfDeletingMessages: true } }, etag);
+  const messages = `${settings}/conversations/${direct.id}/messages`;
+  const post = (content: object) =>
+    call<{ id: string }>(page, "POST", messages, { clientId: crypto.randomUUID(), ...content });
+  const asked = await post({ body: "Heute Abend ist Wartung", priority: "urgent", acknowledgementRequested: true });
+  await post({ body: "Der Code ist 4711", selfDeleting: { readableSeconds: 600 } });
+  await openAt(page, space, direct);
+  await expect.poll(() => marks(page)).toEqual(["2: sent"]);
+
+  // Ben confirms the first one from somewhere else: he has not had it in front of him.
+  await call(bensPage, "PUT", `${messages}/${asked.id}/acknowledgement`);
+  await expect(messageAt(page, 1).getByTestId("acknowledgement")).toHaveAttribute("data-count", "1");
+  expect(await seenAtServer(page, space, direct)).toEqual([]);
+
+  await openAt(bensPage, space, direct);
+  await expect.poll(() => marks(page)).toEqual(["2: seen"]);
+  // The covered message was seen, and nobody has opened it.
+  await expect(messageAt(bensPage, 2).getByTestId("self-deleting")).toHaveAttribute("data-state", "covered");
+  await expect(messageAt(page, 2).getByTestId("self-deleting-count")).toHaveAttribute("data-opened", "0");
 });
 
 test("a reply that is only in its thread has no mark; one that was also sent to the conversation has", async ({
