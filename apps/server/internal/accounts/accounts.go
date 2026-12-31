@@ -84,6 +84,31 @@ func (s *Service) announce(ctx context.Context, work *tenant.Account) error {
 	return nil
 }
 
+// showSeenChanged follows the switch that decides whether the person shows and sees who has seen a direct message
+// (docs/specification.md 3.13): every answer obeys it from the commit on. The person's own pages reload their
+// conversations; per space, a job deletes what was stored and tells the others.
+func (s *Service) showSeenChanged(ctx context.Context, work *tenant.Account) error {
+	memberships, err := work.Queries.ListAllOwnMemberships(ctx)
+	if err != nil {
+		return fmt.Errorf("list memberships of account: %w", err)
+	}
+	jobs := make([]river.InsertManyParams, 0, len(memberships))
+	for _, membership := range memberships {
+		work.Outbox.Emit(events.ToMember(membership.SpaceID, membership.ID), openapi.ConversationsChangedEvent{
+			Type: openapi.ConversationsChanged, SpaceId: membership.SpaceID,
+		})
+		// Also in the spaces they have left: what they had seen there is stored as well.
+		jobs = append(jobs, river.InsertManyParams{Args: chat.SeenForgetArgs{SpaceID: membership.SpaceID, MemberID: &membership.ID}})
+	}
+	if len(jobs) == 0 || s.jobs == nil {
+		return nil
+	}
+	if _, err := s.jobs.InsertManyTx(ctx, work.Tx, jobs); err != nil {
+		return fmt.Errorf("queue deletion of what was seen: %w", err)
+	}
+	return nil
+}
+
 // Caller is whose profile it is: the account of a session, and whether the session belongs to a platform
 // admin.
 type Caller struct {
@@ -119,6 +144,7 @@ func accountView(row dbgen.GetAccountRow, now time.Time) openapi.Account {
 		ColorScheme:      &scheme,
 		TimeZoneChosen:   &row.TimeZoneChosen,
 		ShowLocalTime:    &row.ShowLocalTime,
+		ShowSeen:         &row.ShowSeen,
 		WorkingHours:     &hours,
 		QuietTime:        &quietTime,
 		PausedByStatusOf: &pausedBy,
@@ -159,7 +185,8 @@ func (s *Service) Get(ctx context.Context, caller Caller) (openapi.Account, erro
 }
 
 // Update changes name, language, notification channels, sound, the skin tone for emoji, the color scheme, the time
-// zone, whether others see the local time, and the quiet times of the profile, based on the state the caller has read.
+// zone, whether others see the local time, whether direct messages show what was seen, and the quiet times of the profile,
+// based on the state the caller has read.
 func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, body openapi.AccountUpdate) (openapi.Account, error) {
 	fields := &validate.Fields{}
 	update := dbgen.UpdateAccountProfileParams{ID: caller.AccountID}
@@ -195,6 +222,7 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		update.ColorScheme = &scheme
 	}
 	update.ShowLocalTime = body.ShowLocalTime
+	update.ShowSeen = body.ShowSeen
 	now := s.now()
 	checkQuiet(fields, body, now)
 	if err := fields.Err(); err != nil {
@@ -226,7 +254,8 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		(update.EmojiSkinTone == nil || *update.EmojiSkinTone == current.EmojiSkinTone) &&
 		(update.ColorScheme == nil || *update.ColorScheme == current.ColorScheme) &&
 		same(update.NotifyBrowser, current.NotifyBrowser) && same(update.NotifyPush, current.NotifyPush) && same(update.NotifyEmail, current.NotifyEmail) &&
-		same(update.NotifySound, current.NotifySound) && same(update.ShowLocalTime, current.ShowLocalTime) {
+		same(update.NotifySound, current.NotifySound) && same(update.ShowLocalTime, current.ShowLocalTime) &&
+		same(update.ShowSeen, current.ShowSeen) {
 		return s.view(caller, current), nil
 	}
 	var row dbgen.UpdateAccountProfileRow
@@ -245,6 +274,11 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		// time the others learn when they open the profile card, which loads the member (docs/specification.md 3.3).
 		if row.Name != current.Name {
 			if err := s.announce(ctx, work); err != nil {
+				return err
+			}
+		}
+		if row.ShowSeen != current.ShowSeen {
+			if err := s.showSeenChanged(ctx, work); err != nil {
 				return err
 			}
 		}

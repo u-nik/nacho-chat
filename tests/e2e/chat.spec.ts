@@ -47,6 +47,7 @@ import {
   readState,
   rowOf,
   sendMessage,
+  setFocused,
   spaceWithTwo,
   storedMessages,
 } from "./support/chat.ts";
@@ -76,17 +77,6 @@ async function postAndShow(author: Page, conversation: Conversation, texts: stri
   for (const view of views) {
     await expect(bodyAt(view, last.seq)).toHaveText(last.body);
   }
-}
-
-/**
- * Takes the focus away from the window or gives it back. Playwright treats every window as the one in front; the test
- * therefore changes the answer the page queries and tells the page about the change.
- */
-async function setFocused(page: Page, focused: boolean): Promise<void> {
-  await page.evaluate((value) => {
-    Object.defineProperty(document, "hasFocus", { configurable: true, value: () => value });
-    window.dispatchEvent(new Event(value ? "focus" : "blur"));
-  }, focused);
 }
 
 /** The positions of the messages currently in the document, in their order there. */

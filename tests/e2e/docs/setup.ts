@@ -445,7 +445,12 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
 
   const direct = await openDirect(anna, space, [members.clara]);
   await postMessages(anna, direct, [content.direct[0] as string]);
-  await postMessages(clara, direct, [content.direct[1] as string]);
+  const [reply] = await postMessages(clara, direct, [content.direct[1] as string]);
+  // Clara has seen Anna's first message and not yet the last one.
+  await call(clara, "PUT", `/api/v1/spaces/${spaceId}/conversations/${direct.id}/read-state`, {
+    lastReadSeq: (reply as Message).seq,
+    inView: true,
+  });
   await postMessages(anna, direct, [content.direct[2] as string]);
   const benDirect = await openDirect(ben, space, [members.anna]);
   await postMessages(ben, benDirect, ["👍"]);

@@ -9,7 +9,7 @@ returning id;
 
 -- name: GetAccount :one
 select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-       emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time
+       emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time, show_seen
 from accounts
 where id = @id;
 
@@ -35,12 +35,14 @@ set name             = coalesce(sqlc.narg('name'), name),
     time_zone_chosen = coalesce(sqlc.narg('time_zone_chosen'), time_zone_chosen),
     quiet            = coalesce(sqlc.narg('quiet')::jsonb, quiet),
     show_local_time  = coalesce(sqlc.narg('show_local_time'), show_local_time),
+    show_seen        = coalesce(sqlc.narg('show_seen'), show_seen),
+    seen_resets      = seen_resets + (show_seen and not coalesce(sqlc.narg('show_seen'), show_seen))::integer,
     version          = version + 1,
     updated_at       = now()
 where id = @id
   and version = @version
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time;
+          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time, show_seen;
 
 -- name: AccountExistsWithEmail :one
 select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);

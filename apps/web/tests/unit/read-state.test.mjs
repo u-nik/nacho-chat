@@ -5,6 +5,8 @@ import { mayHoldNotice, readAllCalls, readReportDue, threadReadDue } from "../..
 const READING = {
   lastReadSeq: 4,
   lastLoadedSeq: 7,
+  lastSeenSeq: null,
+  lastOthersSeq: 7,
   watching: true,
   held: false,
   reporting: false,
@@ -36,6 +38,21 @@ test("what is marked unread stays, and a report never runs twice", () => {
 test("a state whose report failed is not retried in a loop", () => {
   assert.equal(readReportDue({ ...READING, failedSeq: 7 }), false);
   assert.equal(readReportDue({ ...READING, failedSeq: 6 }), true);
+});
+
+test("a direct message marked as read without looking is reported once more when it is in view", () => {
+  const readByHand = { ...READING, lastReadSeq: 7, lastSeenSeq: 4 };
+  assert.equal(readReportDue(readByHand), true);
+  assert.equal(readReportDue({ ...readByHand, watching: false }), false);
+  assert.equal(readReportDue({ ...readByHand, held: true }), false);
+  assert.equal(readReportDue({ ...readByHand, sending: true }), false);
+  assert.equal(readReportDue({ ...readByHand, lastSeenSeq: 7 }), false);
+  // Seeing one's own messages tells nobody anything.
+  assert.equal(readReportDue({ ...readByHand, lastOthersSeq: 4 }), false);
+  // Where nobody learns it, the read state alone decides.
+  assert.equal(readReportDue({ ...readByHand, lastSeenSeq: null }), false);
+  // An older section never sets the read state back.
+  assert.equal(readReportDue({ ...readByHand, lastReadSeq: 8 }), false);
 });
 
 test("everything goes out in one call, a long list of conversations in several", () => {

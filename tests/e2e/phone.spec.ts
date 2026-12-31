@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import {
+  addMember,
   answerName,
   cancelAlert,
   conversationUrl,
@@ -1377,6 +1378,60 @@ test("on a phone, the direct messages are a page of its own; a conversation open
   await expectTouchTargets(view);
   await page.getByTestId("directs-no-match-new").tap();
   await expect(page.getByTestId("new-direct-dialog")).toBeVisible();
+});
+
+test("on a phone, the mark of a direct message stands between its text and the menu button, and the menu names who has seen it", async ({
+  page,
+  newSession,
+}) => {
+  // Anna at her desk and a third person; Ben writes on his phone to both.
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  const anna = newPerson();
+  await signUp(annasPage, anna);
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  const carlasPage = await newSession();
+  await carlasPage.setViewportSize({ width: 1280, height: 900 });
+  await signUp(carlasPage, newPerson());
+  await addMember(annasPage, carlasPage, space);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  await signUpOnPhone(page, newPerson());
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  const group = await openDirect(page, space, [
+    await ownMemberId(annasPage, space),
+    await ownMemberId(carlasPage, space),
+  ]);
+  await page.goto(`/s/${space.slug}/c/${group.id}`);
+  const message = await sendByButton(page, "Wort ".repeat(40).trim());
+  const mark = message.getByTestId("message-seen-mark");
+  await expect(mark).toHaveAttribute("data-kind", "sent");
+
+  const box = async (locator: Locator) => (await locator.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const [text, place, menu] = [
+    await box(message.getByTestId("message-body")),
+    await box(mark),
+    await box(message.getByTestId("message-menu")),
+  ];
+  expect(place.width).toBeGreaterThan(0);
+  expect(place.x).toBeGreaterThanOrEqual(text.x + text.width);
+  expect(place.x + place.width).toBeLessThanOrEqual(menu.x);
+  await expectNoSidewaysScroll(page);
+
+  await annasPage.goto(`/s/${space.slug}/c/${group.id}`);
+  await longPress(page, message.getByTestId("message-body"));
+  await page.getByTestId("message-show-seen").tap();
+  const dialog = page.getByTestId("seen-dialog");
+  await expect(dialog.getByTestId("seen-member-name")).toHaveText([anna.name]);
+  await expectNoSidewaysScroll(page);
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(mark).toHaveAttribute("data-kind", "sent");
+  await carlasPage.goto(`/s/${space.slug}/c/${group.id}`);
+  await expect(mark).toHaveAttribute("data-kind", "everybody");
 });
 
 test("on a phone, a status is set from the drawer and read with a tap", async ({ page }) => {

@@ -38,6 +38,8 @@ Wirst du darin erwähnt, benachrichtigt dich Nacho. Statt des Textes steht in de
 
 **Text zeigen** zeigt dir deine eigene Nachricht, solange es sie gibt. Darunter siehst du, wie viele der Personen, die sie öffnen können, es getan haben, aber nicht, wer. Diese Zahl sieht sonst niemand.
 
+In einer Direktnachricht sagt das [Auge](../channels/direct-messages.md#sehen-wer-deine-nachricht-gesehen-hat) am Rand nur, dass die anderen die verdeckte Nachricht gesehen haben, nicht, dass sie sie geöffnet haben.
+
 ## Wann sie für alle weg ist
 
 Die Nachricht wird für alle gelöscht, auch für dich,

@@ -34,6 +34,8 @@ type Account struct {
 	TimeZoneChosen   bool
 	Quiet            quiet.Rules
 	ShowLocalTime    bool
+	ShowSeen         bool
+	SeenResets       int32
 }
 
 type AccountAvatar struct {
@@ -319,6 +321,9 @@ type ConversationMember struct {
 	NotificationLevel *string
 	MayPost           bool
 	Favorite          bool
+	SeenSeq           int64
+	SeenOf            []byte
+	SeenResets        int32
 }
 
 type ConversationPeriod struct {
@@ -967,6 +972,8 @@ type Space struct {
 	DirectRetentionBeforeDays  *int32
 	DirectRetentionFrom        *time.Time
 	SelfDeletingMessages       bool
+	ShowSeen                   bool
+	SeenResets                 int32
 }
 
 type SpaceDomain struct {

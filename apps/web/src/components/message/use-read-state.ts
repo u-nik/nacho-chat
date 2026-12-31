@@ -5,7 +5,7 @@ import { READ_STATE_DELAY_MS } from "@/constants/chat";
 import { $api } from "@/lib/api/client";
 import { isRetryable } from "@/lib/api/errors";
 import { sendScope } from "@/lib/queries/draft-store";
-import { applyReadState } from "@/lib/queries/sync";
+import { applyReadState, applySeen } from "@/lib/queries/sync";
 import { readReportDue } from "@/lib/read-state";
 import { useMessages } from "@/messages";
 import type { Conversation, Message } from "@/types";
@@ -21,6 +21,8 @@ interface ReadStateOptions {
   atBottom: boolean;
   // The highest loaded sequence number: whoever sees the end has read up to there.
   lastLoadedSeq: number;
+  // The newest loaded message of somebody else: only there does seeing it tell anybody anything.
+  lastOthersSeq: number;
   // Something is marked as unread: the state stays put until the person reads on or opens the conversation again.
   held: boolean;
   // One of the person's own messages is on its way: nothing is reported meanwhile.
@@ -37,14 +39,16 @@ interface ReadState {
 
 // Reports the read state as soon as the end of the history is in view and the person has the history in front of them
 // (useHistoryVisible): a conversation that a thread or a dialog covers reads nothing. Never backward, unless the person
-// marks something as unread.
+// marks something as unread. Only this report says that the messages were in view (`inView`), which their authors learn
+// in a direct message (specification 3.13).
 export function useReadState(spaceId: string, conversation: Conversation, options: ReadStateOptions): ReadState {
   const messages = useMessages();
   const queryClient = useQueryClient();
   const visible = useHistoryVisible();
   const conversationId = conversation.id;
   const lastReadSeq = conversation.membership?.lastReadSeq ?? null;
-  const { positioned, atBottom, lastLoadedSeq, held, sending, onMarkedUnread, onReleased } = options;
+  const lastSeenSeq = conversation.membership?.seen?.lastSeenSeq ?? null;
+  const { positioned, atBottom, lastLoadedSeq, lastOthersSeq, held, sending, onMarkedUnread, onReleased } = options;
   const [failedSeq, setFailedSeq] = useState<number | null>(null);
   // When the person last marked something here as unread.
   const unreadAt = useRef(0);
@@ -60,6 +64,7 @@ export function useReadState(spaceId: string, conversation: Conversation, option
     onSuccess: (state, variables) => {
       const { path } = variables.params;
       applyReadState(queryClient, path.spaceId, path.conversationId, state.lastReadSeq, state.mentionCount);
+      applySeen(queryClient, path.spaceId, path.conversationId, null, variables.body.lastReadSeq);
     },
     // Silently: the state is reported again as soon as something changes or the person looks again.
     onError: (_error, variables) => setFailedSeq(variables.body.lastReadSeq),
@@ -78,6 +83,8 @@ export function useReadState(spaceId: string, conversation: Conversation, option
   const due = readReportDue({
     lastReadSeq,
     lastLoadedSeq,
+    lastSeenSeq,
+    lastOthersSeq,
     watching: positioned && atBottom && visible,
     held,
     reporting,
@@ -90,7 +97,7 @@ export function useReadState(spaceId: string, conversation: Conversation, option
       return;
     }
     const timer = window.setTimeout(() => {
-      report({ params: { path: { spaceId, conversationId } }, body: { lastReadSeq: lastLoadedSeq } });
+      report({ params: { path: { spaceId, conversationId } }, body: { lastReadSeq: lastLoadedSeq, inView: true } });
     }, READ_STATE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [due, report, spaceId, conversationId, lastLoadedSeq]);

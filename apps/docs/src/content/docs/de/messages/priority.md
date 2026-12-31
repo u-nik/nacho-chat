@@ -33,7 +33,7 @@ Wähle an der Nachricht **Bestätigen**. Niemand wird darüber benachrichtigt.
 
 War es ein Versehen, wähle den Knopf innerhalb von fünf Minuten noch einmal. Danach bleibt deine Bestätigung stehen.
 
-Es zählt nur der Klick. Nacho zeigt niemandem, ob du eine Nachricht gelesen hast, und eine Bestätigung markiert nichts als gelesen.
+Es zählt nur der Klick: Lesen bestätigt nichts, und eine Bestätigung markiert nichts als gelesen. In einer Direktnachricht kann, wer sie geschrieben hat, außerdem [sehen, dass du sie gesehen hast](../channels/direct-messages.md#sehen-wer-deine-nachricht-gesehen-hat), ob du sie bestätigst oder nicht.
 
 ## Sehen, wer bestätigt hat
 

@@ -414,6 +414,30 @@ export function withReadState(
   );
 }
 
+// Up to where a direct message was seen: by another participant among the person's own messages, or by the person
+// themselves (`memberId` null). The number only grows; where nobody learns what was seen, nothing changes.
+export function withSeen(
+  list: ConversationList | undefined,
+  conversationId: string,
+  memberId: string | null,
+  lastSeenSeq: number,
+): ConversationList | undefined {
+  const seen = list?.items.find((entry) => entry.id === conversationId)?.membership?.seen;
+  const known = memberId === null ? seen : seen?.others.find((entry) => entry.memberId === memberId);
+  if (seen === undefined || (known?.lastSeenSeq ?? 0) >= lastSeenSeq) {
+    return list;
+  }
+  const next =
+    memberId === null
+      ? { ...seen, lastSeenSeq }
+      : { ...seen, others: [...seen.others.filter((entry) => entry !== known), { memberId, lastSeenSeq }] };
+  return changed(list, conversationId, (conversation) =>
+    conversation.membership === null
+      ? conversation
+      : { ...conversation, membership: { ...conversation.membership, seen: next } },
+  );
+}
+
 // Whether something in these conversations is unread. A muted one counts here as well: marking as read empties it too.
 export function hasUnread(items: readonly Pick<Conversation, "membership">[]): boolean {
   return items.some((conversation) => (conversation.membership?.unreadCount ?? 0) > 0);

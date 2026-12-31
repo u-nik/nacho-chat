@@ -127,6 +127,9 @@ func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, s
 		if err := annotateCalls(ctx, scope.Queries, spaceID, list.Items); err != nil {
 			return err
 		}
+		if err := annotateSeen(ctx, scope, list.Items); err != nil {
+			return err
+		}
 		if more {
 			if list.NextCursor, err = page.Encode(conversationCursor{ID: rows[len(rows)-1].Conversation.ID}); err != nil {
 				return err

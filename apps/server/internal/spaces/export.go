@@ -93,6 +93,7 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			ColorScheme:       openapi.ColorScheme(row.ColorScheme),
 			TimeZoneChosen:    row.TimeZoneChosen,
 			ShowLocalTime:     row.ShowLocalTime,
+			ShowSeen:          row.ShowSeen,
 			WorkingHours:      row.Quiet.Working().API(),
 			PausedUntil:       row.Quiet.PausedUntil,
 			NotifyAnywayUntil: row.Quiet.AnywayUntil,
@@ -312,6 +313,9 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 			if row.NotificationLevel != nil {
 				level := openapi.NotificationLevel(*row.NotificationLevel)
 				joined.NotificationLevel = &level
+			}
+			if row.Kind == "dm" || row.Kind == "group_dm" {
+				joined.LastSeenSeq = row.SeenSeq
 			}
 			conversations = append(conversations, joined)
 		}
