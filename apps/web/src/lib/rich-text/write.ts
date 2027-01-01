@@ -430,8 +430,8 @@ interface Unit {
   gap: number;
 }
 
-// The parts written anew lately, by what they are and how carefully: while a person types, one part changes, and the
-// others are taken as they were written, without being written and read again.
+// The parts written anew lately, by what they are, how carefully and whether formulas count: while a person types, one
+// part changes, and the others are taken as they were written, without being written and read again.
 const WRITTEN = new Map<string, Spelling>();
 const WRITTEN_MAX = 256;
 
@@ -532,7 +532,7 @@ class Writer {
   // What `write` writes, or what it wrote lately for the same `what` in a pass of the same kind (`WRITTEN`).
   private cached(what: string, from: Escaping, write: () => string): string {
     // A quote written anew holds parts as the read text spelled them, as far as the pass keeps them.
-    const key = `${this.checking ? "checked" : "unchecked"} ${this.kept} ${from} ${what}`;
+    const key = `${this.checking ? "checked" : "unchecked"} ${this.kept} ${this.formulas} ${from} ${what}`;
     const known = WRITTEN.get(key);
     if (known !== undefined) {
       WRITTEN.delete(key);

@@ -2093,6 +2093,7 @@
         "retention": "Decide for how long messages are kept",
         "cleanUpPrivateChannels": "Clean up private channels one does not belong to",
         "openToApplications": "Open the space to connected applications",
+        "drawFormulas": "Decide whether formulas are drawn",
         "appointOwners": "Appoint and demote owners",
         "editRoles": "Create, change and delete roles"
       }
@@ -3498,6 +3499,7 @@
     "recording": "Press the new key combination or two keys one after the other, the second within a second. Escape cancels, Backspace removes the shortcut.",
     "sequenceStep": "then",
     "conflict": "Already in use: {name}",
+    "conflictElsewhere": "Already in use in spaces that draw formulas: {name}",
     "needsModifier": "A shortcut of one key needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
     "operatesPage": "Each key of a sequence must type a character or be pressed with Ctrl, Alt or the command key. Enter, Space and the arrows operate the page.",
     "outsideText": "Works only while no text field has focus.",

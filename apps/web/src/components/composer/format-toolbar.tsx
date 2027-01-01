@@ -179,6 +179,14 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
   // The dialog for a formula, with what it begins with; `changes`: the formula is in the text already.
   const [formula, setFormula] = useState<{ initial: FormulaState; changes: boolean } | null>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  // Another editor, as when the Space switches formulas on or off, has no place for what was opened in the one before.
+  const [seen, setSeen] = useState(controller);
+  if (controller !== seen) {
+    setSeen(controller);
+    setLinkOpen(false);
+    setTableOpen(false);
+    setFormula(null);
+  }
 
   const say = (text: string) => setAnnounced((current) => ({ id: (current?.id ?? 0) + 1, text }));
   const announce = (name: string, on: boolean) => say(on ? texts.on({ name }) : texts.off({ name }));

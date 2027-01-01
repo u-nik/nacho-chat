@@ -36,9 +36,10 @@ async function ownChannel(page: Page): Promise<Conversation> {
 function partsForFormulas(page: Page): () => string[] {
   const parts: string[] = [];
   page.on("request", (request) => {
-    const name = new URL(request.url()).pathname;
-    if (/stix|katex|formula/i.test(name)) {
-      parts.push(name.replace(/^.*\/|-[^-]*$/g, ""));
+    const file = new URL(request.url()).pathname.split("/").at(-1) ?? "";
+    if (/stix|katex|formula/i.test(file)) {
+      // Without the hash of the build, which can have a hyphen of its own.
+      parts.push(["formula-worker", "stix-two-math"].find((name) => file.startsWith(`${name}-`)) ?? file);
     }
   });
   return () => [...new Set(parts)].sort();
@@ -112,7 +113,16 @@ test("a Space has no formulas until an owner switches them on, and its pages loa
   const shortcuts = page.getByTestId("shortcuts-dialog").getByTestId("shortcut");
   await expect(shortcuts.and(page.locator('[data-id="format.table"]'))).toHaveCount(1);
   await expect(shortcuts.and(page.locator('[data-id="format.formula"]'))).toHaveCount(0);
+  // Its keys stay its own, for the Spaces that have formulas.
+  const other = shortcuts.and(page.locator('[data-id="format.table"]'));
+  await other.getByTestId("shortcut-change").click();
+  await expect(other.getByTestId("shortcut-recording")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyM");
+  await expect(other.getByTestId("shortcut-problem")).toContainText("Schon belegt in Spaces, die Formeln zeichnen");
   await page.keyboard.press("Escape");
+  await expect(other.getByTestId("shortcut-recording")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("shortcuts-dialog")).toHaveCount(0);
   // The field for editing and the one with Markdown leave it alone as well.
   await openMessageMenu(page, messageAt(page, 1));
   await page.getByTestId("message-edit").click();
@@ -156,6 +166,24 @@ test("a Space has no formulas until an owner switches them on, and its pages loa
   await expect(bodyAt(page, 1).locator('[data-formula="drawn"] math')).toHaveCount(1);
   await expect(input.locator('[data-formula="drawn"]')).toHaveCount(1);
   expect(parts()).toEqual(["formula-worker", "stix-two-math"]);
+
+  // What the toolbar has open goes with the field it was opened for, and does not come back with the next one.
+  const button = formatButton(page, "format.formula");
+  await input.click();
+  await button.click();
+  await expect(page.getByTestId("format-formula-dialog")).toBeVisible();
+  await changeSettings(page, main.spaceId, { formulas: false });
+  await expect(button).toHaveCount(0);
+  await expect(input).toHaveText("$$x$$");
+  await changeSettings(page, main.spaceId, { formulas: true });
+  await expect(button).toHaveCount(1);
+  await expect(page.getByTestId("format-formula-dialog")).toHaveCount(0);
+  await input.click();
+  await formatButton(page, "format.link").click();
+  await expect(page.getByTestId("format-link-dialog")).toBeVisible();
+  await changeSettings(page, main.spaceId, { formulas: false });
+  await expect(button).toHaveCount(0);
+  await expect(page.getByTestId("format-link-dialog")).toHaveCount(0);
 });
 
 test("a page without a formula loads neither the font nor the worker, also where the Space has formulas", async ({

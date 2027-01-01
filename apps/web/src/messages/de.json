@@ -2093,6 +2093,7 @@
         "retention": "Festlegen, wie lange Nachrichten aufbewahrt werden",
         "cleanUpPrivateChannels": "Private Channels aufräumen, denen man nicht angehört",
         "openToApplications": "Den Space für verbundene Anwendungen öffnen",
+        "drawFormulas": "Festlegen, ob Formeln gezeichnet werden",
         "appointOwners": "Owner ernennen und herabstufen",
         "editRoles": "Rollen anlegen, ändern und löschen"
       }
@@ -3498,6 +3499,7 @@
     "recording": "Drücke die neue Tastenkombination oder zwei Tasten nacheinander, die zweite innerhalb einer Sekunde. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
     "sequenceStep": "dann",
     "conflict": "Schon belegt: {name}",
+    "conflictElsewhere": "Schon belegt in Spaces, die Formeln zeichnen: {name}",
     "needsModifier": "Ein Kürzel aus einer Taste braucht Strg oder die Befehlstaste, damit es beim Schreiben nicht auslöst. Alt genügt nur mit einer Taste, die nichts schreibt, etwa einem Pfeil.",
     "operatesPage": "Jede Taste einer Folge muss ein Zeichen schreiben oder mit Strg, Alt oder der Befehlstaste gedrückt werden. Enter, Leertaste und Pfeile bedienen die Seite.",
     "outsideText": "Wirkt nur, solange kein Textfeld den Fokus hat.",

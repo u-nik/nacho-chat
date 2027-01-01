@@ -19,6 +19,8 @@ interface ShortcutRowProps {
   item: RegisteredAppHotkeyListItem;
   // Another row is recording a key combination right now, or the bindings cannot be changed at the moment.
   locked: boolean;
+  // The list has the shortcut for a formula.
+  formulas: boolean;
   // This row is recording or has just stopped: during that time the keyboard belongs to it, Escape included.
   onRecording: (recording: boolean) => void;
 }
@@ -27,7 +29,7 @@ interface ShortcutRowProps {
 // is recorded, or two one after the other ("G then T"), the second within the time in which a sequence also fires;
 // whatever is already taken, would fire while typing or operates the page (`recordingProblem`) is rejected. The default
 // also comes back only if it is still free.
-export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
+export function ShortcutRow({ item, locked, formulas, onRecording }: ShortcutRowProps) {
   const texts = useMessages().hotkeys;
   const format = useHotkeyFormat();
   const { findConflicts, setCustomHotkey, resetCustomHotkey } = useCustomHotkeys();
@@ -39,8 +41,16 @@ export function ShortcutRow({ item, locked, onRecording }: ShortcutRowProps) {
     setProblem(null);
     onRecording(false);
   };
-  const taken = (conflict: { id: string }) =>
-    isHotkeyId(conflict.id) ? texts.conflict({ name: textAt(texts.names, conflict.id) }) : texts.rejected;
+  const taken = (conflict: { id: string }) => {
+    if (!isHotkeyId(conflict.id)) {
+      return texts.rejected;
+    }
+    const other = textAt(texts.names, conflict.id);
+    // The bindings are the same in every Space: one that this list leaves out keeps its keys.
+    return conflict.id === "format.formula" && !formulas
+      ? texts.conflictElsewhere({ name: other })
+      : texts.conflict({ name: other });
+  };
   const recorder = useHotkeyRecorder({
     maxSteps: 2,
     idleTimeoutMs: DEFAULT_SEQUENCE_TIMEOUT,

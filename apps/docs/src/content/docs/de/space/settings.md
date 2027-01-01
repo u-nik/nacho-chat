@@ -40,7 +40,7 @@ Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet 
 
 ## Formeln
 
-**Formeln zeichnen** ist anfangs aus, und nur Owner ändern es. Ist es an, hat das Nachrichtenfeld einen Knopf für [Formeln](../messages/write.md#formeln), und eine Nachricht zeigt als Formel, was darin zwischen `$$` und `$$` steht, auch eine frühere. Wer eine Formel sieht, lädt dann einmal im Browser, was sie zeichnet: vor allem eine Schrift von 390 kB. Solange es aus ist, lädt das niemand, und der Text bleibt, wie er getippt wurde. Das [Audit-Protokoll](./audit-log.md) hält die Änderung fest.
+**Formeln zeichnen** ist anfangs aus, und nur Owner ändern es. Ist es an, hat das Nachrichtenfeld einen Knopf für [Formeln](../messages/write.md#formeln), und eine Nachricht zeigt als Formel, was darin zwischen `$$` und `$$` steht, auch eine frühere. Wer eine Formel sieht, lädt dann einmal im Browser, was sie zeichnet: vor allem eine Schrift von 390 kB. Solange es aus ist, lädt das niemand, und der Text bleibt, wie er getippt wurde. Eine Formel, die jemand in dieser Zeit im formatierten Feld getippt oder geändert hat, muss vielleicht neu geschrieben werden, weil Zeichen wie `\{` dort Text waren. Das [Audit-Protokoll](./audit-log.md) hält die Änderung fest.
 
 ## Selbstlöschende Nachrichten
 

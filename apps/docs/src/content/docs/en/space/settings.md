@@ -40,7 +40,7 @@ The section is missing if the installation has switched off connected applicatio
 
 ## Formulas
 
-**Draw formulas** is off at first, and only owners change it. When it is on, the message field has a button for [formulas](../messages/write.md#formulas), and a message shows what stands in it between `$$` and `$$` as a formula, also an earlier one. Whoever sees a formula then loads what draws it once in their browser: mostly a font of 390 kB. As long as it is off, nobody loads any of that, and the text stays as it was typed. The [audit log](./audit-log.md) records the change.
+**Draw formulas** is off at first, and only owners change it. When it is on, the message field has a button for [formulas](../messages/write.md#formulas), and a message shows what stands in it between `$$` and `$$` as a formula, also an earlier one. Whoever sees a formula then loads what draws it once in their browser: mostly a font of 390 kB. As long as it is off, nobody loads any of that, and the text stays as it was typed. A formula that somebody typed or changed in the formatted field meanwhile may have to be written again, because signs such as `\{` were text there. The [audit log](./audit-log.md) records the change.
 
 ## Self-deleting messages
 

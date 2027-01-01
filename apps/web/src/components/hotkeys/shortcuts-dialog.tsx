@@ -97,9 +97,8 @@ function ShortcutList({ recording, onRecording, onClose }: ShortcutListProps) {
   const texts = useMessages().hotkeys;
   const space = useActiveSpace();
   // Where the Space has no formulas, neither the button nor its shortcut is there (specification 3.7).
-  const items = useAppHotkeyList().filter(
-    ({ appHotkey }) => appHotkey.id !== "format.formula" || space === null || hasFormulas(space),
-  );
+  const formulas = space === null || hasFormulas(space);
+  const items = useAppHotkeyList().filter(({ appHotkey }) => appHotkey.id !== "format.formula" || formulas);
   const sync = useHotkeySync();
   // What is being saved or not loaded yet from the account cannot be changed meanwhile.
   const fixed = sync.pending || sync.waiting;
@@ -117,6 +116,7 @@ function ShortcutList({ recording, onRecording, onClose }: ShortcutListProps) {
                   key={item.appHotkey.id}
                   item={item}
                   locked={fixed || (recording !== null && recording !== item.appHotkey.id)}
+                  formulas={formulas}
                   onRecording={(active) => onRecording(active ? item.appHotkey.id : null)}
                 />
               ))}

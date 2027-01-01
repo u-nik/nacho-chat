@@ -6527,11 +6527,11 @@ export interface components {
              */
             selfDeletingMessages: boolean;
             /**
-             * @description `$$…$$` in a message is a formula in TeX: a client draws it, and what stands in it names nobody, is nobody's
-             *     keyword and gets no preview, as in code. Off by default, and then the dollar signs are text like any other;
-             *     only owners change it. A text stays as it was sent either way, so formulas written earlier are drawn once it
-             *     is on. In a shared channel, every Space goes by its own setting. Missing in the answers of a pod of an earlier
-             *     release; a client then takes it as off.
+             * @description `$$…$$` in a message is a formula in TeX: a client draws it, and what stands in it is nobody's keyword and
+             *     gets no preview, as in code; a mention counts wherever its token stands. Off by default, and then the dollar
+             *     signs are text like any other; only owners change it. A text stays as it was sent either way, so formulas
+             *     written earlier are drawn once it is on. In a shared channel, every Space goes by its own setting. Missing in
+             *     the answers of a pod of an earlier release; a client then takes it as off.
              */
             formulas: boolean;
         };

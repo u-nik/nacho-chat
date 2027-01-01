@@ -51,7 +51,7 @@ Von da an wirst du über jede neue Nachricht mit einem davon benachrichtigt, in 
 - Es zählen nur ganze Wörter, groß oder klein geschrieben: „Release“ passt nicht zu „Releases“ oder „released“. Trag jede Form ein, von der du hören willst.
 - Ein Schlüsselwort kann aus bis zu drei Wörtern bestehen, etwa „Release Notes“. In der Nachricht müssen sie aufeinander folgen.
 - Ein Bindestrich trennt Wörter: „Go-live“ passt auch zu „go live“.
-- Code, Formeln, Adressen von Links, E-Mail-Adressen und Erwähnungen zählen nicht.
+- Code, [Formeln](../messages/write.md#formeln), wenn der Space sie hat, Adressen von Links, E-Mail-Adressen und Erwähnungen zählen nicht.
 - Über deine eigenen Nachrichten wirst du nicht benachrichtigt, und auch nicht über ein Wort, das jemand erst beim Bearbeiten einer Nachricht ergänzt.
 
 Je Space kannst du bis zu 20 Schlüsselwörter haben, jedes 2 bis 50 Zeichen lang. Verglichen werden nur Buchstaben und Ziffern: „C++“ ist deshalb zu kurz, davon bleibt nur das „C“.

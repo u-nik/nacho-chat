@@ -669,6 +669,16 @@ test("a text with formulas is the same before and after the setting changes", ()
   assert.equal(formulasIn(editorWith(text()).editor), 1);
 });
 
+test("a field without formulas does not write what one with them wrote lately", async () => {
+  const written = [];
+  for (const formulas of [true, false]) {
+    const field = editorWith("", formulas);
+    await type(field.editor, "a\n$$\nb");
+    written.push(field.text());
+  }
+  assert.deepEqual(written, ["a\n\\$$\nb", "a\n$$\nb"]);
+});
+
 test("a formula that comes into a field without them, from a Space that has them, is its source", async () => {
   const pasted = editorWith("", false);
   await type(pasted.editor, "Also ");
