@@ -45,8 +45,19 @@ test("a formula becomes elements of MathML, and nothing else", () => {
     [equations, "a=b(1)c=d"],
     ["\\begin{align*} a &= b \\\\ c &= d \\tag*{A $x^2$} \\end{align*}", "a=bc=dA x2"],
     ["\\tag{2} x = y", "x=y(2)"],
+    // Wherever it is written, it stands at the end of its line.
+    ["\\begin{equation}\\tag{1} E=mc^2\\end{equation}", "E=mc2(1)"],
+    ["\\begin{align} \\tag{1} a &= b \\\\ \\tag{2} c &= \\frac{\\tag*{}d}{e} \\end{align}", null],
+    ["\\begin{align} a \\tag{1} &= b \\\\ c &= \\frac{\\tag{2} d}{e} \\end{align}", "a=b(1)c=de(2)"],
+    ["\\begin{gather} \\text{so }\\tag{1}\\text{it is} \\\\ \\tag{2}^2 x \\end{gather}", "so it is(1)2x(2)"],
+    ["\\begin{align} \\begin{cases} \\tag{1} a \\\\ b \\end{cases} &= c \\end{align}", "{ab=c(1)"],
+    // One that belongs to all lines stands behind all of them.
+    ["\\tag{1}\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}", "a=bc=d(1)"],
+    ["\\begin{aligned} a &= b \\tag{1} \\\\ c &= d \\end{aligned}", "a=bc=d(1)"],
+    ["\\begin{align} a \\tag{1} \\tag{2} \\end{align}", null],
   ]) {
-    assert.equal(text(formulaTree(source, true)), shown);
+    const formula = formulaTree(source, true);
+    assert.equal(formula === null ? null : text(formula), shown, source);
   }
   assert.equal(text(formulaTree("E = mc^2", false)), "E=mc2");
   assert.equal(named(formulaTree("\\frac{a}{b}", true), "mfrac").length, 1);
@@ -236,6 +247,26 @@ test("a sign grows only where LaTeX lets it", () => {
     lspace: "0.05em",
     rspace: "0.05em",
   });
+});
+
+// Firefox measures only the sign itself otherwise, and draws the brackets around it too short.
+test("a large sign with its limits is in a row of its own", () => {
+  const rowsIn = (source, display) =>
+    named(formulaTree(source, display), "mrow").filter(
+      ({ children }) => children.length === 1 && /^m(?:under|over|sub|sup)/u.test(children[0].name),
+    ).length;
+  for (const sum of [
+    "\\sum_{k=1}^n",
+    "\\sum_k",
+    "\\prod^n",
+    "\\int_0^1",
+    "\\bigcup\\limits_i",
+    "{\\color{red}\\sum}_k",
+  ]) {
+    assert.equal(rowsIn(`\\left(${sum} a_k\\right)`, true), 1, sum);
+    assert.equal(rowsIn(`\\left(${sum} a_k\\right)`, false), 1, sum);
+  }
+  assert.equal(rowsIn("x_k^2 \\lim_{n} \\hat{y}", true), 0);
 });
 
 test("a bracket of a size of its own stands around the middle of the line", () => {

@@ -195,6 +195,9 @@ const textOf = (node: MathNode | string): string => (isElement(node) ? node.chil
 const SCRIPTS = new Set(["mover", "msub", "msubsup", "msup", "munder", "munderover"]);
 const inRow = ({ name }: MathNode): boolean => !SCRIPTS.has(name) && name !== "mfrac" && name !== "mroot";
 
+// A large sign (`\sum`, `\prod`, `\int`), alone or with its limits.
+const LARGE = /^[\u220f-\u2211\u222b-\u2233\u22c0-\u22c3\u2a00-\u2a0c]+$/u;
+
 // The space beside such an operator if KaTeX does not say it: none at a corner (`\ulcorner`) and where nothing shows
 // (`\mathrel{\mkern-3mu}`), little at a name or a large sign (`\mathop{ab}`, `\plim`, `\mathop{\sum\sum}`), and that of
 // a relation at everything else.
@@ -203,7 +206,7 @@ function spaceBeside(node: MathNode): number {
   if (node.name !== "mo" || /^[\s\u2063\u231c-\u231f]*$/u.test(text)) {
     return 0;
   }
-  return /^(?:\p{L}+\u2061?|[\u220f-\u2211\u222b-\u2233\u22c0-\u22c3\u2a00-\u2a0c]+)$/u.test(text) ? 1 / 6 : 5 / 18;
+  return /^\p{L}+\u2061?$/u.test(text) || LARGE.test(text) ? 1 / 6 : 5 / 18;
 }
 
 const hasAccent = ({ attributes }: MathNode): boolean =>
@@ -262,6 +265,11 @@ function carrierOf(node: MathNode): MathNode | null {
     (node.name === "mstyle" ? others.length === 0 : SCRIPTS.has(node.name) && !hasAccent(node))
     ? first
     : null;
+}
+
+function isLarge(node: MathNode): boolean {
+  const carrier = carrierOf(node);
+  return node.name === "mo" ? LARGE.test(textOf(node)) : carrier !== null && isLarge(carrier);
 }
 
 function composedIn(node: MathNode): MathNode | null {
@@ -721,9 +729,13 @@ function translated(node: MathNode, size: number): FormulaElement {
   if (name === "mrow") {
     return rowElement(node, size);
   }
-  return PLAIN.has(name)
-    ? element(name, content(node, size), keptAttributes(node))
-    : element("mrow", content(node, size));
+  if (!PLAIN.has(name)) {
+    return element("mrow", content(node, size));
+  }
+  const drawn = element(name, content(node, size), keptAttributes(node));
+  // Firefox measures a sum without its limits if they are not in a row of their own, and draws the brackets around it
+  // too short.
+  return SCRIPTS.has(name) && isLarge(node) ? element("mrow", [drawn]) : drawn;
 }
 
 // Between the name of a function and what it is applied to (`\sin x`) stands an operator nobody sees.
@@ -808,8 +820,47 @@ function visitsIn(node: FormulaNode, times = 1): number {
   );
 }
 
-// The number of an equation (`\tag{1}`) in an environment (`align`), where KaTeX leaves it out of its MathML.
-const NUMBER = { "\\tag@literal": "\\qquad\\text{#1}" };
+// The number of an equation (`\tag{1}`). In an environment (`align`) KaTeX leaves it out of its MathML and only marks
+// its line with cells for it. So it is written a second time where the `\tag` stands, as a part that begins with a
+// character nobody types.
+const NUMBER_MARK = "\uffff";
+const NUMBER = {
+  "\\tag": "\\@ifstar\\tag@marked\\tag@paren",
+  "\\tag@paren": "\\tag@marked{({#1})}",
+  "\\tag@marked": `\\tag@literal{#1}\\raisebox{0pt}{${NUMBER_MARK}#1}`,
+};
+
+const withoutMark = (node: MathNode): MathNode => ({
+  ...node,
+  children: node.children.map((child, index) =>
+    index > 0 ? child : isElement(child) ? withoutMark(child) : child.slice(NUMBER_MARK.length),
+  ),
+});
+
+// Takes the numbers out of a part and puts each at the end of its line, wherever it is written. What is left over counts
+// for the whole formula, and KaTeX has already put that one behind it.
+function takeNumbers(node: MathNode): MathNode[] {
+  const numbers: MathNode[] = [];
+  node.children = node.children.flatMap((child): MathNode["children"] => {
+    if (!isElement(child)) {
+      return [child];
+    }
+    if (child.name !== "mpadded" || !textOf(child).startsWith(NUMBER_MARK)) {
+      numbers.push(...takeNumbers(child));
+      return [child];
+    }
+    numbers.push(withoutMark(child));
+    return inRow(node) ? [] : [{ name: "mrow", attributes: {}, children: [] }];
+  });
+  const cells = node.children.filter(isElement);
+  const last = cells.findLast((cell) => cell.attributes.class === undefined);
+  if (node.name !== "mtr" || last === undefined || cells.every((cell) => cell.attributes.class === undefined)) {
+    return numbers;
+  }
+  const gap: MathNode = { name: "mspace", attributes: { width: "2em" }, children: [] };
+  last.children.push(...numbers.flatMap((number) => [gap, ...number.children]));
+  return [];
+}
 
 // The formula as elements; null if it cannot be read or would be too large. `display`: it stands on its own line.
 export function formulaTree(source: string, display: boolean): FormulaElement | null {
@@ -825,7 +876,7 @@ export function formulaTree(source: string, display: boolean): FormulaElement | 
       maxExpand: FORMULA_EXPANSIONS_MAX,
       maxSize: FORMULA_SIZE_MAX_EM,
       // An object of its own: `\gdef` leaves its macros in there.
-      macros: display && source.includes("\\begin{") ? { ...NUMBER } : {},
+      macros: { ...NUMBER },
     });
   } catch {
     // Not only what KaTeX refuses: it works recursively and fails on thousands of nested parts itself.
@@ -840,6 +891,7 @@ export function formulaTree(source: string, display: boolean): FormulaElement | 
   if (formula === null || formula.children.length === 0 || isRefused(formula)) {
     return null;
   }
+  takeNumbers(formula);
   const drawn = formula.name === "mrow" ? linesOf(formula, 1, display) : [translated(formula, 1)];
   // Not `display="block"`: as a block it would be as wide as its box, and nothing would say how wide it is drawn
   // (useDrawnWidth in src/components/message/).
