@@ -38,6 +38,8 @@ If you are mentioned in it, Nacho notifies you. The notification says **Self-del
 
 **Show text** shows you your own message for as long as it exists. Below it you see how many of the people who can open it have done so, but not who. Nobody else sees that number.
 
+In a direct message, the [eye](../channels/direct-messages.md#see-who-has-seen-your-message) at its edge says only that the others have seen the covered message, not that they have opened it.
+
 ## When it is gone for everybody
 
 The message is deleted for everybody, you included,

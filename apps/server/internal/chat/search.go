@@ -34,13 +34,12 @@ const (
 	// characters are refused when it is stored (validate.Text).
 	markStart = "\x01"
 	markEnd   = "\x02"
-	// searchCandidates is how many messages the index of the words names for a page of a search, before anybody asks
-	// which of them the member may read (findMessages). They fill the page of whoever reads more than a small part of
-	// the space, and a word that occurs less often is answered from the index alone.
-	searchCandidates = 500
-	// moreSearchCandidates is how many follow if those were not enough, which a ranked search often finds: it wants as
-	// many hits as there were candidates. They cost some milliseconds, and spare most searches the query that reads much
-	// of the space.
+	// spareSearchCandidates is how many candidates a search asks for beyond the hits it needs (findMessages): some fall
+	// away, such as a copy whose original is gone.
+	spareSearchCandidates = 50
+	// moreSearchCandidates is how many follow if those were not enough: where many copies fell away, or while the search
+	// index of the space is not complete yet and its candidates know nothing of the member and the filters. They cost
+	// some milliseconds, and spare most searches the query that reads much of the space.
 	moreSearchCandidates = 2000
 
 	// MaxRankedSearchResults is how many hits are ranked by relevance: the latest ones. Clients read it from x-limits of
@@ -55,6 +54,13 @@ const (
 	searchIndexRounds  = 100
 	searchSweepSpaces  = 100
 	searchIndexTimeout = 10 * time.Minute
+	// searchFillTime is how long one run of the sweep copies entries into the partitions, a batch of searchFillBatch at a
+	// time. It ends in time for the run to end well, and before the next one begins; that one goes on.
+	searchFillTime  = 8 * time.Minute
+	searchFillBatch = 1000
+	// searchFillRest is how many times as long as a batch took nothing is copied after it, for the reason an import rests
+	// (imports.writeRest): whoever sends a message waits for the same disk.
+	searchFillRest = 3
 )
 
 // How a search weighs its hits when it orders them by relevance (docs/specification.md 5.11). None of it is measured:
@@ -73,6 +79,11 @@ const (
 	// leastRank stands in for the rank of a hit without any word of the query, as when it only excludes words: far below
 	// that of every other.
 	leastRank = 1e-9
+	// beginningRelevance is what a hit gets that has only the beginning of a word where others have the word: it stands
+	// behind all of them, however old they are. A relevance is a logarithm plus an age in years, and those stay within a
+	// few hundred. Hits on the word keep the relevance they had before the search knew beginnings, and with it their place
+	// in the cursors of the release before.
+	beginningRelevance = -1000
 )
 
 // index writes the entries of messages in the search index anew, and has them written to that of the search engine: after
@@ -133,17 +144,23 @@ type searchCursor struct {
 
 // rankedCursor is the place after a page of the most relevant first: the relevance of its last hit and its ID, the two
 // that sort the list. As a number, the place would be another one as soon as a hit before it is deleted. Newest is the
-// newest of the messages that were ranked: the next page ranks what there was up to that one, so that messages written
-// in the meantime do not push others out of the latest ones.
+// newest hit that was found, even if it was not ranked any more: the next page ranks what there was up to that one, so
+// that messages written in the meantime do not push others out of the latest ones.
 //
-// A list that the search engine began also carries the worth its last hit has there, and how many hits it has shown;
-// with Relevance, PostgreSQL goes on where the engine cannot.
+// A list that the search engine began also carries the worth its last hit has there, how many hits it has shown, and
+// whether there are more than are listed; with Relevance, PostgreSQL goes on where the engine cannot. It then looks only
+// at what is older than Before, if there is one: the engine puts some hits in the order of their age alone. Its own
+// cursors go on counting, so that the list ends where every other one does, but carry no Worth: the engine cannot go on
+// with them.
 type rankedCursor struct {
 	Relevance float64   `json:"r"`
 	MessageID uuid.UUID `json:"m"`
 	Newest    uuid.UUID `json:"n"`
 	Worth     *float64  `json:"w,omitempty"`
 	Listed    int       `json:"l,omitempty"`
+	Truncated bool      `json:"t,omitempty"`
+	// Before is a pointer because an ID is never empty.
+	Before *uuid.UUID `json:"b,omitempty"`
 }
 
 // precedes says whether a hit comes behind the place.
@@ -196,11 +213,11 @@ func SearchQuery(fields *validate.Fields, field, query string) string {
 }
 
 // findMessages returns the IDs of the latest messages of a search before search.BeforeID, at most search.MaxRows. The
-// latest messages of the space with its words come from their index, as candidates, and a query under row-level security
-// picks those the member finds: in such a query itself, PostgreSQL cannot use the index (docs/specification.md 5.11).
-// Fewer candidates than asked for are all there are. If there are more and those found are not enough, a second, larger
-// batch follows, and then, because the member or a filter leaves out most of them, SearchMessages goes on behind the last
-// candidate: more candidates would mostly be read in vain, and it may start from the conversations.
+// latest messages with its words in the conversations of the member come from the search index, as candidates, and a
+// query under row-level security picks those the member finds: in such a query itself, PostgreSQL cannot use the index
+// (docs/specification.md 5.11). Fewer candidates than asked for are all there are. If there are more and those found are
+// not enough, a second, larger batch follows, and then, because hardly any of them is a hit, SearchMessages goes on
+// behind the last candidate: more candidates would mostly be read in vain, and it may start from the conversations.
 //
 // The statements run under READ COMMITTED, so each sees what was committed before it. A message that is edited between
 // them and only then has the words is no candidate, and one that loses them is no hit any more: the page can miss a
@@ -208,10 +225,17 @@ func SearchQuery(fields *validate.Fields, field, query string) string {
 // checks it.
 func findMessages(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams) ([]uuid.UUID, error) {
 	var found []uuid.UUID
-	for _, most := range []int32{max(searchCandidates, search.MaxRows), moreSearchCandidates} {
+	for _, most := range []int32{search.MaxRows + spareSearchCandidates, moreSearchCandidates} {
 		candidates, err := queries.SearchCandidates(ctx, dbgen.SearchCandidatesParams{
-			SearchLanguage: search.SearchLanguage,
-			Query:          search.Query,
+			Words:          search.Words,
+			MemberID:       search.MemberID,
+			ConversationID: search.ConversationID,
+			AuthorID:       search.AuthorID,
+			Since:          search.Since,
+			Until:          search.Until,
+			HasFile:        search.HasFile,
+			HasLink:        search.HasLink,
+			InThreads:      search.InThreads,
 			BeforeID:       search.BeforeID,
 			MaxRows:        most,
 		})
@@ -223,7 +247,7 @@ func findMessages(ctx context.Context, queries *dbgen.Queries, search dbgen.Sear
 		}
 		among, err := queries.SearchAmongCandidates(ctx, dbgen.SearchAmongCandidatesParams{
 			SearchLanguage: search.SearchLanguage,
-			Query:          search.Query,
+			Words:          search.Words,
 			MemberID:       search.MemberID,
 			SpaceID:        search.SpaceID,
 			Candidates:     candidates,
@@ -268,7 +292,11 @@ func searchStart(sort openapi.SearchSort, cursor *string) (before uuid.UUID, beh
 		if place.MessageID == uuid.Nil || place.Newest == uuid.Nil || place.Listed < 0 || place.Listed > MaxRankedSearchResults {
 			return uuid.Nil, nil, page.InvalidCursor()
 		}
-		return following(place.Newest), &place, nil
+		before = following(place.Newest)
+		if place.Before != nil && compareIDs(*place.Before, before) < 0 {
+			before = *place.Before
+		}
+		return before, &place, nil
 	}
 	var place searchCursor
 	if err := page.Decode(cursor, &place); err != nil {
@@ -303,34 +331,69 @@ func newestFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.Searc
 	return result, err
 }
 
-// rank returns messages in the order of their relevance for a query.
-func rank(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, language, query string, ids []uuid.UUID) ([]dbgen.RankMessagesRow, error) {
+// rank returns messages in the order of their relevance for a search. One without any word of the search counts as if its
+// rank were least.
+func rank(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, language string, words searchWords, ids []uuid.UUID, least float32) ([]dbgen.RankMessagesRow, error) {
 	return queries.RankMessages(ctx, dbgen.RankMessagesParams{
 		SpaceID:         spaceID,
 		Ids:             ids,
 		SearchLanguage:  language,
-		Query:           query,
+		Words:           words.any,
+		Whole:           words.whole,
+		Beginning:       beginningRelevance,
 		Normalization:   rankNormalization,
-		LeastRank:       leastRank,
+		LeastRank:       least,
 		HalfLifeSeconds: rankHalfLife.Seconds(),
 	})
 }
 
 // mostRelevantFirst finds the page of a search in the order of relevance, behind a place or, without one, from the start.
-// It ranks the latest hits the member finds, so what they may not read moves nothing and is not counted.
-func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, behind *rankedCursor, size int) (searchPage, error) {
+// It ranks the latest hits the member finds, so what they may not read moves nothing and is not counted. Those that have
+// the last word as a word come before those that only have its beginning, and are not left out for them: if there are more
+// hits than are ranked, older ones with the word take the place of the oldest without it.
+func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams, words searchWords, behind *rankedCursor, size int) (searchPage, error) {
 	search.MaxRows = MaxRankedSearchResults + 1
 	found, err := findMessages(ctx, queries, search)
 	if err != nil || len(found) == 0 {
-		return searchPage{}, err
+		return searchPage{truncated: behind != nil && behind.Truncated}, err
 	}
+	next := rankedCursor{Newest: found[0]}
 	latest, truncated := page.Next(found, MaxRankedSearchResults)
-	ranked, err := rank(ctx, queries, search.SpaceID, search.SearchLanguage, search.Query, latest)
+	ranked, err := rank(ctx, queries, search.SpaceID, search.SearchLanguage, words, latest, leastRank)
 	if err != nil {
 		return searchPage{}, err
 	}
+	var begun []uuid.UUID
+	for _, hit := range ranked {
+		if !hit.Whole {
+			begun = append(begun, hit.MessageID)
+		}
+	}
+	if truncated && len(begun) > 0 {
+		before := search
+		before.Words, before.BeforeID, before.MaxRows = words.whole, latest[len(latest)-1], int32(len(begun))
+		older, err := findMessages(ctx, queries, before)
+		if err != nil {
+			return searchPage{}, err
+		}
+		if len(older) > 0 {
+			slices.SortFunc(begun, compareIDs)
+			left := begun[:len(older)]
+			latest = slices.DeleteFunc(latest, func(id uuid.UUID) bool { return slices.Contains(left, id) })
+			if ranked, err = rank(ctx, queries, search.SpaceID, search.SearchLanguage, words, append(latest, older...), leastRank); err != nil {
+				return searchPage{}, err
+			}
+		}
+	}
 	if behind != nil {
 		ranked = slices.DeleteFunc(ranked, func(hit dbgen.RankMessagesRow) bool { return !behind.precedes(hit) })
+		if behind.Listed > 0 {
+			// The engine began this list and has shown some of the hits it ends with.
+			room := MaxRankedSearchResults - behind.Listed
+			truncated = truncated || behind.Truncated || len(ranked) > room
+			ranked = ranked[:min(len(ranked), room)]
+			next.Listed, next.Truncated = behind.Listed+min(size, len(ranked)), truncated
+		}
 	}
 	hits, more := page.Next(ranked, size)
 	result := searchPage{ids: make([]uuid.UUID, len(hits)), truncated: truncated}
@@ -339,7 +402,8 @@ func mostRelevantFirst(ctx context.Context, queries *dbgen.Queries, search dbgen
 	}
 	if more {
 		last := hits[len(hits)-1]
-		result.next, err = page.Encode(rankedCursor{Relevance: last.Relevance, MessageID: last.MessageID, Newest: latest[0]})
+		next.Relevance, next.MessageID = last.Relevance, last.MessageID
+		result.next, err = page.Encode(next)
 	}
 	return result, err
 }
@@ -422,7 +486,7 @@ func readSearch(query string, filter SearchFilter, sort *openapi.SearchSort, cur
 	return request, err
 }
 
-// databaseSearch is the search in PostgreSQL: whole words, in all their forms.
+// databaseSearch is the search in PostgreSQL: whole words, in all their forms, and those that begin with the last one.
 type databaseSearch struct{ service *Service }
 
 func (d databaseSearch) page(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, request searchRequest) (openapi.SearchResultList, error) {
@@ -437,9 +501,13 @@ func (d databaseSearch) page(ctx context.Context, who tenant.Principal, spaceID 
 				return err
 			}
 		}
+		words, err := readWords(ctx, scope.Queries, scope.Space.SearchLanguage, request.text)
+		if err != nil {
+			return fmt.Errorf("read search: %w", err)
+		}
 		search := dbgen.SearchMessagesParams{
 			SearchLanguage: scope.Space.SearchLanguage,
-			Query:          request.text,
+			Words:          words.any,
 			MemberID:       scope.Member.ID,
 			SpaceID:        spaceID,
 			BeforeID:       request.before,
@@ -452,9 +520,8 @@ func (d databaseSearch) page(ctx context.Context, who tenant.Principal, spaceID 
 			InThreads:      filter.InThreads,
 		}
 		var hits searchPage
-		var err error
 		if request.order == openapi.Relevance {
-			hits, err = mostRelevantFirst(ctx, scope.Queries, search, request.behind, request.size)
+			hits, err = mostRelevantFirst(ctx, scope.Queries, search, words, request.behind, request.size)
 		} else {
 			hits, err = newestFirst(ctx, scope.Queries, search, request.size)
 		}
@@ -462,22 +529,23 @@ func (d databaseSearch) page(ctx context.Context, who tenant.Principal, spaceID 
 			return fmt.Errorf("search messages: %w", err)
 		}
 		list.NextCursor, list.Truncated = hits.next, hits.truncated
-		list.Items, err = d.service.searchResults(ctx, scope, request.text, searchengine.Query{}, hits.ids)
+		list.Items, err = d.service.searchResults(ctx, scope, words.any, searchengine.Query{}, hits.ids)
 		return err
 	})
 	return list, err
 }
 
 // searchResults reads the hits of a page, in this order, with the words in them that matched: those PostgreSQL finds for
-// the query, and those that hold a word of parts. Whoever does not belong to a conversation any more gets no hit of it.
-func (s *Service) searchResults(ctx context.Context, scope *tenant.Scope, query string, parts searchengine.Query, ids []uuid.UUID) ([]openapi.SearchResult, error) {
+// words, a query as readWords returns it, and those that hold a word of parts. Whoever does not belong to a conversation
+// any more gets no hit of it.
+func (s *Service) searchResults(ctx context.Context, scope *tenant.Scope, words string, parts searchengine.Query, ids []uuid.UUID) ([]openapi.SearchResult, error) {
 	results := []openapi.SearchResult{}
 	if len(ids) == 0 {
 		return results, nil
 	}
 	rows, err := scope.Queries.ListSearchHits(ctx, dbgen.ListSearchHitsParams{
 		SearchLanguage: scope.Space.SearchLanguage,
-		Query:          query,
+		Words:          words,
 		MarkStart:      markStart,
 		MarkEnd:        markEnd,
 		MemberID:       scope.Member.ID,
@@ -633,9 +701,115 @@ func (w *SearchIndexWorker) Work(ctx context.Context, job *river.Job[SearchIndex
 	return nil
 }
 
+// fillPartitions copies the entries of a space from before migration 00109 into the partitions of the search index, in the
+// order of their messages, until the space is complete or the time is up. The space is searched in the partitions from
+// then on. A batch is a transaction of its own and notes how far it came, so that whoever comes next goes on there: a
+// run after this one, or the same one again. What is written meanwhile, triggers bring over.
+//
+// A batch holds its messages before it reads their entries, like indexSpace: whoever edits or deletes one of them has
+// done so before, and the batch copies what is there after that, or waits for the batch, and the triggers find the copy.
+//
+// It says whether it copied the last entry: not if the time is up, or if somebody else has the space in hand.
+func (s *Service) fillPartitions(ctx context.Context, spaceID uuid.UUID, until time.Time) (complete bool, err error) {
+	for time.Now().Before(until) {
+		began, taken := time.Now(), false
+		err = s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+			complete, taken = false, false
+			after, err := scope.Queries.TakeSearchToFill(ctx, spaceID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				// Complete already, or in the hands of somebody else.
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("take the space: %w", err)
+			}
+			taken = true
+			batch, err := scope.Queries.ListSearchEntriesToFill(ctx, dbgen.ListSearchEntriesToFillParams{
+				SpaceID: spaceID, After: after, MaxRows: searchFillBatch,
+			})
+			if err != nil {
+				return fmt.Errorf("list entries: %w", err)
+			}
+			if len(batch) > 0 {
+				messages, err := scope.Queries.LockMessagesToIndex(ctx, dbgen.LockMessagesToIndexParams{SpaceID: spaceID, Ids: batch})
+				if err != nil {
+					return fmt.Errorf("lock messages: %w", err)
+				}
+				if err := scope.Queries.FillSearchEntries(ctx, dbgen.FillSearchEntriesParams{SpaceID: spaceID, Ids: idsOf(messages)}); err != nil {
+					return fmt.Errorf("copy entries: %w", err)
+				}
+			}
+			if len(batch) < searchFillBatch {
+				if err := scope.Queries.CompleteSearchToFill(ctx, spaceID); err != nil {
+					return fmt.Errorf("note that the space is complete: %w", err)
+				}
+				complete = true
+				return nil
+			}
+			err = scope.Queries.NoteSearchFilled(ctx, dbgen.NoteSearchFilledParams{SpaceID: spaceID, FilledUpto: batch[len(batch)-1]})
+			if err != nil {
+				return fmt.Errorf("note how far the space is: %w", err)
+			}
+			return nil
+		})
+		if errors.Is(err, tenant.ErrSpaceGone) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if complete || !taken {
+			return complete, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(searchFillRest * time.Since(began)):
+		}
+	}
+	return false, nil
+}
+
+// fillAllPartitions fills the spaces that are not complete yet, one after the other, until the time is up or the job ends. If
+// one fails, the others are still filled.
+func (s *Service) fillAllPartitions(ctx context.Context, until time.Time) error {
+	var failed []error
+	filled := 0
+	due := []uuid.UUID{uuid.Nil}
+	for len(due) > 0 && time.Now().Before(until) && ctx.Err() == nil {
+		after := due[len(due)-1]
+		// The question runs across spaces, so the schema answers it through a function of its own.
+		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			due, err = queries.SpacesToFill(ctx, dbgen.SpacesToFillParams{After: after, MaxRows: searchSweepSpaces})
+			return err
+		})
+		if err != nil {
+			failed = append(failed, fmt.Errorf("list spaces to fill: %w", err))
+			break
+		}
+		for _, spaceID := range due {
+			complete, err := s.fillPartitions(ctx, spaceID, until)
+			if err != nil {
+				failed = append(failed, fmt.Errorf("fill the search index of space %s: %w", spaceID, err))
+			}
+			if complete {
+				filled++
+			}
+			if ctx.Err() != nil || !time.Now().Before(until) {
+				break
+			}
+		}
+	}
+	if filled > 0 {
+		slog.InfoContext(ctx, "search index copied into its partitions", "spaces", filled)
+	}
+	return errors.Join(failed...)
+}
+
 // SearchSweepArgs writes into the search index what is not in it yet: the messages from before there was
-// a search, those from before it knew about links, and what a pod of the release before stores while a rollout runs. The
-// job is periodic and carries nothing.
+// a search, those from before it knew about links, what a pod of the release before stores while a rollout runs, and
+// into its partitions the entries from before there were any. The job is periodic and carries nothing.
 type SearchSweepArgs struct{}
 
 func (SearchSweepArgs) Kind() string { return "search_sweep" }
@@ -659,6 +833,7 @@ func (w *SearchSweepWorker) Timeout(*river.Job[SearchSweepArgs]) time.Duration {
 
 func (w *SearchSweepWorker) Work(ctx context.Context, _ *river.Job[SearchSweepArgs]) error {
 	s := w.service
+	until := time.Now().Add(searchFillTime)
 	var due []uuid.UUID
 	// The question runs across spaces, so the schema answers it through a function of its own.
 	err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
@@ -682,6 +857,7 @@ func (w *SearchSweepWorker) Work(ctx context.Context, _ *river.Job[SearchSweepAr
 	if len(due) > 0 {
 		slog.InfoContext(ctx, "messages written into the search index", "spaces", len(due)-len(failed))
 	}
+	failed = append(failed, s.fillAllPartitions(ctx, until))
 	// What failed is tried again with the next run; it did not hold up the others.
 	return errors.Join(failed...)
 }

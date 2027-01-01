@@ -19,6 +19,7 @@ import type { EditLast } from "@/lib/composer";
 import { isChannel, isOwnChat, unreadBadge } from "@/lib/conversations";
 import { lastAuthor, messageToEdit } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
+import { lastOfOthers, namesWhoHasSeen, type SeenMark, seenByEverybody, seenMarks } from "@/lib/seen";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
 import { AcknowledgementsDialog } from "./acknowledgements-dialog";
@@ -27,6 +28,7 @@ import { HistoryStart } from "./history-start";
 import { MessageRow } from "./message-row";
 import { OutgoingMessage } from "./outgoing-message";
 import { ReactionsDialog } from "./reactions-dialog";
+import { SeenDialog } from "./seen-dialog";
 import { UnreadDivider } from "./unread-divider";
 import { useAnnouncement } from "./use-announcement";
 import { useCreator } from "./use-creator";
@@ -80,6 +82,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     positioned: scroll.positioned,
     atBottom: scroll.atBottom,
     lastLoadedSeq: history.lastSeq,
+    lastOthersSeq: lastOfOthers(history.messages, ownMemberId),
     held: history.held,
     sending: history.sending,
     onMarkedUnread: history.holdUnreadAt,
@@ -92,6 +95,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     threadRootId: null,
     broadcast: canMentionChannel(space, conversation.kind),
     markUnread,
+    namesSeen: namesWhoHasSeen(conversation, ownMemberId),
     openThread: onOpenThread,
     // With the message its menu is gone too: focus stays in the history instead of falling into nothing.
     onDeleted: () => scrollerRef.current?.focus({ preventScroll: true }),
@@ -112,6 +116,17 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
   const savedMarks = useSavedMarks(space.id);
   const keywords = useKeywordSet(space.id);
+  const seenSeq = seenByEverybody(conversation, ownMemberId);
+  const marks = seenSeq === null ? null : seenMarks(history.messages, ownMemberId, seenSeq, history.atEnd);
+  const seenMark = (messageId: string): SeenMark | null => {
+    if (marks === null) {
+      return null;
+    }
+    if (messageId === marks.seen) {
+      return namesWhoHasSeen(conversation, ownMemberId) ? "everybody" : "seen";
+    }
+    return messageId === marks.sent ? "sent" : "none";
+  };
   const creator = useCreator(space.id, conversation, history.rows.length > 0);
   // With the notice about the marks its "Try again" goes: the history takes the focus it had.
   const marksRetry = useFocusHandover(unreadReplies.error !== null, scrollerRef);
@@ -214,6 +229,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
                         highlighted={row.message.id === anchorId && scroll.highlighted}
                         unreadReplies={unreadReplies.counts.get(row.message.id) ?? 0}
                         saved={savedMarks.get(row.message.id) ?? null}
+                        seen={seenMark(row.message.id)}
                         keywords={keywords}
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
                         editMentions={actions.edit?.messageId === row.message.id ? actions.edit.mentions : null}
@@ -231,6 +247,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
                       space={space}
                       conversation={conversation}
                       author={ownAuthor}
+                      marked={marks !== null}
                       onRetry={outgoing.retry}
                       onDiscard={outgoing.discard}
                     />
@@ -340,6 +357,14 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
           list={() => scrollerRef.current}
         />
       )}
+      <SeenDialog
+        conversation={conversation}
+        ownMemberId={ownMemberId}
+        seq={actions.seenOf}
+        deleted={history.messages.some((entry) => entry.seq === actions.seenOf && entry.deletedAt !== null)}
+        onClose={actions.closeSeen}
+        list={() => scrollerRef.current}
+      />
       {actions.versions !== null && (
         <VersionsDialog
           key={`versions-${actions.versions.opening}`}

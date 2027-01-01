@@ -93,10 +93,11 @@ between HTTP and these calls.
   message (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run
   begins to wait, and closes them when their run is cancelled; what becomes of them reaches a waiting run through a job
   that `internal/chat` queues and `internal/workflows` works (`chat.ActionsSettledArgs`).
-- `internal/accounts` calls `internal/chat` for three jobs only: it queues the one that shows a new name or picture of
-  an account in the copies of shared channels (`chat.SharedMemberShownArgs`, specification 5.14), and the two for what
-  waited for the end of a quiet time that a person ends early, the e-mail and the reminders of saved messages
-  (`chat.DigestArgs`, `chat.SavedReminderArgs`, 3.14).
+- `internal/accounts` calls `internal/chat` for four jobs only: it queues the one that shows a new name or picture of an
+  account in the copies of shared channels (`chat.SharedMemberShownArgs`, specification 5.14), the two for what waited
+  for the end of a quiet time that a person ends early, the e-mail and the reminders of saved messages
+  (`chat.DigestArgs`, `chat.SavedReminderArgs`, 3.14), and the one that deletes what a person no longer shows of what
+  they have seen (`chat.SeenForgetArgs`, 3.13).
 - `internal/auth` calls `internal/chat` as well: the end of a session takes the person out of the calls joined with it
   (`chat.LeaveCallsOfSessions`, specification 3.29).
 - `internal/imports` brings a Slack workspace into a Space (specification 3.34, 5.16): `internal/slack` reads the export
@@ -126,8 +127,8 @@ Tests keep lists of who uses the exceptions, and a new caller needs a line there
     the columns of that list, never what was said there or by whom, and each caller checks the right itself.
   - The activations and runs of a workflow (specification 3.25) say whether the reader sees the channel; their callers
     leave it out where not.
-  - The candidates of a search (specification 5.11) are IDs of messages from every conversation, of which the caller
-    hands on only what a query under Row-Level Security leaves.
+  - The candidates of a search (specification 5.11) are IDs of messages, from every conversation as long as the Space is
+    not complete in the partitions of the index. The caller hands on only what a query under Row-Level Security leaves.
 
 The application's database user must not bypass Row-Level Security; migrations run under a separate user.
 
@@ -145,7 +146,7 @@ The application's database user must not bypass Row-Level Security; migrations r
   |---|---|
   | 1 | advisory locks, under which a limit is counted |
   | 2 | the account, then what it signs in with |
-  | 3 | the Space, with its domains, groups and roles |
+  | 3 | the Space, with its domains, groups and roles, and how far its search index is copied |
   | 4 | slash commands and their answer addresses |
   | 5 | imports from Slack; conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |
@@ -200,11 +201,12 @@ The application's database user must not bypass Row-Level Security; migrations r
   once, which only workflows hear (`EveryoneJoined`).
 - An event carries no data, only the hint of what the client reloads; the data comes via REST with its permission check.
   Exceptions are a message, the number of pins that comes with a pinned or unpinned message, one's own read state, up to
-  where retention has removed messages, with the pins that are left (`messages.expired`), and how many have opened the
-  author's self-deleting message (`message.opened`): they go only to subjects whose listeners may read them anyway. Also
-  excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only member, name,
-  status, and whether the notifications of the member are paused. That last one is stored data, which no route gives for
-  somebody else; the rules it follows from pass between the pods of `realtime` only and reach no browser. Anything that
+  where retention has removed messages, with the pins that are left (`messages.expired`), how many have opened the
+  author's self-deleting message (`message.opened`), and up to which of the listener's own direct messages somebody has
+  seen the conversation (`seen.updated`): they go only to subjects whose listeners may read them anyway. Also excepted
+  is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only member, name, status, and
+  whether the notifications of the member are paused. That last one is stored data, which no route gives for somebody
+  else; the rules it follows from pass between the pods of `realtime` only and reach no browser. Anything that
   goes to an entire Space makes every one of its browsers reload: only what concerns the entire Space belongs there, not
   what moves within a conversation. Only `internal/events` builds subjects; NATS lets the roles use only those that the
   chart allows (`.infra/templates/_nats.tpl`), and a new one is allowed there and named in the documentation
@@ -277,14 +279,20 @@ The application's database user must not bypass Row-Level Security; migrations r
 
 ## Search
 
+- The index of PostgreSQL is there twice (specification 5.11). The application writes, checks and ranks in
+  `message_search`; triggers copy every change to `search_entries`, which is partitioned by Space and where
+  `nacho_find_messages` looks for the hits. Besides the triggers, only the job `search_sweep` writes there: it copies the
+  Spaces named in `search_unfilled`. The application has no rights to a single partition.
+- What somebody typed is read for PostgreSQL in `internal/chat/search_words.go`, which has PostgreSQL itself read it and
+  makes a beginning of the last word, and for the search engine in `internal/searchengine/words.go`.
 - The search engine (OpenSearch, off by default) is never the source of anything (specification 5.11): what is in its
   index is made from PostgreSQL and may be lost at any time, who may read a hit is asked of PostgreSQL, and PostgreSQL
   answers while the engine does not. Whatever changes what the search finds of a message (its text, its files, the
   original it forwards, whether it is deleted) calls `queueForIndex` in the same transaction. Only
   `internal/searchengine` speaks to it, no request to it holds a transaction open, and what somebody typed reaches it as
   a value, never as a query. Both engines pass the same table of cases
-  (`internal/chat/search_engine_integration_test.go`); whoever changes what the index holds or how it reads it raises
-  `searchengine.Layout`.
+  (`internal/chat/search_engine_integration_test.go`), which also names what only one of them finds; whoever changes what
+  the index holds or how it reads it raises `searchengine.Layout`.
 
 ## API: who may call what
 

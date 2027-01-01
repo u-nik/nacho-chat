@@ -87,6 +87,40 @@ type Place struct {
 // Inside reports whether a ranked hit has only a part of a word: those with whole words come before.
 func (p Place) Inside() bool { return p.Worth < wholeWords }
 
+// indexed is an age as the index keeps it: a rank_feature has the first nine binary digits of a number, so the age of a
+// message is known to a day or two. steps is how many of its steps to go up.
+func indexed(age float64, steps uint32) float64 {
+	return float64(math.Float32frombits((math.Float32bits(float32(age))>>15 + steps) << 15))
+}
+
+// ByAge reports whether a hit with only a part of a word, in a message of this time, counts by its age alone: where
+// several words have to occur, the parts are worth nothing (matching.group).
+func (p Place) ByAge(at time.Time) bool { return p.Worth-math.Log2(ageOf(at)) < baseWorth/2 }
+
+// WorthLessUntil is the time before which a message is worth less than the hit by its age alone.
+func (p Place) WorthLessUntil() time.Time {
+	return agesFrom.Add(time.Duration(math.Log2(indexed(math.Exp2(p.Worth), 1)) * float64(halfLife)))
+}
+
+// Rank is the rank PostgreSQL gives the words of a message that says a word as often as this hit, in a message of this
+// time, has it as a part: r/(r+1), with r a tenth of how often. A hit that counts by its age alone has a rank far below
+// that of any word.
+func (p Place) Rank(at time.Time) float32 {
+	const (
+		// word is the weight of a word in PostgreSQL, a number of single precision.
+		word = float64(float32(0.1))
+		// places is how many times PostgreSQL counts a word in a message.
+		places = 255
+	)
+	rank := min(math.Exp2(p.Worth-baseWorth)/indexed(ageOf(at), 0), 0.9999)
+	// A worth is a number of single precision as well: a whole number of times leaves nothing of its rounding.
+	if times := math.Round(rank / (1 - rank) / word); times >= 1 {
+		times = min(times, places)
+		rank = times * word / (times*word + 1)
+	}
+	return float32(rank)
+}
+
 // Found is what a search finds, in order.
 type Found struct {
 	Hits []Place
@@ -320,6 +354,21 @@ func (m matching) group(operands []Operand) object {
 		group["should"] = bestOf(close)
 	}
 	return object{"bool": group}
+}
+
+// PartsByAge reports whether a ranked search puts the hits that have the last word of the query only as a part of another
+// one in the order of their age alone (matching.group): where other words have to occur with it.
+func (q Query) PartsByAge() bool {
+	if q.Empty() {
+		return false
+	}
+	wanted := 0
+	for _, operand := range q.Groups[len(q.Groups)-1] {
+		if !operand.Excluded {
+			wanted++
+		}
+	}
+	return wanted > 1
 }
 
 // operand finds the messages with one operand, in any of the texts.

@@ -17,7 +17,7 @@ import (
 )
 
 // The two searches (docs/specification.md 5.11): PostgreSQL in every installation, OpenSearch beside it in some. One
-// table of cases holds both to the same rules; what only the engine finds stands apart in it.
+// table of cases holds both to the same rules; what only one of them finds stands apart in it.
 
 // databaseSearch is the same installation without its search engine.
 func databaseSearch(d *apptest.Domain) *chat.Service {
@@ -159,6 +159,8 @@ func TestBothSearchesFindTheSame(t *testing.T) {
 	old := d.Say(t, ada, en, main.Id, "an old board")
 	names[old.Id] = "old"
 	d.SQL(t, "update messages set created_at = now() - interval '10 days' where id = $1", old.Id)
+	// Outside a test, the time of a message never changes, so nothing carries it over.
+	d.SQL(t, "update search_entries set created_at = now() - interval '10 days' where message_id = $1", old.Id)
 	numbers := d.Say(t, ada, en, main.Id, "The numbers")
 	names[numbers.Id] = "file"
 	putFile(t, d, en, numbers, 0, "skateboard_final-report.pdf", "application/pdf", "released")
@@ -186,8 +188,8 @@ func TestBothSearchesFindTheSame(t *testing.T) {
 	all := strings.Fields
 	for _, tc := range []struct {
 		language, query, filter string
-		// both is what either search finds, parts what the search engine finds besides.
-		both, parts string
+		// both is what either search finds, parts what the search engine finds besides, and ending what PostgreSQL does.
+		both, parts, ending string
 	}{
 		// Word forms and case.
 		{language: "en", query: "board", both: "board boards bobs old reply side", parts: "cardboard copy dashboard file source onboarding"},
@@ -196,8 +198,24 @@ func TestBothSearchesFindTheSame(t *testing.T) {
 		{language: "de", query: "Bericht", both: "berichte"},
 		{language: "de", query: "Haus", both: "häuser", parts: ""},
 		{language: "de", query: "Prüfungen", both: "prüfung"},
-		// Parts at the beginning, in the middle, at the end; of three characters and of two.
-		{language: "en", query: "dash", parts: "dashboard"},
+		// The beginning of the last word, from three characters on; before another word, it is a part like any other.
+		{language: "en", query: "dash", both: "dashboard"},
+		{language: "en", query: "das", both: "dashboard"},
+		{language: "en", query: "da"},
+		{language: "en", query: "BOA", both: "board boards bobs old reply side", parts: "cardboard copy dashboard file source onboarding"},
+		{language: "de", query: "rechnungsprüf", both: "rechnung"},
+		{language: "de", query: "Montag Prüf", both: "prüfung"},
+		{language: "en", query: "red dash", both: "dashboard"},
+		{language: "en", query: "dash red", parts: "dashboard"},
+		{language: "en", query: "lunch or dash", both: "dashboard lunch"},
+		{language: "en", query: `"boxes of" card`, both: "cardboard"},
+		{language: "en", query: "skate", both: "file"},
+		// PostgreSQL has only the stem of a word, so it also looks for that of what the last word may become, here of
+		// "planning". The search engine has the words as they are written.
+		{language: "en", query: "plann", ending: "holiday plan"},
+		// Nor has it "again", a stop word.
+		{language: "en", query: "agai", parts: "dashboard"},
+		// Parts in the middle and at the end; of three characters and of two.
 		{language: "en", query: "shboa", parts: "dashboard"},
 		{language: "en", query: "ard", parts: "board boards bobs cardboard copy dashboard file old onboarding reply side source"},
 		{language: "en", query: "oa"},
@@ -206,6 +224,7 @@ func TestBothSearchesFindTheSame(t *testing.T) {
 		{language: "en", query: "dred"},
 		{language: "de", query: "prüfung", both: "prüfung", parts: "rechnung"},
 		{language: "de", query: "prufung", both: "prüfung", parts: "rechnung"},
+		// PostgreSQL leaves an umlaut in capitals as it is where the database has the locale C.
 		{language: "de", query: "RECHNUNGSPRÜF", parts: "rechnung"},
 		{language: "de", query: "strasse", parts: "straße"},
 		{language: "en", query: "uber", parts: "uber"},
@@ -217,12 +236,13 @@ func TestBothSearchesFindTheSame(t *testing.T) {
 		{language: "en", query: `"plan holiday"`},
 		{language: "en", query: `"holiday plan"`},
 		{language: "en", query: `"dash"`},
+		{language: "en", query: `red "dash"`},
+		{language: "en", query: `"red dash"`},
 		{language: "en", query: `"board"`, both: "board boards bobs old reply side"},
 		// Several words, or, and what is excluded: only the word itself, not where it is a part.
 		{language: "en", query: "holiday plan", both: "holiday plan"},
 		{language: "en", query: "lunch or cafe", both: "lunch"},
 		{language: "en", query: "lunch or café", both: "cafe lunch"},
-		{language: "en", query: "red dash", parts: "dashboard"},
 		{language: "en", query: "dash or lunch -noon", parts: "dashboard"},
 		{language: "en", query: "dash -board", parts: "dashboard"},
 		{language: "en", query: "board -dash -side", both: "board boards bobs old reply", parts: "cardboard copy dashboard file source onboarding"},
@@ -232,6 +252,7 @@ func TestBothSearchesFindTheSame(t *testing.T) {
 		{language: "en", query: "the"},
 		{language: "en", query: "the board", both: "board boards bobs old reply side", parts: "cardboard copy dashboard file source onboarding"},
 		{language: "de", query: "der die das"},
+		{language: "en", query: "holiday the", both: "holiday plan"},
 		{language: "en", query: "🎉🎉🎉", both: "emoji"},
 		{language: "en", query: `""`},
 		// Names of files, as they are and by their words, and the text of a message that is passed on.
@@ -242,9 +263,9 @@ func TestBothSearchesFindTheSame(t *testing.T) {
 		{language: "en", query: "blackboards", both: "copy source"},
 		{language: "en", query: "chool", parts: "copy source"},
 		// Punctuation, and what means something elsewhere.
-		{language: "en", query: "(dash)", parts: "dashboard"},
-		{language: "en", query: "dash.", parts: "dashboard"},
-		{language: "en", query: "dash*", parts: "dashboard"},
+		{language: "en", query: "(dash)", both: "dashboard"},
+		{language: "en", query: "dash.", both: "dashboard"},
+		{language: "en", query: "dash*", both: "dashboard"},
 		{language: "en", query: "foo.*bar", both: "symbols"},
 		{language: "en", query: "AB-1234", both: "id"},
 		{language: "en", query: "B-123", parts: "id"},
@@ -261,14 +282,15 @@ func TestBothSearchesFindTheSame(t *testing.T) {
 		{language: "en", query: "board", filter: "recent", both: "board boards bobs reply side", parts: "cardboard copy dashboard file source onboarding"},
 		{language: "en", query: "board", filter: "earlier", both: "old"},
 		{language: "en", query: "board", filter: "files", parts: "file"},
-		{language: "en", query: "example", filter: "links", parts: "link"},
+		{language: "en", query: "skate", filter: "files", both: "file"},
+		{language: "en", query: "example", filter: "links", both: "link"},
 		{language: "en", query: "more", filter: "links"},
 		{language: "en", query: "board", filter: "threads", both: "reply"},
 	} {
 		space, filter := spaces[tc.language], filters[tc.language][tc.filter]
 		for _, sort := range []openapi.SearchSort{openapi.Newest, openapi.Relevance} {
 			list, got := answered(t, databaseSearch(d), ada, space, names, tc.query, filter, sort)
-			if want := slices.Sorted(slices.Values(all(tc.both))); !slices.Equal(got, want) || list.PartsOfWords {
+			if want := slices.Sorted(slices.Values(append(all(tc.both), all(tc.ending)...))); !slices.Equal(got, want) || list.PartsOfWords {
 				t.Errorf("%s %q %s: PostgreSQL finds %q, want %q (parts of words: %t)", tc.language, tc.query, tc.filter, got, want, list.PartsOfWords)
 			}
 			list, got = answered(t, d.Chat, ada, space, names, tc.query, filter, sort)

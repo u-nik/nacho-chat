@@ -60,7 +60,9 @@ export function SearchResults({ space }: { space: Space }) {
       return pending;
     }
     // With the notice below, nobody has to read twice that parts of words were not searched.
-    const advice = publicConfig.partsOfWords ? texts.empty.textWithParts : texts.empty.text;
+    const advice = publicConfig.partsOfWords
+      ? texts.empty.textWithParts
+      : texts.empty.text({ min: LIMITS.searchBeginningLength });
     return (
       <div className="flex flex-col gap-1" data-testid="search-empty" data-filtered={filterCount(address) > 0}>
         {list.isError && <ErrorNote error={list.error} testId="search-error" />}

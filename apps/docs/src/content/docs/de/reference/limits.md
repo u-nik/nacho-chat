@@ -32,8 +32,9 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Wie weit die [Aktivität](../messages/activity.md) zurückreicht | 30 Tage |
 | [Frist](../space/retention.md), nach der Nachrichten gelöscht werden | 1 bis 3.650 Tage; eine kürzere gilt nach 7 Tagen |
 | Länge eines Suchbegriffs | 200 Zeichen |
-| Nach Relevanz sortierte Suchtreffer | die neuesten 500; mit [Wortteilen](../messages/search.md#wortteile) die besten 500 von allen |
-| Wort, das auch innerhalb anderer Wörter gefunden wird | mindestens 3 Zeichen |
+| Anfang des letzten Worts einer Suche, der das ganze findet | mindestens 3 Zeichen |
+| Wort, das auch innerhalb anderer Wörter gefunden wird, mit [Wortteilen](../messages/search.md#wortteile) | mindestens 3 Zeichen |
+| Nach Relevanz sortierte Suchtreffer | 500: die neuesten mit dem ganzen Wort, dann die neuesten mit seinem Anfang; mit Wortteilen die besten 500 von allen |
 
 ## Dateien und Bilder
 

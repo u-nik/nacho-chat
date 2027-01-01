@@ -989,6 +989,16 @@
     },
     "sending": "wird gesendet …",
     "notSent": "Nicht gesendet.",
+    "seen": {
+      "sent": "Gesendet",
+      "seen": "Gesehen",
+      "everybody": "Von allen gesehen",
+      "show": "Gesehen von …",
+      "title": "Gesehen von",
+      "description": "Wer deine Nachricht bisher vor sich hatte.",
+      "empty": "Bisher niemand.",
+      "notEverybody": "Nicht alle in dieser Unterhaltung zeigen, was sie gesehen haben."
+    },
     "addReaction": "Reaktion hinzufügen",
     "retry": "Erneut versuchen",
     "discard": "Verwerfen",
@@ -1752,7 +1762,7 @@
     "placeholder": "Wörter aus einer Nachricht oder einem Dateinamen",
     "submit": "Suchen",
     "tooLong": "Die Suche fasst höchstens {max, number} Zeichen.",
-    "hint": "Alle Wörter müssen vorkommen, in jeder Form ihres Stamms. Ein Text in Anführungszeichen steht als Wortfolge, „or“ zwischen zwei Wörtern lässt eines genügen, ein Minus vor einem Wort schließt es aus.",
+    "hint": "Alle Wörter müssen vorkommen, in jeder Form ihres Stamms; vom letzten reicht der Anfang, ab {min, number} Zeichen. Ein Text in Anführungszeichen steht als Wortfolge, „or“ zwischen zwei Wörtern lässt eines genügen, ein Minus vor einem Wort schließt es aus.",
     "hintWithParts": "Alle Wörter müssen vorkommen, in jeder Form ihres Stamms oder, ab drei Zeichen, innerhalb eines anderen Worts: „board“ findet „Dashboard“. Ein Text in Anführungszeichen steht als Folge ganzer Wörter, „or“ zwischen zwei Wörtern lässt eines genügen, ein Minus vor einem Wort schließt es aus.",
     "filters": {
       "title": "Suche einengen",
@@ -1786,7 +1796,7 @@
     "pending": "Suche läuft …",
     "empty": {
       "title": "Nichts gefunden für „{query}“",
-      "text": "Die Suche findet ganze Wörter, keine Wortteile. Prüfe die Schreibweise oder nimm ein Wort heraus.",
+      "text": "Die Suche findet ganze Wörter und übergeht sehr häufige; vom letzten Wort reicht der Anfang, ab {min, number} Zeichen. Prüfe die Schreibweise oder nimm ein Wort heraus.",
       "textWithParts": "Prüfe die Schreibweise oder nimm ein Wort heraus.",
       "filtered": "Die Suche ist eingeengt. Ohne Filter gibt es vielleicht Treffer."
     },
@@ -2513,6 +2523,10 @@
         "label": "Vorschauen für Links",
         "hint": "Nacho ruft die Seite hinter den ersten drei Links einer Nachricht auf und zeigt Titel, Beschreibung und Bild darunter."
       },
+      "showSeen": {
+        "label": "Zeigen, wer eine Direktnachricht gesehen hat",
+        "hint": "Wer eine Direktnachricht schreibt, sieht daran ein Auge, sobald die anderen sie vor sich hatten. Alle können das in ihrem Profil für sich abschalten."
+      },
       "membersMayConnectApps": {
         "label": "Diesen Space für Anwendungen öffnen",
         "hint": "Alle außer Gästen dürfen dann eine Anwendung verbinden. Wer sie anbietet, erhält, was sie liest: alles, was ihre Person hier sieht, auch private Channels und Direktnachrichten. Solange das aus ist, erreicht keine Anwendung diesen Space."
@@ -3177,10 +3191,12 @@
       "en": "English"
     },
     "saved": "Profil gespeichert",
-    "card": {
-      "title": "Profilkarte",
+    "shown": {
+      "title": "Was andere sehen",
       "localTime": "Anderen meine Ortszeit zeigen",
-      "localTimeHint": "Sie ergibt sich aus deiner Zeitzone. Ist das aus, erfährt niemand deine Zeitzone."
+      "localTimeHint": "Sie ergibt sich aus deiner Zeitzone. Ist das aus, erfährt niemand deine Zeitzone.",
+      "seen": "Anderen zeigen, wenn ich ihre Direktnachrichten gesehen habe",
+      "seenHint": "Sie sehen ein Auge an ihrer Nachricht, sobald du sie vor dir hattest. Ist das aus, erfährt es niemand, und auch du siehst es an deinen Nachrichten nicht."
     },
     "picture": "Bild",
     "pictureHint": "Steht in allen Spaces neben deinem Namen. Nacho schneidet es quadratisch zu.",
@@ -3776,6 +3792,7 @@
         "membersMayConnectApps": "Offen für Anwendungen",
         "membersMayManageBots": "Mitglieder dürfen Bots verwalten",
         "linkPreviews": "Link-Vorschauen",
+        "showSeen": "Anzeige, wer Direktnachrichten gesehen hat",
         "selfDeletingMessages": "Selbstlöschende Nachrichten"
       },
       "picture": "Bild",

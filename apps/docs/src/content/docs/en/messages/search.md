@@ -17,6 +17,7 @@ You can also start from any conversation with `/search term`.
 | You enter | It finds |
 | --- | --- |
 | `launch plan` | messages with both words, in any order and form (“plans” as well) |
+| `launch pla` | messages with “launch” and a word that begins with “pla”, such as “plan” or “planning” |
 | `"launch plan"` | exactly this sequence of words |
 | `launch or release` | messages with at least one of the words |
 | `launch -draft` | messages with “launch” but without “draft” |
@@ -26,9 +27,9 @@ You can also start from any conversation with `/search term`.
 Choose under **Order** what comes first:
 
 - **Newest** – the latest message. This is how every search starts.
-- **Most relevant** – the message that says your words most often and closest together. Older messages count for less, so of two that match equally well the newer one comes first.
+- **Most relevant** – the message that says your words most often and closest together. The whole word comes before longer ones that only begin with it. Older messages count for less, so of two that match equally well the newer one comes first.
 
-**Most relevant** helps when you look for an older message and many newer ones contain the same word. The list ends after 500 results: the best of all where Nacho finds [parts of words](#parts-of-words), otherwise the latest 500 in the order of relevance. If there are more, a line above the results says so; narrow the search to reach the others.
+**Most relevant** helps when you look for an older message and many newer ones contain the same word. The list ends after 500 results: the best of all where Nacho finds [parts of words](#parts-of-words), otherwise the latest 500 in the order of relevance, where older messages with the whole word take the place of those that only have its beginning. If there are more, a line above the results says so; narrow the search to reach the others.
 
 ## Narrow the search
 
@@ -45,7 +46,8 @@ You can combine all of them. **Reset filters** clears them and keeps the order. 
 
 - Messages, replies in threads and the names of files, in every conversation you belong to, archived channels included.
 - Not the content of files, not deleted messages and not public channels you have not joined. Join the channel first to search it.
-- Whole words and their forms. Whether [parts of words](#parts-of-words) count as well depends on the installation.
+- Whole words and their forms. Of the last word, the beginning is enough, from three characters on: “dash” finds “dashboard”. That does not apply in quotation marks, behind a minus or to very common words such as “the” or “for”, which the search ignores.
+- No typing errors. Whether [parts of words](#parts-of-words) count as well, so that “board” finds “dashboard”, depends on the installation.
 - Mentions are not text. To find messages of a person, use **Written by**.
 
 A query has at most 200 characters. The forms of words follow the search language of the space, German or English. Owners, admins and everybody whose [role](../space/members-and-roles.md#roles-of-your-own) allows **Manage the space** choose it in the [settings](../space/settings.md).
@@ -59,7 +61,7 @@ On some installations, the search also finds your words inside other words, in m
 - With **Most relevant**, messages with the whole word come first.
 - A new message is found a few seconds after it was sent.
 
-If you see **Parts of words are not searched at the moment** above the results, the search finds only whole words for now. Try again later.
+If you see **Parts of words are not searched at the moment** above the results, the search finds only whole words and the beginning of the last one for now. Try again later.
 
 ## Looking for a channel or person?
 

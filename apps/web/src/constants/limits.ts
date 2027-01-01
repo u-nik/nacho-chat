@@ -64,6 +64,7 @@ export const LIMITS = {
   customEmojiSide: 128,
   customEmojiFrames: 100,
   searchQueryLength: 200,
+  searchBeginningLength: 3,
   rankedSearchResults: 500,
   rolesPerSpace: 50,
   roleNameLength: 40,

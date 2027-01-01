@@ -252,6 +252,8 @@ type failingEngine struct {
 	*httptest.Server
 	mode     atomic.Pointer[string]
 	requests atomic.Int64
+	// meanwhile is done before each request is answered, if there is anything.
+	meanwhile atomic.Pointer[func()]
 }
 
 const (
@@ -277,6 +279,9 @@ func newFailingEngine(t *testing.T) *failingEngine {
 	forwards := httputil.NewSingleHostReverseProxy(address)
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
+		if meanwhile := f.meanwhile.Load(); meanwhile != nil {
+			(*meanwhile)()
+		}
 		mode := *f.mode.Load()
 		if mode == engineForgets && !strings.HasSuffix(r.URL.Path, "/_mapping") ||
 			mode == engineIsFull && (r.Method != http.MethodPut || strings.Contains(r.URL.Path[1:], "/")) {
@@ -802,11 +807,19 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 	ada := d.Person(t, "ada")
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
+	// Of several words, the engine puts hits with a part of one in the order of their age, PostgreSQL those with a
+	// beginning in that of their relevance. The last of these has only the end of a word, for PostgreSQL no hit.
+	for i := range 5 {
+		d.Say(t, ada, acme, general.Id, "red dashboard"+strings.Repeat(" and red dashboard", i%3*2))
+	}
+	d.Say(t, ada, acme, general.Id, "red balderdash")
 	// Many are worth the same but for their age, which the index knows less exactly than PostgreSQL.
 	for i := range 9 {
 		d.Say(t, ada, acme, general.Id, "budget"+strings.Repeat(" and budget", max(i-5, 0)))
 		d.Say(t, ada, acme, general.Id, "nothing of it")
 	}
+	// PostgreSQL finds the first of these for its beginning, the engine both as a part.
+	d.Say(t, ada, acme, general.Id, "the budgetplan")
 	d.Say(t, ada, acme, general.Id, "the holidaybudget")
 	d.Index(t)
 	turn := func(answers bool) {
@@ -828,12 +841,12 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		query string
-		// with and without are the hits with and without the parts of words.
+		// with and without are the hits with and without the parts in the middle and at the end of words.
 		with, without int
-	}{{"budget", 10, 9}, {"-budget", 10, 10}} {
+	}{{"budget", 11, 10}, {"-budget", 17, 17}, {"red dash", 6, 5}} {
 		for _, sort := range []openapi.SearchSort{openapi.Newest, openapi.Relevance} {
 			for _, begins := range []bool{true, false} {
-				for _, pages := range []int{1, 2, 3} {
+				for _, pages := range []int{1, 2, 3, 5} {
 					name := fmt.Sprintf("%s, %s, begun by the engine: %t, %d pages", tc.query, sort, begins, pages)
 					turn(begins)
 					list := page(tc.query, sort, nil)
@@ -856,9 +869,11 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 							t.Errorf("%s: the engine goes on with a list it cannot have begun", name)
 						}
 					}
-					// The part of a word comes first by time and last by relevance: whoever answers there decides.
+					// What only the engine finds comes first, but for the one word by relevance: there it is the last hit of
+					// the fifth page, and PostgreSQL goes on behind it with the beginning, which is older. Whoever answers there
+					// decides.
 					want := tc.without
-					if sort == openapi.Newest && begins {
+					if begins && (sort == openapi.Newest || tc.query != "budget" || pages == 5) {
 						want = tc.with
 					}
 					if len(got) != want {
@@ -870,6 +885,177 @@ func TestAListGoesOnWhereTheOtherSearchStopped(t *testing.T) {
 						}
 					}
 				}
+			}
+		}
+	}
+}
+
+// handedOver pages through the hits of a search, the most relevant first: the engine answers the first pages, then
+// PostgreSQL. It returns the hits in order and what each page said of there being more than are listed.
+func handedOver(t *testing.T, d *apptest.Domain, engine *failingEngine, who *apptest.Person, space openapi.Space, query string, size, pages int) (hits []openapi.Message, truncated []bool) {
+	t.Helper()
+	turn := func(mode string) {
+		engine.is(mode)
+		chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
+	}
+	turn(engineAnswers)
+	defer turn(engineAnswers)
+	sort := openapi.Relevance
+	var cursor *string
+	for number := 1; ; number++ {
+		if number == pages+1 {
+			turn(engineRefuses)
+		}
+		list, err := d.Chat.SearchMessages(t.Context(), who.Principal(), space.Id, query, chat.SearchFilter{}, &sort, cursor, &size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list.PartsOfWords != (number <= pages) {
+			t.Fatalf("%s: page %d of %d by the engine comes from it: %t", query, number, pages, list.PartsOfWords)
+		}
+		for _, hit := range list.Items {
+			hits = append(hits, hit.Message)
+		}
+		truncated = append(truncated, list.Truncated)
+		if cursor = list.NextCursor; cursor == nil {
+			return hits, truncated
+		}
+	}
+}
+
+// Behind whichever hit the engine stops, PostgreSQL lists every hit it knows that has not been shown, and none twice, as
+// long as both count the words of a message alike. Where they do not, as in a link, is in docs/specification.md 5.11.
+func TestAListGoesOnBehindEveryHit(t *testing.T) {
+	t.Parallel()
+	engine := newFailingEngine(t)
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	for _, text := range []string{
+		"winery", "red dashboard", "red dash", "red dashboard, red dashboard, red dashboard", "the dashboard",
+		// Only parts in the middle or at the end, once and more often.
+		"balderdash", "balderdash, balderdash, balderdash, balderdash", "red balderdash", "wineries and wineries",
+		strings.Repeat("balderdash ", 60), strings.Repeat("dashboard ", 60),
+		"dashboard", "dashboards and dashboards", "red winery", "blue-dashboard", "dashing", "red wine, dashing",
+	} {
+		d.Say(t, ada, acme, general.Id, text)
+	}
+	d.Index(t)
+	for _, query := range []string{
+		"dash", "red dash", "winer or red dash", "red dash or winer", `"red wine" dash`, "red dash -wine", "blue-dash", "the dash",
+	} {
+		known, _ := handedOver(t, d, engine, ada, acme, query, 50, 0)
+		all, _ := handedOver(t, d, engine, ada, acme, query, 50, 1)
+		if len(known) == 0 || len(all) < len(known) {
+			t.Fatalf("%s: PostgreSQL finds %q, the engine %q", query, textsOf(known), textsOf(all))
+		}
+		for shown := 1; shown < len(all); shown++ {
+			got, _ := handedOver(t, d, engine, ada, acme, query, 1, shown)
+			times := map[uuid.UUID]int{}
+			for _, hit := range got {
+				if times[hit.Id]++; times[hit.Id] == 2 {
+					t.Errorf("%s: with %d by the engine, %q comes twice", query, shown, hit.Body)
+				}
+			}
+			for _, hit := range known {
+				if times[hit.Id] == 0 {
+					t.Errorf("%s: with %d by the engine, %q is missing", query, shown, hit.Body)
+				}
+			}
+		}
+	}
+}
+
+// The last hit of a page is deleted after PostgreSQL has checked it and before the page is read. The list goes on behind
+// it all the same: of several words among what is older, and where an "or" puts a single word before several, among all
+// that has the several.
+func TestAListGoesOnBehindAHitThatIsDeletedMeanwhile(t *testing.T) {
+	t.Parallel()
+	const rest = "red dashboard, still there"
+	for query, texts := range map[string][]string{
+		// The first and the last are said three times each, the middle one is what goes.
+		"red dash":          {rest, "red dashboard", ""},
+		"winer or red dash": {"", "winery", rest},
+	} {
+		t.Run(query, func(t *testing.T) {
+			t.Parallel()
+			engine := newFailingEngine(t)
+			d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+			ada := d.Person(t, "ada")
+			acme := d.Space(t, ada, "acme")
+			general := d.MainChannel(t, ada, acme)
+			say := func(times int, text string) (said []openapi.Message) {
+				for range times {
+					if text != "" {
+						said = append(said, d.Say(t, ada, acme, general.Id, text))
+					}
+				}
+				return said
+			}
+			remove := func(message openapi.Message) {
+				if err := d.Chat.DeleteMessage(t.Context(), ada.Principal(), acme.Id, general.Id, message.Id); err != nil {
+					t.Error(err)
+				}
+			}
+			search := func(cursor *string, size int) openapi.SearchResultList {
+				sort := openapi.Relevance
+				list, err := d.Chat.SearchMessages(t.Context(), ada.Principal(), acme.Id, query, chat.SearchFilter{}, &sort, cursor, &size)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return list
+			}
+			say(3, texts[0])
+			// As many as the engine is asked for at first. All but the last hit among them, the oldest, are gone before the
+			// search, which the index does not know yet, so the engine is asked once more after the check.
+			going := say(7, texts[1])
+			say(3, texts[2])
+			d.Index(t)
+			for _, message := range going[1:] {
+				remove(message)
+			}
+			chat.LookAtSearchEngine(t.Context(), d.Deps.Pool, d.Deps.SearchEngine)
+
+			// The engine is asked for whole words and for parts, then for more.
+			var asked atomic.Int64
+			meanwhile := func() {
+				if asked.Add(1) == 3 {
+					remove(going[0])
+				}
+			}
+			engine.meanwhile.Store(&meanwhile)
+			list := search(nil, 1)
+			if len(list.Items) != 0 || !list.PartsOfWords || list.NextCursor == nil {
+				t.Fatalf("the page behind the deleted hit has %d messages, from the engine %t, and goes on %t", len(list.Items), list.PartsOfWords, list.NextCursor != nil)
+			}
+			engine.is(engineRefuses)
+			if list = search(list.NextCursor, 50); len(list.Items) != 3 || list.PartsOfWords {
+				t.Errorf("behind the deleted hit PostgreSQL lists %d messages, want 3", len(list.Items))
+			}
+		})
+	}
+}
+
+// A list that PostgreSQL goes on with ends after as many hits as every other one, and says on each page that there are
+// more.
+func TestAListEndsWhereverTheEngineStopped(t *testing.T) {
+	t.Parallel()
+	engine := newFailingEngine(t)
+	d := apptest.NewDomainWithSearchEngine(t, testenv.SearchEngineAt(t, engine.URL))
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	const most = chat.MaxRankedSearchResults
+	wrote(t, d, ada, acme, general.Id, "red dashboard", 1001, 1000+most+150)
+	d.Index(t)
+	for _, query := range []string{"dash", "red dash"} {
+		for _, pages := range []int{1, 3, 4} {
+			got, truncated := handedOver(t, d, engine, ada, acme, query, 100, pages)
+			slices.SortFunc(got, func(a, b openapi.Message) int { return strings.Compare(a.Id.String(), b.Id.String()) })
+			different := len(slices.CompactFunc(got, func(a, b openapi.Message) bool { return a.Id == b.Id }))
+			if len(got) != most || different != most || slices.Contains(truncated, false) {
+				t.Errorf("%s, %d pages by the engine: %d hits, %d different, more than are listed: %v", query, pages, len(got), different, truncated)
 			}
 		}
 	}

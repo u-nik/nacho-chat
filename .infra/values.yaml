@@ -788,9 +788,9 @@ externalNats:
 
 # The search in messages with OpenSearch (docs/specification.md 3.12, 5.11): it also finds parts of words and file names,
 # "board" in "dashboard", and stays fast with many millions of messages. Off by default: PostgreSQL then searches alone,
-# for whole words. worker writes the messages from PostgreSQL to it, builds its index at the first start and again
-# whenever it is lost; while it does not answer or its index is being built, PostgreSQL answers instead. Switching it
-# on or off takes nothing but the switch.
+# for whole words and the beginning of the last one. worker writes the messages from PostgreSQL to it, builds its index
+# at the first start and again whenever it is lost; while it does not answer or its index is being built, PostgreSQL
+# answers instead. Switching it on or off takes nothing but the switch.
 opensearch:
   enabled: false
   # For the index alone, which is made from PostgreSQL and needs no backup. It takes about as much again while a new

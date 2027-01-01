@@ -367,6 +367,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'forwarded message ' || t::text from message_forwards t
 			union all select 'message version ' || t::text from message_versions t
 			union all select 'search ' || t::text from message_search t
+			union all select 'search entry ' || t::text from search_entries t
 			union all select 'notification ' || t::text from notifications t
 			union all select 'role ' || t::text from space_roles t
 			union all select 'group ' || t::text from user_groups t

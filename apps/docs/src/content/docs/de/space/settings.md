@@ -1,6 +1,6 @@
 ---
 title: Einstellungen eines Space
-description: Alle Einstellungen eines Space und wer sie ändern kann, von Speicher, Name und Icon über Einladungslinks und verbundene Anwendungen bis zu Vorschauen für Links und der Sprache der Suche.
+description: Alle Einstellungen eines Space und wer sie ändern kann, von Speicher, Name und Icon über Einladungslinks und verbundene Anwendungen bis zu Vorschauen für Links, gesehenen Direktnachrichten und der Sprache der Suche.
 ---
 
 Owner, Admins und alle, deren [Rolle](./members-and-roles.md#eigene-rollen) **Space verwalten** erlaubt, öffnen das Menü hinter dem Namen des Space und wählen **Einstellungen**. Einige Abschnitte am Ende der Seite sehen nur Owner.
@@ -35,6 +35,8 @@ Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet 
 ## Nachrichten
 
 **Vorschauen für Links** entscheidet, ob Nacho zu Links in Nachrichten eine Karte zeigt. Dafür ruft der Server die verlinkte Seite auf. Der Schalter fehlt, wenn die Installation solche Aufrufe nicht erlaubt.
+
+**Zeigen, wer eine Direktnachricht gesehen hat** entscheidet, ob die Mitglieder dieses Space sehen, [dass die anderen ihre Direktnachrichten gesehen haben](../channels/direct-messages.md#sehen-wer-deine-nachricht-gesehen-hat). Ist der Schalter aus, sieht es niemand mehr, auch nicht für frühere Nachrichten, und Nacho löscht, was es dazu in diesem Space gespeichert hatte. Solange er an ist, kann es jede Person [für sich ausschalten](../account/profile.md#für-dich-behalten-was-du-gesehen-hast).
 
 ## Selbstlöschende Nachrichten
 

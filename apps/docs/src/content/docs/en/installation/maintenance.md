@@ -89,7 +89,7 @@ First look at what does not run, and at its log:
 | New messages appear only after reloading | `realtime` or NATS does not run, or a proxy in front of Nacho does not let WebSockets through. |
 | An upload stops at large files | A proxy in front of Nacho limits the size or the time. Allow 1 GB and 15 minutes. |
 | Uploads fail altogether | The storage for files is full or does not run. |
-| The search finds only whole words, although OpenSearch is switched on | OpenSearch does not run, or `worker` is still building its index. The logs of `worker` and OpenSearch name the reason. |
+| The search finds no parts of words, although OpenSearch is switched on | OpenSearch does not run, or `worker` is still building its index. The logs of `worker` and OpenSearch name the reason. |
 | Nobody can sign in, although the password is right | With Kubernetes, `api.trustedProxies` is [too low](./production.md#tell-nacho-how-many-proxies-stand-in-front-of-it). |
 | An error message shows an ID | Search the log of `api` for this ID. |
 
@@ -111,7 +111,7 @@ Never delete files in the volumes by hand, neither those of the database nor tho
 - Docker Compose: more space on the disk of the server. `docker system df` shows what Docker uses, `docker image prune --all` removes every image that no container uses, such as those of earlier versions.
 - Kubernetes, database: raise `postgres.storage.size` and run `helm upgrade`. If the database has already stopped, also enlarge its volume, with several instances each of them: `kubectl patch pvc nacho-postgres-1 --namespace nacho --patch '{"spec": {"resources": {"requests": {"storage": "40Gi"}}}}'`.
 - Kubernetes, files and backup: enlarge the volumes `data-nacho-object-store-0` and `data-nacho-backup-store-0` in the same way. Leave the size in `values.yaml` as it is, because Kubernetes refuses to change it.
-- Kubernetes, OpenSearch: raise `opensearch.storage.size`, delete the old volume with `kubectl delete statefulset nacho-opensearch --namespace nacho`, and run `helm upgrade`. Nacho builds the index again from the database, and finds whole words until then.
+- Kubernetes, OpenSearch: raise `opensearch.storage.size`, delete the old volume with `kubectl delete statefulset nacho-opensearch --namespace nacho`, and run `helm upgrade`. Nacho builds the index again from the database, and finds no parts of words until then.
 
 For the database, the files and the backup, the StorageClass has to allow it (`kubectl get storageclass`, column `ALLOWVOLUMEEXPANSION`).
 

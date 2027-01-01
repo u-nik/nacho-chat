@@ -34,6 +34,8 @@ type Account struct {
 	TimeZoneChosen   bool
 	Quiet            quiet.Rules
 	ShowLocalTime    bool
+	ShowSeen         bool
+	SeenResets       int32
 }
 
 type AccountAvatar struct {
@@ -319,6 +321,9 @@ type ConversationMember struct {
 	NotificationLevel *string
 	MayPost           bool
 	Favorite          bool
+	SeenSeq           int64
+	SeenOf            []byte
+	SeenResets        int32
 }
 
 type ConversationPeriod struct {
@@ -867,6 +872,23 @@ type SearchEngine struct {
 	Earliest     time.Time
 }
 
+type SearchEntry struct {
+	SpaceID        uuid.UUID
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	AuthorID       uuid.UUID
+	CreatedAt      time.Time
+	IsReply        bool
+	HasFile        bool
+	HasLink        *bool
+	Search         pgtype.TSVector
+}
+
+type SearchUnfilled struct {
+	SpaceID    uuid.UUID
+	FilledUpto uuid.UUID
+}
+
 type SelfDeletingMessage struct {
 	SpaceID         uuid.UUID
 	MessageID       uuid.UUID
@@ -950,6 +972,8 @@ type Space struct {
 	DirectRetentionBeforeDays  *int32
 	DirectRetentionFrom        *time.Time
 	SelfDeletingMessages       bool
+	ShowSeen                   bool
+	SeenResets                 int32
 }
 
 type SpaceDomain struct {

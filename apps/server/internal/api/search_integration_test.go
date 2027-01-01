@@ -295,6 +295,8 @@ func TestTheSearchIsNarrowedByConversationAuthorTimeAndFiles(t *testing.T) {
 	// A time: from a moment on, and up to one.
 	a.sql(t, "update messages set created_at = '2026-01-10T12:00:00Z' where body = 'plan one'")
 	a.sql(t, "update messages set created_at = '2026-02-10T12:00:00Z' where body = 'plan two'")
+	// In the application a message keeps its time, and its entry in the search index with it.
+	a.sql(t, "update search_entries e set created_at = m.created_at from messages m where m.space_id = e.space_id and m.id = e.message_id")
 	for filter, want := range map[string][]string{
 		"until=2026-02-01T00:00:00Z":                            {"plan one"},
 		"since=2026-02-01T00:00:00Z&until=2026-03-01T00:00:00Z": {"plan two"},

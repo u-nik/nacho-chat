@@ -94,7 +94,7 @@ The browser, in the desktop app the system, has to allow the microphone, for a v
 
 ### The search does not find a message
 
-The search covers only conversations you belong to: [What is searched](../messages/search.md#what-is-searched). Only some installations find [parts of words](../messages/search.md#parts-of-words), and there a new message takes a few seconds to be found.
+The search covers only conversations you belong to: [What is searched](../messages/search.md#what-is-searched). It finds whole words and what begins with the last one. Only some installations find [other parts of words](../messages/search.md#parts-of-words), and there a new message takes a few seconds to be found.
 
 ### Old messages are gone
 

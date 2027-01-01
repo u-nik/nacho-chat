@@ -32,8 +32,9 @@ These limits are the same for every space. Only the number of people in a call c
 | How far back the [activity](../messages/activity.md) goes | 30 days |
 | [Period](../space/retention.md) after which messages are deleted | 1 to 3,650 days; a shorter one applies after 7 days |
 | Length of a search term | 200 characters |
-| Search results sorted by relevance | the latest 500; with [parts of words](../messages/search.md#parts-of-words) the best 500 of all |
-| Word that is also found inside other words | at least 3 characters |
+| Beginning of the last word of a search that finds the whole one | at least 3 characters |
+| Word that is also found inside other words, with [parts of words](../messages/search.md#parts-of-words) | at least 3 characters |
+| Search results sorted by relevance | 500: the latest with the whole word, then the latest with its beginning; with parts of words the best 500 of all |
 
 ## Files and pictures
 

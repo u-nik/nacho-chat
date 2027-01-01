@@ -263,7 +263,7 @@ func TestTheHitsOfAPageAreReadOnlyByWhoStillBelongsThere(t *testing.T) {
 		var got []uuid.UUID
 		err := d.Tenants.InSpace(t.Context(), bob.Principal(), acme.Id, tenant.Live, func(scope *tenant.Scope) error {
 			rows, err := scope.Queries.ListSearchHits(t.Context(), dbgen.ListSearchHitsParams{
-				SearchLanguage: scope.Space.SearchLanguage, Query: "budget", MarkStart: "<", MarkEnd: ">",
+				SearchLanguage: scope.Space.SearchLanguage, Words: "budget", MarkStart: "<", MarkEnd: ">",
 				MemberID: scope.Member.ID, SpaceID: acme.Id, Ids: []uuid.UUID{lost.Id, kept.Id},
 			})
 			for _, row := range rows {

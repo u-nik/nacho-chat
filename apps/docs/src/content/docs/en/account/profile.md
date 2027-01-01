@@ -20,11 +20,21 @@ Click your picture at the bottom left and choose **Profile**.
 | **Language** | English or German. **Same as browser** follows your browser. |
 | **Notifications** | See [Notifications](./notifications.md). |
 | **Working hours**, **Time zone** | When Nacho may notify you: [Set your working hours](./notifications.md#set-your-working-hours). |
-| **Profile card** | Whether others see what time it is for you: [Hide your local time](./profile-card.md#hide-your-local-time). |
+| **What others see** | Whether others see what time it is for you: [Hide your local time](./profile-card.md#hide-your-local-time). And whether they see that you have seen their direct messages: [Keep to yourself what you have seen](#keep-to-yourself-what-you-have-seen). |
 | **Appearance** | Light, dark or like your system, and whether animated emoji move. |
 | **Sign-in and security** | See [Sign-in and security](./security.md). |
 
-Name, language, notifications, working hours and the choice for the profile card apply after **Save**. Pictures and the appearance apply at once.
+Name, language, notifications, working hours and what others see apply after **Save**. Pictures and the appearance apply at once.
+
+## Keep to yourself what you have seen
+
+In direct messages, others [see that you have seen their messages](../channels/direct-messages.md#see-who-has-seen-your-message). To keep it to yourself, switch off **Show others when I have seen their direct messages** under **What others see** and choose **Save**.
+
+![The two switches under What others see: the local time and the direct messages you have seen](../../../../assets/screenshots/en/account/shown.webp)
+
+- This applies to all your spaces, at once and also to what you have seen before. Nacho deletes what it had stored about it.
+- It works both ways: you then no longer see either whether others have seen your messages.
+- If you switch it on again, others see it for a conversation only once you have it in view again.
 
 ## Light or dark
 

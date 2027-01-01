@@ -75,6 +75,8 @@ var Order = Rules{
 		{Table: "space_roles", Under: "spaces", By: "space_id"},
 		{Table: "user_groups", Under: "spaces", By: "space_id"},
 		{Table: "user_group_members", Under: "spaces", By: "space_id"},
+		// The job that fills the partitions of the search index holds the Space only so that it stays.
+		{Table: "search_unfilled"},
 
 		// A command is held while its answer is posted.
 		{Table: "custom_commands"},
@@ -109,6 +111,7 @@ var Order = Rules{
 		{Table: "message_acknowledgements", Under: "messages", By: "message_id"},
 		{Table: "pinned_messages", Under: "messages", By: "message_id"},
 		{Table: "message_search", Under: "messages", By: "message_id"},
+		{Table: "search_entries", Under: "messages", By: "message_id"},
 		{Table: "message_forwards", Under: "messages", By: "message_id"},
 		{Table: "self_deleting_messages", Under: "messages", By: "message_id"},
 		{Table: "message_openings", Under: "messages", By: "message_id"},

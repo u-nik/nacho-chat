@@ -29,7 +29,7 @@ Your space gets a new private channel. It begins empty: earlier messages are not
 ## How it works
 
 - Copied are messages, replies, edits, deletions, files and reactions, in both directions.
-- Not copied are the request to [acknowledge](../messages/priority.md) a message, pins, the [links](../messages/links.md) below the header, link previews, who follows a thread, scheduled messages, the [status](../account/status.md) and the title, phone number and local time of a person, reactions with an emoji of the space and the buttons of workflows.
+- Not copied are the request to [acknowledge](../messages/priority.md) a message, pins, the [links](../messages/links.md) below the header, link previews, who follows a thread, scheduled messages, the [status](../account/status.md) and the title, phone number and local time of a person, reactions with an emoji of the space, the buttons of workflows and whether somebody has [seen a direct message](./direct-messages.md#see-who-has-seen-your-message).
 - A [forwarded message](../messages/forward.md) arrives with what it forwards. Instead of the place it comes from, it says **from another space** there.
 - If somebody who may do so deletes a message of the other space, it is gone only on their own side.
 - Each space deletes old messages after [its own period](../space/retention.md). What one deletes that way stays in the other.

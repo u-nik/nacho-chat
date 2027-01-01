@@ -121,7 +121,7 @@ type Dependencies struct {
 	// CallPeople is how many people may be in one call at once; required with Calls, without effect otherwise.
 	CallPeople int
 	// SearchEngine is the search engine beside PostgreSQL (docs/specification.md 5.11); nil, and PostgreSQL alone
-	// searches, for whole words.
+	// searches, for whole words and the beginning of the last one.
 	SearchEngine *searchengine.Engine
 	// ConnectedApplications lets people connect applications (docs/specification.md 3.30); false, and nothing of it
 	// exists.

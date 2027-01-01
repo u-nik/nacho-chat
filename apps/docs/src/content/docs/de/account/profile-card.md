@@ -54,7 +54,7 @@ Beides gilt nur in diesem Space, und niemand kann es für dich ausfüllen. Nacho
 
 ## Deine Ortszeit verbergen
 
-Deine Ortszeit ergibt sich aus der Zeitzone in deinem [Profil](./profile.md). Willst du sie für dich behalten, öffne dein Profil, schalte unter **Profilkarte** den Schalter **Anderen meine Ortszeit zeigen** aus und wähle **Speichern**. Das gilt in allen deinen Spaces, und niemand erfährt mehr deine Zeitzone.
+Deine Ortszeit ergibt sich aus der Zeitzone in deinem [Profil](./profile.md). Willst du sie für dich behalten, öffne dein Profil, schalte unter **Was andere sehen** den Schalter **Anderen meine Ortszeit zeigen** aus und wähle **Speichern**. Das gilt in allen deinen Spaces, und niemand erfährt mehr deine Zeitzone.
 
 ## Wer was sieht
 

@@ -125,7 +125,7 @@ set avatar_id  = $1,
     updated_at = now()
 where id = $2
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time
+          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time, show_seen
 `
 
 type NoteAccountAvatarParams struct {
@@ -151,6 +151,7 @@ type NoteAccountAvatarRow struct {
 	TimeZoneChosen bool
 	Quiet          quiet.Rules
 	ShowLocalTime  bool
+	ShowSeen       bool
 }
 
 // Records on the account which image applies, or that none does. The version of the profile does not count
@@ -176,6 +177,7 @@ func (q *Queries) NoteAccountAvatar(ctx context.Context, arg NoteAccountAvatarPa
 		&i.TimeZoneChosen,
 		&i.Quiet,
 		&i.ShowLocalTime,
+		&i.ShowSeen,
 	)
 	return i, err
 }
@@ -205,7 +207,7 @@ update spaces
 set icon_image_id = $1,
     updated_at    = now()
 where id = $2
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, self_deleting_messages
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at, channel_retention_days, channel_retention_before_days, channel_retention_from, direct_retention_days, direct_retention_before_days, direct_retention_from, self_deleting_messages, show_seen, seen_resets
 `
 
 type NoteSpaceIconParams struct {
@@ -251,6 +253,8 @@ func (q *Queries) NoteSpaceIcon(ctx context.Context, arg NoteSpaceIconParams) (S
 		&i.DirectRetentionBeforeDays,
 		&i.DirectRetentionFrom,
 		&i.SelfDeletingMessages,
+		&i.ShowSeen,
+		&i.SeenResets,
 	)
 	return i, err
 }

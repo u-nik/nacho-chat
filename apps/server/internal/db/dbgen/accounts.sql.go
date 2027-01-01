@@ -60,7 +60,7 @@ func (q *Queries) EnsureAccount(ctx context.Context, arg EnsureAccountParams) (u
 
 const getAccount = `-- name: GetAccount :one
 select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-       emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time
+       emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time, show_seen
 from accounts
 where id = $1
 `
@@ -83,6 +83,7 @@ type GetAccountRow struct {
 	TimeZoneChosen bool
 	Quiet          quiet.Rules
 	ShowLocalTime  bool
+	ShowSeen       bool
 }
 
 func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, error) {
@@ -106,6 +107,7 @@ func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, 
 		&i.TimeZoneChosen,
 		&i.Quiet,
 		&i.ShowLocalTime,
+		&i.ShowSeen,
 	)
 	return i, err
 }
@@ -329,12 +331,14 @@ set name             = coalesce($1, name),
     time_zone_chosen = coalesce($10, time_zone_chosen),
     quiet            = coalesce($11::jsonb, quiet),
     show_local_time  = coalesce($12, show_local_time),
+    show_seen        = coalesce($13, show_seen),
+    seen_resets      = seen_resets + (show_seen and not coalesce($13, show_seen))::integer,
     version          = version + 1,
     updated_at       = now()
-where id = $13
-  and version = $14
+where id = $14
+  and version = $15
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time
+          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet, show_local_time, show_seen
 `
 
 type UpdateAccountProfileParams struct {
@@ -350,6 +354,7 @@ type UpdateAccountProfileParams struct {
 	TimeZoneChosen *bool
 	Quiet          []byte
 	ShowLocalTime  *bool
+	ShowSeen       *bool
 	ID             uuid.UUID
 	Version        int32
 }
@@ -372,6 +377,7 @@ type UpdateAccountProfileRow struct {
 	TimeZoneChosen bool
 	Quiet          quiet.Rules
 	ShowLocalTime  bool
+	ShowSeen       bool
 }
 
 // Returns no row if version is no longer the state that was read.
@@ -389,6 +395,7 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		arg.TimeZoneChosen,
 		arg.Quiet,
 		arg.ShowLocalTime,
+		arg.ShowSeen,
 		arg.ID,
 		arg.Version,
 	)
@@ -411,6 +418,7 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		&i.TimeZoneChosen,
 		&i.Quiet,
 		&i.ShowLocalTime,
+		&i.ShowSeen,
 	)
 	return i, err
 }

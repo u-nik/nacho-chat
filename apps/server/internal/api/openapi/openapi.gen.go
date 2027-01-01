@@ -2002,6 +2002,21 @@ func (e SecondFactor) Valid() bool {
 	}
 }
 
+// Defines values for SeenEventType.
+const (
+	SeenUpdated SeenEventType = "seen.updated"
+)
+
+// Valid indicates whether the value is a known member of the SeenEventType enum.
+func (e SeenEventType) Valid() bool {
+	switch e {
+	case SeenUpdated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SidebarSectionName.
 const (
 	Channels  SidebarSectionName = "channels"
@@ -3005,6 +3020,11 @@ type Account struct {
 	// earlier release; a client then does not offer the setting.
 	ShowLocalTime *bool `json:"showLocalTime,omitempty"`
 
+	// ShowSeen Whether others learn that the person has seen their direct messages, and the person that others have seen theirs
+	// (`ConversationMembership.seen`), in all Spaces. On for a new account. Missing in the answers of a pod of an
+	// earlier release; a client then does not offer the setting.
+	ShowSeen *bool `json:"showSeen,omitempty"`
+
 	// TimeZone The time zone of the account, by its IANA name such as `Europe/Berlin`: the clocks its working hours and
 	// the pauses "until tomorrow" and "until Monday" go by. `null` until a client has set it. Missing, like the
 	// fields below, in the answers of a pod of an earlier release; a client then offers neither a pause nor
@@ -3197,6 +3217,10 @@ type AccountUpdate struct {
 
 	// ShowLocalTime Whether others see the local time of the account (`Account.showLocalTime`).
 	ShowLocalTime *bool `json:"showLocalTime,omitempty"`
+
+	// ShowSeen Whether the person shows and sees who has seen a direct message (`Account.showSeen`). Switched off, it takes
+	// effect at once, also for what was seen before, and what was stored about it is deleted.
+	ShowSeen *bool `json:"showSeen,omitempty"`
 
 	// TimeZone The IANA name of a time zone, or `UTC`. It counts as chosen by the person unless `timeZoneChosen` says
 	// otherwise.
@@ -4023,6 +4047,8 @@ type Conversation struct {
 // channel. If a member changes how much they want to hear from the conversation
 // (`putNotificationLevel`), or marks it as a favorite or no longer does (`putFavorite`, `deleteFavorite`), the
 // event goes only to this member, on all devices.
+// It also goes to single members of a direct message when somebody in it begins or ceases to show what they have seen
+// (`AccountUpdate.showSeen`), as far as that changes `ConversationMembership.seen` for them.
 type ConversationChangedEvent struct {
 	ConversationId openapi_types.UUID           `json:"conversationId"`
 	SpaceId        openapi_types.UUID           `json:"spaceId"`
@@ -4201,6 +4227,12 @@ type ConversationMembership struct {
 	// number.
 	PinCount *int `json:"pinCount,omitempty"`
 
+	// Seen What has been seen in a direct message (specification 3.13). Missing wherever nobody learns of it: in channels, in the
+	// chat with oneself, where the other participants are only bots or somebody belongs to another Space, while the member
+	// (`Account.showSeen`) or the Space (`SpaceSettings.showSeen`) has it switched off, and in what a connected application
+	// or a bot reads. Changes come with `seen.updated`.
+	Seen *ConversationSeen `json:"seen,omitempty"`
+
 	// UnreadCount Messages after the read state. Replies in threads count only if they were also sent to the conversation.
 	UnreadCount int64 `json:"unreadCount"`
 }
@@ -4297,6 +4329,26 @@ type ConversationRetentionUpdate struct {
 
 	// Own `false`: the channel follows the Space.
 	Own bool `json:"own"`
+}
+
+// ConversationSeen What has been seen in a direct message (specification 3.13). Missing wherever nobody learns of it: in channels, in the
+// chat with oneself, where the other participants are only bots or somebody belongs to another Space, while the member
+// (`Account.showSeen`) or the Space (`SpaceSettings.showSeen`) has it switched off, and in what a connected application
+// or a bot reads. Changes come with `seen.updated`.
+type ConversationSeen struct {
+	// EverybodyShares Only in a group: whether all the others who are active share what they have seen. If not, no message counts as seen by
+	// everybody, and the answer does not say who does not share it; where all but one are in `others`, it can only be
+	// that one. Where only one other person is active, the field is missing: it
+	// would name them.
+	EverybodyShares *bool `json:"everybodyShares,omitempty"`
+
+	// LastSeenSeq Up to which message the member has seen the conversation (`ReadStateUpdate.inView`); 0 if nothing yet. It never
+	// goes back, unlike the read state. The client reports again what was in view beyond it.
+	LastSeenSeq int64 `json:"lastSeenSeq"`
+
+	// Others Which of the member's own messages the others have seen. Whoever has seen none or does not share it is missing,
+	// without saying which of the two.
+	Others []SeenBy `json:"others"`
 }
 
 // ConversationShare The connection of a conversation to its copy in another Space (specification 3.27): what is said in either
@@ -5061,6 +5113,9 @@ type ExportedAccount struct {
 	// ShowLocalTime Whether others in the Spaces of the account see its local time.
 	ShowLocalTime bool `json:"showLocalTime"`
 
+	// ShowSeen Whether the account shows and sees who has seen a direct message.
+	ShowSeen bool `json:"showSeen"`
+
 	// TimeZone The time zone of the account; `null` if none was ever set.
 	TimeZone *string `json:"timeZone"`
 
@@ -5217,6 +5272,10 @@ type ExportedConversationMembership struct {
 	// themselves in it is a `dm` with one participant.
 	Kind        ConversationKind `json:"kind"`
 	LastReadSeq int64            `json:"lastReadSeq"`
+
+	// LastSeenSeq Only in a direct message: up to which message the account has seen it, as far as this is stored for others to
+	// learn (`Account.showSeen`); otherwise 0. Missing in a file of a pod of an earlier release.
+	LastSeenSeq *int64 `json:"lastSeenSeq,omitempty"`
 
 	// Name Empty for direct messages.
 	Name *string `json:"name"`
@@ -7775,6 +7834,12 @@ type ReadStateEventType string
 
 // ReadStateUpdate defines model for ReadStateUpdate.
 type ReadStateUpdate struct {
+	// InView The messages up to `lastReadSeq` were in view, in a window that is visible and in the foreground. Only then do
+	// they count as seen in a direct message (`ConversationMembership.seen`), and stay so. Without the field, or with
+	// `false`, only the read state changes, such as when somebody marks a conversation as read. Where nobody learns what
+	// was seen, it only keeps the read state of the conversation from going back. Without effect in a thread.
+	InView *bool `json:"inView,omitempty"`
+
 	// LastReadSeq At most `lastSeq` of the conversation.
 	LastReadSeq int64 `json:"lastReadSeq"`
 }
@@ -8186,7 +8251,7 @@ type SearchResultList struct {
 	PartsOfWords bool `json:"partsOfWords"`
 
 	// Truncated With `sort=relevance`: more messages match than `rankedSearchResults` (`x-limits`), and only that many are
-	// listed: with `partsOfWords` the best of all, without it the latest, which alone are ranked. Always `false` with
+	// listed: with `partsOfWords` the best of all, without it those that were ranked. Always `false` with
 	// `sort=newest`, whose pages lead to every hit.
 	Truncated bool `json:"truncated"`
 }
@@ -8196,6 +8261,33 @@ type SearchSort string
 
 // SecondFactor defines model for SecondFactor.
 type SecondFactor string
+
+// SeenBy defines model for SeenBy.
+type SeenBy struct {
+	// LastSeenSeq The newest message of the requesting member that this member has seen, by its place in the history
+	// (`Message.seq`, or `Message.conversationPlace.seq` of a reply that was also sent there); with it, all
+	// earlier ones. That they have seen a message of somebody else, only its author learns.
+	LastSeenSeq int64              `json:"lastSeenSeq"`
+	MemberId    openapi_types.UUID `json:"memberId"`
+}
+
+// SeenEvent Another participant of a direct message has seen messages of the member (specification 3.13). Goes only to the member
+// who wrote them, and only while both show each other what they have seen: nobody else in a group hears of it.
+// `lastSeenSeq` is the newest of the member's messages among those seen now (`SeenBy.lastSeenSeq`). The number only
+// grows, so that a later event never takes anything back; when somebody switches it off, `conversation.changed` tells
+// the member to reload the conversation.
+type SeenEvent struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	LastSeenSeq    int64              `json:"lastSeenSeq"`
+
+	// MemberId Who has seen them.
+	MemberId openapi_types.UUID `json:"memberId"`
+	SpaceId  openapi_types.UUID `json:"spaceId"`
+	Type     SeenEventType      `json:"type"`
+}
+
+// SeenEventType defines model for SeenEvent.Type.
+type SeenEventType string
 
 // SelfDeleting defines model for SelfDeleting.
 type SelfDeleting struct {
@@ -8764,6 +8856,12 @@ type SpaceSettings struct {
 	// change it. Switched off, nobody sends another one, and those that exist run out. Missing in the answers of a
 	// pod of an earlier release; a client then takes it as off.
 	SelfDeletingMessages bool `json:"selfDeletingMessages"`
+
+	// ShowSeen Direct messages show their author who has seen them (`ConversationMembership.seen`), as far as the people in
+	// them share it. On by default. Switched off, it takes effect at once for everybody, also for what was seen
+	// before, and what was stored about it is deleted. Missing in the answers of a pod of an earlier release; a client
+	// then takes it as on.
+	ShowSeen bool `json:"showSeen"`
 }
 
 // SpaceSettingsUpdate Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
@@ -8789,6 +8887,7 @@ type SpaceSettingsUpdate struct {
 
 	// SelfDeletingMessages Only an owner changes it; anybody else gets `forbidden`.
 	SelfDeletingMessages *bool `json:"selfDeletingMessages,omitempty"`
+	ShowSeen             *bool `json:"showSeen,omitempty"`
 }
 
 // SpaceStorage What the files of the Space take up in the object storage, in bytes. Files in use count toward the quota; beyond

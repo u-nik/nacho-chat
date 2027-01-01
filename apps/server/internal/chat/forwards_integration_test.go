@@ -51,6 +51,8 @@ func attach(t *testing.T, d *apptest.Domain, space openapi.Space, message openap
 	d.SQL(t, `insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, message_id, position)
 		select $1, $2, $3, $4, $5, $6, $7, $8, 'released', $9, coalesce(max(position), 0) + 1 from files where message_id = $9`,
 		space.Id, file, message.ConversationId, message.Author.Id, name, len(name), mediaType, key, message.Id)
+	// The application attaches files before it writes the entry in the search index, which says that there are some.
+	d.SQL(t, "update message_search set search = search where space_id = $1 and message_id = $2", space.Id, message.Id)
 	return file, key
 }
 
@@ -89,8 +91,12 @@ func hits(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Sp
 	}
 	alone := []string{}
 	err := d.Tenants.InSpace(t.Context(), who.Principal(), space.Id, tenant.Live, func(scope *tenant.Scope) error {
+		words, err := scope.Queries.ReadSearch(t.Context(), dbgen.ReadSearchParams{SearchLanguage: scope.Space.SearchLanguage, Texts: []string{query}})
+		if err != nil {
+			return err
+		}
 		ids, err := scope.Queries.SearchMessages(t.Context(), dbgen.SearchMessagesParams{
-			SearchLanguage: scope.Space.SearchLanguage, Query: query, MemberID: scope.Member.ID, SpaceID: space.Id, BeforeID: uuid.Max,
+			SearchLanguage: scope.Space.SearchLanguage, Words: words[0], MemberID: scope.Member.ID, SpaceID: space.Id, BeforeID: uuid.Max,
 			ConversationID: &conversation, HasFile: filter.HasFile, HasLink: filter.HasLink, InThreads: filter.InThreads, MaxRows: 50,
 		})
 		for _, id := range ids {

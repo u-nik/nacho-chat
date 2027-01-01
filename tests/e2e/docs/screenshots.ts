@@ -597,6 +597,15 @@ picture("channels/direct-list", async (stage) => {
   return undefined;
 });
 
+picture("channels/seen", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.direct, PEOPLE.clara);
+  const messages = content.direct.map((text) => messageOf(page, text));
+  await expect(messages[0]?.getByTestId("message-seen-mark") as Locator).toHaveAttribute("data-kind", "seen");
+  await expect(messages[2]?.getByTestId("message-seen-mark") as Locator).toHaveAttribute("data-kind", "sent");
+  return { parts: messages, padding: 8 };
+});
+
 picture("channels/sidebar", async (stage) => {
   const { page, demo, content } = stage;
   await openChannel(page, stage, demo.channels.website);
@@ -636,6 +645,16 @@ picture("account/profile", async ({ page }) => {
   await page.goto("/account");
   await expect(page.getByTestId("profile")).toBeVisible();
   return undefined;
+});
+
+picture("account/shown", async ({ as }) => {
+  const page = await as("anna", TALL);
+  await page.goto("/account");
+  const section = page.getByTestId("profile-shown");
+  await expect(section).toBeVisible();
+  // Into the middle: at the edge of the page, the picture would show the edge as well.
+  await section.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  return { page, parts: [section] };
 });
 
 picture("account/menu", async (stage) => {

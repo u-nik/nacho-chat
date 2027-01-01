@@ -989,6 +989,16 @@
     },
     "sending": "sending …",
     "notSent": "Not sent.",
+    "seen": {
+      "sent": "Sent",
+      "seen": "Seen",
+      "everybody": "Seen by everyone",
+      "show": "Seen by …",
+      "title": "Seen by",
+      "description": "Who has had your message in front of them so far.",
+      "empty": "Nobody so far.",
+      "notEverybody": "Not everybody in this conversation shows what they have seen."
+    },
     "addReaction": "Add reaction",
     "retry": "Try again",
     "discard": "Discard",
@@ -1752,7 +1762,7 @@
     "placeholder": "Words from a message or a file name",
     "submit": "Search",
     "tooLong": "A search holds at most {max, number} characters.",
-    "hint": "All words must occur, in any form of their stem. Text in quotes is searched as a phrase, “or” between two words lets one of them do, a minus in front of a word excludes it.",
+    "hint": "All words must occur, in any form of their stem; of the last one, the beginning is enough, from {min, number} characters on. Text in quotes is searched as a phrase, “or” between two words lets one of them do, a minus in front of a word excludes it.",
     "hintWithParts": "All words must occur, in any form of their stem or, from three characters on, inside another word: “board” finds “dashboard”. Text in quotes is searched as a phrase of whole words, “or” between two words lets one of them do, a minus in front of a word excludes it.",
     "filters": {
       "title": "Narrow the search",
@@ -1786,7 +1796,7 @@
     "pending": "Searching …",
     "empty": {
       "title": "Nothing found for “{query}”",
-      "text": "The search finds whole words, not parts of words. Check the spelling or leave a word out.",
+      "text": "The search finds whole words and skips very common ones; of the last word, the beginning is enough, from {min, number} characters on. Check the spelling or leave a word out.",
       "textWithParts": "Check the spelling or leave a word out.",
       "filtered": "The search is narrowed. Without filters there may be hits."
     },
@@ -2513,6 +2523,10 @@
         "label": "Previews of links",
         "hint": "Nacho fetches the page behind the first three links of a message and shows its title, description and picture below it."
       },
+      "showSeen": {
+        "label": "Show who has seen a direct message",
+        "hint": "Whoever writes a direct message sees an eye at it once the others have had it in front of them. Everybody can switch that off for themselves in their profile."
+      },
       "membersMayConnectApps": {
         "label": "Open this space to applications",
         "hint": "Everybody but guests may then connect an application. Whoever provides it receives what it reads: everything its person can see here, private channels and direct messages included. While this is off, no application reaches this space."
@@ -3177,10 +3191,12 @@
       "en": "English"
     },
     "saved": "Profile saved",
-    "card": {
-      "title": "Profile card",
+    "shown": {
+      "title": "What others see",
       "localTime": "Show others my local time",
-      "localTimeHint": "It follows from your time zone. Switched off, nobody learns your time zone."
+      "localTimeHint": "It follows from your time zone. Switched off, nobody learns your time zone.",
+      "seen": "Show others when I have seen their direct messages",
+      "seenHint": "They see an eye at their message once you have had it in front of you. Switched off, nobody learns it, and you do not see it at your messages either."
     },
     "picture": "Picture",
     "pictureHint": "Shown next to your name in all spaces. Nacho crops it to a square.",
@@ -3776,6 +3792,7 @@
         "membersMayConnectApps": "open to applications",
         "membersMayManageBots": "members may manage bots",
         "linkPreviews": "link previews",
+        "showSeen": "showing who has seen direct messages",
         "selfDeletingMessages": "self-deleting messages"
       },
       "picture": "picture",
