@@ -40,7 +40,7 @@ description: All shortcuts with their default keys, and how to assign other keys
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>0</kbd> | Text instead of a heading |
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | [Heading](../messages/write.md#headings) of size 1, 2 or 3 |
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> | Insert a [table](../messages/write.md#tables); in a table, open its menu |
-| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> | Insert or change a [formula](../messages/write.md#formulas) |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> | Insert or change a [formula](../messages/write.md#formulas), if the space has them |
 | <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> in a table | Next or previous cell |
 
 ## Calls and emoji

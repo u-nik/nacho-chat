@@ -2534,7 +2534,15 @@
       "selfDeletingMessages": {
         "label": "Allow self-deleting messages",
         "hint": "Leave this off if you have to keep what is written here. Turning it off stops new ones; those already sent run out."
+      },
+      "formulas": {
+        "label": "Draw formulas",
+        "hint": "The composer gets a button for them, and everybody who sees one loads what draws it: mostly a font of 390 kB, once. While this is off, a formula is the text that was typed; turned on, earlier ones are drawn as well."
       }
+    },
+    "formulas": {
+      "title": "Formulas",
+      "text": "A formula in a message, written in LaTeX between two dollar signs on each side."
     },
     "selfDeleting": {
       "title": "Self-deleting messages",
@@ -3793,7 +3801,8 @@
         "membersMayManageBots": "members may manage bots",
         "linkPreviews": "link previews",
         "showSeen": "showing who has seen direct messages",
-        "selfDeletingMessages": "self-deleting messages"
+        "selfDeletingMessages": "self-deleting messages",
+        "formulas": "formulas"
       },
       "picture": "picture",
       "handle": "handle",

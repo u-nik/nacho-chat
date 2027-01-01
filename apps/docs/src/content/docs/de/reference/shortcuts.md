@@ -40,7 +40,7 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>0</kbd> | Text statt einer Überschrift |
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | [Überschrift](../messages/write.md#überschriften) der Größe 1, 2 oder 3 |
 | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>G</kbd> | Eine [Tabelle](../messages/write.md#tabellen) einfügen; in einer Tabelle ihr Menü öffnen |
-| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>M</kbd> | Eine [Formel](../messages/write.md#formeln) einfügen oder ändern |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>M</kbd> | Eine [Formel](../messages/write.md#formeln) einfügen oder ändern, wenn der Space sie hat |
 | <kbd>Tab</kbd> / <kbd>Umschalt</kbd>+<kbd>Tab</kbd> in einer Tabelle | Nächste oder vorige Zelle |
 
 ## Anrufe und Emoji

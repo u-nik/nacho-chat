@@ -106,6 +106,11 @@ export function canAllowSelfDeleting(role: Role): boolean {
   return role === "owner";
 }
 
+// Having the formulas in messages drawn (3.7): everybody who sees one loads what draws it, which is large.
+export function canAllowFormulas(role: Role): boolean {
+  return role === "owner";
+}
+
 // After how many days the Space, or a channel of it, deletes messages (3.35): nobody can take that back, and the owners
 // answer for what a company has to keep or to delete.
 export function canSetRetention(role: Role): boolean {

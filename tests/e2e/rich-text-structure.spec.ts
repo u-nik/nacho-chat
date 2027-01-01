@@ -1,14 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
 import { accessibilityProblems, expectAccessible } from "./support/accessibility.ts";
-import { createSpace, signUp } from "./support/app.ts";
+import { createSpace, memberRow, openView, roleOption, signUp } from "./support/app.ts";
 import {
   bodyAt,
   type Conversation,
+  changeSettings,
   mainChannel,
   messageAt,
   openConversation,
   openMessageMenu,
   postMessages,
+  spaceWithTwo,
   storedMessages,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
@@ -19,13 +21,27 @@ import { newPerson } from "./support/sign-in.ts";
 
 const INTEGRAL = "\\int_0^1 x^2 dx = \\frac{1}{3}";
 
-/** Signs a new person up into a Space of their own and opens its main channel; returns the channel. */
+/** Signs a new person up into a Space of their own, with formulas, and opens its main channel; returns the channel. */
 async function ownChannel(page: Page): Promise<Conversation> {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
+  await changeSettings(page, main.spaceId, { formulas: true });
   await openConversation(page, main.name);
+  await expect(formatButton(page, "format.formula")).toHaveCount(1);
   return main;
+}
+
+/** What the page asks for from now on that only formulas need: their font, KaTeX and its worker. */
+function partsForFormulas(page: Page): () => string[] {
+  const parts: string[] = [];
+  page.on("request", (request) => {
+    const name = new URL(request.url()).pathname;
+    if (/stix|katex|formula/i.test(name)) {
+      parts.push(name.replace(/^.*\/|-[^-]*$/g, ""));
+    }
+  });
+  return () => [...new Set(parts)].sort();
 }
 
 function field(page: Page): Locator {
@@ -72,6 +88,95 @@ test.beforeEach(({ guard }) => {
   guard.allowConsole(/chrome:\/\/juggler\//);
   // WebKit does not know this key of the viewport.
   guard.allowConsole(/^Viewport argument key "interactive-widget" not recognized and ignored\.$/);
+});
+
+test("a Space has no formulas until an owner switches them on, and its pages load nothing for them", async ({
+  page,
+  newSession,
+}) => {
+  const parts = partsForFormulas(page);
+  const { ben, bensPage, main } = await spaceWithTwo(page, newSession);
+  await openConversation(page, main.name);
+  const input = field(page);
+  await input.click();
+  await expect(formatButton(page, "format.table")).toBeVisible();
+  await expect(formatButton(page, "format.formula")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyM");
+  await page.keyboard.type("Es gilt $$E = mc^2$$");
+  await expect(page.getByTestId("format-formula-dialog")).toHaveCount(0);
+  await expect(input).toHaveText("Es gilt $$E = mc^2$$");
+  await page.keyboard.press("Enter");
+  await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
+  await expect(bodyAt(page, 1)).toHaveText("Es gilt $$E = mc^2$$");
+  await page.keyboard.press("ControlOrMeta+/");
+  const shortcuts = page.getByTestId("shortcuts-dialog").getByTestId("shortcut");
+  await expect(shortcuts.and(page.locator('[data-id="format.table"]'))).toHaveCount(1);
+  await expect(shortcuts.and(page.locator('[data-id="format.formula"]'))).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // The field for editing and the one with Markdown leave it alone as well.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  await expect(page.getByTestId("message-editor-input")).toHaveText("Es gilt $$E = mc^2$$");
+  await expect(formatButton(page, "format.formula", "message-editor-toolbar")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await input.click();
+  await page.getByTestId("composer-mode").click();
+  await expect(input).toHaveAttribute("data-field", "text");
+  await input.fill("$$x$$");
+  await page.getByTestId("composer-mode").click();
+  await expect(input).toHaveAttribute("data-field", "rich");
+  await expect(input).toHaveText("$$x$$");
+  await expect(page.getByTestId("formula")).toHaveCount(0);
+  expect(parts()).toEqual([]);
+
+  // An admin sees the switch locked.
+  await openView(page, "members");
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await roleOption(page, "admin").click();
+  await expect(page.getByTestId("toast-role-changed")).toBeVisible();
+  await bensPage.reload();
+  await openView(bensPage, "settings");
+  await expect(bensPage.getByTestId("setting-formulas")).toBeDisabled();
+  await expect(bensPage.getByTestId("setting-formulas-lock")).toHaveAttribute("data-lock", "owner");
+  await openConversation(bensPage, main.name);
+  await expect(bodyAt(bensPage, 1)).toHaveText("Es gilt $$E = mc^2$$");
+  await expect(formatButton(bensPage, "format.formula")).toHaveCount(0);
+
+  // An owner switches them on: what was written earlier is a formula at once, also on a page that is open.
+  await openView(page, "settings");
+  await expect(page.getByTestId("setting-formulas")).toHaveAttribute("aria-checked", "false");
+  await page.getByTestId("setting-formulas").click();
+  await page.getByTestId("settings-save").click();
+  await expect(page.getByTestId("toast-settings-saved")).toBeVisible();
+  await expect(bodyAt(bensPage, 1).locator('[data-formula="drawn"] math')).toHaveCount(1);
+  await expect(formatButton(bensPage, "format.formula")).toHaveCount(1);
+  await page.getByTestId("space-audit-log-link").click();
+  await expect(page.locator('[data-action="space.updated"]').getByTestId("audit-entry-text")).toContainText("Formeln");
+  await openConversation(page, main.name);
+  await expect(bodyAt(page, 1).locator('[data-formula="drawn"] math')).toHaveCount(1);
+  await expect(input.locator('[data-formula="drawn"]')).toHaveCount(1);
+  expect(parts()).toEqual(["formula-worker", "stix-two-math"]);
+});
+
+test("a page without a formula loads neither the font nor the worker, also where the Space has formulas", async ({
+  page,
+}) => {
+  const parts = partsForFormulas(page);
+  const main = await ownChannel(page);
+  await postMessages(page, main, ["# Plan\n\n| a | b |\n| --- | --- |\n| 1 | **2** |\n\n`$$x$$` kostet $5"]);
+  await expect(bodyAt(page, 1).locator("td")).toHaveCount(2);
+  await field(page).click();
+  await page.keyboard.type("Nur $5 oder $$ und `code`");
+  await page.reload();
+  await expect(bodyAt(page, 1).locator("td")).toHaveCount(2);
+  await expect(formatButton(page, "format.formula")).toHaveCount(1);
+  expect(parts()).toEqual([]);
+
+  await postMessages(page, main, ["$$x^2$$"]);
+  await expect(bodyAt(page, 2).locator('[data-formula="drawn"] math')).toHaveCount(1);
+  expect(parts()).toEqual(["formula-worker", "stix-two-math"]);
+  // It is there, and the formula is drawn with it.
+  await expect.poll(() => page.evaluate(() => document.fonts.check('1em "Nacho Math"'))).toBe(true);
 });
 
 test("the toolbar makes a heading, a table and a formula; the message shows them, and editing keeps and changes them", async ({
@@ -536,6 +641,25 @@ test("the columns of a formula stand below each other, and its signs around what
       Array.from(frame.querySelectorAll("munder munder > *"), (one) => one.getBoundingClientRect().width),
     );
   expect(Math.abs((part ?? 0) - (below ?? 0))).toBeLessThan(3);
+});
+
+test("the brackets around a sum are as high as the sum with its limits", async ({ page }) => {
+  const main = await ownChannel(page);
+  const sums = ["\\sum_{k=1}^n a_k", "\\prod_{k=1}^n a_k", "\\sum_k a_k", "\\int_0^1 f", "\\int\\limits_0^1 f"];
+  await postMessages(page, main, [sums.map((sum) => `$$\n\\left(${sum}\\right)\n$$`).join("\n")]);
+  const formulas = bodyAt(page, 1).locator('[data-formula="drawn"]');
+  await expect(formulas).toHaveCount(sums.length);
+  for (const [index, sum] of sums.entries()) {
+    const [bracket = 0, limits = 0] = await formulas
+      .nth(index)
+      .evaluate((frame) =>
+        ["mo[fence]", "munderover, munder, msubsup"].map(
+          (part) => frame.querySelector(part)?.getBoundingClientRect().height ?? 0,
+        ),
+      );
+    expect(limits, sum).toBeGreaterThan(0);
+    expect(bracket, sum).toBeGreaterThan(limits - 2);
+  }
 });
 
 test("the dialog of a formula says when its preview cannot be drawn", async ({ page, guard }) => {

@@ -5,7 +5,7 @@ import { type RecordForm, useRecordForm } from "@/components/form/use-record-for
 import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
-import { canAllowSelfDeleting, canOpenToApplications } from "@/lib/permissions";
+import { canAllowFormulas, canAllowSelfDeleting, canOpenToApplications } from "@/lib/permissions";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { settingsDraft, settingsUpdate } from "@/lib/space-settings";
 import { withKnownUsage, withSpace } from "@/lib/spaces";
@@ -24,6 +24,7 @@ interface SpaceSettingsForm {
   previewIcon: string;
   mayOpenToApplications: boolean;
   mayAllowSelfDeleting: boolean;
+  mayAllowFormulas: boolean;
   error: unknown;
 }
 
@@ -113,6 +114,7 @@ export function useSpaceSettingsForm(spaceId: string): SpaceSettingsForm {
     previewIcon: local.icon === null ? icon : "",
     mayOpenToApplications: canOpenToApplications(space.membership.role),
     mayAllowSelfDeleting: canAllowSelfDeleting(space.membership.role),
+    mayAllowFormulas: canAllowFormulas(space.membership.role),
     error: mutation.isError && !fieldOnly && !conflictShown ? mutation.error : null,
   };
 }

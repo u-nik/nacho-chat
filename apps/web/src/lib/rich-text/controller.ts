@@ -175,8 +175,9 @@ function isBuiltInFormatKey(event: KeyboardEvent): boolean {
 // subset, and bold and italic come only through the toolbar and the shortcuts list.
 const BROWSER_FORMATS = /^format/;
 
-export function createRichController(callbacks: RichCallbacks): RichController {
-  const editor: LexicalEditor & { dispose: () => void } = createComposerEditor((error) => reportError(error));
+// `formulas`: whether the Space has them (specification 3.7); a field whose Space changes that gets a new controller.
+export function createRichController(callbacks: RichCallbacks, formulas: boolean): RichController {
+  const editor: LexicalEditor & { dispose: () => void } = createComposerEditor((error) => reportError(error), formulas);
   let source: Source | null = null;
   let last: Field = { text: "", ranges: [] };
   let kept: BaseSelection | null = null;

@@ -974,6 +974,7 @@ type Space struct {
 	SelfDeletingMessages       bool
 	ShowSeen                   bool
 	SeenResets                 int32
+	Formulas                   bool
 }
 
 type SpaceDomain struct {

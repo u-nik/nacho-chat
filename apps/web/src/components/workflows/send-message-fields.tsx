@@ -7,7 +7,9 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { LIMITS } from "@/constants/limits";
 import type { FieldErrorCode } from "@/lib/api/errors";
+import { codeReader } from "@/lib/markdown-syntax";
 import { memberQueries } from "@/lib/queries/members";
+import { hasFormulas } from "@/lib/spaces";
 import {
   destinationOf,
   hasMessage,
@@ -59,9 +61,10 @@ export function SendMessageFields({ step, path, context, onChange, withText = tr
   const withMessage = hasMessage(context.trigger.kind);
   const to = step.to;
   // The field shows `@channel` by name; the step stores what it stands for.
-  const text = stepTextField(step.type === "form" ? "" : (step.text ?? ""));
+  const codeOf = codeReader(hasFormulas(space));
+  const text = stepTextField(step.type === "form" ? "" : (step.text ?? ""), codeOf);
   const store = (field: string) =>
-    onChange(step.type === "form" ? step : { ...step, text: storedStepText(field, context.mentionChannel) });
+    onChange(step.type === "form" ? step : { ...step, text: storedStepText(field, context.mentionChannel, codeOf) });
   const textRef = useRef<HTMLTextAreaElement>(null);
   const memberLegend = useId();
   const variables = variablesAt(context.trigger, context.root, step.id);

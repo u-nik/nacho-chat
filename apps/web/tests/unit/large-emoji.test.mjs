@@ -3,8 +3,11 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { pickableEmoji } from "../../src/lib/emoji.ts";
 import { isFewEmoji } from "../../src/lib/large-emoji.ts";
-import { readField } from "../../src/lib/rich-text/read.ts";
-import { writeField } from "../../src/lib/rich-text/write.ts";
+import { readField as readFieldOf } from "../../src/lib/rich-text/read.ts";
+import { writeField as writeFieldOf } from "../../src/lib/rich-text/write.ts";
+
+const readField = (text, ranges, emoji = []) => readFieldOf(text, ranges, emoji, true);
+const writeField = (blocks, source) => writeFieldOf(blocks, source, true);
 
 const RECORDS = createRequire(import.meta.url)("emojibase-data/en/data.json");
 

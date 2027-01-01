@@ -1,6 +1,6 @@
 ---
 title: Settings of a space
-description: All settings of a space and who can change them, from storage, name and icon to invitation links, connected applications, link previews, seen direct messages and the language of the search.
+description: All settings of a space and who can change them, from storage, name and icon to invitation links, connected applications, link previews, seen direct messages, formulas and the language of the search.
 ---
 
 Owners, admins and everybody whose [role](./members-and-roles.md#roles-of-your-own) allows **Manage the space** open the menu behind the name of the space and choose **Settings**. Some sections at the end of the page are visible only to owners.
@@ -37,6 +37,10 @@ The section is missing if the installation has switched off connected applicatio
 **Previews of links** decides whether Nacho shows a card for links in messages. For that, the server opens the linked page. The switch is missing if the installation does not allow such calls.
 
 **Show who has seen a direct message** decides whether people in this space see [that the others have seen their direct messages](../channels/direct-messages.md#see-who-has-seen-your-message). Switched off, nobody sees it any more, also not for earlier messages, and Nacho deletes what it had stored about it in this space. As long as it is on, everybody can still [switch it off for themselves](../account/profile.md#keep-to-yourself-what-you-have-seen).
+
+## Formulas
+
+**Draw formulas** is off at first, and only owners change it. When it is on, the message field has a button for [formulas](../messages/write.md#formulas), and a message shows what stands in it between `$$` and `$$` as a formula, also an earlier one. Whoever sees a formula then loads what draws it once in their browser: mostly a font of 390 kB. As long as it is off, nobody loads any of that, and the text stays as it was typed. The [audit log](./audit-log.md) records the change.
 
 ## Self-deleting messages
 

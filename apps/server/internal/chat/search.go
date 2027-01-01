@@ -114,7 +114,7 @@ func (s *Service) indexHere(ctx context.Context, scope *tenant.Scope, messages .
 	withLink := []uuid.UUID{}
 	for _, message := range messages {
 		// Whether a preview is fetched for it, and what becomes of that, is not asked here (3.20).
-		if links, _ := s.linksOf(message.Body, forwarded[message.ID]); len(links) > 0 {
+		if links, _ := s.linksOf(scope, message.Body, forwarded[message.ID]); len(links) > 0 {
 			withLink = append(withLink, message.ID)
 		}
 	}

@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { codeReader } from "../../src/lib/markdown-syntax.ts";
 import {
   closedEdit,
   editEmoji,
-  editedBody,
+  editedBody as editedBodyOf,
   lacksNames,
   pickedEdit,
-  startedEdit,
+  startedEdit as startedEditOf,
   typedEdit,
   unnamedMembers,
   withKnownNames,
 } from "../../src/lib/message-edit.ts";
+
+const codeIn = codeReader(true);
+const startedEdit = (message, channelName, emoji) => startedEditOf(message, channelName, codeIn, emoji);
+const editedBody = (edit, broadcast, emoji) => editedBodyOf(edit, broadcast, codeIn, emoji);
 
 const ANNA = "11111111-1111-4111-8111-111111111111";
 const CHANNEL = "22222222-2222-4222-8222-222222222222";

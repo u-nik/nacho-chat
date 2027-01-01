@@ -27,10 +27,10 @@ var (
 // Text returns what a message says to its readers, paragraph by paragraph: without the targets of links with markup, and
 // with Gap in place of code and of every address that stands in the text. Like Links, it reads no more Markdown than
 // that takes; other markup stays as it was typed.
-func Text(text string) []string {
-	blocks := prose(text)
+func Text(text string, formulas bool) []string {
+	blocks := prose(text, formulas)
 	for i, block := range blocks {
-		block = blankInlineCode(block, Gap[0])
+		block = blankInlineCode(block, formulas, Gap[0])
 		block = autolink.ReplaceAllString(block, Gap)
 		block = mailLink.ReplaceAllString(block, Gap)
 		block = withoutTargets(block)

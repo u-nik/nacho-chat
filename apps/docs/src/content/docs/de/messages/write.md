@@ -38,7 +38,7 @@ Markiere Text und nutze die Leiste, ein Tastenkürzel oder tippe die Zeichen von
 | Codeblock | drei Backticks davor und danach | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>C</kbd> |
 | [Überschrift](#überschriften) | `# Text`, kleiner mit `##` und `###` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>1</kbd>, <kbd>2</kbd> oder <kbd>3</kbd> |
 | [Tabelle](#tabellen) | senkrechte Striche zwischen den Zellen | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>G</kbd> |
-| [Formel](#formeln) | `$$x^2$$` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>M</kbd> |
+| [Formel](#formeln), wenn der Space sie hat | `$$x^2$$` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>M</kbd> |
 
 Nenne nach den ersten drei Backticks die Sprache, etwa `js` oder `python`, dann erscheint der Codeblock in Farbe. HTML, Bilder in Markdown und waagerechte Linien gibt es nicht; sie bleiben einfacher Text.
 
@@ -64,6 +64,8 @@ Ein `#` ohne Leerzeichen dahinter ist keine Überschrift: `#allgemein` bleibt ei
 Eine Tabelle, die breiter ist als die Nachricht, lässt sich darin seitlich verschieben.
 
 ### Formeln
+
+Vorher muss ein Owner Formeln im Space [einschalten](../space/settings.md#formeln). Bis dahin hat die Leiste keinen Knopf dafür, und `$$x^2$$` bleibt der Text, den du getippt hast.
 
 1. Wähle in der Leiste **Formel**.
 2. Gib die Formel in LaTeX ein, etwa `E = mc^2`. Die Vorschau zeigt, wie sie aussieht.

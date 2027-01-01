@@ -1,5 +1,6 @@
 import { SETTING_SWITCHES } from "../constants/space.ts";
 import type { Schema, Space, SpaceSettingsDraft } from "../types/index.ts";
+import { hasFormulas } from "./spaces.ts";
 import { trimSpace } from "./text.ts";
 
 // The fields of the "Settings" form: name, icon and the switches side by side. What members and guests may is saved on
@@ -16,6 +17,7 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     membersMayConnectApps: space.settings.membersMayConnectApps === true,
     // Likewise: nobody sends a message that deletes itself by default.
     selfDeletingMessages: space.settings.selfDeletingMessages === true,
+    formulas: hasFormulas(space),
     searchLanguage: space.settings.searchLanguage,
   };
 }

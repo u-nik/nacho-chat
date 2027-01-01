@@ -1,7 +1,5 @@
 import { customEmojiPlaces, type EmojiNamed, type EmojiPlace, emojiStandsAlone, emojiText } from "./custom-emoji.ts";
-import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
-
-type CodeOf = (text: string) => readonly CodeRange[];
+import type { CodeOf, CodeRange } from "./markdown-syntax.ts";
 
 // Mentions and references to channels are IDs in the text of a message (specification 3.9): `<@memberId>`,
 // `<@channel>`, `<@here>`, `<@&groupId>` (3.21), `<#conversationId>`, and so is an emoji of the Space, `<:emojiId>`
@@ -349,7 +347,12 @@ function replaced(text: string, replacements: readonly Replacement[]): string {
 // The names in the field's text that go out as an ID, from front to back: every name whose range is intact, and
 // `@channel` and `@here` where the person may use them (`broadcast`). In code, everything stays as typed: the history
 // shows no names for IDs there.
-function mentionPlaces(text: string, ranges: readonly MentionRange[], broadcast: boolean): Replacement[] {
+function mentionPlaces(
+  text: string,
+  ranges: readonly MentionRange[],
+  broadcast: boolean,
+  codeOf: CodeOf,
+): Replacement[] {
   const at = new Map(ranges.map((range) => [range.at, range]));
   // What would become an ID at this position, and how much text it replaces.
   const tokenAt = (index: number): Replacement | null => {
@@ -365,7 +368,7 @@ function mentionPlaces(text: string, ranges: readonly MentionRange[], broadcast:
   let code: readonly CodeRange[] | null = null;
   let next = 0;
   const inCode = (index: number): boolean => {
-    code ??= codeRanges(text);
+    code ??= codeOf(text);
     while (next < code.length && (code[next]?.[1] ?? 0) <= index) {
       next += 1;
     }
@@ -386,9 +389,14 @@ function mentionPlaces(text: string, ranges: readonly MentionRange[], broadcast:
 }
 
 // Turns the field's text into the one the server stores: every name whose range is intact becomes the ID behind it.
-// `broadcast`: the person may use `@channel` and `@here` here; otherwise both stay text.
-export function encodeMentions(text: string, ranges: readonly MentionRange[], broadcast: boolean): string {
-  return replaced(text, mentionPlaces(text, ranges, broadcast));
+// `broadcast`: the person may use `@channel` and `@here` here; otherwise both stay text. `codeOf` says where code is.
+export function encodeMentions(
+  text: string,
+  ranges: readonly MentionRange[],
+  broadcast: boolean,
+  codeOf: CodeOf,
+): string {
+  return replaced(text, mentionPlaces(text, ranges, broadcast, codeOf));
 }
 
 // Where in the field's text the name of an emoji goes out as that emoji: the places encodeCustomEmoji finds once the
@@ -399,15 +407,16 @@ export function emojiPlaces(
   ranges: readonly MentionRange[],
   broadcast: boolean,
   emoji: readonly EmojiNamed[],
+  codeOf: CodeOf,
 ): EmojiPlace[] {
   if (emoji.length === 0 || !text.includes(":")) {
     return [];
   }
-  const names = mentionPlaces(text, ranges, broadcast);
+  const names = mentionPlaces(text, ranges, broadcast, codeOf);
   // How much longer the text got up to the place, by the names before it.
   let shift = 0;
   let next = 0;
-  return customEmojiPlaces(replaced(text, names), emoji).map((place) => {
+  return customEmojiPlaces(replaced(text, names), emoji, codeOf).map((place) => {
     for (let name = names[next]; name !== undefined && name.at + shift < place.at; name = names[next]) {
       shift += name.token.length - name.length;
       next += 1;
@@ -451,13 +460,13 @@ export interface DecodedText {
 
 // Turns a stored text into the one in the composer. An ID whose name is not known stays as it is and goes out again
 // like that; likewise one in code. `codeOf` says where code is; for a summary that sends nothing back, what is known
-// without waiting is enough (knownCodeRanges). `groups` are the groups the message mentions, with their handle, `emoji`
+// without waiting is enough (knownCodeReader). `groups` are the groups the message mentions, with their handle, `emoji`
 // the emoji of the Space it shows, which become `:name:`.
 export function decodeMentions(
   body: string,
   members: readonly { id: string; name: string }[],
   channelName: (id: string) => string | null,
-  codeOf: CodeOf = codeRanges,
+  codeOf: CodeOf,
   groups: readonly { id: string; handle: string }[] = [],
   emoji: readonly { id: string; name: string }[] = [],
 ): DecodedText {

@@ -1,10 +1,8 @@
 import type { components } from "./api/schema";
-import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
+import type { CodeOf, CodeRange } from "./markdown-syntax.ts";
 
 type CustomEmojiList = components["schemas"]["CustomEmojiList"];
 type CustomEmoji = components["schemas"]["CustomEmoji"];
-
-type CodeOf = (text: string) => readonly CodeRange[];
 
 // An emoji of the Space (specification 3.28) is a token in the stored text and a reaction: `<:emojiId>`. The composer
 // shows and takes its name between colons, `:name:`; this file translates in both directions and holds the rules for a
@@ -128,13 +126,9 @@ export function colonNames(text: string, counts: (name: string, at: number) => b
 }
 
 // Where `:name:` goes out as the token of the Space's emoji of that name: where it stands on its own (emojiStandsAlone)
-// and not in code, where what was typed goes out. A name no emoji has stays as typed. The rich-text field shows the
-// picture in exactly these places (mentions.ts, `emojiPlaces`).
-export function customEmojiPlaces(
-  text: string,
-  emoji: readonly EmojiNamed[],
-  codeOf: CodeOf = codeRanges,
-): EmojiPlace[] {
+// and not in code (`codeOf`), where what was typed goes out. A name no emoji has stays as typed. The rich-text field
+// shows the picture in exactly these places (mentions.ts, `emojiPlaces`).
+export function customEmojiPlaces(text: string, emoji: readonly EmojiNamed[], codeOf: CodeOf): EmojiPlace[] {
   if (emoji.length === 0 || !text.includes(":")) {
     return [];
   }
@@ -151,7 +145,7 @@ export function customEmojiPlaces(
 }
 
 // Turns `:name:` into the token of the Space's emoji of that name, where it goes out as one (`customEmojiPlaces`).
-export function encodeCustomEmoji(text: string, emoji: readonly EmojiNamed[], codeOf: CodeOf = codeRanges): string {
+export function encodeCustomEmoji(text: string, emoji: readonly EmojiNamed[], codeOf: CodeOf): string {
   let encoded = "";
   let end = 0;
   for (const place of customEmojiPlaces(text, emoji, codeOf)) {
@@ -220,7 +214,7 @@ export type EmojiTextPart<T> = { kind: "text"; text: string } | { kind: "emoji";
 export function splitEmojiTokens<T extends EmojiNamed>(
   text: string,
   emoji: readonly T[],
-  codeOf: CodeOf = codeRanges,
+  codeOf: CodeOf,
 ): EmojiTextPart<T>[] {
   const parts: EmojiTextPart<T>[] = [];
   let end = 0;
@@ -260,7 +254,7 @@ export function emojiSummary<T extends EmojiNamed>(
   text: string,
   emoji: readonly T[],
   limit: number,
-  codeOf: CodeOf = codeRanges,
+  codeOf: CodeOf,
 ): EmojiTextPart<T>[] {
   return summaryOf(splitEmojiTokens(text, emoji, codeOf), limit);
 }

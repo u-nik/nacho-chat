@@ -3,7 +3,16 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { TABLE_CELLS_MAX, TABLE_COLUMNS_MAX, TABLE_ROWS_MAX } from "../../src/constants/chat.ts";
 import { LIMITS } from "../../src/constants/limits.ts";
-import { codeRanges, parseReading, syntaxTree } from "../../src/lib/markdown-syntax.ts";
+import {
+  codeRanges as codeRangesOf,
+  parseReading as parseReadingOf,
+  syntaxTree as syntaxTreeOf,
+} from "../../src/lib/markdown-syntax.ts";
+
+// The Space has formulas here; what is different without them has its own tests.
+const codeRanges = (text) => codeRangesOf(text, true);
+const parseReading = (text) => parseReadingOf(text, true);
+const syntaxTree = (text) => syntaxTreeOf(text, true);
 
 // The headings, tables and formulas in a text, from front to back: each with its text as the parser reads it.
 function structures(text) {
@@ -102,6 +111,17 @@ test("two dollar signs on each side make a formula; prices are none", () => {
   ]) {
     assert.deepEqual(structures(price), [], price);
   }
+});
+
+test("where the Space has no formulas, there are headings and tables, and two dollar signs are text", () => {
+  const types = (node) => [node.type, ...(node.children ?? []).flatMap(types)];
+  const text = "# A $$x$$\n| $$a | b$$ |\n|---|---|\n$$\n\n$$\n# B\n$$";
+  const found = types(syntaxTreeOf(text, false));
+  assert.equal(found.filter((type) => type === "heading").length, 2);
+  assert.equal(found.filter((type) => type === "table").length, 1);
+  assert.equal(found.filter((type) => type === "tableCell").length, 3);
+  assert.equal(found.includes("math") || found.includes("inlineMath"), false);
+  assert.equal(types(syntaxTree(text)).includes("inlineMath"), true);
 });
 
 test("a formula counts as code, with its dollar signs: nothing in it is a mention", () => {

@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { TABLE_COLUMNS_MAX, TABLE_ROWS_MAX } from "@/constants/chat";
 import type { EmojiPicture } from "@/lib/custom-emoji";
 import type { MentionPick, MentionRange } from "@/lib/mentions";
-import type { RichController } from "@/lib/rich-text/controller";
+import type { RichCallbacks, RichController } from "@/lib/rich-text/controller";
 import {
   EMPTY_VIEW,
   type EmojiElement,
@@ -59,6 +59,8 @@ interface RichFieldOptions {
   emoji: readonly EmojiPicture[];
   // Whether `@channel` and `@here` go out as IDs.
   broadcast: boolean;
+  // Whether the Space has formulas.
+  formulas: boolean;
   // What is on its way no longer changes.
   locked: boolean;
   // The text area shown before: whoever writes in it goes on writing in the editor.
@@ -79,6 +81,8 @@ export interface RichField {
   // The emoji in the field, each with its element and its pictures. null: it left the Space while an input method writes,
   // and the editor makes it text once that is done.
   emoji: readonly (EmojiElement & { emoji: EmojiPicture | null })[];
+  // Whether formulas can be written here.
+  hasFormulas: boolean;
   // The formulas in the field, each with its element.
   formulas: readonly FormulaPlace[];
   // Whoever changes formulas (the toolbar) puts here what opens its dialog: Enter on a formula or a click asks for it.
@@ -94,13 +98,13 @@ export interface RichField {
 // names. The editor reports every change as the field's text with the names in it; a text from outside (an emptied
 // field after sending) replaces what it holds.
 export function useRichField(options: RichFieldOptions): RichField {
-  const { wanted, text, ranges, known, emoji, broadcast, locked, inputRef } = options;
+  const { wanted, text, ranges, known, emoji, broadcast, formulas, locked, inputRef } = options;
   const [module, setModule] = useState<RichTextModule | null>(loaded);
   const [controller, setController] = useState<RichController | null>(null);
   const [failed, setFailed] = useState(false);
   const [view, setView] = useState<RichView>(EMPTY_VIEW);
   const [shown, setShown] = useState<readonly EmojiElement[]>([]);
-  const [formulas, setFormulas] = useState<readonly FormulaPlace[]>([]);
+  const [drawn, setDrawn] = useState<readonly FormulaPlace[]>([]);
   const openFormula = useRef<((formula: FormulaState) => void) | null>(null);
   const texts = useMessages().composer.format;
   const tellTableAsText = useEffectEvent(() => {
@@ -146,12 +150,12 @@ export function useRichField(options: RichFieldOptions): RichField {
     if (!wanted || module === null) {
       return;
     }
-    const created = module.createRichController({
+    const callbacks: RichCallbacks = {
       // At once, as a text area's input: Enter right after the last character sends the text with it.
       change: (field) => flushSync(() => latest.current.change(field.text, field.ranges)),
       view: (next) => setView((current) => (sameView(current, next) ? current : next)),
       emoji: setShown,
-      formulas: setFormulas,
+      formulas: setDrawn,
       openFormula: (formula) => openFormula.current?.(formula),
       tableAsText: () => tellTableAsText(),
       key: (event) =>
@@ -162,8 +166,11 @@ export function useRichField(options: RichFieldOptions): RichField {
           preventDefault: () => event.preventDefault(),
         }),
       paste: (event) => event.clipboardData !== null && (latest.current.paste?.(event.clipboardData) ?? false),
-    });
-    focusOnAttach.current = inputRef.current !== null && document.activeElement === inputRef.current;
+    };
+    const created = module.createRichController(callbacks, formulas);
+    const active = document.activeElement;
+    // Also from the editor before, where the Space switched formulas on or off.
+    focusOnAttach.current = active !== null && (active === inputRef.current || active === root.current);
     created.setEmoji(latest.current.emoji, latest.current.broadcast);
     created.load(latest.current.text, latest.current.ranges);
     setController(created);
@@ -172,9 +179,9 @@ export function useRichField(options: RichFieldOptions): RichField {
       setController(null);
       setView(EMPTY_VIEW);
       setShown([]);
-      setFormulas([]);
+      setDrawn([]);
     };
-  }, [wanted, module, inputRef]);
+  }, [wanted, module, formulas, inputRef]);
 
   useLayoutEffect(() => {
     controller?.load(text, ranges);
@@ -242,5 +249,16 @@ export function useRichField(options: RichFieldOptions): RichField {
     ...place,
     emoji: emoji.find((entry) => entry.name === place.name) ?? null,
   }));
-  return { controller, failed, view, emoji: pictures, formulas, openFormula, rootRef, root, focusAfterSwitch };
+  return {
+    controller,
+    failed,
+    view,
+    emoji: pictures,
+    hasFormulas: formulas,
+    formulas: drawn,
+    openFormula,
+    rootRef,
+    root,
+    focusAfterSwitch,
+  };
 }

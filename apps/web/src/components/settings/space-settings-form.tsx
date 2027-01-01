@@ -7,6 +7,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
 import {
   APPLICATION_SWITCHES,
+  FORMULA_SWITCHES,
   INVITATION_SWITCHES,
   MESSAGE_SWITCHES,
   SEARCH_LANGUAGES,
@@ -21,8 +22,18 @@ import { useSpaceSettingsForm } from "./use-space-settings-form";
 // A Space's name, icon, switches and search language, saved as one form.
 export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: string }) {
   const messages = useMessages();
-  const { form, submit, busy, nameError, iconError, previewIcon, mayOpenToApplications, mayAllowSelfDeleting, error } =
-    useSpaceSettingsForm(spaceId);
+  const {
+    form,
+    submit,
+    busy,
+    nameError,
+    iconError,
+    previewIcon,
+    mayOpenToApplications,
+    mayAllowSelfDeleting,
+    mayAllowFormulas,
+    error,
+  } = useSpaceSettingsForm(spaceId);
   const texts = messages.settings;
   return (
     <form
@@ -105,6 +116,14 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
             keys={MESSAGE_SWITCHES.filter((key) => key !== "linkPreviews" || publicConfig.linkPreviews)}
             values={form.draft}
             onChange={(key, checked) => form.setField(key, checked)}
+          />
+        </Section>
+        <Section title={texts.formulas.title} description={texts.formulas.text}>
+          <SettingSwitches
+            keys={FORMULA_SWITCHES}
+            values={form.draft}
+            onChange={(key, checked) => form.setField(key, checked)}
+            lock={mayAllowFormulas ? null : { text: texts.applications.ownersOnly, code: "owner" }}
           />
         </Section>
         <Section title={texts.selfDeleting.title} description={texts.selfDeleting.text}>

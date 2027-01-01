@@ -83,6 +83,8 @@ const ACTIONS: readonly Action[] = [
   { id: "format.formula", icon: Sigma, kind: "formula" },
 ];
 
+const WITHOUT_FORMULA = ACTIONS.filter((action) => action.kind !== "formula");
+
 // In a code block the text is code as it stands: no format, no link and no formula there, which the message would not
 // show. A cell of a table holds one line, several of them have no one place for a link or a formula, and a selected
 // formula is no text.
@@ -165,7 +167,9 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
   const hotkeys = useAppHotkeys();
   const format = useHotkeyFormat();
   const { controller, view, root, openFormula: formulaAsked } = field;
-  const [active, setActive] = useState(0);
+  const actions = field.hasFormulas ? ACTIONS : WITHOUT_FORMULA;
+  const [chosen, setActive] = useState(0);
+  const active = Math.min(chosen, actions.length - 1);
   const [announced, setAnnounced] = useState<{ id: number; text: string } | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [address, setAddress] = useState("");
@@ -293,7 +297,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
 
   useHotkeys(
     [
-      ...ACTIONS.flatMap((action) =>
+      ...actions.flatMap((action) =>
         action.kind === "size" ? [] : [{ hotkey: HOTKEYS[action.id], callback: () => run(action) }],
       ),
       ...LINE_SIZES.map((size) => ({ hotkey: HOTKEYS[SIZES[size].id], callback: () => setSize(size) })),
@@ -306,7 +310,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
     if (event.target instanceof Node && !event.currentTarget.contains(event.target)) {
       return;
     }
-    const last = ACTIONS.length - 1;
+    const last = actions.length - 1;
     const next =
       event.key === "ArrowRight"
         ? active === last
@@ -418,7 +422,7 @@ export function FormatToolbar({ field, locked, end, shown = true, onNeeded, test
             onKeyDown={move}
             data-testid={testId}
           >
-            {ACTIONS.map((action, index) => {
+            {actions.map((action, index) => {
               const Icon = action.kind === "size" ? SIZES[view.formats.size ?? 0].icon : action.icon;
               const on = pressed(action, view.formats);
               // A button that opens something says that, and not that it is pressed.

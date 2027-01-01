@@ -199,16 +199,20 @@ where r.space_id = @space_id
 order by r.removed_at
 limit @max_rows;
 
--- name: RemovePreviewsBehind :exec
--- The previews of a deleted message go with its text (kept is 0), and those of a message whose copy of another one is
--- cleared: the ones behind the links of its own text, of which it has kept[i]. Their pictures are noted for removal. The
--- messages are locked before, and one call takes all of them, in the order of the locks.
+-- name: RemovePreviewsExcept :exec
+-- The previews of a deleted message go with its text, and those of a message whose copy of another one is cleared, except
+-- for the links of its own text: message kept_ids[i] has kept_urls[i]. Their pictures are noted for removal. The messages
+-- are locked before, and one call takes all of them, in the order of the locks.
 with held as (
     select l.message_id, l.position
     from link_previews l
-    join (select unnest(@message_ids::uuid[]) as message_id, unnest(@kept::integer[]) as links) k
-      on k.message_id = l.message_id and l.position >= k.links
     where l.space_id = @space_id
+      and l.message_id = any (@message_ids::uuid[])
+      and not exists (
+          select 1
+          from (select unnest(@kept_ids::uuid[]) as message_id, unnest(@kept_urls::text[]) as url) k
+          where k.message_id = l.message_id
+            and k.url = l.url)
     order by l.message_id, l.position
     for update of l),
 removed as (

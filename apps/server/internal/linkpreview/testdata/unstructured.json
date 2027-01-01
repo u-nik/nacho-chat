@@ -8,6 +8,7 @@
   { "name": "a pipe in a cell", "text": "| a \\| b | `c \\| d` |\n|--|--|", "reads": "a \\| b `c \\| d`" },
   { "name": "a table in a quote", "text": "> | a | b |\n> |--|--|\n> | 1 | 2 |", "reads": "> a b 1 2" },
   { "name": "a row of dashes as an item is no table", "text": "a | b\n- | -", "reads": "a | b - | -" },
-  { "name": "a formula keeps its signs, like code", "text": "Therefore $$a | b$$\n$$\n# c\n$$", "reads": "Therefore $$a | b$$ $$ # c $$" },
+  { "name": "a formula keeps its signs, like code", "formulas": true, "text": "Therefore $$a | b$$\n$$\n# c\n$$", "reads": "Therefore $$a | b$$ $$ # c $$" },
+  { "name": "without formulas, what stands between two dollar signs is a text like any other", "formulas": false, "text": "Therefore $$a | b$$\n$$\n# c\n$$", "reads": "Therefore $$a | b$$ $$ c $$" },
   { "name": "nothing in code is structure", "text": "```\n# a\n| b |\n|--|\n```\n\n    # c", "reads": "``` # a | b | |--| ``` # c" }
 ]

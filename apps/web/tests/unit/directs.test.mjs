@@ -74,7 +74,7 @@ const list = (...messages) => ({
 });
 const ids = (entries) => entries.map((entry) => entry.conversation.id);
 const text = (parts) => parts.map((part) => (part.kind === "text" ? part.text : `[${part.emoji.name}]`)).join("");
-const line = (what, where = conversation("a")) => text(lastLine(what, where, OWN.id, NAMES, TEXTS));
+const line = (what, where = conversation("a")) => text(lastLine(what, where, OWN.id, NAMES, TEXTS, true));
 
 test("the direct message in which something was said last comes first; channels are not among them", () => {
   const conversations = [

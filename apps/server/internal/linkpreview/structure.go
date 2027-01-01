@@ -112,8 +112,8 @@ func cellsOf(line string, columns int) []string {
 
 // Unstructured returns a text as it reads in one line: the text of a heading without its signs, and the cells of a table
 // one after the other. Everything else stays as it was typed.
-func Unstructured(text string) string {
-	read := structure(text)
+func Unstructured(text string, formulas bool) string {
+	read := structure(text, formulas)
 	if len(read.plain) == 0 {
 		return text
 	}

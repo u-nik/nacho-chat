@@ -9,11 +9,13 @@ import { type CommandAttempt, nextAttempt } from "@/lib/command-attempt";
 import { bodyProblem, remainingNearLimit } from "@/lib/composer";
 import { isChannel } from "@/lib/conversations";
 import type { EmojiPicture } from "@/lib/custom-emoji";
+import { codeReader } from "@/lib/markdown-syntax";
 import { copiedMentions, type MentionPick, type MentionRange, NO_MENTIONS, type Trigger } from "@/lib/mentions";
 import { editedBody, type MessageEdit, pickedEdit, typedEdit } from "@/lib/message-edit";
 import { canMentionChannel } from "@/lib/permissions";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { applyMessage } from "@/lib/queries/sync";
+import { hasFormulas } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
 
@@ -53,7 +55,11 @@ export function useForwardForm(space: Space, message: Message, target: Conversat
   });
   const attempt = useRef<CommandAttempt | null>(null);
   const broadcast = target !== null && canMentionChannel(space, target.kind);
-  const body = useMemo(() => editedBody(comment, broadcast, customEmoji), [comment, broadcast, customEmoji]);
+  const codeOf = codeReader(hasFormulas(space));
+  const body = useMemo(
+    () => editedBody(comment, broadcast, codeOf, customEmoji),
+    [comment, broadcast, codeOf, customEmoji],
+  );
 
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", {
     onSuccess: (sent, variables) => {

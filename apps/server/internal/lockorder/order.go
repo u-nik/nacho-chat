@@ -338,7 +338,7 @@ var ofOurs = []Exception{
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
-		Query: "RemovePreviewsBehind", Table: "link_previews", After: []string{"memberships"},
+		Query: "RemovePreviewsExcept", Table: "link_previews", After: []string{"memberships"},
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
@@ -346,7 +346,7 @@ var ofOurs = []Exception{
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
-		Query: "RemovePreviewsBehind", Table: "link_preview_images_removed", After: []string{"memberships"},
+		Query: "RemovePreviewsExcept", Table: "link_preview_images_removed", After: []string{"memberships"},
 		Reason: "notes pictures under names of their own that nobody else notes",
 	},
 	{

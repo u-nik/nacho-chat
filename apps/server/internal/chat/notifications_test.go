@@ -195,22 +195,22 @@ func TestTheBodyOfANotificationReadsWithoutIDs(t *testing.T) {
 		{"nothing at all", "en", message("  "), ""},
 	}
 	for _, tc := range cases {
-		if got := notificationBody(tc.language, tc.message, channels); got != tc.want {
+		if got := notificationBody(tc.language, tc.message, channels, true); got != tc.want {
 			t.Errorf("%s: body = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 
 	// Cut by characters, not bytes, and only when there is more than fits.
 	exact := strings.Repeat("ß", maxNotificationBody)
-	if got := notificationBody("en", message(exact), nil); got != exact {
+	if got := notificationBody("en", message(exact), nil, true); got != exact {
 		t.Errorf("a text of exactly %d characters was cut to %d", maxNotificationBody, utf8.RuneCountInString(got))
 	}
-	long := notificationBody("en", message(exact+"ß"), nil)
+	long := notificationBody("en", message(exact+"ß"), nil, true)
 	if utf8.RuneCountInString(long) != maxNotificationBody || !strings.HasSuffix(long, "ß…") || !utf8.ValidString(long) {
 		t.Errorf("a longer text is shown in %d characters: %q", utf8.RuneCountInString(long), long)
 	}
 	// A name is put in before the cut: an id never shows half.
-	if got := notificationBody("en", message(strings.Repeat("a", 190)+" <@"+bob.String()+"> and more to say"), nil); !strings.HasSuffix(got, " @Bob and…") {
+	if got := notificationBody("en", message(strings.Repeat("a", 190)+" <@"+bob.String()+"> and more to say"), nil, true); !strings.HasSuffix(got, " @Bob and…") {
 		t.Errorf("cut next to a mention: %q", got)
 	}
 }

@@ -3,8 +3,8 @@ import { gfmTable } from "micromark-extension-gfm-table";
 import { math } from "micromark-extension-math";
 import { TABLE_CELLS_MAX, TABLE_COLUMNS_MAX, TABLE_ROWS_MAX } from "../constants/chat.ts";
 
-// Headings, tables and formulas of a message (specification 3.7), each a little stricter than the syntax it comes from.
-// markdown-syntax.ts puts them together with the rest of the subset.
+// Headings, tables and, where the Space has them, formulas of a message (specification 3.7), each a little stricter
+// than the syntax it comes from. markdown-syntax.ts puts them together with the rest of the subset.
 
 type Construct = typeof headingAtx;
 type State = Parameters<Construct["tokenize"]>[1];
@@ -176,8 +176,8 @@ interface SyntaxSettings {
   fromMarkdownExtensions?: unknown[];
 }
 
-// remark plugin: headings, tables and formulas.
-export function structureSyntax(this: Processor): void {
+// remark plugin: headings, tables and formulas; without `formulas`, dollar signs are text.
+export function structureSyntax(this: Processor, { formulas }: { formulas: boolean }): void {
   // The lines in which no table begins, and whether there are tables at all.
   let refusedLines = new Set<number>();
   let tables = true;
@@ -186,7 +186,7 @@ export function structureSyntax(this: Processor): void {
   settings.micromarkExtensions.push({
     flow: {
       35: heading,
-      [DOLLAR]: formulaBlock,
+      ...(formulas && { [DOLLAR]: formulaBlock }),
       null: {
         ...table,
         name: "limitedTable",
@@ -195,7 +195,7 @@ export function structureSyntax(this: Processor): void {
         },
       } satisfies Construct,
     },
-    text: { [DOLLAR]: formulaInText },
+    text: formulas ? { [DOLLAR]: formulaInText } : {},
   });
   settings.fromMarkdownExtensions ??= [];
   settings.fromMarkdownExtensions.push(formulaNodes);

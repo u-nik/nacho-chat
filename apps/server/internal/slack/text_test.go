@@ -90,8 +90,10 @@ func TestTheMarkupOfSlackBecomesMarkdown(t *testing.T) {
 				t.Fatalf("%q\n got %q\nwant %q", test.slack, got, test.want)
 			}
 			// Slack has neither headings nor tables: whoever reads messages must find none in what the import writes.
-			if read := linkpreview.Unstructured(got); read != got {
-				t.Fatalf("%q reads as %q", got, read)
+			for _, formulas := range []bool{true, false} {
+				if read := linkpreview.Unstructured(got, formulas); read != got {
+					t.Fatalf("%q reads as %q, formulas %t", got, read, formulas)
+				}
 			}
 		})
 	}

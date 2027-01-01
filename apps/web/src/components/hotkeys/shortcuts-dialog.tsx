@@ -4,6 +4,7 @@ import { SettingSwitch } from "@/components/form/setting-switch";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
 import { FocusKeeper } from "@/components/layout/focus-keeper";
+import { useActiveSpace } from "@/components/space/use-active-space";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { HOTKEY_GROUPS, HOTKEYS, type HotkeyId } from "@/constants/hotkeys";
+import { hasFormulas } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import { useHotkeySync } from "./hotkey-sync";
 import { ShortcutRow } from "./shortcut-row";
@@ -93,7 +95,11 @@ function EditLastRow() {
 // again.
 function ShortcutList({ recording, onRecording, onClose }: ShortcutListProps) {
   const texts = useMessages().hotkeys;
-  const items = useAppHotkeyList();
+  const space = useActiveSpace();
+  // Where the Space has no formulas, neither the button nor its shortcut is there (specification 3.7).
+  const items = useAppHotkeyList().filter(
+    ({ appHotkey }) => appHotkey.id !== "format.formula" || space === null || hasFormulas(space),
+  );
   const sync = useHotkeySync();
   // What is being saved or not loaded yet from the account cannot be changed meanwhile.
   const fixed = sync.pending || sync.waiting;

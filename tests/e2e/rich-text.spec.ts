@@ -339,7 +339,6 @@ test("the toolbar is a labeled toolbar operated by keyboard, and the field a lab
       - button "Zitat" [pressed=false]
       - button "Codeblock" [pressed=false]
       - button "Tabelle"
-      - button "Formel"
   `);
   await expect(formatButton(page, "format.bold")).toHaveAttribute("title", /^Fett \(.+\)$/);
 
@@ -360,7 +359,7 @@ test("the toolbar is a labeled toolbar operated by keyboard, and the field a lab
   await page.keyboard.press("ArrowRight");
   await expect(formatButton(page, "format.bold")).toBeFocused();
   await page.keyboard.press("End");
-  await expect(formatButton(page, "format.formula")).toBeFocused();
+  await expect(formatButton(page, "format.table")).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(formatButton(page, "format.size")).toBeFocused();
   await page.keyboard.press("ArrowLeft");

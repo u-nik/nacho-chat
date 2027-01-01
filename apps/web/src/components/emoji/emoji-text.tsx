@@ -1,5 +1,5 @@
 import { emojiSummary } from "@/lib/custom-emoji";
-import { knownCodeRanges } from "@/lib/markdown-syntax";
+import { knownCodeReader } from "@/lib/markdown-syntax";
 import type { CustomEmojiRef } from "@/types";
 import { CustomEmojiImage } from "./custom-emoji-image";
 
@@ -10,12 +10,14 @@ interface EmojiTextProps {
   customEmoji: readonly CustomEmojiRef[] | undefined;
   // How many characters the summary keeps; an emoji counts as one.
   limit: number;
+  // Whether the Space has formulas: what stands in one is no emoji.
+  formulas: boolean;
 }
 
 // The summary of a message in one line, such as in the list of threads or of pins, with the emoji of the Space as
-// pictures (3.28). Of a long text that nobody has read yet, only the beginning is read for code (knownCodeRanges).
-export function EmojiText({ text, customEmoji, limit }: EmojiTextProps) {
-  return emojiSummary(text, customEmoji ?? [], limit, knownCodeRanges).map((part, index) => {
+// pictures (3.28). Of a long text that nobody has read yet, only the beginning is read for code (knownCodeReader).
+export function EmojiText({ text, customEmoji, limit, formulas }: EmojiTextProps) {
+  return emojiSummary(text, customEmoji ?? [], limit, knownCodeReader(formulas)).map((part, index) => {
     // The pieces of a text are fixed: their position names them.
     const key = `${index}`;
     return part.kind === "text" ? (

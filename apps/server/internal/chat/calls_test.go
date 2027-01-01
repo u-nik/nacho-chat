@@ -59,7 +59,7 @@ func TestANotificationAboutACallSaysWhatItIs(t *testing.T) {
 		{"de", over, "Anruf beendet"},
 		{"en", over, "Call ended"},
 	} {
-		if got := notificationBody(tc.language, tc.message, nil); got != tc.want {
+		if got := notificationBody(tc.language, tc.message, nil, true); got != tc.want {
 			t.Errorf("notificationBody(%s, ended %v) = %q, want %q", tc.language, tc.message.Call.EndedAt != nil, got, tc.want)
 		}
 	}

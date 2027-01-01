@@ -69,10 +69,51 @@ func TestLinks(t *testing.T) {
 		{"nothing", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Links(tc.text, own, 3); !slices.Equal(got, tc.want) {
-				t.Fatalf("got %q, want %q", got, tc.want)
+			for _, formulas := range settingsFor(tc.text) {
+				if got := Links(tc.text, formulas, own, 3); !slices.Equal(got, tc.want) {
+					t.Fatalf("formulas %t: got %q, want %q", formulas, got, tc.want)
+				}
 			}
 		})
+	}
+}
+
+// settingsFor returns the settings for formulas a text is read with: both, as long as it has no signs of one.
+func settingsFor(text string) []bool {
+	if strings.Contains(text, formulaSign) {
+		return []bool{true}
+	}
+	return []bool{true, false}
+}
+
+// Where the space has no formulas, two dollar signs are text, and what stands between them reads like any other text.
+func TestWithoutFormulasDollarSignsAreText(t *testing.T) {
+	for text, want := range map[string]struct {
+		links []string
+		says  []string
+		reads string
+	}{
+		"$$https://a.example$$ b": {[]string{"https://a.example$$"}, []string{"$$" + Gap + " b"}, "$$https://a.example$$ b"},
+		"a $$b$$":                 {nil, []string{"a $$b$$"}, "a $$b$$"},
+		"$$\na\n\n# b\n$$\nhttps://c.example": {
+			[]string{"https://c.example"}, []string{"$$\na", "b", "$$\n" + Gap}, "$$\na\n\nb\n$$\nhttps://c.example",
+		},
+		"$$ `https://a.example $$` https://b.example": {
+			[]string{"https://b.example"}, []string{"$$ " + strings.Repeat(Gap, 22) + " " + Gap}, "$$ `https://a.example $$` https://b.example",
+		},
+		"$$\n- https://a.example\n\n|a|b|\n|--|--|\n|c|https://b.example|": {
+			[]string{"https://a.example", "https://b.example"}, []string{"$$", Gap, "a", "b", "c", Gap}, "$$\n- https://a.example\n\na b\n\nc https://b.example",
+		},
+	} {
+		if got := Links(text, false, own, 3); !slices.Equal(got, want.links) {
+			t.Errorf("Links(%q) = %q, want %q", text, got, want.links)
+		}
+		if got := Text(text, false); !slices.Equal(got, want.says) {
+			t.Errorf("Text(%q) = %q, want %q", text, got, want.says)
+		}
+		if got := Unstructured(text, false); got != want.reads {
+			t.Errorf("Unstructured(%q) = %q, want %q", text, got, want.reads)
+		}
 	}
 }
 
@@ -102,8 +143,10 @@ func TestText(t *testing.T) {
 		"-\ta\n\n\tb\n\n\t\tc":                 {"a", "b"},
 		"a &amp; b &nothing; c":                {"a & b &nothing; c"},
 	} {
-		if got := Text(text); !slices.Equal(got, want) {
-			t.Errorf("Text(%q) = %q, want %q", text, got, want)
+		for _, formulas := range settingsFor(text) {
+			if got := Text(text, formulas); !slices.Equal(got, want) {
+				t.Errorf("Text(%q, %t) = %q, want %q", text, formulas, got, want)
+			}
 		}
 	}
 }
@@ -114,13 +157,22 @@ func TestATextReadsInOneLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cases []struct{ Name, Text, Reads string }
+	var cases []struct {
+		Name, Text, Reads string
+		// Formulas is the setting the case is about; without it, both read the same.
+		Formulas *bool
+	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range cases {
-		if got := strings.Join(strings.Fields(Unstructured(tc.Text)), " "); got != tc.Reads {
-			t.Errorf("%s: got %q, want %q", tc.Name, got, tc.Reads)
+		for _, formulas := range []bool{true, false} {
+			if tc.Formulas != nil && *tc.Formulas != formulas {
+				continue
+			}
+			if got := strings.Join(strings.Fields(Unstructured(tc.Text, formulas)), " "); got != tc.Reads {
+				t.Errorf("%s, formulas %t: got %q, want %q", tc.Name, formulas, got, tc.Reads)
+			}
 		}
 	}
 }
@@ -142,7 +194,7 @@ func TestATableAboveTheLimitsIsText(t *testing.T) {
 		{"a wide header above thousands of rows", table(500, 4500), 1},
 	} {
 		start := time.Now()
-		if got := len(Text(tc.text)); got != tc.cells {
+		if got := len(Text(tc.text, true)); got != tc.cells {
 			t.Errorf("%s: %d paragraphs and cells, want %d", tc.name, got, tc.cells)
 		}
 		if took := time.Since(start); took > time.Second {
@@ -153,12 +205,12 @@ func TestATableAboveTheLimitsIsText(t *testing.T) {
 
 func TestALinkTooLongGetsNoPreview(t *testing.T) {
 	long := "https://example.com/" + strings.Repeat("a", MaxURLLength)
-	if got := Links(long+" https://short.example", own, 3); !slices.Equal(got, []string{"https://short.example"}) {
+	if got := Links(long+" https://short.example", true, own, 3); !slices.Equal(got, []string{"https://short.example"}) {
 		t.Fatalf("got %q", got)
 	}
 	// Shorter as written, longer as an address: every ä takes six bytes once escaped.
 	escaped := "https://example.com/" + strings.Repeat("ä", 700)
-	if got := Links(escaped+" https://short.example", own, 3); !slices.Equal(got, []string{"https://short.example"}) {
+	if got := Links(escaped+" https://short.example", true, own, 3); !slices.Equal(got, []string{"https://short.example"}) {
 		t.Fatalf("got %d links, the first %d bytes long", len(got), len(got[0]))
 	}
 }
@@ -166,7 +218,7 @@ func TestALinkTooLongGetsNoPreview(t *testing.T) {
 func TestOnlyAHostInASCIIIsLowerCased(t *testing.T) {
 	// U+0130 becomes "i" in Go's lower case but "i̇" under IDNA: the host as written stays, as an address
 	// escaped.
-	if got := Links("https://İX.example/a", own, 3); !slices.Equal(got, []string{"https://%C4%B0X.example/a"}) {
+	if got := Links("https://İX.example/a", true, own, 3); !slices.Equal(got, []string{"https://%C4%B0X.example/a"}) {
 		t.Fatalf("got %q", got)
 	}
 }

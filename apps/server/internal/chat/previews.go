@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -91,7 +92,7 @@ func (LinkPreviewArgs) InsertOpts() river.InsertOpts {
 // own; the same holds for that one. fresh says that the message is new and has none yet. The caller holds the lock of the
 // message.
 func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message dbgen.Message, carried carriedText, fresh bool) error {
-	links, own := s.linksOf(message.Body, carried.body)
+	links, own := s.linksOf(scope, message.Body, carried.body)
 	if fresh && len(links) == 0 {
 		return nil
 	}
@@ -160,17 +161,17 @@ func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message
 
 // linkPreviewsOf returns the previews of the given messages that have something to show.
 // forwards is what they forward: the previews of a text that is gone with its original go with it, before a job has
-// removed them (clearCopies).
+// removed them (clearCopies). Which those are, their addresses say and not their places: what of a text is a link may have
+// changed since, with the setting for formulas.
 func (s *Service) linkPreviewsOf(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message, forwards map[uuid.UUID]dbgen.ListForwardsRow) (map[uuid.UUID][]openapi.LinkPreview, error) {
 	ids := make([]uuid.UUID, len(messages))
 	conversations := make(map[uuid.UUID]uuid.UUID, len(messages))
-	shown := make(map[uuid.UUID]int, len(messages))
+	own := map[uuid.UUID][]string{} // the links that stay, of the messages whose original is gone
 	for i, message := range messages {
 		ids[i] = message.ID
 		conversations[message.ID] = message.ConversationID
-		shown[message.ID] = MaxPreviewsPerMessage
 		if forwards[message.ID].Gone {
-			_, shown[message.ID] = s.linksOf(message.Body, "")
+			own[message.ID], _ = s.linksOf(scope, message.Body, "")
 		}
 	}
 	rows, err := scope.Queries.ListShownPreviews(ctx, dbgen.ListShownPreviewsParams{SpaceID: scope.Space.ID, MessageIds: ids})
@@ -179,7 +180,7 @@ func (s *Service) linkPreviewsOf(ctx context.Context, scope *tenant.Scope, messa
 	}
 	found := map[uuid.UUID][]openapi.LinkPreview{}
 	for _, row := range rows {
-		if int(row.Position) >= shown[row.MessageID] {
+		if forwards[row.MessageID].Gone && !slices.Contains(own[row.MessageID], row.Url) {
 			continue
 		}
 		found[row.MessageID] = append(found[row.MessageID], previewView(scope.Space.ID, conversations[row.MessageID], row))
@@ -310,7 +311,7 @@ func (s *Service) LinkPreviewImage(ctx context.Context, who tenant.Principal, sp
 		if err != nil {
 			return fmt.Errorf("load preview: %w", err)
 		}
-		if _, own := s.linksOf(message.Body, ""); position >= own {
+		if own, _ := s.linksOf(scope, message.Body, ""); !slices.Contains(own, preview.Url) {
 			gone, err := scope.Queries.ForwardGone(ctx, dbgen.ForwardGoneParams{SpaceID: spaceID, MessageID: messageID})
 			if err != nil && !isNoRows(err) {
 				return fmt.Errorf("look for the original: %w", err)

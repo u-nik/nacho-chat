@@ -41,8 +41,13 @@ const BLOCKS = new Set([
 // The text of a message as one line of plain text: names instead of IDs, the emoji of the Space as such, none of the
 // formatting and no line breaks, at most `limit` characters. It asks the parser of the rendering what is formatting; a
 // long text is read only as far as the page may read one itself (MARKDOWN_SYNC_LENGTH), and one that cannot be rendered
-// stays as it was typed.
-export function plainLine<T extends EmojiNamed>(body: string, names: TextNames<T>, limit: number): EmojiTextPart<T>[] {
+// stays as it was typed. `formulas` is whether the Space has them (markdown-syntax.ts).
+export function plainLine<T extends EmojiNamed>(
+  body: string,
+  names: TextNames<T>,
+  limit: number,
+  formulas: boolean,
+): EmojiTextPart<T>[] {
   const parts: EmojiTextPart<T>[] = [];
   const add = (text: string) => {
     const last = parts.at(-1);
@@ -99,7 +104,7 @@ export function plainLine<T extends EmojiNamed>(body: string, names: TextNames<T
     shown?.forEach(walk);
   };
   const read = body.slice(0, MARKDOWN_SYNC_LENGTH);
-  const tree: TextNode | null = syntaxTree(read);
+  const tree: TextNode | null = syntaxTree(read, formulas);
   if (tree === null) {
     addText(read);
   } else {
@@ -115,10 +120,10 @@ const MAY_HOLD_STRUCTURE = /#|-/u;
 // signs, and the cells of a table one after the other. Everything else stays as it was typed, code and formulas with
 // their signs, so that whoever reads on finds them again. The server does the same for notifications
 // (internal/linkpreview/structure.go).
-export function unstructured(body: string): string {
+export function unstructured(body: string, formulas: boolean): string {
   // Longer than any summary; the rest of a long text stays as it is.
   const read = body.slice(0, MARKDOWN_SYNC_LENGTH);
-  const tree = MAY_HOLD_STRUCTURE.test(read) ? syntaxTree(read) : null;
+  const tree = MAY_HOLD_STRUCTURE.test(read) ? syntaxTree(read, formulas) : null;
   if (tree === null) {
     return body;
   }

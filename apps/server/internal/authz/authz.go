@@ -105,12 +105,16 @@ const (
 	// AllowSelfDeleting lets people send messages that delete themselves, or rules them out (docs/specification.md 3.7).
 	// What the space has to keep, its owners answer for.
 	AllowSelfDeleting
+	// AllowFormulas has the formulas in messages drawn, or leaves them text (docs/specification.md 3.7). What draws them is
+	// large, and everybody in the space loads it.
+	AllowFormulas
 )
 
 // CanAsOwner answers for what is left to the owners.
 func (m Member) CanAsOwner(action OwnerAction) bool {
 	switch action {
-	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, EditRoles, ManageDomains, AllowSelfDeleting:
+	case DeleteSpace, ExportSpace, CleanUpPrivateChannels, OpenToApps, ImportWorkspace, SetRetention, EditRoles, ManageDomains,
+		AllowSelfDeleting, AllowFormulas:
 		return m.owns()
 	default:
 		return false

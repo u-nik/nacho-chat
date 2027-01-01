@@ -7,6 +7,8 @@ import type { CodeRange, Reading } from "./markdown-syntax.ts";
 export interface ReadRequest {
   id: number;
   text: string;
+  // Whether the Space has formulas.
+  formulas: boolean;
 }
 
 // The worker is ready, or it has read a text and says how long that took.
@@ -21,10 +23,15 @@ function isCodeRange(value: unknown): value is CodeRange {
 }
 
 export function parseReadRequest(data: unknown): ReadRequest | null {
-  if (!isRecord(data) || typeof data.id !== "number" || typeof data.text !== "string") {
+  if (
+    !isRecord(data) ||
+    typeof data.id !== "number" ||
+    typeof data.text !== "string" ||
+    typeof data.formulas !== "boolean"
+  ) {
     return null;
   }
-  return { id: data.id, text: data.text };
+  return { id: data.id, text: data.text, formulas: data.formulas };
 }
 
 export function parseReadReply(data: unknown): ReadReply | null {

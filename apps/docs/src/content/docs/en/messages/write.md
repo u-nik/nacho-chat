@@ -38,7 +38,7 @@ Select text and use the toolbar, a shortcut, or type the characters of Markdown 
 | Code block | three backticks before and after | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> |
 | [Heading](#headings) | `# text`, smaller with `##` and `###` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd> |
 | [Table](#tables) | pipes between the cells | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> |
-| [Formula](#formulas) | `$$x^2$$` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> |
+| [Formula](#formulas), if the space has them | `$$x^2$$` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> |
 
 Name the language after the first three backticks, such as `js` or `python`, and the code block is shown in color. HTML, images in Markdown and horizontal lines are not supported and stay plain text.
 
@@ -64,6 +64,8 @@ A `#` without a space after it is no heading: `#general` stays a channel.
 A table that is wider than the message scrolls sideways within it.
 
 ### Formulas
+
+An owner has to [switch formulas on](../space/settings.md#formulas) in the space first. Until then the toolbar has no button for them, and `$$x^2$$` stays the text you typed.
 
 1. Choose **Formula** in the toolbar.
 2. Enter the formula in LaTeX, such as `E = mc^2`. The preview shows what it looks like.

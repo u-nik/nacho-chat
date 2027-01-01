@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MARKDOWN_DEPTH_MAX, MARKDOWN_LENGTH_MAX } from "../../src/constants/chat.ts";
+import { codeReader } from "../../src/lib/markdown-syntax.ts";
 import {
   changeOf,
   channelLookups,
@@ -8,8 +9,8 @@ import {
   commandText,
   copiedMentions,
   decodedMentions,
-  decodeMentions,
-  encodeMentions,
+  decodeMentions as decodeMentionsOf,
+  encodeMentions as encodeMentionsOf,
   insertAt,
   insertMention,
   isSettled,
@@ -25,6 +26,11 @@ import {
   trackMentions,
   triggerAt,
 } from "../../src/lib/mentions.ts";
+
+const codeIn = codeReader(true);
+const encodeMentions = (text, ranges, broadcast) => encodeMentionsOf(text, ranges, broadcast, codeIn);
+const decodeMentions = (body, members, channelName, codeOf = codeIn, ...known) =>
+  decodeMentionsOf(body, members, channelName, codeOf, ...known);
 
 const ADA_ID = "11111111-1111-4111-8111-111111111111";
 const ANNA_ID = "22222222-2222-4222-8222-222222222222";
@@ -117,6 +123,18 @@ test("names from the picks become IDs on send", () => {
 
 test("the longer name takes precedence over the shorter one contained in it", () => {
   assert.equal(encode("@Ada Lovelace und @Ada", [ANNA, ADA], false), `<@${ADA_ID}> und <@${ANNA_ID}>`);
+});
+
+test("between two dollar signs each, a name is a mention only where the Space has no formulas", () => {
+  const text = "$$@Ada Lovelace$$";
+  const named = `$$<@${ADA_ID}>$$`;
+  const ranges = placePicks(text, [ADA]);
+  assert.equal(encodeMentionsOf(text, ranges, false, codeReader(true)), text);
+  assert.equal(encodeMentionsOf(text, ranges, false, codeReader(false)), named);
+
+  const members = [{ id: ADA_ID, name: ADA.name }];
+  assert.equal(decodeMentionsOf(named, members, () => null, codeReader(true)).text, named);
+  assert.equal(decodeMentionsOf(named, members, () => null, codeReader(false)).text, text);
 });
 
 test("a name counts only as a whole word and not inside an address", () => {

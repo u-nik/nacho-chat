@@ -243,7 +243,10 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   their limits in `src/lib/markdown-structure.ts` next to it. The server reads the same ones for notifications, keywords
   and link previews (`internal/linkpreview/structure.go`); both test the cases in its `testdata/unstructured.json`.
   Whoever needs to know where code is in a text asks `codeRanges` there (same parser, same syntax) and never interprets
-  fences and backticks on their own. Rendering is preceded by `readMarkdown`: a text whose tree goes too deep or on
+  fences and backticks on their own. Whether `$$` begins a formula, the Space says (`hasFormulas` in
+  `src/lib/spaces.ts`). So everything that reads the text of a message takes `formulas` or, if it only asks where code
+  is, `codeOf` (`codeReader(formulas)`), always as an argument that must be given: a reader without it would disagree
+  with the message on the page or with the server. The caches of readings keep both ways apart. Rendering is preceded by `readMarkdown`: a text whose tree goes too deep or on
   which the parser fails is shown as text and never passed to `react-markdown`, because its path to the element is
   recursive and fails on someone else's text that nests on purpose. The page never reads texts over
   `MARKDOWN_SYNC_LENGTH` itself, because a crafted one costs seconds there. Rendering asks `src/lib/markdown-reader.ts`,

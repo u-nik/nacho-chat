@@ -1,6 +1,11 @@
 import { $insertGeneratedNodes, ClipboardImportExtension, type ImportMimeTypeFunction } from "@lexical/clipboard";
 import { $createCodeNode, $isCodeNode, CodeExtension } from "@lexical/code-core";
-import { buildEditorFromExtensions, DecoratorTextNode, defineExtension } from "@lexical/extension";
+import {
+  buildEditorFromExtensions,
+  DecoratorTextNode,
+  defineExtension,
+  getExtensionDependencyFromEditor,
+} from "@lexical/extension";
 import { HistoryExtension } from "@lexical/history";
 import { $generateNodesFromDOM } from "@lexical/html";
 import {
@@ -107,6 +112,7 @@ import {
 } from "lexical";
 import { colonNames, type EmojiAt, type EmojiNamed, emojiText } from "../custom-emoji.ts";
 import { safeLinkTarget } from "../markdown.ts";
+import { codeReader } from "../markdown-syntax.ts";
 import { emojiPlaces, type MentionPick, type MentionRange, pickText, placePicks, type Trigger } from "../mentions.ts";
 import {
   type Block,
@@ -352,7 +358,6 @@ const SHORTCUTS = [
   outsideCells(UNORDERED_LIST),
   outsideCells(ORDERED_LIST),
   CODE_SHORTCUT,
-  FORMULA,
   INLINE_CODE,
   BOLD_ITALIC_STAR,
   BOLD_ITALIC_UNDERSCORE,
@@ -368,14 +373,20 @@ const URL_MATCHER = createLinkMatcherWithRegExp(/(?:https?:\/\/|www\.)[^\s<]+[^\
   text.startsWith("www.") ? `https://${text}` : text,
 );
 
+interface SubsetConfig {
+  // Whether the Space has formulas (specification 3.7). Otherwise two dollar signs are text, however they come in.
+  formulas: boolean;
+}
+
 // What the editor takes in only as the subset knows it, whatever pasting or a shortcut of the browser brings: formats
 // beyond it, styles, alignment and indentation go, a heading has one of three sizes and stands on its own, and a link
-// only stays one if the message would show it as one. An emoji or a formula that came into code is its text again. At
-// the end of every update, the emoji are settled.
+// only stays one if the message would show it as one. An emoji or a formula that came into code is its text again, and
+// so is every formula in a Space without them. At the end of every update, the emoji are settled.
 const SubsetExtension = defineExtension({
   name: "@nacho/composer-subset",
+  config: { formulas: false } as SubsetConfig,
   nodes: () => [MentionNode, EmojiNode, FormulaNode],
-  register: (editor) =>
+  register: (editor, { formulas }) =>
     mergeRegister(
       editor.registerNodeTransform(TextNode, (node) => {
         if ((node.getFormat() & ~FORMATS) !== 0) {
@@ -404,7 +415,7 @@ const SubsetExtension = defineExtension({
         if ((node.getFormat() & ~FORMATS) !== 0) {
           node.setFormat(node.getFormat() & FORMATS);
         }
-        if (node.hasFormat("code") || $ancestor(node, $isCodeNode) !== null) {
+        if (!formulas || node.hasFormat("code") || $ancestor(node, $isCodeNode) !== null) {
           $showText(node, formulaText(formulaInLine(node.source())));
         } else if (node.display()) {
           const line = node.getParent();
@@ -454,7 +465,7 @@ const SubsetExtension = defineExtension({
       editor.registerCommand(CONTROLLED_TEXT_INSERTION_COMMAND, $leaveLink, COMMAND_PRIORITY_CRITICAL),
       editor.registerCommand(PASTE_COMMAND, $leaveLink, COMMAND_PRIORITY_CRITICAL),
       registerTables(editor),
-      registerMarkdownShortcuts(editor, SHORTCUTS),
+      registerMarkdownShortcuts(editor, formulas ? [FORMULA, ...SHORTCUTS] : SHORTCUTS),
       // A table and a formula on its own lines take more than one line of Markdown: the last sign of it makes them.
       editor.registerUpdateListener(({ tags, dirtyLeaves }) => {
         if (
@@ -462,7 +473,7 @@ const SubsetExtension = defineExtension({
           !editor.isComposing() &&
           !tags.has(HISTORIC_TAG) &&
           !tags.has(LOAD_TAG) &&
-          editor.read(() => $endsTypedTable() || $typedFormula() !== null)
+          editor.read(() => $endsTypedTable() || (formulas && $typedFormula() !== null))
         ) {
           editor.update(
             () => {
@@ -476,6 +487,10 @@ const SubsetExtension = defineExtension({
       }),
     ),
 });
+
+function hasFormulas(editor: LexicalEditor): boolean {
+  return getExtensionDependencyFromEditor(editor, SubsetExtension).config.formulas;
+}
 
 // --- Names that come back ---------------------------------------------------------------------------------------
 
@@ -724,9 +739,12 @@ export function $settleEmoji(): void {
     return;
   }
   const { emoji, broadcast, source } = sendingOf(editor);
+  const formulas = hasFormulas(editor);
   const known = new Set(emoji.map((entry) => entry.name));
   $keepTypedName(emoji);
-  $keepTypedFormula();
+  if (formulas) {
+    $keepTypedFormula();
+  }
   const spelled = $spelledAsText(known, source);
   const ruledOut = new Set<string>(spelled);
   for (;;) {
@@ -735,8 +753,10 @@ export function $settleEmoji(): void {
     if (search.found.length === 0 && spelled.size === 0) {
       return;
     }
-    const field = writeField(blocks, source);
-    const places = new Set(emojiPlaces(field.text, field.ranges, broadcast, emoji).map((place) => place.at));
+    const field = writeField(blocks, source, formulas);
+    const places = new Set(
+      emojiPlaces(field.text, field.ranges, broadcast, emoji, codeReader(formulas)).map((place) => place.at),
+    );
     // The writer keeps the order.
     const staying = search.found.filter((_, index) => !places.has(field.emoji[index]?.at ?? -1));
     if (staying.length === 0 && places.size > search.found.length && spelled.size > 0) {
@@ -908,21 +928,23 @@ export function setSending(
     sending.set(editor, { emoji, broadcast, source: null });
     return null;
   }
-  const places = emojiPlaces(field.text, field.ranges, broadcast, emoji);
-  const { source } = readField(field.text, field.ranges, places);
+  const formulas = hasFormulas(editor);
+  const codeOf = codeReader(formulas);
+  const places = emojiPlaces(field.text, field.ranges, broadcast, emoji, codeOf);
+  const { source } = readField(field.text, field.ranges, places, formulas);
   if (before?.text === field.text && sameEmoji(before.emoji, source.emoji)) {
     // The same names as before.
     sending.set(editor, { emoji, broadcast, source: before });
     return before;
   }
-  const $written = (known: Source | null) => writeField($readBlocks(), known);
+  const $written = (known: Source | null) => writeField($readBlocks(), known, formulas);
   const lost = editor
     .read(() => $written(before))
     .emoji.some(({ at }) => !source.emoji.some((other) => other.at === at));
   sending.set(editor, { emoji, broadcast, source });
   editor.update($settleEmoji, { discrete: true, tag: [...EMOJI_ONLY, ...tags] });
   const now = editor.read(() => $written(source));
-  const wanted = lost ? emojiPlaces(now.text, now.ranges, broadcast, emoji) : source.emoji;
+  const wanted = lost ? emojiPlaces(now.text, now.ranges, broadcast, emoji, codeOf) : source.emoji;
   if (!sameEmoji(now.emoji, wanted)) {
     // Not every name can turn into its picture where it stands: one was read as Markdown until now (`:_x_:`), or one
     // spelled as text stands next to it.
@@ -1045,9 +1067,11 @@ const $plainTextAsMarkdown: ImportMimeTypeFunction = (data, selection, $next) =>
   }
   const start = selection.isBackward() ? selection.focus : selection.anchor;
   const { emoji, broadcast } = sendingOf($getEditor());
+  const formulas = hasFormulas($getEditor());
   const $read = (read: string) => {
     const ranges = placePicks(read, $known());
-    return readField(read, ranges, emojiPlaces(read, ranges, broadcast, emoji));
+    const places = emojiPlaces(read, ranges, broadcast, emoji, codeReader(formulas));
+    return readField(read, ranges, places, formulas);
   };
   // A line in a cell begins no block.
   const inCell = $isInCell(start.getNode()) && !text.includes("\n");
@@ -1110,8 +1134,11 @@ const $htmlWithNames: ImportMimeTypeFunction = (data, selection) => {
   return true;
 };
 
-// A new editor for a composer field. `onError`: what goes wrong in an update.
-export function createComposerEditor(onError: (error: Error) => void): LexicalEditor & { dispose: () => void } {
+// A new editor for a composer field. `onError`: what goes wrong in an update. `formulas`: whether the Space has them.
+export function createComposerEditor(
+  onError: (error: Error) => void,
+  formulas: boolean,
+): LexicalEditor & { dispose: () => void } {
   return buildEditorFromExtensions({
     name: "@nacho/composer",
     namespace: "nacho-composer",
@@ -1134,7 +1161,7 @@ export function createComposerEditor(onError: (error: Error) => void): LexicalEd
       // No merged cells, no colors and no table in a table; the Tab key is in table.ts.
       [TableExtension, { hasCellBackgroundColor: false, hasCellMerge: false, hasTabHandler: false }],
       HistoryExtension,
-      SubsetExtension,
+      [SubsetExtension, { formulas }],
     ],
   });
 }
@@ -1491,7 +1518,9 @@ export function loadField(
   inPlace = false,
 ): Source {
   const { emoji, broadcast } = sendingOf(editor);
-  const reading = readField(text, ranges, emojiPlaces(text, ranges, broadcast, emoji));
+  const formulas = hasFormulas(editor);
+  const places = emojiPlaces(text, ranges, broadcast, emoji, codeReader(formulas));
+  const reading = readField(text, ranges, places, formulas);
   const $write = () => $writeBlocks(reading.blocks);
   const $replace = () => {
     $write();
@@ -1515,6 +1544,7 @@ export function fieldOf(editor: LexicalEditor, source: Source | null): Field {
   const { text, ranges } = writeField(
     editor.read(() => $readBlocks()),
     source,
+    hasFormulas(editor),
   );
   return { text, ranges };
 }

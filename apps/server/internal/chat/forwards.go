@@ -432,13 +432,13 @@ func said(message openapi.Message) openapi.Message {
 
 // linksOf returns the links of a message a preview is made of: the first ones of its text, then of what it forwards. own
 // is how many are of its text.
-func (s *Service) linksOf(text, forwarded string) (links []string, own int) {
-	links = linkpreview.Links(text, s.public.Owns, MaxPreviewsPerMessage)
+func (s *Service) linksOf(scope *tenant.Scope, text, forwarded string) (links []string, own int) {
+	links = linkpreview.Links(text, scope.Space.Formulas, s.public.Owns, MaxPreviewsPerMessage)
 	own = len(links)
 	if forwarded == "" {
 		return links, own
 	}
-	for _, link := range linkpreview.Links(forwarded, s.public.Owns, MaxPreviewsPerMessage) {
+	for _, link := range linkpreview.Links(forwarded, scope.Space.Formulas, s.public.Owns, MaxPreviewsPerMessage) {
 		if len(links) < MaxPreviewsPerMessage && !slices.Contains(links, link) {
 			links = append(links, link)
 		}
@@ -513,15 +513,21 @@ func idsOf(messages []dbgen.Message) []uuid.UUID {
 // removePreviews takes away the previews of links that stood only in what was cleared, and all those of the messages in
 // erased, which are deleted.
 func (s *Service) removePreviews(ctx context.Context, scope *tenant.Scope, cleared []dbgen.Message, erased ...uuid.UUID) error {
-	ids, kept := append(idsOf(cleared), erased...), make([]int32, len(cleared)+len(erased))
+	ids := append(idsOf(cleared), erased...)
 	if len(ids) == 0 {
 		return nil
 	}
-	for i, message := range cleared {
-		_, own := s.linksOf(message.Body, "")
-		kept[i] = int32(own)
+	// Never nil: an empty array must not be null.
+	keptIDs, keptURLs := []uuid.UUID{}, []string{}
+	for _, message := range cleared {
+		links, _ := s.linksOf(scope, message.Body, "")
+		for _, link := range links {
+			keptIDs, keptURLs = append(keptIDs, message.ID), append(keptURLs, link)
+		}
 	}
-	err := scope.Queries.RemovePreviewsBehind(ctx, dbgen.RemovePreviewsBehindParams{SpaceID: scope.Space.ID, MessageIds: ids, Kept: kept})
+	err := scope.Queries.RemovePreviewsExcept(ctx, dbgen.RemovePreviewsExceptParams{
+		SpaceID: scope.Space.ID, MessageIds: ids, KeptIds: keptIDs, KeptUrls: keptURLs,
+	})
 	if err != nil {
 		return fmt.Errorf("remove previews: %w", err)
 	}

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseReadReply, parseReadRequest } from "../../src/lib/markdown-protocol.ts";
 
-test("the worker only accepts requests with a number and a text", () => {
-  assert.deepEqual(parseReadRequest({ id: 3, text: "**a**" }), { id: 3, text: "**a**" });
-  for (const data of [null, "text", { id: "3", text: "a" }, { id: 3 }, { text: "a" }]) {
+test("the worker only accepts requests with a number, a text and whether it may have formulas", () => {
+  const request = { id: 3, text: "**a**", formulas: true };
+  assert.deepEqual(parseReadRequest(request), request);
+  for (const data of [null, "text", { ...request, id: "3" }, { ...request, text: 3 }, { id: 3, text: "a" }]) {
     assert.equal(parseReadRequest(data), null);
   }
 });

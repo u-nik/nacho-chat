@@ -7,18 +7,24 @@ import {
   customEmojiToken,
   emojiNameFromFile,
   emojiNameProblem,
-  emojiSummary,
-  encodeCustomEmoji,
+  emojiSummary as emojiSummaryOf,
+  encodeCustomEmoji as encodeCustomEmojiOf,
   matchingCustomEmoji,
   needsSpaceBefore,
   playsAnimatedEmoji,
   reactionLabel,
-  splitEmojiTokens,
+  splitEmojiTokens as splitEmojiTokensOf,
   usedCustomEmoji,
   withCustomEmoji,
   withEmojiNames,
   withoutCustomEmoji,
 } from "../../src/lib/custom-emoji.ts";
+import { codeReader } from "../../src/lib/markdown-syntax.ts";
+
+const codeIn = codeReader(true);
+const encodeCustomEmoji = (text, emoji) => encodeCustomEmojiOf(text, emoji, codeIn);
+const splitEmojiTokens = (text, emoji) => splitEmojiTokensOf(text, emoji, codeIn);
+const emojiSummary = (text, emoji, limit) => emojiSummaryOf(text, emoji, limit, codeIn);
 
 const PARROT = "11111111-1111-4111-8111-111111111111";
 const TACO = "22222222-2222-4222-8222-222222222222";

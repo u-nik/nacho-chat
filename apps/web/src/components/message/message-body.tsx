@@ -13,9 +13,10 @@ import {
   matchMarker,
 } from "@/lib/markdown";
 import { forgetText } from "@/lib/markdown-reader";
-import { SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
+import { syntaxPlugins } from "@/lib/markdown-syntax";
 import { mentionToken, referencedChannels, splitMentions } from "@/lib/mentions";
 import { seesWholeSpace } from "@/lib/permissions";
+import { hasFormulas } from "@/lib/spaces";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -41,7 +42,8 @@ function MessageLink({ href, children }: ComponentProps<"a">) {
   );
 }
 
-const PLUGINS = [...SYNTAX_PLUGINS, markMentions, breakLines, drawFormulas];
+const pluginsFor = (formulas: boolean) => [...syntaxPlugins(formulas), markMentions, breakLines, drawFormulas];
+const PLUGINS = { withFormulas: pluginsFor(true), withoutFormulas: pluginsFor(false) };
 const ELEMENTS = [...MARKDOWN_ELEMENTS];
 
 // A search match or one of the person's keywords (`keywordMarker`): underlined and bolder, so that color is not the only
@@ -187,6 +189,7 @@ export const MessageBody = memo(function MessageBody({
   const slug = space.slug;
   const ownMemberId = space.membership.memberId;
   const wholeSpace = seesWholeSpace(space.membership.role);
+  const formulas = hasFormulas(space);
   const channels = useMemo(() => referencedChannels(body), [body]);
   const largeEmoji = useMemo(() => !inSentence && isFewEmoji(body, customEmoji), [inSentence, body, customEmoji]);
   const scope = useMemo<MentionScope>(
@@ -204,16 +207,22 @@ export const MessageBody = memo(function MessageBody({
     }),
     [spaceId, slug, ownMemberId, mentions, mentionsAll, wholeSpace, channels, groupMentions, customEmoji, largeEmoji],
   );
-  const plugins = useMemo(
-    () =>
-      matches.length === 0 && keywords.size === 0
-        ? PLUGINS
-        : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), keywordMarker(keywords), breakLines, drawFormulas],
-    [matches, keywords],
-  );
+  const plugins = useMemo(() => {
+    if (matches.length === 0 && keywords.size === 0) {
+      return formulas ? PLUGINS.withFormulas : PLUGINS.withoutFormulas;
+    }
+    return [
+      ...syntaxPlugins(formulas),
+      markMentions,
+      matchMarker(matches),
+      keywordMarker(keywords),
+      breakLines,
+      drawFormulas,
+    ];
+  }, [matches, keywords, formulas]);
   // Read first, then render: rendering works recursively and would fail on a text nested too deeply; a long one is read
   // by a worker with a time limit. Until then it appears as text.
-  const markdown = useMarkdownReading(body);
+  const markdown = useMarkdownReading(body, formulas);
   useEffect(() => (passing ? () => forgetText(body) : undefined), [passing, body]);
   return (
     <div

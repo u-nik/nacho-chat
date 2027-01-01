@@ -2,25 +2,39 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { $insertDataTransferForRichText } from "@lexical/clipboard";
 import { $getRoot, $getSelection, $isElementNode, CONTROLLED_TEXT_INSERTION_COMMAND } from "lexical";
-import { encodeCustomEmoji, needsSpaceBefore } from "../../src/lib/custom-emoji.ts";
-import { emojiPlaces, encodeMentions, goesOutAsTyped } from "../../src/lib/mentions.ts";
-import { createRichController } from "../../src/lib/rich-text/controller.ts";
+import { encodeCustomEmoji as encodeCustomEmojiOf, needsSpaceBefore } from "../../src/lib/custom-emoji.ts";
+import { codeReader } from "../../src/lib/markdown-syntax.ts";
+import {
+  emojiPlaces as emojiPlacesOf,
+  encodeMentions as encodeMentionsOf,
+  goesOutAsTyped,
+} from "../../src/lib/mentions.ts";
+import { createRichController as createRichControllerOf } from "../../src/lib/rich-text/controller.ts";
 import { BOLD } from "../../src/lib/rich-text/document.ts";
 import {
   $insertAtCaret,
   $insertText,
   $isEmojiNode,
   $writeBlocks,
-  createComposerEditor,
+  createComposerEditor as createComposerEditorOf,
   fieldOf,
   loadField,
   setSending,
   toggleBlock,
   toggleFormat,
 } from "../../src/lib/rich-text/editor.ts";
-import { readField } from "../../src/lib/rich-text/read.ts";
+import { readField as readFieldOf } from "../../src/lib/rich-text/read.ts";
 import { NO_FORMATS } from "../../src/lib/rich-text/view.ts";
-import { writeField } from "../../src/lib/rich-text/write.ts";
+import { writeField as writeFieldOf } from "../../src/lib/rich-text/write.ts";
+
+const readField = (text, ranges, emoji = []) => readFieldOf(text, ranges, emoji, true);
+const writeField = (blocks, source) => writeFieldOf(blocks, source, true);
+const createComposerEditor = (onError) => createComposerEditorOf(onError, true);
+const createRichController = (callbacks) => createRichControllerOf(callbacks, true);
+const codeIn = codeReader(true);
+const encodeMentions = (text, ranges, broadcast) => encodeMentionsOf(text, ranges, broadcast, codeIn);
+const emojiPlaces = (text, ranges, broadcast, emoji) => emojiPlacesOf(text, ranges, broadcast, emoji, codeIn);
+const encodeCustomEmoji = (text, emoji) => encodeCustomEmojiOf(text, emoji, codeIn);
 
 const idOf = (digit) => `${String(digit).repeat(8)}-1111-4111-8111-111111111111`;
 const TACO = { id: idOf(1), name: "taco" };

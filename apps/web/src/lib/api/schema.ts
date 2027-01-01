@@ -1098,8 +1098,8 @@ export interface paths {
         /**
          * Change name, icon and settings
          * @description Needs `space.manage`. The slug is fixed after creation. Only an owner opens the Space to connected
-         *     applications or closes it (`settings.membersMayConnectApps`), and only an owner allows self-deleting messages
-         *     or rules them out (`settings.selfDeletingMessages`).
+         *     applications or closes it (`settings.membersMayConnectApps`), allows self-deleting messages or rules them out
+         *     (`settings.selfDeletingMessages`), and switches formulas on or off (`settings.formulas`).
          */
         patch: operations["updateSpace"];
         trace?: never;
@@ -6526,6 +6526,14 @@ export interface components {
              *     pod of an earlier release; a client then takes it as off.
              */
             selfDeletingMessages: boolean;
+            /**
+             * @description `$$…$$` in a message is a formula in TeX: a client draws it, and what stands in it names nobody, is nobody's
+             *     keyword and gets no preview, as in code. Off by default, and then the dollar signs are text like any other;
+             *     only owners change it. A text stays as it was sent either way, so formulas written earlier are drawn once it
+             *     is on. In a shared channel, every Space goes by its own setting. Missing in the answers of a pod of an earlier
+             *     release; a client then takes it as off.
+             */
+            formulas: boolean;
         };
         /**
          * @description Whoever changes one of the settings `membersMay…`, or `guestsMayMentionChannel`, has to have the permission it gives
@@ -6542,6 +6550,8 @@ export interface components {
             membersMayConnectApps?: boolean;
             /** @description Only an owner changes it; anybody else gets `forbidden`. */
             selfDeletingMessages?: boolean;
+            /** @description Only an owner changes it; anybody else gets `forbidden`. */
+            formulas?: boolean;
             guestsMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             linkPreviews?: boolean;

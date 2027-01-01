@@ -53,10 +53,10 @@ func wordsIn(text string) []string {
 
 // phrasesIn returns what a message says: every word and every row of up to MaxKeywordWords words within a paragraph,
 // each once, in the order of the text and of those that begin with the same word the longest first. Never nil: it goes
-// to queries as an array.
-func phrasesIn(body string) []string {
+// to queries as an array. formulas is whether the space has them: what stands in one is not said.
+func phrasesIn(body string, formulas bool) []string {
 	phrases, known := []string{}, map[string]bool{}
-	for _, paragraph := range linkpreview.Text(notWritten.ReplaceAllString(body, linkpreview.Gap)) {
+	for _, paragraph := range linkpreview.Text(notWritten.ReplaceAllString(body, linkpreview.Gap), formulas) {
 		for _, run := range strings.Split(paragraph, linkpreview.Gap) {
 			words := wordsIn(run)
 			for i := range words {

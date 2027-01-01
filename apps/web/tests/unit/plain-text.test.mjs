@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { MARKDOWN_SYNC_LENGTH } from "../../src/constants/chat.ts";
-import { knownCodeRanges } from "../../src/lib/markdown-syntax.ts";
+import { knownCodeReader } from "../../src/lib/markdown-syntax.ts";
 import { decodeMentions } from "../../src/lib/mentions.ts";
 import { plainLine, unstructured } from "../../src/lib/plain-text.ts";
 
@@ -18,8 +18,8 @@ const names = {
   emoji: [{ id: PARTY, name: "party" }],
 };
 
-const line = (body, limit = 200) =>
-  plainLine(body, names, limit)
+const line = (body, limit = 200, formulas = true) =>
+  plainLine(body, names, limit, formulas)
     .map((part) => (part.kind === "text" ? part.text : `[${part.emoji.name}]`))
     .join("");
 
@@ -34,7 +34,7 @@ test("whom or what nobody knows is said in words, never as an ID", () => {
 });
 
 test("an emoji of the Space is a piece of its own; one the message does not show stays text", () => {
-  assert.deepEqual(plainLine(`Done <:${PARTY}>`, names, 200), [
+  assert.deepEqual(plainLine(`Done <:${PARTY}>`, names, 200, true), [
     { kind: "text", text: "Done " },
     { kind: "emoji", emoji: { id: PARTY, name: "party" } },
   ]);
@@ -59,24 +59,37 @@ test("a heading is its text, a table its cells and a formula its source", () => 
   assert.equal(line(`$$<@${MIA}>$$`), `<@${MIA}>`);
 });
 
+test("without formulas, what stands between two dollar signs is a text like any other", () => {
+  assert.equal(line("So $$E = **mc^2**$$ and\n$$\nx_1\n$$", 200, false), "So $$E = mc^2$$ and $$ x_1 $$");
+  assert.equal(line(`$$<@${MIA}>$$`, 200, false), "$$@Mia Müller$$");
+  assert.equal(line(`\`<@${MIA}>\``, 200, false), `<@${MIA}>`);
+});
+
 // The same cases as the server's (TestATextReadsInOneLine in linkpreview_test.go): it writes the text of notifications.
 const cases = JSON.parse(
   readFileSync(new URL("../../../server/internal/linkpreview/testdata/unstructured.json", import.meta.url), "utf8"),
 );
-for (const { name, text, reads } of cases) {
-  test(`a stored text in one line: ${name}`, () => {
-    assert.equal(unstructured(text).split(/\s+/).filter(Boolean).join(" "), reads);
-  });
+for (const { name, text, reads, formulas: only } of cases) {
+  for (const formulas of only === undefined ? [true, false] : [only]) {
+    test(`a stored text in one line, ${formulas ? "with" : "without"} formulas: ${name}`, () => {
+      assert.equal(unstructured(text, formulas).split(/\s+/).filter(Boolean).join(" "), reads);
+    });
+  }
 }
 
 test("the end of a long text stays as it is", () => {
   const long = "word ".repeat(MARKDOWN_SYNC_LENGTH / 5);
-  assert.equal(unstructured(`# a\n${long}\n# b`), `a\n${long}\n# b`);
+  assert.equal(unstructured(`# a\n${long}\n# b`, true), `a\n${long}\n# b`);
 });
 
 test("in a list, a token in the code of a long text with a heading stays code", () => {
   const body = `# Plan\n\`<@${MIA}>\` is <@${MIA}> ${"word ".repeat(MARKDOWN_SYNC_LENGTH / 5)}`;
-  const { text } = decodeMentions(unstructured(body), [{ id: MIA, name: "Mia" }], () => null, knownCodeRanges);
+  const { text } = decodeMentions(
+    unstructured(body, true),
+    [{ id: MIA, name: "Mia" }],
+    () => null,
+    knownCodeReader(true),
+  );
   assert.ok(text.startsWith(`Plan\n\`<@${MIA}>\` is @Mia word`), text.slice(0, 100));
 });
 

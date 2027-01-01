@@ -18,7 +18,7 @@ const WARMUP =
   "**bold** _italic_ ~~gone~~ `code` [Link](https://example.com) <https://example.com>\n\n> Quote\n\n- one\n  - two\n1. three\n\n```js\nconst x = 1;\n```\n\n## Heading\n\n| a | b |\n| --- | :-: |\n| 1 | 2 |\n\n$$x^2$$\n\n$$\nx\n$$\n";
 
 for (let round = 0; round < 20; round += 1) {
-  parseReading(WARMUP.repeat(round + 1));
+  parseReading(WARMUP.repeat(round + 1), true);
 }
 
 scope.onmessage = (event) => {
@@ -27,7 +27,7 @@ scope.onmessage = (event) => {
     return;
   }
   const begin = performance.now();
-  const reading = parseReading(request.text);
+  const reading = parseReading(request.text, request.formulas);
   scope.postMessage({ type: "read", id: request.id, reading, ms: performance.now() - begin });
 };
 scope.postMessage({ type: "ready" });

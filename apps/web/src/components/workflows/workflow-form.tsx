@@ -22,9 +22,11 @@ import { TRIGGER_KINDS } from "@/constants/workflows";
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { formatDue, timeZoneName } from "@/lib/format";
 import { layerStore } from "@/lib/layers";
+import { codeReader } from "@/lib/markdown-syntax";
 import { memberLabel } from "@/lib/members";
 import { canMentionChannel } from "@/lib/permissions";
 import { sameValue } from "@/lib/record-form";
+import { hasFormulas } from "@/lib/spaces";
 import { timeZoneOptions } from "@/lib/wallclock";
 import { focusGap } from "@/lib/workflow-files";
 import { allSteps, hasMessage, newTrigger, problemAt, scheduleNote, withMentionChannel } from "@/lib/workflows";
@@ -196,7 +198,9 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
                 label={texts.about.mentionChannel}
                 hint={texts.about.mentionChannelHint}
                 checked={draft.mentionChannel}
-                onCheckedChange={(checked) => form.change((current) => withMentionChannel(current, checked))}
+                onCheckedChange={(checked) =>
+                  form.change((current) => withMentionChannel(current, checked, codeReader(hasFormulas(space))))
+                }
                 testId="workflow-mention-channel"
               />
             </ul>

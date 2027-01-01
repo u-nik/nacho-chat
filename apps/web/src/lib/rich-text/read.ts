@@ -501,13 +501,15 @@ export function markNames(
   return { marked: marked + clean.slice(end), picks };
 }
 
-// Reads Markdown with marks into blocks and remembers how each part of it is spelled.
+// Reads Markdown with marks into blocks and remembers how each part of it is spelled. `formulas` is whether the Space
+// has them: otherwise `$$` is text.
 export function readMarked(
   marked: string,
   picks: readonly NamePick[],
+  formulas: boolean,
 ): { blocks: Block[]; parts: Map<string, SourcePart[]>; tableRefused: boolean } {
   const reader = new Reader(marked, picks);
-  const root = syntaxTree(marked) as MarkdownNode | null;
+  const root = syntaxTree(marked, formulas) as MarkdownNode | null;
   if (root === null) {
     // What the rendering shows as typed (markdown-syntax.ts) is text line by line in the editor too.
     return { blocks: plainLines(marked, picks), parts: reader.parts, tableRefused: false };
@@ -557,9 +559,14 @@ function plainLines(marked: string, picks: readonly NamePick[]): Block[] {
 
 // Reads the composer's text for the editor, with the names in it and the emoji: the places where they go out as such
 // (`emojiPlaces` in mentions.ts).
-export function readField(text: string, ranges: readonly MentionRange[], emoji: readonly EmojiAt[] = []): Reading {
+export function readField(
+  text: string,
+  ranges: readonly MentionRange[],
+  emoji: readonly EmojiAt[],
+  formulas: boolean,
+): Reading {
   const { marked, picks } = markNames(text, ranges, emoji);
-  const { blocks, parts, tableRefused } = readMarked(marked, picks);
+  const { blocks, parts, tableRefused } = readMarked(marked, picks, formulas);
   const kept = unmark(marked, picks);
   return {
     blocks,

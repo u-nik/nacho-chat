@@ -27,7 +27,7 @@ import {
   loadField,
   toggleBlock,
 } from "../../src/lib/rich-text/editor.ts";
-import { FormulaNode } from "../../src/lib/rich-text/formula-node.ts";
+import { $createFormulaNode, FormulaNode } from "../../src/lib/rich-text/formula-node.ts";
 import { readField } from "../../src/lib/rich-text/read.ts";
 import { $changeTable, $createTable, $forCell, TABLE_AS_TEXT_TAG, tableFits } from "../../src/lib/rich-text/table.ts";
 import { writeField } from "../../src/lib/rich-text/write.ts";
@@ -35,10 +35,10 @@ import { writeField } from "../../src/lib/rich-text/write.ts";
 // Headings, tables and formulas in the rich-text field (specification 3.7), without a browser. What needs one (pasted
 // HTML, clicks, the focus) is in tests/e2e/rich-text-structure.spec.ts.
 
-function editorWith(text) {
+function editorWith(text, formulas = true) {
   const editor = createComposerEditor((error) => {
     throw error;
-  });
+  }, formulas);
   const source = loadField(editor, text, []);
   edit(editor, () => $getRoot().selectEnd());
   return { editor, text: () => fieldOf(editor, source).text, state: () => editor.read($formatState) };
@@ -617,17 +617,69 @@ function documents(seed, count) {
 }
 
 test("headings, tables and formulas are written as Markdown that reads back as the same, whatever they hold", () => {
-  const editor = createComposerEditor((error) => {
-    throw error;
-  });
-  for (const blocks of documents(7, 600)) {
-    edit(editor, () => $writeBlocks(blocks));
-    const held = editor.read($readBlocks);
-    const written = writeField(held, null);
-    assert.equal(
-      fingerprint(readField(written.text, written.ranges).blocks),
-      fingerprint(held),
-      JSON.stringify(written.text),
-    );
+  // Without formulas, those of the documents become their source.
+  for (const formulas of [true, false]) {
+    const { editor } = editorWith("", formulas);
+    for (const blocks of documents(7, 600)) {
+      edit(editor, () => $writeBlocks(blocks));
+      const held = editor.read($readBlocks);
+      const written = writeField(held, null, formulas);
+      assert.equal(
+        fingerprint(readField(written.text, written.ranges, [], formulas).blocks),
+        fingerprint(held),
+        JSON.stringify(written.text),
+      );
+    }
+    assert.ok(formulas || formulasIn(editor) === 0);
   }
+});
+
+test("where the Space has no formulas, two dollar signs stay text as typed, and go out without a backslash", async () => {
+  for (const typed of [
+    "Also $$E = mc^2$$ und $$a$$",
+    "$$\n\\frac{a}{b}\n$$\ndanach",
+    "- $$x$$",
+    "# $$x$$",
+    "$5, $$$ und US$$",
+  ]) {
+    const { editor, text } = editorWith("", false);
+    await type(editor, typed);
+    assert.equal(formulasIn(editor), 0, typed);
+    assert.equal(text(), typed);
+  }
+  // What looks like a format between them is one, as the message shows it.
+  const { editor, text } = editorWith("", false);
+  await type(editor, "$$a **b** c$$");
+  assert.equal(editor.read($readBlocks)[0].children[1].format, BOLD);
+  assert.equal(text(), "$$a **b** c$$");
+});
+
+test("a text with formulas is the same before and after the setting changes", () => {
+  const stored =
+    "Also $$a_1 * b_2$$ und\n\n$$\n\\frac{a}{b}\n\n> c\n$$\n\n| $$x$$ | b |\n| --- | --- |\n| $$y \\| z$$ | 5$$ |";
+  for (const formulas of [true, false]) {
+    const { editor, text } = editorWith(stored, formulas);
+    assert.equal(formulasIn(editor), formulas ? 4 : 0);
+    assert.equal(text(), stored);
+  }
+  // Changed behind them, they keep their signs: a formula again once the Space has them.
+  const { editor, text } = editorWith("So $$a_1 * b_2$$", false);
+  edit(editor, () => $getSelection().insertText("!"));
+  assert.equal(text(), "So $$a_1 * b_2$$!");
+  assert.equal(formulasIn(editorWith(text()).editor), 1);
+});
+
+test("a formula that comes into a field without them, from a Space that has them, is its source", async () => {
+  const pasted = editorWith("", false);
+  await type(pasted.editor, "Also ");
+  edit(pasted.editor, () =>
+    $insertGeneratedNodes(pasted.editor, [$createFormulaNode("E = mc^2", false)], $getSelection()),
+  );
+  assert.equal(formulasIn(pasted.editor), 0);
+  assert.equal(pasted.text(), "Also $$E = mc^2$$");
+  const asText = editorWith("", false);
+  await type(asText.editor, "Also ");
+  paste(asText.editor, "$$x$$ und\n$$\ny\n$$");
+  assert.equal(formulasIn(asText.editor), 0);
+  assert.equal(asText.text(), "Also $$x$$ und\n$$\ny\n$$");
 });

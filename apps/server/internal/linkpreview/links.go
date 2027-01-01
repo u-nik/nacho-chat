@@ -21,13 +21,13 @@ const MaxURLLength = 2000
 
 // Links returns the first max different links of a text that may get a preview, in the order they stand:
 // http and https, without credentials, and not to a host for which own is true.
-// Nothing in code counts: neither a code block (fenced or indented) nor inline code nor a formula. The server does not
-// otherwise interpret Markdown (docs/specification.md 3.7); this reads only as much of it as the
-// difference between a link and code needs, close to what the client renders as a link.
-func Links(text string, own func(host string) bool, max int) []string {
+// Nothing in code counts: neither a code block (fenced or indented) nor inline code nor, where the Space has formulas, a
+// formula. The server does not otherwise interpret Markdown (docs/specification.md 3.7); this reads only as much of it as
+// the difference between a link and code needs, close to what the client renders as a link.
+func Links(text string, formulas bool, own func(host string) bool, max int) []string {
 	var found []string
-	for _, block := range prose(text) {
-		for _, candidate := range linksIn(block) {
+	for _, block := range prose(text, formulas) {
+		for _, candidate := range linksIn(block, formulas) {
 			address, ok := previewable(candidate, own)
 			if !ok || contains(found, address) {
 				continue
@@ -95,8 +95,8 @@ const quote = 0
 // prose returns the paragraphs of a text that are not code blocks, each as the lines it is made of, without the markers
 // of the quotes and lists they stand in. A heading is a paragraph of its own, and so is every cell of a table. Inline
 // code and formulas within a line are still in them; a formula on lines of its own is a block of code.
-func prose(text string) []string {
-	return structure(text).blocks
+func prose(text string, formulas bool) []string {
+	return structure(text, formulas).blocks
 }
 
 // document is what reading a text finds in it.
@@ -108,12 +108,13 @@ type document struct {
 }
 
 // structure reads a text as the client does (apps/web/src/lib/markdown-structure.ts): a table that is larger than allowed,
-// or behind so many others that their cells are too many, is text, and the text is read again without it.
-func structure(text string) document {
+// or behind so many others that their cells are too many, is text, and the text is read again without it. Without formulas,
+// dollar signs are text.
+func structure(text string, formulas bool) document {
 	lines := strings.Split(text, "\n")
 	refused := map[int]bool{}
 	for readings := 1; ; readings++ {
-		read := readBlocks(lines, refused, readings <= maxReadings)
+		read := readBlocks(lines, refused, readings <= maxReadings, formulas)
 		tooLarge := refusedTables(read.tables)
 		if len(tooLarge) == 0 {
 			return read
@@ -127,7 +128,7 @@ func structure(text string) document {
 }
 
 // readBlocks reads the lines of a text. No table begins in a line that is refused, and none at all without tables.
-func readBlocks(lines []string, refused map[int]bool, tables bool) document {
+func readBlocks(lines []string, refused map[int]bool, tables, formulas bool) document {
 	read := document{plain: map[int]string{}}
 	var paragraph []string
 	flush := func() {
@@ -158,7 +159,8 @@ func readBlocks(lines []string, refused map[int]bool, tables bool) document {
 		return true
 	}
 	for number, raw := range lines {
-		whole, last := withoutTabs(raw), number == len(lines)-1
+		// A formula on lines of its own has another line after its first.
+		whole, formula := withoutTabs(raw), formulas && number < len(lines)-1
 		line, within := inside(whole, around)
 		if code != "" && within == len(around) {
 			if closesCode(line, code) {
@@ -172,7 +174,7 @@ func readBlocks(lines []string, refused map[int]bool, tables bool) document {
 		leavesTable := inTable && within < len(around)
 		if within < len(around) {
 			inTable = false
-			if len(paragraph) > 0 && continues(line, last) {
+			if len(paragraph) > 0 && continues(line, formula) {
 				// The paragraph goes on without the markers it began with.
 				if !beginsTable(number, whole[:len(whole)-len(line)], line) {
 					paragraph = append(paragraph, line)
@@ -211,7 +213,7 @@ func readBlocks(lines []string, refused map[int]bool, tables bool) document {
 				read.plain[number] = ""
 				continue
 			}
-			if !blank(line) && opensCode(line, last) == "" && headingText(line) == "" && indentation(line) < 4 {
+			if !blank(line) && opensCode(line, formula) == "" && headingText(line) == "" && indentation(line) < 4 {
 				current.last = number
 				cells := cellsOf(line, current.columns)
 				read.blocks = append(read.blocks, cells...)
@@ -220,7 +222,7 @@ func readBlocks(lines []string, refused map[int]bool, tables bool) document {
 			}
 			inTable = false
 		}
-		opening, title := opensCode(line, last), headingText(line)
+		opening, title := opensCode(line, formula), headingText(line)
 		switch {
 		case blank(line):
 			flush()
@@ -273,10 +275,10 @@ func blank(line string) bool {
 }
 
 // opensCode returns the fence with which a line opens a block of code or a formula, empty if it opens none. A fence of
-// backticks has none in what follows it: that is inline code. A formula has nothing else on its first line, and another
-// line after it: last is whether the text ends with this one.
-func opensCode(line string, last bool) string {
-	if !last && formulaFence.MatchString(line) {
+// backticks has none in what follows it: that is inline code. A formula, where the line may open one, has nothing else on
+// its first line.
+func opensCode(line string, formula bool) string {
+	if formula && formulaFence.MatchString(line) {
 		return formulaSign
 	}
 	marker := fence.FindStringSubmatch(line)
@@ -317,8 +319,8 @@ func inside(line string, around []int) (string, int) {
 
 // continues reports whether a line that has left the containers of a paragraph still belongs to it: unless it begins
 // something of its own.
-func continues(line string, last bool) bool {
-	return !blank(line) && opensCode(line, last) == "" && headingText(line) == "" && !quoteMarker.MatchString(line) && !listMarker.MatchString(line)
+func continues(line string, formula bool) bool {
+	return !blank(line) && opensCode(line, formula) == "" && headingText(line) == "" && !quoteMarker.MatchString(line) && !listMarker.MatchString(line)
 }
 
 // interrupts reports whether the item of a list that a line opens may follow a paragraph without a blank line: a line
@@ -340,8 +342,8 @@ var (
 
 // linksIn returns the links of a paragraph in the order they stand, without those in inline code. A link
 // with markup covers what it stands on: no link is found inside another.
-func linksIn(paragraph string) []string {
-	text := []byte(blankInlineCode(paragraph, ' '))
+func linksIn(paragraph string, formulas bool) []string {
+	text := []byte(blankInlineCode(paragraph, formulas, ' '))
 	type link struct {
 		at      int
 		address string
@@ -426,8 +428,8 @@ func trimLiteral(address string) string {
 
 // blankInlineCode returns a paragraph with its inline code and its formulas replaced by the byte with, of the same length:
 // a run of backticks opens code up to the next run of exactly as many, and two dollar signs open a formula up to the next
-// two. The dollar signs of an address are part of it.
-func blankInlineCode(paragraph string, with byte) string {
+// two. The dollar signs of an address are part of it, and without formulas all of them are text.
+func blankInlineCode(paragraph string, formulas bool, with byte) string {
 	text := []byte(paragraph)
 	var ahead [][2]int // the addresses from i on, read once there are dollar signs
 	read := false
@@ -438,7 +440,7 @@ func blankInlineCode(paragraph string, with byte) string {
 			i += 2
 			continue
 		}
-		if sign != '`' && sign != '$' {
+		if sign != '`' && (sign != '$' || !formulas) {
 			i++
 			continue
 		}

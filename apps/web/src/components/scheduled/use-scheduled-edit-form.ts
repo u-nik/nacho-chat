@@ -7,12 +7,14 @@ import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { bodyProblem, remainingNearLimit } from "@/lib/composer";
 import type { EmojiPicture } from "@/lib/custom-emoji";
+import { codeReader } from "@/lib/markdown-syntax";
 import type { FieldMentions, MentionRange } from "@/lib/mentions";
 import { editEmoji, editedBody, editedMentions, type MessageEdit, startedEdit } from "@/lib/message-edit";
 import { cachedChannelName } from "@/lib/queries/conversations";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { scheduledQueries } from "@/lib/queries/scheduled";
 import { withScheduled } from "@/lib/scheduling";
+import { hasFormulas } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { ScheduledMessage, Space } from "@/types";
 import { SCHEDULED_MESSAGE_PATH } from "./use-scheduled-actions";
@@ -53,6 +55,7 @@ export function useScheduledEditForm(
 ): ScheduledEditForm {
   const texts = useMessages().scheduled;
   const queryClient = useQueryClient();
+  const codeOf = codeReader(hasFormulas(space));
   const closeDialog = useCloseFormDialog();
   const customEmoji = useQuery(customEmojiQueries.list(space.id)).data?.items;
   // Reading the names back into a text parses it; this happens once per state of the message, not per keystroke.
@@ -62,7 +65,7 @@ export function useScheduledEditForm(
     if (known !== undefined) {
       return known;
     }
-    const edit = startedEdit(message, (id) => cachedChannelName(queryClient, space.id, id), customEmoji);
+    const edit = startedEdit(message, (id) => cachedChannelName(queryClient, space.id, id), codeOf, customEmoji);
     decoded.set(message, edit);
     return edit;
   };
@@ -75,8 +78,8 @@ export function useScheduledEditForm(
   const listKey = scheduledQueries.list(space.id).queryKey;
   const { text } = form.draft;
   const body = useMemo(
-    () => editedBody({ messageId: record.id, text, mentions, emoji }, broadcast, customEmoji),
-    [record.id, text, mentions, emoji, broadcast, customEmoji],
+    () => editedBody({ messageId: record.id, text, mentions, emoji }, broadcast, codeOf, customEmoji),
+    [record.id, text, mentions, emoji, broadcast, codeOf, customEmoji],
   );
 
   const shownEmoji = useMemo(() => editEmoji(emoji, customEmoji), [emoji, customEmoji]);

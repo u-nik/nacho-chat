@@ -1,6 +1,6 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { type PluggableList, unified } from "unified";
 import {
   MARKDOWN_DEPTH_MAX,
   MARKDOWN_LENGTH_MAX,
@@ -44,11 +44,30 @@ export function restrictSyntax(this: { data: () => object }): void {
   extensions.push({ disable: { null: [...DISABLED_CONSTRUCTS] } });
 }
 
-// The syntax of a message for everyone who reads it: the rendering (message-body.tsx) and `readMarkdown`. One list for
-// both, so that they do not drift apart.
-export const SYNTAX_PLUGINS = [remarkGfm, restrictSyntax, structureSyntax];
+// Something for each of the two settings a Space can have for formulas (Space.settings.formulas).
+interface PerSetting<T> {
+  on: T;
+  off: T;
+}
 
-const parser = unified().use(remarkParse).use(SYNTAX_PLUGINS);
+function of<T>(both: PerSetting<T>, formulas: boolean): T {
+  return formulas ? both.on : both.off;
+}
+
+const pluginsFor = (formulas: boolean): PluggableList => [remarkGfm, restrictSyntax, [structureSyntax, { formulas }]];
+const plugins: PerSetting<PluggableList> = { on: pluginsFor(true), off: pluginsFor(false) };
+
+// The syntax of a message for everyone who reads it: the rendering (message-body.tsx) and `readMarkdown`. One list for
+// both, so that they do not drift apart. Every reader says whether the Space has formulas: without them, `$$` is text
+// (specification 3.7).
+export function syntaxPlugins(formulas: boolean): PluggableList {
+  return of(plugins, formulas);
+}
+
+const parsers = {
+  on: unified().use(remarkParse).use(plugins.on),
+  off: unified().use(remarkParse).use(plugins.off),
+};
 
 // A node of the parsed text (mdast), as far as whoever reads it here needs it.
 export interface SyntaxNode {
@@ -60,6 +79,9 @@ export interface SyntaxNode {
 }
 
 export type CodeRange = readonly [start: number, end: number];
+
+// Where code is in a text, for whoever asks without knowing how it is read (codeReader, knownCodeReader).
+export type CodeOf = (text: string) => readonly CodeRange[];
 
 // What the parser reads from a text.
 export interface Reading {
@@ -77,10 +99,10 @@ const CODE = new Set(["code", "inlineCode", "math", "inlineMath"]);
 // A text that is shown as text: without Markdown, without code.
 export const PLAIN: Reading = { markdown: false, code: [] };
 
-function read(text: string): Reading {
+function read(text: string, formulas: boolean): Reading {
   let root: SyntaxNode;
   try {
-    root = parser.parse(text);
+    root = of(parsers, formulas).parse(text);
   } catch {
     // The parser works recursively in places: it fails on thousands of nested lists itself, at the limit of the call
     // stack.
@@ -111,13 +133,13 @@ function read(text: string): Reading {
 // The tree the parser reads from a text, for the rich-text composer (src/lib/rich-text/): null where the rendering
 // would show the text as typed (parseReading). Like readMarkdown only for the person's own texts. Its offsets count in
 // the text as given, a skipped mark of the byte order included (read).
-export function syntaxTree(text: string): SyntaxNode | null {
+export function syntaxTree(text: string, formulas: boolean): SyntaxNode | null {
   if (text.length > MARKDOWN_LENGTH_MAX) {
     return null;
   }
   let root: SyntaxNode;
   try {
-    root = parser.parse(text);
+    root = of(parsers, formulas).parse(text);
   } catch {
     return null;
   }
@@ -141,24 +163,36 @@ export function syntaxTree(text: string): SyntaxNode | null {
 
 // What the page last read itself (src/lib/markdown-reader.ts remembers what the worker says): the history draws the
 // same texts again and again while scrolling, and the rendering then reads each one again itself.
-const readings = new Map<string, Reading>();
+const readings = newReadings();
+
+// What has been read of texts: the same one reads differently in a Space with formulas and in one without.
+export type Readings = PerSetting<Map<string, Reading>>;
+
+export function newReadings(): Readings {
+  return { on: new Map(), off: new Map() };
+}
 
 // Reads a text as the rendering would read it and says whether the rendering may show it. A text does not count as
 // Markdown if its tree goes deeper than allowed (nested quotes, lists, emphasis), if the parser fails on it, or if it
 // is far longer than a message may be: the rendering behind it works recursively, and a single such message would
 // otherwise take the history away from everyone who opens the conversation. Without memory: the worker reads the same
 // way (src/lib/markdown-worker.ts).
-export function parseReading(text: string): Reading {
-  return text.length > MARKDOWN_LENGTH_MAX ? PLAIN : read(text);
+export function parseReading(text: string, formulas: boolean): Reading {
+  return text.length > MARKDOWN_LENGTH_MAX ? PLAIN : read(text, formulas);
 }
 
 // What has already been read for a text; undefined if nothing yet.
-export function knownReading(text: string): Reading | undefined {
-  return text.length > MARKDOWN_LENGTH_MAX ? PLAIN : readings.get(text);
+export function knownReading(text: string, formulas: boolean): Reading | undefined {
+  return text.length > MARKDOWN_LENGTH_MAX ? PLAIN : recall(readings, text, formulas);
 }
 
-// Remembers in `store` what has been read for a text; the oldest entry goes when there are too many.
-export function remember(store: Map<string, Reading>, text: string, reading: Reading): void {
+export function recall(all: Readings, text: string, formulas: boolean): Reading | undefined {
+  return of(all, formulas).get(text);
+}
+
+// Remembers in `all` what has been read for a text; the oldest entry goes when there are too many.
+export function remember(all: Readings, text: string, formulas: boolean, reading: Reading): void {
+  const store = of(all, formulas);
   if (store.size >= MARKDOWN_READINGS_MAX && !store.has(text)) {
     for (const oldest of store.keys()) {
       store.delete(oldest);
@@ -168,26 +202,31 @@ export function remember(store: Map<string, Reading>, text: string, reading: Rea
   store.set(text, reading);
 }
 
+export function forget(all: Readings, text: string): void {
+  all.on.delete(text);
+  all.off.delete(text);
+}
+
 // Forgets a text that must not be kept once it is no longer shown.
 export function forgetReading(text: string): void {
-  readings.delete(text);
+  forget(readings, text);
 }
 
 // Remembers what the page has read for a text (readMarkdown).
-export function rememberReading(text: string, reading: Reading): void {
-  remember(readings, text, reading);
+export function rememberReading(text: string, formulas: boolean, reading: Reading): void {
+  remember(readings, text, formulas, reading);
 }
 
 // Reads a text right away, on the page, and remembers the result (parseReading). For texts that the person types; what
 // others wrote is read by the worker with a time limit above MARKDOWN_SYNC_LENGTH characters
 // (src/lib/markdown-reader.ts).
-export function readMarkdown(text: string): Reading {
-  const known = knownReading(text);
+export function readMarkdown(text: string, formulas: boolean): Reading {
+  const known = knownReading(text, formulas);
   if (known !== undefined) {
     return known;
   }
-  const reading = parseReading(text);
-  rememberReading(text, reading);
+  const reading = parseReading(text, formulas);
+  rememberReading(text, formulas, reading);
   return reading;
 }
 
@@ -196,15 +235,34 @@ export function readMarkdown(text: string): Reading {
 const MAY_HOLD_CODE = /[`\t]|~~~| {4}|\$\$/u;
 
 // Where code is in the text (Reading.code).
-export function codeRanges(text: string): readonly CodeRange[] {
-  return MAY_HOLD_CODE.test(text) ? readMarkdown(text).code : [];
+export function codeRanges(text: string, formulas: boolean): readonly CodeRange[] {
+  return MAY_HOLD_CODE.test(text) ? readMarkdown(text, formulas).code : [];
 }
 
 // Where code is in the text, as far as that is known without waiting: of a long text that nobody has read yet, only its
 // beginning is read. For summaries of other people's texts that send nothing back to the server.
-export function knownCodeRanges(text: string): readonly CodeRange[] {
+export function knownCodeRanges(text: string, formulas: boolean): readonly CodeRange[] {
   if (!MAY_HOLD_CODE.test(text)) {
     return [];
   }
-  return (knownReading(text) ?? readMarkdown(text.slice(0, MARKDOWN_SYNC_LENGTH))).code;
+  return (knownReading(text, formulas) ?? readMarkdown(text.slice(0, MARKDOWN_SYNC_LENGTH), formulas)).code;
+}
+
+const readers: PerSetting<CodeOf> = {
+  on: (text) => codeRanges(text, true),
+  off: (text) => codeRanges(text, false),
+};
+const knownReaders: PerSetting<CodeOf> = {
+  on: (text) => knownCodeRanges(text, true),
+  off: (text) => knownCodeRanges(text, false),
+};
+
+// codeRanges for the texts of a Space.
+export function codeReader(formulas: boolean): CodeOf {
+  return of(readers, formulas);
+}
+
+// knownCodeRanges for the texts of a Space.
+export function knownCodeReader(formulas: boolean): CodeOf {
+  return of(knownReaders, formulas);
 }

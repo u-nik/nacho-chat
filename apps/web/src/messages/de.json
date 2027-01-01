@@ -2534,7 +2534,15 @@
       "selfDeletingMessages": {
         "label": "Selbstlöschende Nachrichten erlauben",
         "hint": "Lass das aus, wenn ihr aufbewahren müsst, was hier geschrieben wird. Wer es ausschaltet, verhindert neue; die schon gesendeten laufen ab."
+      },
+      "formulas": {
+        "label": "Formeln zeichnen",
+        "hint": "Das Eingabefeld bekommt einen Knopf dafür, und wer eine sieht, lädt einmal, was sie zeichnet: vor allem eine Schrift von 390 kB. Solange das aus ist, bleibt eine Formel der getippte Text; eingeschaltet werden auch frühere gezeichnet."
       }
+    },
+    "formulas": {
+      "title": "Formeln",
+      "text": "Eine Formel in einer Nachricht, in LaTeX zwischen je zwei Dollarzeichen geschrieben."
     },
     "selfDeleting": {
       "title": "Selbstlöschende Nachrichten",
@@ -3793,7 +3801,8 @@
         "membersMayManageBots": "Mitglieder dürfen Bots verwalten",
         "linkPreviews": "Link-Vorschauen",
         "showSeen": "Anzeige, wer Direktnachrichten gesehen hat",
-        "selfDeletingMessages": "Selbstlöschende Nachrichten"
+        "selfDeletingMessages": "Selbstlöschende Nachrichten",
+        "formulas": "Formeln"
       },
       "picture": "Bild",
       "handle": "Handle",

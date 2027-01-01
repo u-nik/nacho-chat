@@ -16,6 +16,7 @@ import { type DirectEntry, type DirectsView, lastLine } from "@/lib/directs";
 import { formatDateTime, formatRecentShort } from "@/lib/format";
 import { type Said, said } from "@/lib/forwarding";
 import { lacksNames } from "@/lib/message-edit";
+import { hasFormulas } from "@/lib/spaces";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
@@ -171,6 +172,7 @@ function LastLine({ space, conversation, message, text, channels }: LastLineProp
   const messages = useMessages();
   const texts = messages.directs;
   const ownMemberId = space.membership.memberId;
+  const formulas = hasFormulas(space);
   const { mentions, groupMentions } = text;
   const parts = useMemo(() => {
     const { deletedAccount } = messages.members;
@@ -194,8 +196,9 @@ function LastLine({ space, conversation, message, text, channels }: LastLineProp
         deleted: messages.message.deleted,
         deletedAccount,
       },
+      formulas,
     );
-  }, [message, mentions, groupMentions, conversation, ownMemberId, channels, messages, texts]);
+  }, [message, mentions, groupMentions, conversation, ownMemberId, channels, messages, texts, formulas]);
   return parts.map((part, index) => {
     // The pieces of a text are fixed: their position names them.
     const key = `${index}`;
