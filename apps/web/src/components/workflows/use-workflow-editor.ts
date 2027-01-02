@@ -8,8 +8,10 @@ import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { fieldErrors, hasErrorCode } from "@/lib/api/errors";
 import { removeListItem, replaceListItem } from "@/lib/lists";
+import { codeReader } from "@/lib/markdown-syntax";
 import { adoptCancellingRead } from "@/lib/queries/changes";
 import { workflowKeys, workflowQueries } from "@/lib/queries/workflows";
+import { hasFormulas } from "@/lib/spaces";
 import { gapProblems, openGaps, trackGaps } from "@/lib/workflow-files";
 import { dropHandover, type Handover, peekHandover } from "@/lib/workflow-handover";
 import {
@@ -225,7 +227,7 @@ export function useWorkflowEditor(space: Space, workflow: Workflow): WorkflowEdi
         clearErrors();
         form.rebase();
         // The other version may have changed "May address everybody": the texts follow it, as when it is switched.
-        form.change((current) => withMentionChannel(current, current.mentionChannel));
+        form.change((current) => withMentionChannel(current, current.mentionChannel, codeReader(hasFormulas(space))));
       },
     },
     submit: (event) => {

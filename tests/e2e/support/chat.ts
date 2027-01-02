@@ -49,6 +49,12 @@ export async function call<T>(page: Page, method: string, path: string, data?: u
   return (response.status() === 204 ? undefined : await response.json()) as T;
 }
 
+/** Changes settings of a Space, as its owner does it on their page. */
+export async function changeSettings(owner: Page, spaceId: string, settings: Record<string, boolean>): Promise<void> {
+  const { etag } = await call<{ etag: string }>(owner, "GET", `/api/v1/spaces/${spaceId}`);
+  await call(owner, "PATCH", `/api/v1/spaces/${spaceId}`, { settings }, etag);
+}
+
 async function spaceEntry(page: Page, space: SpaceSeed): Promise<SpaceEntry> {
   const list = await call<{ items: SpaceEntry[] }>(page, "GET", "/api/v1/spaces?limit=100");
   const entry = list.items.find((candidate) => candidate.slug === space.slug);

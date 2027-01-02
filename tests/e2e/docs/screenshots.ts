@@ -194,6 +194,62 @@ picture("messages/formatted", async (stage) => {
   return { parts: [message], padding: 0 };
 });
 
+/**
+ * Shows the page with a setting switched on that the Space of the pictures has off, as every new one, so that its button
+ * is not in the composer of every other picture.
+ */
+async function showSetting(page: Page, setting: "formulas" | "selfDeletingMessages"): Promise<void> {
+  await page.route(/\/api\/v1\/bootstrap(\?.*)?$/, async (route) => {
+    const response = await route.fetch();
+    const start = (await response.json()) as { spaces: { items: { settings: Record<string, boolean> }[] } };
+    for (const { settings } of start.spaces.items) {
+      settings[setting] = true;
+    }
+    await route.fulfill({ response, json: start });
+  });
+}
+
+/** Writes a heading, a table with its numbers at the right, and opens the dialog for a formula below it. */
+async function writeStructure(stage: Stage): Promise<Locator> {
+  const { page, demo, content } = stage;
+  const { heading, cells, formula } = content.structure;
+  await showSetting(page, "formulas");
+  await openChannel(page, stage, demo.channels.social);
+  await page.getByTestId("composer-input").click();
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+Digit2");
+  await page.keyboard.type(heading);
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyG");
+  for (const [index, cell] of cells.entries()) {
+    await page.keyboard.type(cell);
+    if (index === 1 || index === 2) {
+      await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyG");
+      await page.getByTestId("format-table-align-right").click();
+      await expect(page.getByTestId("composer-input")).toBeFocused();
+    }
+    await page.keyboard.press("Tab");
+  }
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyM");
+  const dialog = page.getByTestId("format-formula-dialog");
+  await dialog.getByTestId("format-formula-input").fill(formula);
+  await dialog.getByTestId("format-formula-place").selectOption({ index: 1 });
+  await expect(dialog.locator('[data-formula="drawn"]')).toBeVisible();
+  return dialog;
+}
+
+picture("messages/structure", async (stage) => {
+  const { page } = stage;
+  const dialog = await writeStructure(stage);
+  await dialog.getByTestId("format-formula-apply").click();
+  await expect(page.getByTestId("composer-input").locator('[data-formula="drawn"]')).toBeVisible();
+  return { parts: [page.getByTestId("composer-box")] };
+});
+
+picture("messages/formula", async (stage) => {
+  const dialog = await writeStructure(stage);
+  return { parts: [dialog, stage.page.getByTestId("composer-toolbar")] };
+});
+
 picture("messages/thread", async (stage) => {
   const { page, demo, content } = stage;
   await openChannel(page, stage, demo.channels.website);
@@ -411,17 +467,7 @@ picture("messages/scheduled", async (stage) => {
 
 picture("messages/self-deleting", async (stage) => {
   const { page, demo } = stage;
-  // The Space of the pictures does not allow it, so that the button is not in the composer of every other one.
-  await page.route(/\/api\/v1\/bootstrap(\?.*)?$/, async (route) => {
-    const response = await route.fetch();
-    const start = (await response.json()) as {
-      spaces: { items: { settings: { selfDeletingMessages: boolean } }[] };
-    };
-    for (const { settings } of start.spaces.items) {
-      settings.selfDeletingMessages = true;
-    }
-    await route.fulfill({ response, json: start });
-  });
+  await showSetting(page, "selfDeletingMessages");
   await openChannel(page, stage, demo.channels.social);
   await page.getByTestId("composer-self-deleting").click();
   const menu = page.getByTestId("composer-self-deleting-content");

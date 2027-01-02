@@ -13,6 +13,7 @@ import { Notice } from "@/components/layout/notice";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { hasFormulas } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { ScheduledMessage, Space } from "@/types";
 import { useScheduledEditForm } from "./use-scheduled-edit-form";
@@ -49,6 +50,7 @@ export function ScheduledEditForm({ space, current, opened, broadcast }: Schedul
     known: mentions.known,
     emoji,
     broadcast,
+    formulas: hasFormulas(space),
     locked,
     inputRef,
     change: (next, ranges) => setText(next, null, ranges),

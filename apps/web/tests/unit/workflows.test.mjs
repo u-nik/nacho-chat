@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
 import { ApiError, clientError } from "../../src/lib/api/errors.ts";
+import { codeReader } from "../../src/lib/markdown-syntax.ts";
 import {
   activatableChannels,
   allSteps,
@@ -58,9 +59,9 @@ import {
   startListProblem,
   stepNotAllowed,
   stepSummary,
-  stepTextField,
+  stepTextField as stepTextFieldOf,
   stepVariable,
-  storedStepText,
+  storedStepText as storedStepTextOf,
   todayIn,
   triggerDetail,
   variableLabel,
@@ -68,7 +69,7 @@ import {
   variablesAt,
   webRequestUrlProblem,
   withDestination,
-  withMentionChannel,
+  withMentionChannel as withMentionChannelOf,
   withoutSecret,
   withRepeat,
   workflowCreateBody,
@@ -77,6 +78,11 @@ import {
   workflowUpdate,
 } from "../../src/lib/workflows.ts";
 import { standing } from "./support/standing.mjs";
+
+const codeIn = codeReader(true);
+const stepTextField = (stored) => stepTextFieldOf(stored, codeIn);
+const storedStepText = (field, mentionChannel) => storedStepTextOf(field, mentionChannel, codeIn);
+const withMentionChannel = (draft, mentionChannel) => withMentionChannelOf(draft, mentionChannel, codeIn);
 
 const MANUAL = { kind: "manual" };
 const STEP_A = "00000000-0000-4000-8000-00000000000a";

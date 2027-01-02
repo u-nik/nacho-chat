@@ -10,6 +10,7 @@ import { hasErrorCode } from "@/lib/api/errors";
 import type { EmojiPicture } from "@/lib/custom-emoji";
 import { said } from "@/lib/forwarding";
 import { previewPosition } from "@/lib/link-previews";
+import type { CodeOf } from "@/lib/markdown-syntax";
 import { memberLabel } from "@/lib/members";
 import { copiedMentions, type MentionPick, type MentionRange, type Trigger } from "@/lib/mentions";
 import {
@@ -179,6 +180,8 @@ interface ActionOptions {
   threadRootId: string | null;
   // Whether the person may use `@channel` and `@here` here.
   broadcast: boolean;
+  // Where code is in a text of the Space (codeReader).
+  codeOf: CodeOf;
   markUnread: ((message: Message) => void) | null;
   // Whether one's own messages name who has seen them: in a group's history (namesWhoHasSeen).
   namesSeen: boolean;
@@ -202,6 +205,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     ownMemberId,
     threadRootId,
     broadcast,
+    codeOf,
     markUnread,
     namesSeen,
     openThread,
@@ -471,6 +475,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         const { text } = startedEdit(
           withKnownNames({ ...message, ...said(message) }, known),
           (id) => cachedChannelName(queryClient, spaceId, id),
+          codeOf,
           customEmoji,
         );
         clipboard.writeText(text).then(() => toast.success(texts.textCopied, { testId: "toast-text-copied" }), refused);
@@ -485,7 +490,12 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
         resetEdit();
         setEdit(
-          startedEdit(withKnownNames(message, known), (id) => cachedChannelName(queryClient, spaceId, id), customEmoji),
+          startedEdit(
+            withKnownNames(message, known),
+            (id) => cachedChannelName(queryClient, spaceId, id),
+            codeOf,
+            customEmoji,
+          ),
         );
       },
       takeEditFocus: (message) => {
@@ -643,6 +653,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     saved,
     resetEdit,
     threadRootId,
+    codeOf,
     customEmoji,
   ]);
 
@@ -652,8 +663,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     [ownEmoji, customEmoji],
   );
   const editBody = useMemo(
-    () => (edit === null ? null : editedBody(edit, broadcast, customEmoji)),
-    [edit, broadcast, customEmoji],
+    () => (edit === null ? null : editedBody(edit, broadcast, codeOf, customEmoji)),
+    [edit, broadcast, codeOf, customEmoji],
   );
 
   return {

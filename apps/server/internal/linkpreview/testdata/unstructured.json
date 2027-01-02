@@ -1,0 +1,14 @@
+[
+  { "name": "a text without structure stays as it was typed", "text": "**bold** - `code` #general $5", "reads": "**bold** - `code` #general $5" },
+  { "name": "a heading is its text", "text": "# Release *notes* ##\nThey are out", "reads": "Release *notes* They are out" },
+  { "name": "a heading in a quote and in an item", "text": "> ## Plan\n\n- ### Next", "reads": "> Plan - Next" },
+  { "name": "signs alone, without a space or underlined are no heading", "text": "#\n#general\n####### seven\nText\n===", "reads": "# #general ####### seven Text ===" },
+  { "name": "a table is its cells, one after the other", "text": "Budget:\n| Item | Cost |\n|:--|--:|\n| **Paper** | $5 |\n| Ink | $10 |\n\nDone", "reads": "Budget: Item Cost **Paper** $5 Ink $10 Done" },
+  { "name": "a cell beyond the header is not shown", "text": "a | b\n--|--\n1 | 2 | 3\n4", "reads": "a b 1 2 4" },
+  { "name": "a pipe in a cell", "text": "| a \\| b | `c \\| d` |\n|--|--|", "reads": "a \\| b `c \\| d`" },
+  { "name": "a table in a quote", "text": "> | a | b |\n> |--|--|\n> | 1 | 2 |", "reads": "> a b 1 2" },
+  { "name": "a row of dashes as an item is no table", "text": "a | b\n- | -", "reads": "a | b - | -" },
+  { "name": "a formula keeps its signs, like code", "formulas": true, "text": "Therefore $$a | b$$\n$$\n# c\n$$", "reads": "Therefore $$a | b$$ $$ # c $$" },
+  { "name": "without formulas, what stands between two dollar signs is a text like any other", "formulas": false, "text": "Therefore $$a | b$$\n$$\n# c\n$$", "reads": "Therefore $$a | b$$ $$ c $$" },
+  { "name": "nothing in code is structure", "text": "```\n# a\n| b |\n|--|\n```\n\n    # c", "reads": "``` # a | b | |--| ``` # c" }
+]

@@ -169,7 +169,7 @@ jobs:
         run: task test:network && task test:nats && task test:chart
       - name: Install browser dependencies
         working-directory: tests/e2e
-        run: npm ci && npx playwright install --with-deps chromium webkit
+        run: npm ci && npx playwright install --with-deps chromium webkit firefox
       - id: e2e
         run: task test:e2e -- --shard=${{ matrix.part }}/${{ strategy.job-total }}
       # Before the restore check: its jobs would otherwise push out events and logs from the time of the tests.

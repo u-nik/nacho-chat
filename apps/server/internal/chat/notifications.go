@@ -246,7 +246,7 @@ func (s *Service) notificationView(ctx context.Context, scope *tenant.Scope, who
 		MessageId:      messageID,
 		Kind:           openapi.NotificationKind(note.Kind),
 		Title:          title,
-		Body:           notificationBody(reads, shown, channels),
+		Body:           notificationBody(reads, shown, channels, scope.Space.Formulas),
 		Permalink:      shown.Permalink,
 		AvatarUrl:      shown.Author.AvatarUrl,
 		Seq:            note.Seq,

@@ -7,16 +7,26 @@ import {
   MARKDOWN_SYNC_LENGTH,
 } from "../../src/constants/chat.ts";
 import {
-  codeRanges,
-  knownCodeRanges,
-  knownReading,
+  codeRanges as codeRangesOf,
+  codeReader,
+  knownCodeRanges as knownCodeRangesOf,
+  knownCodeReader,
+  knownReading as knownReadingOf,
   PLAIN,
-  parseReading,
-  readMarkdown,
-  rememberReading,
+  parseReading as parseReadingOf,
+  readMarkdown as readMarkdownOf,
+  rememberReading as rememberReadingOf,
   restrictSyntax,
-  SYNTAX_PLUGINS,
+  syntaxPlugins,
 } from "../../src/lib/markdown-syntax.ts";
+
+// The Space has formulas here; what is different without them has its own tests.
+const codeRanges = (text) => codeRangesOf(text, true);
+const knownCodeRanges = (text) => knownCodeRangesOf(text, true);
+const knownReading = (text) => knownReadingOf(text, true);
+const parseReading = (text) => parseReadingOf(text, true);
+const readMarkdown = (text) => readMarkdownOf(text, true);
+const rememberReading = (text, reading) => rememberReadingOf(text, true, reading);
 
 // The code in a text, as `codeRanges` finds it.
 function code(text) {
@@ -39,7 +49,10 @@ test("the parser gets the disabled syntax added to its extensions", () => {
   assert.equal(empty.micromarkExtensions.length, 1);
 
   // Whatever reads a message reads it with this syntax: the rendering and `readMarkdown`.
-  assert.equal(SYNTAX_PLUGINS.includes(restrictSyntax), true);
+  assert.equal(syntaxPlugins(true).includes(restrictSyntax), true);
+  assert.equal(syntaxPlugins(false).includes(restrictSyntax), true);
+  // The same list each time: the rendering reads a text anew for another one.
+  assert.equal(syntaxPlugins(false), syntaxPlugins(false));
 });
 
 test("code is between fences and between backticks, each with its characters", () => {
@@ -172,11 +185,39 @@ test("parseReading reads without memory, like the worker; the page remembers wha
   assert.equal(knownReading("a".repeat(MARKDOWN_LENGTH_MAX + 1)), PLAIN);
 });
 
-test("known without waiting: code in short texts and in long ones already read; an unread long one counts as without code", () => {
+test("known without waiting: code in short texts and in long ones already read; of an unread long one, that at the beginning", () => {
   assert.deepEqual(knownCodeRanges("kurz `code`"), [[5, 11]]);
   const long = `${"x".repeat(MARKDOWN_SYNC_LENGTH)} \`code\` <@id>`;
   assert.deepEqual(knownCodeRanges(long), []);
   rememberReading(long, parseReading(long));
   assert.equal(knownCodeRanges(long).length, 1);
   assert.deepEqual(knownCodeRanges(`${"x".repeat(MARKDOWN_SYNC_LENGTH)} ohne`), []);
+  assert.deepEqual(knownCodeRanges(`\`code\` ${"y ".repeat(MARKDOWN_SYNC_LENGTH)} \`code\``), [[0, 6]]);
+});
+
+test("where the Space has no formulas, two dollar signs are text, and each way of reading is remembered for itself", () => {
+  const text = "$$`a`$$ and `b`\n$$\n`c`\n$$";
+  const without = [
+    [2, 5],
+    [12, 15],
+    [19, 22],
+  ];
+  const withThem = [
+    [0, 7],
+    [12, 15],
+    [16, 25],
+  ];
+  for (const _ of ["read", "remembered"]) {
+    assert.deepEqual(codeRangesOf(text, false), without);
+    assert.deepEqual(codeRangesOf(text, true), withThem);
+  }
+  assert.deepEqual(codeReader(false)(text), without);
+  assert.deepEqual(knownCodeReader(false)(text), without);
+  assert.deepEqual(codeReader(true)(text), withThem);
+  assert.deepEqual(knownCodeReader(true)(text), withThem);
+  assert.equal(codeReader(false), codeReader(false));
+  const long = `${"x ".repeat(MARKDOWN_SYNC_LENGTH)} $$\`a\`$$`;
+  rememberReadingOf(long, true, parseReadingOf(long, true));
+  assert.equal(knownReadingOf(long, false), undefined);
+  assert.deepEqual(knownCodeRangesOf(long, false), []);
 });

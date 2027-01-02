@@ -113,7 +113,7 @@ takes: no history, nothing the code says at first glance, nothing the specificat
 - After every reconnect and on a gap in the sequence numbers, the conversation list and the visible history are
   reloaded. This replaces `refetchOnWindowFocus`, which is off for all queries but the connected applications: no event
   tells of them, and the person connects one in another tab. Queries that fetch nothing from the server (syntax
-  highlighting, emoji data) are listed in `LOCAL` in `src/lib/realtime/cache.ts` and are not reloaded then.
+  highlighting, formulas, emoji data) are listed in `LOCAL` in `src/lib/realtime/cache.ts` and are not reloaded then.
 - A state that a view anchors something to when it opens (a thread's read state for the "New" divider) is discarded on
   an event if nobody is showing it at the moment, not just marked as stale: otherwise a view with `useSuspenseQuery`
   would show the old one first.
@@ -212,11 +212,12 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   (`src/components/message/use-self-deleting.ts`) asks for it on a click, keeps it in its own state and lets go of it
   when the time is over. Do not pass it on: not through a mutation's variables or result, not to a store, not to a
   component that remembers it. `MessageBody` takes it with `passing`, which leaves out or clears what remembers a text
-  by its content (the highlighted code, the cache of the Markdown reader). What a message of this kind says elsewhere
-  comes from `withoutText`. For which messages the time of this person runs is one query per Space
-  (`openingQueries.own`); how many have opened one of their own is another. The composer's choice is kept per composer
-  in the browser's storage (`src/lib/self-deleting-store.ts`), next to the draft and not in it: it must follow the text
-  through a reload, into another tab and past a message that failed, or that text would go out as an ordinary message.
+  by its content (the highlighted code, the query of a formula, the cache of the Markdown reader). What a message of
+  this kind says elsewhere comes from `withoutText`. For which messages the time of this person runs is one query per
+  Space (`openingQueries.own`); how many have opened one of their own is another. The composer's choice is kept per
+  composer in the browser's storage (`src/lib/self-deleting-store.ts`), next to the draft and not in it: it must follow
+  the text through a reload, into another tab and past a message that failed, or that text would go out as an ordinary
+  message.
 
 ## Activity and direct messages
 
@@ -238,22 +239,32 @@ takes: no history, nothing the code says at first glance, nothing the specificat
 ## Message text
 
 - Messages are rendered by `react-markdown` with `remark-gfm`, without HTML and only with the elements of the allowed
-  subset. Which syntax the parser reads is defined in `src/lib/markdown-syntax.ts`. Whoever needs to know where code is
-  in a text asks `codeRanges` there (same parser, same syntax) and never interprets fences and backticks on their own.
-  Rendering is preceded by `readMarkdown`: a text whose tree goes too deep or on which the parser fails is shown as text
-  and never passed to `react-markdown`, because its path to the element is recursive and fails on someone else's text
-  that nests on purpose. The page never reads texts over `MARKDOWN_SYNC_LENGTH` itself, because a crafted one costs
-  seconds there. Rendering asks `src/lib/markdown-reader.ts`, which hands them to a worker with a time limit
-  (`useMarkdownReading`); until its verdict, the text is shown as text. Summaries of other people's texts, such as lists
-  of threads or notifications, ask `knownCodeRanges` instead of `codeRanges`: whatever nobody has read there yet counts
-  as having no code. `codeRanges` is reserved for whatever sends a text back to the server (editing, sending). Mentions
-  and channel references are IDs in the text and are resolved at render time. Links open in a new tab with
-  `rel="noopener noreferrer"`. `shiki` is loaded only once a code block is visible, and runs only in a worker with a
-  time limit, because a rule can get stuck on someone else's code: the page asks `highlight` in
-  `src/lib/highlight-runner.ts` and never imports `src/lib/highlight.ts` except as a type. The page loads the rules of a
-  language (`import()` in `src/lib/highlight-languages.ts`, one file per language) and hands them to the worker, which
-  may load nothing. A block that takes too long stays plain. The colors are the `--code-*` tokens and arrive as a style
-  on the element, never as `<style>` or HTML.
+  subset. Which syntax the parser reads is defined in `src/lib/markdown-syntax.ts`, headings, tables and formulas with
+  their limits in `src/lib/markdown-structure.ts` next to it. The server reads the same ones for notifications, keywords
+  and link previews (`internal/linkpreview/structure.go`); both test the cases in its `testdata/unstructured.json`.
+  Whoever needs to know where code is in a text asks `codeRanges` there (same parser, same syntax) and never interprets
+  fences and backticks on their own. Whether `$$` begins a formula, the Space says (`hasFormulas` in
+  `src/lib/spaces.ts`). So everything that reads the text of a message takes `formulas` or, if it only asks where code
+  is, `codeOf` (`codeReader(formulas)`), always as an argument that must be given: a reader without it would disagree
+  with the message on the page or with the server. The caches of readings keep both ways apart. Rendering is preceded by `readMarkdown`: a text whose tree goes too deep or on
+  which the parser fails is shown as text and never passed to `react-markdown`, because its path to the element is
+  recursive and fails on someone else's text that nests on purpose. The page never reads texts over
+  `MARKDOWN_SYNC_LENGTH` itself, because a crafted one costs seconds there. Rendering asks `src/lib/markdown-reader.ts`,
+  which hands them to a worker with a time limit (`useMarkdownReading`); until its verdict, the text is shown as text.
+  Summaries of other people's texts, such as lists of threads or notifications, ask `knownCodeRanges` instead of
+  `codeRanges`: of whatever nobody has read there yet, it reads only the beginning. `codeRanges` is reserved for
+  whatever sends a text back to the server (editing, sending). Mentions and channel references are IDs in the text and
+  are resolved at render time. Links open in a new tab with `rel="noopener noreferrer"`. `shiki` is loaded only once a
+  code block is visible, and runs only in a worker with a time limit, because a rule can get stuck on someone else's
+  code: the page asks `highlight` in `src/lib/highlight-runner.ts` and never imports `src/lib/highlight.ts` except as a
+  type. The page loads the rules of a language (`import()` in `src/lib/highlight-languages.ts`, one file per language)
+  and hands them to the worker, which may load nothing. A block that takes too long stays plain. The colors are the
+  `--code-*` tokens and arrive as a style on the element, never as `<style>` or HTML.
+- A formula counts as code: `codeRanges` covers it, so nothing in it becomes a mention, an emoji or a keyword. It is
+  drawn only through `Formula` (`src/components/message/formula.tsx`), which asks a worker with a time limit
+  (`src/lib/formula-runner.ts`); KaTeX is imported in `src/lib/formula.ts` alone, which runs in that worker. What comes
+  back is a tree of elements from the lists in `src/lib/formula-tree.ts` (`isFormulaElement`), never HTML. A command that
+  a browser does not draw is translated in `src/lib/formula.ts`, and a new element or attribute goes into those lists.
 - The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`, and `<:…>` for an emoji of the Space, `:name:` in
   the field's text). Translation happens only in `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`) and, for the
   emoji, `src/lib/custom-emoji.ts` (`encodeCustomEmoji`); no component builds or reads IDs itself. They are rendered
@@ -369,10 +380,11 @@ takes: no history, nothing the code says at first glance, nothing the specificat
 - Keyboard shortcuts run through `@tanstack/react-hotkeys`: all of them are listed with name and group in
   `src/constants/hotkeys.ts`, components bind them with `useHotkey(HOTKEYS.…)` and display them with `useHotkeyLabel`.
   No custom `keydown` listener for keyboard shortcuts, except for arrow keys in lists and the composer's keys (Enter,
-  Shift+Enter, arrow up in the empty field, suggestion lists). The shortcuts dialog shows all of them and records custom
-  ones; the arrow up it names as fixed. Every layer that takes focus opens its own scope through `HotkeyScope` (built
-  into `Dialog`, `AlertDialog`, `DropdownMenuContent` and `PopoverContent`): shortcuts meant to work in it are bound by
-  a component inside it. A popover that merely runs alongside a text field turns this off with `keepsHotkeys={false}`.
+  Shift+Enter, arrow up in the empty field, suggestion lists, Tab in a table, Enter on a selected formula). The
+  shortcuts dialog shows all of them and records custom ones; the arrow up it names as fixed. Every layer that takes
+  focus opens its own scope through `HotkeyScope` (built into `Dialog`, `AlertDialog`, `DropdownMenuContent` and
+  `PopoverContent`): shortcuts meant to work in it are bound by a component inside it. A popover that merely runs
+  alongside a text field turns this off with `keepsHotkeys={false}`.
 - A custom binding of one key press needs Ctrl or Meta; Alt is enough only with a key that types nothing
   (`needsModifier` in `src/lib/shortcuts.ts`). A sequence of two presses may also start with a key that types a
   character (`isSequenceStep`, `recordingProblem`): it then fires only outside text fields, which `declaredFor` in

@@ -36,8 +36,46 @@ Markiere Text und nutze die Leiste, ein Tastenkürzel oder tippe die Zeichen von
 | Nummerierte Liste | `1. Punkt` | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>7</kbd> |
 | Zitat | `> Text` | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>9</kbd> |
 | Codeblock | drei Backticks davor und danach | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>C</kbd> |
+| [Überschrift](#überschriften) | `# Text`, kleiner mit `##` und `###` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>1</kbd>, <kbd>2</kbd> oder <kbd>3</kbd> |
+| [Tabelle](#tabellen) | senkrechte Striche zwischen den Zellen | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>G</kbd> |
+| [Formel](#formeln), wenn der Space sie hat | `$$x^2$$` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>M</kbd> |
 
-Nenne nach den ersten drei Backticks die Sprache, etwa `js` oder `python`, dann erscheint der Codeblock in Farbe. Überschriften, Tabellen und HTML gibt es nicht; sie bleiben einfacher Text.
+Nenne nach den ersten drei Backticks die Sprache, etwa `js` oder `python`, dann erscheint der Codeblock in Farbe. HTML, Bilder in Markdown und waagerechte Linien gibt es nicht; sie bleiben einfacher Text.
+
+![Das Feld mit einer Überschrift, einer Tabelle aus drei Spalten mit ausgerichteten Preisen und einer Formel in einer eigenen Zeile](../../../../assets/screenshots/de/messages/structure.webp)
+
+### Überschriften
+
+Das erste Menü der Leiste stellt die Größe der Zeile ein, in der du bist: **Text**, **Überschrift 1**, **Überschrift 2** oder **Überschrift 3**. Die nächste Zeile ist wieder Text. <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>0</kbd> macht aus einer Überschrift wieder Text.
+
+Ein `#` ohne Leerzeichen dahinter ist keine Überschrift: `#allgemein` bleibt ein Channel.
+
+### Tabellen
+
+1. Wähle in der Leiste **Tabelle**. Es erscheint eine Tabelle mit drei Spalten: eine Kopfzeile und darunter zwei Zeilen.
+2. Schreib in die Zellen. <kbd>Tab</kbd> geht zur nächsten Zelle, <kbd>Umschalt</kbd>+<kbd>Tab</kbd> zur vorigen. Nach der letzten Zelle schreibst du unter der Tabelle weiter.
+3. Um die Tabelle zu ändern, wähle denselben Knopf, während du in ihr bist. Er fügt Zeilen und Spalten hinzu und entfernt sie, richtet unter **Spalte ausrichten** eine Spalte aus und entfernt die Tabelle mit **Tabelle entfernen**.
+
+- Eine Zelle fasst eine Zeile, und <kbd>Enter</kbd> sendet die Nachricht wie überall.
+- Du kannst auch eine Tabelle aus einer Tabellenkalkulation oder von einer Webseite einfügen.
+- Eine Tabelle hat bis zu 20 Spalten und 100 Zeilen. Eine größere kommt als Text an, und Nacho sagt es dir.
+- Zum Tippen schreibst du die Kopfzeile mit senkrechten Strichen, etwa `| Posten | Preis |`, und darunter eine Zeile aus Strichen: `| --- | --- |`. Ein Doppelpunkt am Ende der Striche, `---:`, richtet die Spalte rechts aus.
+
+Eine Tabelle, die breiter ist als die Nachricht, lässt sich darin seitlich verschieben.
+
+### Formeln
+
+Vorher muss ein Owner Formeln im Space [einschalten](../space/settings.md#formeln). Bis dahin hat die Leiste keinen Knopf dafür, und `$$x^2$$` bleibt der Text, den du getippt hast.
+
+1. Wähle in der Leiste **Formel**.
+2. Gib die Formel in LaTeX ein, etwa `E = mc^2`. Die Vorschau zeigt, wie sie aussieht.
+3. Wähle **Im Text** oder **In einer eigenen Zeile** und dann **Übernehmen**.
+
+![Der Dialog für eine Formel mit dem Quelltext, der Vorschau und der Position](../../../../assets/screenshots/de/messages/formula.webp)
+
+Um eine Formel zu ändern, klick sie an oder geh mit den Pfeiltasten zu ihr und drück <kbd>Enter</kbd>.
+
+Ein einzelnes Dollarzeichen ist nur ein Dollarzeichen; über Preise schreibst du also wie bisher. Kann Nacho eine Formel nicht lesen, zeigt die Nachricht ihren Quelltext. Willst du den Quelltext zeigen, nimm einen Codeblock mit der Sprache `latex`.
 
 ### Markdown in einem einfachen Feld schreiben
 

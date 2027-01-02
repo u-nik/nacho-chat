@@ -63,6 +63,14 @@ export const HOTKEYS = defineAppHotkeys({
   "format.bulletList": { hotkey: "Mod+Shift+8", meta: { group: "formatting" } },
   "format.quote": { hotkey: "Mod+Shift+9", meta: { group: "formatting" } },
   "format.codeBlock": { hotkey: "Mod+Alt+Shift+C", meta: { group: "formatting" } },
+  // Not Mod+Alt with a digit: on Windows that is AltGr, which types signs of its own there.
+  "format.text": { hotkey: "Mod+Alt+Shift+0", meta: { group: "formatting" } },
+  "format.heading1": { hotkey: "Mod+Alt+Shift+1", meta: { group: "formatting" } },
+  "format.heading2": { hotkey: "Mod+Alt+Shift+2", meta: { group: "formatting" } },
+  "format.heading3": { hotkey: "Mod+Alt+Shift+3", meta: { group: "formatting" } },
+  // In a table, it opens the table's menu. No T: with Alt and whatever else, sonner moves the focus to the toasts.
+  "format.table": { hotkey: "Mod+Alt+Shift+G", meta: { group: "formatting" } },
+  "format.formula": { hotkey: "Mod+Alt+Shift+M", meta: { group: "formatting" } },
 });
 
 export type HotkeyId = keyof typeof HOTKEYS;

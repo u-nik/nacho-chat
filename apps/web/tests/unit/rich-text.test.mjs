@@ -4,9 +4,15 @@ import { $insertDataTransferForRichText } from "@lexical/clipboard";
 import { $createRangeSelection, $getRoot, $getSelection, $setSelection, INSERT_PARAGRAPH_COMMAND } from "lexical";
 import { MARKDOWN_LENGTH_MAX } from "../../src/constants/chat.ts";
 import { COMPOSER_SETTING, composerModeOf } from "../../src/lib/composer.ts";
-import { decodeMentions, encodeMentions, NO_MENTIONS, replacedMentions } from "../../src/lib/mentions.ts";
+import { codeReader } from "../../src/lib/markdown-syntax.ts";
+import {
+  decodeMentions as decodeMentionsOf,
+  encodeMentions as encodeMentionsOf,
+  NO_MENTIONS,
+  replacedMentions,
+} from "../../src/lib/mentions.ts";
 import { typedEdit } from "../../src/lib/message-edit.ts";
-import { createRichController } from "../../src/lib/rich-text/controller.ts";
+import { createRichController as createRichControllerOf } from "../../src/lib/rich-text/controller.ts";
 import { BOLD, CODE, EMPTY_LINE, fingerprint, ITALIC, STRIKETHROUGH } from "../../src/lib/rich-text/document.ts";
 import {
   $createMentionNode,
@@ -17,15 +23,25 @@ import {
   $readBlocks,
   $setLink,
   $writeBlocks,
-  createComposerEditor,
+  createComposerEditor as createComposerEditorOf,
   fieldOf,
   loadField,
   setKnownNames,
   toggleBlock,
   toggleFormat,
 } from "../../src/lib/rich-text/editor.ts";
-import { readField } from "../../src/lib/rich-text/read.ts";
-import { writeField } from "../../src/lib/rich-text/write.ts";
+import { readField as readFieldOf } from "../../src/lib/rich-text/read.ts";
+import { writeField as writeFieldOf } from "../../src/lib/rich-text/write.ts";
+
+// The Space has formulas here; what is different without them has its own tests.
+const readField = (text, ranges, emoji = []) => readFieldOf(text, ranges, emoji, true);
+const writeField = (blocks, source) => writeFieldOf(blocks, source, true);
+const createComposerEditor = (onError) => createComposerEditorOf(onError, true);
+const createRichController = (callbacks) => createRichControllerOf(callbacks, true);
+const codeIn = codeReader(true);
+const encodeMentions = (text, ranges, broadcast) => encodeMentionsOf(text, ranges, broadcast, codeIn);
+const decodeMentions = (body, members, channelName, codeOf = codeIn, ...known) =>
+  decodeMentionsOf(body, members, channelName, codeOf, ...known);
 
 const ANNA_ID = "0190a3f2-7c1e-7d4a-9b2f-3e5d6c7b8a91";
 const BO_ID = "0190a3f2-7c1e-7d4a-9b2f-3e5d6c7b8a92";
@@ -98,9 +114,45 @@ const CORPUS = [
   ["hard break spaces", "line one  \nline two"],
   ["hard break backslash", "line one\\\nline two"],
   ["html stays text", "<b>not html</b>"],
-  ["heading stays text", "# not a heading"],
+  ["headings", "# one\n## two\n### three\n#### four\n###### six"],
+  ["heading closed with signs", "# one #\ntext"],
+  ["heading with formats and a name", `## **bold** \`code\` ${M} [x](https://x.example)`],
+  ["heading beside text", "text\n# heading\ntext"],
+  ["empty heading", "#\ntext"],
+  ["heading in a quote", "> # heading\n> text"],
+  ["heading in a list", "- # heading\n- item"],
+  ["a channel is no heading", "#general"],
+  ["escaped heading stays text", "\\# not a heading"],
+  ["underlined heading stays text", "text\n===\n\nmore\n---"],
   ["rule stays text", "---"],
-  ["table stays text", "| a | b |\n|---|---|\n| 1 | 2 |"],
+  ["table", "| a | b |\n|---|---|\n| 1 | 2 |"],
+  ["table spelled out", "| a | b |\n| --- | --- |\n| 1 | 2 |"],
+  ["table without outer pipes", "a | b\n- | -\n1 | 2"],
+  ["table with aligned columns", "| a | b | c | d |\n| :-- | :-: | --: | --- |\n| 1 | 2 | 3 | 4 |"],
+  ["table of a header alone", "| a |\n| --- |"],
+  ["table with short and long rows", "| a | b |\n| --- | --- |\n| 1 |\n| 1 | 2 | 3 |"],
+  ["table with a pipe in a cell", "| a \\| b | c |\n| --- | --- |\n| `x \\| y` | \\| |"],
+  [
+    "table with everything a line holds",
+    `| **bold** ${M} | :tada: 👍🏽 | [x](https://x.example/a%7Cb) |\n| --- | --- | --- |\n| ${C} | ~~x~~ $$a_1$$ | \`code\` |`,
+  ],
+  ["table between text", "before\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nafter"],
+  ["table right below text", "before\n| a | b |\n| --- | --- |\n| 1 | 2 |"],
+  ["table in a quote", "> | a | b |\n> | --- | --- |\n> | 1 | 2 |"],
+  ["table in a list", "- | a | b |\n  | --- | --- |\n  | 1 | 2 |\n- item"],
+  ["escaped table stays text", "a \\| b\n\\--- | ---"],
+  ["formula", "It is $$E = mc^2$$, as known"],
+  ["formula on its own lines", "before\n$$\nE = mc^2\n$$\nafter"],
+  ["formula of several lines", "$$\n\\begin{aligned}\na &= b \\\\\n&= c\n\\end{aligned}\n$$"],
+  ["formula with signs of Markdown", "$$a_1 * b_1 * c^* \\_ <@channel> :tada: `x`$$"],
+  ["formula in bold", "**so $$x$$ it is**"],
+  ["formula in a heading", "# $$x^2$$ explained"],
+  ["formula in a quote", "> $$\n> x\n> $$\n> and $$y$$"],
+  ["formula in a list", "- $$x$$ first\n- second\n\n  $$\n  y\n  $$"],
+  ["formula left open", "$$\nx = 1"],
+  ["prices", "costs $5, or $10 to $20, or US$$5"],
+  ["escaped formula stays text", "\\$\\$x\\$\\$"],
+  ["source of a formula", "```latex\nE = mc^2\n```"],
   ["entity", "Fish &amp; chips &copy;"],
   ["year line", "2026\\. What a year"],
   ["mixed list", `- **bold** item for ${M}\n- _second_ with [link](https://x.example)`],

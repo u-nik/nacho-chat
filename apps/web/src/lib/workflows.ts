@@ -20,6 +20,7 @@ import type { Schema } from "../types/schema.ts";
 import { type FieldErrorCode, hasErrorCode } from "./api/errors.ts";
 import { botNameProblem } from "./bots.ts";
 import { comparedWith, comparisonProblems, newComparison, typeOf } from "./comparisons.ts";
+import type { CodeOf } from "./markdown-syntax.ts";
 import { decodeMentions, encodeMentions } from "./mentions.ts";
 import { can, canAddToChannel, type Standing, seesWholeSpace } from "./permissions.ts";
 import { canPost } from "./posting.ts";
@@ -1427,24 +1428,24 @@ function destinationProblems(
 
 // A step's text as its field shows it: `@channel` and `@here` by name. Other IDs stay as they are, since the field knows
 // no names for them, and go out again like that.
-export function stepTextField(stored: string): string {
-  return decodeMentions(stored, [], () => null).text;
+export function stepTextField(stored: string, codeOf: CodeOf): string {
+  return decodeMentions(stored, [], () => null, codeOf).text;
 }
 
 // A step's text as the server stores it: `@channel` and `@here` become what they stand for where the workflow may
 // address everybody, as in the composer of somebody who may (3.25); otherwise they stay text.
-export function storedStepText(field: string, mentionChannel: boolean): string {
-  return encodeMentions(field, [], mentionChannel);
+export function storedStepText(field: string, mentionChannel: boolean, codeOf: CodeOf): string {
+  return encodeMentions(field, [], mentionChannel, codeOf);
 }
 
 // "May address everybody" switched on or off: the texts of the steps follow, so that what a step says matches what the
 // workflow may do.
-export function withMentionChannel(draft: WorkflowDraft, mentionChannel: boolean): WorkflowDraft {
+export function withMentionChannel(draft: WorkflowDraft, mentionChannel: boolean, codeOf: CodeOf): WorkflowDraft {
   const recode = (step: WorkflowStep): WorkflowStep => {
     const own =
       !isSendStep(step) || step.text === undefined
         ? step
-        : { ...step, text: storedStepText(stepTextField(step.text), mentionChannel) };
+        : { ...step, text: storedStepText(stepTextField(step.text, codeOf), mentionChannel, codeOf) };
     const lists = innerLists(own);
     return lists.length === 0
       ? own

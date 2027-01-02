@@ -3,16 +3,27 @@ import Markdown, { type Components } from "react-markdown";
 import { ProfileTriggersContext } from "@/components/members/use-profile-triggers";
 import { type KeywordSet, NO_KEYWORDS } from "@/lib/keywords";
 import { isFewEmoji } from "@/lib/large-emoji";
-import { breakLines, keywordMarker, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
+import {
+  breakLines,
+  drawFormulas,
+  keywordMarker,
+  linkTarget,
+  MARKDOWN_ELEMENTS,
+  markMentions,
+  matchMarker,
+} from "@/lib/markdown";
 import { forgetText } from "@/lib/markdown-reader";
-import { SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
+import { syntaxPlugins } from "@/lib/markdown-syntax";
 import { mentionToken, referencedChannels, splitMentions } from "@/lib/mentions";
 import { seesWholeSpace } from "@/lib/permissions";
+import { hasFormulas } from "@/lib/spaces";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
 import { CodeBlock, PlainCodeBlock } from "./code-block";
 import { Mention } from "./mention";
+import { MessageFormula, PassingMessageFormula } from "./message-formula";
+import { MessageTable } from "./message-table";
 import { useMarkdownReading } from "./use-markdown-reading";
 import { type MentionScope, MentionScopeContext } from "./use-mention-scope";
 
@@ -31,7 +42,8 @@ function MessageLink({ href, children }: ComponentProps<"a">) {
   );
 }
 
-const PLUGINS = [...SYNTAX_PLUGINS, markMentions, breakLines];
+const pluginsFor = (formulas: boolean) => [...syntaxPlugins(formulas), markMentions, breakLines, drawFormulas];
+const PLUGINS = { withFormulas: pluginsFor(true), withoutFormulas: pluginsFor(false) };
 const ELEMENTS = [...MARKDOWN_ELEMENTS];
 
 // A search match or one of the person's keywords (`keywordMarker`): underlined and bolder, so that color is not the only
@@ -47,6 +59,22 @@ function Marked({ children, "data-keyword": keyword }: ComponentProps<"mark"> & 
   );
 }
 
+// The headings of a message are parts of a view or a panel, whose own headings take the first two levels. A fourth size
+// and beyond look like the third. `data-size`: for copying them into a field (src/lib/rich-text/pasted-html.ts).
+function SmallHeading({ children }: ComponentProps<"h5">) {
+  return (
+    <h5 className="font-semibold" data-size="3">
+      {children}
+    </h5>
+  );
+}
+
+// How a column is aligned arrives as a style of each cell.
+const ALIGNED: Partial<Record<string, string>> = { center: "text-center", right: "text-right" };
+function cellClass(style: ComponentProps<"td">["style"], className: string): string {
+  return cn("min-w-16 border-border px-3 py-1.5 align-top", className, ALIGNED[style?.textAlign ?? ""]);
+}
+
 const COMPONENTS: Components = {
   a: MessageLink,
   span: Mention,
@@ -58,6 +86,28 @@ const COMPONENTS: Components = {
   blockquote: ({ children }) => (
     <blockquote className="flex flex-col gap-2 border-l-4 border-border pl-3 text-muted">{children}</blockquote>
   ),
+  h1: ({ children }) => (
+    <h3 className="text-headline" data-size="1">
+      {children}
+    </h3>
+  ),
+  h2: ({ children }) => (
+    <h4 className="text-heading" data-size="2">
+      {children}
+    </h4>
+  ),
+  h3: SmallHeading,
+  h4: SmallHeading,
+  h5: SmallHeading,
+  h6: SmallHeading,
+  table: MessageTable,
+  th: ({ children, style }) => (
+    <th scope="col" className={cellClass(style, "text-left font-semibold")}>
+      {children}
+    </th>
+  ),
+  td: ({ children, style }) => <td className={cellClass(style, "border-t")}>{children}</td>,
+  var: MessageFormula,
   ul: ({ children }) => <ul className="list-disc pl-6">{children}</ul>,
   ol: ({ children, start }) => (
     <ol start={start} className="list-decimal pl-6">
@@ -66,7 +116,7 @@ const COMPONENTS: Components = {
   ),
 };
 
-const PASSING_COMPONENTS: Components = { ...COMPONENTS, pre: PlainCodeBlock };
+const PASSING_COMPONENTS: Components = { ...COMPONENTS, pre: PlainCodeBlock, var: PassingMessageFormula };
 
 const NO_MENTIONS: MentionScope["mentions"] = [];
 const NO_GROUPS: MentionScope["groupMentions"] = [];
@@ -139,6 +189,7 @@ export const MessageBody = memo(function MessageBody({
   const slug = space.slug;
   const ownMemberId = space.membership.memberId;
   const wholeSpace = seesWholeSpace(space.membership.role);
+  const formulas = hasFormulas(space);
   const channels = useMemo(() => referencedChannels(body), [body]);
   const largeEmoji = useMemo(() => !inSentence && isFewEmoji(body, customEmoji), [inSentence, body, customEmoji]);
   const scope = useMemo<MentionScope>(
@@ -156,16 +207,22 @@ export const MessageBody = memo(function MessageBody({
     }),
     [spaceId, slug, ownMemberId, mentions, mentionsAll, wholeSpace, channels, groupMentions, customEmoji, largeEmoji],
   );
-  const plugins = useMemo(
-    () =>
-      matches.length === 0 && keywords.size === 0
-        ? PLUGINS
-        : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), keywordMarker(keywords), breakLines],
-    [matches, keywords],
-  );
+  const plugins = useMemo(() => {
+    if (matches.length === 0 && keywords.size === 0) {
+      return formulas ? PLUGINS.withFormulas : PLUGINS.withoutFormulas;
+    }
+    return [
+      ...syntaxPlugins(formulas),
+      markMentions,
+      matchMarker(matches),
+      keywordMarker(keywords),
+      breakLines,
+      drawFormulas,
+    ];
+  }, [matches, keywords, formulas]);
   // Read first, then render: rendering works recursively and would fail on a text nested too deeply; a long one is read
   // by a worker with a time limit. Until then it appears as text.
-  const markdown = useMarkdownReading(body);
+  const markdown = useMarkdownReading(body, formulas);
   useEffect(() => (passing ? () => forgetText(body) : undefined), [passing, body]);
   return (
     <div

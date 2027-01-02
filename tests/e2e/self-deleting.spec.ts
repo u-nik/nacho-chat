@@ -4,6 +4,7 @@ import { addMember, openView, signUp } from "./support/app.ts";
 import {
   type Conversation,
   call,
+  changeSettings,
   conversationLink,
   createChannel,
   history,
@@ -24,8 +25,7 @@ const OPENING_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages\
 
 /** Lets the Space have messages that delete themselves, as its owner does it in the settings. */
 async function allowSelfDeleting(owner: Page, spaceId: string, allowed = true): Promise<void> {
-  const { etag } = await call<{ etag: string }>(owner, "GET", `/api/v1/spaces/${spaceId}`);
-  await call(owner, "PATCH", `/api/v1/spaces/${spaceId}`, { settings: { selfDeletingMessages: allowed } }, etag);
+  await changeSettings(owner, spaceId, { selfDeletingMessages: allowed });
 }
 
 function button(page: Page): Locator {
@@ -174,16 +174,17 @@ test("the text leaves the open page by itself, and screen readers hear the time 
   newSession,
 }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
-  await allowSelfDeleting(page, main.spaceId);
+  await changeSettings(page, main.spaceId, { selfDeletingMessages: true, formulas: true });
   await bensPage.clock.install();
   await bensPage.reload();
-  await postCovered(page, main, "Das WLAN heißt **Taco**", 600);
+  await postCovered(page, main, "Das WLAN heißt **Taco**, Kanal $$x^2$$", 600);
   const message = messageAt(bensPage, 1);
   const box = message.getByTestId("self-deleting");
   const heard = message.getByTestId("self-deleting-heard");
   await expect(heard).toHaveText("");
   await message.getByTestId("self-deleting-open").click();
   await expect(message.getByTestId("message-body").locator("strong")).toHaveText("Taco");
+  await expect(message.getByTestId("formula")).toHaveAttribute("data-formula", "drawn");
   await expect(heard).toHaveText("Noch 10 Minuten");
 
   // The time that shows runs; what is read out does not.

@@ -51,7 +51,7 @@ From then on you are notified about every new message with one of them, in all c
 - Only whole words count, in upper or lower case: “release” does not match “released” or “releases”. Add each form you want to hear about.
 - A keyword can be up to three words, such as “release notes”. They have to follow each other in the message.
 - A hyphen separates words: “go-live” also matches “go live”.
-- Code, the addresses of links, email addresses and mentions do not count.
+- Code, [formulas](../messages/write.md#formulas) if the space has them, the addresses of links, email addresses and mentions do not count.
 - Your own messages do not notify you, and neither does a word that somebody adds by editing a message.
 
 You can have up to 20 keywords per space, each 2 to 50 characters long. Only letters and digits are compared, so “C++” is too short: just the “C” remains of it.

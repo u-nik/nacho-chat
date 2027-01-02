@@ -1,6 +1,11 @@
 import { $insertGeneratedNodes, ClipboardImportExtension, type ImportMimeTypeFunction } from "@lexical/clipboard";
 import { $createCodeNode, $isCodeNode, CodeExtension } from "@lexical/code-core";
-import { buildEditorFromExtensions, DecoratorTextNode, defineExtension } from "@lexical/extension";
+import {
+  buildEditorFromExtensions,
+  DecoratorTextNode,
+  defineExtension,
+  getExtensionDependencyFromEditor,
+} from "@lexical/extension";
 import { HistoryExtension } from "@lexical/history";
 import { $generateNodesFromDOM } from "@lexical/html";
 import {
@@ -30,6 +35,8 @@ import {
   BOLD_STAR,
   BOLD_UNDERSCORE,
   CODE as CODE_SHORTCUT,
+  type ElementTransformer,
+  HEADING,
   INLINE_CODE,
   ITALIC_STAR,
   ITALIC_UNDERSCORE,
@@ -38,16 +45,20 @@ import {
   QUOTE,
   registerMarkdownShortcuts,
   STRIKETHROUGH as STRIKETHROUGH_SHORTCUT,
+  type TextMatchTransformer,
   UNORDERED_LIST,
 } from "@lexical/markdown";
 import {
+  $createHeadingNode,
   $createQuoteContainerNode,
+  $isHeadingNode,
   $isQuoteContainerNode,
   HeadingAnnounceExtension,
   HeadingNode,
   QuoteContainerReplacementExtension,
   RichTextExtension,
 } from "@lexical/rich-text";
+import { $isTableNode, $isTableSelection, TableExtension } from "@lexical/table";
 import { mergeRegister } from "@lexical/utils";
 import {
   $addUpdateTag,
@@ -85,6 +96,8 @@ import {
   type EditorConfig,
   type ElementNode,
   FORMAT_TEXT_COMMAND,
+  HISTORIC_TAG,
+  HISTORY_PUSH_TAG,
   type LexicalEditor,
   type LexicalNode,
   PASTE_COMMAND,
@@ -99,20 +112,54 @@ import {
 } from "lexical";
 import { colonNames, type EmojiAt, type EmojiNamed, emojiText } from "../custom-emoji.ts";
 import { safeLinkTarget } from "../markdown.ts";
+import { codeReader } from "../markdown-syntax.ts";
 import { emojiPlaces, type MentionPick, type MentionRange, pickText, placePicks, type Trigger } from "../mentions.ts";
 import {
   type Block,
   CODE,
   FORMATS,
   fingerprint,
+  formulaInLine,
+  formulaText,
+  headingLevel,
   type Inline,
   type LinkInline,
   type ListBlock,
   type ListItem,
   withoutMarks,
 } from "./document.ts";
+import {
+  $createFormulaNode,
+  $displayedIn,
+  $isFormulaNode,
+  $selectedFormula,
+  $settleFormulas,
+  FormulaNode,
+} from "./formula-node.ts";
+import { readPastedHtml } from "./pasted-html.ts";
 import { readField, type Source } from "./read.ts";
-import { type BlockKind, type CaretText, type Format, type FormatState, NO_FORMATS } from "./view.ts";
+import {
+  $createTable,
+  $endsTypedTable,
+  $forCell,
+  $insertTable,
+  $isInCell,
+  $makeTypedTable,
+  $tableContent,
+  $tableState,
+  registerTables,
+  TABLE_AS_TEXT_TAG,
+} from "./table.ts";
+import { $ancestor, $isBlockHolder } from "./tree.ts";
+import {
+  type BlockKind,
+  type CaretText,
+  type Format,
+  type FormatState,
+  type FormulaState,
+  type LineSize,
+  NO_FORMATS,
+} from "./view.ts";
 import { type Field, unchangedBlocks, writeField } from "./write.ts";
 
 // The editor of the rich-text composer (specification 3.7, 5.12), built with Lexical: which nodes it knows, how the
@@ -247,9 +294,21 @@ export function $isEmojiNode(node: LexicalNode | null | undefined): node is Emoj
   return node instanceof EmojiNode;
 }
 
+// What stands in the text as one unit that is drawn: an emoji, a formula.
+function $isUnit(node: LexicalNode | null | undefined): node is EmojiNode | FormulaNode {
+  return $isEmojiNode(node) || $isFormulaNode(node);
+}
+
 // The classes of the editor's elements: as close to the rendered message (message-body.tsx) as the editor allows.
 export const THEME = {
   paragraph: "m-0",
+  heading: { h1: "m-0 text-headline", h2: "m-0 text-heading", h3: "m-0 font-semibold" },
+  table: "break-words",
+  tableRow: "border-b border-border last:border-b-0",
+  tableCell: "min-w-16 border-r border-border px-3 py-1.5 align-top last:border-r-0",
+  tableCellHeader: "bg-surface-raised text-start font-semibold",
+  tableCellSelected: "bg-accent-subtle",
+  tableScrollableWrapper: "my-1 w-fit max-w-full overflow-x-auto rounded-control border border-border",
   quote: "my-0 border-l-4 border-border pl-3 text-muted",
   list: {
     ul: "my-0 list-disc pl-6",
@@ -268,11 +327,36 @@ export const THEME = {
   mention: "rounded-control border border-border bg-surface-raised px-1 font-medium",
 };
 
+// A cell holds one line of text: there, signs at its start begin no block.
+function outsideCells<T extends Pick<ElementTransformer, "replace">>(shortcut: T): T {
+  return {
+    ...shortcut,
+    replace: (parent, ...rest) => ($isInCell(parent) ? false : shortcut.replace(parent, ...rest)),
+  };
+}
+
+// `$$…$$`, closed: no more and no fewer signs on either side.
+const FORMULA: TextMatchTransformer = {
+  dependencies: [FormulaNode],
+  regExp: /(?<![\\$])\$\$(?!\$)((?:[^$]|\$(?!\$))+)\$\$$/u,
+  trigger: "$",
+  type: "text-match",
+  replace: (node, match) => {
+    const source = (match[1] ?? "").trim();
+    // Code stays as it is typed, and the signs in an address belong to it.
+    const inAddress = /(?:https?:\/\/|www\.)[^\s<]*$/iu.test(match.input?.slice(0, match.index) ?? "");
+    if (source !== "" && !inAddress && !node.hasFormat("code") && $ancestor(node, $isCodeNode) === null) {
+      node.replace($createFormulaNode(source, false, node.getFormat()));
+    }
+  },
+};
+
 // What typing Markdown still does in the editor: the signs of the subset become formats and blocks as they are typed.
 const SHORTCUTS = [
-  QUOTE,
-  UNORDERED_LIST,
-  ORDERED_LIST,
+  outsideCells(HEADING),
+  outsideCells(QUOTE),
+  outsideCells(UNORDERED_LIST),
+  outsideCells(ORDERED_LIST),
   CODE_SHORTCUT,
   INLINE_CODE,
   BOLD_ITALIC_STAR,
@@ -289,14 +373,20 @@ const URL_MATCHER = createLinkMatcherWithRegExp(/(?:https?:\/\/|www\.)[^\s<]+[^\
   text.startsWith("www.") ? `https://${text}` : text,
 );
 
+interface SubsetConfig {
+  // Whether the Space has formulas (specification 3.7). Otherwise two dollar signs are text, however they come in.
+  formulas: boolean;
+}
+
 // What the editor takes in only as the subset knows it, whatever pasting or a shortcut of the browser brings: formats
-// beyond it, styles, alignment and indentation go, a heading becomes a line, and a link only stays one if the message
-// would show it as one. An emoji that came into code is its name again. At the end of every update, the emoji are
-// settled.
+// beyond it, styles, alignment and indentation go, a heading has one of three sizes and stands on its own, and a link
+// only stays one if the message would show it as one. An emoji or a formula that came into code is its text again, and
+// so is every formula in a Space without them. At the end of every update, the emoji are settled.
 const SubsetExtension = defineExtension({
   name: "@nacho/composer-subset",
-  nodes: () => [MentionNode, EmojiNode],
-  register: (editor) =>
+  config: { formulas: false } as SubsetConfig,
+  nodes: () => [MentionNode, EmojiNode, FormulaNode],
+  register: (editor, { formulas }) =>
     mergeRegister(
       editor.registerNodeTransform(TextNode, (node) => {
         if ((node.getFormat() & ~FORMATS) !== 0) {
@@ -318,7 +408,22 @@ const SubsetExtension = defineExtension({
           node.setFormat(node.getFormat() & FORMATS);
         }
         if (node.hasFormat("code") || $ancestor(node, $isCodeNode) !== null) {
-          $showName(node);
+          $showText(node, node.getTextContent());
+        }
+      }),
+      editor.registerNodeTransform(FormulaNode, (node) => {
+        if ((node.getFormat() & ~FORMATS) !== 0) {
+          node.setFormat(node.getFormat() & FORMATS);
+        }
+        if (!formulas || node.hasFormat("code") || $ancestor(node, $isCodeNode) !== null) {
+          $showText(node, formulaText(formulaInLine(node.source())));
+        } else if (node.display()) {
+          const line = node.getParent();
+          if ($isParagraphNode(line)) {
+            $settleFormulas(line);
+          } else {
+            node.setFormula(node.source(), false);
+          }
         }
       }),
       // The root's transform runs last in an update.
@@ -332,9 +437,18 @@ const SubsetExtension = defineExtension({
           node.setFormat("");
           node.setIndent(0);
         }
+        $settleFormulas(node);
       }),
       editor.registerNodeTransform(HeadingNode, (node) => {
-        node.replace($createParagraphNode(), true);
+        const tag = `h${headingLevel(Number(node.getTag().slice(1)))}` as const;
+        if (!$isBlockHolder(node.getParent()) && !$isInCell(node)) {
+          node.replace($createParagraphNode(), true);
+        } else if (node.getTag() !== tag) {
+          node.setTag(tag);
+        } else if (node.getFormatType() !== "" || node.getIndent() !== 0) {
+          node.setFormat("");
+          node.setIndent(0);
+        }
       }),
       editor.registerNodeTransform(LinkNode, (node) => {
         if (!$isAutoLinkNode(node) && safeLinkTarget(node.getURL()) === null) {
@@ -350,9 +464,33 @@ const SubsetExtension = defineExtension({
       editor.registerCommand(BEFORE_INPUT_COMMAND, $selectToItsEnd, COMMAND_PRIORITY_LOW),
       editor.registerCommand(CONTROLLED_TEXT_INSERTION_COMMAND, $leaveLink, COMMAND_PRIORITY_CRITICAL),
       editor.registerCommand(PASTE_COMMAND, $leaveLink, COMMAND_PRIORITY_CRITICAL),
-      registerMarkdownShortcuts(editor, SHORTCUTS),
+      registerTables(editor),
+      registerMarkdownShortcuts(editor, formulas ? [FORMULA, ...SHORTCUTS] : SHORTCUTS),
+      // A table and a formula on its own lines take more than one line of Markdown: the last sign of it makes them.
+      editor.registerUpdateListener(({ tags, dirtyLeaves }) => {
+        if (
+          dirtyLeaves.size > 0 &&
+          !editor.isComposing() &&
+          !tags.has(HISTORIC_TAG) &&
+          !tags.has(LOAD_TAG) &&
+          editor.read(() => $endsTypedTable() || (formulas && $typedFormula() !== null))
+        ) {
+          editor.update(
+            () => {
+              if (!$makeTypedTable()) {
+                $makeTypedFormula();
+              }
+            },
+            { tag: HISTORY_PUSH_TAG },
+          );
+        }
+      }),
     ),
 });
+
+function hasFormulas(editor: LexicalEditor): boolean {
+  return getExtensionDependencyFromEditor(editor, SubsetExtension).config.formulas;
+}
 
 // --- Names that come back ---------------------------------------------------------------------------------------
 
@@ -491,7 +629,7 @@ function $clickAtEmoji(event: MouseEvent): boolean {
     const selection = $getSelection();
     const line = $isRangeSelection(selection) ? $lineOf(selection.anchor.getNode()) : null;
     const units = line?.getChildren().flatMap((child) => ($isLinkNode(child) ? child.getChildren() : [child])) ?? [];
-    if (line === null || !units.some($isEmojiNode)) {
+    if (line === null || !units.some($isUnit)) {
       return false;
     }
     line.select(0, line.getChildrenSize());
@@ -527,7 +665,7 @@ function $selectToItsEnd(): boolean {
   const $correct = (point: PointType, container: Node | null, offset: number) => {
     const element = container instanceof HTMLElement ? $getNearestNodeFromDOMNode(container) : null;
     const last = $isElementNode(element) ? element.getLastDescendant() : null;
-    const parent = $isEmojiNode(last) ? last.getParent() : null;
+    const parent = $isUnit(last) ? last.getParent() : null;
     if (parent !== null && offset === container?.childNodes.length && point.key === parent.getKey()) {
       point.set(parent.getKey(), parent.getChildrenSize(), "element");
     }
@@ -543,11 +681,7 @@ function $leaveLink(): boolean {
   const selection = $getSelection();
   if ($isRangeSelection(selection) && selection.isCollapsed() && selection.anchor.type === "element") {
     const link = selection.anchor.getNode();
-    if (
-      $isLinkNode(link) &&
-      selection.anchor.offset === link.getChildrenSize() &&
-      $isEmojiNode(link.getLastDescendant())
-    ) {
+    if ($isLinkNode(link) && selection.anchor.offset === link.getChildrenSize() && $isUnit(link.getLastDescendant())) {
       const behind = link.getIndexWithinParent() + 1;
       link.getParent()?.select(behind, behind);
     }
@@ -555,9 +689,10 @@ function $leaveLink(): boolean {
   return false;
 }
 
-function $showName(node: EmojiNode): void {
+// Makes a unit the text it stands for.
+function $showText(node: EmojiNode | FormulaNode, text: string): void {
   const behind = { key: node.getParent()?.getKey(), offset: node.getIndexWithinParent() + 1 };
-  const name = $createTextNode(node.getTextContent()).setFormat(node.getFormat());
+  const name = $createTextNode(text).setFormat(node.getFormat());
   node.replace(name);
   const selection = $getSelection();
   if (!$isRangeSelection(selection)) {
@@ -604,8 +739,12 @@ export function $settleEmoji(): void {
     return;
   }
   const { emoji, broadcast, source } = sendingOf(editor);
+  const formulas = hasFormulas(editor);
   const known = new Set(emoji.map((entry) => entry.name));
   $keepTypedName(emoji);
+  if (formulas) {
+    $keepTypedFormula();
+  }
   const spelled = $spelledAsText(known, source);
   const ruledOut = new Set<string>(spelled);
   for (;;) {
@@ -614,8 +753,10 @@ export function $settleEmoji(): void {
     if (search.found.length === 0 && spelled.size === 0) {
       return;
     }
-    const field = writeField(blocks, source);
-    const places = new Set(emojiPlaces(field.text, field.ranges, broadcast, emoji).map((place) => place.at));
+    const field = writeField(blocks, source, formulas);
+    const places = new Set(
+      emojiPlaces(field.text, field.ranges, broadcast, emoji, codeReader(formulas)).map((place) => place.at),
+    );
     // The writer keeps the order.
     const staying = search.found.filter((_, index) => !places.has(field.emoji[index]?.at ?? -1));
     if (staying.length === 0 && places.size > search.found.length && spelled.size > 0) {
@@ -634,7 +775,9 @@ export function $settleEmoji(): void {
     const shown = staying.map(({ node }) => node).filter($isEmojiNode);
     if (shown.length > 0) {
       // Their text joins the text around them: it is settled anew right after this.
-      shown.forEach($showName);
+      for (const node of shown) {
+        $showText(node, node.getTextContent());
+      }
       return;
     }
     for (const candidate of staying) {
@@ -679,6 +822,87 @@ function $keepTypedName(emoji: readonly EmojiNamed[]): void {
   }
 }
 
+// What a formula may hold and a format would take: a single `*`, one of two behind `^` or `{` (`f^{**}`), `_`, and what
+// ends a link.
+const OF_FORMULA = /(?:(?<!\*)\*|[{^]\*\*|_|\))$/u;
+
+// In a formula that is not closed yet, such signs are its own: the shortcuts leave updates of others alone. Behind `$$` in
+// a line, any other format still counts, for these signs may just as well be text.
+function $keepTypedFormula(): void {
+  const text = $caretText($isVerbatim)?.text;
+  if (text === undefined) {
+    return;
+  }
+  if ((text.match(/(?<![\\$])\$\$(?!\$)/gu)?.length ?? 0) % 2 === 1) {
+    if (OF_FORMULA.test(text)) {
+      $addUpdateTag(COLLABORATION_TAG);
+    }
+    return;
+  }
+  // Below a line of nothing else.
+  const line = $ancestor($getSelection()?.getNodes()[0] ?? $getRoot(), $isParagraphNode);
+  for (let above = line?.getPreviousSibling(); $isParagraphNode(above); above = above.getPreviousSibling()) {
+    if ($isFormulaFence(above)) {
+      $addUpdateTag(COLLABORATION_TAG);
+      return;
+    }
+    if (above.getTextContent().trim() === "") {
+      return;
+    }
+  }
+}
+
+// Code and links, whose dollar signs are none of a formula's.
+function $isVerbatim(node: LexicalNode): boolean {
+  return $isLinkNode(node) || ($isTextNode(node) && node.hasFormat("code"));
+}
+
+// A line of nothing but the signs of a formula.
+function $isFormulaFence(line: ParagraphNode): boolean {
+  return line.getTextContent().trim() === "$$" && !line.getChildren().some($isVerbatim);
+}
+
+// The lines from `$$` alone on a line to the one the caret ends with the same: a formula on its own lines.
+function $typedFormula(): { source: string; lines: ParagraphNode[] } | null {
+  const selection = $getSelection();
+  const last =
+    $isRangeSelection(selection) && selection.isCollapsed()
+      ? $ancestor(selection.anchor.getNode(), $isParagraphNode)
+      : null;
+  if (last === null || last.getTextContent() !== "$$" || !$isFormulaFence(last) || !$isBlockHolder(last.getParent())) {
+    return null;
+  }
+  const lines: ParagraphNode[] = [last];
+  for (let above = last.getPreviousSibling(); $isParagraphNode(above); above = above.getPreviousSibling()) {
+    lines.unshift(above);
+    if ($isFormulaFence(above)) {
+      const source = lines
+        .slice(1, -1)
+        .map((line) => line.getTextContent())
+        .join("\n");
+      // A line between them that holds a formula already is none of its source.
+      return source.trim() === "" || source.includes("$$") ? null : { source, lines };
+    }
+  }
+  return null;
+}
+
+function $makeTypedFormula(): void {
+  const typed = $typedFormula();
+  const [first, ...more] = typed?.lines ?? [];
+  if (typed === null || first === undefined) {
+    return;
+  }
+  const formula = $createParagraphNode().append($createFormulaNode(typed.source, true));
+  const next = $createParagraphNode();
+  first.replace(formula);
+  for (const line of more) {
+    line.remove();
+  }
+  formula.insertAfter(next);
+  next.select();
+}
+
 function sameEmoji(left: readonly EmojiAt[], right: readonly EmojiAt[]): boolean {
   return (
     left.length === right.length &&
@@ -704,21 +928,23 @@ export function setSending(
     sending.set(editor, { emoji, broadcast, source: null });
     return null;
   }
-  const places = emojiPlaces(field.text, field.ranges, broadcast, emoji);
-  const { source } = readField(field.text, field.ranges, places);
+  const formulas = hasFormulas(editor);
+  const codeOf = codeReader(formulas);
+  const places = emojiPlaces(field.text, field.ranges, broadcast, emoji, codeOf);
+  const { source } = readField(field.text, field.ranges, places, formulas);
   if (before?.text === field.text && sameEmoji(before.emoji, source.emoji)) {
     // The same names as before.
     sending.set(editor, { emoji, broadcast, source: before });
     return before;
   }
-  const $written = (known: Source | null) => writeField($readBlocks(), known);
+  const $written = (known: Source | null) => writeField($readBlocks(), known, formulas);
   const lost = editor
     .read(() => $written(before))
     .emoji.some(({ at }) => !source.emoji.some((other) => other.at === at));
   sending.set(editor, { emoji, broadcast, source });
   editor.update($settleEmoji, { discrete: true, tag: [...EMOJI_ONLY, ...tags] });
   const now = editor.read(() => $written(source));
-  const wanted = lost ? emojiPlaces(now.text, now.ranges, broadcast, emoji) : source.emoji;
+  const wanted = lost ? emojiPlaces(now.text, now.ranges, broadcast, emoji, codeOf) : source.emoji;
   if (!sameEmoji(now.emoji, wanted)) {
     // Not every name can turn into its picture where it stands: one was read as Markdown until now (`:_x_:`), or one
     // spelled as text stands next to it.
@@ -809,7 +1035,7 @@ function $plainAs(paragraph: ElementNode, text: string): boolean {
 
 // Adds a format to the text of a node, except to code.
 function $addFormat(node: LexicalNode, format: number): void {
-  if ($isTextNode(node) || $isEmojiNode(node)) {
+  if ($isTextNode(node) || $isUnit(node)) {
     if (!node.hasFormat("code")) {
       node.setFormat(node.getFormat() | format);
     }
@@ -818,6 +1044,15 @@ function $addFormat(node: LexicalNode, format: number): void {
       $addFormat(child, format);
     }
   }
+}
+
+// Puts pasted nodes in at the selection. `refused`: a table among them is text because it is too large.
+function $insertPasted(pasted: LexicalNode[], selection: BaseSelection, refused: boolean): void {
+  const { nodes, refused: grown } = $forCell(pasted);
+  if (refused || grown) {
+    $addUpdateTag(TABLE_AS_TEXT_TAG);
+  }
+  $insertGeneratedNodes($getEditor(), nodes, selection);
 }
 
 // Pasted plain text is Markdown, as the text field would send it: what it formats becomes formats, and the names the
@@ -831,12 +1066,23 @@ const $plainTextAsMarkdown: ImportMimeTypeFunction = (data, selection, $next) =>
     return $next();
   }
   const start = selection.isBackward() ? selection.focus : selection.anchor;
-  const opening = standIn($lineBefore(start));
-  const read = opening + text;
-  const ranges = placePicks(read, $known());
   const { emoji, broadcast } = sendingOf($getEditor());
-  const { blocks } = readField(read, ranges, emojiPlaces(read, ranges, broadcast, emoji));
-  const nodes = blocks.map($blockNode);
+  const formulas = hasFormulas($getEditor());
+  const $read = (read: string) => {
+    const ranges = placePicks(read, $known());
+    const places = emojiPlaces(read, ranges, broadcast, emoji, codeReader(formulas));
+    return readField(read, ranges, places, formulas);
+  };
+  // A line in a cell begins no block.
+  const inCell = $isInCell(start.getNode()) && !text.includes("\n");
+  const before = standIn($lineBefore(start)) || (inCell ? "a " : "");
+  // A table stands below the line, or goes into the cells from there on, and a formula on its own lines stands below it
+  // too; anything else goes on with the line.
+  const alone = before === "" || text.includes("|") || /^\s*\$\$/u.test(text) ? $read(text) : null;
+  const begins = alone?.blocks[0]?.type;
+  const opening = begins === "table" || begins === "formula" ? "" : before;
+  const reading = opening === "" && alone !== null ? alone : $read(opening + text);
+  const nodes = reading.blocks.map($blockNode);
   const first = nodes[0];
   if (first === undefined || (opening !== "" && !$isParagraphNode(first))) {
     return $next();
@@ -859,7 +1105,12 @@ const $plainTextAsMarkdown: ImportMimeTypeFunction = (data, selection, $next) =>
   }
   // One line goes on in the link at the caret, or is plain text: inserted as typed there, it keeps the link and the
   // format of the text around it.
-  if (nodes.length === 1 && $isParagraphNode(first) && ($inLink(start) || $plainAs(first, text))) {
+  if (
+    nodes.length === 1 &&
+    begins !== "formula" &&
+    $isParagraphNode(first) &&
+    ($inLink(start) || $plainAs(first, text))
+  ) {
     return $next();
   }
   // Pasted into bold or italic text, its lines keep that format, as typed there.
@@ -871,27 +1122,23 @@ const $plainTextAsMarkdown: ImportMimeTypeFunction = (data, selection, $next) =>
       }
     }
   }
-  $insertGeneratedNodes($getEditor(), nodes, selection);
+  $insertPasted(nodes, selection, (alone ?? reading).tableRefused);
   return true;
 };
 
-const $htmlWithNames: ImportMimeTypeFunction = (data, selection, $next) => {
+const $htmlWithNames: ImportMimeTypeFunction = (data, selection) => {
   const known = $known();
-  if (known.length === 0) {
-    return $next();
-  }
-  const editor = $getEditor();
-  const nodes = $generateNodesFromDOM(editor, new DOMParser().parseFromString(data, "text/html"));
-  $insertGeneratedNodes(
-    editor,
-    nodes.flatMap((node) => $withNames(node, known)),
-    selection,
-  );
+  const { dom, refused } = readPastedHtml(data);
+  const nodes = $generateNodesFromDOM($getEditor(), dom);
+  $insertPasted(known.length === 0 ? nodes : nodes.flatMap((node) => $withNames(node, known)), selection, refused);
   return true;
 };
 
-// A new editor for a composer field. `onError`: what goes wrong in an update.
-export function createComposerEditor(onError: (error: Error) => void): LexicalEditor & { dispose: () => void } {
+// A new editor for a composer field. `onError`: what goes wrong in an update. `formulas`: whether the Space has them.
+export function createComposerEditor(
+  onError: (error: Error) => void,
+  formulas: boolean,
+): LexicalEditor & { dispose: () => void } {
   return buildEditorFromExtensions({
     name: "@nacho/composer",
     namespace: "nacho-composer",
@@ -911,8 +1158,10 @@ export function createComposerEditor(onError: (error: Error) => void): LexicalEd
       LinkExtension,
       [AutoLinkExtension, { matchers: [URL_MATCHER] }],
       CodeExtension,
+      // No merged cells, no colors and no table in a table; the Tab key is in table.ts.
+      [TableExtension, { hasCellBackgroundColor: false, hasCellMerge: false, hasTabHandler: false }],
       HistoryExtension,
-      SubsetExtension,
+      [SubsetExtension, { formulas }],
     ],
   });
 }
@@ -925,6 +1174,8 @@ function $inlineNode(inline: Inline): LexicalNode {
       return $createTextNode(inline.text).setFormat(inline.format & FORMATS);
     case "emoji":
       return $createEmojiNode(inline.name, inline.format);
+    case "formula":
+      return $createFormulaNode(formulaInLine(inline.source), false, inline.format);
     case "mention":
       return $createMentionNode(inline.pick, inline.format);
     case "break":
@@ -998,6 +1249,16 @@ function $blockNode(block: Block): ElementNode {
     }
     case "code":
       return $codeNode(block.language, block.text);
+    case "heading":
+      return $createHeadingNode(`h${block.level}`).append(...$inlineNodes(block.children));
+    case "table":
+      return $createTable(
+        block.align,
+        // As many cells in each row as the header has: a message shows no more.
+        block.rows.map((row) => (block.rows[0] ?? []).map((_, column) => $inlineNodes(row[column] ?? []))),
+      );
+    case "formula":
+      return $createParagraphNode().append($createFormulaNode(block.source, true));
   }
 }
 
@@ -1036,10 +1297,17 @@ function $emojiInline(node: EmojiNode, search: Search | null): LinkInline {
   return { type: "emoji", name: node.name(), format: node.getFormat() & FORMATS };
 }
 
+function $formulaInline(node: FormulaNode): LinkInline {
+  return { type: "formula", source: withoutMarks(node.source()), format: node.getFormat() & FORMATS };
+}
+
 function $linkInlines(nodes: readonly LexicalNode[], search: Search | null): LinkInline[] {
   return nodes.flatMap((node) => {
     if ($isEmojiNode(node)) {
       return [$emojiInline(node, search)];
+    }
+    if ($isFormulaNode(node)) {
+      return [$formulaInline(node)];
     }
     if ($isTextNode(node)) {
       return $textInlines(node, $isMentionNode(node) ? null : search);
@@ -1060,6 +1328,8 @@ function $inlines(nodes: readonly LexicalNode[], search: Search | null): Inline[
       );
     } else if ($isEmojiNode(node)) {
       inlines.push($emojiInline(node, search));
+    } else if ($isFormulaNode(node)) {
+      inlines.push($formulaInline(node));
     } else if ($isLineBreakNode(node)) {
       inlines.push({ type: "break" });
     } else if ($isTextNode(node)) {
@@ -1115,14 +1385,28 @@ function $block(node: LexicalNode, search: Search | null): Block[] {
       { type: "code", language: withoutMarks(node.getLanguage() ?? ""), text: withoutMarks(node.getTextContent()) },
     ];
   }
+  if ($isHeadingNode(node)) {
+    const level = headingLevel(Number(node.getTag().slice(1)));
+    return [{ type: "heading", level, children: $inlines(node.getChildren(), search) }];
+  }
+  if ($isTableNode(node)) {
+    const { align, rows } = $tableContent(node);
+    return [{ type: "table", align, rows: rows.map((row) => row.map((cell) => $inlines(cell, search))) }];
+  }
+  const formula = $displayedIn(node);
+  if (formula !== null) {
+    return [{ type: "formula", source: withoutMarks(formula.source()) }];
+  }
   return [{ type: "line", children: $inlines($isElementNode(node) ? node.getChildren() : [node], search) }];
 }
 
 // What the editor holds, as blocks; with a search, the names it looks for as emoji.
 export function $readBlocks(search: Search | null = null): Block[] {
-  return $getRoot()
-    .getChildren()
-    .flatMap((node) => $block(node, search));
+  const nodes = $getRoot().getChildren();
+  const last = nodes[nodes.length - 1];
+  // The empty line below a table at the end is the editor's own (table.ts).
+  const own = $isParagraphNode(last) && last.isEmpty() && $isTableNode(last.getPreviousSibling());
+  return nodes.slice(0, own ? -1 : undefined).flatMap((node) => $block(node, search));
 }
 
 // --- The field ---------------------------------------------------------------------------------------------------
@@ -1234,9 +1518,19 @@ export function loadField(
   inPlace = false,
 ): Source {
   const { emoji, broadcast } = sendingOf(editor);
-  const reading = readField(text, ranges, emojiPlaces(text, ranges, broadcast, emoji));
+  const formulas = hasFormulas(editor);
+  const places = emojiPlaces(text, ranges, broadcast, emoji, codeReader(formulas));
+  const reading = readField(text, ranges, places, formulas);
   const $write = () => $writeBlocks(reading.blocks);
-  editor.update(inPlace ? () => $keepSelection($write) : $write, {
+  const $replace = () => {
+    $write();
+    // The caret was in a line that is gone: beside the lines, it would be in none (`$formatState`).
+    const selection = $getSelection();
+    if ($isRangeSelection(selection) && $isRootNode(selection.anchor.getNode())) {
+      $getRoot().selectEnd();
+    }
+  };
+  editor.update(inPlace ? () => $keepSelection($write) : $replace, {
     discrete: true,
     tag: ["history-merge", LOAD_TAG, ...tags],
   });
@@ -1250,6 +1544,7 @@ export function fieldOf(editor: LexicalEditor, source: Source | null): Field {
   const { text, ranges } = writeField(
     editor.read(() => $readBlocks()),
     source,
+    hasFormulas(editor),
   );
   return { text, ranges };
 }
@@ -1272,14 +1567,20 @@ function $lineOf(node: LexicalNode): ElementNode | null {
   return null;
 }
 
-function $textBefore(line: ElementNode, anchor: LexicalNode, offset: number): string {
+// `$isOpaque`: what counts as one character, like a mention, whatever it says.
+function $textBefore(
+  line: ElementNode,
+  anchor: LexicalNode,
+  offset: number,
+  $isOpaque: (node: LexicalNode) => boolean,
+): string {
   let text = "";
   const visit = (node: LexicalNode): boolean => {
     if (node.is(anchor)) {
       text += $isMentionNode(node) ? "\uFFFC" : node.getTextContent().slice(0, offset);
       return true;
     }
-    if ($isMentionNode(node) || $isEmojiNode(node)) {
+    if ($isMentionNode(node) || $isUnit(node) || $isOpaque(node)) {
       text += "\uFFFC";
     } else if ($isLineBreakNode(node)) {
       text += "\n";
@@ -1303,7 +1604,7 @@ function $textBefore(line: ElementNode, anchor: LexicalNode, offset: number): st
 }
 
 // The text up to the caret, where a list may open there: the caret in plain text, outside code and links.
-export function $caretText(): CaretText | null {
+export function $caretText($isOpaque: (node: LexicalNode) => boolean = () => false): CaretText | null {
   const selection = $getSelection();
   if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
     return null;
@@ -1316,7 +1617,7 @@ export function $caretText(): CaretText | null {
   if (line === null || $isCodeNode(line)) {
     return null;
   }
-  const text = $textBefore(line, anchor, selection.anchor.offset);
+  const text = $textBefore(line, anchor, selection.anchor.offset, $isOpaque);
   const first = $getRoot().getFirstChild();
   return { text, caret: text.length, commands: line.is(first) && $isParagraphLike(line) };
 }
@@ -1387,7 +1688,7 @@ export function $insertAtCaret(
 function $pointAt(line: ElementNode, offset: number): { node: TextNode; offset: number } | null {
   let rest = offset;
   const visit = (node: LexicalNode): { node: TextNode; offset: number } | null => {
-    if ($isMentionNode(node) || $isEmojiNode(node) || $isLineBreakNode(node)) {
+    if ($isMentionNode(node) || $isUnit(node) || $isLineBreakNode(node)) {
       rest -= 1;
       return null;
     }
@@ -1515,21 +1816,52 @@ export function $insertMention(pick: MentionPick): void {
 
 // --- Formats and blocks ------------------------------------------------------------------------------------------
 
-function $ancestor<T extends LexicalNode>(node: LexicalNode, is: (candidate: LexicalNode) => candidate is T): T | null {
-  for (let current: LexicalNode | null = node; current !== null; current = current.getParent()) {
-    if (is(current)) {
-      return current;
-    }
+// The size of the lines the selection starts in; null where they cannot be headings.
+function $lineSize(anchor: LexicalNode): LineSize | null {
+  const line = $lineOf(anchor);
+  if (line === null || !$isBlockHolder(line.getParent())) {
+    return null;
   }
-  return null;
+  if ($isHeadingNode(line)) {
+    return headingLevel(Number(line.getTag().slice(1)));
+  }
+  return $isParagraphNode(line) && $displayedIn(line) === null ? 0 : null;
 }
 
 export function $formatState(): FormatState {
   const selection = $getSelection();
+  const formula = $selectedFormula();
+  if (formula !== null) {
+    const line = formula.getParent();
+    return {
+      ...NO_FORMATS,
+      size: null,
+      formula: { key: formula.getKey(), source: formula.source(), display: formula.display() },
+      ownLines: $isParagraphNode(line) && $isBlockHolder(line.getParent()),
+    };
+  }
+  if ($isTableSelection(selection)) {
+    const texts = selection.getNodes().filter($isTextNode);
+    const all = (format: Format) => texts.length > 0 && texts.every((text) => text.hasFormat(format));
+    return {
+      ...NO_FORMATS,
+      formats: {
+        bold: all("bold"),
+        italic: all("italic"),
+        strikethrough: all("strikethrough"),
+        code: all("code"),
+      },
+      size: null,
+      table: $tableState(),
+      cells: true,
+      ownLines: false,
+    };
+  }
   if (!$isRangeSelection(selection)) {
     return NO_FORMATS;
   }
   const anchor = selection.anchor.getNode();
+  const block = $lineOf(anchor);
   const list = $ancestor(anchor, $isListNode);
   const link = $ancestor(anchor, $isLinkNode);
   return {
@@ -1543,11 +1875,29 @@ export function $formatState(): FormatState {
     list: list === null ? null : list.getListType() === "number" ? "number" : "bullet",
     quote: $ancestor(anchor, $isQuoteContainerNode) !== null,
     codeBlock: $ancestor(anchor, $isCodeNode) !== null,
+    size: $lineSize(anchor),
+    table: $tableState(),
+    cells: false,
+    formula: null,
+    ownLines: $isParagraphNode(block) && $isBlockHolder(block.getParent()),
   };
 }
 
 export function toggleFormat(editor: LexicalEditor, format: Format): void {
   editor.dispatchCommand(FORMAT_TEXT_COMMAND, format satisfies TextFormatType);
+}
+
+// The block of the text, a quote or a cell that a node is in.
+function $blockOf(node: LexicalNode): ElementNode | null {
+  let current: LexicalNode | null = node;
+  while (current !== null) {
+    const parent: ElementNode | null = current.getParent();
+    if (parent !== null && $isRootOrShadowRoot(parent)) {
+      return $isElementNode(current) ? current : null;
+    }
+    current = parent;
+  }
+  return null;
 }
 
 // The blocks of the root (or of the quote the selection is in) that the selection touches.
@@ -1556,20 +1906,9 @@ function $selectedBlocks(): ElementNode[] {
   if (!$isRangeSelection(selection)) {
     return [];
   }
-  const top = (node: LexicalNode): ElementNode | null => {
-    let current: LexicalNode | null = node;
-    while (current !== null) {
-      const parent: ElementNode | null = current.getParent();
-      if (parent !== null && $isRootOrShadowRoot(parent)) {
-        return $isElementNode(current) ? current : null;
-      }
-      current = parent;
-    }
-    return null;
-  };
   const [first, last] = selection.isBackward()
-    ? [top(selection.focus.getNode()), top(selection.anchor.getNode())]
-    : [top(selection.anchor.getNode()), top(selection.focus.getNode())];
+    ? [$blockOf(selection.focus.getNode()), $blockOf(selection.anchor.getNode())]
+    : [$blockOf(selection.anchor.getNode()), $blockOf(selection.focus.getNode())];
   if (first === null || last === null || !first.getParent()?.is(last.getParent())) {
     return first === null ? [] : [first];
   }
@@ -1635,6 +1974,10 @@ function $toggleCodeBlock(): void {
 }
 
 export function toggleBlock(editor: LexicalEditor, kind: BlockKind, state: FormatState): void {
+  // A cell holds one line of text.
+  if (state.table !== null) {
+    return;
+  }
   switch (kind) {
     case "bullet":
       editor.dispatchCommand(state.list === "bullet" ? REMOVE_LIST_COMMAND : INSERT_UNORDERED_LIST_COMMAND, undefined);
@@ -1649,6 +1992,58 @@ export function toggleBlock(editor: LexicalEditor, kind: BlockKind, state: Forma
       editor.update($toggleCodeBlock);
       return;
   }
+}
+
+// Gives the lines the selection touches a size: text, or a heading.
+export function $setLineSize(size: LineSize): void {
+  for (const block of $selectedBlocks()) {
+    if (($isParagraphNode(block) && $displayedIn(block) === null) || $isHeadingNode(block)) {
+      if ($isBlockHolder(block.getParent())) {
+        block.replace(size === 0 ? $createParagraphNode() : $createHeadingNode(`h${size}`), true);
+      }
+    }
+  }
+}
+
+// Puts a new table where the caret is; false: the text holds as many cells as a message shows, or no table fits here.
+export function $addTable(): boolean {
+  const selection = $getSelection();
+  const caret = $isRangeSelection(selection) ? selection.focus.getNode() : null;
+  if (caret === null) {
+    return false;
+  }
+  if ($isRootNode(caret)) {
+    caret.selectEnd();
+  }
+  const at = $getSelection();
+  const block = $isRangeSelection(at) ? $blockOf(at.focus.getNode()) : null;
+  return block !== null && $isBlockHolder(block.getParent()) && $insertTable(block);
+}
+
+// Sets the selected formula, puts a new one in place of the selection, or removes it (null). Behind it the caret goes
+// on.
+export function $setFormula(formula: FormulaState | null): void {
+  const selected = $selectedFormula();
+  if (formula === null) {
+    if (selected !== null) {
+      selected.selectPrevious();
+      selected.remove();
+    }
+    return;
+  }
+  const { source, display } = formula;
+  if (selected !== null) {
+    selected.setFormula(display ? source : formulaInLine(source), display);
+    selected.selectNext(0, 0);
+    return;
+  }
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) {
+    return;
+  }
+  const node = $createFormulaNode(display ? source : formulaInLine(source), display, selection.format & ~CODE);
+  selection.insertNodes([node]);
+  node.selectNext(0, 0);
 }
 
 // Sets the address of the link at the selection, makes the selection one, or removes it (`url` null). Without a

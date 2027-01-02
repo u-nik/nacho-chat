@@ -421,7 +421,9 @@ func (s *Service) removeExpired(ctx context.Context, scope *tenant.Scope, batch 
 		return fmt.Errorf("remove buttons of messages: %w", err)
 	}
 	// The pictures of previews and files outlive their messages for a while, as they do when somebody deletes one.
-	if err := scope.Queries.RemovePreviewsBehind(ctx, dbgen.RemovePreviewsBehindParams{SpaceID: spaceID, MessageIds: ids, Kept: make([]int32, len(ids))}); err != nil {
+	// Never nil: an empty array must not be null.
+	nothing := dbgen.RemovePreviewsExceptParams{SpaceID: spaceID, MessageIds: ids, KeptIds: []uuid.UUID{}, KeptUrls: []string{}}
+	if err := scope.Queries.RemovePreviewsExcept(ctx, nothing); err != nil {
 		return fmt.Errorf("remove previews of messages: %w", err)
 	}
 	if err := scope.Queries.MarkFilesOfMessagesDeleted(ctx, dbgen.MarkFilesOfMessagesDeletedParams{SpaceID: spaceID, MessageIds: ids}); err != nil {

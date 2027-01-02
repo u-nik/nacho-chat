@@ -1,12 +1,17 @@
 import {
-  $createRangeSelection,
+  $createNodeSelection,
+  $getNearestNodeFromDOMNode,
   $getRoot,
   $getSelection,
+  $isNodeSelection,
   $isParagraphNode,
   $isRangeSelection,
+  $onUpdate,
   $setSelection,
+  type BaseSelection,
   BEFORE_INPUT_COMMAND,
   CLEAR_HISTORY_COMMAND,
+  CLICK_COMMAND,
   COMMAND_PRIORITY_CRITICAL,
   COMMAND_PRIORITY_HIGH,
   CONTROLLED_TEXT_INSERTION_COMMAND,
@@ -16,18 +21,21 @@ import {
   KEY_ENTER_COMMAND,
   type LexicalEditor,
   PASTE_COMMAND,
-  type RangeSelection,
   SKIP_DOM_SELECTION_TAG,
 } from "lexical";
 import type { EmojiNamed } from "../custom-emoji.ts";
+import { formulasThatFit } from "../markdown.ts";
 import type { MentionPick, MentionRange, Trigger } from "../mentions.ts";
 import {
+  $addTable,
   $caretText,
   $formatState,
   $insertAtCaret,
   $insertMention,
   $insertText,
   $insertWithNames,
+  $setFormula,
+  $setLineSize,
   $setLink,
   $settleEmoji,
   createComposerEditor,
@@ -40,8 +48,20 @@ import {
   toggleBlock,
   toggleFormat,
 } from "./editor.ts";
+import { $isFormulaNode, $selectedFormula } from "./formula-node.ts";
 import type { Source } from "./read.ts";
-import type { BlockKind, EmojiElement, Format, FormatState, RichView } from "./view.ts";
+import { $changeTable, TABLE_AS_TEXT_TAG } from "./table.ts";
+import type {
+  BlockKind,
+  EmojiElement,
+  Format,
+  FormatState,
+  FormulaPlace,
+  FormulaState,
+  LineSize,
+  RichView,
+  TableChange,
+} from "./view.ts";
 import type { Field } from "./write.ts";
 
 // The rich-text field as the composer and the edit field drive it, without React. The components load this module on
@@ -53,6 +73,12 @@ export interface RichCallbacks {
   view: (view: RichView) => void;
   // The emoji the field shows changed, or their elements: whoever drives the field draws their pictures.
   emoji: (emoji: readonly EmojiElement[]) => void;
+  // The same for the formulas.
+  formulas: (formulas: readonly FormulaPlace[]) => void;
+  // This formula, which is selected, is to be changed: Enter on it, or a click.
+  openFormula: (formula: FormulaState) => void;
+  // A table that was pasted is text now, because it is larger than a message shows.
+  tableAsText: () => void;
   // A key before the editor acts on it. Whatever prevents its default takes it from the editor.
   key: (event: KeyboardEvent) => void;
   // Pasting; true: taken (files for the message).
@@ -88,10 +114,19 @@ export interface RichController {
   // Each returns the formats at the caret afterwards.
   toggleFormat: (format: Format) => FormatState;
   toggleBlock: (kind: BlockKind) => FormatState;
-  // Keeps the selection while focus is elsewhere (in the dialog for a link's address).
+  // Text or a heading, for the lines the selection touches.
+  setLineSize: (size: LineSize) => FormatState;
+  // A new table at the caret; none is there afterwards where it does not fit.
+  addTable: () => FormatState;
+  changeTable: (change: TableChange) => FormatState;
+  // Keeps the selection while focus is elsewhere (in the dialog for a link's address or a formula).
   keepSelection: () => void;
+  // The selected text: what becomes the source of a formula in its place.
+  selectedText: () => string;
   // The kept selection becomes a link to `url`, or the link there is removed (`url` null).
   link: (url: string | null) => FormatState;
+  // The formula of the kept selection becomes this one, or goes (null); without one, a new one goes in there.
+  formula: (formula: FormulaState | null) => FormatState;
   dispose: () => void;
 }
 
@@ -125,6 +160,11 @@ function $view(): RichView {
   return { caret: $caretText(), formats: $formatState(), empty: $isEmpty() };
 }
 
+// Which of two elements stands first in the field.
+function inOrder(left: Element, right: Element): number {
+  return (left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING) === 0 ? 1 : -1;
+}
+
 // Ctrl or Command with B, I or U: what the editor would make bold, italic or underlined on its own. The bindings of
 // the shortcuts list decide (src/constants/hotkeys.ts): their listener prevents the browser's default and formats.
 function isBuiltInFormatKey(event: KeyboardEvent): boolean {
@@ -135,11 +175,12 @@ function isBuiltInFormatKey(event: KeyboardEvent): boolean {
 // subset, and bold and italic come only through the toolbar and the shortcuts list.
 const BROWSER_FORMATS = /^format/;
 
-export function createRichController(callbacks: RichCallbacks): RichController {
-  const editor: LexicalEditor & { dispose: () => void } = createComposerEditor((error) => reportError(error));
+// `formulas`: whether the Space has them (specification 3.7); a field whose Space changes that gets a new controller.
+export function createRichController(callbacks: RichCallbacks, formulas: boolean): RichController {
+  const editor: LexicalEditor & { dispose: () => void } = createComposerEditor((error) => reportError(error), formulas);
   let source: Source | null = null;
   let last: Field = { text: "", ranges: [] };
-  let kept: RangeSelection | null = null;
+  let kept: BaseSelection | null = null;
   let reporting = false;
   let waiting: { emoji: readonly EmojiNamed[]; broadcast: boolean } | null = null;
 
@@ -176,17 +217,34 @@ export function createRichController(callbacks: RichCallbacks): RichController {
     }
   };
 
+  const $restoreKept = () => {
+    const selection = kept ?? $getSelection();
+    kept = null;
+    if (selection !== null) {
+      $setSelection(selection.clone());
+    }
+  };
+
   const unregister = [
-    editor.registerDecoratorListener<{ name: string }>((decorators) =>
-      callbacks.emoji(
-        Object.entries(decorators).flatMap(([key, { name }]) => {
-          const element = editor.getElementByKey(key);
-          return element === null ? [] : [{ key, name, element }];
-        }),
-      ),
-    ),
+    editor.registerDecoratorListener<{ name: string } | FormulaState>((decorators) => {
+      const drawn = Object.entries(decorators).flatMap(([key, unit]) => {
+        const element = editor.getElementByKey(key);
+        return element === null ? [] : [{ key, element, unit }];
+      });
+      callbacks.emoji(drawn.flatMap(({ key, element, unit }) => ("name" in unit ? [{ key, element, ...unit }] : [])));
+      const fits = formulasThatFit();
+      callbacks.formulas(
+        drawn
+          .flatMap(({ key, element, unit }) => ("name" in unit ? [] : [{ key, element, ...unit }]))
+          .sort((left, right) => inOrder(left.element, right.element))
+          .map((formula) => ({ ...formula, drawn: fits(formula.source) })),
+      );
+    }),
     editor.registerUpdateListener(({ dirtyElements, dirtyLeaves, tags }) => {
       callbacks.view(read($view));
+      if (tags.has(TABLE_AS_TEXT_TAG)) {
+        callbacks.tableAsText();
+      }
       if (waiting !== null) {
         queueMicrotask(showWaiting);
       }
@@ -211,11 +269,40 @@ export function createRichController(callbacks: RichCallbacks): RichController {
     editor.registerCommand(
       KEY_DOWN_COMMAND,
       (event) => {
+        const formula = $selectedFormula();
+        if (!event.isComposing && formula !== null) {
+          if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            event.preventDefault();
+            const asked = { source: formula.source(), display: formula.display() };
+            $onUpdate(() => callbacks.openFormula(asked));
+            return true;
+          }
+          if ([...event.key].length === 1 && !event.ctrlKey && !event.metaKey) {
+            // What is typed goes on behind it.
+            formula.selectNext(0, 0);
+          }
+        }
         callbacks.key(event);
         // A key of an input method's composition belongs to it, also where the editor has not seen it begin.
         return event.defaultPrevented || event.isComposing || event.keyCode === 229 || isBuiltInFormatKey(event);
       },
       COMMAND_PRIORITY_CRITICAL,
+    ),
+    editor.registerCommand(
+      CLICK_COMMAND,
+      (event) => {
+        const node = event.target instanceof Element ? $getNearestNodeFromDOMNode(event.target) : null;
+        if (!$isFormulaNode(node) || event.shiftKey || !editor.isEditable()) {
+          return false;
+        }
+        const selection = $createNodeSelection();
+        selection.add(node.getKey());
+        $setSelection(selection);
+        const asked = { source: node.source(), display: node.display() };
+        $onUpdate(() => callbacks.openFormula(asked));
+        return true;
+      },
+      COMMAND_PRIORITY_HIGH,
     ),
     editor.registerCommand(
       BEFORE_INPUT_COMMAND,
@@ -339,24 +426,45 @@ export function createRichController(callbacks: RichCallbacks): RichController {
       discrete(() => toggleBlock(editor, kind, state));
       return formats();
     },
+    setLineSize: (size) => {
+      discrete(() => $setLineSize(size));
+      return formats();
+    },
+    addTable: () => {
+      discrete(() => {
+        if ($getSelection() === null) {
+          $getRoot().selectEnd();
+        }
+        $addTable();
+      });
+      return formats();
+    },
+    changeTable: (change) => {
+      discrete(() => $changeTable(change));
+      return formats();
+    },
     keepSelection: () => {
       kept = read(() => {
         const selection = $getSelection();
-        return $isRangeSelection(selection) ? selection.clone() : null;
+        return $isRangeSelection(selection) || $isNodeSelection(selection) ? selection.clone() : null;
       });
     },
+    selectedText: () => read(() => $getSelection()?.getTextContent() ?? ""),
     link: (url) => {
       discrete(() => {
-        const selection = kept ?? $getSelection();
-        if ($isRangeSelection(selection)) {
-          const restored = $createRangeSelection();
-          restored.anchor.set(selection.anchor.key, selection.anchor.offset, selection.anchor.type);
-          restored.focus.set(selection.focus.key, selection.focus.offset, selection.focus.type);
-          $setSelection(restored);
-        }
+        $restoreKept();
         $setLink(url);
       });
-      kept = null;
+      return formats();
+    },
+    formula: (formula) => {
+      discrete(() => {
+        $restoreKept();
+        if ($getSelection() === null) {
+          $getRoot().selectEnd();
+        }
+        $setFormula(formula);
+      });
       return formats();
     },
     dispose: () => {

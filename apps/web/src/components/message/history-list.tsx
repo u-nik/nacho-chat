@@ -17,9 +17,11 @@ import { Button } from "@/components/ui/button";
 import { MessageFormDialog } from "@/components/workflows/message-form-dialog";
 import type { EditLast } from "@/lib/composer";
 import { isChannel, isOwnChat, unreadBadge } from "@/lib/conversations";
+import { codeReader } from "@/lib/markdown-syntax";
 import { lastAuthor, messageToEdit } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
 import { lastOfOthers, namesWhoHasSeen, type SeenMark, seenByEverybody, seenMarks } from "@/lib/seen";
+import { hasFormulas } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
 import { AcknowledgementsDialog } from "./acknowledgements-dialog";
@@ -94,6 +96,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     ownMemberId,
     threadRootId: null,
     broadcast: canMentionChannel(space, conversation.kind),
+    codeOf: codeReader(hasFormulas(space)),
     markUnread,
     namesSeen: namesWhoHasSeen(conversation, ownMemberId),
     openThread: onOpenThread,
@@ -112,7 +115,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     return true;
   });
   const outgoing = useSendMessage(space.id, conversation.id);
-  const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
+  const announcement = useAnnouncement(history.messages, space, history.atEnd);
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
   const savedMarks = useSavedMarks(space.id);
   const keywords = useKeywordSet(space.id);

@@ -1,4 +1,5 @@
 import { type EmojiNamed, type EmojiPicture, encodeCustomEmoji, usedCustomEmoji } from "./custom-emoji.ts";
+import type { CodeOf } from "./markdown-syntax.ts";
 import {
   decodedMentions,
   decodeMentions,
@@ -92,10 +93,11 @@ export function lacksNames(message: Named): boolean {
 // known. An emoji becomes `:name:` where the message names it (a removed one included) or the Space has it now
 // (`emoji`); the edit remembers which emoji each name stood for, so that saving turns it back into the same one. An
 // emoji whose name another one in the text or of the Space has keeps its token: the name would not tell them apart, and
-// a name typed or picked during the edit means the emoji the Space has now.
+// a name typed or picked during the edit means the emoji the Space has now. `codeOf` says where code is.
 export function startedEdit(
   message: Editable,
   channelName: (id: string) => string | null,
+  codeOf: CodeOf,
   emoji: readonly EmojiPicture[] = [],
 ): MessageEdit {
   const named = message.customEmoji ?? [];
@@ -104,7 +106,7 @@ export function startedEdit(
   const namesake = (entry: EmojiNamed) =>
     [...used, ...emoji].some((other) => other.name === entry.name && other.id !== entry.id);
   const shown = used.filter((entry) => !namesake(entry));
-  const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions, shown);
+  const decoded = decodeMentions(message.body, message.mentions, channelName, codeOf, message.groupMentions, shown);
   return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded), emoji: shown };
 }
 
@@ -164,8 +166,13 @@ export function editEmoji<T extends EmojiNamed>(own: readonly T[], emoji: readon
 }
 
 // The text as the server would store it. `broadcast`: the person may use `@channel` and `@here` here; `emoji` are the
-// emoji the Space has now.
-export function editedBody(edit: MessageEdit, broadcast: boolean, emoji: readonly EmojiPicture[] = []): string {
-  const encoded = encodeMentions(edit.text, edit.mentions.ranges, broadcast);
-  return storedText(encodeCustomEmoji(encoded, editEmoji(edit.emoji, emoji)));
+// emoji the Space has now, and `codeOf` says where code is.
+export function editedBody(
+  edit: MessageEdit,
+  broadcast: boolean,
+  codeOf: CodeOf,
+  emoji: readonly EmojiPicture[] = [],
+): string {
+  const encoded = encodeMentions(edit.text, edit.mentions.ranges, broadcast, codeOf);
+  return storedText(encodeCustomEmoji(encoded, editEmoji(edit.emoji, emoji), codeOf));
 }

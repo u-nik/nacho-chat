@@ -26,6 +26,7 @@ The last column is about [roles of the space](../space/members-and-roles.md#role
 | Appoint and demote owners | yes | no | no | no | no |
 | Set after how many days [messages are deleted](../space/retention.md), in the space or in one channel | yes | no | no | no | no |
 | Allow [self-deleting messages](../messages/self-deleting.md) | yes | no | no | no | no |
+| Switch [formulas](../space/settings.md#formulas) on | yes | no | no | no | no |
 | Read the audit log | yes | no | no | no | **Read the audit log** |
 | [Import a Slack workspace](../space/import.md) | yes | no | no | no | no |
 | Export the space | yes | no | no | no | no |

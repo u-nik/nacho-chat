@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
+import { codeReader } from "../../src/lib/markdown-syntax.ts";
 import {
   allSteps,
   comparisonsSummary,
@@ -259,7 +260,7 @@ test('the texts inside a step branch follow "May address everybody" too', () => 
   const inner = send("@channel innen");
   const other = send("@here sonst");
   const step = split([branch("A", [inner]), branch("B")], [other]);
-  const changed = withMentionChannel(draft([step]), true);
+  const changed = withMentionChannel(draft([step]), true, codeReader(true));
   const [made] = changed.steps;
   assert.equal(made.branches[0].steps[0].text, "<@channel> innen");
   assert.equal(made.otherwise[0].text, "<@here> sonst");

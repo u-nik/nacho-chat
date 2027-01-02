@@ -6,6 +6,7 @@ import { bodyProblem, type EditLast, isArrowUp, isComposing, isSubmitKey, remain
 import { registerComposer } from "@/lib/composer-focus";
 import { encodeCustomEmoji, needsSpaceBefore, usedCustomEmoji } from "@/lib/custom-emoji";
 import { pasteCarriesFiles } from "@/lib/files";
+import { codeReader } from "@/lib/markdown-syntax";
 import {
   commandText,
   copiedMentions,
@@ -33,6 +34,7 @@ import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
 import type { FieldKey } from "@/lib/rich-text/view";
 import { offersSelfDeleting } from "@/lib/self-deleting";
+import { hasFormulas } from "@/lib/spaces";
 import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, CustomEmoji, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
@@ -212,11 +214,13 @@ export function useComposer(
   // draft.
   const [queued, setQueued] = useState(false);
 
+  const formulas = hasFormulas(space);
+  const codeOf = codeReader(formulas);
   // What the server would receive: this decides whether the text may go out. An ID is longer than the name it stands
   // for.
   const body = useMemo(
-    () => storedText(encodeCustomEmoji(encodeMentions(text, mentions.ranges, broadcast), customEmoji)),
-    [text, mentions, broadcast, customEmoji],
+    () => storedText(encodeCustomEmoji(encodeMentions(text, mentions.ranges, broadcast, codeOf), customEmoji, codeOf)),
+    [text, mentions, broadcast, codeOf, customEmoji],
   );
   const commandRunning = command.running || queued;
   const running = commandRunning || scheduler.running;
@@ -243,6 +247,7 @@ export function useComposer(
     // Where the names go out as typed, they show as typed.
     emoji: isCommand && goesOutAsTyped(submission.text, commands ?? []) ? NO_EMOJI : customEmoji,
     broadcast,
+    formulas,
     locked: running,
     inputRef,
     change: (next, ranges) => {

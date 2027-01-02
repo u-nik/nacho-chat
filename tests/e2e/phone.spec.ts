@@ -134,6 +134,16 @@ async function sendByButton(page: Page, text: string): Promise<Locator> {
 
 /** Holds a finger on the element until its menu opens: near its start, since a link may stand in the middle of a text. */
 async function longPress(page: Page, target: Locator, menu = "message-menu-content"): Promise<void> {
+  // Closing the field of an edit moves the history: a finger set down meanwhile would miss the element.
+  await target.evaluate(async (element) => {
+    let last = Number.NaN;
+    for (let still = 0; still < 5; ) {
+      await new Promise(requestAnimationFrame);
+      const { top } = element.getBoundingClientRect();
+      still = top === last ? still + 1 : 0;
+      last = top;
+    }
+  });
   const box = await target.boundingBox();
   expect(box).not.toBeNull();
   const point = {

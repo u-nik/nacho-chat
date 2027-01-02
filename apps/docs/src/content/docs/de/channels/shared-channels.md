@@ -36,6 +36,7 @@ Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachr
 - Personen des anderen Space erscheinen mit dem Namen ihres Space daneben. Du kannst sie erwähnen und ihnen zu zweit schreiben.
 - `@channel` und `@here` erreichen die Personen in beiden Spaces. Gruppen erreichen nur den eigenen.
 - Suche, Benachrichtigungen und Zähler arbeiten wie sonst in deinem eigenen Space.
+- Ob `$$x^2$$` als Formel erscheint, [entscheidet jeder Space](../space/settings.md#formeln) für seine eigenen Mitglieder.
 - Ein Emoji eines Space erscheint im anderen als sein Name, etwa `:nacho:`.
 - [Anrufe](../messages/calls.md) und neue [selbstlöschende Nachrichten](../messages/self-deleting.md) sind in geteilten Channels nicht möglich.
 - Im Space, der angenommen hat, fügt nur weitere Personen hinzu, wer Channels teilen darf.

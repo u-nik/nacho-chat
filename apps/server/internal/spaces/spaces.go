@@ -222,6 +222,7 @@ const (
 	connectAppsSetting    = "settings.membersMayConnectApps"
 	showSeenSetting       = "settings.showSeen"
 	selfDeletingSetting   = "settings.selfDeletingMessages"
+	formulasSetting       = "settings.formulas"
 )
 
 // changedFields names what an update would change, in the spelling of the API.
@@ -253,6 +254,7 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{"settings.linkPreviews", update.LinkPreviews, space.LinkPreviews},
 		{showSeenSetting, update.ShowSeen, space.ShowSeen},
 		{selfDeletingSetting, update.SelfDeletingMessages, space.SelfDeletingMessages},
+		{formulasSetting, update.Formulas, space.Formulas},
 	} {
 		if setting.next != nil && *setting.next != setting.current {
 			changed = append(changed, setting.name)
@@ -286,6 +288,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.LinkPreviews = body.Settings.LinkPreviews
 		update.ShowSeen = body.Settings.ShowSeen
 		update.SelfDeletingMessages = body.Settings.SelfDeletingMessages
+		update.Formulas = body.Settings.Formulas
 		if language := body.Settings.SearchLanguage; language != nil {
 			if !language.Valid() {
 				fields.Add(searchLanguageSetting, apierror.FieldInvalid)
@@ -323,6 +326,9 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 			return apierror.Forbidden()
 		}
 		if slices.Contains(changed, selfDeletingSetting) && !scope.Member.CanAsOwner(authz.AllowSelfDeleting) {
+			return apierror.Forbidden()
+		}
+		if slices.Contains(changed, formulasSetting) && !scope.Member.CanAsOwner(authz.AllowFormulas) {
 			return apierror.Forbidden()
 		}
 		// The version is part of the condition again, as the second line behind the lock.

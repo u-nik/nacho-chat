@@ -1003,6 +1003,8 @@
     "retry": "Erneut versuchen",
     "discard": "Verwerfen",
     "newTab": "(öffnet in einem neuen Tab)",
+    "table": "Tabelle",
+    "formula": "Formel",
     "unknownChannel": "unbekannter Channel",
     "hiddenChannel": "privater oder gelöschter Channel",
     "group": {
@@ -1836,6 +1838,41 @@
       "linkInvalid": "Nur Adressen mit https://, http:// oder mailto: werden zu Links.",
       "linkApply": "Übernehmen",
       "linkRemove": "Link entfernen",
+      "size": "Textgröße: {name}",
+      "tableOptions": "Tabelle ändern",
+      "tableNow": "Tabelle mit {columns, plural, one {# Spalte} other {# Spalten}} und {rows, plural, one {# Zeile} other {# Zeilen}} unter der Kopfzeile",
+      "tableGone": "Tabelle entfernt",
+      "tableFull": "Keine Tabelle hinzugefügt: Diese Nachricht enthält schon so viele Zellen, wie sie anzeigen kann.",
+      "tableAsText": "Die Tabelle ist zu groß für eine Nachricht und wurde als Text eingefügt. Eine Nachricht zeigt bis zu {columns, number} Spalten und {rows, number} Zeilen.",
+      "rowAbove": "Zeile darüber einfügen",
+      "rowBelow": "Zeile darunter einfügen",
+      "columnLeft": "Spalte links einfügen",
+      "columnRight": "Spalte rechts einfügen",
+      "align": "Spalte ausrichten",
+      "alignLeft": "Links",
+      "alignCenter": "Zentriert",
+      "alignRight": "Rechts",
+      "removeRow": "Zeile entfernen",
+      "removeColumn": "Spalte entfernen",
+      "removeTable": "Tabelle entfernen",
+      "formulaLabel": "Formel (LaTeX)",
+      "formulaHint": "Zum Beispiel E = mc^2 oder x^2 + \\sqrt 2",
+      "formulaPlace": "Position",
+      "formulaInText": "Im Text",
+      "formulaOwnLine": "In einer eigenen Zeile",
+      "formulaOnlyInText": "In einer Liste, einer Überschrift oder einer Tabelle steht eine Formel im Text.",
+      "formulaPreview": "Vorschau",
+      "formulaPreviewEmpty": "Hier erscheint die Formel.",
+      "formulaFailed": "Die Vorschau lässt sich gerade nicht zeichnen.",
+      "formulaUnreadable": "Das lässt sich nicht als Formel lesen. Die Nachricht würde den Quelltext zeigen.",
+      "formulaEmpty": "Gib eine Formel ein.",
+      "formulaTooLong": "Eine Formel hat höchstens {max, number} Zeichen.",
+      "formulaDollars": "Zwei Dollarzeichen hintereinander beenden eine Formel. Lass sie weg.",
+      "formulaApply": "Übernehmen",
+      "formulaRemove": "Formel entfernen",
+      "formulaSet": "Formel steht im Text",
+      "formulaGone": "Formel entfernt",
+      "formulaSelected": "Formel {source}. Enter ändert sie.",
       "rich": "Formatierter Text",
       "toMarkdown": "Zum Textfeld mit Markdown wechseln",
       "toRich": "Zum formatierten Text wechseln",
@@ -2063,6 +2100,7 @@
         "retention": "Festlegen, wie lange Nachrichten aufbewahrt werden",
         "cleanUpPrivateChannels": "Private Channels aufräumen, denen man nicht angehört",
         "openToApplications": "Den Space für verbundene Anwendungen öffnen",
+        "drawFormulas": "Festlegen, ob Formeln gezeichnet werden",
         "appointOwners": "Owner ernennen und herabstufen",
         "editRoles": "Rollen anlegen, ändern und löschen"
       }
@@ -2504,7 +2542,15 @@
       "selfDeletingMessages": {
         "label": "Selbstlöschende Nachrichten erlauben",
         "hint": "Lass das aus, wenn ihr aufbewahren müsst, was hier geschrieben wird. Wer es ausschaltet, verhindert neue; die schon gesendeten laufen ab."
+      },
+      "formulas": {
+        "label": "Formeln zeichnen",
+        "hint": "Das Eingabefeld bekommt einen Knopf dafür, und wer eine sieht, lädt einmal, was sie zeichnet: vor allem eine Schrift von 390 kB. Solange das aus ist, bleibt eine Formel der getippte Text; eingeschaltet werden auch frühere gezeichnet."
       }
+    },
+    "formulas": {
+      "title": "Formeln",
+      "text": "Eine Formel in einer Nachricht, in LaTeX zwischen je zwei Dollarzeichen geschrieben."
     },
     "selfDeleting": {
       "title": "Selbstlöschende Nachrichten",
@@ -3437,7 +3483,13 @@
         "numberedList": "Nummerierte Liste",
         "bulletList": "Aufzählung",
         "quote": "Zitat",
-        "codeBlock": "Codeblock"
+        "codeBlock": "Codeblock",
+        "text": "Text",
+        "heading1": "Überschrift 1",
+        "heading2": "Überschrift 2",
+        "heading3": "Überschrift 3",
+        "table": "Tabelle",
+        "formula": "Formel"
       }
     },
     "editLast": {
@@ -3454,6 +3506,7 @@
     "recording": "Drücke die neue Tastenkombination oder zwei Tasten nacheinander, die zweite innerhalb einer Sekunde. Escape bricht ab, die Rücktaste entfernt das Kürzel.",
     "sequenceStep": "dann",
     "conflict": "Schon belegt: {name}",
+    "conflictElsewhere": "Schon belegt in Spaces, die Formeln zeichnen: {name}",
     "needsModifier": "Ein Kürzel aus einer Taste braucht Strg oder die Befehlstaste, damit es beim Schreiben nicht auslöst. Alt genügt nur mit einer Taste, die nichts schreibt, etwa einem Pfeil.",
     "operatesPage": "Jede Taste einer Folge muss ein Zeichen schreiben oder mit Strg, Alt oder der Befehlstaste gedrückt werden. Enter, Leertaste und Pfeile bedienen die Seite.",
     "outsideText": "Wirkt nur, solange kein Textfeld den Fokus hat.",
@@ -3757,7 +3810,8 @@
         "membersMayManageBots": "Mitglieder dürfen Bots verwalten",
         "linkPreviews": "Link-Vorschauen",
         "showSeen": "Anzeige, wer Direktnachrichten gesehen hat",
-        "selfDeletingMessages": "Selbstlöschende Nachrichten"
+        "selfDeletingMessages": "Selbstlöschende Nachrichten",
+        "formulas": "Formeln"
       },
       "picture": "Bild",
       "handle": "Handle",

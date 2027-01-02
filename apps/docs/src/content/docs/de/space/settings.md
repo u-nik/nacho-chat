@@ -1,6 +1,6 @@
 ---
 title: Einstellungen eines Space
-description: Alle Einstellungen eines Space und wer sie ändern kann, von Speicher, Name und Icon über Einladungslinks und verbundene Anwendungen bis zu Vorschauen für Links, gesehenen Direktnachrichten und der Sprache der Suche.
+description: Alle Einstellungen eines Space und wer sie ändern kann, von Speicher, Name und Icon über Einladungslinks und verbundene Anwendungen bis zu Vorschauen für Links, gesehenen Direktnachrichten, Formeln und der Sprache der Suche.
 ---
 
 Owner, Admins und alle, deren [Rolle](./members-and-roles.md#eigene-rollen) **Space verwalten** erlaubt, öffnen das Menü hinter dem Namen des Space und wählen **Einstellungen**. Einige Abschnitte am Ende der Seite sehen nur Owner.
@@ -37,6 +37,10 @@ Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet 
 **Vorschauen für Links** entscheidet, ob Nacho zu Links in Nachrichten eine Karte zeigt. Dafür ruft der Server die verlinkte Seite auf. Der Schalter fehlt, wenn die Installation solche Aufrufe nicht erlaubt.
 
 **Zeigen, wer eine Direktnachricht gesehen hat** entscheidet, ob die Mitglieder dieses Space sehen, [dass die anderen ihre Direktnachrichten gesehen haben](../channels/direct-messages.md#sehen-wer-deine-nachricht-gesehen-hat). Ist der Schalter aus, sieht es niemand mehr, auch nicht für frühere Nachrichten, und Nacho löscht, was es dazu in diesem Space gespeichert hatte. Solange er an ist, kann es jede Person [für sich ausschalten](../account/profile.md#für-dich-behalten-was-du-gesehen-hast).
+
+## Formeln
+
+**Formeln zeichnen** ist anfangs aus, und nur Owner ändern es. Ist es an, hat das Nachrichtenfeld einen Knopf für [Formeln](../messages/write.md#formeln), und eine Nachricht zeigt als Formel, was darin zwischen `$$` und `$$` steht, auch eine frühere. Wer eine Formel sieht, lädt dann einmal im Browser, was sie zeichnet: vor allem eine Schrift von 390 kB. Solange es aus ist, lädt das niemand, und der Text bleibt, wie er getippt wurde. Eine Formel, die jemand in dieser Zeit im formatierten Feld getippt oder geändert hat, muss vielleicht neu geschrieben werden, weil Zeichen wie `\{` dort Text waren. Das [Audit-Protokoll](./audit-log.md) hält die Änderung fest.
 
 ## Selbstlöschende Nachrichten
 

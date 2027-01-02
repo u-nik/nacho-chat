@@ -19,6 +19,7 @@ import type { EmojiPicture } from "@/lib/custom-emoji";
 import { insertAt, type MentionPick, type MentionRange, type Trigger } from "@/lib/mentions";
 import { canMentionChannel } from "@/lib/permissions";
 import type { FieldKey } from "@/lib/rich-text/view";
+import { hasFormulas } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
 import { useStayInView } from "./use-stay-in-view";
@@ -105,6 +106,7 @@ export function MessageEditor({
     known,
     emoji,
     broadcast: canMentionChannel(space, conversation.kind),
+    formulas: hasFormulas(space),
     locked: saving,
     inputRef,
     change: (next, nextRanges) => onChange(next, null, nextRanges),

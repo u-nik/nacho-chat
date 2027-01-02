@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isComposing, isSubmitKey } from "@/lib/composer";
 import { insertAt } from "@/lib/mentions";
 import type { FieldKey } from "@/lib/rich-text/view";
+import { hasFormulas } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import type { ForwardFormState } from "./use-forward-form";
@@ -46,6 +47,7 @@ export function ForwardComment({ space, target, form, describedBy }: ForwardComm
     known: mentions.known,
     emoji: form.emoji,
     broadcast: form.broadcast,
+    formulas: hasFormulas(space),
     locked: form.busy,
     inputRef,
     change: (next, ranges) => form.setComment(next, null, ranges),

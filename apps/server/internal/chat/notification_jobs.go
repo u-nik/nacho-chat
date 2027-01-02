@@ -332,7 +332,7 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 
 // keywordCandidates reads a page of members who listen for a word the message says, those after the member after.
 func keywordCandidates(ctx context.Context, scope *tenant.Scope, about posted, now time.Time, after uuid.UUID, limit int32) ([]candidate, error) {
-	phrases := phrasesIn(about.message.Body)
+	phrases := phrasesIn(about.message.Body, scope.Space.Formulas)
 	if len(phrases) == 0 {
 		return nil, nil
 	}

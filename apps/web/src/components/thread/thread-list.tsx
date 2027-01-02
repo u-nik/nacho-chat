@@ -17,12 +17,14 @@ import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { formatRecent } from "@/lib/format";
 import { said, withoutText } from "@/lib/forwarding";
-import { knownCodeRanges } from "@/lib/markdown-syntax";
+import { knownCodeReader } from "@/lib/markdown-syntax";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
+import { unstructured } from "@/lib/plain-text";
 import { shownPriority } from "@/lib/priority";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { threadQueries } from "@/lib/queries/threads";
+import { hasFormulas } from "@/lib/spaces";
 import { useLocale, useMessages } from "@/messages";
 import type { Space } from "@/types";
 
@@ -53,6 +55,7 @@ export function ThreadList({ space }: { space: Space }) {
     );
   }
   const channelName = (id: string) => conversations?.items.find((entry) => entry.id === id)?.name ?? null;
+  const formulas = hasFormulas(space);
   const now = new Date();
   return (
     <div className="flex flex-col gap-4">
@@ -73,7 +76,13 @@ export function ThreadList({ space }: { space: Space }) {
               ? messages.message.deleted
               : shown.body === ""
                 ? withoutText(shown, messages)
-                : decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
+                : decodeMentions(
+                    unstructured(shown.body, formulas),
+                    shown.mentions,
+                    channelName,
+                    knownCodeReader(formulas),
+                    shown.groupMentions,
+                  ).text;
           return (
             <li key={root.id}>
               <Link
@@ -139,7 +148,12 @@ export function ThreadList({ space }: { space: Space }) {
                     )}
                     :{" "}
                   </span>
-                  <EmojiText text={text} customEmoji={shown.customEmoji} limit={THREAD_SUMMARY_LENGTH} />
+                  <EmojiText
+                    text={text}
+                    customEmoji={shown.customEmoji}
+                    limit={THREAD_SUMMARY_LENGTH}
+                    formulas={formulas}
+                  />
                 </span>
                 {summary !== null && (
                   <span className="text-caption text-muted">

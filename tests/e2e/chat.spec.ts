@@ -1366,7 +1366,9 @@ test("Markdown is rendered, HTML stays text", async ({ page, newSession }) => {
     page,
     [
       '<b>kein HTML</b> <img src="x"> <script>window.kaputt = 1</script>',
-      "# keine Überschrift",
+      "#keine Überschrift",
+      "Keine Überschrift",
+      "===",
       "![kein Bild](https://example.com/bild.png)",
       "[kein Link](javascript:window.kaputt=1)",
     ].join("\n"),
@@ -1394,7 +1396,7 @@ test("Markdown is rendered, HTML stays text", async ({ page, newSession }) => {
     // What is not part of the subset stays the text that was typed.
     const raw = bodyAt(view, 3);
     await expect(raw).toContainText('<b>kein HTML</b> <img src="x"> <script>window.kaputt = 1</script>');
-    await expect(raw).toContainText("# keine Überschrift");
+    await expect(raw).toContainText("#keine Überschrift\nKeine Überschrift\n===", { useInnerText: true });
     await expect(raw).toContainText("kein Link");
     await expect(raw.getByRole("heading")).toHaveCount(0);
     await expect(raw.getByRole("img")).toHaveCount(0);

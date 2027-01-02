@@ -8,6 +8,12 @@ export function spaceBySlug(spaces: readonly Space[], slug: string): Space | nul
   return spaces.find((space) => space.slug === slug) ?? null;
 }
 
+// Whether `$$…$$` in the messages of the Space is a formula (specification 3.7). Missing in the answer of a server of an
+// earlier release, which has none.
+export function hasFormulas(space: Pick<Space, "settings">): boolean {
+  return space.settings.formulas === true;
+}
+
 // Where the start page leads: to the Space opened last, otherwise to the first one; deleted ones are not a destination.
 export function startSpace(spaces: readonly Space[], lastSpaceId: string | null): Space | null {
   const usable = spaces.filter((space) => space.deletion == null);

@@ -17,12 +17,16 @@ export const APPLICATION_SWITCHES = ["membersMayConnectApps"] as const satisfies
 // The switch that allows messages that delete themselves (specification 3.7).
 export const SELF_DELETING_SWITCHES = ["selfDeletingMessages"] as const satisfies readonly SwitchKey[];
 
+// The switch for formulas in messages (specification 3.7).
+export const FORMULA_SWITCHES = ["formulas"] as const satisfies readonly SwitchKey[];
+
 // Every switch the form saves.
 export const SETTING_SWITCHES = [
   ...INVITATION_SWITCHES,
   ...MESSAGE_SWITCHES,
   ...APPLICATION_SWITCHES,
   ...SELF_DELETING_SWITCHES,
+  ...FORMULA_SWITCHES,
 ] as const;
 
 export type SettingSwitch = (typeof SETTING_SWITCHES)[number];

@@ -23,8 +23,10 @@ import { useSavedMarks } from "@/components/saved/use-saved-marks";
 import { Button } from "@/components/ui/button";
 import { MessageFormDialog } from "@/components/workflows/message-form-dialog";
 import type { EditLast } from "@/lib/composer";
+import { codeReader } from "@/lib/markdown-syntax";
 import { isEditable, lastAuthor, type MessageRow as MessageRowData, messageToEdit } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
+import { hasFormulas } from "@/lib/spaces";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { ThreadHeader } from "./thread-header";
@@ -85,6 +87,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     ownMemberId,
     threadRootId: rootId,
     broadcast: canMentionChannel(space, conversation.kind),
+    codeOf: codeReader(hasFormulas(space)),
     markUnread: null,
     namesSeen: false,
     openThread: null,

@@ -1003,6 +1003,8 @@
     "retry": "Try again",
     "discard": "Discard",
     "newTab": "(opens in a new tab)",
+    "table": "Table",
+    "formula": "Formula",
     "unknownChannel": "unknown channel",
     "hiddenChannel": "private or deleted channel",
     "group": {
@@ -1836,6 +1838,41 @@
       "linkInvalid": "Only addresses with https://, http:// or mailto: become links.",
       "linkApply": "Apply",
       "linkRemove": "Remove link",
+      "size": "Text size: {name}",
+      "tableOptions": "Change the table",
+      "tableNow": "Table with {columns, plural, one {# column} other {# columns}} and {rows, plural, one {# row} other {# rows}} below the header",
+      "tableGone": "Table removed",
+      "tableFull": "No table was added: this message already holds as many cells as it can show.",
+      "tableAsText": "The table is too large for a message and was pasted as text. A message shows up to {columns, number} columns and {rows, number} rows.",
+      "rowAbove": "Insert row above",
+      "rowBelow": "Insert row below",
+      "columnLeft": "Insert column to the left",
+      "columnRight": "Insert column to the right",
+      "align": "Align column",
+      "alignLeft": "Left",
+      "alignCenter": "Centered",
+      "alignRight": "Right",
+      "removeRow": "Remove row",
+      "removeColumn": "Remove column",
+      "removeTable": "Remove table",
+      "formulaLabel": "Formula (LaTeX)",
+      "formulaHint": "For example E = mc^2 or x^2 + \\sqrt 2",
+      "formulaPlace": "Position",
+      "formulaInText": "Within the text",
+      "formulaOwnLine": "On its own line",
+      "formulaOnlyInText": "In a list, a heading or a table, a formula stands within the text.",
+      "formulaPreview": "Preview",
+      "formulaPreviewEmpty": "The formula appears here.",
+      "formulaFailed": "The preview cannot be drawn right now.",
+      "formulaUnreadable": "This cannot be read as a formula. The message would show its source.",
+      "formulaEmpty": "Enter a formula.",
+      "formulaTooLong": "A formula has at most {max, number} characters.",
+      "formulaDollars": "Two dollar signs in a row end a formula. Leave them out.",
+      "formulaApply": "Apply",
+      "formulaRemove": "Remove formula",
+      "formulaSet": "Formula is in the text",
+      "formulaGone": "Formula removed",
+      "formulaSelected": "Formula {source}. Enter changes it.",
       "rich": "Formatted text",
       "toMarkdown": "Switch to the text field with Markdown",
       "toRich": "Switch to formatted text",
@@ -2063,6 +2100,7 @@
         "retention": "Decide for how long messages are kept",
         "cleanUpPrivateChannels": "Clean up private channels one does not belong to",
         "openToApplications": "Open the space to connected applications",
+        "drawFormulas": "Decide whether formulas are drawn",
         "appointOwners": "Appoint and demote owners",
         "editRoles": "Create, change and delete roles"
       }
@@ -2504,7 +2542,15 @@
       "selfDeletingMessages": {
         "label": "Allow self-deleting messages",
         "hint": "Leave this off if you have to keep what is written here. Turning it off stops new ones; those already sent run out."
+      },
+      "formulas": {
+        "label": "Draw formulas",
+        "hint": "The composer gets a button for them, and everybody who sees one loads what draws it: mostly a font of 390 kB, once. While this is off, a formula is the text that was typed; turned on, earlier ones are drawn as well."
       }
+    },
+    "formulas": {
+      "title": "Formulas",
+      "text": "A formula in a message, written in LaTeX between two dollar signs on each side."
     },
     "selfDeleting": {
       "title": "Self-deleting messages",
@@ -3437,7 +3483,13 @@
         "numberedList": "Numbered list",
         "bulletList": "Bulleted list",
         "quote": "Quote",
-        "codeBlock": "Code block"
+        "codeBlock": "Code block",
+        "text": "Text",
+        "heading1": "Heading 1",
+        "heading2": "Heading 2",
+        "heading3": "Heading 3",
+        "table": "Table",
+        "formula": "Formula"
       }
     },
     "editLast": {
@@ -3454,6 +3506,7 @@
     "recording": "Press the new key combination or two keys one after the other, the second within a second. Escape cancels, Backspace removes the shortcut.",
     "sequenceStep": "then",
     "conflict": "Already in use: {name}",
+    "conflictElsewhere": "Already in use in spaces that draw formulas: {name}",
     "needsModifier": "A shortcut of one key needs Ctrl or the command key, so that it does not fire while you type. Alt is enough only with a key that types nothing, such as an arrow.",
     "operatesPage": "Each key of a sequence must type a character or be pressed with Ctrl, Alt or the command key. Enter, Space and the arrows operate the page.",
     "outsideText": "Works only while no text field has focus.",
@@ -3757,7 +3810,8 @@
         "membersMayManageBots": "members may manage bots",
         "linkPreviews": "link previews",
         "showSeen": "showing who has seen direct messages",
-        "selfDeletingMessages": "self-deleting messages"
+        "selfDeletingMessages": "self-deleting messages",
+        "formulas": "formulas"
       },
       "picture": "picture",
       "handle": "handle",

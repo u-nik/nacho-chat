@@ -1,8 +1,10 @@
 import type { Ref } from "react";
 import { createPortal } from "react-dom";
 import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
+import { Formula } from "@/components/message/formula";
 import { emojiText } from "@/lib/custom-emoji";
 import { cn } from "@/lib/utils";
+import { useMessages } from "@/messages";
 import type { RichField } from "./use-rich-field";
 import type { ListProps } from "./use-suggestion-field";
 
@@ -26,7 +28,7 @@ interface RichTextFieldProps {
 
 // The editable element of the rich-text field (specification 3.7): a text box for assistive technology, with the
 // label, the hint and the suggestion list of the text area it stands in for. The editor writes into it; the pictures of
-// the emoji in the text are drawn into the elements it holds for them.
+// the emoji in the text and its formulas are drawn into the elements it holds for them.
 export function RichTextField({
   ref,
   field,
@@ -40,6 +42,8 @@ export function RichTextField({
   autoFocus = false,
   testId,
 }: RichTextFieldProps) {
+  const texts = useMessages().composer.format;
+  const selected = field.view.formats.formula;
   return (
     <div ref={ref} className="relative min-w-0 flex-1">
       {field.view.empty && (
@@ -72,6 +76,25 @@ export function RichTextField({
       {field.emoji.map(({ key, name, emoji, element }) =>
         createPortal(emoji === null ? emojiText(name) : <CustomEmojiImage emoji={emoji} />, element, key),
       )}
+      {field.formulas.map(({ key, element, ...formula }) =>
+        createPortal(
+          <span
+            className={cn(
+              "max-w-full cursor-pointer rounded-control",
+              formula.display ? "block w-fit" : "inline-block",
+              selected?.key === key && "bg-accent-subtle outline-2 outline-focus",
+            )}
+          >
+            <Formula {...formula} inField />
+          </span>,
+          element,
+          key,
+        ),
+      )}
+      {/* A selected formula is no text the caret stands in: a screen reader would say nothing. */}
+      <div aria-live="polite" className="sr-only">
+        {selected !== null && texts.formulaSelected({ source: selected.source })}
+      </div>
     </div>
   );
 }

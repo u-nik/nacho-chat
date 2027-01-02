@@ -36,8 +36,46 @@ Select text and use the toolbar, a shortcut, or type the characters of Markdown 
 | Numbered list | `1. item` | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>7</kbd> |
 | Quote | `> text` | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>9</kbd> |
 | Code block | three backticks before and after | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> |
+| [Heading](#headings) | `# text`, smaller with `##` and `###` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd> |
+| [Table](#tables) | pipes between the cells | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> |
+| [Formula](#formulas), if the space has them | `$$x^2$$` | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> |
 
-Name the language after the first three backticks, such as `js` or `python`, and the code block is shown in color. Headings, tables and HTML are not supported and stay plain text.
+Name the language after the first three backticks, such as `js` or `python`, and the code block is shown in color. HTML, images in Markdown and horizontal lines are not supported and stay plain text.
+
+![The field with a heading, a table of three columns with aligned prices, and a formula on its own line](../../../../assets/screenshots/en/messages/structure.webp)
+
+### Headings
+
+The first menu of the toolbar sets the size of the line you are in: **Text**, **Heading 1**, **Heading 2** or **Heading 3**. The next line is text again. <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>0</kbd> turns a heading back into text.
+
+A `#` without a space after it is no heading: `#general` stays a channel.
+
+### Tables
+
+1. Choose **Table** in the toolbar. A table with three columns appears: a header and two rows below it.
+2. Write into the cells. <kbd>Tab</kbd> goes to the next cell, <kbd>Shift</kbd>+<kbd>Tab</kbd> to the one before. After the last cell you go on below the table.
+3. To change the table, choose the same button while you are in it. It adds and removes rows and columns, aligns a column under **Align column**, and removes the table with **Remove table**.
+
+- A cell holds one line, and <kbd>Enter</kbd> sends the message as everywhere.
+- You can also paste a table from a spreadsheet or a web page.
+- A table has up to 20 columns and 100 rows. A larger one is pasted as text, and Nacho tells you so.
+- To type a table, write the header with pipes, such as `| Item | Price |`, and below it a line of dashes: `| --- | --- |`. A colon at the end of the dashes, `---:`, aligns the column to the right.
+
+A table that is wider than the message scrolls sideways within it.
+
+### Formulas
+
+An owner has to [switch formulas on](../space/settings.md#formulas) in the space first. Until then the toolbar has no button for them, and `$$x^2$$` stays the text you typed.
+
+1. Choose **Formula** in the toolbar.
+2. Enter the formula in LaTeX, such as `E = mc^2`. The preview shows what it looks like.
+3. Choose **Within the text** or **On its own line** and then **Apply**.
+
+![The dialog for a formula with its source, the preview and the position](../../../../assets/screenshots/en/messages/formula.webp)
+
+To change a formula, click on it, or go to it with the arrow keys and press <kbd>Enter</kbd>.
+
+A single dollar sign is only a dollar sign, so you can write about prices as before. If Nacho cannot read a formula, the message shows its source. To show the source on purpose, use a code block with the language `latex`.
 
 ### Write Markdown in a plain field
 

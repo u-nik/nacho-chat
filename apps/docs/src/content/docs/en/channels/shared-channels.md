@@ -36,6 +36,7 @@ Your space gets a new private channel. It begins empty: earlier messages are not
 - People of the other space appear with the name of their space next to theirs. You can mention them and write to them one to one.
 - `@channel` and `@here` reach the people in both spaces. Groups reach only their own space.
 - Search, notifications and counters work in your own space as usual.
+- Whether `$$x^2$$` shows as a formula, [each space decides](../space/settings.md#formulas) for its own people.
 - An emoji of one space appears in the other as its name, such as `:nacho:`.
 - [Calls](../messages/calls.md) and new [self-deleting messages](../messages/self-deleting.md) are not possible in shared channels.
 - In the space that accepted, only people who may share channels add more people.

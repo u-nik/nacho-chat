@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -78,11 +79,11 @@ func TestTheNotificationAboutAForwardedMessage(t *testing.T) {
 			f.Body, f.Attachments = "", []openapi.File{{Name: "plan.pdf"}}
 		})},
 	} {
-		if got := notificationBody(c.language, c.message, nil); got != c.want {
+		if got := notificationBody(c.language, c.message, nil, true); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	long := notificationBody("en", block(func(f *openapi.ForwardedMessage) { f.Body = strings.Repeat("ä", 2*maxNotificationBody) }), nil)
+	long := notificationBody("en", block(func(f *openapi.ForwardedMessage) { f.Body = strings.Repeat("ä", 2*maxNotificationBody) }), nil, true)
 	if runes := []rune(long); len(runes) != maxNotificationBody || runes[len(runes)-1] != '…' {
 		t.Errorf("a long text is cut to %d characters", len([]rune(long)))
 	}
@@ -90,16 +91,16 @@ func TestTheNotificationAboutAForwardedMessage(t *testing.T) {
 
 // The previews of a message are those of its own links first; what it forwards adds the rest.
 func TestTheLinksOfAForwardedMessage(t *testing.T) {
-	s := &Service{public: urls.New(&url.URL{Scheme: "https", Host: "nacho.example"})}
-	got, own := s.linksOf("see https://a.example/1", "https://a.example/1 and https://b.example/2")
+	s, scope := &Service{public: urls.New(&url.URL{Scheme: "https", Host: "nacho.example"})}, &tenant.Scope{}
+	got, own := s.linksOf(scope, "see https://a.example/1", "https://a.example/1 and https://b.example/2")
 	if !slices.Equal(got, []string{"https://a.example/1", "https://b.example/2"}) || own != 1 {
 		t.Errorf("links = %v, %d of them its own", got, own)
 	}
 	many := "https://a.example/1 https://a.example/2 https://a.example/3 https://a.example/4 https://a.example/5 https://a.example/6"
-	if got, _ := s.linksOf("https://b.example/1", many); len(got) != MaxPreviewsPerMessage || got[0] != "https://b.example/1" {
+	if got, _ := s.linksOf(scope, "https://b.example/1", many); len(got) != MaxPreviewsPerMessage || got[0] != "https://b.example/1" {
 		t.Errorf("links = %v, want %d with the comment's first", got, MaxPreviewsPerMessage)
 	}
-	if got, _ := s.linksOf("no link", ""); len(got) != 0 {
+	if got, _ := s.linksOf(scope, "no link", ""); len(got) != 0 {
 		t.Errorf("links = %v", got)
 	}
 }

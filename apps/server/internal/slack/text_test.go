@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/linkpreview"
 	"github.com/u-nik/nacho-chat/apps/server/internal/racetest"
 )
 
@@ -52,6 +53,13 @@ func TestTheMarkupOfSlackBecomesMarkdown(t *testing.T) {
 		{"quote to the end", "look\n&gt;&gt;&gt; one\ntwo", "look\n> one\n> two"},
 		{"bullets", "todo:\n• one\n• two\ndone", "todo:\n- one\n- two\n\ndone"},
 		{"no list", "- one\n1. two\n+ three", `\- one` + "\n" + `1\. two` + "\n" + `\+ three`},
+		{"no heading", "# one\n### two\n#general", `\# one` + "\n" + `\### two` + "\n#general"},
+		{"no table", "a | b\n--|--\n| 1 | 2 |\n|:-:|", "a | b\n" + `\--|--` + "\n| 1 | 2 |\n" + `\|:-:|`},
+		{"no table below a space in code", "a | b\n` `--|--", "a | b\n " + `\--|--`},
+		{"a link of dashes", "a | b\n<https://example.com|-->|--", "a | b\n[--](https://example.com)|--"},
+		{"dashes", "one\n---\ntwo", "one\n---\ntwo"},
+		{"no formula", "$$x$$ and *$*$y$$ for $5", `\$\$x\$\$ and **\$**\$y\$\$ for $5`},
+		{"prices", "$5 or US$ 6 for *$7*", "$5 or US$ 6 for **$7**"},
 		{"link", "see <https://example.com/a|the page>", "see [the page](https://example.com/a)"},
 		{"link with its address", "see <https://example.com/a_b>", "see https://example.com/a_b"},
 		{"link in front of a word", "<https://example.com>x", "[https://example.com](https://example.com)x"},
@@ -77,8 +85,15 @@ func TestTheMarkupOfSlackBecomesMarkdown(t *testing.T) {
 		{"brackets of nothing", "<> <|x> <@> <", `<> <|x> <\@> <`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := rendered(mrkdwn(test.slack)); got != test.want {
+			got := rendered(mrkdwn(test.slack))
+			if got != test.want {
 				t.Fatalf("%q\n got %q\nwant %q", test.slack, got, test.want)
+			}
+			// Slack has neither headings nor tables: whoever reads messages must find none in what the import writes.
+			for _, formulas := range []bool{true, false} {
+				if read := linkpreview.Unstructured(got, formulas); read != got {
+					t.Fatalf("%q reads as %q, formulas %t", got, read, formulas)
+				}
 			}
 		})
 	}

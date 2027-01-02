@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { FORMULA_LENGTH_MAX, FORMULAS_LENGTH_MAX, FORMULAS_MAX } from "../../src/constants/chat.ts";
 import {
   breakLines,
   codeBlock,
+  drawFormulas,
+  formulasThatFit,
   linkTarget,
   MARKDOWN_ELEMENTS,
   markMentions,
@@ -36,12 +39,53 @@ test("a URL that must not be a link arrives empty in the rendering", () => {
 });
 
 test("a message produces only the elements of the subset", () => {
-  for (const element of ["h1", "img", "table", "input", "script", "iframe", "hr"]) {
+  for (const element of ["img", "input", "script", "style", "iframe", "math", "hr", "div"]) {
     assert.equal(MARKDOWN_ELEMENTS.includes(element), false, element);
   }
   for (const element of ["strong", "em", "del", "code", "pre", "blockquote", "ul", "ol", "li", "a", "br", "mark"]) {
     assert.equal(MARKDOWN_ELEMENTS.includes(element), true, element);
   }
+  for (const element of ["h1", "h2", "h3", "table", "thead", "tbody", "tr", "th", "td", "var"]) {
+    assert.equal(MARKDOWN_ELEMENTS.includes(element), true, element);
+  }
+});
+
+test("a message draws only as many formulas as fit, and shows the others as their source", () => {
+  const drawn = (sources) => {
+    const fits = formulasThatFit();
+    return sources.map((source) => fits(source));
+  };
+  assert.deepEqual(drawn(["x".repeat(FORMULA_LENGTH_MAX), "x".repeat(FORMULA_LENGTH_MAX + 1), "x"]), [
+    true,
+    false,
+    true,
+  ]);
+  assert.equal(drawn(Array(FORMULAS_MAX + 5).fill("x")).filter(Boolean).length, FORMULAS_MAX);
+  // Together they have a length as well; a shorter one behind them can still fit.
+  const long = Array(FORMULAS_LENGTH_MAX / FORMULA_LENGTH_MAX).fill("x".repeat(FORMULA_LENGTH_MAX));
+  assert.deepEqual(drawn([...long.slice(1), "y", ...long.slice(0, 1), "z"]), [
+    ...long.slice(1).map(() => true),
+    true,
+    false,
+    true,
+  ]);
+});
+
+test("a formula becomes an element with its source, in the text or on its own lines", () => {
+  const tree = {
+    type: "root",
+    children: [
+      { type: "paragraph", children: [{ type: "inlineMath", value: "x^2" }] },
+      { type: "math", value: "y".repeat(FORMULA_LENGTH_MAX + 1) },
+    ],
+  };
+  drawFormulas()(tree);
+  assert.deepEqual(tree.children[0].children[0].data, {
+    hName: "var",
+    hProperties: { dataDisplay: "inline", dataDrawn: "true" },
+    hChildren: [{ type: "text", value: "x^2" }],
+  });
+  assert.deepEqual(tree.children[1].data.hProperties, { dataDisplay: "block", dataDrawn: "false" });
 });
 
 test("a line break in the text becomes one in the rendering, even deep in the tree", () => {

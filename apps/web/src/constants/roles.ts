@@ -45,6 +45,7 @@ export const OWNER_ONLY = [
   "retention",
   "cleanUpPrivateChannels",
   "openToApplications",
+  "drawFormulas",
   "appointOwners",
   "editRoles",
 ] as const;

@@ -7,7 +7,7 @@ import Markdown from "react-markdown";
 import { LIMITS } from "../../src/constants/limits.ts";
 import { keywordPlaces, keywordSet, keywordsAsText, readKeywords, wordRows } from "../../src/lib/keywords.ts";
 import { breakLines, keywordMarker, linkTarget, MARKDOWN_ELEMENTS, markMentions } from "../../src/lib/markdown.ts";
-import { SYNTAX_PLUGINS } from "../../src/lib/markdown-syntax.ts";
+import { syntaxPlugins } from "../../src/lib/markdown-syntax.ts";
 
 // What a message says, as the server's tests have it (TestWhichKeywordsAMessageSays in keywords_test.go): both read the same.
 const cases = JSON.parse(
@@ -15,12 +15,12 @@ const cases = JSON.parse(
 );
 
 // The message as the client shows it, with the keywords in it marked.
-function shown(text, keywords) {
+function shown(text, keywords, formulas = true) {
   return renderToStaticMarkup(
     createElement(
       Markdown,
       {
-        remarkPlugins: [...SYNTAX_PLUGINS, markMentions, keywordMarker(keywordSet(keywords)), breakLines],
+        remarkPlugins: [...syntaxPlugins(formulas), markMentions, keywordMarker(keywordSet(keywords)), breakLines],
         allowedElements: [...MARKDOWN_ELEMENTS],
         unwrapDisallowed: true,
         urlTransform: linkTarget,
@@ -30,16 +30,21 @@ function shown(text, keywords) {
   );
 }
 
-function marked(text, keywords) {
-  return [...shown(text, keywords).matchAll(/<mark data-keyword="true">(.*?)<\/mark>/gs)].map((found) => found[1]);
+function marked(text, keywords, formulas) {
+  return [...shown(text, keywords, formulas).matchAll(/<mark data-keyword="true">(.*?)<\/mark>/gs)].map(
+    (found) => found[1],
+  );
 }
 
-for (const { name, text, keywords, says } of cases) {
-  test(`marks what the server notifies about: ${name}`, () => {
-    for (const keyword of keywords) {
-      assert.equal(marked(text, [keyword]).length > 0, says.includes(keyword), keyword);
-    }
-  });
+// A case that does not say whether the Space has formulas is the same with and without them.
+for (const { name, text, keywords, says, formulas: only } of cases) {
+  for (const formulas of only === undefined ? [true, false] : [only]) {
+    test(`marks what the server notifies about, ${formulas ? "with" : "without"} formulas: ${name}`, () => {
+      for (const keyword of keywords) {
+        assert.equal(marked(text, [keyword], formulas).length > 0, says.includes(keyword), keyword);
+      }
+    });
+  }
 }
 
 test("a keyword is marked wherever it is, as it was written", () => {

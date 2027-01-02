@@ -155,7 +155,7 @@ test("pasted formatted text becomes the subset, and no HTML reaches the text", a
   await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
   const [stored] = await storedMessages(page, main);
   expect(stored?.body).toBe(
-    "Titel\n**fett**, unterstrichen, rot, böse, [gut](https://example.com/doku)\n- eins\n- *zwei*",
+    "# Titel\n**fett**, unterstrichen, rot, böse, [gut](https://example.com/doku)\n- eins\n- *zwei*",
   );
   await expect(bodyAt(page, 1).locator("strong")).toHaveText("fett");
   await expect(bodyAt(page, 1).locator("a")).toHaveAttribute("href", "https://example.com/doku");
@@ -328,6 +328,7 @@ test("the toolbar is a labeled toolbar operated by keyboard, and the field a lab
   await input.click();
   await expect(page.getByTestId("composer-toolbar")).toMatchAriaSnapshot(`
     - toolbar "Formatierung":
+      - 'button "Textgröße: Text"'
       - button "Fett" [pressed=false]
       - button "Kursiv" [pressed=false]
       - button "Durchgestrichen" [pressed=false]
@@ -337,6 +338,7 @@ test("the toolbar is a labeled toolbar operated by keyboard, and the field a lab
       - button "Nummerierte Liste" [pressed=false]
       - button "Zitat" [pressed=false]
       - button "Codeblock" [pressed=false]
+      - button "Tabelle"
   `);
   await expect(formatButton(page, "format.bold")).toHaveAttribute("title", /^Fett \(.+\)$/);
 
@@ -353,15 +355,16 @@ test("the toolbar is a labeled toolbar operated by keyboard, and the field a lab
   await page.keyboard.press("Shift+Tab");
   await expect(page.getByTestId("composer-mode")).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  await expect(formatButton(page, "format.bold")).toBeFocused();
+  await expect(formatButton(page, "format.size")).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(formatButton(page, "format.italic")).toBeFocused();
+  await expect(formatButton(page, "format.bold")).toBeFocused();
   await page.keyboard.press("End");
-  await expect(formatButton(page, "format.codeBlock")).toBeFocused();
+  await expect(formatButton(page, "format.table")).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(formatButton(page, "format.bold")).toBeFocused();
+  await expect(formatButton(page, "format.size")).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Space");
   // The format applies at the caret in the field, which has focus again; a screen reader hears the change.

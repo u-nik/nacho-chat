@@ -326,7 +326,7 @@ export const MessageRow = memo(function MessageRow({
         {/* Without a line of its author, the message carries its priority above its text. */}
         {grouped && <PriorityMark priority={message.priority} className="my-1" />}
         {place !== null && openThread !== null && (
-          <RepliedMark spaceId={space.id} root={place.root} onOpen={() => openThread(message)} />
+          <RepliedMark space={space} root={place.root} onOpen={() => openThread(message)} />
         )}
         {editing ? (
           <MessageEditor

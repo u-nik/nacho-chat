@@ -574,19 +574,23 @@ func (q *Queries) NotePreviewImagesRemoved(ctx context.Context, arg NotePreviewI
 	return err
 }
 
-const removePreviewsBehind = `-- name: RemovePreviewsBehind :exec
+const removePreviewsExcept = `-- name: RemovePreviewsExcept :exec
 with held as (
     select l.message_id, l.position
     from link_previews l
-    join (select unnest($1::uuid[]) as message_id, unnest($2::integer[]) as links) k
-      on k.message_id = l.message_id and l.position >= k.links
-    where l.space_id = $3
+    where l.space_id = $1
+      and l.message_id = any ($2::uuid[])
+      and not exists (
+          select 1
+          from (select unnest($3::uuid[]) as message_id, unnest($4::text[]) as url) k
+          where k.message_id = l.message_id
+            and k.url = l.url)
     order by l.message_id, l.position
     for update of l),
 removed as (
     delete from link_previews d
     using held
-    where d.space_id = $3
+    where d.space_id = $1
       and d.message_id = held.message_id
       and d.position = held.position
     returning d.space_id, d.image_key)
@@ -598,17 +602,23 @@ order by removed.image_key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
-type RemovePreviewsBehindParams struct {
-	MessageIds []uuid.UUID
-	Kept       []int32
+type RemovePreviewsExceptParams struct {
 	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
+	KeptIds    []uuid.UUID
+	KeptUrls   []string
 }
 
-// The previews of a deleted message go with its text (kept is 0), and those of a message whose copy of another one is
-// cleared: the ones behind the links of its own text, of which it has kept[i]. Their pictures are noted for removal. The
-// messages are locked before, and one call takes all of them, in the order of the locks.
-func (q *Queries) RemovePreviewsBehind(ctx context.Context, arg RemovePreviewsBehindParams) error {
-	_, err := q.db.Exec(ctx, removePreviewsBehind, arg.MessageIds, arg.Kept, arg.SpaceID)
+// The previews of a deleted message go with its text, and those of a message whose copy of another one is cleared, except
+// for the links of its own text: message kept_ids[i] has kept_urls[i]. Their pictures are noted for removal. The messages
+// are locked before, and one call takes all of them, in the order of the locks.
+func (q *Queries) RemovePreviewsExcept(ctx context.Context, arg RemovePreviewsExceptParams) error {
+	_, err := q.db.Exec(ctx, removePreviewsExcept,
+		arg.SpaceID,
+		arg.MessageIds,
+		arg.KeptIds,
+		arg.KeptUrls,
+	)
 	return err
 }
 

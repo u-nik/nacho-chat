@@ -398,15 +398,17 @@ func blankLine(line []span) bool {
 	return !slices.ContainsFunc(line, func(s span) bool { return s.mention != nil || strings.TrimSpace(s.text) != "" })
 }
 
-// marks are the characters that stand for emphasis and code somewhere in a block. One alone means nothing in Markdown,
-// and is left as it is.
-type marks struct{ asterisk, underscore, tilde, backtick bool }
+// marks are the characters that stand for emphasis, code and formulas somewhere in a block. One alone means nothing in
+// Markdown, and is left as it is.
+type marks struct{ asterisk, underscore, tilde, backtick, dollar bool }
 
-var everything = marks{true, true, true, true}
+var everything = marks{true, true, true, true, true}
 
 func marksOf(spans []span) marks {
 	count := map[rune]int{}
 	var styles style
+	var before rune
+	pair := false
 	for _, s := range spans {
 		styles |= s.style
 		if s.style&code != 0 {
@@ -416,6 +418,8 @@ func marksOf(spans []span) marks {
 			if strings.ContainsRune("*_~`", r) {
 				count[r]++
 			}
+			pair = pair || r == '$' && before == '$'
+			before = r
 		}
 	}
 	return marks{
@@ -423,6 +427,8 @@ func marksOf(spans []span) marks {
 		underscore: count['_'] > 1,
 		tilde:      count['~'] > 1 || styles&strike != 0,
 		backtick:   count['`'] > 1 || styles&code != 0,
+		// The price of something has one; two next to each other begin a formula.
+		dollar: pair,
 	}
 }
 
@@ -431,6 +437,7 @@ func marksOf(spans []span) marks {
 // text goes without.
 func (w *writer) line(spans []span, marks marks) {
 	parts := split(spans)
+	delimiters := delimiterRow(parts)
 	var open []style
 	start := true
 	for i, part := range parts {
@@ -445,8 +452,13 @@ func (w *writer) line(spans []span, marks marks) {
 				open = append(open, s)
 			}
 		}
+		blank := part.mention == nil && strings.TrimSpace(part.text) == ""
+		if start && !blank && delimiters && len(open) == 0 {
+			w.out.WriteString(`\`)
+			start = false
+		}
 		w.part(parts, i, marks, start && len(open) == 0)
-		start = start && part.mention == nil && strings.TrimSpace(part.text) == ""
+		start = start && blank
 	}
 	for i := len(open) - 1; i >= 0; i-- {
 		w.out.WriteString(markOf(open[i]))
@@ -653,7 +665,7 @@ var entity = regexp.MustCompile(`^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z]
 // escape returns text so that Markdown reads it as text. A token of ours that somebody typed is broken in the same way
 // (chat.Tokens): it would name a member of the Space.
 func escape(text string, marks marks) string {
-	if !strings.ContainsAny(text, "\\`*_~]<&") {
+	if !strings.ContainsAny(text, "\\`*_~$]<&") {
 		return text
 	}
 	var out strings.Builder
@@ -677,6 +689,8 @@ func escape(text string, marks marks) string {
 			escaped = marks.asterisk && (at == 0 || rest == "" || !unicode.IsSpace(before) || !unicode.IsSpace(after))
 		case '~':
 			escaped = marks.tilde
+		case '$':
+			escaped = marks.dollar && (at == 0 || rest == "" || before == '$' || after == '$')
 		case '_':
 			// Between two letters it is a part of the word.
 			escaped = marks.underscore && (at == 0 || rest == "" || !word(before) || !word(after))
@@ -706,11 +720,25 @@ func escape(text string, marks marks) string {
 }
 
 var (
-	startMark   = regexp.MustCompile(`^(\s*)([-+*](?:\s|$)|>)`)
+	startMark   = regexp.MustCompile(`^(\s*)([-+*](?:\s|$)|#{1,6}(?:\s|$)|>)`)
 	startNumber = regexp.MustCompile(`^(\s*[0-9]{1,9})([.)](?:\s|$))`)
+	delimiters  = regexp.MustCompile(`^\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?$`)
 )
 
-// escapeStart keeps the beginning of a line from beginning a quote or a list.
+// delimiterRow reports whether a line, in the parts it is written in, would make a table of the one above it.
+func delimiterRow(line []span) bool {
+	var text strings.Builder
+	for _, s := range line {
+		if s.mention != nil || s.link != "" || s.style&code != 0 {
+			return false
+		}
+		text.WriteString(s.text)
+	}
+	row := text.String()
+	return strings.ContainsAny(row, "|:") && delimiters.MatchString(row)
+}
+
+// escapeStart keeps the beginning of a line from beginning a heading, a quote or a list.
 func escapeStart(text string) string {
 	text = startMark.ReplaceAllString(text, `$1\$2`)
 	return startNumber.ReplaceAllString(text, `$1\$2`)

@@ -1297,7 +1297,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 // the text no longer says; whom it names anew is notified by a job after the commit. <@channel>, <@here> and words
 // added by an edit notify nobody.
 func (s *Service) renotify(ctx context.Context, scope *tenant.Scope, message dbgen.Message, before, after mentioned) error {
-	phrases := phrasesIn(message.Body)
+	phrases := phrasesIn(message.Body, scope.Space.Formulas)
 	gone, err := noLongerSaid(ctx, scope, message, phrases)
 	if err != nil {
 		return err

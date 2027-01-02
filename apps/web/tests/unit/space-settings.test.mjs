@@ -4,6 +4,7 @@ import { GUEST_SWITCHES, MEMBER_SWITCHES } from "../../src/constants/roles.ts";
 import { SETTING_SWITCHES } from "../../src/constants/space.ts";
 import { changedFields } from "../../src/lib/record-form.ts";
 import { settingsDraft, settingsUpdate } from "../../src/lib/space-settings.ts";
+import { hasFormulas } from "../../src/lib/spaces.ts";
 
 const SPACE = {
   id: "s1",
@@ -21,6 +22,7 @@ const SPACE = {
     membersMayAddEmoji: true,
     membersMayConnectApps: false,
     selfDeletingMessages: false,
+    formulas: false,
     invitationLinksEnabled: true,
     linkPreviews: true,
     showSeen: true,
@@ -32,6 +34,7 @@ test("the form shows every setting that is not on the page of a role: the switch
   const ofRoles = [...Object.values(MEMBER_SWITCHES), ...Object.values(GUEST_SWITCHES)];
   assert.deepEqual([...SETTING_SWITCHES, ...ofRoles, "searchLanguage"].sort(), Object.keys(SPACE.settings).sort());
   assert.deepEqual(Object.keys(settingsDraft(SPACE)).sort(), [
+    "formulas",
     "icon",
     "invitationLinksEnabled",
     "linkPreviews",
@@ -52,6 +55,7 @@ test("if everything changes, everything goes to the server", () => {
     showSeen: false,
     membersMayConnectApps: true,
     selfDeletingMessages: true,
+    formulas: true,
     searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
@@ -64,6 +68,7 @@ test("if everything changes, everything goes to the server", () => {
       showSeen: false,
       membersMayConnectApps: true,
       selfDeletingMessages: true,
+      formulas: true,
       searchLanguage: "en",
     },
   });
@@ -87,6 +92,13 @@ test("a pod of the previous release does not say whether what was seen is shown:
 test("a pod of the previous release names no switch for self-deleting messages: the space allows none, as by default", () => {
   const { selfDeletingMessages, ...older } = SPACE.settings;
   assert.equal(settingsDraft({ ...SPACE, settings: older }).selfDeletingMessages, false);
+});
+
+test("a pod of the previous release names no switch for formulas: the space has none, as by default", () => {
+  const { formulas, ...older } = SPACE.settings;
+  assert.equal(settingsDraft({ ...SPACE, settings: older }).formulas, false);
+  assert.equal(hasFormulas({ settings: older }), false);
+  assert.equal(hasFormulas({ settings: { ...older, formulas: true } }), true);
 });
 
 test("the search language goes to the server alone if only it changes", () => {

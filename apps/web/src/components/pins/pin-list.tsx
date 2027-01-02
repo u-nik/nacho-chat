@@ -17,12 +17,14 @@ import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { keptDirects } from "@/lib/directs";
 import { formatRecent } from "@/lib/format";
 import { said, withoutText } from "@/lib/forwarding";
-import { knownCodeRanges } from "@/lib/markdown-syntax";
+import { knownCodeReader } from "@/lib/markdown-syntax";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
 import { pinOf } from "@/lib/pins";
+import { unstructured } from "@/lib/plain-text";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { pinQueries } from "@/lib/queries/pins";
+import { hasFormulas } from "@/lib/spaces";
 import { useLocale, useMessages } from "@/messages";
 import type { Space } from "@/types";
 
@@ -68,6 +70,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
     );
   }
   const channelName = (id: string) => conversations?.items.find((entry) => entry.id === id)?.name ?? null;
+  const formulas = hasFormulas(space);
   const now = new Date();
   return (
     <>
@@ -80,7 +83,13 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
           const text =
             shown.body === ""
               ? withoutText(shown, messages)
-              : decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
+              : decodeMentions(
+                  unstructured(shown.body, formulas),
+                  shown.mentions,
+                  channelName,
+                  knownCodeReader(formulas),
+                  shown.groupMentions,
+                ).text;
           return (
             <li key={message.id}>
               <Link
@@ -106,7 +115,12 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                 </span>
                 {message.threadRootId !== null && <span className="text-caption text-muted">{texts.reply}</span>}
                 <span className="wrap-anywhere">
-                  <EmojiText text={text} customEmoji={shown.customEmoji} limit={THREAD_SUMMARY_LENGTH} />
+                  <EmojiText
+                    text={text}
+                    customEmoji={shown.customEmoji}
+                    limit={THREAD_SUMMARY_LENGTH}
+                    formulas={formulas}
+                  />
                 </span>
                 {pin !== null && (
                   <span className="text-caption text-muted" data-testid="pin-by" data-pinned-by={pin.by.id}>

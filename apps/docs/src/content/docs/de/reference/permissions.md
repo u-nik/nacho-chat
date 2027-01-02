@@ -26,6 +26,7 @@ In der letzten Spalte geht es um [Rollen des Space](../space/members-and-roles.m
 | Owner ernennen und herabstufen | ja | nein | nein | nein | nein |
 | Festlegen, nach wie vielen Tagen [Nachrichten gelöscht werden](../space/retention.md), im Space oder in einem Channel | ja | nein | nein | nein | nein |
 | [Selbstlöschende Nachrichten](../messages/self-deleting.md) erlauben | ja | nein | nein | nein | nein |
+| [Formeln](../space/settings.md#formeln) einschalten | ja | nein | nein | nein | nein |
 | Das Audit-Protokoll lesen | ja | nein | nein | nein | **Audit-Protokoll lesen** |
 | [Einen Workspace aus Slack importieren](../space/import.md) | ja | nein | nein | nein | nein |
 | Den Space exportieren | ja | nein | nein | nein | nein |

@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/linkpreview"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 )
@@ -63,15 +64,17 @@ func priorityTitle(language, title string, priority *openapi.MessagePriority) st
 }
 
 // notificationBody turns a message into the text of its notification: names in place of the ids of
-// mentions, :name: in place of an emoji of the space, on one line, cut to a length. Markup stays as it was typed. channels are the names of the
-// channels the reader may know. A message without text shows the names of its files. One that forwards another says so
-// where it has no comment, and one that deletes itself says that and nothing else.
-func notificationBody(language string, message openapi.Message, channels map[uuid.UUID]string) string {
+// mentions, :name: in place of an emoji of the space, on one line, cut to a length. Markup stays as it was typed, except
+// that a heading is its text and a table its cells. channels are the names of the channels the reader may know, formulas is
+// whether the space has them: what looks like a heading in one is none. A message without text shows the names of its
+// files. One that forwards another says so where it has no comment, and one that deletes itself says that and nothing
+// else.
+func notificationBody(language string, message openapi.Message, channels map[uuid.UUID]string, formulas bool) string {
 	if message.Forwarded != nil && message.Body == "" {
 		author := message.Forwarded.AuthorName
 		message = said(message)
 		message.Forwarded, message.Author.Name = nil, author
-		return forwardedLine(language, author, notificationBody(language, message, channels))
+		return forwardedLine(language, author, notificationBody(language, message, channels, formulas))
 	}
 	if message.SelfDeleting != nil {
 		return locale.In(language).Say("notifications.selfDeleting")
@@ -80,7 +83,7 @@ func notificationBody(language string, message openapi.Message, channels map[uui
 	for _, member := range message.Mentions {
 		names[member.Id.String()] = member.Name
 	}
-	text := memberToken.ReplaceAllStringFunc(message.Body, func(token string) string {
+	text := memberToken.ReplaceAllStringFunc(linkpreview.Unstructured(message.Body, formulas), func(token string) string {
 		if name := names[token[2:len(token)-1]]; name != "" {
 			return "@" + name
 		}

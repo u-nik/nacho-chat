@@ -28,6 +28,8 @@ func TestWhichKeywordsAMessageSays(t *testing.T) {
 		Text     string   `json:"text"`
 		Keywords []string `json:"keywords"`
 		Says     []string `json:"says"`
+		// Formulas is the setting the case is about; without it, a message says the same with both.
+		Formulas *bool `json:"formulas"`
 	}
 	if err := json.Unmarshal(encoded, &cases); err != nil {
 		t.Fatal(err)
@@ -36,15 +38,20 @@ func TestWhichKeywordsAMessageSays(t *testing.T) {
 		t.Fatal("no cases")
 	}
 	for _, tc := range cases {
-		phrases := phrasesIn(tc.Text)
-		said := []string{}
-		for _, keyword := range tc.Keywords {
-			if slices.Contains(phrases, strings.Join(wordsIn(keyword), " ")) {
-				said = append(said, keyword)
+		for _, formulas := range []bool{true, false} {
+			if tc.Formulas != nil && *tc.Formulas != formulas {
+				continue
 			}
-		}
-		if !slices.Equal(said, tc.Says) {
-			t.Errorf("%s: %q says %q, want %q (phrases %q)", tc.Name, tc.Text, said, tc.Says, phrases)
+			phrases := phrasesIn(tc.Text, formulas)
+			said := []string{}
+			for _, keyword := range tc.Keywords {
+				if slices.Contains(phrases, strings.Join(wordsIn(keyword), " ")) {
+					said = append(said, keyword)
+				}
+			}
+			if !slices.Equal(said, tc.Says) {
+				t.Errorf("%s, formulas %t: %q says %q, want %q (phrases %q)", tc.Name, formulas, tc.Text, said, tc.Says, phrases)
+			}
 		}
 	}
 }
@@ -60,7 +67,7 @@ func TestThePhrasesOfAMessage(t *testing.T) {
 		strings.Repeat("z", MaxKeywordLength+1):                 {},
 		strings.Repeat("ü", MaxKeywordLength):                   {strings.Repeat("ü", MaxKeywordLength)},
 	} {
-		if got := phrasesIn(text); !slices.Equal(got, want) || got == nil {
+		if got := phrasesIn(text, true); !slices.Equal(got, want) || got == nil {
 			t.Errorf("phrases of %q = %q, want %q", text, got, want)
 		}
 	}
@@ -85,7 +92,7 @@ func TestTheLongestMessageIsReadInNoTime(t *testing.T) {
 		fastest := time.Duration(math.MaxInt64)
 		for attempt := 0; attempt < attempts && fastest > limit; attempt++ {
 			start := time.Now()
-			phrasesIn(text)
+			phrasesIn(text, true)
 			fastest = min(fastest, time.Since(start))
 		}
 		if fastest > limit {

@@ -11,9 +11,11 @@ import { Badge } from "@/components/ui/badge";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { said, withoutText } from "@/lib/forwarding";
-import { knownCodeRanges } from "@/lib/markdown-syntax";
+import { knownCodeReader } from "@/lib/markdown-syntax";
 import { decodeMentions } from "@/lib/mentions";
+import { unstructured } from "@/lib/plain-text";
 import { shownPriority } from "@/lib/priority";
+import { hasFormulas } from "@/lib/spaces";
 import { textAround } from "@/lib/texts";
 import { useLocale, useMessages } from "@/messages";
 import type { ActivityEntry, Conversation, Space } from "@/types";
@@ -49,7 +51,8 @@ export function ActivityRow({
   const { message, reactions } = entry;
   const actor = reactions?.members[0] ?? message.author;
   const [reacted, reactedAfter] = textAround((emoji) => texts.reacted({ count: reactions?.memberCount ?? 0, emoji }));
-  const text = textOf(entry, messages, channelName);
+  const formulas = hasFormulas(space);
+  const text = textOf(entry, messages, channelName, formulas);
   // Told as a reply, it is read in its thread, also if it was sent to the conversation as well: there it would stay
   // unread. The page of any other message leads to where that is itself.
   const rootId = entry.kind === "thread" ? message.threadRootId : null;
@@ -110,7 +113,12 @@ export function ActivityRow({
                   <PriorityMark priority={message.priority} />{" "}
                 </>
               )}
-              <EmojiText text={text} customEmoji={said(message).customEmoji} limit={THREAD_SUMMARY_LENGTH} />
+              <EmojiText
+                text={text}
+                customEmoji={said(message).customEmoji}
+                limit={THREAD_SUMMARY_LENGTH}
+                formulas={formulas}
+              />
             </span>
           )}
           <span className="flex min-w-0 items-center gap-2 text-caption text-muted">
@@ -138,10 +146,17 @@ function textOf(
   { message, reactions }: ActivityEntry,
   messages: ReturnType<typeof useMessages>,
   channelName: ActivityRowProps["channelName"],
+  formulas: boolean,
 ): string | null {
   const shown = said(message);
   if (shown.body !== "") {
-    return decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
+    return decodeMentions(
+      unstructured(shown.body, formulas),
+      shown.mentions,
+      channelName,
+      knownCodeReader(formulas),
+      shown.groupMentions,
+    ).text;
   }
   if (message.kind === "call") {
     return reactions === null ? null : messages.call.entry;

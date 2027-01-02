@@ -1,7 +1,9 @@
+import { FORMULA_LENGTH_MAX, FORMULAS_LENGTH_MAX, FORMULAS_MAX } from "../constants/chat.ts";
 import { type CodeLanguage, codeLanguage } from "./code-language.ts";
 import { type KeywordSet, keywordPlaces, type SpokenWord, wordRows } from "./keywords.ts";
 import { type MentionPart, splitMentions } from "./mentions.ts";
 import { matchPattern, splitMatches } from "./search.ts";
+import { lengthOf } from "./text.ts";
 
 // What the parsed Markdown of a message becomes (specification 3.7). Which syntax the parser reads in the first place
 // is defined in markdown-syntax.ts.
@@ -19,11 +21,25 @@ export const MARKDOWN_ELEMENTS = [
   "ul",
   "ol",
   "li",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "table",
+  "thead",
+  "tbody",
+  "tr",
+  "th",
+  "td",
   "a",
   // Only for mentions (markMentions): the parser does not read HTML, so no `span` arises from the text of a message.
   "span",
   // Only for search matches (matchMarker) and keywords (keywordMarker), for the same reason.
   "mark",
+  // Only for formulas (drawFormulas), which the rendering makes of it.
+  "var",
 ] as const;
 
 interface MarkdownNode {
@@ -31,7 +47,7 @@ interface MarkdownNode {
   value?: string;
   children?: MarkdownNode[];
   // How the node appears as an element (mdast-util-to-hast).
-  data?: { hName: string; hProperties: Record<string, string> };
+  data?: { hName: string; hProperties: Record<string, string>; hChildren?: MarkdownNode[] };
 }
 
 function splitLines(node: MarkdownNode): MarkdownNode[] {
@@ -164,7 +180,7 @@ interface PlacedWord extends SpokenWord {
   node: MarkdownNode;
 }
 
-// The words of a paragraph in rows: code, a mention and an address end one, markup and line breaks do not.
+// The words of a paragraph in rows: code, a formula, a mention and an address end one, markup and line breaks do not.
 function rowsOf(paragraph: MarkdownNode): PlacedWord[][] {
   const rows: PlacedWord[][] = [[]];
   const read = (node: MarkdownNode) => {
@@ -177,7 +193,7 @@ function rowsOf(paragraph: MarkdownNode): PlacedWord[][] {
           rows.push(placed);
         }
       });
-    } else if (node.type === "inlineCode" || node.type === "mention") {
+    } else if (node.type === "inlineCode" || node.type === "inlineMath" || node.type === "mention") {
       rows.push([]);
     } else {
       node.children?.forEach(read);
@@ -251,8 +267,11 @@ function markRangesIn(node: MarkdownNode, ranges: ReadonlyMap<MarkdownNode, read
   });
 }
 
+// What a keyword of several words does not reach beyond.
+const PARAGRAPHS = new Set(["paragraph", "heading", "tableCell"]);
+
 function markKeywordsIn(node: MarkdownNode, keywords: KeywordSet): void {
-  if (node.type !== "paragraph") {
+  if (!PARAGRAPHS.has(node.type)) {
     node.children?.forEach((child) => {
       markKeywordsIn(child, keywords);
     });
@@ -272,6 +291,42 @@ export function keywordMarker(keywords: KeywordSet): () => (tree: MarkdownNode) 
     if (keywords.size > 0) {
       markKeywordsIn(tree, keywords);
     }
+  };
+}
+
+// Which formulas of a message are drawn, asked one after the other in their order: the first ones, as long as they are
+// not too many or too long together, and none that is too long itself. The others appear as their source.
+export function formulasThatFit(): (source: string) => boolean {
+  let count = 0;
+  let length = 0;
+  return (source) => {
+    const own = lengthOf(source);
+    const fits = own <= FORMULA_LENGTH_MAX && count < FORMULAS_MAX && length + own <= FORMULAS_LENGTH_MAX;
+    if (fits) {
+      count += 1;
+      length += own;
+    }
+    return fits;
+  };
+}
+
+// remark plugin: formulas become elements of their own, which the rendering draws where they fit (`data-drawn`).
+export function drawFormulas(): (tree: MarkdownNode) => void {
+  return (tree) => {
+    const fits = formulasThatFit();
+    const draw = (node: MarkdownNode) => {
+      if (node.type !== "math" && node.type !== "inlineMath") {
+        node.children?.forEach(draw);
+        return;
+      }
+      const value = node.value ?? "";
+      node.data = {
+        hName: "var",
+        hProperties: { dataDisplay: node.type === "math" ? "block" : "inline", dataDrawn: String(fits(value)) },
+        hChildren: [{ type: "text", value }],
+      };
+    };
+    draw(tree);
   };
 }
 
@@ -312,6 +367,15 @@ interface MarkupNode {
 
 function textOf(node: MarkupNode): string {
   return node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(textOf).join("");
+}
+
+// The formula of a `var` element that drawFormulas made.
+export function formulaOf(node: MarkupNode | undefined): { source: string; display: boolean; drawn: boolean } {
+  return {
+    source: node === undefined ? "" : textOf(node),
+    display: node?.properties?.dataDisplay === "block",
+    drawn: node?.properties?.dataDrawn === "true",
+  };
 }
 
 // Text and language of a code block from its `pre`: the code is in a `code` inside it, the language is its class

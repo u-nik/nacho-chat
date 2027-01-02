@@ -155,12 +155,13 @@ export function lastLine(
   ownMemberId: string,
   names: Omit<TextNames<CustomEmojiRef>, "emoji">,
   texts: LineTexts,
+  formulas: boolean,
 ): EmojiTextPart<CustomEmojiRef>[] {
   if (message.deletedAt !== null) {
     return [{ kind: "text", text: texts.deleted }];
   }
   const shown = said(message);
-  const text = plainLine(shown.body, { ...names, emoji: shown.customEmoji ?? [] }, LINE_LENGTH);
+  const text = plainLine(shown.body, { ...names, emoji: shown.customEmoji ?? [] }, LINE_LENGTH, formulas);
   const what = text.length > 0 ? text : withoutWords(shown);
   const author = memberLabel(message.author, texts.deletedAccount);
   if (message.kind === "action") {
