@@ -68,7 +68,7 @@ From macOS 15 on, you share your screen in the app as in the browser, [in a call
 - If you cancel, nothing is shared. macOS asks again the next time you click.
 - The others see your screen without its sound. To share sound as well, use a browser that can do that.
 - Closing the window of the app ends the sharing. If you minimize it, the sharing goes on.
-- If the button is missing, your macOS is older than version 15, or your app or your installation is from before this was possible. [Update](#updates) the app first, or use the browser. If the phone is there, you can watch the screens of others all the same.
+- If the phone is there but the button to share is missing, your macOS is older than version 15, or your app or your installation is from before this was possible. [Update](#updates) the app first, or use the browser. You can watch the screens of others all the same. If [the phone is missing](../messages/calls.md#if-something-does-not-work) too, there are no calls in that conversation.
 
 ### Updates
 
